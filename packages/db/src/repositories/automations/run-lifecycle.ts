@@ -10,6 +10,7 @@ import type {
   MutationStepOutcome,
 } from "@repo/core";
 import type {
+  AutomationGoal,
   AutomationRunId,
   AutomationStep,
   AutomationTrigger,
@@ -48,6 +49,7 @@ import {
 } from "../../schema.ts";
 import {
   compareScalar,
+  decodeAutomationGoal,
   decodeAutomationRunStatus,
   decodeAutomationStatus,
   decodeAutomationSteps,
@@ -174,6 +176,7 @@ interface LoadedRunRow {
 const MAX_VERSION_CACHE_SIZE = 256;
 
 export interface CachedAutomationVersion {
+  readonly goal: AutomationGoal | null;
   readonly steps: readonly AutomationStep[];
   readonly trigger: AutomationTrigger;
 }
@@ -486,15 +489,17 @@ export const makeRunLifecycleMethods = (deps: {
         const cachedVersion = decodedVersions.get(versionCacheKey);
 
         let trigger: AutomationTrigger;
+        let goal: AutomationGoal | null;
         let steps: readonly AutomationStep[];
 
         if (cachedVersion === undefined) {
           const { rows: versionRows } = yield* db
             .execute<{
+              readonly goal: unknown;
               readonly steps: unknown;
               readonly trigger: unknown;
             }>(sql`
-                select trigger, steps
+                select trigger, goal, steps
                 from automation_versions
                 where organization_id = ${organization}
                   and id = ${row.version_id}
@@ -512,6 +517,11 @@ export const makeRunLifecycleMethods = (deps: {
             Effect.orDie
           );
 
+          goal =
+            versionRow.goal === null || versionRow.goal === undefined
+              ? null
+              : yield* decodeAutomationGoal(versionRow.goal).pipe(Effect.orDie);
+
           steps = yield* decodeAutomationSteps(versionRow.steps).pipe(
             Effect.map(normalizeDraftSteps),
             Effect.flatMap(decodeNormalizedSteps),
@@ -526,11 +536,11 @@ export const makeRunLifecycleMethods = (deps: {
             }
           }
 
-          decodedVersions.set(versionCacheKey, { steps, trigger });
+          decodedVersions.set(versionCacheKey, { goal, steps, trigger });
         } else {
           decodedVersions.delete(versionCacheKey);
           decodedVersions.set(versionCacheKey, cachedVersion);
-          ({ steps, trigger } = cachedVersion);
+          ({ goal, steps, trigger } = cachedVersion);
         }
 
         const status = yield* decodeAutomationRunStatus(row.status).pipe(
@@ -559,6 +569,7 @@ export const makeRunLifecycleMethods = (deps: {
             row.current_step_id === null
               ? null
               : StepIdSchema.make(row.current_step_id),
+          goal,
           hopDepth: row.hop_depth,
           organizationName: row.organization_name,
           postalAddress: row.postal_address,
@@ -862,6 +873,8 @@ export const makeRunLifecycleMethods = (deps: {
                 .execute(sql`
                     update automation_runs
                     set status = 'exited',
+                      exit_reason = 'exit_step',
+                      exit_detail = null,
                       current_step_id = null,
                       wake_at = null,
                       completed_at = now(),

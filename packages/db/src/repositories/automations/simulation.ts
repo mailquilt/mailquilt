@@ -1,16 +1,26 @@
+import { createHash } from "node:crypto";
+
 import type { Automations } from "@repo/core";
-import { currentOrganizationId } from "@repo/core";
+import { currentOrganizationId, plainTextOf } from "@repo/core";
 import type {
   AutomationDefinition,
+  AutomationGoal,
+  AutomationId,
   AutomationSimulationStep,
   AutomationStep,
   AutomationTrigger,
+  ContactFieldValue,
+  ContactId,
   StepId,
 } from "@repo/domain";
 import {
   AutomationVersionNotFound,
   collectAutomationReferences,
   ContactNotFound,
+  normalizePreheaderText,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
+  renderMergeTagsText,
 } from "@repo/domain";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
@@ -35,19 +45,41 @@ import {
 } from "./shared.ts";
 import type { ScalarValue } from "./shared.ts";
 
+const MAX_SIMULATION_PREVIEW_TEXT_LENGTH = 400;
+
+interface SimulationListInfo {
+  readonly doubleOptIn: boolean;
+  readonly name: string;
+}
+
 interface SimulationNames {
-  readonly lists: ReadonlyMap<string, string>;
+  readonly lists: ReadonlyMap<string, SimulationListInfo>;
   readonly tags: ReadonlyMap<string, string>;
 }
 
 interface SimulationState {
+  readonly contactEmail: string;
+  readonly contactId: ContactId;
   readonly eventName: string | null;
   readonly eventProperties: Readonly<
     Record<string, string | number | boolean | null>
   > | null;
   readonly fields: Map<string, ScalarValue>;
+  readonly optedOut: boolean;
+  readonly subscriptionStatuses: Map<string, string>;
+  readonly suppressedReason: string | null;
   readonly tagIds: Set<string>;
 }
+
+const formatDuration = (schedule: {
+  readonly amount: number;
+  readonly unit: "days" | "hours" | "minutes";
+}) => {
+  const unitLabel =
+    schedule.amount === 1 ? schedule.unit.slice(0, -1) : schedule.unit;
+
+  return `${schedule.amount} ${unitLabel}`;
+};
 
 const formatWaitDuration = (
   schedule: Extract<AutomationStep, { readonly kind: "wait" }>["schedule"]
@@ -56,10 +88,7 @@ const formatWaitDuration = (
     return `Pauses until ${DateTime.formatIso(schedule.until)}.`;
   }
 
-  const unitLabel =
-    schedule.amount === 1 ? schedule.unit.slice(0, -1) : schedule.unit;
-
-  return `Pauses for ${schedule.amount} ${unitLabel}.`;
+  return `Pauses for ${formatDuration(schedule)}.`;
 };
 
 const describeTrigger = (
@@ -67,7 +96,7 @@ const describeTrigger = (
   names: SimulationNames
 ) => {
   if (trigger.kind === "list_joined") {
-    const listName = names.lists.get(trigger.listId) ?? trigger.listId;
+    const listName = names.lists.get(trigger.listId)?.name ?? trigger.listId;
 
     return `Triggers when a contact joins list "${listName}".`;
   }
@@ -103,6 +132,99 @@ const describeTrigger = (
   return trigger.excludeMachineOpens
     ? "Triggers when an email is opened (excluding machine opens)."
     : "Triggers when an email is opened.";
+};
+
+const summarizeGoal = (goal: AutomationGoal | null | undefined) => {
+  if (goal === undefined || goal === null || goal.conditions.length === 0) {
+    return null;
+  }
+
+  const names = goal.conditions.map((c) => `"${c.eventName}"`);
+
+  return `Exits early when ${names.join(" or ")} occurs.`;
+};
+
+const deterministicSplitBucket = (
+  automationId: AutomationId,
+  stepId: StepId,
+  contactId: ContactId
+) => {
+  const digest = createHash("sha256")
+    .update(`${automationId}:${stepId}:${contactId}`, "utf-8")
+    .digest();
+
+  const value = digest.readUInt32BE(0);
+
+  return value % 100;
+};
+
+const fieldsRecordFromState = (fields: Map<string, ScalarValue>) => {
+  const record: Record<string, ContactFieldValue | null> = {};
+
+  for (const [key, value] of fields.entries()) {
+    if (value !== undefined) {
+      record[key] = value;
+    }
+  }
+
+  return record;
+};
+
+const renderSimulatedEmailPreview = (
+  step: Extract<AutomationStep, { readonly kind: "send" }>,
+  state: SimulationState
+) => {
+  const context = {
+    email: state.contactEmail,
+    event: state.eventProperties ?? undefined,
+    fields: fieldsRecordFromState(state.fields),
+  };
+
+  const renderedSubject = renderMergeTagsSubject(step.subject, context);
+
+  const renderedPreheader =
+    step.preheader === null
+      ? null
+      : normalizePreheaderText(renderMergeTagsSubject(step.preheader, context));
+
+  const rawText =
+    step.text === null
+      ? plainTextOf(renderMergeTagsHtml(step.html, context))
+      : renderMergeTagsText(step.text, context);
+
+  const trimmedText = rawText.trim();
+
+  const previewText =
+    trimmedText.length <= MAX_SIMULATION_PREVIEW_TEXT_LENGTH
+      ? trimmedText
+      : `${trimmedText.slice(0, MAX_SIMULATION_PREVIEW_TEXT_LENGTH - 1)}…`;
+
+  return {
+    preheader: renderedPreheader,
+    subject: renderedSubject,
+    text: previewText,
+  };
+};
+
+const describeWaitForEventCondition = (
+  condition: Extract<
+    AutomationStep,
+    { readonly kind: "wait_for_event" }
+  >["condition"]
+) => {
+  if (condition.kind === "event_recorded") {
+    return `event "${condition.eventName}"`;
+  }
+
+  if (condition.kind === "clicked_step") {
+    return condition.url === null
+      ? `verified human click on step "${condition.stepId}"`
+      : `verified human click on ${condition.url} in step "${condition.stepId}"`;
+  }
+
+  return condition.excludeMachineOpens
+    ? `human open on step "${condition.stepId}"`
+    : `open on step "${condition.stepId}"`;
 };
 
 const evaluateSimulationBranch = (
@@ -176,7 +298,7 @@ const evaluateSimulationBranch = (
 };
 
 const evaluateSimulationConsent = (input: {
-  readonly listNames: ReadonlyMap<string, string>;
+  readonly listNames: ReadonlyMap<string, SimulationListInfo>;
   readonly optedOutAt: Date | null;
   readonly subscribedListIds: ReadonlySet<string>;
   readonly suppressedReason: string | null;
@@ -203,7 +325,7 @@ const evaluateSimulationConsent = (input: {
     const subscribed = input.subscribedListIds.has(input.trigger.listId);
 
     const listName =
-      input.listNames.get(input.trigger.listId) ?? input.trigger.listId;
+      input.listNames.get(input.trigger.listId)?.name ?? input.trigger.listId;
 
     return {
       blockedReason: null,
@@ -234,34 +356,385 @@ const evaluateSimulationConsent = (input: {
   };
 };
 
+const simulateListActionStep = (
+  step: Extract<
+    AutomationStep,
+    { readonly kind: "add_to_list" | "remove_from_list" }
+  >,
+  names: SimulationNames,
+  state: SimulationState
+) => {
+  const listInfo = names.lists.get(step.listId);
+  const listName = listInfo?.name ?? step.listId;
+  const currentStatus = state.subscriptionStatuses.get(step.listId);
+
+  if (step.kind === "remove_from_list") {
+    if (currentStatus === "subscribed" || currentStatus === "pending") {
+      state.subscriptionStatuses.set(step.listId, "unsubscribed");
+
+      return {
+        detail: `Would unsubscribe contact from "${listName}".`,
+        kind: "remove_from_list",
+        outcome: "would-apply",
+        stepId: step.id,
+        title: "Remove from list",
+      } satisfies typeof AutomationSimulationStep.Type;
+    }
+
+    return {
+      detail: `Contact is not subscribed to "${listName}".`,
+      kind: "remove_from_list",
+      outcome: "skipped",
+      stepId: step.id,
+      title: "Remove from list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
+  if (state.optedOut) {
+    return {
+      detail: `Would skip adding to "${listName}": contact has opted out.`,
+      kind: "add_to_list",
+      outcome: "skipped",
+      stepId: step.id,
+      title: "Add to list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
+  if (state.suppressedReason !== null) {
+    return {
+      detail: `Would skip adding to "${listName}": contact is suppressed (${state.suppressedReason}).`,
+      kind: "add_to_list",
+      outcome: "skipped",
+      stepId: step.id,
+      title: "Add to list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
+  if (currentStatus === "unsubscribed") {
+    return {
+      detail: `Would skip adding to "${listName}": contact previously unsubscribed.`,
+      kind: "add_to_list",
+      outcome: "skipped",
+      stepId: step.id,
+      title: "Add to list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
+  if (currentStatus === "subscribed") {
+    return {
+      detail: `Already subscribed to "${listName}".`,
+      kind: "add_to_list",
+      outcome: "would-apply",
+      stepId: step.id,
+      title: "Add to list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
+  if (currentStatus === "pending") {
+    return {
+      detail: "Subscription is already pending confirmation.",
+      kind: "add_to_list",
+      outcome: "would-apply",
+      stepId: step.id,
+      title: "Add to list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
+  if (listInfo?.doubleOptIn === true) {
+    state.subscriptionStatuses.set(step.listId, "pending");
+
+    return {
+      detail: `Would add to "${listName}" as pending and send a double opt-in confirmation email.`,
+      kind: "add_to_list",
+      outcome: "would-apply",
+      stepId: step.id,
+      title: "Add to list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
+  state.subscriptionStatuses.set(step.listId, "subscribed");
+
+  return {
+    detail: `Would subscribe contact to "${listName}".`,
+    kind: "add_to_list",
+    outcome: "would-apply",
+    stepId: step.id,
+    title: "Add to list",
+  } satisfies typeof AutomationSimulationStep.Type;
+};
+
+const simulateWaitOrBranchStep = (
+  step: Extract<
+    AutomationStep,
+    { readonly kind: "ab_split" | "branch" | "wait" | "wait_for_event" }
+  >,
+  input: {
+    readonly automationId: AutomationId;
+    readonly goal: AutomationGoal | null;
+    readonly goalEventMet: boolean;
+    readonly goalTriggered: boolean;
+    readonly names: SimulationNames;
+    readonly state: SimulationState;
+    readonly waitForEventOutcome: "matched" | "timeout";
+  }
+) => {
+  if (step.kind === "wait") {
+    return {
+      emitGoalExit: true,
+      entry: {
+        detail: formatWaitDuration(step.schedule),
+        kind: "wait" as const,
+        outcome: "waiting" as const,
+        stepId: step.id,
+        title: "Wait",
+      },
+      nextId: step.nextStepId,
+      stop: false,
+    };
+  }
+
+  if (step.kind === "wait_for_event") {
+    const conditionText = describeWaitForEventCondition(step.condition);
+    const timeoutText = formatDuration(step.timeout);
+
+    if (input.goalEventMet && input.goal !== null && !input.goalTriggered) {
+      return {
+        emitGoalExit: true,
+        entry: {
+          detail: `Waits up to ${timeoutText} for ${conditionText}.`,
+          kind: "wait_for_event" as const,
+          outcome: "waiting" as const,
+          stepId: step.id,
+          title: "Wait for event",
+        },
+        nextId: null,
+        stop: true,
+      };
+    }
+
+    const matched = input.waitForEventOutcome === "matched";
+
+    return {
+      emitGoalExit: false,
+      entry: {
+        detail: matched
+          ? `Waits up to ${timeoutText} for ${conditionText} → simulated match.`
+          : `Waits up to ${timeoutText} for ${conditionText} → simulated timeout.`,
+        kind: "wait_for_event" as const,
+        outcome: matched ? ("matched" as const) : ("timed-out" as const),
+        stepId: step.id,
+        title: "Wait for event",
+      },
+      nextId: matched ? step.matchedStepId : step.timeoutStepId,
+      stop: false,
+    };
+  }
+
+  if (step.kind === "branch") {
+    const result = evaluateSimulationBranch(
+      step.condition,
+      input.names,
+      input.state
+    );
+
+    return {
+      emitGoalExit: false,
+      entry: {
+        detail: result.detail,
+        kind: "branch" as const,
+        outcome: result.matched
+          ? ("yes-branch" as const)
+          : ("no-branch" as const),
+        stepId: step.id,
+        title: "Condition",
+      },
+      nextId: result.matched ? step.yesStepId : step.noStepId,
+      stop: false,
+    };
+  }
+
+  const bucket = deterministicSplitBucket(
+    input.automationId,
+    step.id,
+    input.state.contactId
+  );
+
+  const choseA = bucket < step.percentageA;
+
+  return {
+    emitGoalExit: false,
+    entry: {
+      detail: choseA
+        ? `Deterministic preview selects Path A (${step.percentageA}% / ${100 - step.percentageA}% split).`
+        : `Deterministic preview selects Path B (${step.percentageA}% / ${100 - step.percentageA}% split).`,
+      kind: "ab_split" as const,
+      outcome: choseA ? ("path-a" as const) : ("path-b" as const),
+      stepId: step.id,
+      title: "Random A/B split",
+    },
+    nextId: choseA ? step.pathAStepId : step.pathBStepId,
+    stop: false,
+  };
+};
+
+const simulateSingleStep = (
+  step: AutomationStep,
+  input: {
+    readonly automationId: AutomationId;
+    readonly blockedReason: string | null;
+    readonly goal: AutomationGoal | null;
+    readonly goalEventMet: boolean;
+    readonly goalTriggered: boolean;
+    readonly hasSendConsent: boolean;
+    readonly names: SimulationNames;
+    readonly sendConsentDetail: string;
+    readonly state: SimulationState;
+    readonly waitForEventOutcome: "matched" | "timeout";
+  }
+) => {
+  if (step.kind === "send") {
+    if (input.blockedReason !== null || !input.hasSendConsent) {
+      return {
+        emitGoalExit: false,
+        entry: {
+          detail: input.sendConsentDetail,
+          kind: "send" as const,
+          outcome: "skipped" as const,
+          stepId: step.id,
+          title: "Send email",
+        },
+        nextId: null,
+        stop: true,
+      };
+    }
+
+    const emailPreview = renderSimulatedEmailPreview(step, input.state);
+
+    return {
+      emitGoalExit: false,
+      entry: {
+        detail: `"${emailPreview.subject}" from ${step.fromEmail}`,
+        emailPreview,
+        kind: "send" as const,
+        outcome: "would-send" as const,
+        stepId: step.id,
+        title: "Send email",
+      },
+      nextId: step.nextStepId,
+      stop: false,
+    };
+  }
+
+  if (
+    step.kind === "wait" ||
+    step.kind === "wait_for_event" ||
+    step.kind === "branch" ||
+    step.kind === "ab_split"
+  ) {
+    return simulateWaitOrBranchStep(step, input);
+  }
+
+  if (step.kind === "add_tag" || step.kind === "remove_tag") {
+    const tagName = input.names.tags.get(step.tagId) ?? step.tagId;
+    const isAdd = step.kind === "add_tag";
+
+    if (isAdd) {
+      input.state.tagIds.add(step.tagId);
+    } else {
+      input.state.tagIds.delete(step.tagId);
+    }
+
+    return {
+      emitGoalExit: false,
+      entry: {
+        detail: isAdd
+          ? `Would add tag "${tagName}".`
+          : `Would remove tag "${tagName}".`,
+        kind: step.kind,
+        outcome: "would-apply" as const,
+        stepId: step.id,
+        title: isAdd ? "Add tag" : "Remove tag",
+      },
+      nextId: step.nextStepId,
+      stop: false,
+    };
+  }
+
+  if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
+    return {
+      emitGoalExit: false,
+      entry: simulateListActionStep(step, input.names, input.state),
+      nextId: step.nextStepId,
+      stop: false,
+    };
+  }
+
+  if (step.kind === "update_field") {
+    input.state.fields.set(step.fieldKey, step.value);
+
+    return {
+      emitGoalExit: false,
+      entry: {
+        detail:
+          step.value === null
+            ? `Would clear field "${step.fieldKey}".`
+            : `Would set "${step.fieldKey}" to "${String(step.value)}".`,
+        kind: "update_field" as const,
+        outcome: "would-apply" as const,
+        stepId: step.id,
+        title: "Update field",
+      },
+      nextId: step.nextStepId,
+      stop: false,
+    };
+  }
+
+  return {
+    emitGoalExit: false,
+    entry: {
+      detail: "Ends this automation run.",
+      kind: "exit" as const,
+      outcome: "exits" as const,
+      stepId: step.id,
+      title: "Exit",
+    },
+    nextId: null,
+    stop: true,
+  };
+};
+
 const traceSimulationSteps = (input: {
+  readonly automationId: AutomationId;
   readonly blockedReason: string | null;
   readonly definition: AutomationDefinition;
+  readonly goalEventMet: boolean;
   readonly hasSendConsent: boolean;
   readonly names: SimulationNames;
   readonly sendConsentDetail: string;
   readonly state: SimulationState;
+  readonly waitForEventOutcome: "matched" | "timeout";
 }) => {
   const traced: (typeof AutomationSimulationStep.Type)[] = [];
   const triggerDetail = describeTrigger(input.definition.trigger, input.names);
+  const goal = input.definition.goal ?? null;
 
-  if (input.blockedReason === null) {
-    traced.push({
-      detail: triggerDetail,
-      kind: "trigger",
-      outcome: "enters",
-      stepId: null,
-      title: "Trigger",
-    });
-  } else {
-    traced.push({
-      detail: `${triggerDetail} Send steps would be skipped: ${input.blockedReason}`,
-      kind: "trigger",
-      outcome: "stopped",
-      stepId: null,
-      title: "Trigger",
-    });
-  }
+  traced.push(
+    input.blockedReason === null
+      ? {
+          detail: triggerDetail,
+          kind: "trigger",
+          outcome: "enters",
+          stepId: null,
+          title: "Trigger",
+        }
+      : {
+          detail: `${triggerDetail} Send steps would be skipped: ${input.blockedReason}`,
+          kind: "trigger",
+          outcome: "stopped",
+          stepId: null,
+          title: "Trigger",
+        }
+  );
 
   const stepsById = new Map(
     input.definition.steps.map((step) => [step.id, step])
@@ -269,6 +742,26 @@ const traceSimulationSteps = (input: {
 
   const visited = new Set<StepId>();
   let currentId: StepId | null = input.definition.entryStepId;
+  let goalTriggered = false;
+
+  const maybeEmitGoalExit = () => {
+    if (!input.goalEventMet || goal === null || goalTriggered) {
+      return false;
+    }
+
+    goalTriggered = true;
+    const firstEvent = goal.conditions[0]?.eventName ?? "goal";
+
+    traced.push({
+      detail: `Simulated goal event "${firstEvent}" arrived while waiting; run exits early and skips remaining steps.`,
+      kind: "goal",
+      outcome: "goal-met",
+      stepId: null,
+      title: "Exit-on-event goal",
+    });
+
+    return true;
+  };
 
   while (currentId !== null && !visited.has(currentId)) {
     visited.add(currentId);
@@ -279,121 +772,35 @@ const traceSimulationSteps = (input: {
       break;
     }
 
-    if (step.kind === "send") {
-      if (input.blockedReason !== null || !input.hasSendConsent) {
-        traced.push({
-          detail: input.sendConsentDetail,
-          kind: "send",
-          outcome: "skipped",
-          stepId: step.id,
-          title: "Send email",
-        });
-
-        break;
-      }
-
-      traced.push({
-        detail: `"${step.subject}" from ${step.fromEmail}`,
-        kind: "send",
-        outcome: "would-send",
-        stepId: step.id,
-        title: "Send email",
-      });
-
-      currentId = step.nextStepId;
-      continue;
-    }
-
-    if (step.kind === "wait") {
-      traced.push({
-        detail: formatWaitDuration(step.schedule),
-        kind: "wait",
-        outcome: "waiting",
-        stepId: step.id,
-        title: "Wait",
-      });
-
-      currentId = step.nextStepId;
-      continue;
-    }
-
-    if (step.kind === "branch") {
-      const result = evaluateSimulationBranch(
-        step.condition,
-        input.names,
-        input.state
-      );
-
-      traced.push({
-        detail: result.detail,
-        kind: "branch",
-        outcome: result.matched ? "yes-branch" : "no-branch",
-        stepId: step.id,
-        title: "Condition",
-      });
-
-      currentId = result.matched ? step.yesStepId : step.noStepId;
-      continue;
-    }
-
-    if (step.kind === "add_tag") {
-      const tagName = input.names.tags.get(step.tagId) ?? step.tagId;
-
-      input.state.tagIds.add(step.tagId);
-      traced.push({
-        detail: `Would add tag "${tagName}".`,
-        kind: "add_tag",
-        outcome: "would-apply",
-        stepId: step.id,
-        title: "Add tag",
-      });
-
-      currentId = step.nextStepId;
-      continue;
-    }
-
-    if (step.kind === "remove_tag") {
-      const tagName = input.names.tags.get(step.tagId) ?? step.tagId;
-
-      input.state.tagIds.delete(step.tagId);
-      traced.push({
-        detail: `Would remove tag "${tagName}".`,
-        kind: "remove_tag",
-        outcome: "would-apply",
-        stepId: step.id,
-        title: "Remove tag",
-      });
-
-      currentId = step.nextStepId;
-      continue;
-    }
-
-    if (step.kind === "update_field") {
-      input.state.fields.set(step.fieldKey, step.value);
-      traced.push({
-        detail:
-          step.value === null
-            ? `Would clear field "${step.fieldKey}".`
-            : `Would set "${step.fieldKey}" to "${String(step.value)}".`,
-        kind: "update_field",
-        outcome: "would-apply",
-        stepId: step.id,
-        title: "Update field",
-      });
-
-      currentId = step.nextStepId;
-      continue;
-    }
-
-    traced.push({
-      detail: "Ends this automation run.",
-      kind: "exit",
-      outcome: "exits",
-      stepId: step.id,
-      title: "Exit",
+    const result = simulateSingleStep(step, {
+      ...input,
+      goal,
+      goalTriggered,
     });
 
-    break;
+    traced.push(result.entry);
+
+    if (result.emitGoalExit && maybeEmitGoalExit()) {
+      break;
+    }
+
+    if (result.stop) {
+      break;
+    }
+
+    currentId = result.nextId;
+  }
+
+  if (input.goalEventMet && goal !== null && !goalTriggered) {
+    const firstEvent = goal.conditions[0]?.eventName ?? "goal";
+
+    traced.push({
+      detail: `Simulated goal event "${firstEvent}" met; active run exits early.`,
+      kind: "goal",
+      outcome: "goal-met",
+      stepId: null,
+      title: "Exit-on-event goal",
+    });
   }
 
   return traced;
@@ -428,6 +835,7 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
 
                   definition = {
                     entryStepId: publishedVersion.entryStepId,
+                    goal: publishedVersion.goal ?? null,
                     steps: publishedVersion.steps,
                     trigger: publishedVersion.trigger,
                   };
@@ -523,7 +931,11 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                   refs.listIds.length === 0
                     ? []
                     : yield* db
-                        .select({ id: lists.id, name: lists.name })
+                        .select({
+                          doubleOptIn: lists.doubleOptIn,
+                          id: lists.id,
+                          name: lists.name,
+                        })
                         .from(lists)
                         .where(
                           and(
@@ -547,20 +959,20 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                         )
                         .pipe(Effect.orDie);
 
-                const hasEventPropertyBranch = definition.steps.some(
-                  (step) =>
-                    step.kind === "branch" &&
-                    step.condition.kind === "event_property"
-                );
-
                 let eventProperties: Readonly<
                   Record<string, string | number | boolean | null>
-                > | null = null;
+                > | null =
+                  request.eventProperties === undefined
+                    ? null
+                    : request.eventProperties;
 
-                let eventName: string | null = null;
+                let eventName: string | null =
+                  definition.trigger.kind === "event_recorded"
+                    ? definition.trigger.eventName
+                    : null;
 
                 if (
-                  hasEventPropertyBranch &&
+                  eventProperties === null &&
                   definition.trigger.kind === "event_recorded"
                 ) {
                   ({ eventName } = definition.trigger);
@@ -584,8 +996,11 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                   }
                 }
 
-                const listNames = new Map(
-                  listNameRows.map((row) => [row.id, row.name])
+                const listNames = new Map<string, SimulationListInfo>(
+                  listNameRows.map((row) => [
+                    row.id,
+                    { doubleOptIn: row.doubleOptIn, name: row.name },
+                  ])
                 );
 
                 const tagNames = new Map(
@@ -596,6 +1011,10 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                   subscriptionRows
                     .filter((row) => row.status === "subscribed")
                     .map((row) => row.listId)
+                );
+
+                const subscriptionStatuses = new Map(
+                  subscriptionRows.map((row) => [row.listId, row.status])
                 );
 
                 const suppressedReason = suppression?.reason ?? null;
@@ -617,23 +1036,32 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                 );
 
                 const steps = traceSimulationSteps({
+                  automationId,
                   blockedReason: consent.blockedReason,
                   definition,
+                  goalEventMet: request.goalEventMet === true,
                   hasSendConsent: consent.hasSendConsent,
                   names: { lists: listNames, tags: tagNames },
                   sendConsentDetail: consent.sendConsentDetail,
                   state: {
+                    contactEmail: contact.email,
+                    contactId: request.contactId,
                     eventName,
                     eventProperties,
                     fields,
+                    optedOut: contact.optedOutAt !== null,
+                    subscriptionStatuses,
+                    suppressedReason,
                     tagIds: new Set(contactTagRows.map((row) => row.tagId)),
                   },
+                  waitForEventOutcome: request.waitForEventOutcome ?? "timeout",
                 });
 
                 return yield* decodeAutomationSimulationResult({
                   contactEmail: contact.email,
                   contactId: contact.id,
                   eligible: consent.blockedReason === null,
+                  goalSummary: summarizeGoal(definition.goal),
                   optedOut: contact.optedOutAt !== null,
                   steps,
                   stopReason: consent.blockedReason,

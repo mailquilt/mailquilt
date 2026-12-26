@@ -9,6 +9,7 @@ import {
 import type {
   Automation,
   AutomationDefinition,
+  AutomationGoal,
   AutomationId,
   AutomationStep,
   AutomationTrigger,
@@ -69,6 +70,7 @@ import {
   getStepDeletionImpact,
   hasUnpublishedVersionChanges,
   insertStepAtSlot,
+  isTwoBranchStep,
   moveStepInDefinition,
   STEP_KIND_LABELS,
   updateStepInDefinition,
@@ -81,6 +83,7 @@ import type {
   InsertionSlot,
   StepDeletionImpact,
   StepKind,
+  TwoBranchSlotKind,
 } from "./automation-dag.ts";
 import { AutomationRunsView } from "./automation-runs-view.tsx";
 import type { AutomationDetailSearch } from "./automation-search.ts";
@@ -153,15 +156,40 @@ const formatStepRemovalSummary = (
     : `${base}, including ${extras.join(" and ")}`;
 };
 
-const pathLabelFor = (branch: "no" | "yes") =>
-  branch === "yes" ? "Yes" : "No";
+const PATH_LABELS: Record<TwoBranchSlotKind, string> = {
+  matched: "Matched",
+  no: "No",
+  pathA: "Path A",
+  pathB: "Path B",
+  timeout: "Timed out",
+  yes: "Yes",
+};
+
+const OPPOSITE_PATH_LABELS: Record<TwoBranchSlotKind, string> = {
+  matched: "Timed out",
+  no: "Yes",
+  pathA: "Path B",
+  pathB: "Path A",
+  timeout: "Matched",
+  yes: "No",
+};
+
+const pathLabelFor = (branch: TwoBranchSlotKind) => PATH_LABELS[branch];
 
 const inspectorTargetKey = (target: InspectorTarget | null) => {
   if (target === null) {
     return null;
   }
 
-  return target.kind === "trigger" ? "trigger" : `step:${target.stepId}`;
+  if (target.kind === "trigger") {
+    return "trigger";
+  }
+
+  if (target.kind === "goal") {
+    return "goal";
+  }
+
+  return `step:${target.stepId}`;
 };
 
 const focusAfterDelete = (replacementStepId: StepId | null) => {
@@ -205,7 +233,7 @@ const branchDeleteDescription = (impact: StepDeletionImpact) => {
       return `${keptText} No other steps will be removed.`;
     }
 
-    const emptyBranchName = branch.keptBranch === "yes" ? "No" : "Yes";
+    const emptyBranchName = OPPOSITE_PATH_LABELS[branch.keptBranch];
 
     return `${keptText} The ${emptyBranchName} path is empty, so no other steps will be removed.`;
   }
@@ -264,12 +292,8 @@ const exitInsertionLocationText = (slot: InsertionSlot) => {
     return "after the trigger ends the automation immediately";
   }
 
-  if (slot.kind === "yes") {
-    return "at the start of the Yes path ends that path early";
-  }
-
-  if (slot.kind === "no") {
-    return "at the start of the No path ends that path early";
+  if (slot.kind !== "after") {
+    return `at the start of the ${pathLabelFor(slot.kind)} path ends that path early`;
   }
 
   return "here ends the automation early";
@@ -1315,6 +1339,7 @@ const resolveVersionViewState = ({
       ? null
       : {
           entryStepId: publishedVersion.entryStepId,
+          goal: publishedVersion.goal ?? null,
           steps: publishedVersion.steps,
           trigger: publishedVersion.trigger,
         };
@@ -1835,7 +1860,7 @@ const AutomationDetailWorkspace = ({
         description: `Removed ${formatStepRemovalSummary(
           prunedSteps.length,
           prunedSteps.filter((step) => step.kind === "send").length,
-          prunedSteps.filter((step) => step.kind === "branch").length,
+          prunedSteps.filter((step) => isTwoBranchStep(step)).length,
           "downstream step"
         )}.`,
         timeout: UNDO_TOAST_TIMEOUT_MS,
@@ -1898,6 +1923,17 @@ const AutomationDetailWorkspace = ({
     applyDraftChange({
       ...draftDefinition,
       trigger: nextTrigger,
+    });
+  };
+
+  const handleUpdateGoal = (nextGoal: AutomationGoal | null) => {
+    if (effectiveReadOnly) {
+      return;
+    }
+
+    applyDraftChange({
+      ...draftDefinition,
+      goal: nextGoal,
     });
   };
 
@@ -2124,6 +2160,7 @@ const AutomationDetailWorkspace = ({
     if (publishedVersion !== null) {
       const resetDef: AutomationDefinition = {
         entryStepId: publishedVersion.entryStepId,
+        goal: publishedVersion.goal ?? null,
         steps: publishedVersion.steps,
         trigger: publishedVersion.trigger,
       };
@@ -2475,6 +2512,7 @@ const AutomationDetailWorkspace = ({
               }}
               onDeleteStep={handleDeleteStep}
               onMoveStep={handleMoveStep}
+              onUpdateGoal={handleUpdateGoal}
               onUpdateProviderConnection={(nextConnectionId) => {
                 if (effectiveReadOnly) {
                   return;

@@ -55,6 +55,25 @@ export const deleteOrganizationRows = (
     yield* deleteInBatches(() =>
       executeBatchDelete(sql`
         with doomed as (
+          select run_id
+          from automation_run_waits
+          where organization_id = ${organizationId}
+          order by run_id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from automation_run_waits
+          where organization_id = ${organizationId}
+            and run_id in (select run_id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
           select run_id, step_id
           from automation_deliveries
           where organization_id = ${organizationId}

@@ -939,7 +939,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "automations.create",
     {
       description:
-        "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps; per Send Step: optional single-line preheader up to 200 characters, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.",
+        "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps across `send`, `wait`, `wait_for_event`, `branch`, `ab_split`, `add_tag`, `remove_tag`, `add_to_list`, `remove_from_list`, `update_field`, and `exit`; optional Exit-on-Event `goal`; per Send Step: optional single-line preheader up to 200 characters, `event.*` and Contact merge tags, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.",
       summary: "Create an Automation",
     },
   ],
@@ -1027,7 +1027,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "automations.simulate",
     {
       description:
-        "Runs a read-only dry-run trace of an Automation's draft or latest published version for a single Contact without creating Runs, mutating state, or sending email.",
+        "Runs a read-only dry-run trace of an Automation's draft or latest published version for a single Contact without creating Runs, mutating state, or sending email. Accepts optional sample `eventProperties` to render `event.*` merge tags and evaluate event conditions, plus optional `goalEventMet` and `waitForEventOutcome` simulation toggles.",
       summary: "Simulate an Automation for a Contact",
     },
   ],

@@ -466,27 +466,46 @@ export const createDefaultCaptureFixtures = ({
       document: null,
       fromEmail: "hello@fernhillcoffee.com",
       fromName: "Fernhill Coffee",
-      html: "<p>Welcome to Fernhill Coffee. Here is what we are roasting this week.</p>",
+      html: "<p>Your coffee order {{ event.order_id | default: \"cart\" }} is waiting.</p>",
       id: "step_welcome_email",
       kind: "send",
-      nextStepId: "step_wait_3d",
-      preheader: "Here is what we are roasting this week",
+      nextStepId: "step_wait_click",
+      preheader: "Finish checkout for {{ event.plan | default: \"your roast\" }}",
       providerConnectionId: null,
       replyTo: null,
-      subject: "Welcome to Fernhill Coffee",
-      text: "Welcome to Fernhill Coffee.",
+      subject: "Your order {{ event.order_id | default: \"cart\" }} is ready",
+      text: "Your coffee order {{ event.order_id | default: \"cart\" }} is waiting.",
       trackClicks: true,
       trackOpens: true,
     },
     {
-      id: "step_wait_3d",
-      kind: "wait",
-      nextStepId: "step_tag_welcomed",
-      schedule: {
+      condition: {
+        kind: "clicked_step",
+        stepId: "step_welcome_email",
+        url: null,
+      },
+      id: "step_wait_click",
+      kind: "wait_for_event",
+      matchedStepId: "step_add_vip",
+      timeout: {
         amount: 3,
         kind: "duration",
         unit: "days",
       },
+      timeoutStepId: "step_ab_reminder",
+    },
+    {
+      id: "step_add_vip",
+      kind: "add_to_list",
+      listId: DEFAULT_LIST_ID,
+      nextStepId: "step_exit",
+    },
+    {
+      id: "step_ab_reminder",
+      kind: "ab_split",
+      pathAStepId: "step_tag_welcomed",
+      pathBStepId: "step_exit",
+      percentageA: 50,
     },
     {
       id: "step_tag_welcomed",
@@ -501,25 +520,37 @@ export const createDefaultCaptureFixtures = ({
   ];
 
   const automationTrigger = {
-    kind: "list_joined",
-    listId: DEFAULT_LIST_ID,
-    reEntry: "once",
+    eventName: "checkout_started",
+    kind: "event_recorded",
+    reEntry: "when_not_active",
+  };
+
+  const automationGoal = {
+    conditions: [
+      {
+        eventName: "order_placed",
+        kind: "event_recorded",
+        propertyFilter: null,
+      },
+    ],
   };
 
   const automation = {
     createdAt: nowIso,
     draftDefinition: {
       entryStepId: "step_welcome_email",
+      goal: automationGoal,
       steps: automationSteps,
       trigger: automationTrigger,
     },
     id: DEFAULT_AUTOMATION_ID,
-    name: "Welcome series",
+    name: "Checkout recovery",
     providerConnectionId: DEFAULT_PROVIDER_ID,
     publishedVersion: {
       automationId: DEFAULT_AUTOMATION_ID,
       createdAt: nowIso,
       entryStepId: "step_welcome_email",
+      goal: automationGoal,
       id: DEFAULT_AUTOMATION_VERSION_ID,
       steps: automationSteps,
       trigger: automationTrigger,
@@ -539,7 +570,7 @@ export const createDefaultCaptureFixtures = ({
       publishedVersionId: automation.publishedVersionId,
       publishedVersionNumber: 1,
       status: automation.status,
-      triggerKind: "list_joined",
+      triggerKind: "event_recorded",
       updatedAt: nowIso,
     },
   ];
@@ -558,16 +589,36 @@ export const createDefaultCaptureFixtures = ({
     {
       automationId: DEFAULT_AUTOMATION_ID,
       entered: 418,
-      exited: 0,
+      exited: 126,
       failed: 0,
       sent: 0,
-      stepId: "step_wait_3d",
+      stepId: "step_wait_click",
       versionId: DEFAULT_AUTOMATION_VERSION_ID,
       waiting: 34,
     },
     {
       automationId: DEFAULT_AUTOMATION_ID,
-      entered: 384,
+      entered: 142,
+      exited: 0,
+      failed: 0,
+      sent: 0,
+      stepId: "step_add_vip",
+      versionId: DEFAULT_AUTOMATION_VERSION_ID,
+      waiting: 0,
+    },
+    {
+      automationId: DEFAULT_AUTOMATION_ID,
+      entered: 116,
+      exited: 0,
+      failed: 0,
+      sent: 0,
+      stepId: "step_ab_reminder",
+      versionId: DEFAULT_AUTOMATION_VERSION_ID,
+      waiting: 0,
+    },
+    {
+      automationId: DEFAULT_AUTOMATION_ID,
+      entered: 58,
       exited: 0,
       failed: 0,
       sent: 0,
@@ -580,9 +631,61 @@ export const createDefaultCaptureFixtures = ({
   const automationRuns = {
     next: null,
     previous: null,
-    runs: [],
+    runs: [
+      {
+        automationId: DEFAULT_AUTOMATION_ID,
+        completedAt: nowIso,
+        contactEmail: "marta.lindqvist@example.com",
+        contactId: "cnt_01h455vb4pex5vsknk084sn02q",
+        currentStepId: null,
+        exitDetail: "Goal met: event order_placed occurred.",
+        exitReason: "goal_met",
+        hopDepth: 0,
+        id: "aur_01h455vb4pex5vsknk084sn02q",
+        startedAt: nowIso,
+        status: "exited",
+        updatedAt: nowIso,
+        versionId: DEFAULT_AUTOMATION_VERSION_ID,
+        versionNumber: 1,
+        wakeAt: null,
+      },
+      {
+        automationId: DEFAULT_AUTOMATION_ID,
+        completedAt: null,
+        contactEmail: "devon.brooks@example.com",
+        contactId: "cnt_01h455vb4pex5vsknk084sn02r",
+        currentStepId: "step_wait_click",
+        exitDetail: null,
+        exitReason: null,
+        hopDepth: 0,
+        id: "aur_01h455vb4pex5vsknk084sn02r",
+        startedAt: nowIso,
+        status: "waiting",
+        updatedAt: nowIso,
+        versionId: DEFAULT_AUTOMATION_VERSION_ID,
+        versionNumber: 1,
+        wakeAt: periodEndIso,
+      },
+      {
+        automationId: DEFAULT_AUTOMATION_ID,
+        completedAt: nowIso,
+        contactEmail: "priya.nair@example.com",
+        contactId: "cnt_01h455vb4pex5vsknk084sn02s",
+        currentStepId: null,
+        exitDetail: null,
+        exitReason: null,
+        hopDepth: 0,
+        id: "aur_01h455vb4pex5vsknk084sn02s",
+        startedAt: nowIso,
+        status: "completed",
+        updatedAt: nowIso,
+        versionId: DEFAULT_AUTOMATION_VERSION_ID,
+        versionNumber: 1,
+        wakeAt: null,
+      },
+    ],
     start: 0,
-    total: 0,
+    total: 3,
     versions: [
       {
         id: DEFAULT_AUTOMATION_VERSION_ID,
@@ -1146,6 +1249,36 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (automationStepCountsMatch) {
       return json(route, fixtures.automationStepCounts);
+    }
+
+    if (p.endsWith("/events/names")) {
+      return json(route, [
+        { count: 148, name: "checkout_started" },
+        { count: 94, name: "order_placed" },
+        { count: 27, name: "plan_upgraded" },
+      ]);
+    }
+
+    const automationRunStepsMatch =
+      /\/automations\/(aut_[a-z0-9]+)\/runs\/(aur_[a-z0-9]+)\/steps$/u.exec(p);
+
+    if (automationRunStepsMatch) {
+      return json(route, [
+        {
+          detail: "Sent email to marta.lindqvist@example.com.",
+          executedAt: fixtures.automation.updatedAt,
+          id: "ars_01h455vb4pex5vsknk084sn02q",
+          stepId: "step_welcome_email",
+          status: "completed",
+        },
+        {
+          detail: "Goal met: event order_placed occurred.",
+          executedAt: fixtures.automation.updatedAt,
+          id: "ars_01h455vb4pex5vsknk084sn02r",
+          stepId: "step_wait_click",
+          status: "skipped",
+        },
+      ]);
     }
 
     const automationRunsMatch = /\/automations\/(aut_[a-z0-9]+)\/runs$/u.exec(p);

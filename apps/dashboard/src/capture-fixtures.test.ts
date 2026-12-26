@@ -111,13 +111,20 @@ describe("capture-built.mjs default fixtures", () => {
     );
 
     expect({
+      automationGoalConditions:
+        decoded.automation.draftDefinition.goal?.conditions.length ?? 0,
+      automationGoalMetRuns: decoded.automationRuns.runs.filter(
+        (run) => run.exitReason === "goal_met"
+      ).length,
       automationSteps: decoded.automation.draftDefinition.steps.length,
       breakdownOrgs: decoded.billing.usage?.organizationBreakdown?.length ?? 0,
       hasPublishedAutomation: decoded.automation.publishedVersion !== null,
       hosted: decoded.instance.hosted,
       organizations: decoded.organizations.length,
     }).toStrictEqual({
-      automationSteps: 4,
+      automationGoalConditions: 1,
+      automationGoalMetRuns: 1,
+      automationSteps: 6,
       breakdownOrgs: 2,
       hasPublishedAutomation: true,
       hosted: true,

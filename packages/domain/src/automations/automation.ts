@@ -6,6 +6,7 @@ import {
   CampaignPreheader,
   CampaignSubject,
 } from "../campaigns/campaign-content.ts";
+import { EventProperties } from "../contacts/contact-event.ts";
 import {
   AutomationIdSchema,
   AutomationVersionIdSchema,
@@ -22,6 +23,7 @@ import { SuppressionReasonSchema } from "../suppressions/suppression-reason.ts";
 import { MAX_TEMPLATE_TEXT_BYTES } from "../templates/template-content.ts";
 import {
   AutomationDefinitionSchema,
+  AutomationGoalSchema,
   AutomationName,
   AutomationStatusSchema,
   AutomationStepSchema,
@@ -36,6 +38,7 @@ export class AutomationVersion extends Schema.Class<AutomationVersion>(
   automationId: AutomationIdSchema,
   createdAt: Schema.DateTimeUtc,
   entryStepId: StepIdSchema,
+  goal: Schema.optionalKey(Schema.NullOr(AutomationGoalSchema)),
   id: AutomationVersionIdSchema,
   steps: Schema.Array(AutomationStepSchema),
   trigger: AutomationTriggerSchema,
@@ -95,10 +98,20 @@ const AutomationSimulationVersionSchema = Schema.Literals([
   "live",
 ]).annotate({ identifier: "AutomationSimulationVersion" });
 
+const AutomationSimulationWaitOutcomeSchema = Schema.Literals([
+  "matched",
+  "timeout",
+]).annotate({ identifier: "AutomationSimulationWaitOutcome" });
+
 /** Input payload for dry-running an Automation for a single Contact. */
 export const AutomationSimulationRequest = Schema.Struct({
   contactId: ContactIdSchema,
+  eventProperties: Schema.optionalKey(EventProperties),
+  goalEventMet: Schema.optionalKey(Schema.Boolean),
   version: Schema.optionalKey(AutomationSimulationVersionSchema),
+  waitForEventOutcome: Schema.optionalKey(
+    AutomationSimulationWaitOutcomeSchema
+  ),
 }).annotate({ identifier: "AutomationSimulationRequest" });
 
 /** Outcome recorded for each simulated Step in an Automation dry run. */
@@ -106,9 +119,14 @@ export const AutomationSimulationOutcomeSchema = Schema.Literals([
   "enters",
   "would-send",
   "waiting",
+  "matched",
+  "timed-out",
   "yes-branch",
   "no-branch",
+  "path-a",
+  "path-b",
   "would-apply",
+  "goal-met",
   "exits",
   "skipped",
   "stopped",
@@ -118,16 +136,29 @@ const AutomationSimulationStepKindSchema = Schema.Literals([
   "trigger",
   "send",
   "wait",
+  "wait_for_event",
   "branch",
+  "ab_split",
   "add_tag",
   "remove_tag",
+  "add_to_list",
+  "remove_from_list",
   "update_field",
+  "goal",
   "exit",
 ]).annotate({ identifier: "AutomationSimulationStepKind" });
+
+/** Rendered email preview emitted for simulated `send` Steps with merge tags substituted. */
+export const AutomationSimulationEmailPreview = Schema.Struct({
+  preheader: Schema.NullOr(Schema.String),
+  subject: Schema.String,
+  text: Schema.String,
+}).annotate({ identifier: "AutomationSimulationEmailPreview" });
 
 /** One traced step emitted by an Automation dry-run simulation. */
 export const AutomationSimulationStep = Schema.Struct({
   detail: Schema.String,
+  emailPreview: Schema.optionalKey(AutomationSimulationEmailPreview),
   kind: AutomationSimulationStepKindSchema,
   outcome: AutomationSimulationOutcomeSchema,
   stepId: Schema.NullOr(StepIdSchema),
@@ -141,6 +172,7 @@ export class AutomationSimulationResult extends Schema.Class<AutomationSimulatio
   contactEmail: MailAddress,
   contactId: ContactIdSchema,
   eligible: Schema.Boolean,
+  goalSummary: Schema.optionalKey(Schema.NullOr(Schema.String)),
   optedOut: Schema.Boolean,
   steps: Schema.Array(AutomationSimulationStep),
   stopReason: Schema.NullOr(Schema.String),
@@ -167,6 +199,7 @@ const OptionalTestPlainText = Schema.NullOr(
  * optional overrides so unsaved edits in the builder can be tested directly.
  */
 export const AutomationTestSendRequest = Schema.Struct({
+  eventProperties: Schema.optionalKey(EventProperties),
   fromEmail: Schema.optionalKey(MailAddress),
   fromName: Schema.optionalKey(Schema.NullOr(SenderNameInput)),
   html: Schema.optionalKey(CampaignHtml),

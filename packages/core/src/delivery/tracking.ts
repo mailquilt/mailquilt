@@ -22,7 +22,10 @@ import { Context, Effect, Option, Predicate, Result, Schema } from "effect";
 import type { DateTime } from "effect";
 import { Url } from "effect/http";
 
-import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import {
+  emitAutomationTrigger,
+  wakeAutomationDeliveryWait,
+} from "../automations/automation-triggers.ts";
 import {
   DeploymentMode,
   PublicPagesUrl,
@@ -214,21 +217,28 @@ export type TrackingEventInput =
 /** One tracking event confirmed persisted against an existing recipient or delivery row. */
 export type RecordedTrackingEvent =
   | {
+      readonly automationRunId?: AutomationRunId | undefined;
+      readonly automationStepId?: StepId | undefined;
       readonly contactId: ContactId;
+      readonly deliveryId?: string | null | undefined;
       readonly kind: "open";
       readonly likelyMachineOpen: boolean;
     }
   | {
+      readonly automationRunId?: AutomationRunId | undefined;
+      readonly automationStepId?: StepId | undefined;
       readonly botReasons: readonly ClickBotReason[];
       readonly botScore: number;
       readonly classification: ClickClassification;
       readonly contactId: ContactId;
+      readonly deliveryId?: string | null | undefined;
       readonly kind: "click";
       readonly url: string;
     };
 
 /** Result of recording an open event, carrying whether it matched machine-open heuristics. */
 export interface RecordedOpenResult {
+  readonly deliveryId?: string | null | undefined;
   readonly likelyMachineOpen: boolean;
   readonly recorded: boolean;
 }
@@ -238,6 +248,7 @@ export interface RecordedClickResult {
   readonly botReasons: readonly ClickBotReason[];
   readonly botScore: number;
   readonly classification: ClickClassification;
+  readonly deliveryId?: string | null | undefined;
   readonly recorded: boolean;
 }
 
@@ -773,6 +784,17 @@ export const recordVerifiedOpen = (
     const result = yield* recordOpenForTarget(target, context);
 
     if (result.recorded) {
+      if ("automationRunId" in target) {
+        yield* wakeAutomationDeliveryWait({
+          automationRunId: target.automationRunId,
+          automationStepId: target.automationStepId,
+          contactId: target.contactId,
+          deliveryId: result.deliveryId ?? null,
+          kind: "opened_step",
+          likelyMachineOpen: result.likelyMachineOpen,
+        }).pipe(inOrganizationOf(target));
+      }
+
       yield* emitAutomationTrigger({
         contactId: target.contactId,
         kind: "email_opened",
@@ -830,6 +852,18 @@ export const recordVerifiedClick = (
     }
 
     if (result.recorded && result.classification === "human") {
+      if ("automationRunId" in target) {
+        yield* wakeAutomationDeliveryWait({
+          automationRunId: target.automationRunId,
+          automationStepId: target.automationStepId,
+          classification: result.classification,
+          contactId: target.contactId,
+          deliveryId: result.deliveryId ?? null,
+          kind: "clicked_step",
+          url: target.url,
+        }).pipe(inOrganizationOf(target));
+      }
+
       yield* emitAutomationTrigger({
         contactId: target.contactId,
         kind: "link_clicked",

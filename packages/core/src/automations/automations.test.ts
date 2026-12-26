@@ -70,6 +70,7 @@ const makeRun = () =>
     automationStatus: "active",
     contactId: CONTACT_ID,
     currentStepId: SEND_STEP_ID,
+    goal: null,
     hopDepth: 0,
     organizationName: "Acme",
     postalAddress: "123 Main St",

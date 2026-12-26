@@ -11,13 +11,41 @@ import {
 import type { HtmlScanState } from "../shared/html-scan.ts";
 
 const isString = Schema.is(Schema.String);
+const isNumber = Schema.is(Schema.Number);
+const isBoolean = Schema.is(Schema.Boolean);
+
+/** Scalar, array, or nested record value carried by an Event payload for `{{ event.* }}` merge tags. */
+export type MergeTagEventValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly MergeTagEventValue[]
+  | { readonly [key: string]: MergeTagEventValue };
+
+/** Event properties object available to `{{ event.* }}` merge tags. */
+export interface MergeTagEventData {
+  readonly [key: string]: MergeTagEventValue;
+}
+
+const isEventRecord = (value: MergeTagEventValue): value is MergeTagEventData =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const FORBIDDEN_EVENT_PATH_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 /**
- * Contact values available when personalizing a Campaign's subject, HTML, or
- * plain-text body with merge tags.
+ * Contact and Event values available when personalizing a Campaign or
+ * Automation email's subject, preheader, HTML, or plain-text body with merge
+ * tags.
  */
 export interface MergeTagContext {
   readonly email?: string | null | undefined;
+  readonly event?: MergeTagEventData | null | undefined;
   readonly fields?:
     | Readonly<Record<string, ContactFieldValue | null | undefined>>
     | undefined;
@@ -25,6 +53,7 @@ export interface MergeTagContext {
 
 interface ParsedTag {
   readonly end: number;
+  readonly eventPath?: readonly string[] | undefined;
   readonly explicitField: boolean;
   readonly fallback: string | null;
   readonly key: string;
@@ -75,6 +104,65 @@ const isAsciiLetter = (code: number) =>
 
 const isAsciiIdentifierChar = (code: number) =>
   isAsciiLetter(code) || (code >= 0x30 && code <= 0x39) || code === 0x5f;
+
+const isEventSegmentChar = (code: number) =>
+  isAsciiIdentifierChar(code) || code === 0x2d;
+
+const MAX_EVENT_PATH_SEGMENTS = 8;
+
+const scanEventSegment = (input: string, start: number) => {
+  if (start >= input.length) {
+    return null;
+  }
+
+  const firstCode = input.codePointAt(start) ?? 0;
+
+  if (
+    !isAsciiLetter(firstCode) &&
+    firstCode !== 0x5f &&
+    !(firstCode >= 0x30 && firstCode <= 0x39)
+  ) {
+    return null;
+  }
+
+  let pos = start + 1;
+
+  while (
+    pos < input.length &&
+    isEventSegmentChar(input.codePointAt(pos) ?? 0)
+  ) {
+    pos += 1;
+  }
+
+  return {
+    end: pos,
+    value: input.slice(start, pos),
+  };
+};
+
+const scanEventPath = (input: string, start: number) => {
+  const segments: string[] = [];
+  let pos = start;
+
+  while (segments.length < MAX_EVENT_PATH_SEGMENTS) {
+    const seg = scanEventSegment(input, pos);
+
+    if (seg === null) {
+      return null;
+    }
+
+    segments.push(seg.value);
+    pos = seg.end;
+
+    if (input[pos] !== ".") {
+      return { end: pos, segments };
+    }
+
+    pos += 1;
+  }
+
+  return null;
+};
 
 const skipSpaces = (input: string, start: number) => {
   let pos = start;
@@ -193,6 +281,7 @@ const scanTag = (input: string, openIndex: number) => {
 
   let key = first.value;
   let explicitField = false;
+  let eventPath: readonly string[] | undefined;
   pos = first.end;
 
   if (key === "field" && input[pos] === ".") {
@@ -205,6 +294,16 @@ const scanTag = (input: string, openIndex: number) => {
     key = nested.value;
     explicitField = true;
     pos = nested.end;
+  } else if (key === "event" && input[pos] === ".") {
+    const scannedPath = scanEventPath(input, pos + 1);
+
+    if (scannedPath === null) {
+      return null;
+    }
+
+    eventPath = scannedPath.segments;
+    key = scannedPath.segments.join(".");
+    pos = scannedPath.end;
   }
 
   pos = skipSpaces(input, pos);
@@ -212,6 +311,7 @@ const scanTag = (input: string, openIndex: number) => {
   if (input.startsWith("}}", pos)) {
     return {
       end: pos + 2,
+      eventPath,
       explicitField,
       fallback: null,
       key,
@@ -254,6 +354,7 @@ const scanTag = (input: string, openIndex: number) => {
 
   return {
     end: pos + 2,
+    eventPath,
     explicitField,
     fallback,
     key,
@@ -272,7 +373,98 @@ const formatValue = (value: ContactFieldValue | null | undefined) => {
   return String(value);
 };
 
+const formatEventValue = (value: MergeTagEventValue) => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  if (isString(value)) {
+    return value.trim().length === 0 ? null : value;
+  }
+
+  if (isNumber(value)) {
+    return Number.isFinite(value) ? String(value) : null;
+  }
+
+  if (isBoolean(value)) {
+    return String(value);
+  }
+
+  return null;
+};
+
+const lookupOwnProperty = (record: MergeTagEventData, segment: string) => {
+  if (FORBIDDEN_EVENT_PATH_KEYS.has(segment)) {
+    return { found: false as const, value: undefined };
+  }
+
+  if (Object.hasOwn(record, segment)) {
+    return { found: true as const, value: record[segment] };
+  }
+
+  const lower = segment.toLowerCase();
+
+  for (const key of Object.keys(record)) {
+    if (!FORBIDDEN_EVENT_PATH_KEYS.has(key) && key.toLowerCase() === lower) {
+      return { found: true as const, value: record[key] };
+    }
+  }
+
+  return { found: false as const, value: undefined };
+};
+
+const resolveEventPathValue = (
+  event: MergeTagEventData | null | undefined,
+  path: readonly string[]
+) => {
+  if (event === null || event === undefined || path.length === 0) {
+    return null;
+  }
+
+  for (const segment of path) {
+    if (
+      FORBIDDEN_EVENT_PATH_KEYS.has(segment) ||
+      FORBIDDEN_EVENT_PATH_KEYS.has(segment.toLowerCase())
+    ) {
+      return null;
+    }
+  }
+
+  if (path.length > 1) {
+    const joined = path.join(".");
+    const direct = lookupOwnProperty(event, joined);
+
+    if (direct.found) {
+      return formatEventValue(direct.value);
+    }
+  }
+
+  let current: MergeTagEventValue = event;
+
+  for (const segment of path) {
+    if (!isEventRecord(current)) {
+      return null;
+    }
+
+    const next = lookupOwnProperty(current, segment);
+
+    if (!next.found) {
+      return null;
+    }
+
+    current = next.value;
+  }
+
+  return formatEventValue(current);
+};
+
 const resolveTagValue = (tag: ParsedTag, context: MergeTagContext) => {
+  if (tag.eventPath !== undefined) {
+    const resolved = resolveEventPathValue(context.event, tag.eventPath);
+
+    return resolved ?? tag.fallback ?? "";
+  }
+
   if (!tag.explicitField && tag.key === "email") {
     const email = formatValue(context.email);
 
@@ -502,6 +694,7 @@ const STATE_INVARIANT_HTML_MODES = new Set<HtmlScanState["mode"]>([
 /** One pre-parsed merge tag span inside an HTML template, with its HTML5 attribute context. */
 export interface CompiledHtmlMergeTag {
   readonly end: number;
+  readonly eventPath?: readonly string[] | undefined;
   readonly explicitField: boolean;
   readonly fallback: string | null;
   readonly key: string;
@@ -559,6 +752,7 @@ export const compileHtmlMergeTags = (template: string) => {
 
     tags.push({
       end: parsed.end,
+      eventPath: parsed.eventPath,
       explicitField: parsed.explicitField,
       fallback: parsed.fallback,
       key: parsed.key,
@@ -660,6 +854,7 @@ export const renderCompiledHtmlMergeTags = (
 /** One pre-parsed merge tag span inside a subject line template. */
 interface CompiledSubjectMergeTag {
   readonly end: number;
+  readonly eventPath?: readonly string[] | undefined;
   readonly explicitField: boolean;
   readonly fallback: string | null;
   readonly key: string;
@@ -700,6 +895,7 @@ const compilePlainMergeTags = (template: string) => {
 
     tags.push({
       end: parsed.end,
+      eventPath: parsed.eventPath,
       explicitField: parsed.explicitField,
       fallback: parsed.fallback,
       key: parsed.key,

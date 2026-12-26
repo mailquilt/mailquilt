@@ -80,6 +80,7 @@ interface InsertedBatchLinkClickRow {
 }
 
 interface TrackingAutomationDeliveryRow {
+  readonly delivery_id: string | null;
   readonly provider_message_id: string | null;
   readonly opened_at: Date | null;
   readonly human_opened_at: Date | null;
@@ -91,6 +92,7 @@ interface TrackingAutomationDeliveryRow {
 interface BatchAutomationDeliveryRow {
   readonly clicked_at: Date | null;
   readonly contact_id: string;
+  readonly delivery_id: string | null;
   readonly human_clicked_at: Date | null;
   readonly human_opened_at: Date | null;
   readonly opened_at: Date | null;
@@ -1381,6 +1383,7 @@ const persistAutomationBatch = (
           ad.run_id,
           ad.step_id,
           ad.contact_id,
+          ad.delivery_id,
           ad.provider_message_id,
           ad.sent_at,
           ad.opened_at,
@@ -1474,7 +1477,10 @@ const persistAutomationBatch = (
 
         engagement.touchedOpen = true;
         recorded.push({
+          automationRunId: event.target.automationRunId,
+          automationStepId: event.target.automationStepId,
           contactId: event.target.contactId,
+          deliveryId: delivery.delivery_id,
           kind: "open",
           likelyMachineOpen,
         });
@@ -1527,10 +1533,13 @@ const persistAutomationBatch = (
       }
 
       recorded.push({
+        automationRunId: event.target.automationRunId,
+        automationStepId: event.target.automationStepId,
         botReasons: classified.botReasons,
         botScore: classified.botScore,
         classification: classified.classification,
         contactId: event.target.contactId,
+        deliveryId: delivery.delivery_id,
         kind: "click",
         url: event.target.url,
       });
@@ -2111,7 +2120,7 @@ export const TrackingEventsLive = Layer.effect(
 
             const { rows } =
               yield* db.execute<TrackingAutomationDeliveryRow>(sql`
-                select provider_message_id, opened_at, human_opened_at, clicked_at, sent_at
+                select delivery_id, provider_message_id, opened_at, human_opened_at, clicked_at, sent_at
                 from automation_deliveries
                 where organization_id = ${organization}
                   and run_id = ${runId}
@@ -2193,6 +2202,7 @@ export const TrackingEventsLive = Layer.effect(
             `);
 
             return {
+              deliveryId: delivery.delivery_id,
               likelyMachineOpen,
               recorded: true,
             } satisfies RecordedOpenResult;
@@ -2215,7 +2225,7 @@ export const TrackingEventsLive = Layer.effect(
 
             const { rows } =
               yield* db.execute<TrackingAutomationDeliveryRow>(sql`
-                select provider_message_id, opened_at, human_opened_at, clicked_at, human_clicked_at, sent_at
+                select delivery_id, provider_message_id, opened_at, human_opened_at, clicked_at, human_clicked_at, sent_at
                 from automation_deliveries
                 where organization_id = ${organization}
                   and run_id = ${runId}
@@ -2281,6 +2291,7 @@ export const TrackingEventsLive = Layer.effect(
                 botReasons: classified.botReasons,
                 botScore: classified.botScore,
                 classification: classified.classification,
+                deliveryId: delivery.delivery_id,
                 recorded: true,
               } satisfies RecordedClickResult;
             }
@@ -2338,6 +2349,7 @@ export const TrackingEventsLive = Layer.effect(
               botReasons: classified.botReasons,
               botScore: classified.botScore,
               classification: classified.classification,
+              deliveryId: delivery.delivery_id,
               recorded: true,
             } satisfies RecordedClickResult;
           })

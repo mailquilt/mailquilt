@@ -11,6 +11,7 @@ import {
   Automation,
   AutomationDefinitionSchema,
   AutomationDraftSchema,
+  AutomationGoalSchema,
   AutomationInvalidDefinition,
   AutomationNotFound,
   AutomationNotPublishable,
@@ -29,6 +30,7 @@ import {
   collectAutomationReferences,
   ContactFieldNotFound,
   ContactFieldTypeSchema,
+  EventPropertyFilterSchema,
   ListNotFound,
   PostalAddressRequired,
   ProviderConnectionNotFound,
@@ -72,9 +74,23 @@ const AutomationTriggerContextJson = makeJsonbCodec(
   AutomationTriggerContextSchema
 );
 
+const AutomationGoalJson = makeJsonbCodec(Schema.NullOr(AutomationGoalSchema));
+
+const EventPropertyFilterJson = makeJsonbCodec(
+  Schema.NullOr(EventPropertyFilterSchema)
+);
+
 export const decodeAutomationTrigger = AutomationTriggerJson.decode;
 
 export const encodeAutomationTriggerJson = AutomationTriggerJson.encode;
+
+export const decodeAutomationGoal = AutomationGoalJson.decode;
+
+export const encodeAutomationGoalJson = AutomationGoalJson.encode;
+
+export const decodeEventPropertyFilter = EventPropertyFilterJson.decode;
+
+export const encodeEventPropertyFilterJson = EventPropertyFilterJson.encode;
 
 export const encodeAutomationStepsJson = AutomationStepsJson.encode;
 
@@ -133,21 +149,52 @@ const isNumber = Schema.is(Schema.Number);
 export const normalizeDraftSteps = (
   steps: AutomationDraft["definition"]["steps"]
 ) =>
-  steps.map((step) =>
-    step.kind === "send"
-      ? {
-          ...step,
-          document: step.document ?? null,
-          preheader: step.preheader ?? null,
-        }
-      : step
-  ) satisfies AutomationStep[];
+  steps.map((step) => {
+    if (step.kind === "send") {
+      return {
+        ...step,
+        document: step.document ?? null,
+        preheader: step.preheader ?? null,
+      };
+    }
+
+    if (step.kind === "wait_for_event") {
+      return step.condition.kind === "event_recorded"
+        ? {
+            ...step,
+            condition: {
+              ...step.condition,
+              propertyFilter: step.condition.propertyFilter ?? null,
+            },
+          }
+        : {
+            ...step,
+            condition: step.condition,
+          };
+    }
+
+    return step;
+  }) satisfies AutomationStep[];
+
+const normalizeDraftGoal = (goal: AutomationDraft["definition"]["goal"]) => {
+  if (goal === undefined || goal === null) {
+    return null;
+  }
+
+  return {
+    conditions: goal.conditions.map((condition) => ({
+      ...condition,
+      propertyFilter: condition.propertyFilter ?? null,
+    })),
+  };
+};
 
 export const normalizeDraftDefinition = (
   definition: AutomationDraft["definition"]
 ) =>
   ({
     ...definition,
+    goal: normalizeDraftGoal(definition.goal),
     steps: normalizeDraftSteps(definition.steps),
   }) satisfies AutomationDefinition;
 
@@ -358,11 +405,19 @@ export const persistPublishedVersion = (
       input.draft.trigger
     ).pipe(Effect.orDie);
 
+    const normalizedGoal = normalizeDraftGoal(input.draft.goal);
+
+    const encodedGoal =
+      normalizedGoal === null
+        ? null
+        : yield* encodeAutomationGoalJson(normalizedGoal).pipe(Effect.orDie);
+
     yield* db
       .insert(automationVersions)
       .values({
         automationId: input.automationId,
         entryStepId: input.entryStepId,
+        goal: encodedGoal,
         id: input.versionId,
         organizationId: input.organization,
         steps: encodedSteps,
@@ -570,6 +625,7 @@ export const loadAutomationById = (
           automationId: automationVersions.automationId,
           createdAt: automationVersions.createdAt,
           entryStepId: automationVersions.entryStepId,
+          goal: automationVersions.goal,
           id: automationVersions.id,
           steps: automationVersions.steps,
           trigger: automationVersions.trigger,
@@ -590,10 +646,16 @@ export const loadAutomationById = (
           Effect.orDie
         );
 
+        const versionGoal =
+          ver.goal === null || ver.goal === undefined
+            ? null
+            : yield* decodeAutomationGoal(ver.goal).pipe(Effect.orDie);
+
         publishedVersion = yield* decodeAutomationVersion({
           automationId: ver.automationId,
           createdAt: DateTime.fromDateUnsafe(ver.createdAt),
           entryStepId: ver.entryStepId,
+          goal: versionGoal,
           id: ver.id,
           steps: versionSteps,
           trigger: ver.trigger,

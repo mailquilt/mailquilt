@@ -96,15 +96,24 @@ const RUN_STEP_STATUS_LABELS: Record<AutomationRunStepStatus, string> = {
 const isRunStatus = (value: string): value is AutomationRunStatus =>
   RUN_STATUSES.some((candidate) => candidate === value);
 
+const runStatusText = (run: AutomationRun) =>
+  run.status === "exited" && run.exitReason === "goal_met"
+    ? "Goal met"
+    : RUN_STATUS_ITEMS[run.status];
+
 const stepLabelById = (
   stepId: StepId | null,
   steps: readonly AutomationStep[],
   lookup: AutomationLookup,
-  runStatus?: AutomationRunStatus
+  run?: Pick<AutomationRun, "exitReason" | "status">
 ) => {
   if (stepId === null) {
-    if (runStatus !== undefined) {
-      return RUN_STATUS_ITEMS[runStatus];
+    if (run !== undefined) {
+      if (run.status === "exited" && run.exitReason === "goal_met") {
+        return "Goal met";
+      }
+
+      return RUN_STATUS_ITEMS[run.status];
     }
 
     return "Completed";
@@ -249,7 +258,7 @@ const runTimingLabel = (run: AutomationRun) => {
   }
 
   if (run.completedAt !== null) {
-    return `${RUN_STATUS_ITEMS[run.status]} ${formatDateTime(run.completedAt)}`;
+    return `${runStatusText(run)} ${formatDateTime(run.completedAt)}`;
   }
 
   return null;
@@ -304,7 +313,7 @@ const RunInspectorHeader = ({
         <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
       </Link>
       <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
-        <RunStatusLabel status={run.status} />
+        <RunStatusLabel exitReason={run.exitReason} status={run.status} />
         <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
           v{run.versionNumber}
         </span>
@@ -314,6 +323,11 @@ const RunInspectorHeader = ({
           </span>
         ) : null}
       </div>
+      {run.exitDetail === null || run.exitDetail === undefined ? null : (
+        <p className="mt-1.5 text-xs leading-relaxed break-words text-kumo-subtle">
+          {run.exitDetail}
+        </p>
+      )}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-kumo-subtle tabular-nums">
         <span>Started {formatDay(run.startedAt)}</span>
         {run.status === "waiting" && run.wakeAt !== null ? (
@@ -321,7 +335,7 @@ const RunInspectorHeader = ({
         ) : null}
         {run.completedAt === null ? null : (
           <span>
-            {RUN_STATUS_ITEMS[run.status]} {formatDateTime(run.completedAt)}
+            {runStatusText(run)} {formatDateTime(run.completedAt)}
           </span>
         )}
       </div>
@@ -1234,7 +1248,7 @@ export const AutomationRunsView = ({
                     run.currentStepId,
                     allSteps,
                     lookup,
-                    run.status
+                    run
                   );
 
                   const updatedText = formatDay(run.updatedAt);
@@ -1250,7 +1264,7 @@ export const AutomationRunsView = ({
                       <div className="min-w-0" role="cell">
                         <button
                           aria-current={isSelected ? "true" : undefined}
-                          aria-label={`Inspect run for ${run.contactEmail}, ${RUN_STATUS_ITEMS[run.status]}`}
+                          aria-label={`Inspect run for ${run.contactEmail}, ${runStatusText(run)}`}
                           className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
                           onClick={(event) => {
                             selectedRowRef.current = event.currentTarget;
@@ -1278,7 +1292,10 @@ export const AutomationRunsView = ({
                         className="flex flex-col items-end sm:items-start"
                         role="cell"
                       >
-                        <RunStatusLabel status={run.status} />
+                        <RunStatusLabel
+                          exitReason={run.exitReason}
+                          status={run.status}
+                        />
                         <span className="mt-0.5 hidden flex-wrap items-center gap-x-1.5 text-xs text-kumo-subtle tabular-nums sm:inline-flex 2xl:hidden">
                           <span>v{run.versionNumber}</span>
                           {run.hopDepth > 0 ? (

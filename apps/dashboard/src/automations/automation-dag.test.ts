@@ -653,7 +653,10 @@ describe("Reordering steps in an automation definition", () => {
       movedDown.steps.map((step) => ({
         id: step.id,
         next:
-          step.kind === "exit" || step.kind === "branch"
+          step.kind === "exit" ||
+          step.kind === "branch" ||
+          step.kind === "wait_for_event" ||
+          step.kind === "ab_split"
             ? null
             : step.nextStepId,
       }))

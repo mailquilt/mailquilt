@@ -7,6 +7,8 @@ import type {
   CompiledTextMergeTemplate,
   ContactFields,
   ContactId,
+  MergeTagEventData,
+  MergeTagEventValue,
   OrganizationId,
   RecipientLocale,
   StepId,
@@ -284,8 +286,30 @@ const precompileMergeTagPlainText = (
 
 const isString = Schema.is(Schema.String);
 
+const isRecordValue = (value: MergeTagEventValue): value is MergeTagEventData =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const hasLineBreaksInRecord = (record: MergeTagEventData, depth = 0) => {
+  if (depth > 8) {
+    return true;
+  }
+
+  for (const value of Object.values(record)) {
+    if (isString(value) && LINE_BREAK_PATTERN.test(value)) {
+      return true;
+    }
+
+    if (isRecordValue(value) && hasLineBreaksInRecord(value, depth + 1)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 const hasLineBreaksInContext = (context: {
   readonly email: string;
+  readonly event?: MergeTagEventData | null | undefined;
   readonly fields: ContactFields;
 }) => {
   if (LINE_BREAK_PATTERN.test(context.email)) {
@@ -296,6 +320,14 @@ const hasLineBreaksInContext = (context: {
     if (isString(value) && LINE_BREAK_PATTERN.test(value)) {
       return true;
     }
+  }
+
+  if (
+    context.event !== undefined &&
+    context.event !== null &&
+    hasLineBreaksInRecord(context.event)
+  ) {
+    return true;
   }
 
   return false;
@@ -371,6 +403,7 @@ const renderPrecompiledPlainText = (
   template: PrecompiledTextTemplate,
   context: {
     readonly email: string;
+    readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
   }
 ) => {
@@ -747,7 +780,11 @@ const resolveStaticPreheader = (
 
 const resolveRenderedPreheader = (
   compiled: CompiledCampaignTemplate,
-  mergeContext: { readonly email: string; readonly fields: ContactFields }
+  mergeContext: {
+    readonly email: string;
+    readonly event?: MergeTagEventData | null | undefined;
+    readonly fields: ContactFields;
+  }
 ) => {
   if (compiled.sharedPreheader !== null) {
     return compiled.sharedPreheader;
@@ -823,6 +860,7 @@ const nextMergeTagReplacement = (
   htmlLength: number,
   mergeContext: {
     readonly email: string;
+    readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
   },
   state: {
@@ -877,6 +915,7 @@ const renderSinglePassHtml = (
   compiled: CompiledCampaignTemplate,
   mergeContext: {
     readonly email: string;
+    readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
   },
   trackingTarget: OpenTrackingTarget
@@ -986,6 +1025,7 @@ const renderCompiledEmailForTarget = (
   input: {
     readonly addressLine: string | null;
     readonly email: string;
+    readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
     readonly legalFooter?: string | null | undefined;
     readonly locale?: RecipientLocale | undefined;
@@ -997,6 +1037,7 @@ const renderCompiledEmailForTarget = (
   Effect.gen(function* renderRecipientEmail() {
     const mergeContext = {
       email: input.email,
+      event: input.event,
       fields: input.fields,
     };
 
@@ -1175,6 +1216,7 @@ export const renderCompiledAutomationEmail = (
     readonly automationStepId: StepId;
     readonly contactId: ContactId;
     readonly email: string;
+    readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
     readonly legalFooter?: string | null | undefined;
     readonly locale?: RecipientLocale | undefined;
@@ -1186,6 +1228,7 @@ export const renderCompiledAutomationEmail = (
   renderCompiledEmailForTarget(compiled, {
     addressLine: input.addressLine,
     email: input.email,
+    event: input.event,
     fields: input.fields,
     legalFooter: input.legalFooter,
     locale: input.locale,

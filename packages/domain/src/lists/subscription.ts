@@ -17,6 +17,7 @@ export type SubscriptionStatus = typeof SubscriptionStatusSchema.Type;
 
 const ConsentSourceSchema = Schema.Literals([
   "api",
+  "automation",
   "double-opt-in",
   "import",
   "incoming-webhook",

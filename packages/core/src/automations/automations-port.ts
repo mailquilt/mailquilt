@@ -2,6 +2,7 @@ import type {
   Automation,
   AutomationArchived,
   AutomationDraft,
+  AutomationGoal,
   AutomationId,
   AutomationInvalidDefinition,
   AutomationNotActive,
@@ -24,6 +25,7 @@ import type {
   AutomationTriggerContext,
   AutomationVersionId,
   AutomationVersionNotFound,
+  ClickClassification,
   ContactFieldNotFound,
   ContactFields,
   ContactId,
@@ -41,6 +43,7 @@ import type {
   TagId,
   TagNotFound,
   TrackingDomainRequired,
+  WaitForEventCondition,
 } from "@repo/domain";
 import { Context } from "effect";
 import type { DateTime, Effect, Option } from "effect";
@@ -111,6 +114,49 @@ export interface EnrolledAutomationRun {
   readonly runId: AutomationRunId;
 }
 
+/** One Run woken from a `wait_for_event` Step to be queued onto `send-automation`. */
+export interface WokenAutomationRun {
+  readonly nextStepId: StepId;
+  readonly runId: AutomationRunId;
+}
+
+/** Delivery-scoped open or click signal used to wake `wait_for_event` Steps on this Run (ADR 0035). */
+export type AutomationDeliveryInteractionSignal =
+  | {
+      readonly automationRunId: AutomationRunId;
+      readonly automationStepId: StepId;
+      readonly contactId: ContactId;
+      readonly deliveryId: string | null;
+      readonly kind: "opened_step";
+      readonly likelyMachineOpen: boolean;
+    }
+  | {
+      readonly automationRunId: AutomationRunId;
+      readonly automationStepId: StepId;
+      readonly classification: ClickClassification;
+      readonly contactId: ContactId;
+      readonly deliveryId: string | null;
+      readonly kind: "clicked_step";
+      readonly url: string;
+    };
+
+/** Outcome of entering a `wait_for_event` Step. */
+export type EnterWaitForEventResult =
+  | { readonly _tag: "waiting" }
+  | { readonly _tag: "matched"; readonly nextStepId: StepId | null }
+  | { readonly _tag: "missing_delivery"; readonly nextStepId: StepId | null }
+  | { readonly _tag: "noop" };
+
+/** Outcome of executing an `add_to_list` or `remove_from_list` Step. */
+export type ListStepOutcome =
+  | { readonly _tag: "already_executed" }
+  | {
+      readonly _tag: "applied";
+      readonly changed: boolean;
+      readonly pendingConfirmation?: boolean;
+    }
+  | { readonly _tag: "skipped"; readonly detail: string };
+
 /** One paused Run that needs re-scheduling or immediate catch-up on resume. */
 export interface ResumedAutomationRun {
   readonly currentStepId: StepId | null;
@@ -125,6 +171,7 @@ export interface LoadedAutomationRun {
   readonly automationStatus: "draft" | "active" | "paused" | "archived";
   readonly contactId: ContactId;
   readonly currentStepId: StepId | null;
+  readonly goal: AutomationGoal | null;
   readonly hopDepth: number;
   readonly organizationName: string;
   readonly postalAddress: string | null;
@@ -332,6 +379,37 @@ export class Automations extends Context.Service<
         runs: readonly EnrolledAutomationRun[]
       ) => Effect.Effect<void>
     ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Deterministically exits active or waiting Runs whose published version
+     * declares an Exit-on-Event Goal matching `signal` (ADR 0035).
+     */
+    readonly exitRunsMatchingGoal?: (
+      signal: Extract<
+        AutomationTriggerSignal,
+        { readonly kind: "event_recorded" }
+      >
+    ) => Effect.Effect<number, never, CurrentOrganization>;
+    /**
+     * Atomically wakes active `waiting` Runs parked on a `wait_for_event` Step
+     * whose `event_recorded` condition matches `signal` (ADR 0035).
+     */
+    readonly wakeWaitingRunsForEvent?: (
+      signal: Extract<
+        AutomationTriggerSignal,
+        { readonly kind: "event_recorded" }
+      >,
+      onWoken: (runs: readonly WokenAutomationRun[]) => Effect.Effect<void>
+    ) => Effect.Effect<number, never, CurrentOrganization>;
+    /**
+     * Atomically wakes one active `waiting` Run parked on a `wait_for_event`
+     * Step waiting for an open or verified-human click on a specific prior
+     * `send` Step of THIS Run, strictly correlated on
+     * `(contact_id, automation_run_id, delivery_id)` (ADR 0035).
+     */
+    readonly wakeWaitingRunForDeliveryInteraction?: (
+      signal: AutomationDeliveryInteractionSignal,
+      onWoken: (runs: readonly WokenAutomationRun[]) => Effect.Effect<void>
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
     /** Loads one Run, its Automation state, and its pinned immutable version. */
     readonly loadRun: (
       runId: AutomationRunId
@@ -368,6 +446,75 @@ export class Automations extends Context.Service<
       },
       onSchedule: () => Effect.Effect<void>
     ) => Effect.Effect<boolean, never, CurrentOrganization>;
+    /**
+     * Registers a `wait_for_event` Step in `automation_run_waits`, marking the
+     * Run `waiting` until `timeoutAt` and scheduling the timeout job in the
+     * same transaction (or advancing immediately if a correlated prior delivery
+     * already received the qualifying open/verified-human click or is missing).
+     */
+    readonly enterWaitForEventStep?: (
+      input: {
+        readonly automationId: AutomationId;
+        readonly condition: WaitForEventCondition;
+        readonly contactId: ContactId;
+        readonly matchedStepId: StepId | null;
+        readonly runId: AutomationRunId;
+        readonly stepId: StepId;
+        readonly timeoutAt: DateTime.Utc;
+        readonly timeoutStepId: StepId | null;
+        readonly versionId: AutomationVersionId;
+      },
+      onSchedule: () => Effect.Effect<void>
+    ) => Effect.Effect<EnterWaitForEventResult, never, CurrentOrganization>;
+    /**
+     * Atomically resolves a due `wait_for_event` timeout (only if the active
+     * `automation_run_waits` row has not already been claimed by an event,
+     * Goal exit, or archive) and advances to `timeoutStepId` (or `completed`).
+     */
+    readonly completeWaitForEventTimeout?: (input: {
+      readonly expectedWakeAt: DateTime.Utc | null;
+      readonly runId: AutomationRunId;
+      readonly stepId: StepId;
+      readonly timeoutStepId: StepId | null;
+      readonly versionId: AutomationVersionId;
+    }) => Effect.Effect<boolean, never, CurrentOrganization>;
+    /**
+     * Atomically executes an `add_to_list` or `remove_from_list` Step while
+     * upholding monotonic consent and opt-out invariants (ADR 0035).
+     */
+    readonly executeListStep?: (
+      input: {
+        readonly action: "add" | "remove";
+        readonly automationId: AutomationId;
+        readonly contactId: ContactId;
+        readonly listId: ListId;
+        readonly nextStepId: StepId | null;
+        readonly runId: AutomationRunId;
+        readonly stepId: StepId;
+        readonly versionId: AutomationVersionId;
+      },
+      onPending?: () => Effect.Effect<void>
+    ) => Effect.Effect<ListStepOutcome, never, CurrentOrganization>;
+    /**
+     * Atomically executes a `ab_split` Step with unbiased random selection
+     * recorded in `automation_run_steps` and advances to the chosen branch.
+     */
+    readonly executeAbSplitStep?: (input: {
+      readonly automationId: AutomationId;
+      readonly pathAStepId: StepId | null;
+      readonly pathBStepId: StepId | null;
+      readonly percentageA: number;
+      readonly runId: AutomationRunId;
+      readonly stepId: StepId;
+      readonly versionId: AutomationVersionId;
+    }) => Effect.Effect<
+      {
+        readonly nextStepId: StepId | null;
+        readonly transitioned: boolean;
+      },
+      never,
+      CurrentOrganization
+    >;
     /**
      * Records a completed/skipped non-send Step (`wait` already elapsed,
      * `branch`, or already-executed skip) and advances the Run to `nextStepId`

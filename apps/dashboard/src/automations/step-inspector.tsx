@@ -2,6 +2,7 @@ import { Banner, Button } from "@cloudflare/kumo";
 import { CampaignHtml, CampaignSubject } from "@repo/domain";
 import type {
   AutomationDefinition,
+  AutomationGoal,
   AutomationId,
   AutomationStep,
   AutomationTrigger,
@@ -37,9 +38,16 @@ import {
   SendStepModalSuite,
 } from "./step-inspector/send-step-inspector.tsx";
 import { TriggerInspectorBody } from "./step-inspector/trigger-inspector.tsx";
+import {
+  AbSplitStepInspectorBody,
+  GoalInspectorBody,
+  ListStepInspectorBody,
+  WaitForEventStepInspectorBody,
+} from "./step-inspector/v2-step-inspectors.tsx";
 import { WaitStepInspectorBody } from "./step-inspector/wait-step-inspector.tsx";
 
 export type InspectorTarget =
+  | { readonly kind: "goal" }
   | { readonly kind: "trigger" }
   | { readonly kind: "step"; readonly stepId: StepId };
 
@@ -50,6 +58,10 @@ const inspectorHeadingFor = (
 ) => {
   if (target.kind === "trigger") {
     return TRIGGER_KIND_LABELS[definition.trigger.kind];
+  }
+
+  if (target.kind === "goal") {
+    return "Exit-on-event goal";
   }
 
   if (selectedStep?.kind === "send") {
@@ -66,8 +78,16 @@ const shouldLoadEventNames = (
   definition: AutomationDefinition,
   selectedStep: AutomationStep | undefined
 ) => {
+  if (target.kind === "goal") {
+    return true;
+  }
+
   if (target.kind === "trigger") {
     return definition.trigger.kind === "event_recorded";
+  }
+
+  if (selectedStep?.kind === "wait_for_event") {
+    return selectedStep.condition.kind === "event_recorded";
   }
 
   return (
@@ -76,139 +96,78 @@ const shouldLoadEventNames = (
   );
 };
 
-const InspectorContent = ({
-  automationId,
-  automationProviderConnectionId,
-  copiedTemplateName,
-  definition,
-  eventNames,
-  lookup,
-  onOpenEditor,
-  onOpenPreview,
-  onOpenTemplatePicker,
-  onOpenTestSend,
-  onUpdateProviderConnection,
-  onUpdateStep,
-  onUpdateTrigger,
-  onValidationErrorChange,
-  organization,
-  readOnly,
-  selectedStep,
-  sendRevision,
-  target,
-}: {
-  readonly automationId: AutomationId;
-  readonly automationProviderConnectionId?: ProviderConnectionId | null;
-  readonly copiedTemplateName: string | undefined;
-  readonly definition: AutomationDefinition;
-  readonly eventNames: readonly EventNameSummary[];
-  readonly lookup: AutomationLookup;
-  readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
-  readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
-  readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
-  readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
-  readonly onUpdateProviderConnection?: (
-    connectionId: ProviderConnectionId
-  ) => void;
-  readonly onUpdateStep: (step: AutomationStep) => void;
-  readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
-  readonly onValidationErrorChange: (message: string | null) => void;
-  readonly organization: Organization;
-  readonly readOnly: boolean;
-  readonly selectedStep: AutomationStep | undefined;
-  readonly sendRevision: number;
-  readonly target: InspectorTarget;
-}) => {
-  if (target.kind === "trigger") {
-    return (
-      <TriggerInspectorBody
-        automationProviderConnectionId={automationProviderConnectionId}
-        eventNames={eventNames}
-        key="trigger"
-        lookup={lookup}
-        onChange={onUpdateTrigger}
-        onUpdateProviderConnection={onUpdateProviderConnection}
-        onValidationErrorChange={onValidationErrorChange}
-        readOnly={readOnly}
-        trigger={definition.trigger}
-      />
-    );
-  }
+const dependentSendTrackingFor = (
+  steps: readonly AutomationStep[],
+  sendStepId: StepId
+) => {
+  let clicks = false;
+  let opens = false;
 
-  if (selectedStep?.kind === "send") {
-    let clicks = false;
-    let opens = false;
-
-    for (const candidate of definition.steps) {
-      if (candidate.kind !== "branch") {
-        continue;
-      }
-
-      if (
-        candidate.condition.kind === "clicked_step" &&
-        candidate.condition.stepId === selectedStep.id
-      ) {
-        clicks = true;
-      }
-
-      if (
-        candidate.condition.kind === "opened_step" &&
-        candidate.condition.stepId === selectedStep.id
-      ) {
-        opens = true;
-      }
+  for (const candidate of steps) {
+    if (candidate.kind !== "branch" && candidate.kind !== "wait_for_event") {
+      continue;
     }
 
+    if (
+      candidate.condition.kind === "clicked_step" &&
+      candidate.condition.stepId === sendStepId
+    ) {
+      clicks = true;
+    }
+
+    if (
+      candidate.condition.kind === "opened_step" &&
+      candidate.condition.stepId === sendStepId
+    ) {
+      opens = true;
+    }
+  }
+
+  return { clicks, opens };
+};
+
+const targetKeyOf = (target: InspectorTarget) => {
+  if (target.kind === "trigger") {
+    return "trigger";
+  }
+
+  return target.kind === "goal" ? "goal" : `step:${target.stepId}`;
+};
+
+const ActionStepInspectorBody = ({
+  lookup,
+  onUpdateStep,
+  onValidationErrorChange,
+  readOnly,
+  selectedStep,
+}: {
+  readonly lookup: AutomationLookup;
+  readonly onUpdateStep: (step: AutomationStep) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly readOnly: boolean;
+  readonly selectedStep: AutomationStep | undefined;
+}) => {
+  if (selectedStep?.kind === "ab_split") {
     return (
-      <SendStepInspectorBody
-        automationProviderConnectionId={automationProviderConnectionId}
-        copiedTemplateName={copiedTemplateName}
-        dependentBranches={{ clicks, opens }}
-        key={`${selectedStep.id}:${sendRevision}`}
-        lookup={lookup}
+      <AbSplitStepInspectorBody
+        key={selectedStep.id}
         onChange={onUpdateStep}
-        onOpenEditor={onOpenEditor}
-        onOpenPreview={onOpenPreview}
-        onOpenTemplatePicker={onOpenTemplatePicker}
-        onOpenTestSend={onOpenTestSend}
         onValidationErrorChange={onValidationErrorChange}
-        organization={organization}
         readOnly={readOnly}
         step={selectedStep}
       />
     );
   }
 
-  if (selectedStep?.kind === "wait") {
+  if (
+    selectedStep?.kind === "add_to_list" ||
+    selectedStep?.kind === "remove_from_list"
+  ) {
     return (
-      <WaitStepInspectorBody
-        automationId={automationId}
-        key={`${organization.id}:${automationId}:${selectedStep.id}`}
-        onChange={onUpdateStep}
-        onValidationErrorChange={onValidationErrorChange}
-        organizationId={organization.id}
-        readOnly={readOnly}
-        step={selectedStep}
-      />
-    );
-  }
-
-  if (selectedStep?.kind === "branch") {
-    return (
-      <BranchStepInspectorBody
-        definition={definition}
-        eventNames={eventNames}
+      <ListStepInspectorBody
         key={selectedStep.id}
         lookup={lookup}
         onChange={onUpdateStep}
-        onEnableSendTracking={(targetSend, kind) => {
-          onUpdateStep(
-            kind === "clicks"
-              ? { ...targetSend, trackClicks: true }
-              : { ...targetSend, trackOpens: true }
-          );
-        }}
-        onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -247,20 +206,257 @@ const InspectorContent = ({
   );
 };
 
+const StepInspectorBody = ({
+  automationId,
+  automationProviderConnectionId,
+  copiedTemplateName,
+  definition,
+  eventNames,
+  lookup,
+  onOpenEditor,
+  onOpenPreview,
+  onOpenTemplatePicker,
+  onOpenTestSend,
+  onUpdateStep,
+  onValidationErrorChange,
+  organization,
+  readOnly,
+  selectedStep,
+  sendRevision,
+}: {
+  readonly automationId: AutomationId;
+  readonly automationProviderConnectionId?: ProviderConnectionId | null;
+  readonly copiedTemplateName: string | undefined;
+  readonly definition: AutomationDefinition;
+  readonly eventNames: readonly EventNameSummary[];
+  readonly lookup: AutomationLookup;
+  readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
+  readonly onUpdateStep: (step: AutomationStep) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly organization: Organization;
+  readonly readOnly: boolean;
+  readonly selectedStep: AutomationStep | undefined;
+  readonly sendRevision: number;
+}) => {
+  if (selectedStep?.kind === "send") {
+    return (
+      <SendStepInspectorBody
+        automationProviderConnectionId={automationProviderConnectionId}
+        copiedTemplateName={copiedTemplateName}
+        dependentBranches={dependentSendTrackingFor(
+          definition.steps,
+          selectedStep.id
+        )}
+        isEventTriggered={definition.trigger.kind === "event_recorded"}
+        key={`${selectedStep.id}:${sendRevision}`}
+        lookup={lookup}
+        onChange={onUpdateStep}
+        onOpenEditor={onOpenEditor}
+        onOpenPreview={onOpenPreview}
+        onOpenTemplatePicker={onOpenTemplatePicker}
+        onOpenTestSend={onOpenTestSend}
+        onValidationErrorChange={onValidationErrorChange}
+        organization={organization}
+        readOnly={readOnly}
+        step={selectedStep}
+      />
+    );
+  }
+
+  if (selectedStep?.kind === "wait") {
+    return (
+      <WaitStepInspectorBody
+        automationId={automationId}
+        key={`${organization.id}:${automationId}:${selectedStep.id}`}
+        onChange={onUpdateStep}
+        onValidationErrorChange={onValidationErrorChange}
+        organizationId={organization.id}
+        readOnly={readOnly}
+        step={selectedStep}
+      />
+    );
+  }
+
+  if (selectedStep?.kind === "wait_for_event") {
+    return (
+      <WaitForEventStepInspectorBody
+        definition={definition}
+        eventNames={eventNames}
+        key={selectedStep.id}
+        onChange={onUpdateStep}
+        onEnableSendTracking={(targetSend, kind) => {
+          onUpdateStep(
+            kind === "clicks"
+              ? { ...targetSend, trackClicks: true }
+              : { ...targetSend, trackOpens: true }
+          );
+        }}
+        onValidationErrorChange={onValidationErrorChange}
+        readOnly={readOnly}
+        step={selectedStep}
+      />
+    );
+  }
+
+  if (selectedStep?.kind === "branch") {
+    return (
+      <BranchStepInspectorBody
+        definition={definition}
+        eventNames={eventNames}
+        key={selectedStep.id}
+        lookup={lookup}
+        onChange={onUpdateStep}
+        onEnableSendTracking={(targetSend, kind) => {
+          onUpdateStep(
+            kind === "clicks"
+              ? { ...targetSend, trackClicks: true }
+              : { ...targetSend, trackOpens: true }
+          );
+        }}
+        onValidationErrorChange={onValidationErrorChange}
+        readOnly={readOnly}
+        step={selectedStep}
+      />
+    );
+  }
+
+  return (
+    <ActionStepInspectorBody
+      lookup={lookup}
+      onUpdateStep={onUpdateStep}
+      onValidationErrorChange={onValidationErrorChange}
+      readOnly={readOnly}
+      selectedStep={selectedStep}
+    />
+  );
+};
+
+const InspectorContent = ({
+  automationId,
+  automationProviderConnectionId,
+  copiedTemplateName,
+  definition,
+  eventNames,
+  lookup,
+  onOpenEditor,
+  onOpenPreview,
+  onOpenTemplatePicker,
+  onOpenTestSend,
+  onUpdateGoal,
+  onUpdateProviderConnection,
+  onUpdateStep,
+  onUpdateTrigger,
+  onValidationErrorChange,
+  organization,
+  readOnly,
+  selectedStep,
+  sendRevision,
+  target,
+}: {
+  readonly automationId: AutomationId;
+  readonly automationProviderConnectionId?: ProviderConnectionId | null;
+  readonly copiedTemplateName: string | undefined;
+  readonly definition: AutomationDefinition;
+  readonly eventNames: readonly EventNameSummary[];
+  readonly lookup: AutomationLookup;
+  readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
+  readonly onUpdateGoal: (goal: AutomationGoal | null) => void;
+  readonly onUpdateProviderConnection?: (
+    connectionId: ProviderConnectionId
+  ) => void;
+  readonly onUpdateStep: (step: AutomationStep) => void;
+  readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly organization: Organization;
+  readonly readOnly: boolean;
+  readonly selectedStep: AutomationStep | undefined;
+  readonly sendRevision: number;
+  readonly target: InspectorTarget;
+}) => {
+  if (target.kind === "trigger") {
+    return (
+      <TriggerInspectorBody
+        automationProviderConnectionId={automationProviderConnectionId}
+        eventNames={eventNames}
+        key="trigger"
+        lookup={lookup}
+        onChange={onUpdateTrigger}
+        onUpdateProviderConnection={onUpdateProviderConnection}
+        onValidationErrorChange={onValidationErrorChange}
+        readOnly={readOnly}
+        trigger={definition.trigger}
+      />
+    );
+  }
+
+  if (target.kind === "goal") {
+    return (
+      <GoalInspectorBody
+        eventNames={eventNames}
+        goal={definition.goal ?? null}
+        key="goal"
+        onChange={onUpdateGoal}
+        onValidationErrorChange={onValidationErrorChange}
+        readOnly={readOnly}
+      />
+    );
+  }
+
+  return (
+    <StepInspectorBody
+      automationId={automationId}
+      automationProviderConnectionId={automationProviderConnectionId}
+      copiedTemplateName={copiedTemplateName}
+      definition={definition}
+      eventNames={eventNames}
+      lookup={lookup}
+      onOpenEditor={onOpenEditor}
+      onOpenPreview={onOpenPreview}
+      onOpenTemplatePicker={onOpenTemplatePicker}
+      onOpenTestSend={onOpenTestSend}
+      onUpdateStep={onUpdateStep}
+      onValidationErrorChange={onValidationErrorChange}
+      organization={organization}
+      readOnly={readOnly}
+      selectedStep={selectedStep}
+      sendRevision={sendRevision}
+    />
+  );
+};
+
 const inspectorChromeFor = (
   target: InspectorTarget,
   definition: AutomationDefinition,
   selectedStep: AutomationStep | undefined
 ) => {
+  if (target.kind === "trigger") {
+    return {
+      ariaLabel: "Trigger inspector",
+      heading: inspectorHeadingFor(target, definition, selectedStep),
+      kicker: "Trigger",
+    };
+  }
+
+  if (target.kind === "goal") {
+    return {
+      ariaLabel: "Exit-on-event goal inspector",
+      heading: inspectorHeadingFor(target, definition, selectedStep),
+      kicker: "Automation goal",
+    };
+  }
+
   const stepLabel = STEP_KIND_LABELS[selectedStep?.kind ?? "exit"];
 
   return {
-    ariaLabel:
-      target.kind === "trigger"
-        ? "Trigger inspector"
-        : `${stepLabel} step inspector`,
+    ariaLabel: `${stepLabel} step inspector`,
     heading: inspectorHeadingFor(target, definition, selectedStep),
-    kicker: target.kind === "trigger" ? "Trigger" : `${stepLabel} step`,
+    kicker: `${stepLabel} step`,
   };
 };
 
@@ -441,10 +637,13 @@ const focusInspectorReturnTarget = (
     return;
   }
 
-  const selector =
-    target.kind === "trigger"
-      ? "[data-trigger-node]"
-      : `[data-step-id="${CSS.escape(target.stepId)}"]`;
+  let selector = "[data-trigger-node]";
+
+  if (target.kind === "goal") {
+    selector = "[data-goal-node]";
+  } else if (target.kind === "step") {
+    selector = `[data-step-id="${CSS.escape(target.stepId)}"]`;
+  }
 
   const liveNode = document.querySelector<HTMLElement>(selector);
 
@@ -653,6 +852,7 @@ export const StepInspector = ({
   onClose,
   onDeleteStep,
   onMoveStep,
+  onUpdateGoal,
   onUpdateProviderConnection,
   onUpdateStep,
   onUpdateTrigger,
@@ -675,6 +875,7 @@ export const StepInspector = ({
     triggerEl?: HTMLElement | null
   ) => void;
   readonly onMoveStep: (stepId: StepId, direction: "down" | "up") => void;
+  readonly onUpdateGoal: (goal: AutomationGoal | null) => void;
   readonly onUpdateProviderConnection?: (
     connectionId: ProviderConnectionId
   ) => void;
@@ -718,8 +919,7 @@ export const StepInspector = ({
     shouldLoadEventNames(target, definition, selectedStep)
   );
 
-  const targetKey =
-    target.kind === "trigger" ? "trigger" : `step:${target.stepId}`;
+  const targetKey = targetKeyOf(target);
 
   const {
     activeValidationError,
@@ -853,6 +1053,7 @@ export const StepInspector = ({
             subDialogTriggerRef.current = triggerBtn;
             testDialog.setOpen(true);
           }}
+          onUpdateGoal={onUpdateGoal}
           onUpdateProviderConnection={onUpdateProviderConnection}
           onUpdateStep={onUpdateStep}
           onUpdateTrigger={onUpdateTrigger}

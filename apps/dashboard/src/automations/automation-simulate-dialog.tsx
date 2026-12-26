@@ -1,10 +1,13 @@
+import { Switch, Textarea } from "@cloudflare/kumo";
+import { EventProperties } from "@repo/domain";
 import type {
   Automation,
   AutomationSimulationOutcomeSchema,
   AutomationSimulationResult,
   Organization,
 } from "@repo/domain";
-import { useRef, useState } from "react";
+import { Option, Predicate, Schema } from "effect";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { SUPPRESSION_REASON_LABELS } from "../audience/subscription-status.tsx";
@@ -26,12 +29,68 @@ type SimulationVersion = "draft" | "live";
 
 type SimulationOutcome = typeof AutomationSimulationOutcomeSchema.Type;
 
+const decodeEventProperties = Schema.decodeUnknownOption(EventProperties);
+
+interface SampleEventPropertiesResult {
+  readonly error: string | undefined;
+  readonly value: typeof EventProperties.Type | undefined;
+}
+
+const parseSampleEventProperties = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (trimmed === "") {
+    return {
+      error: undefined,
+      value: undefined,
+    } satisfies SampleEventPropertiesResult;
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return {
+      error: 'Enter a valid JSON object, such as {"order_id": "ORD-42"}.',
+      value: undefined,
+    } satisfies SampleEventPropertiesResult;
+  }
+
+  if (!Predicate.isObject(parsed) || Array.isArray(parsed)) {
+    return {
+      error: "Event properties must be a JSON object.",
+      value: undefined,
+    } satisfies SampleEventPropertiesResult;
+  }
+
+  const decoded = decodeEventProperties(parsed);
+
+  if (Option.isNone(decoded)) {
+    return {
+      error:
+        "Use valid event property keys and scalar values (strings, numbers, booleans, or null).",
+      value: undefined,
+    } satisfies SampleEventPropertiesResult;
+  }
+
+  return {
+    error: undefined,
+    value: decoded.value,
+  } satisfies SampleEventPropertiesResult;
+};
+
 const OUTCOME_LABELS: Record<SimulationOutcome, string> = {
   enters: "Enters",
   exits: "Exits",
+  "goal-met": "Goal met",
+  matched: "Matched",
   "no-branch": "No branch",
+  "path-a": "Path A",
+  "path-b": "Path B",
   skipped: "Skipped",
   stopped: "Stopped",
+  "timed-out": "Timed out",
   waiting: "Waiting",
   "would-apply": "Would apply",
   "would-send": "Would send",
@@ -43,7 +102,7 @@ const stepBlockStatus = (outcome: SimulationOutcome) => {
     return "failed" as const;
   }
 
-  if (outcome === "waiting") {
+  if (outcome === "waiting" || outcome === "timed-out") {
     return "waiting" as const;
   }
 
@@ -88,6 +147,13 @@ const SimulationTrace = ({
         </p>
         {statusNote === null ? null : (
           <p className="mt-1 font-medium text-kumo-danger">{statusNote}</p>
+        )}
+        {result.goalSummary === null ||
+        result.goalSummary === undefined ? null : (
+          <p className="mt-1 text-kumo-subtle">
+            <span className="font-medium text-kumo-strong">Goal:</span>{" "}
+            {result.goalSummary}
+          </p>
         )}
       </div>
 
@@ -134,6 +200,24 @@ const SimulationTrace = ({
                     <p className="mt-0.5 text-xs leading-relaxed break-words text-kumo-subtle">
                       {step.detail}
                     </p>
+                  )}
+                  {step.emailPreview === null ||
+                  step.emailPreview === undefined ? null : (
+                    <div className="mt-2 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3 py-2 text-xs">
+                      <p className="font-medium break-words text-kumo-strong">
+                        Subject: {step.emailPreview.subject}
+                      </p>
+                      {step.emailPreview.preheader === null ? null : (
+                        <p className="mt-0.5 break-words text-kumo-subtle">
+                          Preheader: {step.emailPreview.preheader}
+                        </p>
+                      )}
+                      {step.emailPreview.text === "" ? null : (
+                        <p className="mt-1 line-clamp-3 break-words text-kumo-subtle">
+                          {step.emailPreview.text}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               </li>
@@ -210,6 +294,319 @@ const SimulationBody = ({
   return <SimulationTrace result={result} />;
 };
 
+const SimulationV2Options = ({
+  eventPropsError,
+  eventPropsRaw,
+  goalEventMet,
+  hasGoal,
+  hasWaitForEvent,
+  onEventPropsChange,
+  onGoalEventMetChange,
+  onWaitForEventOutcomeChange,
+  showEventPropsInput,
+  waitForEventOutcome,
+}: {
+  readonly eventPropsError: string | undefined;
+  readonly eventPropsRaw: string;
+  readonly goalEventMet: boolean;
+  readonly hasGoal: boolean;
+  readonly hasWaitForEvent: boolean;
+  readonly onEventPropsChange: (raw: string) => void;
+  readonly onGoalEventMetChange: (next: boolean) => void;
+  readonly onWaitForEventOutcomeChange: (next: "matched" | "timeout") => void;
+  readonly showEventPropsInput: boolean;
+  readonly waitForEventOutcome: "matched" | "timeout";
+}) => {
+  const eventPropsId = useId();
+  const eventPropsLabelId = useId();
+  const eventPropsErrorId = useId();
+
+  const handleWaitOutcomeKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    defaultNext: "matched" | "timeout"
+  ) => {
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const tablist = event.currentTarget.closest('[role="tablist"]');
+
+    const tabs = [
+      ...(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []),
+    ];
+
+    let nextOutcome: "matched" | "timeout" = defaultNext;
+
+    if (event.key === "Home") {
+      nextOutcome = "timeout";
+    } else if (event.key === "End") {
+      nextOutcome = "matched";
+    }
+
+    onWaitForEventOutcomeChange(nextOutcome);
+    tabs[nextOutcome === "timeout" ? 0 : 1]?.focus();
+  };
+
+  return (
+    <>
+      {showEventPropsInput ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <label
+              className="text-sm font-medium text-kumo-strong"
+              htmlFor={eventPropsId}
+              id={eventPropsLabelId}
+            >
+              Sample event properties
+            </label>
+            <span className="text-xs text-kumo-subtle">Optional JSON</span>
+          </div>
+          <Textarea
+            aria-describedby={
+              eventPropsError === undefined ? undefined : eventPropsErrorId
+            }
+            aria-invalid={eventPropsError !== undefined || undefined}
+            aria-labelledby={eventPropsLabelId}
+            className={`w-full font-mono text-xs max-sm:text-lg pointer-coarse:text-lg ${
+              eventPropsError === undefined ? "" : "!ring-kumo-danger"
+            }`}
+            id={eventPropsId}
+            onChange={(event) => onEventPropsChange(event.target.value)}
+            placeholder='{"order_id": "ORD-42", "plan": "Pro"}'
+            rows={2}
+            spellCheck={false}
+            value={eventPropsRaw}
+          />
+          {eventPropsError === undefined ? (
+            <p className="text-xs text-kumo-subtle">
+              Used to render{" "}
+              <code className="mq-inline-mono">{"{{ event.* }}"}</code> merge
+              tags and evaluate event property branches.
+            </p>
+          ) : (
+            <p
+              className="text-xs text-kumo-danger"
+              id={eventPropsErrorId}
+              role="alert"
+            >
+              {eventPropsError}
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {hasWaitForEvent || hasGoal ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3 py-2.5">
+          {hasWaitForEvent ? (
+            <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+              <span className="text-xs font-medium text-kumo-strong">
+                Wait for event:
+              </span>
+              <div
+                aria-label="Simulated wait for event path"
+                className="mq-auto-tabs h-8 max-sm:h-11 pointer-coarse:h-11"
+                role="tablist"
+              >
+                <button
+                  aria-selected={waitForEventOutcome === "timeout"}
+                  className="mq-auto-tab h-full!"
+                  onClick={() => onWaitForEventOutcomeChange("timeout")}
+                  onKeyDown={(event) =>
+                    handleWaitOutcomeKeyDown(event, "matched")
+                  }
+                  role="tab"
+                  tabIndex={waitForEventOutcome === "timeout" ? 0 : -1}
+                  type="button"
+                >
+                  Timed out
+                </button>
+                <button
+                  aria-selected={waitForEventOutcome === "matched"}
+                  className="mq-auto-tab h-full!"
+                  onClick={() => onWaitForEventOutcomeChange("matched")}
+                  onKeyDown={(event) =>
+                    handleWaitOutcomeKeyDown(event, "timeout")
+                  }
+                  role="tab"
+                  tabIndex={waitForEventOutcome === "matched" ? 0 : -1}
+                  type="button"
+                >
+                  Matched
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {hasGoal ? (
+            <div className="flex items-center gap-2.5 max-sm:w-full max-sm:justify-between">
+              <span className="text-xs font-medium text-kumo-strong">
+                Simulate goal event occurring
+              </span>
+              <Switch
+                aria-label="Simulate goal event occurring"
+                checked={goalEventMet}
+                onCheckedChange={onGoalEventMetChange}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+const usesEventMergeTags = (steps: Automation["draftDefinition"]["steps"]) =>
+  steps.some(
+    (step) =>
+      step.kind === "send" &&
+      (step.subject.includes("event.") ||
+        (step.preheader ?? "").includes("event.") ||
+        step.html.includes("event.") ||
+        (step.text ?? "").includes("event."))
+  );
+
+const SimulationVersionTabs = ({
+  effectiveVersion,
+  nextVersionNumber,
+  onVersionChange,
+  publishedVersionNumber,
+}: {
+  readonly effectiveVersion: SimulationVersion;
+  readonly nextVersionNumber: number;
+  readonly onVersionChange: (next: SimulationVersion) => void;
+  readonly publishedVersionNumber: number;
+}) => {
+  const handleKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    defaultNext: SimulationVersion
+  ) => {
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const tablist = event.currentTarget.closest('[role="tablist"]');
+
+    const tabs = [
+      ...(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []),
+    ];
+
+    let nextVersion: SimulationVersion = defaultNext;
+
+    if (event.key === "Home") {
+      nextVersion = "draft";
+    } else if (event.key === "End") {
+      nextVersion = "live";
+    }
+
+    onVersionChange(nextVersion);
+    tabs[nextVersion === "draft" ? 0 : 1]?.focus();
+  };
+
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5">
+      <span className="text-base font-medium text-kumo-strong">Version</span>
+      <div
+        aria-label="Simulation version"
+        className="mq-auto-tabs h-9 max-sm:grid max-sm:h-11 max-sm:w-full max-sm:grid-cols-2 pointer-coarse:h-11"
+        role="tablist"
+      >
+        <button
+          aria-selected={effectiveVersion === "draft"}
+          className="mq-auto-tab h-full! max-sm:w-full"
+          onClick={() => onVersionChange("draft")}
+          onKeyDown={(event) => handleKeyDown(event, "live")}
+          role="tab"
+          tabIndex={effectiveVersion === "draft" ? 0 : -1}
+          type="button"
+        >
+          Draft (v{nextVersionNumber})
+        </button>
+        <button
+          aria-selected={effectiveVersion === "live"}
+          className="mq-auto-tab h-full! max-sm:w-full"
+          onClick={() => onVersionChange("live")}
+          onKeyDown={(event) => handleKeyDown(event, "draft")}
+          role="tab"
+          tabIndex={effectiveVersion === "live" ? 0 : -1}
+          type="button"
+        >
+          Live (v{publishedVersionNumber})
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const resolveSimulationView = (
+  automation: Automation,
+  version: SimulationVersion
+) => {
+  const publishedVersionNumber =
+    automation.publishedVersion?.versionNumber ?? null;
+
+  const hasPublishedVersion = publishedVersionNumber !== null;
+  const nextVersionNumber = (publishedVersionNumber ?? 0) + 1;
+
+  const effectiveVersion: SimulationVersion = hasPublishedVersion
+    ? version
+    : "draft";
+
+  const activeDefinition =
+    effectiveVersion === "live" && automation.publishedVersion !== null
+      ? {
+          goal: automation.publishedVersion.goal ?? null,
+          steps: automation.publishedVersion.steps,
+          trigger: automation.publishedVersion.trigger,
+        }
+      : {
+          goal: automation.draftDefinition.goal ?? null,
+          steps: automation.draftDefinition.steps,
+          trigger: automation.draftDefinition.trigger,
+        };
+
+  const hasGoal =
+    activeDefinition.goal !== null &&
+    activeDefinition.goal.conditions.length > 0;
+
+  const hasWaitForEvent = activeDefinition.steps.some(
+    (step) => step.kind === "wait_for_event"
+  );
+
+  const showEventPropsInput =
+    activeDefinition.trigger.kind === "event_recorded" ||
+    hasGoal ||
+    hasWaitForEvent ||
+    usesEventMergeTags(activeDefinition.steps);
+
+  const versionLabel =
+    effectiveVersion === "live" && publishedVersionNumber !== null
+      ? `live v${publishedVersionNumber}`
+      : `draft v${nextVersionNumber}`;
+
+  return {
+    effectiveVersion,
+    hasGoal,
+    hasPublishedVersion,
+    hasWaitForEvent,
+    nextVersionNumber,
+    publishedVersionNumber,
+    showEventPropsInput,
+    versionLabel,
+  };
+};
+
 /**
  * Single-close dialog that runs a read-only dry-run simulation of an
  * Automation against one Contact, tracing each step without sending email or
@@ -235,22 +632,30 @@ export const AutomationSimulateDialog = ({
 }) => {
   const picker = useContactPicker(organization.id, open);
   const [version, setVersion] = useState<SimulationVersion>("draft");
+  const [eventPropsRaw, setEventPropsRaw] = useState("");
+  const [goalEventMet, setGoalEventMet] = useState(false);
+
+  const [waitForEventOutcome, setWaitForEventOutcome] = useState<
+    "matched" | "timeout"
+  >("timeout");
+
   const resultRegionRef = useRef<HTMLDivElement>(null);
 
-  const publishedVersionNumber =
-    automation.publishedVersion?.versionNumber ?? null;
+  const {
+    effectiveVersion,
+    hasGoal,
+    hasPublishedVersion,
+    hasWaitForEvent,
+    nextVersionNumber,
+    publishedVersionNumber,
+    showEventPropsInput,
+    versionLabel,
+  } = resolveSimulationView(automation, version);
 
-  const hasPublishedVersion = publishedVersionNumber !== null;
-  const nextVersionNumber = (publishedVersionNumber ?? 0) + 1;
-
-  const effectiveVersion: SimulationVersion = hasPublishedVersion
-    ? version
-    : "draft";
-
-  const versionLabel =
-    effectiveVersion === "live" && publishedVersionNumber !== null
-      ? `live v${publishedVersionNumber}`
-      : `draft v${nextVersionNumber}`;
+  const parsedEventProps = useMemo(
+    () => parseSampleEventProperties(eventPropsRaw),
+    [eventPropsRaw]
+  );
 
   const { selectedContact } = picker;
 
@@ -259,7 +664,12 @@ export const AutomationSimulateDialog = ({
     automation.id,
     selectedContact?.id,
     effectiveVersion,
-    open
+    open && parsedEventProps.error === undefined,
+    {
+      eventProperties: parsedEventProps.value,
+      goalEventMet: hasGoal ? goalEventMet : undefined,
+      waitForEventOutcome: hasWaitForEvent ? waitForEventOutcome : undefined,
+    }
   );
 
   const isLoading =
@@ -297,92 +707,28 @@ export const AutomationSimulateDialog = ({
             <ContactPickerStatus picker={picker} />
           </div>
 
-          {hasPublishedVersion ? (
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <span className="text-base font-medium text-kumo-strong">
-                Version
-              </span>
-              <div
-                aria-label="Simulation version"
-                className="mq-auto-tabs h-9"
-                role="tablist"
-              >
-                <button
-                  aria-selected={effectiveVersion === "draft"}
-                  className="mq-auto-tab h-full!"
-                  onClick={() => setVersion("draft")}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key !== "ArrowLeft" &&
-                      event.key !== "ArrowRight" &&
-                      event.key !== "Home" &&
-                      event.key !== "End"
-                    ) {
-                      return;
-                    }
-
-                    event.preventDefault();
-
-                    const tablist =
-                      event.currentTarget.closest('[role="tablist"]');
-
-                    const tabs = [
-                      ...(tablist?.querySelectorAll<HTMLButtonElement>(
-                        '[role="tab"]'
-                      ) ?? []),
-                    ];
-
-                    const nextVersion = event.key === "Home" ? "draft" : "live";
-
-                    setVersion(nextVersion);
-                    tabs[nextVersion === "draft" ? 0 : 1]?.focus();
-                  }}
-                  role="tab"
-                  tabIndex={effectiveVersion === "draft" ? 0 : -1}
-                  type="button"
-                >
-                  Draft (v{nextVersionNumber})
-                </button>
-                <button
-                  aria-selected={effectiveVersion === "live"}
-                  className="mq-auto-tab h-full!"
-                  onClick={() => setVersion("live")}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key !== "ArrowLeft" &&
-                      event.key !== "ArrowRight" &&
-                      event.key !== "Home" &&
-                      event.key !== "End"
-                    ) {
-                      return;
-                    }
-
-                    event.preventDefault();
-
-                    const tablist =
-                      event.currentTarget.closest('[role="tablist"]');
-
-                    const tabs = [
-                      ...(tablist?.querySelectorAll<HTMLButtonElement>(
-                        '[role="tab"]'
-                      ) ?? []),
-                    ];
-
-                    const nextVersion = event.key === "End" ? "live" : "draft";
-
-                    setVersion(nextVersion);
-                    tabs[nextVersion === "draft" ? 0 : 1]?.focus();
-                  }}
-                  role="tab"
-                  tabIndex={effectiveVersion === "live" ? 0 : -1}
-                  type="button"
-                >
-                  Live (v{publishedVersionNumber})
-                </button>
-              </div>
-            </div>
+          {hasPublishedVersion && publishedVersionNumber !== null ? (
+            <SimulationVersionTabs
+              effectiveVersion={effectiveVersion}
+              nextVersionNumber={nextVersionNumber}
+              onVersionChange={setVersion}
+              publishedVersionNumber={publishedVersionNumber}
+            />
           ) : null}
         </div>
+
+        <SimulationV2Options
+          eventPropsError={parsedEventProps.error}
+          eventPropsRaw={eventPropsRaw}
+          goalEventMet={goalEventMet}
+          hasGoal={hasGoal}
+          hasWaitForEvent={hasWaitForEvent}
+          onEventPropsChange={setEventPropsRaw}
+          onGoalEventMetChange={setGoalEventMet}
+          onWaitForEventOutcomeChange={setWaitForEventOutcome}
+          showEventPropsInput={showEventPropsInput}
+          waitForEventOutcome={waitForEventOutcome}
+        />
 
         {showUnsavedNote ? (
           <p className="text-xs text-kumo-subtle">

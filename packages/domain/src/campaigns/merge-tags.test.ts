@@ -408,4 +408,90 @@ describe("merge-tag rendering", () => {
       renderedAmplified
     );
   });
+
+  it("renders event.* scalar and nested merge tags across HTML, subject, and plain text with escaping, fallbacks, and prototype guards", () => {
+    const context = {
+      email: "ada@example.com",
+      event: {
+        amount: 49.5,
+        cart: { currency: "USD", items_count: 3 },
+        empty_str: "",
+        flag: true,
+        list: ["a", "b"],
+        missing_val: null,
+        nested_obj: { raw: "<b>bold</b>" },
+        order_id: "ORD-42",
+        xss: '<script>alert("x")</script>',
+      },
+      fields: { first_name: "Ada" },
+    };
+
+    assert.strictEqual(
+      renderMergeTagsSubject(
+        "Order {{ event.order_id }} ({{ event.cart.currency }} {{ event.amount }}) {{ event.missing | default: 'fallback' }}",
+        context
+      ),
+      "Order ORD-42 (USD 49.5) fallback"
+    );
+
+    assert.strictEqual(
+      renderMergeTagsHtml(
+        '<p>{{ event.order_id }} {{ event.flag }} {{ event.cart.items_count }} {{ event.xss }} {{ event.missing_val | default: "none" }} {{ event.list | default: "skip-arr" }} {{ event.nested_obj | default: "skip-obj" }} {{ event.empty_str | default: "empty-fb" }}</p>',
+        context
+      ),
+      "<p>ORD-42 true 3 &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; none skip-arr skip-obj empty-fb</p>"
+    );
+
+    assert.strictEqual(
+      renderMergeTagsText(
+        "Order {{ event.order_id }}: {{ event.xss }} ({{ event.cart.currency }})",
+        context
+      ),
+      'Order ORD-42: <script>alert("x")</script> (USD)'
+    );
+
+    assert.strictEqual(
+      renderMergeTagsHtml(
+        "<p>{{ event.__proto__ | default: 'blocked' }} {{ event.constructor | default: 'blocked' }} {{ event.prototype | default: 'blocked' }} {{ event.cart.__proto__ | default: 'blocked' }}</p>",
+        context
+      ),
+      "<p>blocked blocked blocked blocked</p>"
+    );
+
+    const htmlTpl =
+      '<p title="{{ event.xss }}">{{ event.order_id }} / {{ event.cart.currency }} / {{ event.unknown | default: "N/A" }}</p>';
+
+    assert.strictEqual(
+      renderCompiledHtmlMergeTags(
+        htmlTpl,
+        compileHtmlMergeTags(htmlTpl),
+        context
+      ),
+      renderMergeTagsHtml(htmlTpl, context)
+    );
+
+    const subjTpl =
+      "Hi {{ first_name }}: {{ event.order_id }} ({{ event.xss }})";
+
+    assert.strictEqual(
+      renderCompiledSubjectMergeTags(
+        subjTpl,
+        compileSubjectMergeTags(subjTpl),
+        context
+      ),
+      renderMergeTagsSubject(subjTpl, context)
+    );
+
+    const textTpl =
+      "Order {{ event.order_id }} {{ event.missing | default: 'none' }}";
+
+    assert.strictEqual(
+      renderCompiledTextMergeTags(
+        textTpl,
+        compileTextMergeTags(textTpl),
+        context
+      ),
+      renderMergeTagsText(textTpl, context)
+    );
+  });
 });

@@ -1,4 +1,5 @@
 import type {
+  AutomationRunExitReason,
   AutomationRunStatus,
   AutomationRunStepStatus,
   AutomationSummary,
@@ -157,11 +158,17 @@ export const AutomationStatusLabel = ({
 };
 
 const RunStatusBlock = ({
+  exitReason,
   status,
 }: {
+  readonly exitReason?: AutomationRunExitReason | null | undefined;
   readonly status: AutomationRunStatus;
 }) => {
   if (status === "completed") {
+    return <CompletedCheckBlock />;
+  }
+
+  if (status === "exited" && exitReason === "goal_met") {
     return <CompletedCheckBlock />;
   }
 
@@ -186,17 +193,28 @@ const RunStatusBlock = ({
 
 /** Automation Run status label paired with its 12x12 status block. */
 export const RunStatusLabel = ({
+  exitReason,
   status,
 }: {
+  readonly exitReason?: AutomationRunExitReason | null | undefined;
   readonly status: AutomationRunStatus;
-}) => (
-  <span
-    className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${status === "exited" ? "text-kumo-subtle" : "text-kumo-strong"}`}
-  >
-    <RunStatusBlock status={status} />
-    <span>{RUN_STATUS_LABELS[status]}</span>
-  </span>
-);
+}) => {
+  const isGoalMet = status === "exited" && exitReason === "goal_met";
+  const label = isGoalMet ? "Goal met" : RUN_STATUS_LABELS[status];
+
+  return (
+    <span
+      className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${
+        status === "exited" && !isGoalMet
+          ? "text-kumo-subtle"
+          : "text-kumo-strong"
+      }`}
+    >
+      <RunStatusBlock exitReason={exitReason} status={status} />
+      <span>{label}</span>
+    </span>
+  );
+};
 
 /** Uniform 12x12 status block for a single executed Step in a Run's timeline. */
 export const RunStepStatusBlock = ({
