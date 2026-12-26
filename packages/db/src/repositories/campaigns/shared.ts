@@ -72,6 +72,8 @@ export const requirePositiveInteger = (value: number, label: string) => {
 };
 
 export const summaryColumns = {
+  archiveSlug: campaigns.archiveSlug,
+  archivedAt: campaigns.archivedAt,
   createdAt: campaigns.createdAt,
   failed: campaigns.recipientsFailed,
   format: campaigns.format,
@@ -110,6 +112,7 @@ export const summaryColumns = {
   total: campaigns.recipientsTotal,
   trackClicks: campaigns.trackClicks,
   trackOpens: campaigns.trackOpens,
+  publishedToArchive: campaigns.publishedToArchive,
   utmConfig: campaigns.utmConfig,
   warmupDay: campaigns.warmupDay,
   warmupDaySent: campaigns.warmupDaySent,
@@ -159,6 +162,9 @@ interface SummaryRow {
   readonly warmupDay: number | null;
   readonly warmupDaySent: number;
   readonly warmupNextSliceAt: Date | null;
+  readonly publishedToArchive: boolean;
+  readonly archiveSlug: string | null;
+  readonly archivedAt: Date | null;
 }
 
 export const optionalDate = (date: Date | null) =>
@@ -171,6 +177,8 @@ export const toSummary = (row: SummaryRow) => {
       : decodeStoredWarmupRampSync(row.warmupRampJson);
 
   return {
+    archiveSlug: row.archiveSlug,
+    archivedAt: optionalDate(row.archivedAt),
     createdAt: DateTime.fromDateUnsafe(row.createdAt),
     format: row.format,
     from: { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
@@ -182,6 +190,7 @@ export const toSummary = (row: SummaryRow) => {
     pauseReason: row.pauseReason,
     preheader: row.preheader,
     providerConnectionId: row.providerConnectionId,
+    publishedToArchive: row.publishedToArchive,
     recipients: { failed: row.failed, sent: row.sent, total: row.total },
     replyTo: row.replyTo,
     sampleEvaluateAt: optionalDate(row.sampleEvaluateAt),
@@ -656,6 +665,7 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
       const rows = yield* db
         .update(campaigns)
         .set({
+          archivedAt: sql`case when ${campaigns.publishedToArchive} then coalesce(${campaigns.archivedAt}, now()) else ${campaigns.archivedAt} end`,
           pauseDetail: null,
           pauseReason: null,
           sentAt: sql`now()`,

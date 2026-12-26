@@ -3,6 +3,8 @@ import {
   AddressBlocked,
   AddressVerificationUnavailable,
   ApiKeyNotFound,
+  ArchiveSlugRequired,
+  ArchiveSlugTaken,
   AutomationArchived,
   AutomationInvalidDefinition,
   AutomationNotActive,
@@ -283,6 +285,16 @@ export const ListNotFoundError = ListNotFound.pipe(HttpApiSchema.status(404));
 
 /** The List is still referenced by active Campaigns (`scheduled`, `preparing`, `sending`, or `paused`) or saved Segments and cannot be deleted yet. */
 export const ListInUseError = ListInUse.pipe(HttpApiSchema.status(409));
+
+/** Enabling an Organization's public web archive requires a URL slug. */
+export const ArchiveSlugRequiredError = ArchiveSlugRequired.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** Another Organization or Campaign already uses the requested archive slug. */
+export const ArchiveSlugTakenError = ArchiveSlugTaken.pipe(
+  HttpApiSchema.status(409)
+);
 
 /** Publishing a signup page requires a URL slug. */
 export const SignupFormSlugRequiredError = SignupFormSlugRequired.pipe(

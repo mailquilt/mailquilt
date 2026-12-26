@@ -8,6 +8,7 @@ import {
   Organization,
   OrganizationName,
   PostalAddress,
+  PublicArchiveSettingsInput,
   RecipientLocaleSchema,
   SidebarCounts,
   TrackingDomainCloudflareDnsResult,
@@ -17,6 +18,8 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  ArchiveSlugRequiredError,
+  ArchiveSlugTakenError,
   BillingAccountReadOnlyError,
   DnsLookupFailedError,
   InsufficientRoleError,
@@ -189,6 +192,26 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         payload: Schema.Struct({
           brandKit: Schema.NullOr(BrandKitSchema),
         }),
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.patch(
+      "updateArchiveSettings",
+      "/organizations/:organizationId/archive-settings",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          ArchiveSlugRequiredError,
+          ArchiveSlugTakenError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: PublicArchiveSettingsInput,
         success: Organization,
       }
     )

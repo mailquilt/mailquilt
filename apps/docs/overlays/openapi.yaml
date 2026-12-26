@@ -74,6 +74,9 @@ actions:
   - target: $.tags[?@.name=='sendingDomains']
     update:
       x-displayName: Sending Domains
+  - target: $.tags[?@.name=='analytics']
+    update:
+      x-displayName: Analytics
   - target: $.tags[?@.name=='campaigns']
     update:
       x-displayName: Campaigns

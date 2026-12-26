@@ -1,6 +1,7 @@
 import { MAX_CAMPAIGN_LISTS, MAX_CAMPAIGN_SEGMENTS } from "@repo/domain";
 import type {
   Campaign,
+  CampaignArchiveUpdateInputValue,
   CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignId,
@@ -815,3 +816,31 @@ export const useSendCampaignTest = (
         })
       ),
   });
+
+/** Toggles whether a Campaign is published to the Organization's public web archive. */
+export const useUpdateCampaignArchive = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: CampaignArchiveUpdateInputValue) =>
+      callApi((client) =>
+        client.campaigns.updateArchive({
+          params: { campaignId, organizationId },
+          payload,
+        })
+      ),
+    onSuccess: async (updated) => {
+      await updateQueryData<Campaign | null>(
+        queryClient,
+        campaignKey(organizationId, campaignId),
+        () => updated
+      );
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
+    },
+  });
+};

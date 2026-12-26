@@ -262,6 +262,11 @@ export const InvitationsLive = Layer.effect(
                   name: organizations.name,
                   onboardingGoal: organizations.onboardingGoal,
                   postalAddress: organizations.postalAddress,
+                  publicArchiveDescription:
+                    organizations.publicArchiveDescription,
+                  publicArchiveEnabled: organizations.publicArchiveEnabled,
+                  publicArchiveSlug: organizations.publicArchiveSlug,
+                  publicArchiveTitle: organizations.publicArchiveTitle,
                   recipientLocale: organizations.recipientLocale,
                   suspendedAt: organizations.suspendedAt,
                   suspendedReason: organizations.suspendedReason,
@@ -486,6 +491,11 @@ export const InvitationsLive = Layer.effect(
                     name: organizations.name,
                     onboardingGoal: organizations.onboardingGoal,
                     postalAddress: organizations.postalAddress,
+                    publicArchiveDescription:
+                      organizations.publicArchiveDescription,
+                    publicArchiveEnabled: organizations.publicArchiveEnabled,
+                    publicArchiveSlug: organizations.publicArchiveSlug,
+                    publicArchiveTitle: organizations.publicArchiveTitle,
                     recipientLocale: organizations.recipientLocale,
                     suspendedAt: organizations.suspendedAt,
                     suspendedReason: organizations.suspendedReason,

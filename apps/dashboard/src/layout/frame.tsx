@@ -6,6 +6,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { formatCappedCount } from "../audience/format.ts";
 import { MailquiltLogo, MailquiltMark } from "../brand/logo.tsx";
 import {
+  AnalyticsUpIcon,
   EnvelopeBlockIcon,
   FlowchartIcon,
   GlobeHemisphereWestIcon,
@@ -141,6 +142,11 @@ const NAV: readonly {
         href: "/suppressions",
         icon: EnvelopeBlockIcon,
         label: "Suppressions",
+      },
+      {
+        href: "/growth",
+        icon: AnalyticsUpIcon,
+        label: "Growth",
       },
     ],
     label: "Audience",

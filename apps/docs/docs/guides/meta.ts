@@ -10,6 +10,7 @@ export default defineMeta({
     "address-checks-and-verification",
     "templates-merge-tags-and-campaigns",
     "campaigns-and-reports",
+    "growth-analytics-and-public-archive",
     "automations",
     "events-and-incoming-webhooks",
     "transactional-messages",

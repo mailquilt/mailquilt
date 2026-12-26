@@ -238,6 +238,7 @@ const Settings = () => {
       }}
       organization={active}
       outboundWebhooksView={search.view}
+      publicPagesOrigin={instanceStatus.data?.publicPagesOrigin ?? null}
       returnToCampaign={returnToCampaign}
       securityFilter={
         search.tab === "security" ? securityFilterFromSearch(search) : {}

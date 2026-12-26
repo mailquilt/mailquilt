@@ -10,6 +10,7 @@ const ROUTE_POLICY = new Map<
   | { readonly kind: "rate-limited"; readonly marker: string }
   | { readonly kind: "exempt"; readonly reason: string }
 >([
+  ["archive/routes.ts", { kind: "rate-limited", marker: "consumeRateLimit" }],
   ["auth/routes.ts", { kind: "rate-limited", marker: "BetterAuth" }],
   [
     "confirm/routes.ts",

@@ -1,5 +1,6 @@
 import {
   Campaign,
+  CampaignArchiveUpdateInput,
   CampaignDeliveryIssuePage,
   CampaignDeliveryIssueTypeSchema,
   CampaignDraft,
@@ -22,6 +23,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  ArchiveSlugTakenError,
   BillingAccountReadOnlyError,
   CampaignNotDraftError,
   CampaignNotFoundError,
@@ -238,6 +240,26 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         ],
         params: campaignParams,
         payload: CampaignDraft,
+        success: Campaign,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.patch(
+      "updateArchive",
+      "/organizations/:organizationId/campaigns/:campaignId/archive",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ArchiveSlugTakenError,
+        ],
+        params: campaignParams,
+        payload: CampaignArchiveUpdateInput,
         success: Campaign,
       }
     )

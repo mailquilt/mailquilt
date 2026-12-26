@@ -42,6 +42,13 @@ const requireAnyScope = (...anyOf: readonly [ApiKeyScope, ...ApiKeyScope[]]) =>
   ({ anyOf }) satisfies ApiKeyOperationAuth;
 
 const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
+  [
+    "analytics.growth",
+    {
+      allOf: ["campaigns:read", "contacts:read"],
+      conditional: [{ scope: "lists:read", when: "`listId` is provided" }],
+    },
+  ],
   ["automations.archive", requireScope("automations:write")],
   ["automations.create", requireScope("automations:write")],
   ["automations.get", requireScope("automations:read")],
@@ -85,6 +92,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.schedule", requireScope("campaigns:write")],
   ["campaigns.send", requireScope("campaigns:write")],
   ["campaigns.update", requireScope("campaigns:write")],
+  ["campaigns.updateArchive", requireScope("campaigns:write")],
   ["contactFields.create", requireScope("contacts:write")],
   ["contactFields.get", requireScope("contacts:read")],
   ["contactFields.list", requireScope("contacts:read")],
@@ -273,6 +281,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.publishTrackingDomainCloudflareDns",
   "organizations.sidebarCounts",
   "organizations.updateAddressCheckSettings",
+  "organizations.updateArchiveSettings",
   "organizations.updateBrandKit",
   "organizations.updateName",
   "organizations.updateOnboardingGoal",
@@ -687,6 +696,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets or clears the Organization's Brand Kit (logo URL, hex colors, allowlisted email font stack, footer address, and up to 6 https:// social links) applied as defaults in Markdown and visual email renderers. Requires admin or owner role.",
       summary: "Update Organization Brand Kit",
+    },
+  ],
+  [
+    "organizations.updateArchiveSettings",
+    {
+      description:
+        "Enables or configures the Organization's opt-in server-rendered public web archive (`/archive/:slug`) and RSS 2.0 feed (`/archive/:slug/rss.xml`). Disabled by default. Requires admin or owner role.",
+      summary: "Update public web archive settings",
     },
   ],
   [
@@ -1842,6 +1859,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "campaigns.updateArchive",
+    {
+      description:
+        "Toggles whether a Campaign is published to the Organization's public web archive and RSS feed (with an optional custom lowercase issue slug). Drafts marked published appear automatically once sent; only sent Campaigns belonging to an Organization with its public archive enabled are served publicly.",
+      summary: "Update Campaign public archive status",
+    },
+  ],
+  [
+    "analytics.growth",
+    {
+      description:
+        "Returns Organization-scoped daily subscriber growth, unsubscribes, opt-outs, suppressions, net growth, delivery and engagement trends (including verified human clicks vs. filtered bot/NHI clicks), and top recent sent Campaigns over a rolling 7-, 30-, or 90-day UTC window, optionally filtered to a single List.",
+      summary: "Get audience growth and engagement analytics",
+    },
+  ],
+  [
     "campaigns.countRecipients",
     {
       description:
@@ -2299,6 +2332,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
     "One-time emails targeting included and excluded Lists and Segments with live DNS checks, scheduling, pause/resume/cancel, previews, and reports.",
   ],
   [
+    "analytics",
+    "Organization-scoped rolling 7-, 30-, and 90-day audience growth, churn, email engagement (verified human clicks vs. bot/NHI clicks), and top Campaign performance analytics.",
+  ],
+  [
     "transactional",
     "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and bounce and complaint feedback across Amazon SES, Mailgun, Postmark, SendGrid, and SMTP.",
   ],
@@ -2637,6 +2674,14 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     },
   ],
   [
+    "query:days",
+    {
+      description:
+        "Rolling UTC window in days for growth and engagement aggregation (`7`, `30`, or `90`; defaults to `30`).",
+      example: "30",
+    },
+  ],
+  [
     "query:list",
     {
       description:
@@ -2765,6 +2810,14 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
 ]);
 
 const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
+  [
+    "analytics.growth:query:listId",
+    {
+      description:
+        "Optional List ID (`lst_…`) belonging to the Organization to scope subscriber growth, engagement series, and top Campaigns to a single List.",
+      example: `lst_${SAMPLE_ULID}`,
+    },
+  ],
   [
     "contactImports.upload:query:filename",
     {

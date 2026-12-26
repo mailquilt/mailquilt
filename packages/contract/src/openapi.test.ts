@@ -21,6 +21,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   string,
   readonly ApiKeyScope[]
 > = new Map([
+  ["analytics.growth", ["campaigns:read", "contacts:read", "lists:read"]],
   ["automations.archive", ["automations:write"]],
   ["automations.create", ["automations:write"]],
   ["automations.get", ["automations:read"]],
@@ -53,6 +54,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["campaigns.schedule", ["campaigns:write"]],
   ["campaigns.send", ["campaigns:write"]],
   ["campaigns.update", ["campaigns:write"]],
+  ["campaigns.updateArchive", ["campaigns:write"]],
   ["contactFields.create", ["contacts:write"]],
   ["contactFields.get", ["contacts:read"]],
   ["contactFields.list", ["contacts:read"]],
@@ -208,6 +210,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "organizations.publishTrackingDomainCloudflareDns",
   "organizations.sidebarCounts",
   "organizations.updateAddressCheckSettings",
+  "organizations.updateArchiveSettings",
   "organizations.updateBrandKit",
   "organizations.updateName",
   "organizations.updateOnboardingGoal",

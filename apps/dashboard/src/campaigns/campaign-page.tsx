@@ -72,6 +72,7 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { organizationsQueryKey } from "../organizations/organizations.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
+import { CampaignArchiveSection } from "./campaign-archive-section.tsx";
 import { formatMoment, formatSince } from "./campaign-dates.ts";
 import {
   AudienceLines,
@@ -2490,6 +2491,11 @@ const CampaignView = ({
               )}
             />
           </SettingsSection>
+          <CampaignArchiveSection
+            campaign={campaign}
+            organization={organization}
+            publicPagesOrigin={publicPagesOrigin}
+          />
           <SettingsSection about={aboutTheEmail(campaign)} title="Email">
             {unsent ? (
               <CampaignPreviewFrame

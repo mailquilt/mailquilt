@@ -16,12 +16,14 @@ import type {
   OrganizationId,
 } from "@repo/domain";
 import {
+  ArchiveSlugTaken,
   CampaignDeliveryIssuePage,
   CampaignNotFound,
   CampaignNotSending,
   CampaignOverview,
   CampaignPage,
   CampaignReport,
+  deriveCampaignArchiveSlug,
   duplicateCampaignSubject,
   newCampaignId,
   normalizeSenderName,
@@ -55,6 +57,7 @@ import {
   newestFirstPage,
   withRepeatableReadReadOnly,
 } from "../../helpers/newest-first-page.ts";
+import { isUniqueConstraintViolation } from "../../helpers/pg-errors.ts";
 import { requireLists } from "../../helpers/require-lists.ts";
 import {
   campaignRecipientsSql,
@@ -2136,6 +2139,81 @@ export const makeCampaignCrudMethods = (deps: {
           })
         )
         .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+    updateArchive: (id, input) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* saveCampaignArchive() {
+            const organization = yield* currentOrganizationId;
+
+            const [existing] = yield* db
+              .select({
+                archiveSlug: campaigns.archiveSlug,
+                archivedAt: campaigns.archivedAt,
+                id: campaigns.id,
+                status: campaigns.status,
+                subject: campaigns.subject,
+              })
+              .from(campaigns)
+              .where(inOrganization(organization, id))
+              .for("no key update")
+              .pipe(Effect.orDie);
+
+            if (existing === undefined) {
+              return yield* new CampaignNotFound();
+            }
+
+            let nextSlug: string | null;
+
+            if (input.archiveSlug !== undefined) {
+              if (input.archiveSlug === null) {
+                nextSlug = input.publishedToArchive
+                  ? deriveCampaignArchiveSlug(existing.subject, existing.id)
+                  : null;
+              } else {
+                nextSlug = input.archiveSlug.toLowerCase();
+              }
+            } else if (existing.archiveSlug !== null) {
+              nextSlug = existing.archiveSlug;
+            } else if (input.publishedToArchive) {
+              nextSlug = deriveCampaignArchiveSlug(
+                existing.subject,
+                existing.id
+              );
+            } else {
+              nextSlug = null;
+            }
+
+            let nextArchivedAt: Date | ReturnType<typeof sql> | null = null;
+
+            if (input.publishedToArchive && existing.status === "sent") {
+              nextArchivedAt = existing.archivedAt ?? sql`now()`;
+            }
+
+            yield* db
+              .update(campaigns)
+              .set({
+                archiveSlug: nextSlug,
+                archivedAt: nextArchivedAt,
+                publishedToArchive: input.publishedToArchive,
+                updatedAt: sql`now()`,
+              })
+              .where(inOrganization(organization, id))
+              .pipe(
+                Effect.catch((error) =>
+                  isUniqueConstraintViolation(
+                    error,
+                    "campaigns_org_archive_slug_key"
+                  )
+                    ? Effect.fail(new ArchiveSlugTaken())
+                    : Effect.die(error)
+                )
+              );
+
+            return yield* lookups.one(organization, id).pipe(Effect.orDie);
+          })
+        )
+        .pipe(Effect.catchTag("SqlError", Effect.die)),
   } satisfies Pick<
     Campaigns["Service"],
     | "cancel"
@@ -2154,5 +2232,6 @@ export const makeCampaignCrudMethods = (deps: {
     | "resume"
     | "schedule"
     | "update"
+    | "updateArchive"
   >;
 };

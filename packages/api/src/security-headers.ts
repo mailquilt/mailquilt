@@ -73,6 +73,7 @@ const TOKEN_DASHBOARD_PREFIXES = [
 
 const NON_DASHBOARD_PREFIXES = [
   "/api",
+  "/archive",
   "/health",
   "/images",
   ...TOKEN_PUBLIC_PREFIXES,

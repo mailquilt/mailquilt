@@ -60,6 +60,8 @@ export const OFFERS = {
 };
 
 export const DRAFT = {
+  archiveSlug: null,
+  archivedAt: null,
   createdAt: "2026-11-24T09:14:00.000Z",
   format: "html",
   from: { email: "news@acme.example", name: "Acme News" },
@@ -73,6 +75,7 @@ export const DRAFT = {
   pauseReason: null,
   preheader: null,
   providerConnectionId: POSTMARK.id,
+  publishedToArchive: false,
   recipients: { failed: 0, sent: 0, total: 0 },
   replyTo: null,
   sampleEvaluateAt: null,

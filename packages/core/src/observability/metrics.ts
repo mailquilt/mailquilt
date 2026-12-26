@@ -24,6 +24,7 @@ const KNOWN_HTTP_METHODS = new Set([
 ]);
 
 const PUBLIC_PAGE_PREFIXES = [
+  "/archive",
   "/unsubscribe",
   "/onboarding-unsubscribe",
   "/preferences",

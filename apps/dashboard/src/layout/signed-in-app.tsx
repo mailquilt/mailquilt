@@ -16,11 +16,11 @@ import {
   onSessionFetchStart,
   useRetryableSession,
 } from "../auth/auth-client.ts";
-import { clearVerificationEmail } from "../auth/check-inbox.tsx";
 import {
   clearSignInReturnPath,
   peekSignInReturnPath,
 } from "../auth/next-path.ts";
+import { clearVerificationEmail } from "../auth/verification-email-storage.ts";
 import {
   clearRemembered,
   OrganizationsContext,

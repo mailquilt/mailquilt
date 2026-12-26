@@ -449,6 +449,18 @@ const SEARCH_CASES = [
     `/campaigns/${NEWER}?sendTest=1`,
     { sendTest: 1 },
   ],
+  [
+    "a default or invalid growth window and list filter",
+    "/growth?days=30&listId=not-a-list",
+    "/growth",
+    {},
+  ],
+  [
+    "a valid growth window and list filter",
+    "/growth?days=90&listId=lst_01h455vb4pex5vsknk084sn02q",
+    "/growth?days=90&listId=lst_01h455vb4pex5vsknk084sn02q",
+    { days: "90", listId: "lst_01h455vb4pex5vsknk084sn02q" },
+  ],
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {

@@ -78,3 +78,15 @@ export class TrackingDomainUnavailable extends Schema.TaggedError<TrackingDomain
   "TrackingDomainUnavailable",
   {}
 ) {}
+
+/** Enabling an Organization's public web archive requires a URL slug. */
+export class ArchiveSlugRequired extends Schema.TaggedError<ArchiveSlugRequired>()(
+  "ArchiveSlugRequired",
+  {}
+) {}
+
+/** Another Organization or Campaign already uses the requested archive slug. */
+export class ArchiveSlugTaken extends Schema.TaggedError<ArchiveSlugTaken>()(
+  "ArchiveSlugTaken",
+  {}
+) {}

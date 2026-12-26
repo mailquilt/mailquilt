@@ -7,6 +7,8 @@ import {
 } from "@repo/core";
 import {
   AddressCheckSettingsSchema,
+  ArchiveSlugRequired,
+  ArchiveSlugTaken,
   BillingStatusSchema,
   BrandKitSchema,
   DEFAULT_RECIPIENT_LOCALE,
@@ -150,6 +152,10 @@ const decodeOrganizationRow = (row: {
   readonly onboardingGoal: string | null;
   readonly ownBillingAccount: boolean;
   readonly postalAddress: string | null;
+  readonly publicArchiveDescription: string | null;
+  readonly publicArchiveEnabled: boolean;
+  readonly publicArchiveSlug: string | null;
+  readonly publicArchiveTitle: string | null;
   readonly recipientLocale: string;
   readonly role: string;
   readonly suspendedAt: Date | null;
@@ -176,6 +182,10 @@ const decodeOrganizationRow = (row: {
       onboardingGoal: row.onboardingGoal,
       ownBillingAccount: row.ownBillingAccount,
       postalAddress: row.postalAddress,
+      publicArchiveDescription: row.publicArchiveDescription,
+      publicArchiveEnabled: row.publicArchiveEnabled,
+      publicArchiveSlug: row.publicArchiveSlug,
+      publicArchiveTitle: row.publicArchiveTitle,
       recipientLocale: resolveRecipientLocale(row.recipientLocale),
       role: row.role,
       suspendedAt: toNullableUtc(row.suspendedAt),
@@ -195,6 +205,10 @@ const ORGANIZATION_COLUMNS = {
   name: organizations.name,
   onboardingGoal: organizations.onboardingGoal,
   postalAddress: organizations.postalAddress,
+  publicArchiveDescription: organizations.publicArchiveDescription,
+  publicArchiveEnabled: organizations.publicArchiveEnabled,
+  publicArchiveSlug: organizations.publicArchiveSlug,
+  publicArchiveTitle: organizations.publicArchiveTitle,
   recipientLocale: organizations.recipientLocale,
   suspendedAt: organizations.suspendedAt,
   suspendedReason: organizations.suspendedReason,
@@ -272,6 +286,10 @@ export const OrganizationsLive = Layer.effect(
                 onboardingGoal,
                 ownBillingAccount: false,
                 postalAddress: null,
+                publicArchiveDescription: null,
+                publicArchiveEnabled: false,
+                publicArchiveSlug: null,
+                publicArchiveTitle: null,
                 recipientLocale: DEFAULT_RECIPIENT_LOCALE,
                 role: "owner",
                 suspendedAt: null,
@@ -663,6 +681,71 @@ export const OrganizationsLive = Layer.effect(
                   role,
                 }).pipe(Effect.orDie);
               })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updatePublicArchiveSettings: ({ description, enabled, slug, title }) =>
+        Effect.gen(function* updatePublicArchiveSettings() {
+          if (enabled && slug === null) {
+            return yield* new ArchiveSlugRequired();
+          }
+
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+          const normalizedSlug = slug === null ? null : slug.toLowerCase();
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(
+                function* updatePublicArchiveSettingsInsideTransaction() {
+                  // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                  const { role } = yield* requireActingRole(
+                    db,
+                    organizationId,
+                    actorId,
+                    "admin",
+                    "no key update"
+                  );
+
+                  const [row] = yield* db
+                    .update(organizations)
+                    .set({
+                      publicArchiveDescription: description,
+                      publicArchiveEnabled: enabled,
+                      publicArchiveSlug: normalizedSlug,
+                      publicArchiveTitle: title,
+                      updatedAt: sql`now()`,
+                    })
+                    .where(eq(organizations.id, organizationId))
+                    .returning(ORGANIZATION_COLUMNS)
+                    .pipe(
+                      Effect.catch((error) =>
+                        isUniqueConstraintViolation(
+                          error,
+                          "organizations_public_archive_slug_key"
+                        )
+                          ? Effect.fail(new ArchiveSlugTaken())
+                          : Effect.die(error)
+                      )
+                    );
+
+                  if (row === undefined) {
+                    return yield* new OrganizationNotFound();
+                  }
+
+                  const ownBillingAccount = yield* isOwnBillingAccount(
+                    row.billingAccountId,
+                    actorId
+                  );
+
+                  return yield* decodeOrganizationRow({
+                    ...row,
+                    ownBillingAccount,
+                    role,
+                  }).pipe(Effect.orDie);
+                }
+              )
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
