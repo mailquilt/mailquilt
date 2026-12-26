@@ -108,6 +108,7 @@ All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volum
 | --- | --- |
 | Contacts, Lists, Templates, Campaigns, Campaign statistics, each Contact's engagement summary | As long as the plan is paid |
 | Raw delivery events per recipient (delivered, opened, clicked…) | 13 months, then deleted. Self-hosters set their own window, including "forever" |
+| Transactional message bodies (`html` / `text`) | Stored by default today; configurable `0–365 day` retention including immediate redact-on-delivery for OTPs and HIPAA PHI ships in Phase 2b Wave 2 |
 | Everything, after a hosted plan is cancelled | 30 days, read-only with export, then permanently deleted |
 | Security event log | 90 days today; expanding to configurable `≥ 1 year` before Cloud GA (India DPDPA Rule 6 readiness) |
 
