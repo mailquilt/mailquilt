@@ -85,6 +85,8 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | IP | Invitation one-step account creation (`/api/invitations/accept-new-account`) | 5 per minute | Built |
 | Email address | Password reset request, magic link, verification email | 3 per hour | Built |
 | IP | Public signup form | 10 per minute | Built |
+| IP | SMTP relay authentication attempts (`smtp-relay-auth-attempt:<ip>`) | 60 per minute (IPv4-mapped IPv6 normalized) | Built |
+| IP | SMTP relay failed authentication lockout (`smtp-relay-auth-fail:<ip>`) | 10 per 15 minutes across all replicas (`421 4.7.0` lockout once exhausted; IPv4-mapped IPv6 normalized) | Built |
 | IP / Token | Public preference saves (`POST /preferences/*`) | 30 per minute per IP, 10 per minute per token | Built |
 | IP / Target | Public open and click tracking (`GET /t/o`, `GET /t/c`) | 120 per minute per IP, 10 per minute per target (in-memory zero-SQL `RateLimiter` bounded at 100k keys) | Built |
 | Incoming Webhook | Public Incoming Webhook ingestion (`POST /api/webhooks/incoming/:token`) | 120 per minute | Built |

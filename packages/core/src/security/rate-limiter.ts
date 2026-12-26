@@ -66,6 +66,11 @@ export class RateLimiter extends Context.Service<
       key: string,
       rule: RateLimitRule
     ) => Effect.Effect<RateLimitDecision>;
+    /** Reads the current window status without consuming a token. */
+    readonly peek?: (
+      key: string,
+      rule: RateLimitRule
+    ) => Effect.Effect<RateLimitDecision>;
     /** Removes expired counters from the backing store and returns the number pruned. */
     readonly pruneExpired?: Effect.Effect<number> | undefined;
   }
@@ -319,6 +324,42 @@ export const makeInMemoryRateLimiter = (options?: {
             allowed: true,
             limit: rule.max,
             remaining: Math.max(0, rule.max - count),
+            resetSeconds,
+          } as const;
+        }
+
+        return {
+          allowed: false,
+          limit: rule.max,
+          remaining: 0,
+          resetSeconds,
+          retryAfter: Duration.millis(remainingMs),
+        } as const;
+      }),
+
+    peek: (key: string, rule: RateLimitRule) =>
+      Effect.gen(function* peekInMemory() {
+        const now = yield* Clock.currentTimeMillis;
+        const windowMs = Duration.toMillis(rule.window);
+        const existing = entries.get(key);
+
+        if (existing === undefined || existing.resetAtMs <= now) {
+          return {
+            allowed: true,
+            limit: rule.max,
+            remaining: rule.max,
+            resetSeconds: Math.ceil(windowMs / 1000),
+          } as const;
+        }
+
+        const remainingMs = Math.max(0, existing.resetAtMs - now);
+        const resetSeconds = Math.ceil(remainingMs / 1000);
+
+        if (existing.count < rule.max) {
+          return {
+            allowed: true,
+            limit: rule.max,
+            remaining: rule.max - existing.count,
             resetSeconds,
           } as const;
         }

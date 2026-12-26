@@ -8,10 +8,11 @@ Mailquilt validates every environment variable on startup before running databas
 <Callout type="note" title="Boolean flags">
   Boolean environment flags (`BLOCK_PRIVATE_NETWORKS`, `MAILQUILT_HOSTED`,
   `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `OTEL_SDK_DISABLED`,
-  `DATABASE_PREPARE`, `QUEUE_LISTEN_NOTIFY`) strictly accept `true`, `1`,
-  `false`, `0`, or blank (unset). Values such as `yes` stop startup.
-  `DATABASE_PREPARE` and `QUEUE_LISTEN_NOTIFY` default to `true`; the rest
-  default to `false`.
+  `DATABASE_PREPARE`, `QUEUE_LISTEN_NOTIFY`, `SMTP_RELAY_REQUIRE_TLS`) strictly
+  accept `true`, `1`, `false`, `0`, or blank (unset). Values such as `yes` stop
+  startup. `DATABASE_PREPARE` and `QUEUE_LISTEN_NOTIFY` default to `true`,
+  `SMTP_RELAY_REQUIRE_TLS` defaults to `true` when TLS files are configured, and
+  the rest default to `false`.
 </Callout>
 
 ## Compose variable forwarding
@@ -21,7 +22,7 @@ Each Compose file forwards a specific set of variables from `.env` into the Mail
 | Compose file | Usage | Variables forwarded |
 | --- | --- | --- |
 | `compose.yaml` & `compose.coolify.yaml` | Single-node self-hosted (`app` or `mailquilt` service) | The 21 self-host essentials: `APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`, `DATABASE_URL` (built from `POSTGRES_PASSWORD` or Coolify's `SERVICE_PASSWORD_POSTGRES`), `CLIENT_IP_HEADER`, `BLOCK_PRIVATE_NETWORKS`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`, `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, and `TURNSTILE_*` (plus `SERVICE_URL_MAILQUILT_3000` on Coolify). |
-| `compose.hosted.yaml` | Overlay on `compose.yaml` (`docker compose -f compose.yaml -f compose.hosted.yaml up -d`) | Adds hosted and operator variables: `MAILQUILT_HOSTED`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, `METRICS_SECRET`, `ABUSE_EMAIL`, `OPERATOR_POSTAL_ADDRESS`, `POSTHOG_*`, `HOSTED_AWS_*`, `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`, `MAILQUILT_RUNTIME_MODE`, `DATABASE_DIRECT_URL`, `DATABASE_PREPARE`, `DATABASE_POOL_*`, `QUEUE_*`, `REDIS_URL`, `RATE_LIMITER_BACKEND`, `IMAGE_CACHE_*`, and `OTEL_*`, and marks `PUBLIC_PAGES_URL` and `TURNSTILE_*` required. |
+| `compose.hosted.yaml` | Overlay on `compose.yaml` (`docker compose -f compose.yaml -f compose.hosted.yaml up -d`) | Adds hosted and operator variables: `MAILQUILT_HOSTED`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, `METRICS_SECRET`, `ABUSE_EMAIL`, `OPERATOR_POSTAL_ADDRESS`, `POSTHOG_*`, `HOSTED_AWS_*`, `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`, `MAILQUILT_RUNTIME_MODE`, `DATABASE_DIRECT_URL`, `DATABASE_PREPARE`, `DATABASE_POOL_*`, `QUEUE_*`, `REDIS_URL`, `RATE_LIMITER_BACKEND`, `IMAGE_CACHE_*`, `SMTP_RELAY_*`, and `OTEL_*`, and marks `PUBLIC_PAGES_URL` and `TURNSTILE_*` required. |
 | `compose.cloud.yaml` | Multi-service stack (`api`, `worker`, `pgbouncer`, `valkey`, `postgres`) | Forwards all self-host and hosted/operator variables above to both `api` and `worker`, builds `DATABASE_URL` / `DATABASE_DIRECT_URL` from `POSTGRES_PASSWORD`, builds `REDIS_URL` from `VALKEY_PASSWORD`, and defaults `MAILQUILT_HOSTED=true`. |
 
 To enable hosted/operator variables—or advanced overrides (`STORAGE_LOCAL_DIR`, `SES_CFN_USER_TEMPLATE_URL`)—on a single-node self-hosted install, add them under `environment:` in a `compose.override.yaml` or Coolify's compose editor.
@@ -118,6 +119,20 @@ Set both variables in a pair, or leave both unset. On invite-only installs, OAut
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Enables Google OAuth sign-in. Register `<APP_URL>/api/auth/callback/google` as the authorized redirect URI in Google Cloud Console. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Enables GitHub OAuth sign-in. Register `<APP_URL>/api/auth/callback/github` as the authorization callback URL in your GitHub OAuth App. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Enables Cloudflare Turnstile on public signup forms (and on sign-up/sign-in when `MAILQUILT_HOSTED=true`). When unset on self-hosted installs, public signup forms use a hidden honeypot field instead. |
+
+## Drop-in SMTP relay (optional)
+
+Mailquilt includes an optional authenticated SMTP submission listener disabled by default (`SMTP_RELAY_PORT` unset). See the [Drop-in SMTP Relay guide](/guides/smtp-relay) for client examples and security guidance.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SMTP_RELAY_PORT` | Unset (disabled) | TCP port (`1`–`65535`, such as `2587`) enabling the SMTP submission relay in `all` and `api` runtime modes. |
+| `SMTP_RELAY_HOST` | `127.0.0.1` | Bind address for the SMTP relay listener (set `0.0.0.0` inside Docker containers behind TLS or internal networks). |
+| `SMTP_RELAY_TLS_CERT_FILE`, `SMTP_RELAY_TLS_KEY_FILE` | Unset | Paired PEM certificate and private key paths enabling `STARTTLS` (TLS 1.2+). Set both or neither. |
+| `SMTP_RELAY_REQUIRE_TLS` | `true` with TLS files, `false` otherwise | Requires `STARTTLS` before `AUTH` (`530 5.7.0`). Setting `true` without TLS cert/key files stops startup. |
+| `SMTP_RELAY_MAX_MESSAGE_BYTES` | `15728640` (15 MiB) | Maximum raw RFC 5322 message size in bytes (`16384`–`26214400`). |
+| `SMTP_RELAY_MAX_CONNECTIONS` | `100` | Maximum concurrent SMTP relay TCP connections (`1`–`10000`). |
+| `SMTP_RELAY_IDLE_TIMEOUT_MS` | `30000` | Idle socket timeout in milliseconds (`1000`–`300000`). |
 
 ## Retention, observability, and telemetry
 

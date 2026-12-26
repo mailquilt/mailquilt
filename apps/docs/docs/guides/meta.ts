@@ -13,6 +13,7 @@ export default defineMeta({
     "automations",
     "events-and-incoming-webhooks",
     "transactional-messages",
+    "smtp-relay",
     "cli",
     "accounts-roles-and-instance-admin",
     "cloud-billing-and-plans",

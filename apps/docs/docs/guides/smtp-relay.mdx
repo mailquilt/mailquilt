@@ -1,0 +1,178 @@
+---
+title: Drop-in SMTP Relay
+description: Route transactional email from WordPress, Discourse, Grafana, Nodemailer, and legacy apps through Mailquilt using an authenticated SMTP submission listener backed by scoped API keys.
+---
+
+Mailquilt includes an optional, built-in **SMTP submission relay** so applications that only speak SMTP—such as WordPress (`WP Mail SMTP`), Discourse, Grafana, Nextcloud, Rails ActionMailer, or Nodemailer—can send email through your Organization’s **Provider Connections** without writing HTTP API integration code.
+
+Every relayed email flows through the exact same core pipeline as [Transactional Messages](/guides/transactional-messages):
+
+- Authenticated with an Organization `mq_…` API key carrying the `transactional:send` scope
+- Enforces **Sending Domain** ownership and cached DKIM/DMARC verification
+- Enforces `hard-bounce`, `soft-bounce`, and `complaint` **Suppressions** across `To`, `Cc`, and `Bcc`
+- Honors **Provider Connection** sending-rate limits (`send_slots`), retry backoff, and bounce/complaint webhooks
+- Respects **0–365 day body retention** (including immediate 0-day redact-on-delivery) and appears in **Send → Transactional** delivery logs
+
+## Prerequisites
+
+1. A verified [Sending Domain](/deliverability/sending-domains) passing DKIM and DMARC for your `From` address.
+2. A [Provider Connection](/providers) marked as your Organization’s **Transactional default**.
+3. An Organization API key (`mq_…`) created under **Settings → API keys** with the `transactional:send` scope.
+
+## Enable the SMTP relay
+
+The SMTP relay is **disabled by default** until `SMTP_RELAY_PORT` is set. It runs automatically in `MAILQUILT_RUNTIME_MODE=all` and `api` processes (never on `worker` replicas).
+
+### Environment variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SMTP_RELAY_PORT` | Unset (disabled) | TCP port to listen on (for example `2587` or `587`). Leaving this unset disables the relay completely. |
+| `SMTP_RELAY_HOST` | `127.0.0.1` | Bind address. Defaults to loopback for safety; set `0.0.0.0` inside Docker containers when exposing to other containers or clients behind TLS. |
+| `SMTP_RELAY_TLS_CERT_FILE` | Unset | Path to a PEM certificate file enabling `STARTTLS`. Must be paired with `SMTP_RELAY_TLS_KEY_FILE`. |
+| `SMTP_RELAY_TLS_KEY_FILE` | Unset | Path to a PEM private key file enabling `STARTTLS`. Must be paired with `SMTP_RELAY_TLS_CERT_FILE`. |
+| `SMTP_RELAY_REQUIRE_TLS` | `true` when TLS files are set, `false` otherwise | When `true`, rejects `AUTH`, `MAIL`, `RCPT`, and `DATA` with `530 5.7.0 Must issue a STARTTLS command first` until the client upgrades with `STARTTLS` (TLS 1.2+). Setting `true` without TLS cert/key files stops startup. |
+| `SMTP_RELAY_MAX_MESSAGE_BYTES` | `15728640` (15 MiB) | Maximum raw RFC 5322 message size accepted during `DATA` (`16384`–`26214400`). Oversized streams abort mid-stream with `552 5.3.4`. |
+| `SMTP_RELAY_MAX_CONNECTIONS` | `100` | Maximum concurrent TCP connections (`1`–`10000`). Excess connections receive `421 4.7.0`. |
+| `SMTP_RELAY_IDLE_TIMEOUT_MS` | `30000` (30s) | Idle connection timeout in milliseconds (`1000`–`300000`). |
+
+### Docker Compose example
+
+Add a `compose.override.yaml` next to `compose.yaml` (or mount your TLS certificate and expose port `2587`):
+
+```yaml
+services:
+  app:
+    environment:
+      SMTP_RELAY_HOST: 0.0.0.0
+      SMTP_RELAY_PORT: "2587"
+      SMTP_RELAY_TLS_CERT_FILE: /certs/fullchain.pem
+      SMTP_RELAY_TLS_KEY_FILE: /certs/privkey.pem
+      SMTP_RELAY_REQUIRE_TLS: "true"
+    ports:
+      - "2587:2587"
+    volumes:
+      - ./certs:/certs:ro
+```
+
+<Callout type="warning" title="TLS and network exposure">
+  Because SMTP authentication transmits your Organization's `mq_...` API key,
+  always configure `SMTP_RELAY_TLS_CERT_FILE` and `SMTP_RELAY_TLS_KEY_FILE`
+  (leaving `SMTP_RELAY_REQUIRE_TLS=true`) before exposing the SMTP port beyond
+  loopback or a private Docker network.
+</Callout>
+
+## Client configuration examples
+
+Use **any non-empty username** (such as `mailquilt` or `apikey`) and your Organization's `mq_...` API key (with `transactional:send` scope) as the **password**. Both `AUTH PLAIN` and `AUTH LOGIN` are supported.
+
+<Tabs>
+  <Tab title="Nodemailer (Node.js / Bun)">
+    ```ts
+    import { createTransport } from "nodemailer";
+
+    const transport = createTransport({
+      host: "smtp.mail.example.com",
+      port: 2587,
+      secure: false,
+      requireTLS: true,
+      auth: {
+        user: "mailquilt",
+        pass: process.env.MAILQUILT_API_KEY, // mq_... with transactional:send
+      },
+    });
+
+    await transport.sendMail({
+      from: '"Acme Support" <noreply@acme.example>',
+      to: "ada@example.com",
+      cc: "team@acme.example",
+      bcc: "audit@acme.example",
+      subject: "Your invoice #42",
+      text: "Thanks for your order.",
+      html: "<p>Thanks for your order.</p>",
+      headers: {
+        "In-Reply-To": "<order-42@acme.example>",
+        "X-Entity-Ref-ID": "inv-42",
+      },
+    });
+    ```
+
+  </Tab>
+
+  <Tab title="WordPress (WP Mail SMTP)">
+    In **WP Mail SMTP → Settings → Other SMTP**:
+
+    - **SMTP Host:** `smtp.mail.example.com` (or `app` on a shared Docker network)
+    - **Encryption:** `TLS` (STARTTLS)
+    - **SMTP Port:** `2587`
+    - **Auto TLS:** On
+    - **Authentication:** On
+    - **SMTP Username:** `mailquilt`
+    - **SMTP Password:** Your Organization `mq_...` API key (`transactional:send`)
+    - **From Email:** An address on a verified Sending Domain in that Organization
+
+  </Tab>
+
+  <Tab title="Discourse">
+    In `containers/app.yml`:
+
+    ```yaml
+    env:
+      DISCOURSE_SMTP_ADDRESS: smtp.mail.example.com
+      DISCOURSE_SMTP_PORT: 2587
+      DISCOURSE_SMTP_USER_NAME: mailquilt
+      DISCOURSE_SMTP_PASSWORD: "mq_..."
+      DISCOURSE_SMTP_ENABLE_START_TLS: true
+      DISCOURSE_SMTP_AUTHENTICATION: plain
+      DISCOURSE_NOTIFICATION_EMAIL: noreply@acme.example
+    ```
+
+  </Tab>
+
+  <Tab title="Grafana">
+    In `grafana.ini`:
+
+    ```ini
+    [smtp]
+    enabled = true
+    host = smtp.mail.example.com:2587
+    user = mailquilt
+    password = mq_...
+    from_address = alerts@acme.example
+    from_name = Grafana Alerts
+    startTLS_policy = MandatoryStartTLS
+    ```
+
+  </Tab>
+</Tabs>
+
+## SMTP status codes
+
+| Code | Meaning |
+| --- | --- |
+| `250 2.0.0 Queued trx_...` | Message passed synchronous validation, was persisted, and was queued on `send-transactional`. |
+| `421 4.7.0` / `421 4.3.2` | Temporary refusal: per-IP authentication brute-force lockout (10 failed auths in 15 minutes or 60 auth attempts/minute across all replicas), connection limit reached, idle timeout, or server shutting down. |
+| `451 4.7.0` / `451 4.7.1` / `451 4.4.3` | Temporary failure: per-API-key rate limit exceeded (600/min), hosted monthly send-volume soft buffer reached, transient DNS lookup failure, or internal error. Safe for the client to retry. |
+| `500 5.5.2` | Syntax error: bare LF/CR line endings in command mode or command line exceeding 4 KiB. |
+| `530 5.7.0` | `STARTTLS` is required before authentication, or `AUTH` is required before `MAIL FROM`. |
+| `535 5.7.8` | Invalid, revoked, or under-scoped API key (missing `transactional:send`). |
+| `550 5.7.1` / `550 5.5.3` | Permanent refusal: suppressed recipient (`hard-bounce`, `soft-bounce`, or `complaint`), `From` domain is not a verified Sending Domain for this Organization or failed DKIM/DMARC, Organization is suspended, hosted Billing Account is read-only, no default Transactional Provider Connection is configured, or recipient count exceeds 50. |
+| `552 5.3.4` | Message exceeds `SMTP_RELAY_MAX_MESSAGE_BYTES`, HTML or plain-text body exceeds 256 KiB, or combined decoded attachments exceed 10 MiB. |
+| `554 5.6.0` | Malformed RFC 5322 / MIME structure, missing closing multipart boundary, multiple BCC-only recipients without a visible `To`/`Cc`, missing subject or body, executable attachment MIME type, unsafe filename, excessive MIME nesting depth/part count, or disallowed control characters (CRLF/NUL header injection). |
+
+## MIME handling and limitations
+
+- **Recipient routing (`To` / `Cc` / `Bcc`):** Envelope `RCPT TO` addresses determine who receives the email (up to **50** deduplicated recipients). Envelope addresses omitted from visible `To` and `Cc` headers are routed cleanly as `bcc` without leaking into headers. When multiple `To` addresses are present, the first becomes `to` and the remaining `To` addresses are promoted to `cc`. Messages with multiple BCC-only recipients and no visible `To` or `Cc` recipient (such as `To: undisclosed-recipients:;`) are rejected with `554 5.6.0` to prevent leaking one BCC address into the `To` header of another (a single BCC recipient is allowed).
+- **Literal content:** Unlike template sends over the HTTP API, relayed SMTP bodies and subjects are treated as literal content—`{{ ... }}` placeholders in developer alerts or notifications are preserved verbatim.
+- **Attachments and inline images:** Supports up to **10** attachments (up to **10 MiB** combined decoded bytes), including inline `Content-ID` (`cid:`) images in `multipart/related` messages. Executable MIME types and path-traversal filenames are blocked.
+- **Custom headers:** Only `In-Reply-To`, `References`, and `X-Entity-Ref-ID` are forwarded; all other arbitrary headers are dropped to prevent header spoofing.
+- **MIME structural caps:** Header blocks are capped at **64 KiB**, MIME nesting depth at **8**, and total MIME parts at **32**.
+- **No implicit TLS on port 465:** The built-in listener supports explicit `STARTTLS` (ports `2587` / `587`). If clients require implicit TLS on port `465`, terminate TLS in front of the relay with a TCP proxy (such as HAProxy or Nginx stream) or use `STARTTLS`.
+
+## Security controls
+
+- **Distributed per-IP brute-force protection:** `AUTH` attempts (`60/min`) and failed authentications (`10` failures in `15` minutes) are enforced through Mailquilt's shared `RateLimiter` across all replicas (with IPv4-mapped IPv6 normalization), triggering a `421` lockout and immediate disconnect once exceeded.
+- **Strict SMTP framing:** Bare CR/LF in command mode is rejected (`500 5.5.2`) and `DATA` terminates exclusively on `<CR><LF>.<CR><LF>` to prevent SMTP smuggling.
+- **Live revocation checks:** API key validity, `transactional:send` scope, Organization suspension, and hosted `read_only` status are re-checked on every `DATA` submission, so revoking an API key immediately stops already-open pooled SMTP connections.
+- **Zero secret retention:** Raw `mq_...` tokens are hashed with SHA-256 during `AUTH` and never held in session memory or written to logs.
+- **Graceful shutdown:** On `SIGTERM`, the relay stops accepting new connections, closes idle connections with `421 4.3.2`, and waits for in-flight `DATA` transactions to finish queuing before Postgres and `pg-boss` shut down.

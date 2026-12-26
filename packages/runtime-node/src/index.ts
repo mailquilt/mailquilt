@@ -47,6 +47,10 @@ export { SesProviderLive } from "./ses.ts";
 
 export { SmtpProviderLive } from "./smtp.ts";
 
+export { SmtpRelayConfigFromEnv } from "./smtp-relay/config.ts";
+
+export { SmtpRelayServerLive } from "./smtp-relay/smtp-relay-server.ts";
+
 export { SesNotificationsLive } from "./sns.ts";
 
 export { StorageFromEnv, syncLocalToS3FromEnv } from "./storage.ts";

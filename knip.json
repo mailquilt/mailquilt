@@ -42,6 +42,9 @@
     },
     "packages/providers": {
       "ignoreBinaries": ["openssl"]
+    },
+    "packages/runtime-node": {
+      "ignoreBinaries": ["openssl"]
     }
   }
 }

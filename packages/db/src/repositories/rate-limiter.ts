@@ -1,5 +1,5 @@
 import { RateLimiter } from "@repo/core";
-import { inArray, lte, sql } from "drizzle-orm";
+import { eq, inArray, lte, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer } from "effect";
 
 import { Database } from "../database.ts";
@@ -56,6 +56,50 @@ export const RateLimiterLive = Layer.effect(
               allowed: true,
               limit: rule.max,
               remaining: Math.max(0, rule.max - (counted?.count ?? 1)),
+              resetSeconds,
+            } as const;
+          }
+
+          return {
+            allowed: false,
+            limit: rule.max,
+            remaining: 0,
+            resetSeconds,
+            retryAfter: Duration.millis(remainingMs),
+          } as const;
+        }).pipe(Effect.orDie),
+
+      peek: (key, rule) =>
+        Effect.gen(function* peek() {
+          const now = yield* Clock.currentTimeMillis;
+          const windowMs = Duration.toMillis(rule.window);
+
+          const [row] = yield* db
+            .select({
+              count: rateLimits.count,
+              resetAt: rateLimits.resetAt,
+            })
+            .from(rateLimits)
+            .where(eq(rateLimits.key, key))
+            .limit(1);
+
+          if (row === undefined || row.resetAt.getTime() <= now) {
+            return {
+              allowed: true,
+              limit: rule.max,
+              remaining: rule.max,
+              resetSeconds: Math.ceil(windowMs / 1000),
+            } as const;
+          }
+
+          const remainingMs = Math.max(0, row.resetAt.getTime() - now);
+          const resetSeconds = Math.ceil(remainingMs / 1000);
+
+          if (row.count < rule.max) {
+            return {
+              allowed: true,
+              limit: rule.max,
+              remaining: row.count >= 0 ? rule.max - row.count : rule.max,
               resetSeconds,
             } as const;
           }

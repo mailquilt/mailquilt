@@ -67,6 +67,8 @@ import {
   SesNotificationsLive,
   SesProviderLive,
   SmtpProviderLive,
+  SmtpRelayConfigFromEnv,
+  SmtpRelayServerLive,
   StorageFromEnv,
   warnIfDirectUrlMissingForPooledMode,
 } from "@repo/runtime-node";
@@ -210,6 +212,7 @@ const BaseConfigLive = Layer.mergeAll(
   SesNotificationsLive,
   SesProviderLive.pipe(Layer.provideMerge(SesSetupConfigFromEnv)),
   SmtpProviderLive,
+  SmtpRelayConfigFromEnv,
   StorageFromEnv,
   SystemMailerConfigFromEnv,
   TelemetryConfigFromEnv,
@@ -373,6 +376,8 @@ const WorkerProbeServerLive = HttpRouter.serve(
   }
 ).pipe(Layer.provide(HttpServerLive));
 
+const ApiAndSmtpServerLive = Layer.mergeAll(ServerLive, SmtpRelayServerLive);
+
 export const boot = Effect.gen(function* bootServer() {
   const mode = yield* readRuntimeMode;
 
@@ -382,7 +387,7 @@ export const boot = Effect.gen(function* bootServer() {
     return yield* runBootSequence({
       buildPorts: ApiRuntimePortsLive,
       migrate: migrateOnBoot,
-      startServer: ServerLive,
+      startServer: ApiAndSmtpServerLive,
       startWorkers: Layer.empty,
       validateConfig: ConfigLive,
     });
@@ -401,7 +406,7 @@ export const boot = Effect.gen(function* bootServer() {
   return yield* runBootSequence({
     buildPorts: AllRuntimePortsLive,
     migrate: migrateOnBoot,
-    startServer: ServerLive,
+    startServer: ApiAndSmtpServerLive,
     startWorkers: QueueWorkersLive,
     validateConfig: ConfigLive,
   });
