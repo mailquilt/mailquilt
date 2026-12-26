@@ -13,7 +13,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
+import type { DateTime } from "effect";
 
 import {
   callApi,
@@ -55,7 +57,8 @@ const replaceMessageInPage = (
 
     if (
       item.status === fresh.status &&
-      item.updatedAt.toString() === fresh.updatedAt.toString()
+      item.updatedAt.toString() === fresh.updatedAt.toString() &&
+      item.scheduledFor?.toString() === fresh.scheduledFor?.toString()
     ) {
       return item;
     }
@@ -177,6 +180,62 @@ export const useSendTransactionalTest = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: [...transactionalKey(organizationId), "pages"],
       });
+    },
+  });
+};
+
+/**
+ * Invalidates cached detail and activity-feed queries for one Transactional
+ * Message so stale status or schedule state refreshes immediately.
+ */
+export const invalidateTransactionalMessage = (
+  queryClient: QueryClient,
+  organizationId: OrganizationId,
+  messageId: TransactionalMessageId
+) =>
+  Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: [...transactionalKey(organizationId), "one", messageId],
+    }),
+    queryClient.invalidateQueries({
+      queryKey: [...transactionalKey(organizationId), "pages"],
+    }),
+  ]);
+
+/**
+ * Reschedules a `scheduled` Transactional Message to a new future UTC time
+ * (up to 30 days ahead) and syncs the updated record into cached detail and
+ * activity-feed queries.
+ */
+export const useRescheduleTransactionalMessage = (
+  organizationId: OrganizationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      messageId,
+      sendAt,
+    }: {
+      readonly messageId: TransactionalMessageId;
+      readonly sendAt: DateTime.Utc;
+    }) =>
+      callApi((client) =>
+        client.transactional.reschedule({
+          params: { messageId, organizationId },
+          payload: { sendAt },
+        })
+      ),
+    onSuccess: (updated) => {
+      void updateQueryData<TransactionalMessage | null>(
+        queryClient,
+        [...transactionalKey(organizationId), "one", updated.id],
+        () => updated
+      );
+      queryClient.setQueriesData<TransactionalMessagePage>(
+        { queryKey: [...transactionalKey(organizationId), "pages"] },
+        (existing) => replaceMessageInPage(existing, updated)
+      );
     },
   });
 };

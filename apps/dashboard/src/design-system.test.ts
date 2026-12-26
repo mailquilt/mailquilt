@@ -42,6 +42,9 @@ const PIXEL_WIDTH_MEDIA_QUERY =
 const POPUP_ABOVE_DIALOG_RULE =
   /:has\((?<selectors>[^)]*)\)\s*\[data-base-ui-portal\]\s*>\s*\[data-side\]\[data-align\]\s*\{\s*z-index:\s*62;/gu;
 
+const MOBILE_INSPECTOR_Z_INDEX =
+  /\.mq-auto-inspector\s*\{[^}]*position:\s*fixed;[^}]*z-index:\s*(?<zIndex>\d+);/gu;
+
 const KICKER_MIDDOT =
   /\bkicker\s*:\s*(?:"[^"]*·[^"]*"|'[^']*·[^']*'|`[^`]*·[^`]*`)/gu;
 
@@ -283,6 +286,21 @@ describe("Dashboard design-system invariants", () => {
     expect(elevatedSelectors).toContain(
       '[role="alertdialog"] [data-popup-open]'
     );
+  });
+
+  it("layers mobile inspector bottom sheets strictly below modal dialog backdrops (z-index < 60)", () => {
+    const stylesCss = readFileSync(
+      path.join(SRC_DIR, "styles.css"),
+      "utf-8"
+    ).replaceAll(CSS_COMMENTS, "");
+
+    const matches = [...stylesCss.matchAll(MOBILE_INSPECTOR_Z_INDEX)];
+
+    expect(matches.length).toBeGreaterThan(0);
+
+    for (const match of matches) {
+      expect(Number(match.groups?.zIndex)).toBeLessThan(60);
+    }
   });
 
   it("omits middot separators from automation blueprint preview kickers", () => {

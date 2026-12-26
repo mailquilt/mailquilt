@@ -48,8 +48,10 @@ const desktopActionVariant = (destructive: boolean) =>
 const SHEET_MOTION = "mq-sheet-motion";
 
 const DesktopActionDialog = ({
+  actionDisabled,
   actionLabel,
   busy,
+  busyLabel,
   children,
   description,
   destructive,
@@ -64,8 +66,10 @@ const DesktopActionDialog = ({
   open,
   title,
 }: {
+  readonly actionDisabled: boolean;
   readonly actionLabel: string | undefined;
   readonly busy: boolean;
+  readonly busyLabel: string | undefined;
   readonly children: React.ReactNode;
   readonly description: React.ReactNode;
   readonly destructive: boolean;
@@ -170,12 +174,13 @@ const DesktopActionDialog = ({
         {hasAction ? (
           <LayerDialog.Actions dismissLabel={dismissLabel}>
             <LayerDialog.Action
+              disabled={actionDisabled}
               form={formId}
               loading={busy}
               type="submit"
               variant={buttonVariant}
             >
-              {actionLabel}
+              {busy && busyLabel !== undefined ? busyLabel : actionLabel}
             </LayerDialog.Action>
           </LayerDialog.Actions>
         ) : null}
@@ -229,6 +234,10 @@ interface ActionDialogProps {
   readonly description: React.ReactNode;
   /** The one thing the dialog does, such as "Create organization". Omit for a single-close dialog. */
   readonly actionLabel?: string;
+  /** Disables the primary action button (for example when no change has been made). */
+  readonly actionDisabled?: boolean;
+  /** Optional label shown on the action button while `busy` is true. */
+  readonly busyLabel?: string;
   /** The button that closes it without acting. @default "Cancel" */
   readonly dismissLabel?: string;
   /** The `id` of the form in `children` that the action submits. */
@@ -263,8 +272,10 @@ interface ActionDialogProps {
  * and `handleExited` so it animates in and out and starts fresh each time.
  */
 export const ActionDialog = ({
+  actionDisabled = false,
   actionLabel,
   busy,
+  busyLabel,
   children,
   description,
   destructive = false,
@@ -336,8 +347,10 @@ export const ActionDialog = ({
   if (isDesktop) {
     return (
       <DesktopActionDialog
+        actionDisabled={actionDisabled}
         actionLabel={actionLabel}
         busy={busy}
+        busyLabel={busyLabel}
         description={description}
         destructive={destructive}
         dismissLabel={dismissLabel}
@@ -414,12 +427,13 @@ export const ActionDialog = ({
               {actionLabel === undefined ? null : (
                 <Button
                   className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
+                  disabled={actionDisabled}
                   form={formId}
                   loading={busy}
                   type="submit"
                   variant={destructive ? "destructive" : "primary"}
                 >
-                  {actionLabel}
+                  {busy && busyLabel !== undefined ? busyLabel : actionLabel}
                 </Button>
               )}
               <Drawer.Close

@@ -17,7 +17,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
-import { LockSimpleIcon, WarningCircleIcon, XIcon } from "../icons/icons.tsx";
+import {
+  CalendarIcon,
+  LockSimpleIcon,
+  WarningCircleIcon,
+  XIcon,
+} from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -25,6 +30,8 @@ import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { MAX_BELOW_XL_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import { RescheduleTransactionalDialog } from "./reschedule-transactional-dialog.tsx";
+import type { RescheduleTarget } from "./reschedule-transactional-dialog.tsx";
 import {
   useCancelTransactionalMessage,
   useReplayTransactionalMessage,
@@ -292,15 +299,19 @@ const InspectorActions = ({
   cancelPending,
   message,
   onOpenCancelDialog,
+  onOpenRescheduleDialog,
   onSelectMessage,
   organizationId,
+  rescheduleButtonRef,
 }: {
   readonly cancelButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly cancelPending: boolean;
   readonly message: TransactionalMessage;
   readonly onOpenCancelDialog: (message: TransactionalMessage) => void;
+  readonly onOpenRescheduleDialog: (message: TransactionalMessage) => void;
   readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
   readonly organizationId: OrganizationId;
+  readonly rescheduleButtonRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const replayMutation = useReplayTransactionalMessage(organizationId);
   const toasts = useConfirmationToast();
@@ -313,6 +324,20 @@ const InspectorActions = ({
     return (
       <div className="mb-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+            disabled={cancelPending}
+            icon={CalendarIcon}
+            onClick={() => {
+              onOpenRescheduleDialog(message);
+            }}
+            ref={rescheduleButtonRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Reschedule
+          </Button>
           <Button
             className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             disabled={cancelPending}
@@ -460,20 +485,24 @@ const InspectorDetails = ({
   cancelPending,
   message,
   onOpenCancelDialog,
+  onOpenRescheduleDialog,
   onSelectMessage,
   organizationId,
   providersById,
   providersLoaded,
+  rescheduleButtonRef,
   templatesById,
 }: {
   readonly cancelButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly cancelPending: boolean;
   readonly message: TransactionalMessage;
   readonly onOpenCancelDialog: (message: TransactionalMessage) => void;
+  readonly onOpenRescheduleDialog: (message: TransactionalMessage) => void;
   readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
   readonly organizationId: OrganizationId;
   readonly providersById: ReadonlyMap<ProviderConnectionId, string>;
   readonly providersLoaded: boolean;
+  readonly rescheduleButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly templatesById: ReadonlyMap<TemplateId, string>;
 }) => {
   const fromDisplay =
@@ -498,8 +527,10 @@ const InspectorDetails = ({
         cancelPending={cancelPending}
         message={message}
         onOpenCancelDialog={onOpenCancelDialog}
+        onOpenRescheduleDialog={onOpenRescheduleDialog}
         onSelectMessage={onSelectMessage}
         organizationId={organizationId}
+        rescheduleButtonRef={rescheduleButtonRef}
       />
 
       <dl className="flex flex-col gap-4 text-base">
@@ -777,6 +808,10 @@ export const TransactionalInspector = ({
   const cancelledSuccessfullyRef = useRef(false);
   const cancelDialogOpenRef = useRef(false);
   const cancelDialog = useDialog();
+  const rescheduleButtonRef = useRef<HTMLButtonElement>(null);
+  const rescheduleFinalFocusRef = useRef<HTMLElement | null>(null);
+  const rescheduleDialogOpenRef = useRef(false);
+  const rescheduleDialog = useDialog();
   const cancelMutation = useCancelTransactionalMessage(organizationId);
   const cancelFormId = useId();
   const toasts = useConfirmationToast();
@@ -785,6 +820,9 @@ export const TransactionalInspector = ({
     readonly id: TransactionalMessageId;
     readonly scheduledFor: DateTime.Utc | null;
   } | null>(null);
+
+  const [rescheduleTarget, setRescheduleTarget] =
+    useState<RescheduleTarget | null>(null);
 
   const isMobileSheet = useMediaQuery(MAX_BELOW_XL_QUERY, false);
 
@@ -799,6 +837,26 @@ export const TransactionalInspector = ({
       cancelDialogOpenRef.current = false;
     };
   }, [cancelDialog.open]);
+
+  useEffect(() => {
+    rescheduleDialogOpenRef.current = rescheduleDialog.open;
+
+    return () => {
+      rescheduleDialogOpenRef.current = false;
+    };
+  }, [rescheduleDialog.open]);
+
+  const currentStatus = query.data?.status;
+
+  useEffect(() => {
+    if (
+      rescheduleDialog.open &&
+      currentStatus !== undefined &&
+      currentStatus !== "scheduled"
+    ) {
+      rescheduleFinalFocusRef.current = closeRef.current;
+    }
+  }, [currentStatus, rescheduleDialog.open]);
 
   useEffect(() => {
     if (isMobileSheet) {
@@ -825,6 +883,7 @@ export const TransactionalInspector = ({
       if (
         blockedByDialog ||
         cancelDialogOpenRef.current ||
+        rescheduleDialogOpenRef.current ||
         event.defaultPrevented
       ) {
         return;
@@ -855,6 +914,16 @@ export const TransactionalInspector = ({
     cancelFinalFocusRef.current = cancelButtonRef.current;
     setCancelTarget({ id: target.id, scheduledFor: target.scheduledFor });
     cancelDialog.setOpen(true);
+  };
+
+  const openRescheduleDialog = (target: TransactionalMessage) => {
+    rescheduleFinalFocusRef.current = rescheduleButtonRef.current;
+    setRescheduleTarget({
+      id: target.id,
+      scheduledFor: target.scheduledFor,
+      to: target.to,
+    });
+    rescheduleDialog.setOpen(true);
   };
 
   const handleClose = () => {
@@ -909,10 +978,12 @@ export const TransactionalInspector = ({
         cancelPending={cancelMutation.isPending}
         message={message}
         onOpenCancelDialog={openCancelDialog}
+        onOpenRescheduleDialog={openRescheduleDialog}
         onSelectMessage={onSelectMessage}
         organizationId={organizationId}
         providersById={providersById}
         providersLoaded={providersLoaded}
+        rescheduleButtonRef={rescheduleButtonRef}
         templatesById={templatesById}
       />
     );
@@ -923,7 +994,7 @@ export const TransactionalInspector = ({
       {isMobileSheet ? (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-60 bg-(--mq-scrim)"
+          className="fixed inset-0 z-55 bg-(--mq-scrim)"
           onClick={handleClose}
         />
       ) : null}
@@ -1039,6 +1110,25 @@ export const TransactionalInspector = ({
           ) : null}
         </form>
       </ActionDialog>
+      <RescheduleTransactionalDialog
+        finalFocus={rescheduleFinalFocusRef}
+        key={rescheduleDialog.key}
+        onExited={() => {
+          rescheduleDialog.handleExited();
+          setRescheduleTarget(null);
+        }}
+        onNotScheduled={() => {
+          rescheduleFinalFocusRef.current = closeRef.current;
+        }}
+        onOpenChange={rescheduleDialog.handleOpenChange}
+        onRescheduled={() => {
+          rescheduleDialog.setOpen(false);
+          toasts.add({ title: "Rescheduled message" });
+        }}
+        open={rescheduleDialog.open}
+        organizationId={organizationId}
+        target={rescheduleTarget}
+      />
     </>
   );
 };
