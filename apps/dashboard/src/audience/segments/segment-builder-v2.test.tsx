@@ -1,0 +1,317 @@
+import { Organization, SegmentIdSchema } from "@repo/domain";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import {
+  ACME,
+  renderWithOrganizations,
+} from "../../organizations/test-organizations.tsx";
+import { server } from "../../test-setup.ts";
+import { NewSegmentPage, SegmentDetailPage } from "./segment-builder-page.tsx";
+
+const organization = Schema.decodeUnknownSync(Organization)(ACME);
+
+const WEEKLY_LIST = {
+  confirmationEmail: {
+    body: "Confirm",
+    buttonLabel: "Confirm",
+    providerConnectionId: null,
+    subject: "Confirm",
+  },
+  createdAt: "2026-11-01T09:00:00.000Z",
+  doubleOptIn: false,
+  id: "lst_01h455vb4pex5vsknk084sn02q",
+  lastImportedAt: null,
+  lastSentAt: null,
+  name: "Weekly Roast",
+  signupFormUrl: null,
+  subscriptions: { pending: 0, subscribed: 42, unsubscribed: 0 },
+};
+
+const SENT_CAMPAIGN = {
+  createdAt: "2026-12-01T09:00:00.000Z",
+  excludedListIds: [],
+  excludedSegmentIds: [],
+  from: { email: "news@acme.example", name: "Acme" },
+  id: "cmp_01h455vb4pex5vsknk084sn02q",
+  listIds: [WEEKLY_LIST.id],
+  pauseDetail: null,
+  pauseReason: null,
+  providerConnectionId: null,
+  recipients: { failed: 0, sent: 120, total: 120 },
+  replyTo: null,
+  sampleEvaluateAt: null,
+  sampleEvaluatedAt: null,
+  sampleFirst: false,
+  sampleSize: null,
+  schedule: null,
+  segmentIds: [],
+  sendingStartedAt: "2026-12-01T09:01:00.000Z",
+  sentAt: "2026-12-01T09:05:00.000Z",
+  status: "sent" as const,
+  subject: "Spring launch",
+  trackClicks: true,
+  trackOpens: true,
+};
+
+const DRAFT_CAMPAIGN = {
+  ...SENT_CAMPAIGN,
+  id: "cmp_01h455vb4pex5vsknk084sn02r",
+  recipients: { failed: 0, sent: 0, total: 0 },
+  sendingStartedAt: null,
+  sentAt: null,
+  status: "draft" as const,
+  subject: "Unsent draft",
+};
+
+const OLDER_CAMPAIGN = {
+  ...SENT_CAMPAIGN,
+  html: "<p>Older campaign</p>",
+  id: "cmp_01h455vb4pex5vsknk084sn02s",
+  subject: "Autumn archive",
+};
+
+const mockBaseEndpoints = () => [
+  http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+  http.get("*/api/organizations/:organizationId/lists", () =>
+    HttpResponse.json([WEEKLY_LIST])
+  ),
+  http.get("*/api/organizations/:organizationId/tags", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/contact-fields", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/segments", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/incoming-webhooks", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/campaigns", () =>
+    HttpResponse.json({
+      campaigns: [DRAFT_CAMPAIGN, SENT_CAMPAIGN],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 2,
+    })
+  ),
+  http.post("*/api/organizations/:organizationId/segments/preview", () =>
+    HttpResponse.json({
+      contacts: [],
+      emailable: 0,
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
+];
+
+describe("Segment builder campaign activity and contact date rules", () => {
+  it("builds and saves Campaign activity and Contact date rules while hiding unsent drafts from the campaign picker", async () => {
+    let createdPayload: unknown;
+
+    server.use(
+      ...mockBaseEndpoints(),
+      http.post(
+        "*/api/organizations/:organizationId/segments",
+        async ({ request }) => {
+          createdPayload = await request.json();
+
+          return HttpResponse.json(
+            {
+              createdAt: "2026-12-20T09:00:00.000Z",
+              definition: {
+                match: "all",
+                rules: [
+                  {
+                    campaignId: SENT_CAMPAIGN.id,
+                    kind: "campaign_activity",
+                    operator: "not_opened",
+                  },
+                  {
+                    days: 14,
+                    field: "subscribed_at",
+                    kind: "contact_date",
+                    operator: "within_last_days",
+                  },
+                ],
+              },
+              id: "seg_01h455vb4pex5vsknk084sn02q",
+              name: "Spring non-openers",
+              updatedAt: "2026-12-20T09:00:00.000Z",
+            },
+            { status: 201 }
+          );
+        }
+      )
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await expect(screen.findByLabelText("Name")).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Spring non-openers" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Attribute/u }));
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Campaign activity" })
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Campaign Spring launch$/u })
+    );
+    expect(
+      screen.getByRole("option", { name: /Spring launch/u })
+    ).toBeDefined();
+    expect(screen.queryByRole("option", { name: /Unsent draft/u })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: /Spring launch/u }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Operator/u }));
+    fireEvent.click(
+      await screen.findByRole("option", { name: "did not open" })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+
+    const attributeTriggers = screen.getAllByRole("button", {
+      name: /Attribute/u,
+    });
+
+    const [, secondTrigger] = attributeTriggers;
+
+    if (secondTrigger === undefined) {
+      throw new Error("Expected second attribute trigger");
+    }
+
+    fireEvent.click(secondTrigger);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Subscribed at" })
+    );
+
+    const daysInput = screen.getByLabelText("Days");
+    fireEvent.change(daysInput, { target: { value: "14" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => expect(createdPayload).toBeDefined());
+
+    expect(createdPayload).toStrictEqual({
+      definition: {
+        match: "all",
+        rules: [
+          {
+            campaignId: SENT_CAMPAIGN.id,
+            kind: "campaign_activity",
+            operator: "not_opened",
+          },
+          {
+            days: 14,
+            field: "subscribed_at",
+            kind: "contact_date",
+            operator: "within_last_days",
+          },
+        ],
+      },
+      name: "Spring non-openers",
+    });
+  });
+
+  it("resolves referenced campaigns outside page 1 and flags deleted campaigns gracefully", async () => {
+    const deletedCampaignId = "cmp_01h455vb4pex5vsknk084sn0zz";
+
+    server.use(
+      ...mockBaseEndpoints(),
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [SENT_CAMPAIGN],
+          next: SENT_CAMPAIGN.id,
+          previous: null,
+          start: 0,
+          total: 2,
+        })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${OLDER_CAMPAIGN.id}`,
+        () => HttpResponse.json(OLDER_CAMPAIGN)
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${deletedCampaignId}`,
+        () => HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+      ),
+      http.get("*/api/organizations/:organizationId/segments/:segmentId", () =>
+        HttpResponse.json({
+          createdAt: "2026-12-01T09:00:00.000Z",
+          definition: {
+            match: "all",
+            rules: [
+              {
+                campaignId: OLDER_CAMPAIGN.id,
+                kind: "campaign_activity",
+                operator: "opened",
+              },
+              {
+                campaignId: deletedCampaignId,
+                kind: "campaign_activity",
+                operator: "clicked",
+              },
+            ],
+          },
+          id: "seg_01h455vb4pex5vsknk084sn02q",
+          name: "Historical openers",
+          updatedAt: "2026-12-18T09:00:00.000Z",
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <SegmentDetailPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make("seg_01h455vb4pex5vsknk084sn02q")}
+      />
+    );
+
+    await expect(
+      screen.findByRole("button", { name: /Autumn archive/u })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("button", { name: /Deleted campaign/u })
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await expect(
+      screen.findAllByText(
+        "This campaign no longer exists. Replace or remove this condition."
+      )
+    ).resolves.toHaveLength(3);
+  });
+
+  it("shows a clear error banner when saving hits 404 CampaignNotFound", async () => {
+    server.use(
+      ...mockBaseEndpoints(),
+      http.post("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await expect(screen.findByLabelText("Name")).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Race segment" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await expect(
+      screen.findByText("A campaign referenced in these rules was deleted.")
+    ).resolves.toBeDefined();
+  });
+});

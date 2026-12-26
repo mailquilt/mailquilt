@@ -1,4 +1,5 @@
 import {
+  CampaignIdSchema,
   EventName,
   isValidIsoDate,
   ListIdSchema,
@@ -7,6 +8,8 @@ import {
   TagIdSchema,
 } from "@repo/domain";
 import type {
+  CampaignId,
+  CampaignStatus,
   ContactField,
   ContactFieldType,
   List,
@@ -20,7 +23,16 @@ import { Option, Predicate, Schema } from "effect";
 
 import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx";
 
+interface SegmentCampaignOption {
+  readonly id: CampaignId;
+  readonly status: CampaignStatus;
+  readonly subject: string;
+}
+
 export interface SegmentContextData {
+  readonly campaigns: readonly SegmentCampaignOption[];
+  readonly campaignsIncomplete?: boolean;
+  readonly deletedCampaignIds?: ReadonlySet<string>;
   readonly fields: readonly ContactField[];
   readonly lists: readonly List[];
   readonly tags: readonly Tag[];
@@ -28,6 +40,9 @@ export interface SegmentContextData {
 
 export type AttributeId =
   | "address_flag"
+  | "campaign_activity"
+  | "contact_date:created_at"
+  | "contact_date:subscribed_at"
   | "email"
   | "event"
   | "list_subscription"
@@ -98,6 +113,34 @@ const EVENT_OPERATORS: readonly OperatorOption[] = [
   { id: "occurred", label: "has occurred" },
   { id: "not_occurred", label: "has not occurred" },
 ];
+
+const CAMPAIGN_ACTIVITY_OPERATORS: readonly OperatorOption[] = [
+  { id: "received", label: "received" },
+  { id: "not_received", label: "did not receive" },
+  { id: "opened", label: "opened" },
+  { id: "not_opened", label: "did not open" },
+  { id: "clicked", label: "clicked" },
+  { id: "not_clicked", label: "did not click" },
+];
+
+const CONTACT_DATE_OPERATORS: readonly OperatorOption[] = [
+  { id: "within_last_days", label: "within last" },
+  { id: "more_than_days_ago", label: "more than" },
+  { id: "after", label: "after" },
+  { id: "before", label: "before" },
+  { id: "on", label: "on" },
+];
+
+const PICKABLE_CAMPAIGN_STATUSES = new Set<CampaignStatus>([
+  "sent",
+  "sending",
+  "paused",
+  "cancelled",
+]);
+
+/** Whether a Campaign status can have delivery/open/click activity in the picker. */
+export const isActivityCampaignStatus = (status: CampaignStatus) =>
+  PICKABLE_CAMPAIGN_STATUSES.has(status);
 
 const EMAIL_OPERATORS: readonly OperatorOption[] = [
   { id: "eq", label: "equals" },
@@ -190,6 +233,9 @@ const FIELD_OPERATORS: Record<ContactFieldType, readonly OperatorOption[]> = {
 
 const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["address_flag", "Address flag"],
+  ["campaign_activity", "Campaign activity"],
+  ["contact_date:created_at", "Created at"],
+  ["contact_date:subscribed_at", "Subscribed at"],
   ["email", "Email"],
   ["engagement:clicked_count", "Links clicked"],
   ["engagement:last_clicked_at", "Last clicked"],
@@ -225,6 +271,11 @@ const ENGAGEMENT_COUNT_ATTRIBUTES = new Set<string>([
   "engagement:clicked_count",
 ]);
 
+const CONTACT_DATE_ATTRIBUTES = new Set<string>([
+  "contact_date:created_at",
+  "contact_date:subscribed_at",
+]);
+
 const ENGAGEMENT_TIME_ATTRIBUTES = new Set<string>([
   "engagement:last_sent_at",
   "engagement:last_opened_at",
@@ -255,6 +306,17 @@ export const buildAttributeOptions = (
     { group: "Contact", id: "email", label: "Email" },
     { group: "Contact", id: "address_flag", label: "Address flag" },
     { group: "Contact", id: "opted_out", label: "Opt-out status" },
+    { group: "Contact", id: "contact_date:created_at", label: "Created at" },
+    {
+      group: "Contact",
+      id: "contact_date:subscribed_at",
+      label: "Subscribed at",
+    },
+    {
+      group: "Engagement",
+      id: "campaign_activity",
+      label: "Campaign activity",
+    },
     {
       group: "Engagement",
       id: "engagement:last_opened_at",
@@ -359,6 +421,14 @@ export const operatorOptionsFor = (
     return EVENT_OPERATORS;
   }
 
+  if (attribute === "campaign_activity") {
+    return CAMPAIGN_ACTIVITY_OPERATORS;
+  }
+
+  if (CONTACT_DATE_ATTRIBUTES.has(attribute)) {
+    return CONTACT_DATE_OPERATORS;
+  }
+
   if (ENGAGEMENT_COUNT_ATTRIBUTES.has(attribute)) {
     return NUMERIC_OPERATORS;
   }
@@ -387,6 +457,28 @@ const operatorHasNoValue = (operator: string) =>
   operator === "any_flag" ||
   operator === "clean";
 
+const DIRECT_VALUE_INPUT_KINDS = new Map<
+  string,
+  "address_flag" | "campaign" | "event" | "list" | "opted_out" | "tag"
+>([
+  ["address_flag", "address_flag"],
+  ["campaign_activity", "campaign"],
+  ["event", "event"],
+  ["list_subscription", "list"],
+  ["opted_out", "opted_out"],
+  ["tag", "tag"],
+]);
+
+const FIELD_VALUE_INPUT_KINDS: Record<
+  ContactFieldType,
+  "boolean" | "date" | "number" | "text"
+> = {
+  boolean: "boolean",
+  date: "date",
+  number: "number",
+  text: "text",
+};
+
 /** What kind of value control a rule row needs. */
 export const valueInputKind = (
   attribute: AttributeId,
@@ -397,31 +489,20 @@ export const valueInputKind = (
     return "none" as const;
   }
 
-  if (attribute === "list_subscription") {
-    return "list" as const;
-  }
+  const direct = DIRECT_VALUE_INPUT_KINDS.get(attribute);
 
-  if (attribute === "tag") {
-    return "tag" as const;
-  }
-
-  if (attribute === "opted_out") {
-    return "opted_out" as const;
-  }
-
-  if (attribute === "address_flag") {
-    return "address_flag" as const;
-  }
-
-  if (attribute === "event") {
-    return "event" as const;
+  if (direct !== undefined) {
+    return direct;
   }
 
   if (ENGAGEMENT_COUNT_ATTRIBUTES.has(attribute)) {
     return "count" as const;
   }
 
-  if (ENGAGEMENT_TIME_ATTRIBUTES.has(attribute)) {
+  if (
+    CONTACT_DATE_ATTRIBUTES.has(attribute) ||
+    ENGAGEMENT_TIME_ATTRIBUTES.has(attribute)
+  ) {
     return operator === "within_last_days" || operator === "more_than_days_ago"
       ? ("days" as const)
       : ("date" as const);
@@ -430,17 +511,7 @@ export const valueInputKind = (
   if (attribute.startsWith("field:")) {
     const fieldType = findField(attribute, fields)?.type ?? "text";
 
-    if (fieldType === "boolean") {
-      return "boolean" as const;
-    }
-
-    if (fieldType === "number") {
-      return "number" as const;
-    }
-
-    if (fieldType === "date") {
-      return "date" as const;
-    }
+    return FIELD_VALUE_INPUT_KINDS[fieldType];
   }
 
   return "text" as const;
@@ -455,10 +526,24 @@ export const newDraftId = (prefix: "group" | "rule") => {
   return `${prefix}_${nextRuleUid}`;
 };
 
+const STATIC_ATTRIBUTE_DEFAULTS = new Map<
+  string,
+  { readonly operator: string; readonly value: string }
+>([
+  ["address_flag", { operator: "clean", value: "" }],
+  ["opted_out", { operator: "eq", value: "false" }],
+]);
+
 const defaultOperatorAndValue = (
   attribute: AttributeId,
   context: SegmentContextData
 ) => {
+  const staticDefault = STATIC_ATTRIBUTE_DEFAULTS.get(attribute);
+
+  if (staticDefault !== undefined) {
+    return staticDefault;
+  }
+
   const firstOp = operatorOptionsFor(attribute, context.fields)[0]?.id ?? "eq";
 
   if (attribute === "list_subscription") {
@@ -469,15 +554,18 @@ const defaultOperatorAndValue = (
     return { operator: firstOp, value: context.tags[0]?.id ?? "" };
   }
 
-  if (attribute === "opted_out") {
-    return { operator: "eq", value: "false" };
+  if (attribute === "campaign_activity") {
+    const firstEligible = context.campaigns.find((campaign) =>
+      isActivityCampaignStatus(campaign.status)
+    );
+
+    return { operator: "opened", value: firstEligible?.id ?? "" };
   }
 
-  if (attribute === "address_flag") {
-    return { operator: "clean", value: "" };
-  }
-
-  if (ENGAGEMENT_TIME_ATTRIBUTES.has(attribute)) {
+  if (
+    CONTACT_DATE_ATTRIBUTES.has(attribute) ||
+    ENGAGEMENT_TIME_ATTRIBUTES.has(attribute)
+  ) {
     return { operator: "within_last_days", value: "30" };
   }
 
@@ -616,6 +704,72 @@ const parseTypedEventPropertyValue = (
   return raw;
 };
 
+const engagementPredicateToDraftRule = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "engagement" }>,
+  id: string
+) => {
+  const attribute: AttributeId = `engagement:${predicate.metric}`;
+
+  if ("value" in predicate) {
+    return {
+      attribute,
+      id,
+      operator: predicate.operator,
+      value: String(predicate.value),
+    } satisfies DraftRule;
+  }
+
+  if ("days" in predicate) {
+    return {
+      attribute,
+      id,
+      operator: predicate.operator,
+      value: String(predicate.days),
+    } satisfies DraftRule;
+  }
+
+  if ("date" in predicate) {
+    return {
+      attribute,
+      id,
+      operator: predicate.operator,
+      value: predicate.date,
+    } satisfies DraftRule;
+  }
+
+  return {
+    attribute,
+    id,
+    operator: predicate.operator,
+    value: "",
+  } satisfies DraftRule;
+};
+
+const eventPredicateToDraftRule = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "event" }>,
+  id: string
+) => {
+  const propertyDraft =
+    predicate.property === undefined
+      ? { eventPropertyType: "string" as const, eventPropertyValue: "" }
+      : eventPropertyDraftFromValue(predicate.property.value);
+
+  return {
+    attribute: "event",
+    eventDays:
+      predicate.withinDays === undefined ? "30" : String(predicate.withinDays),
+    eventPropertyEnabled: predicate.property !== undefined,
+    eventPropertyKey: predicate.property?.key ?? "",
+    eventPropertyType: propertyDraft.eventPropertyType,
+    eventPropertyValue: propertyDraft.eventPropertyValue,
+    eventWindow:
+      predicate.withinDays === undefined ? "any_time" : "within_last",
+    id,
+    operator: predicate.operator,
+    value: predicate.eventName,
+  } satisfies DraftRule;
+};
+
 const predicateToDraftRule = (predicate: SegmentPredicate) => {
   const id = newDraftId("rule");
 
@@ -664,6 +818,24 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
     } satisfies DraftRule;
   }
 
+  if (predicate.kind === "campaign_activity") {
+    return {
+      attribute: "campaign_activity",
+      id,
+      operator: predicate.operator,
+      value: predicate.campaignId,
+    } satisfies DraftRule;
+  }
+
+  if (predicate.kind === "contact_date") {
+    return {
+      attribute: `contact_date:${predicate.field}`,
+      id,
+      operator: predicate.operator,
+      value: "days" in predicate ? String(predicate.days) : predicate.date,
+    } satisfies DraftRule;
+  }
+
   if (predicate.kind === "field") {
     return {
       attribute: `field:${predicate.fieldKey}`,
@@ -674,64 +846,10 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
   }
 
   if (predicate.kind === "event") {
-    const propertyDraft =
-      predicate.property === undefined
-        ? { eventPropertyType: "string" as const, eventPropertyValue: "" }
-        : eventPropertyDraftFromValue(predicate.property.value);
-
-    return {
-      attribute: "event",
-      eventDays:
-        predicate.withinDays === undefined
-          ? "30"
-          : String(predicate.withinDays),
-      eventPropertyEnabled: predicate.property !== undefined,
-      eventPropertyKey: predicate.property?.key ?? "",
-      eventPropertyType: propertyDraft.eventPropertyType,
-      eventPropertyValue: propertyDraft.eventPropertyValue,
-      eventWindow:
-        predicate.withinDays === undefined ? "any_time" : "within_last",
-      id,
-      operator: predicate.operator,
-      value: predicate.eventName,
-    } satisfies DraftRule;
+    return eventPredicateToDraftRule(predicate, id);
   }
 
-  const attribute: AttributeId = `engagement:${predicate.metric}`;
-
-  if ("value" in predicate) {
-    return {
-      attribute,
-      id,
-      operator: predicate.operator,
-      value: String(predicate.value),
-    } satisfies DraftRule;
-  }
-
-  if ("days" in predicate) {
-    return {
-      attribute,
-      id,
-      operator: predicate.operator,
-      value: String(predicate.days),
-    } satisfies DraftRule;
-  }
-
-  if ("date" in predicate) {
-    return {
-      attribute,
-      id,
-      operator: predicate.operator,
-      value: predicate.date,
-    } satisfies DraftRule;
-  }
-
-  return {
-    attribute,
-    id,
-    operator: predicate.operator,
-    value: "",
-  } satisfies DraftRule;
+  return engagementPredicateToDraftRule(predicate, id);
 };
 
 /** Converts a saved `SegmentDefinition` into editable rule-builder state. */
@@ -774,6 +892,18 @@ type CandidatePredicateInput =
   | {
       readonly flag?: string;
       readonly kind: "address_flag";
+      readonly operator: string;
+    }
+  | {
+      readonly campaignId: string;
+      readonly kind: "campaign_activity";
+      readonly operator: string;
+    }
+  | {
+      readonly date?: string;
+      readonly days?: number;
+      readonly field: string;
+      readonly kind: "contact_date";
       readonly operator: string;
     }
   | {
@@ -825,6 +955,55 @@ const parseCandidatePredicate = (
   return Option.isSome(parsed)
     ? ({ ok: true, predicate: parsed.value } satisfies CompiledRule)
     : ({ error: fallbackError, ok: false } satisfies CompiledRule);
+};
+
+const compileContactDateRule = (rule: DraftRule) => {
+  const field = rule.attribute.slice("contact_date:".length);
+
+  if (
+    rule.operator === "within_last_days" ||
+    rule.operator === "more_than_days_ago"
+  ) {
+    const days = Number(rule.value.trim());
+
+    if (
+      rule.value.trim() === "" ||
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > MAX_SEGMENT_RELATIVE_DAYS
+    ) {
+      return {
+        error: `Enter between 1 and ${MAX_SEGMENT_RELATIVE_DAYS} days.`,
+        ok: false,
+      } satisfies CompiledRule;
+    }
+
+    return parseCandidatePredicate(
+      {
+        days,
+        field,
+        kind: "contact_date",
+        operator: rule.operator,
+      },
+      "Check the relative days condition."
+    );
+  }
+
+  const trimmedDate = rule.value.trim();
+
+  if (!isValidIsoDate(trimmedDate)) {
+    return { error: "Choose a valid date.", ok: false } satisfies CompiledRule;
+  }
+
+  return parseCandidatePredicate(
+    {
+      date: trimmedDate,
+      field,
+      kind: "contact_date",
+      operator: rule.operator,
+    },
+    "Check the date condition."
+  );
 };
 
 const compileEngagementRule = (rule: DraftRule) => {
@@ -1211,6 +1390,69 @@ const compileEventRule = (rule: DraftRule) => {
   );
 };
 
+const compileCampaignActivityRule = (
+  rule: DraftRule,
+  context: SegmentContextData
+) => {
+  if (rule.value === "") {
+    return {
+      error: "Choose a campaign for the campaign activity condition.",
+      ok: false,
+    } satisfies CompiledRule;
+  }
+
+  const isKnownDeleted = context.deletedCampaignIds?.has(rule.value) === true;
+
+  const isMissingFromCompleteList =
+    context.campaignsIncomplete !== true &&
+    !context.campaigns.some((campaign) => campaign.id === rule.value);
+
+  if (isKnownDeleted || isMissingFromCompleteList) {
+    return {
+      error:
+        "This campaign no longer exists. Replace or remove this condition.",
+      ok: false,
+    } satisfies CompiledRule;
+  }
+
+  return parseCandidatePredicate(
+    {
+      campaignId: CampaignIdSchema.make(rule.value),
+      kind: "campaign_activity",
+      operator: rule.operator,
+    },
+    "Check the campaign activity condition."
+  );
+};
+
+const compileAddressFlagRule = (rule: DraftRule) => {
+  if (rule.operator === "any_flag" || rule.operator === "clean") {
+    return parseCandidatePredicate(
+      {
+        kind: "address_flag",
+        operator: rule.operator,
+      },
+      "Check the address flag condition."
+    );
+  }
+
+  if (rule.value === "") {
+    return {
+      error: "Choose an address flag.",
+      ok: false,
+    } satisfies CompiledRule;
+  }
+
+  return parseCandidatePredicate(
+    {
+      flag: rule.value,
+      kind: "address_flag",
+      operator: rule.operator,
+    },
+    "Check the address flag condition."
+  );
+};
+
 /** Compiles a single editable draft rule into a `SegmentPredicate` or returns its validation error. */
 export const compileDraftRule = (
   rule: DraftRule,
@@ -1298,31 +1540,15 @@ export const compileDraftRule = (
   }
 
   if (rule.attribute === "address_flag") {
-    if (rule.operator === "any_flag" || rule.operator === "clean") {
-      return parseCandidatePredicate(
-        {
-          kind: "address_flag",
-          operator: rule.operator,
-        },
-        "Check the address flag condition."
-      );
-    }
+    return compileAddressFlagRule(rule);
+  }
 
-    if (rule.value === "") {
-      return {
-        error: "Choose an address flag.",
-        ok: false,
-      } satisfies CompiledRule;
-    }
+  if (rule.attribute === "campaign_activity") {
+    return compileCampaignActivityRule(rule, context);
+  }
 
-    return parseCandidatePredicate(
-      {
-        flag: rule.value,
-        kind: "address_flag",
-        operator: rule.operator,
-      },
-      "Check the address flag condition."
-    );
+  if (CONTACT_DATE_ATTRIBUTES.has(rule.attribute)) {
+    return compileContactDateRule(rule);
   }
 
   if (rule.attribute === "event") {
@@ -1463,6 +1689,51 @@ const summarizeAddressFlagPredicate = (
     : `Without ${flagLabel} flag`;
 };
 
+const CAMPAIGN_ACTIVITY_SUMMARY_VERB: Record<
+  Extract<SegmentPredicate, { readonly kind: "campaign_activity" }>["operator"],
+  string
+> = {
+  clicked: "Clicked",
+  not_clicked: "Did not click",
+  not_opened: "Did not open",
+  not_received: "Did not receive",
+  opened: "Opened",
+  received: "Received",
+};
+
+const summarizeCampaignActivityPredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "campaign_activity" }>,
+  context: SegmentContextData
+) => {
+  const campaign = context.campaigns.find(
+    (candidate) => candidate.id === predicate.campaignId
+  );
+
+  const fallbackLabel =
+    context.campaignsIncomplete === true &&
+    context.deletedCampaignIds?.has(predicate.campaignId) !== true
+      ? predicate.campaignId
+      : "a deleted campaign";
+
+  const label = campaign?.subject ?? fallbackLabel;
+
+  return `${CAMPAIGN_ACTIVITY_SUMMARY_VERB[predicate.operator]} ${label}`;
+};
+
+const summarizeContactDatePredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "contact_date" }>
+) => {
+  const label = predicate.field === "created_at" ? "Created" : "Subscribed";
+
+  if ("days" in predicate) {
+    return predicate.operator === "within_last_days"
+      ? `${label} within ${predicate.days}d`
+      : `${label} > ${predicate.days}d ago`;
+  }
+
+  return `${label} ${SUMMARY_OPERATOR_SHORT.get(predicate.operator) ?? predicate.operator} ${predicate.date}`;
+};
+
 const summarizeEventPredicate = (
   predicate: Extract<SegmentPredicate, { readonly kind: "event" }>
 ) => {
@@ -1509,6 +1780,14 @@ const summarizePredicate = (
 
   if (predicate.kind === "address_flag") {
     return summarizeAddressFlagPredicate(predicate);
+  }
+
+  if (predicate.kind === "campaign_activity") {
+    return summarizeCampaignActivityPredicate(predicate, context);
+  }
+
+  if (predicate.kind === "contact_date") {
+    return summarizeContactDatePredicate(predicate);
   }
 
   if (predicate.kind === "field") {

@@ -8,6 +8,7 @@ import type {
   SegmentRuleItem,
 } from "@repo/domain";
 import {
+  CampaignNotFound,
   collectSegmentReferences,
   ContactFieldTypeSchema,
   InvalidSegmentDefinition,
@@ -20,7 +21,7 @@ import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Effect, Predicate, Schema } from "effect";
 
-import { contactFields, tags } from "../schema.ts";
+import { campaigns, contactFields, tags } from "../schema.ts";
 import { escapeLikePattern } from "./like-pattern.ts";
 import { requireLists } from "./require-lists.ts";
 
@@ -317,6 +318,41 @@ const compileEngagementCountCondition = (
       } as const);
 };
 
+type TimestampWindowPredicate =
+  | {
+      readonly days: number;
+      readonly operator: "within_last_days" | "more_than_days_ago";
+    }
+  | {
+      readonly date: string;
+      readonly operator: "before" | "after" | "on";
+    };
+
+const compileTimestampWindowCondition = (
+  column: SQL,
+  predicate: TimestampWindowPredicate
+) => {
+  if ("days" in predicate) {
+    return predicate.operator === "within_last_days"
+      ? sql`${column} >= now() - make_interval(days => ${predicate.days})`
+      : sql`${column} < now() - make_interval(days => ${predicate.days})`;
+  }
+
+  if (!isValidIsoDate(predicate.date)) {
+    return;
+  }
+
+  if (predicate.operator === "before") {
+    return sql`${column} < (${predicate.date}::timestamp at time zone 'UTC')`;
+  }
+
+  if (predicate.operator === "after") {
+    return sql`${column} >= ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')`;
+  }
+
+  return sql`${column} >= (${predicate.date}::timestamp at time zone 'UTC') and ${column} < ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')`;
+};
+
 const compileEngagementTimestampCondition = (
   predicate: Extract<
     SegmentPredicate,
@@ -327,56 +363,29 @@ const compileEngagementTimestampCondition = (
   >,
   column: SQL
 ) => {
-  if (predicate.operator === "is_set") {
+  if (!("days" in predicate) && !("date" in predicate)) {
     return {
       condition: sql`ce.${column} is not null`,
-      kind: "exists" as const,
+      kind:
+        predicate.operator === "is_set"
+          ? ("exists" as const)
+          : ("not_exists" as const),
     };
   }
 
-  if (predicate.operator === "is_empty") {
-    return {
-      condition: sql`ce.${column} is not null`,
-      kind: "not_exists" as const,
-    };
+  const windowCondition = compileTimestampWindowCondition(
+    sql`ce.${column}`,
+    predicate
+  );
+
+  if (windowCondition === undefined) {
+    return { kind: "constant" as const, value: false };
   }
 
-  if (predicate.operator === "within_last_days") {
-    return {
-      condition: sql`ce.${column} is not null and ce.${column} >= now() - make_interval(days => ${predicate.days})`,
-      kind: "exists" as const,
-    };
-  }
-
-  if (predicate.operator === "more_than_days_ago") {
-    return {
-      condition: sql`ce.${column} is not null and ce.${column} < now() - make_interval(days => ${predicate.days})`,
-      kind: "exists" as const,
-    };
-  }
-
-  if (predicate.operator === "before") {
-    return {
-      condition: sql`ce.${column} is not null and ce.${column} < (${predicate.date}::timestamp at time zone 'UTC')`,
-      kind: "exists" as const,
-    };
-  }
-
-  if (predicate.operator === "after") {
-    return {
-      condition: sql`ce.${column} is not null and ce.${column} >= ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')`,
-      kind: "exists" as const,
-    };
-  }
-
-  if (predicate.operator === "on") {
-    return {
-      condition: sql`ce.${column} is not null and ce.${column} >= (${predicate.date}::timestamp at time zone 'UTC') and ce.${column} < ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')`,
-      kind: "exists" as const,
-    };
-  }
-
-  return { kind: "constant" as const, value: false };
+  return {
+    condition: sql`ce.${column} is not null and ${windowCondition}`,
+    kind: "exists" as const,
+  };
 };
 
 const resolveEngagementPlan = (
@@ -461,6 +470,80 @@ const compileEventConditions = (
   return conditions;
 };
 
+const compileCampaignActivityRowCondition = (
+  operator: Extract<
+    SegmentPredicate,
+    { readonly kind: "campaign_activity" }
+  >["operator"]
+) => {
+  if (operator === "opened") {
+    return sql`cr.status = 'sent' and cr.opened_at is not null`;
+  }
+
+  if (operator === "not_opened") {
+    return sql`cr.status = 'sent' and cr.opened_at is null`;
+  }
+
+  if (operator === "clicked") {
+    return sql`cr.status = 'sent' and cr.clicked_at is not null`;
+  }
+
+  if (operator === "not_clicked") {
+    return sql`cr.status = 'sent' and cr.clicked_at is null`;
+  }
+
+  return sql`cr.status = 'sent'`;
+};
+
+const compileCampaignActivityPredicate: PredicateCompiler<
+  "campaign_activity"
+> = (predicate, { contactAlias, organizationId }) => {
+  const rowCondition = compileCampaignActivityRowCondition(predicate.operator);
+
+  const subquery = sql`(
+    select 1 from campaign_recipients cr
+    where cr.organization_id = ${organizationId}
+      and cr.campaign_id = ${predicate.campaignId}
+      and cr.contact_id = ${contactAlias}.id
+      and ${rowCondition}
+  )`;
+
+  return predicate.operator === "not_received"
+    ? sql`not exists ${subquery}`
+    : sql`exists ${subquery}`;
+};
+
+const compileContactDatePredicate: PredicateCompiler<"contact_date"> = (
+  predicate,
+  { contactAlias, organizationId }
+) => {
+  if (predicate.field === "created_at") {
+    const condition = compileTimestampWindowCondition(
+      sql`${contactAlias}.created_at`,
+      predicate
+    );
+
+    return condition ?? sql`false`;
+  }
+
+  const condition = compileTimestampWindowCondition(
+    sql`coalesce(s.consented_at, s.created_at)`,
+    predicate
+  );
+
+  if (condition === undefined) {
+    return sql`false`;
+  }
+
+  return sql`exists (
+    select 1 from subscriptions s
+    where s.organization_id = ${organizationId}
+      and s.contact_id = ${contactAlias}.id
+      and s.status = 'subscribed'
+      and ${condition}
+  )`;
+};
+
 const compileEventPredicate: PredicateCompiler<"event"> = (
   predicate,
   { contactAlias, organizationId }
@@ -515,6 +598,71 @@ const compilePositiveFieldContactIdSelect = (
   return sql`select cfv.contact_id from contact_field_values cfv where cfv.organization_id = ${organizationId} and cfv.field_id = ${field.id} and ${valueClause}`;
 };
 
+const compilePositiveContactDateSelect = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "contact_date" }>,
+  organizationId: OrganizationId
+) => {
+  if (predicate.field === "created_at") {
+    const condition = compileTimestampWindowCondition(
+      sql`c_dt.created_at`,
+      predicate
+    );
+
+    if (condition === undefined) {
+      return;
+    }
+
+    return sql`select c_dt.id as contact_id from contacts c_dt where c_dt.organization_id = ${organizationId} and ${condition}`;
+  }
+
+  const condition = compileTimestampWindowCondition(
+    sql`coalesce(s.consented_at, s.created_at)`,
+    predicate
+  );
+
+  if (condition === undefined) {
+    return;
+  }
+
+  return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.status = 'subscribed' and ${condition}`;
+};
+
+const compilePositiveAddressFlagOrEmailSelect = (
+  predicate: Extract<
+    SegmentPredicate,
+    { readonly kind: "address_flag" | "email" }
+  >,
+  context: SegmentCompileContext
+) => {
+  const { organizationId } = context;
+
+  if (
+    predicate.kind === "address_flag" &&
+    (predicate.operator === "has" || predicate.operator === "any_flag")
+  ) {
+    const flagCondition =
+      predicate.operator === "has"
+        ? sql`cardinality(c_af.address_flags) > 0 and c_af.address_flags @> array[${predicate.flag}]::text[]`
+        : sql`cardinality(c_af.address_flags) > 0`;
+
+    return sql`select c_af.id as contact_id from contacts c_af where c_af.organization_id = ${organizationId} and ${flagCondition}`;
+  }
+
+  if (
+    predicate.kind === "email" &&
+    (predicate.operator === "eq" ||
+      predicate.operator === "contains" ||
+      predicate.operator === "ends_with")
+  ) {
+    const emailCondition = compileEmailPredicate(predicate, {
+      ...context,
+      contactAlias: sql.raw("c_em"),
+    });
+
+    return sql`select c_em.id as contact_id from contacts c_em where c_em.organization_id = ${organizationId} and ${emailCondition}`;
+  }
+};
+
 const compilePositiveContactIdSelect = (
   predicate: SegmentPredicate,
   context: SegmentCompileContext
@@ -523,6 +671,21 @@ const compilePositiveContactIdSelect = (
 
   if (predicate.kind === "tag" && predicate.operator === "has") {
     return sql`select ct.contact_id from contact_tags ct where ct.organization_id = ${organizationId} and ct.tag_id = ${predicate.tagId}`;
+  }
+
+  if (
+    predicate.kind === "campaign_activity" &&
+    predicate.operator !== "not_received"
+  ) {
+    const rowCondition = compileCampaignActivityRowCondition(
+      predicate.operator
+    );
+
+    return sql`select cr.contact_id from campaign_recipients cr where cr.organization_id = ${organizationId} and cr.campaign_id = ${predicate.campaignId} and ${rowCondition}`;
+  }
+
+  if (predicate.kind === "contact_date") {
+    return compilePositiveContactDateSelect(predicate, organizationId);
   }
 
   if (
@@ -552,35 +715,15 @@ const compilePositiveContactIdSelect = (
     return sql`select ce.contact_id from contact_events ce where ${sql.join(conditions, sql` and `)}`;
   }
 
-  if (
-    predicate.kind === "address_flag" &&
-    (predicate.operator === "has" || predicate.operator === "any_flag")
-  ) {
-    const flagCondition =
-      predicate.operator === "has"
-        ? sql`cardinality(c_af.address_flags) > 0 and c_af.address_flags @> array[${predicate.flag}]::text[]`
-        : sql`cardinality(c_af.address_flags) > 0`;
-
-    return sql`select c_af.id as contact_id from contacts c_af where c_af.organization_id = ${organizationId} and ${flagCondition}`;
-  }
-
-  if (
-    predicate.kind === "email" &&
-    (predicate.operator === "eq" ||
-      predicate.operator === "contains" ||
-      predicate.operator === "ends_with")
-  ) {
-    const emailCondition = compileEmailPredicate(predicate, {
-      ...context,
-      contactAlias: sql.raw("c_em"),
-    });
-
-    return sql`select c_em.id as contact_id from contacts c_em where c_em.organization_id = ${organizationId} and ${emailCondition}`;
+  if (predicate.kind === "address_flag" || predicate.kind === "email") {
+    return compilePositiveAddressFlagOrEmailSelect(predicate, context);
   }
 };
 
 const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
   address_flag: compileAddressFlagPredicate,
+  campaign_activity: compileCampaignActivityPredicate,
+  contact_date: compileContactDatePredicate,
   email: compileEmailPredicate,
   engagement: compileEngagementPredicate,
   event: compileEventPredicate,
@@ -745,10 +888,11 @@ const collectFieldPredicates = (definition: SegmentDefinition) => {
 };
 
 /**
- * Verifies every List, Tag, and custom field referenced by `definition`
- * belongs to `organizationId` and that each custom field predicate matches its
- * field's type. Locks Lists, Tags, and custom fields `FOR KEY SHARE` when
- * `options.lock` is true (preserving global lock order: lists -> tags -> fields).
+ * Verifies every List, Tag, custom field, and Campaign referenced by
+ * `definition` belongs to `organizationId` and that each custom field
+ * predicate matches its field's type. Locks Lists, Tags, custom fields, and
+ * Campaigns `FOR KEY SHARE` when `options.lock` is true (preserving global
+ * lock order: lists -> tags -> fields -> campaigns).
  */
 export const validateSegmentReferences = (
   db: EffectPgDatabase,
@@ -788,6 +932,27 @@ export const validateSegmentReferences = (
       references.fieldKeys,
       options
     );
+
+    if (references.campaignIds.length > 0) {
+      const baseCampaigns = db
+        .select({ id: campaigns.id })
+        .from(campaigns)
+        .where(
+          and(
+            eq(campaigns.organizationId, organizationId),
+            inArray(campaigns.id, [...references.campaignIds])
+          )
+        )
+        .orderBy(asc(campaigns.id));
+
+      const foundCampaigns = yield* (
+        options?.lock === true ? baseCampaigns.for("key share") : baseCampaigns
+      ).pipe(Effect.orDie);
+
+      if (foundCampaigns.length !== references.campaignIds.length) {
+        return yield* new CampaignNotFound();
+      }
+    }
 
     for (const predicate of collectFieldPredicates(definition)) {
       const field = fieldsByKey.get(predicate.fieldKey);

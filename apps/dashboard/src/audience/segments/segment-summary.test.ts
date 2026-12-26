@@ -1,4 +1,4 @@
-import { SegmentDefinitionSchema } from "@repo/domain";
+import { CampaignIdSchema, SegmentDefinitionSchema } from "@repo/domain";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -8,13 +8,34 @@ import {
   defaultRuleForAttribute,
   definitionToDraft,
   hasInvalidEventRule,
+  isActivityCampaignStatus,
   operatorOptionsFor,
   summarizeSegmentDefinition,
   validateEventRule,
 } from "./segment-summary.ts";
 import type { SegmentContextData } from "./segment-summary.ts";
 
+const SENT_CAMPAIGN_ID = CampaignIdSchema.make(
+  "cmp_01h455vb4pex5vsknk084sn02q"
+);
+
+const DRAFT_CAMPAIGN_ID = CampaignIdSchema.make(
+  "cmp_01h455vb4pex5vsknk084sn02r"
+);
+
 const CONTEXT: SegmentContextData = {
+  campaigns: [
+    {
+      id: DRAFT_CAMPAIGN_ID,
+      status: "draft",
+      subject: "Upcoming draft",
+    },
+    {
+      id: SENT_CAMPAIGN_ID,
+      status: "sent",
+      subject: "Spring launch",
+    },
+  ],
   fields: [],
   lists: [],
   tags: [],
@@ -253,6 +274,268 @@ describe("segment-summary event predicates", () => {
       listOk: false,
       tagError: "This tag no longer exists. Replace or remove this condition.",
       tagOk: false,
+    });
+  });
+});
+
+describe("segment-summary campaign activity and contact date predicates", () => {
+  it("lists Campaign activity, Created at, and Subscribed at with expected operators and defaults", () => {
+    const options = buildAttributeOptions(CONTEXT.fields);
+
+    expect(
+      options.filter((item) =>
+        [
+          "campaign_activity",
+          "contact_date:created_at",
+          "contact_date:subscribed_at",
+        ].includes(item.id)
+      )
+    ).toStrictEqual([
+      { group: "Contact", id: "contact_date:created_at", label: "Created at" },
+      {
+        group: "Contact",
+        id: "contact_date:subscribed_at",
+        label: "Subscribed at",
+      },
+      {
+        group: "Engagement",
+        id: "campaign_activity",
+        label: "Campaign activity",
+      },
+    ]);
+
+    expect({
+      activityOps: operatorOptionsFor("campaign_activity", CONTEXT.fields).map(
+        (op) => op.id
+      ),
+      dateOps: operatorOptionsFor(
+        "contact_date:created_at",
+        CONTEXT.fields
+      ).map((op) => op.id),
+      statusEligibility: {
+        cancelled: isActivityCampaignStatus("cancelled"),
+        draft: isActivityCampaignStatus("draft"),
+        paused: isActivityCampaignStatus("paused"),
+        scheduled: isActivityCampaignStatus("scheduled"),
+        sending: isActivityCampaignStatus("sending"),
+        sent: isActivityCampaignStatus("sent"),
+      },
+    }).toStrictEqual({
+      activityOps: [
+        "received",
+        "not_received",
+        "opened",
+        "not_opened",
+        "clicked",
+        "not_clicked",
+      ],
+      dateOps: [
+        "within_last_days",
+        "more_than_days_ago",
+        "after",
+        "before",
+        "on",
+      ],
+      statusEligibility: {
+        cancelled: true,
+        draft: false,
+        paused: true,
+        scheduled: false,
+        sending: true,
+        sent: true,
+      },
+    });
+
+    expect({
+      campaignDefault: defaultRuleForAttribute(
+        "campaign_activity",
+        CONTEXT,
+        "rule_cmp"
+      ),
+      dateDefault: defaultRuleForAttribute(
+        "contact_date:subscribed_at",
+        CONTEXT,
+        "rule_sub"
+      ),
+    }).toStrictEqual({
+      campaignDefault: {
+        attribute: "campaign_activity",
+        id: "rule_cmp",
+        operator: "opened",
+        value: SENT_CAMPAIGN_ID,
+      },
+      dateDefault: {
+        attribute: "contact_date:subscribed_at",
+        id: "rule_sub",
+        operator: "within_last_days",
+        value: "30",
+      },
+    });
+  });
+
+  it("round-trips campaign_activity and contact_date predicates and summarizes them cleanly", () => {
+    const definition = decodeDefinition({
+      match: "all",
+      rules: [
+        {
+          campaignId: SENT_CAMPAIGN_ID,
+          kind: "campaign_activity",
+          operator: "not_opened",
+        },
+        {
+          days: 14,
+          field: "created_at",
+          kind: "contact_date",
+          operator: "within_last_days",
+        },
+        {
+          days: 90,
+          field: "subscribed_at",
+          kind: "contact_date",
+          operator: "more_than_days_ago",
+        },
+        {
+          date: "2026-06-15",
+          field: "created_at",
+          kind: "contact_date",
+          operator: "on",
+        },
+        {
+          date: "2026-01-01",
+          field: "subscribed_at",
+          kind: "contact_date",
+          operator: "after",
+        },
+      ],
+    });
+
+    const draft = definitionToDraft(definition);
+    const compiled = compileDraftDefinition(draft, CONTEXT);
+
+    expect(compiled).toStrictEqual({ definition, ok: true });
+    expect(summarizeSegmentDefinition(definition, CONTEXT)).toBe(
+      "Did not open Spring launch, Created within 14d, Subscribed > 90d ago, Created on 2026-06-15, Subscribed > 2026-01-01"
+    );
+  });
+
+  it("handles missing, deleted, and unpaged campaigns plus invalid contact dates cleanly", () => {
+    const missingCampaignId = CampaignIdSchema.make(
+      "cmp_01h455vb4pex5vsknk084sn0zz"
+    );
+
+    const deletedCompiled = compileDraftDefinition(
+      {
+        match: "all",
+        rules: [
+          {
+            attribute: "campaign_activity",
+            id: "rule_del",
+            kind: "rule",
+            operator: "opened",
+            value: missingCampaignId,
+          },
+        ],
+      },
+      CONTEXT
+    );
+
+    expect(deletedCompiled).toStrictEqual({
+      error:
+        "This campaign no longer exists. Replace or remove this condition.",
+      ok: false,
+    });
+
+    expect(
+      summarizeSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              campaignId: missingCampaignId,
+              kind: "campaign_activity",
+              operator: "clicked",
+            },
+          ],
+        },
+        CONTEXT
+      )
+    ).toBe("Clicked a deleted campaign");
+
+    const incompleteContext: SegmentContextData = {
+      ...CONTEXT,
+      campaignsIncomplete: true,
+    };
+
+    expect(
+      compileDraftDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              attribute: "campaign_activity",
+              id: "rule_old",
+              kind: "rule",
+              operator: "received",
+              value: missingCampaignId,
+            },
+          ],
+        },
+        incompleteContext
+      )
+    ).toStrictEqual({
+      definition: {
+        match: "all",
+        rules: [
+          {
+            campaignId: missingCampaignId,
+            kind: "campaign_activity",
+            operator: "received",
+          },
+        ],
+      },
+      ok: true,
+    });
+
+    expect(
+      compileDraftDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              attribute: "contact_date:created_at",
+              id: "rule_bad_days",
+              kind: "rule",
+              operator: "within_last_days",
+              value: "0",
+            },
+          ],
+        },
+        CONTEXT
+      )
+    ).toStrictEqual({
+      error: "Enter between 1 and 3650 days.",
+      ok: false,
+    });
+
+    expect(
+      compileDraftDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              attribute: "contact_date:subscribed_at",
+              id: "rule_bad_date",
+              kind: "rule",
+              operator: "before",
+              value: "2026-02-29",
+            },
+          ],
+        },
+        CONTEXT
+      )
+    ).toStrictEqual({
+      error: "Choose a valid date.",
+      ok: false,
     });
   });
 });

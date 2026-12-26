@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../../api.ts";
+import { useCampaignPage } from "../../campaigns/campaigns-api.ts";
 import {
   DotsThreeIcon,
   MagnifyingGlassIcon,
@@ -191,6 +192,11 @@ export const SegmentsPage = ({
   const lists = useLists(organization.id);
   const tags = useTags(organization.id);
   const fields = useContactFields(organization.id);
+
+  const campaignsPage = useCampaignPage(organization.id, {}, true, {
+    poll: false,
+  });
+
   const deleting = useDialog();
   const [search, setSearch] = useState("");
   const [activeSegment, setActiveSegment] = useState<Segment | undefined>();
@@ -199,11 +205,14 @@ export const SegmentsPage = ({
 
   const context = useMemo<SegmentContextData>(
     () => ({
+      campaigns: campaignsPage.data?.campaigns ?? [],
+      campaignsIncomplete:
+        campaignsPage.data !== undefined && campaignsPage.data.next !== null,
       fields: fields.data ?? [],
       lists: lists.data ?? [],
       tags: tags.data ?? [],
     }),
-    [fields.data, lists.data, tags.data]
+    [campaignsPage.data, fields.data, lists.data, tags.data]
   );
 
   const rows = useMemo<readonly SegmentRowData[]>(() => {
@@ -233,7 +242,8 @@ export const SegmentsPage = ({
     loadingFirstTime(segments) ||
     loadingFirstTime(lists) ||
     loadingFirstTime(tags) ||
-    loadingFirstTime(fields)
+    loadingFirstTime(fields) ||
+    loadingFirstTime(campaignsPage)
   ) {
     return <PageAreaLoading label="Loading segments" />;
   }
@@ -264,6 +274,10 @@ export const SegmentsPage = ({
     missingNames.push("custom fields");
   }
 
+  if (campaignsPage.data === undefined) {
+    missingNames.push("campaigns");
+  }
+
   const retryMissing = () => {
     if (lists.data === undefined) {
       lists.refetch();
@@ -276,10 +290,17 @@ export const SegmentsPage = ({
     if (fields.data === undefined) {
       fields.refetch();
     }
+
+    if (campaignsPage.data === undefined) {
+      campaignsPage.refetch();
+    }
   };
 
   const retryingMissing =
-    lists.isFetching || tags.isFetching || fields.isFetching;
+    lists.isFetching ||
+    tags.isFetching ||
+    fields.isFetching ||
+    campaignsPage.isFetching;
 
   const body = () => {
     if (segments.data === undefined) {

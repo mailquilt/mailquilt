@@ -125,6 +125,15 @@ const mockBuilderEndpoints = () => [
   http.get("*/api/organizations/:organizationId/contact-fields", () =>
     HttpResponse.json([PLAN_FIELD])
   ),
+  http.get("*/api/organizations/:organizationId/campaigns", () =>
+    HttpResponse.json({
+      campaigns: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
   http.get("*/api/organizations/:organizationId/segments", () =>
     HttpResponse.json([])
   ),

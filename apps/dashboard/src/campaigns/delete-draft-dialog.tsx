@@ -1,8 +1,11 @@
 import { Banner } from "@cloudflare/kumo";
+import { collectSegmentReferences } from "@repo/domain";
 import type { CampaignSummary, OrganizationId } from "@repo/domain";
 import { useId } from "react";
 
 import { matchApiError } from "../api-errors.ts";
+import { useSegments } from "../audience/audience-api.ts";
+import { SegmentImpactNotice } from "../audience/segments/segment-impact-notice.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useDeleteCampaign } from "./campaigns-api.ts";
 
@@ -48,6 +51,7 @@ export const DeleteDraftDialog = ({
   readonly organizationId: OrganizationId;
 }) => {
   const remove = useDeleteCampaign(organizationId);
+  const segmentsQuery = useSegments(organizationId);
   const formId = useId();
 
   const handleDelete = () => {
@@ -81,12 +85,24 @@ export const DeleteDraftDialog = ({
       }
     >
       <form
+        className="flex flex-col gap-3"
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           handleDelete();
         }}
       >
+        {campaign === null ? null : (
+          <SegmentImpactNotice
+            itemNoun="campaign"
+            matches={(segment) =>
+              collectSegmentReferences(segment.definition).campaignIds.includes(
+                campaign.id
+              )
+            }
+            segmentsQuery={segmentsQuery}
+          />
+        )}
         {problem === null ? null : (
           <Banner role="alert" title={problem} variant="error" />
         )}

@@ -1,5 +1,6 @@
 import { Banner, Button, Input, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
+  collectSegmentReferences,
   MAX_SEGMENT_NAME_LENGTH,
   MAX_SEGMENT_PREDICATES,
   MAX_SEGMENT_RELATIVE_DAYS,
@@ -8,6 +9,7 @@ import {
   hasRole,
 } from "@repo/domain";
 import type {
+  CampaignStatus,
   Contact,
   ContactId,
   List,
@@ -17,6 +19,7 @@ import type {
   SegmentId,
   SegmentMatchMode,
 } from "@repo/domain";
+import { useQueries } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Predicate, Schema } from "effect";
 import type { RefObject } from "react";
@@ -24,6 +27,10 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import {
+  campaignQueryOptions,
+  useCampaignPage,
+} from "../../campaigns/campaigns-api.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
 import { PlusIcon, XIcon } from "../../icons/icons.tsx";
 import { useDialog } from "../../layout/action-dialog.tsx";
@@ -70,6 +77,7 @@ import {
   definitionToDraft,
   hasInvalidEventRule,
   initialDraftDefinition,
+  isActivityCampaignStatus,
   labelForAttribute,
   labelForOperator,
   newDraftId,
@@ -102,6 +110,16 @@ const BOOLEAN_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "true", label: "True" },
   { id: "false", label: "False" },
 ];
+
+const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  cancelled: "Cancelled",
+  draft: "Draft",
+  paused: "Paused",
+  preparing: "Preparing",
+  scheduled: "Scheduled",
+  sending: "Sending",
+  sent: "Sent",
+};
 
 const ADDRESS_FLAG_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "disposable", label: "Disposable" },
@@ -194,6 +212,7 @@ const saveSegmentFailureMessage = (error: Error) =>
     fallback:
       "Mailquilt couldn’t save this segment. Check your connection, then try again.",
     overrides: {
+      CampaignNotFound: "A campaign referenced in these rules was deleted.",
       InsufficientScope:
         "You don’t have permission to save segments in this organization.",
       InvalidSegmentDefinition: (err) =>
@@ -210,6 +229,69 @@ const saveSegmentFailureMessage = (error: Error) =>
     },
   });
 
+const CampaignRuleValuePicker = ({
+  ariaDescribedBy,
+  context,
+  invalid,
+  onChange,
+  value,
+}: {
+  ariaDescribedBy?: string;
+  context: SegmentContextData;
+  invalid: boolean;
+  onChange: (value: string) => void;
+  value: string;
+}) => {
+  const campaignOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      context.campaigns
+        .filter(
+          (campaign) =>
+            isActivityCampaignStatus(campaign.status) || campaign.id === value
+        )
+        .map((campaign) => ({
+          detail: CAMPAIGN_STATUS_LABELS[campaign.status],
+          id: campaign.id,
+          label: campaign.subject,
+        })),
+    [context.campaigns, value]
+  );
+
+  const selected = context.campaigns.find((campaign) => campaign.id === value);
+
+  const isKnownDeleted =
+    value !== "" &&
+    (context.deletedCampaignIds?.has(value) === true ||
+      (selected === undefined && context.campaignsIncomplete !== true));
+
+  let triggerValue = selected?.subject ?? "Choose campaign";
+
+  if (selected === undefined && isKnownDeleted) {
+    triggerValue = "Deleted campaign";
+  } else if (selected === undefined && value !== "") {
+    triggerValue = value;
+  }
+
+  return (
+    <SearchablePicker
+      aria-describedby={ariaDescribedBy}
+      emptyMessage="No matching campaigns"
+      invalid={invalid}
+      itemPlural="campaigns"
+      itemSingular="campaign"
+      label="Campaign"
+      mode="single"
+      onSelect={onChange}
+      options={campaignOptions}
+      searchPlaceholder="Search campaigns…"
+      triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[18rem] sm:flex-1 text-base"
+      triggerDataEmpty={selected === undefined}
+      triggerValue={triggerValue}
+      value={value === "" ? undefined : value}
+    />
+  );
+};
+
 const PickerRuleValueControl = ({
   context,
   errorId,
@@ -221,7 +303,7 @@ const PickerRuleValueControl = ({
   context: SegmentContextData;
   errorId?: string;
   invalid: boolean;
-  kind: "address_flag" | "list" | "tag" | "opted_out" | "boolean";
+  kind: "address_flag" | "campaign" | "list" | "tag" | "opted_out" | "boolean";
   onChange: (value: string) => void;
   value: string;
 }) => {
@@ -246,6 +328,18 @@ const PickerRuleValueControl = ({
       })),
     [context.tags]
   );
+
+  if (kind === "campaign") {
+    return (
+      <CampaignRuleValuePicker
+        ariaDescribedBy={ariaDescribedBy}
+        context={context}
+        invalid={invalid}
+        onChange={onChange}
+        value={value}
+      />
+    );
+  }
 
   if (kind === "list") {
     const selected = context.lists.find((list) => list.id === value);
@@ -355,6 +449,25 @@ const PickerRuleValueControl = ({
   );
 };
 
+const PICKER_VALUE_KINDS = new Set([
+  "address_flag",
+  "boolean",
+  "campaign",
+  "list",
+  "opted_out",
+  "tag",
+]);
+
+const isPickerValueKind = (
+  kind: ReturnType<typeof valueInputKind>
+): kind is
+  | "address_flag"
+  | "boolean"
+  | "campaign"
+  | "list"
+  | "opted_out"
+  | "tag" => PICKER_VALUE_KINDS.has(kind);
+
 const RuleValueControl = ({
   context,
   errorId,
@@ -374,13 +487,7 @@ const RuleValueControl = ({
     return null;
   }
 
-  if (
-    kind === "address_flag" ||
-    kind === "list" ||
-    kind === "tag" ||
-    kind === "opted_out" ||
-    kind === "boolean"
-  ) {
+  if (isPickerValueKind(kind)) {
     return (
       <PickerRuleValueControl
         context={context}
@@ -966,7 +1073,7 @@ const EventRuleRow = ({
   return (
     <div className="relative flex flex-col gap-2 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
       <div className="flex flex-col gap-1.5">
-        <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex flex-col items-stretch gap-2 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
           <SearchablePicker
             emptyMessage="No matching attributes"
             itemPlural="attributes"
@@ -1007,7 +1114,7 @@ const EventRuleRow = ({
 
           <button
             aria-label="Remove condition"
-            className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2.5 max-sm:right-2 sm:ml-auto"
+            className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
             disabled={!canRemove}
             onClick={onRemove}
             type="button"
@@ -1170,7 +1277,7 @@ const RuleRow = ({
 
   return (
     <div className="relative flex flex-col gap-1.5 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
-      <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="flex flex-col items-stretch gap-2 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
         <SearchablePicker
           aria-describedby={attributeInvalid ? ruleErrorId : undefined}
           emptyMessage="No matching attributes"
@@ -1215,7 +1322,7 @@ const RuleRow = ({
 
         <button
           aria-label="Remove condition"
-          className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
+          className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
           disabled={!canRemove}
           onClick={onRemove}
           type="button"
@@ -1508,7 +1615,7 @@ const MatchingContactsCard = ({
                     <td className="min-w-0 px-4 py-2.5 font-medium text-kumo-strong max-sm:block max-sm:p-0">
                       <Link
                         aria-label={contact.email}
-                        className="hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                        className="inline-flex min-h-6 items-center hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
                         params={{ contactId: contact.id }}
                         to="/contacts/$contactId"
                       >
@@ -2130,6 +2237,7 @@ const SegmentBuilderView = ({
                     Add condition
                   </Button>
                   <Button
+                    className="h-7"
                     disabled={!canAddMore}
                     icon={PlusIcon}
                     onClick={addSubGroup}
@@ -2174,16 +2282,50 @@ const SegmentBuilderView = ({
   );
 };
 
-const useSegmentBuilderContext = (organization: Organization) => {
+const useSegmentBuilderContext = (
+  organization: Organization,
+  segment?: Segment
+) => {
   const lists = useLists(organization.id);
   const tags = useTags(organization.id);
   const fields = useContactFields(organization.id);
+
+  const campaignsPage = useCampaignPage(organization.id, {}, true, {
+    poll: false,
+  });
+
   const segments = useSegments(organization.id);
 
   const canManageWebhooks = hasRole(organization.role, "admin");
   const webhooks = useIncomingWebhooks(organization.id, canManageWebhooks);
 
-  const loading = [lists, tags, fields].some(loadingFirstTime);
+  const missingCampaignIds = useMemo(() => {
+    if (segment === undefined || campaignsPage.data === undefined) {
+      return [];
+    }
+
+    const loadedIds = new Set(
+      campaignsPage.data.campaigns.map((campaign) => campaign.id)
+    );
+
+    return collectSegmentReferences(segment.definition).campaignIds.filter(
+      (id) => !loadedIds.has(id)
+    );
+  }, [campaignsPage.data, segment]);
+
+  const extraCampaignQueries = useQueries({
+    queries: missingCampaignIds.map((campaignId) =>
+      campaignQueryOptions(organization.id, campaignId)
+    ),
+  });
+
+  const extraCampaignsLoading = extraCampaignQueries.some(
+    (query) => query.isPending && query.data === undefined
+  );
+
+  const loading =
+    [lists, tags, fields, campaignsPage].some(loadingFirstTime) ||
+    extraCampaignsLoading;
 
   const missingNames: string[] = [];
 
@@ -2199,21 +2341,59 @@ const useSegmentBuilderContext = (organization: Organization) => {
     missingNames.push("custom fields");
   }
 
+  if (campaignsPage.data === undefined) {
+    missingNames.push("campaigns");
+  }
+
+  const extraCampaignSummary = useMemo(() => {
+    const resolved: SegmentContextData["campaigns"][number][] = [];
+    const deleted = new Set<string>();
+
+    for (const [index, campaignId] of missingCampaignIds.entries()) {
+      const result = extraCampaignQueries[index];
+
+      if (result === undefined) {
+        continue;
+      }
+
+      if (result.data === null) {
+        deleted.add(campaignId);
+      } else if (result.data !== undefined) {
+        resolved.push(result.data);
+      }
+    }
+
+    return { deleted, resolved };
+  }, [extraCampaignQueries, missingCampaignIds]);
+
   const context = useMemo<SegmentContextData | undefined>(() => {
     if (
       lists.data === undefined ||
       tags.data === undefined ||
-      fields.data === undefined
+      fields.data === undefined ||
+      campaignsPage.data === undefined
     ) {
       return;
     }
 
     return {
+      campaigns: [
+        ...campaignsPage.data.campaigns,
+        ...extraCampaignSummary.resolved,
+      ],
+      campaignsIncomplete: campaignsPage.data.next !== null,
+      deletedCampaignIds: extraCampaignSummary.deleted,
       fields: fields.data,
       lists: lists.data,
       tags: tags.data,
     };
-  }, [fields.data, lists.data, tags.data]);
+  }, [
+    campaignsPage.data,
+    extraCampaignSummary,
+    fields.data,
+    lists.data,
+    tags.data,
+  ]);
 
   const eventNameSuggestions = useMemo(
     () => collectKnownEventNames(segments.data, webhooks.data),
@@ -2236,14 +2416,18 @@ const useSegmentBuilderContext = (organization: Organization) => {
       : `Couldn’t load event name suggestions from ${missingSuggestions.join(" and ")}. You can still type event names manually.`;
 
   const retryFailed = () => {
-    for (const query of [lists, tags, fields]) {
+    for (const query of [lists, tags, fields, campaignsPage]) {
       if (query.isError || query.data === undefined) {
         query.refetch();
       }
     }
   };
 
-  const retrying = lists.isFetching || tags.isFetching || fields.isFetching;
+  const retrying =
+    lists.isFetching ||
+    tags.isFetching ||
+    fields.isFetching ||
+    campaignsPage.isFetching;
 
   return {
     context,
@@ -2344,7 +2528,7 @@ export const SegmentDetailPage = ({
     missingNames,
     retryFailed,
     retrying,
-  } = useSegmentBuilderContext(organization);
+  } = useSegmentBuilderContext(organization, segment.data ?? undefined);
 
   if (loadingFirstTime(segment) || contextLoading) {
     return <PageAreaLoading label="Loading segment" />;
