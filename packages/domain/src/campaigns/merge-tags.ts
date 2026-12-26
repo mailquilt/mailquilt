@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 
-import type { ContactFieldValue } from "../contacts/contact-field.ts";
 import {
   advanceHtmlState,
   escapeHtml,
@@ -9,73 +8,53 @@ import {
   isHtmlWhitespace,
 } from "../shared/html-scan.ts";
 import type { HtmlScanState } from "../shared/html-scan.ts";
+import {
+  isUrlAttribute,
+  MAX_MERGE_TAG_HTML_LENGTH,
+  MAX_MERGE_TAG_SUBJECT_LENGTH,
+  MAX_MERGE_TAG_SUBSTITUTIONS,
+} from "./liquid-ast.ts";
+import type {
+  LiquidOutputExpr,
+  LiquidProgram,
+  MergeTagContext,
+} from "./liquid-ast.ts";
+import {
+  evaluateLiquidOutput,
+  formatHtmlOutputValue,
+  renderLiquidProgram,
+} from "./liquid-engine.ts";
+import { parseLiquidTemplate, scanOutputTag } from "./liquid-parser.ts";
 
-const isString = Schema.is(Schema.String);
-const isNumber = Schema.is(Schema.Number);
-const isBoolean = Schema.is(Schema.Boolean);
+export {
+  MAX_LIQUID_AST_NODES,
+  MAX_LIQUID_CONDITION_TOKENS,
+  MAX_LIQUID_DIAGNOSTICS,
+  MAX_LIQUID_EXPR_DEPTH,
+  MAX_LIQUID_FILTERS_PER_TAG,
+  MAX_LIQUID_LOOP_DEPTH,
+  MAX_LIQUID_LOOP_ITEMS,
+  MAX_LIQUID_NESTING_DEPTH,
+  MAX_LIQUID_OPERATIONS,
+  MAX_LIQUID_PATH_SEGMENTS,
+  MAX_LIQUID_TOTAL_ITERATIONS,
+  MAX_MERGE_TAG_HTML_LENGTH,
+  MAX_MERGE_TAG_SUBJECT_LENGTH,
+  MAX_MERGE_TAG_SUBSTITUTIONS,
+} from "./liquid-ast.ts";
 
-/** Scalar, array, or nested record value carried by an Event payload for `{{ event.* }}` merge tags. */
-export type MergeTagEventValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | readonly MergeTagEventValue[]
-  | { readonly [key: string]: MergeTagEventValue };
+export type {
+  LiquidDiagnostic,
+  LiquidDiagnosticCode,
+  LiquidValidationResult,
+  MergeTagContext,
+  MergeTagEventData,
+  MergeTagEventValue,
+} from "./liquid-ast.ts";
 
-/** Event properties object available to `{{ event.* }}` merge tags. */
-export interface MergeTagEventData {
-  readonly [key: string]: MergeTagEventValue;
-}
-
-const isEventRecord = (value: MergeTagEventValue): value is MergeTagEventData =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const FORBIDDEN_EVENT_PATH_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
-/**
- * Contact and Event values available when personalizing a Campaign or
- * Automation email's subject, preheader, HTML, or plain-text body with merge
- * tags.
- */
-export interface MergeTagContext {
-  readonly email?: string | null | undefined;
-  readonly event?: MergeTagEventData | null | undefined;
-  readonly fields?:
-    | Readonly<Record<string, ContactFieldValue | null | undefined>>
-    | undefined;
-}
-
-interface ParsedTag {
-  readonly end: number;
-  readonly eventPath?: readonly string[] | undefined;
-  readonly explicitField: boolean;
-  readonly fallback: string | null;
-  readonly key: string;
-}
+export { validateLiquidSyntax } from "./liquid-parser.ts";
 
 const LINE_BREAKS = /[\r\n]+/gu;
-
-/** Maximum number of merge tags substituted in a single render pass. */
-export const MAX_MERGE_TAG_SUBSTITUTIONS = 500;
-
-/**
- * Maximum rendered length (in UTF-16 code units) permitted when expanding
- * merge tags in an HTML body. Well above any normal newsletter (Campaign HTML
- * is capped at 256 KiB UTF-8 JSON) while preventing multi-megabyte amplification.
- */
-export const MAX_MERGE_TAG_HTML_LENGTH = 512 * 1024;
-
-/**
- * Maximum rendered length (in UTF-16 code units) permitted when expanding
- * merge tags in an email subject line.
- */
-export const MAX_MERGE_TAG_SUBJECT_LENGTH = 1000;
 
 interface MergeTagLimits {
   readonly maxOutputLength: number;
@@ -97,391 +76,41 @@ const TEXT_LIMITS: MergeTagLimits = {
   maxSubstitutions: MAX_MERGE_TAG_SUBSTITUTIONS,
 };
 
-const isSpace = (code: number) => code === 0x20 || code === 0x09;
+const usesLiquidProgramPath = (template: string) =>
+  template.includes("{%") ||
+  template.includes("{{-") ||
+  template.includes("-}}");
 
-const isAsciiLetter = (code: number) =>
-  (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+const isString = Schema.is(Schema.String);
 
-const isAsciiIdentifierChar = (code: number) =>
-  isAsciiLetter(code) || (code >= 0x30 && code <= 0x39) || code === 0x5f;
+const extractLiteralFallback = (expr: LiquidOutputExpr) => {
+  for (const filter of expr.filters) {
+    if (filter.name === "default") {
+      const [firstArg] = filter.args;
 
-const isEventSegmentChar = (code: number) =>
-  isAsciiIdentifierChar(code) || code === 0x2d;
-
-const MAX_EVENT_PATH_SEGMENTS = 8;
-
-const scanEventSegment = (input: string, start: number) => {
-  if (start >= input.length) {
-    return null;
-  }
-
-  const firstCode = input.codePointAt(start) ?? 0;
-
-  if (
-    !isAsciiLetter(firstCode) &&
-    firstCode !== 0x5f &&
-    !(firstCode >= 0x30 && firstCode <= 0x39)
-  ) {
-    return null;
-  }
-
-  let pos = start + 1;
-
-  while (
-    pos < input.length &&
-    isEventSegmentChar(input.codePointAt(pos) ?? 0)
-  ) {
-    pos += 1;
-  }
-
-  return {
-    end: pos,
-    value: input.slice(start, pos),
-  };
-};
-
-const scanEventPath = (input: string, start: number) => {
-  const segments: string[] = [];
-  let pos = start;
-
-  while (segments.length < MAX_EVENT_PATH_SEGMENTS) {
-    const seg = scanEventSegment(input, pos);
-
-    if (seg === null) {
-      return null;
-    }
-
-    segments.push(seg.value);
-    pos = seg.end;
-
-    if (input[pos] !== ".") {
-      return { end: pos, segments };
-    }
-
-    pos += 1;
-  }
-
-  return null;
-};
-
-const skipSpaces = (input: string, start: number) => {
-  let pos = start;
-
-  while (pos < input.length && isSpace(input.codePointAt(pos) ?? 0)) {
-    pos += 1;
-  }
-
-  return pos;
-};
-
-const scanIdentifier = (input: string, start: number) => {
-  if (start >= input.length) {
-    return null;
-  }
-
-  const firstCode = input.codePointAt(start) ?? 0;
-
-  if (!isAsciiLetter(firstCode) && firstCode !== 0x5f) {
-    return null;
-  }
-
-  let pos = start + 1;
-
-  while (
-    pos < input.length &&
-    isAsciiIdentifierChar(input.codePointAt(pos) ?? 0)
-  ) {
-    pos += 1;
-  }
-
-  return {
-    end: pos,
-    value: input.slice(start, pos).toLowerCase(),
-  };
-};
-
-const scanQuotedFallback = (input: string, start: number, quote: string) => {
-  let pos = start + 1;
-  const parts: string[] = [];
-
-  while (pos < input.length) {
-    const ch = input[pos];
-
-    if (ch === "\\" && pos + 1 < input.length) {
-      const next = input[pos + 1];
-
-      if (next === quote || next === "\\") {
-        parts.push(next);
-        pos += 2;
-        continue;
+      if (firstArg?.kind === "literal" && isString(firstArg.value)) {
+        return firstArg.value;
       }
     }
-
-    if (ch === quote) {
-      return { end: pos + 1, value: parts.join("") };
-    }
-
-    if (ch === "\r" || ch === "\n") {
-      return null;
-    }
-
-    parts.push(ch ?? "");
-    pos += 1;
   }
 
   return null;
 };
 
-const scanUnquotedFallback = (input: string, start: number) => {
-  let pos = start;
+interface OutputCloseCache {
+  nextOutputClose: number;
+}
 
-  while (pos < input.length) {
-    if (input.startsWith("}}", pos)) {
-      return {
-        end: pos,
-        value: input.slice(start, pos).trimEnd(),
-      };
-    }
-
-    if (input.startsWith("{{", pos)) {
-      return null;
-    }
-
-    const ch = input[pos];
-
-    if (ch === "\r" || ch === "\n") {
-      return null;
-    }
-
-    pos += 1;
-  }
-
-  return null;
-};
-
-const DEFAULT_KEYWORD = "default:";
-
-const skipDefaultKeyword = (input: string, start: number) => {
-  const slice = input.slice(start, start + DEFAULT_KEYWORD.length);
-
-  if (slice.toLowerCase() !== DEFAULT_KEYWORD) {
-    return start;
-  }
-
-  return skipSpaces(input, start + DEFAULT_KEYWORD.length);
-};
-
-const scanTag = (input: string, openIndex: number) => {
-  let pos = skipSpaces(input, openIndex + 2);
-  const first = scanIdentifier(input, pos);
-
-  if (first === null) {
-    return null;
-  }
-
-  let key = first.value;
-  let explicitField = false;
-  let eventPath: readonly string[] | undefined;
-  pos = first.end;
-
-  if (key === "field" && input[pos] === ".") {
-    const nested = scanIdentifier(input, pos + 1);
-
-    if (nested === null) {
-      return null;
-    }
-
-    key = nested.value;
-    explicitField = true;
-    pos = nested.end;
-  } else if (key === "event" && input[pos] === ".") {
-    const scannedPath = scanEventPath(input, pos + 1);
-
-    if (scannedPath === null) {
-      return null;
-    }
-
-    eventPath = scannedPath.segments;
-    key = scannedPath.segments.join(".");
-    pos = scannedPath.end;
-  }
-
-  pos = skipSpaces(input, pos);
-
-  if (input.startsWith("}}", pos)) {
-    return {
-      end: pos + 2,
-      eventPath,
-      explicitField,
-      fallback: null,
-      key,
-    };
-  }
-
-  if (input[pos] !== "|") {
-    return null;
-  }
-
-  pos = skipSpaces(input, pos + 1);
-  pos = skipDefaultKeyword(input, pos);
-
-  const quote = input[pos];
-  let fallback: string;
-
-  if (quote === '"' || quote === "'") {
-    const quoted = scanQuotedFallback(input, pos, quote);
-
-    if (quoted === null) {
-      return null;
-    }
-
-    fallback = quoted.value;
-    pos = skipSpaces(input, quoted.end);
-  } else {
-    const unquoted = scanUnquotedFallback(input, pos);
-
-    if (unquoted === null) {
-      return null;
-    }
-
-    fallback = unquoted.value;
-    pos = unquoted.end;
-  }
-
-  if (!input.startsWith("}}", pos)) {
-    return null;
-  }
-
-  return {
-    end: pos + 2,
-    eventPath,
-    explicitField,
-    fallback,
-    key,
-  };
-};
-
-const formatValue = (value: ContactFieldValue | null | undefined) => {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
-  if (isString(value)) {
-    return value.trim().length === 0 ? null : value;
-  }
-
-  return String(value);
-};
-
-const formatEventValue = (value: MergeTagEventValue) => {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
-  if (isString(value)) {
-    return value.trim().length === 0 ? null : value;
-  }
-
-  if (isNumber(value)) {
-    return Number.isFinite(value) ? String(value) : null;
-  }
-
-  if (isBoolean(value)) {
-    return String(value);
-  }
-
-  return null;
-};
-
-const lookupOwnProperty = (record: MergeTagEventData, segment: string) => {
-  if (FORBIDDEN_EVENT_PATH_KEYS.has(segment)) {
-    return { found: false as const, value: undefined };
-  }
-
-  if (Object.hasOwn(record, segment)) {
-    return { found: true as const, value: record[segment] };
-  }
-
-  const lower = segment.toLowerCase();
-
-  for (const key of Object.keys(record)) {
-    if (!FORBIDDEN_EVENT_PATH_KEYS.has(key) && key.toLowerCase() === lower) {
-      return { found: true as const, value: record[key] };
-    }
-  }
-
-  return { found: false as const, value: undefined };
-};
-
-const resolveEventPathValue = (
-  event: MergeTagEventData | null | undefined,
-  path: readonly string[]
+const hasClosingOutput = (
+  template: string,
+  from: number,
+  cache: OutputCloseCache
 ) => {
-  if (event === null || event === undefined || path.length === 0) {
-    return null;
+  if (cache.nextOutputClose !== -1 && cache.nextOutputClose < from) {
+    cache.nextOutputClose = template.indexOf("}}", from);
   }
 
-  for (const segment of path) {
-    if (
-      FORBIDDEN_EVENT_PATH_KEYS.has(segment) ||
-      FORBIDDEN_EVENT_PATH_KEYS.has(segment.toLowerCase())
-    ) {
-      return null;
-    }
-  }
-
-  if (path.length > 1) {
-    const joined = path.join(".");
-    const direct = lookupOwnProperty(event, joined);
-
-    if (direct.found) {
-      return formatEventValue(direct.value);
-    }
-  }
-
-  let current: MergeTagEventValue = event;
-
-  for (const segment of path) {
-    if (!isEventRecord(current)) {
-      return null;
-    }
-
-    const next = lookupOwnProperty(current, segment);
-
-    if (!next.found) {
-      return null;
-    }
-
-    current = next.value;
-  }
-
-  return formatEventValue(current);
-};
-
-const resolveTagValue = (tag: ParsedTag, context: MergeTagContext) => {
-  if (tag.eventPath !== undefined) {
-    const resolved = resolveEventPathValue(context.event, tag.eventPath);
-
-    return resolved ?? tag.fallback ?? "";
-  }
-
-  if (!tag.explicitField && tag.key === "email") {
-    const email = formatValue(context.email);
-
-    return email ?? tag.fallback ?? "";
-  }
-
-  const { fields } = context;
-
-  if (fields !== undefined && Object.hasOwn(fields, tag.key)) {
-    const resolved = formatValue(fields[tag.key]);
-
-    if (resolved !== null) {
-      return resolved;
-    }
-  }
-
-  return tag.fallback ?? "";
+  return cache.nextOutputClose !== -1;
 };
 
 interface RenderHtmlState {
@@ -489,7 +118,7 @@ interface RenderHtmlState {
   htmlState: HtmlScanState;
 }
 
-const renderMergeTags = (
+const renderFlatMergeTags = (
   template: string,
   context: MergeTagContext,
   formatOutput: (value: string, state: HtmlScanState) => string,
@@ -548,7 +177,10 @@ const renderMergeTags = (
     pushPart(template.slice(from, to));
   };
 
-  const renderParsedTag = (parsed: ParsedTag) => {
+  const renderParsedTag = (parsed: {
+    readonly end: number;
+    readonly expr: LiquidOutputExpr;
+  }) => {
     if (expansionLimitReached || substitutions >= limits.maxSubstitutions) {
       expansionLimitReached = true;
 
@@ -556,7 +188,7 @@ const renderMergeTags = (
     }
 
     const candidate = formatOutput(
-      resolveTagValue(parsed, context),
+      evaluateLiquidOutput(parsed.expr, context),
       tracker.htmlState
     );
 
@@ -576,6 +208,8 @@ const renderMergeTags = (
     return candidate;
   };
 
+  const closeCache: OutputCloseCache = { nextOutputClose: -2 };
+
   while (cursor < template.length) {
     const open = template.indexOf("{{", cursor);
 
@@ -584,9 +218,14 @@ const renderMergeTags = (
       break;
     }
 
-    const parsed = scanTag(template, open);
+    const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
+      if (!hasClosingOutput(template, open + 2, closeCache)) {
+        emitLiteral(cursor, template.length);
+        break;
+      }
+
       emitLiteral(cursor, open + 1);
       cursor = open + 1;
       continue;
@@ -622,43 +261,53 @@ const renderMergeTags = (
   return parts.join("");
 };
 
+const renderMergeTags = (
+  template: string,
+  context: MergeTagContext,
+  formatOutput: (value: string, state: HtmlScanState) => string,
+  limits: MergeTagLimits,
+  trackHtmlState = false
+) => {
+  if (!template.includes("{{") && !template.includes("{%")) {
+    return template;
+  }
+
+  if (usesLiquidProgramPath(template)) {
+    const program = parseLiquidTemplate(template);
+
+    return renderLiquidProgram(program, context, {
+      formatOutput,
+      maxOutputLength: limits.maxOutputLength,
+      trackHtmlState,
+    });
+  }
+
+  return renderFlatMergeTags(
+    template,
+    context,
+    formatOutput,
+    limits,
+    trackHtmlState
+  );
+};
+
 /**
- * Renders non-executable merge tags in an HTML email body. Every substituted
- * Contact value and fallback string is HTML-escaped to prevent XSS and HTML
- * injection, and values placed inside unquoted HTML attributes also escape
- * whitespace, `=`, and backticks so they cannot break out into new attributes.
- * Supported syntax: `{{ email }}`, `{{ first_name }}`,
- * `{{ field.first_name }}`, and optional fallbacks such as
- * `{{ first_name | default: "there" }}` or `{{ first_name | "there" }}`.
- *
- * At most `MAX_MERGE_TAG_SUBSTITUTIONS` tags are substituted and expansion
- * stops once substituting a tag would push the rendered HTML (including the
- * remaining template) past `MAX_MERGE_TAG_HTML_LENGTH`; subsequent tags
- * resolve to empty strings while literal markup and HTML attribute state stay
- * intact.
+ * Renders safe, bounded Liquid-subset merge tags in an HTML email body. Every
+ * substituted value and fallback string is HTML-escaped to prevent XSS and HTML
+ * injection, unquoted HTML attributes additionally escape whitespace, `=`, and
+ * backticks, and URL attributes (`href`, `src`, `action`, `formaction`, etc.)
+ * reject dangerous schemes such as `javascript:`, `vbscript:`, and `data:`.
  */
 export const renderMergeTagsHtml = (
   template: string,
   context: MergeTagContext
 ) =>
-  renderMergeTags(
-    template,
-    context,
-    (value, state) =>
-      state.mode === "before-attr-value" || state.mode === "unquoted-attr"
-        ? escapeHtmlUnquotedAttr(value)
-        : escapeHtml(value),
-    HTML_LIMITS,
-    true
-  );
+  renderMergeTags(template, context, formatHtmlOutputValue, HTML_LIMITS, true);
 
 /**
- * Renders non-executable merge tags in an email subject line without HTML
- * escaping, stripping all CR/LF characters to prevent SMTP header injection.
- *
- * At most `MAX_MERGE_TAG_SUBSTITUTIONS` tags are substituted and expansion
- * stops once substituting a tag would push the rendered subject (including the
- * remaining template) past `MAX_MERGE_TAG_SUBJECT_LENGTH`.
+ * Renders safe, bounded Liquid-subset merge tags in an email subject line
+ * without HTML escaping, stripping all CR/LF characters to prevent SMTP header
+ * injection.
  */
 export const renderMergeTagsSubject = (
   template: string,
@@ -672,12 +321,8 @@ export const renderMergeTagsSubject = (
   ).replaceAll(LINE_BREAKS, "");
 
 /**
- * Renders non-executable merge tags in a plain-text email body using raw
- * unescaped Contact values (preserving line breaks).
- *
- * At most `MAX_MERGE_TAG_SUBSTITUTIONS` tags are substituted and expansion
- * stops once substituting a tag would push the rendered text (including the
- * remaining template) past `MAX_MERGE_TAG_HTML_LENGTH`.
+ * Renders safe, bounded Liquid-subset merge tags in a plain-text email body
+ * using raw unescaped values (preserving line breaks).
  */
 export const renderMergeTagsText = (
   template: string,
@@ -694,35 +339,46 @@ const STATE_INVARIANT_HTML_MODES = new Set<HtmlScanState["mode"]>([
 /** One pre-parsed merge tag span inside an HTML template, with its HTML5 attribute context. */
 export interface CompiledHtmlMergeTag {
   readonly end: number;
-  readonly eventPath?: readonly string[] | undefined;
-  readonly explicitField: boolean;
+  readonly expr: LiquidOutputExpr;
   readonly fallback: string | null;
-  readonly key: string;
   readonly start: number;
   readonly unquotedAttr: boolean;
 }
 
-/** Pre-parsed merge-tag spans for an HTML template, computed once and reused across recipients. */
+/** Pre-parsed merge-tag spans or Liquid AST for an HTML template, reused across recipients. */
 export interface CompiledHtmlMergeTemplate {
+  readonly hasLiquid: boolean;
+  readonly program?: LiquidProgram | undefined;
   readonly stateInvariant: boolean;
   readonly tags: readonly CompiledHtmlMergeTag[];
 }
 
 /**
- * Pre-parses merge-tag spans and HTML5 tokenizer states once for an HTML
- * template. When every tag sits in an HTML5 state-invariant position
- * (`outside`, `dq-attr`, `sq-attr`, or `unquoted-attr`), per-recipient
- * rendering avoids re-scanning HTML5 states and tag syntax.
+ * Pre-parses merge-tag spans, Liquid control-flow ASTs, and HTML5 tokenizer
+ * states once for an HTML template. When every tag sits in an HTML5
+ * state-invariant non-URL position and no Liquid control flow is present,
+ * per-recipient rendering avoids re-scanning HTML5 states and tag syntax.
  */
 export const compileHtmlMergeTags = (template: string) => {
-  if (!template.includes("{{")) {
+  if (!template.includes("{{") && !template.includes("{%")) {
     return {
+      hasLiquid: false,
       stateInvariant: true,
       tags: [],
     } satisfies CompiledHtmlMergeTemplate;
   }
 
+  if (usesLiquidProgramPath(template)) {
+    return {
+      hasLiquid: true,
+      program: parseLiquidTemplate(template),
+      stateInvariant: false,
+      tags: [],
+    } satisfies CompiledHtmlMergeTemplate;
+  }
+
   const tags: CompiledHtmlMergeTag[] = [];
+  const closeCache: OutputCloseCache = { nextOutputClose: -2 };
   let cursor = 0;
   let htmlState = INITIAL_HTML_SCAN_STATE;
 
@@ -733,9 +389,13 @@ export const compileHtmlMergeTags = (template: string) => {
       break;
     }
 
-    const parsed = scanTag(template, open);
+    const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
+      if (!hasClosingOutput(template, open + 2, closeCache)) {
+        break;
+      }
+
       htmlState = advanceHtmlState(htmlState, template, cursor, open + 1);
       cursor = open + 1;
       continue;
@@ -743,8 +403,12 @@ export const compileHtmlMergeTags = (template: string) => {
 
     htmlState = advanceHtmlState(htmlState, template, cursor, open);
 
-    if (!STATE_INVARIANT_HTML_MODES.has(htmlState.mode)) {
+    const insideUrlAttr =
+      htmlState.mode !== "outside" && isUrlAttribute(htmlState.attrName);
+
+    if (!STATE_INVARIANT_HTML_MODES.has(htmlState.mode) || insideUrlAttr) {
       return {
+        hasLiquid: false,
         stateInvariant: false,
         tags: [],
       } satisfies CompiledHtmlMergeTemplate;
@@ -752,10 +416,8 @@ export const compileHtmlMergeTags = (template: string) => {
 
     tags.push({
       end: parsed.end,
-      eventPath: parsed.eventPath,
-      explicitField: parsed.explicitField,
-      fallback: parsed.fallback,
-      key: parsed.key,
+      expr: parsed.expr,
+      fallback: extractLiteralFallback(parsed.expr),
       start: open,
       unquotedAttr: htmlState.mode === "unquoted-attr",
     });
@@ -764,6 +426,7 @@ export const compileHtmlMergeTags = (template: string) => {
   }
 
   return {
+    hasLiquid: false,
     stateInvariant: true,
     tags,
   } satisfies CompiledHtmlMergeTemplate;
@@ -773,28 +436,36 @@ export const compileHtmlMergeTags = (template: string) => {
 export const resolveCompiledHtmlMergeTagValue = (
   tag: CompiledHtmlMergeTag,
   context: MergeTagContext
-) => resolveTagValue(tag, context);
+) => evaluateLiquidOutput(tag.expr, context);
 
 /** Resolves and HTML-escapes one pre-parsed HTML merge tag for a Contact context. */
 export const resolveCompiledHtmlMergeTag = (
   tag: CompiledHtmlMergeTag,
   context: MergeTagContext
 ) => {
-  const value = resolveTagValue(tag, context);
+  const value = evaluateLiquidOutput(tag.expr, context);
 
   return tag.unquotedAttr ? escapeHtmlUnquotedAttr(value) : escapeHtml(value);
 };
 
 /**
  * Renders a pre-compiled HTML merge-tag template for one Contact context with
- * exact parity against `renderMergeTagsHtml`, including substitution and
- * output-length limits.
+ * exact parity against `renderMergeTagsHtml`, including substitution, Liquid
+ * loop/operation, and output-length limits.
  */
 export const renderCompiledHtmlMergeTags = (
   template: string,
   compiled: CompiledHtmlMergeTemplate,
   context: MergeTagContext
 ) => {
+  if (compiled.program !== undefined) {
+    return renderLiquidProgram(compiled.program, context, {
+      formatOutput: formatHtmlOutputValue,
+      maxOutputLength: HTML_LIMITS.maxOutputLength,
+      trackHtmlState: true,
+    });
+  }
+
   if (!compiled.stateInvariant) {
     return renderMergeTagsHtml(template, context);
   }
@@ -851,32 +522,42 @@ export const renderCompiledHtmlMergeTags = (
   return parts.join("");
 };
 
-/** One pre-parsed merge tag span inside a subject line template. */
-interface CompiledSubjectMergeTag {
+/** One pre-parsed merge tag span inside a subject or plain-text template. */
+interface CompiledPlainMergeTag {
   readonly end: number;
-  readonly eventPath?: readonly string[] | undefined;
-  readonly explicitField: boolean;
-  readonly fallback: string | null;
-  readonly key: string;
+  readonly expr: LiquidOutputExpr;
   readonly start: number;
 }
 
 /** Pre-parsed subject merge-tag template, computed once and reused across recipients. */
 export interface CompiledSubjectMergeTemplate {
-  readonly tags: readonly CompiledSubjectMergeTag[];
+  readonly hasLiquid: boolean;
+  readonly program?: LiquidProgram | undefined;
+  readonly tags: readonly CompiledPlainMergeTag[];
 }
 
 /** Pre-parsed plain-text merge-tag template, computed once and reused across recipients. */
 export interface CompiledTextMergeTemplate {
-  readonly tags: readonly CompiledSubjectMergeTag[];
+  readonly hasLiquid: boolean;
+  readonly program?: LiquidProgram | undefined;
+  readonly tags: readonly CompiledPlainMergeTag[];
 }
 
 const compilePlainMergeTags = (template: string) => {
-  if (!template.includes("{{")) {
-    return { tags: [] };
+  if (!template.includes("{{") && !template.includes("{%")) {
+    return { hasLiquid: false, tags: [] };
   }
 
-  const tags: CompiledSubjectMergeTag[] = [];
+  if (usesLiquidProgramPath(template)) {
+    return {
+      hasLiquid: true,
+      program: parseLiquidTemplate(template),
+      tags: [],
+    };
+  }
+
+  const tags: CompiledPlainMergeTag[] = [];
+  const closeCache: OutputCloseCache = { nextOutputClose: -2 };
   let cursor = 0;
 
   while (cursor < template.length) {
@@ -886,31 +567,32 @@ const compilePlainMergeTags = (template: string) => {
       break;
     }
 
-    const parsed = scanTag(template, open);
+    const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
+      if (!hasClosingOutput(template, open + 2, closeCache)) {
+        break;
+      }
+
       cursor = open + 1;
       continue;
     }
 
     tags.push({
       end: parsed.end,
-      eventPath: parsed.eventPath,
-      explicitField: parsed.explicitField,
-      fallback: parsed.fallback,
-      key: parsed.key,
+      expr: parsed.expr,
       start: open,
     });
 
     cursor = parsed.end;
   }
 
-  return { tags };
+  return { hasLiquid: false, tags };
 };
 
 const renderCompiledPlainMergeTags = (
   template: string,
-  tags: readonly CompiledSubjectMergeTag[],
+  tags: readonly CompiledPlainMergeTag[],
   context: MergeTagContext,
   limits: MergeTagLimits,
   formatValueText: (value: string) => string
@@ -930,7 +612,10 @@ const renderCompiledPlainMergeTags = (
     }
 
     if (!expansionLimitReached && substitutions < limits.maxSubstitutions) {
-      const candidate = formatValueText(resolveTagValue(tag, context));
+      const candidate = formatValueText(
+        evaluateLiquidOutput(tag.expr, context)
+      );
+
       const remainingTemplateLength = template.length - tag.end;
 
       if (
@@ -960,7 +645,7 @@ const renderCompiledPlainMergeTags = (
   return parts.join("");
 };
 
-/** Pre-parses merge-tag spans once for an email subject line template. */
+/** Pre-parses merge-tag spans or Liquid AST once for an email subject line template. */
 export const compileSubjectMergeTags = (template: string) =>
   compilePlainMergeTags(template) satisfies CompiledSubjectMergeTemplate;
 
@@ -973,6 +658,14 @@ export const renderCompiledSubjectMergeTags = (
   compiled: CompiledSubjectMergeTemplate,
   context: MergeTagContext
 ) => {
+  if (compiled.program !== undefined) {
+    return renderLiquidProgram(compiled.program, context, {
+      formatOutput: (value) => value.replaceAll(LINE_BREAKS, ""),
+      maxOutputLength: SUBJECT_LIMITS.maxOutputLength,
+      trackHtmlState: false,
+    }).replaceAll(LINE_BREAKS, "");
+  }
+
   if (compiled.tags.length === 0) {
     return template.replaceAll(LINE_BREAKS, "");
   }
@@ -986,7 +679,7 @@ export const renderCompiledSubjectMergeTags = (
   ).replaceAll(LINE_BREAKS, "");
 };
 
-/** Pre-parses merge-tag spans once for an explicit plain-text email template. */
+/** Pre-parses merge-tag spans or Liquid AST once for an explicit plain-text email template. */
 export const compileTextMergeTags = (template: string) =>
   compilePlainMergeTags(template) satisfies CompiledTextMergeTemplate;
 
@@ -999,6 +692,14 @@ export const renderCompiledTextMergeTags = (
   compiled: CompiledTextMergeTemplate,
   context: MergeTagContext
 ) => {
+  if (compiled.program !== undefined) {
+    return renderLiquidProgram(compiled.program, context, {
+      formatOutput: (value) => value,
+      maxOutputLength: TEXT_LIMITS.maxOutputLength,
+      trackHtmlState: false,
+    });
+  }
+
   if (compiled.tags.length === 0) {
     return template;
   }

@@ -26,7 +26,6 @@ import {
   renderCompiledHtmlMergeTags,
   renderCompiledSubjectMergeTags,
   renderCompiledTextMergeTags,
-  renderMergeTagsHtml,
   renderMergeTagsSubject,
   resolveCompiledHtmlMergeTag,
   resolveCompiledHtmlMergeTagValue,
@@ -675,7 +674,7 @@ const compileTemplateWithCache = (
       !compiledHtmlMerge.stateInvariant || compiledHtmlMerge.tags.length > 0;
 
     const sharedSubject =
-      compiledSubjectMerge.tags.length === 0
+      compiledSubjectMerge.tags.length === 0 && !compiledSubjectMerge.hasLiquid
         ? renderMergeTagsSubject(input.subject, {})
         : null;
 
@@ -691,7 +690,7 @@ const compileTemplateWithCache = (
     if (input.explicitText !== null) {
       const compiledText = compileTextMergeTags(input.explicitText);
 
-      if (compiledText.tags.length === 0) {
+      if (compiledText.tags.length === 0 && !compiledText.hasLiquid) {
         sharedText = input.explicitText;
       } else {
         compiledExplicitTextMerge = compiledText;
@@ -774,7 +773,10 @@ const resolveStaticPreheader = (
   preheader: string | null,
   compiled: ReturnType<typeof compileSubjectMergeTags> | null
 ) =>
-  preheader !== null && compiled !== null && compiled.tags.length === 0
+  preheader !== null &&
+  compiled !== null &&
+  compiled.tags.length === 0 &&
+  !compiled.hasLiquid
     ? normalizePreheaderText(renderMergeTagsSubject(preheader, {}))
     : null;
 
@@ -1068,13 +1070,11 @@ const renderCompiledEmailForTarget = (
       bodyHtml = rendered.html;
       ({ closingBodyIndex } = rendered);
     } else {
-      mergedHtml = compiled.compiledHtmlMerge.stateInvariant
-        ? renderCompiledHtmlMergeTags(
-            compiled.html,
-            compiled.compiledHtmlMerge,
-            mergeContext
-          )
-        : renderMergeTagsHtml(compiled.html, mergeContext);
+      mergedHtml = renderCompiledHtmlMergeTags(
+        compiled.html,
+        compiled.compiledHtmlMerge,
+        mergeContext
+      );
 
       bodyHtml = mergedHtml;
 
@@ -1110,13 +1110,11 @@ const renderCompiledEmailForTarget = (
       if (precompiled === null) {
         const plainSource =
           mergedHtml ??
-          (compiled.compiledHtmlMerge.stateInvariant
-            ? renderCompiledHtmlMergeTags(
-                compiled.html,
-                compiled.compiledHtmlMerge,
-                mergeContext
-              )
-            : renderMergeTagsHtml(compiled.html, mergeContext));
+          renderCompiledHtmlMergeTags(
+            compiled.html,
+            compiled.compiledHtmlMerge,
+            mergeContext
+          );
 
         plainBody = plainTextOf(plainSource);
       } else {

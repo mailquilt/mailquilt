@@ -50,6 +50,190 @@ export const isHtmlWhitespace = (char: string) =>
 const isAsciiLetterCode = (code: number) =>
   (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 
+const isAsciiDigitCode = (code: number) => code >= 0x30 && code <= 0x39;
+
+const isAsciiHexDigitCode = (code: number) =>
+  isAsciiDigitCode(code) ||
+  (code >= 0x41 && code <= 0x46) ||
+  (code >= 0x61 && code <= 0x66);
+
+const hexDigitValue = (code: number) => {
+  if (isAsciiDigitCode(code)) {
+    return code - 0x30;
+  }
+
+  if (code >= 0x41 && code <= 0x46) {
+    return code - 0x41 + 10;
+  }
+
+  return code - 0x61 + 10;
+};
+
+const isAsciiAlnumCode = (code: number) =>
+  isAsciiLetterCode(code) || isAsciiDigitCode(code);
+
+const decodeNumericCodePoint = (codePoint: number) => {
+  if (
+    codePoint <= 0 ||
+    codePoint > 0x10_ff_ff ||
+    (codePoint >= 0xd8_00 && codePoint <= 0xdf_ff)
+  ) {
+    return "\uFFFD";
+  }
+
+  return String.fromCodePoint(codePoint);
+};
+
+const NAMED_CHAR_REFS_EXACT_SEMI = new Map([
+  ["num", "#"],
+  ["quest", "?"],
+  ["sol", "/"],
+]);
+
+const NAMED_CHAR_REFS_CASE_INSENSITIVE = new Map([
+  ["amp", "&"],
+  ["apos", "'"],
+  ["colon", ":"],
+  ["gt", ">"],
+  ["lt", "<"],
+  ["nbsp", "\u00A0"],
+  ["newline", "\n"],
+  ["quot", '"'],
+  ["tab", "\t"],
+]);
+
+const NAMED_CHAR_REFS_NO_SEMI = new Map([
+  ["amp", "&"],
+  ["colon", ":"],
+  ["gt", ">"],
+  ["lt", "<"],
+  ["nbsp", "\u00A0"],
+  ["newline", "\n"],
+  ["quot", '"'],
+  ["tab", "\t"],
+]);
+
+const MAX_NAMED_CHAR_REF_LENGTH = 16;
+const MAX_ATTR_ENTITY_BUFFER_LENGTH = 24;
+
+const decodeNumericCharRef = (input: string, start: number) => {
+  const afterHash = start + 2;
+  const indicator = input[afterHash];
+  const isHex = indicator === "x" || indicator === "X";
+  let pos = isHex ? afterHash + 1 : afterHash;
+  const digitStart = pos;
+  let codePoint = 0;
+
+  while (pos < input.length) {
+    const code = input.codePointAt(pos) ?? 0;
+
+    if (isHex) {
+      if (!isAsciiHexDigitCode(code)) {
+        break;
+      }
+
+      codePoint = Math.min(0x11_00_00, codePoint * 16 + hexDigitValue(code));
+    } else {
+      if (!isAsciiDigitCode(code)) {
+        break;
+      }
+
+      codePoint = Math.min(0x11_00_00, codePoint * 10 + (code - 0x30));
+    }
+
+    pos += 1;
+  }
+
+  if (pos === digitStart) {
+    return null;
+  }
+
+  if (input[pos] === ";") {
+    pos += 1;
+  }
+
+  return { decoded: decodeNumericCodePoint(codePoint), end: pos };
+};
+
+const decodeNamedCharRef = (input: string, start: number) => {
+  let pos = start + 1;
+  const limit = Math.min(input.length, pos + MAX_NAMED_CHAR_REF_LENGTH);
+
+  while (pos < limit && isAsciiLetterCode(input.codePointAt(pos) ?? 0)) {
+    pos += 1;
+  }
+
+  if (pos === start + 1) {
+    return null;
+  }
+
+  const name = input.slice(start + 1, pos);
+
+  if (input[pos] === ";") {
+    const exact = NAMED_CHAR_REFS_EXACT_SEMI.get(name);
+
+    if (exact !== undefined) {
+      return { decoded: exact, end: pos + 1 };
+    }
+
+    const mapped = NAMED_CHAR_REFS_CASE_INSENSITIVE.get(name.toLowerCase());
+
+    return mapped === undefined ? null : { decoded: mapped, end: pos + 1 };
+  }
+
+  const nextCode = input.codePointAt(pos) ?? 0;
+
+  if (nextCode === 0x3d || isAsciiAlnumCode(nextCode)) {
+    return null;
+  }
+
+  const mapped = NAMED_CHAR_REFS_NO_SEMI.get(name.toLowerCase());
+
+  return mapped === undefined ? null : { decoded: mapped, end: pos };
+};
+
+/**
+ * Decodes HTML5 numeric and common named character references in a single pass
+ * for HTML attribute URL-scheme verification.
+ */
+export const decodeHtmlCharRefs = (input: string) => {
+  if (!input.includes("&")) {
+    return input;
+  }
+
+  const parts: string[] = [];
+  let i = 0;
+
+  while (i < input.length) {
+    const amp = input.indexOf("&", i);
+
+    if (amp === -1) {
+      parts.push(input.slice(i));
+      break;
+    }
+
+    if (amp > i) {
+      parts.push(input.slice(i, amp));
+    }
+
+    const decoded =
+      input[amp + 1] === "#"
+        ? decodeNumericCharRef(input, amp)
+        : decodeNamedCharRef(input, amp);
+
+    if (decoded === null) {
+      parts.push("&");
+      i = amp + 1;
+      continue;
+    }
+
+    parts.push(decoded.decoded);
+    i = decoded.end;
+  }
+
+  return parts.join("");
+};
+
 const isAsciiLetterChar = (char: string) => {
   if (char.length === 0) {
     return false;
@@ -70,6 +254,10 @@ const RAW_TEXT_ELEMENTS = new Set([
 ]);
 
 const MAX_RAW_TEXT_TAG_LENGTH = 8;
+
+const MAX_ATTR_NAME_LENGTH = 16;
+
+const MAX_ATTR_VALUE_PREFIX_LENGTH = 32;
 
 const toRawTextTag = (name: string) =>
   RAW_TEXT_ELEMENTS.has(name) ? name : null;
@@ -103,6 +291,9 @@ type HtmlScanMode =
 
 /** Incremental HTML5 tokenizer state tracked across template fragments. */
 export interface HtmlScanState {
+  readonly attrEntityBuffer: string;
+  readonly attrName: string;
+  readonly attrValuePrefix: string;
   readonly mode: HtmlScanMode;
   readonly rawTag: string | null;
   readonly tagName: string;
@@ -110,20 +301,205 @@ export interface HtmlScanState {
 
 /** Starting HTML5 tokenizer state outside any tag, comment, or raw-text element. */
 export const INITIAL_HTML_SCAN_STATE: HtmlScanState = {
+  attrEntityBuffer: "",
+  attrName: "",
+  attrValuePrefix: "",
   mode: "outside",
   rawTag: null,
   tagName: "",
 };
 
 interface MutableHtmlScanState {
+  attrEntityBuffer: string;
+  attrName: string;
+  attrValuePrefix: string;
   mode: HtmlScanMode;
   rawTag: string | null;
   tagName: string;
 }
 
+const resetAttrTracking = (state: MutableHtmlScanState) => {
+  state.attrName = "";
+  state.attrValuePrefix = "";
+  state.attrEntityBuffer = "";
+};
+
+const commitDecodedAttrPrefixChar = (
+  state: MutableHtmlScanState,
+  char: string
+) => {
+  const code = char.codePointAt(0) ?? 0;
+
+  if (state.attrValuePrefix.length === 0 && code <= 0x20) {
+    return;
+  }
+
+  if (code === 0x09 || code === 0x0a || code === 0x0d) {
+    return;
+  }
+
+  if (state.attrValuePrefix.length < MAX_ATTR_VALUE_PREFIX_LENGTH) {
+    state.attrValuePrefix += char;
+  }
+};
+
+const commitDecodedAttrPrefixText = (
+  state: MutableHtmlScanState,
+  text: string
+) => {
+  for (const ch of text) {
+    commitDecodedAttrPrefixChar(state, ch);
+  }
+};
+
+const flushAttrEntityBuffer = (
+  state: MutableHtmlScanState,
+  decodeBuffer: boolean
+) => {
+  const raw = state.attrEntityBuffer;
+
+  state.attrEntityBuffer = "";
+
+  if (raw.length === 0) {
+    return;
+  }
+
+  commitDecodedAttrPrefixText(
+    state,
+    decodeBuffer ? decodeHtmlCharRefs(raw) : raw
+  );
+};
+
+const appendRawAttrChar = (state: MutableHtmlScanState, char: string) => {
+  if (char === "&") {
+    state.attrEntityBuffer = "&";
+
+    return;
+  }
+
+  commitDecodedAttrPrefixChar(state, char);
+};
+
+const stepNumericAttrEntity = (
+  state: MutableHtmlScanState,
+  buf: string,
+  char: string,
+  isHex: boolean
+) => {
+  const code = char.codePointAt(0) ?? 0;
+
+  const isDigitMatch = isHex
+    ? isAsciiHexDigitCode(code)
+    : isAsciiDigitCode(code);
+
+  if (isDigitMatch) {
+    const zeroIndex = isHex ? 3 : 2;
+
+    if (
+      buf.length === zeroIndex + 1 &&
+      buf[zeroIndex] === "0" &&
+      char === "0"
+    ) {
+      return;
+    }
+
+    if (buf.length < MAX_ATTR_ENTITY_BUFFER_LENGTH) {
+      state.attrEntityBuffer += char;
+    }
+
+    return;
+  }
+
+  if (char === ";") {
+    state.attrEntityBuffer += ";";
+    flushAttrEntityBuffer(state, true);
+
+    return;
+  }
+
+  flushAttrEntityBuffer(state, true);
+  appendRawAttrChar(state, char);
+};
+
+const appendAttrValueChar = (state: MutableHtmlScanState, char: string) => {
+  const buf = state.attrEntityBuffer;
+
+  if (buf.length === 0) {
+    appendRawAttrChar(state, char);
+
+    return;
+  }
+
+  const code = char.codePointAt(0) ?? 0;
+
+  if (buf === "&") {
+    if (char === "#" || isAsciiLetterCode(code)) {
+      state.attrEntityBuffer += char;
+
+      return;
+    }
+
+    flushAttrEntityBuffer(state, false);
+    appendRawAttrChar(state, char);
+
+    return;
+  }
+
+  if (buf === "&#") {
+    if (char === "x" || char === "X" || isAsciiDigitCode(code)) {
+      state.attrEntityBuffer += char;
+
+      return;
+    }
+
+    flushAttrEntityBuffer(state, false);
+    appendRawAttrChar(state, char);
+
+    return;
+  }
+
+  if (buf.startsWith("&#x") || buf.startsWith("&#X")) {
+    stepNumericAttrEntity(state, buf, char, true);
+
+    return;
+  }
+
+  if (buf.startsWith("&#")) {
+    stepNumericAttrEntity(state, buf, char, false);
+
+    return;
+  }
+
+  if (isAsciiLetterCode(code)) {
+    if (buf.length < MAX_ATTR_ENTITY_BUFFER_LENGTH) {
+      state.attrEntityBuffer += char;
+
+      return;
+    }
+
+    flushAttrEntityBuffer(state, false);
+    commitDecodedAttrPrefixChar(state, char);
+
+    return;
+  }
+
+  if (char === ";") {
+    state.attrEntityBuffer += ";";
+    flushAttrEntityBuffer(state, true);
+
+    return;
+  }
+
+  const blockedNoSemi = char === "=" || isAsciiDigitCode(code);
+
+  flushAttrEntityBuffer(state, !blockedNoSemi);
+  appendRawAttrChar(state, char);
+};
+
 const finishTag = (state: MutableHtmlScanState) => {
   state.mode = state.rawTag === null ? "outside" : "rawtext";
   state.tagName = "";
+  resetAttrTracking(state);
 };
 
 const stepOutside = (state: MutableHtmlScanState, char: string) => {
@@ -293,6 +669,7 @@ const stepTagOpen = (state: MutableHtmlScanState, char: string) => {
   if (isHtmlWhitespace(char) || char === "/") {
     state.rawTag = toRawTextTag(state.tagName);
     state.tagName = "";
+    resetAttrTracking(state);
     state.mode = "tag-space";
 
     return;
@@ -312,6 +689,9 @@ const stepTagSpace = (state: MutableHtmlScanState, char: string) => {
 
   if (!isHtmlWhitespace(char) && char !== "/") {
     state.mode = "attr-name";
+    state.attrName = char.toLowerCase();
+    state.attrValuePrefix = "";
+    state.attrEntityBuffer = "";
   }
 };
 
@@ -324,18 +704,27 @@ const stepAttrName = (state: MutableHtmlScanState, char: string) => {
 
   if (char === "=") {
     state.mode = "before-attr-value";
+    state.attrValuePrefix = "";
+    state.attrEntityBuffer = "";
 
     return;
   }
 
   if (char === "/") {
     state.mode = "tag-space";
+    resetAttrTracking(state);
 
     return;
   }
 
   if (isHtmlWhitespace(char)) {
     state.mode = "after-attr-name";
+
+    return;
+  }
+
+  if (state.attrName.length <= MAX_ATTR_NAME_LENGTH) {
+    state.attrName += char.toLowerCase();
   }
 };
 
@@ -348,18 +737,24 @@ const stepAfterAttrName = (state: MutableHtmlScanState, char: string) => {
 
   if (char === "=") {
     state.mode = "before-attr-value";
+    state.attrValuePrefix = "";
+    state.attrEntityBuffer = "";
 
     return;
   }
 
   if (char === "/") {
     state.mode = "tag-space";
+    resetAttrTracking(state);
 
     return;
   }
 
   if (!isHtmlWhitespace(char)) {
     state.mode = "attr-name";
+    state.attrName = char.toLowerCase();
+    state.attrValuePrefix = "";
+    state.attrEntityBuffer = "";
   }
 };
 
@@ -376,11 +771,24 @@ const stepBeforeAttrValue = (state: MutableHtmlScanState, char: string) => {
 
   if (char === '"') {
     state.mode = "dq-attr";
+    state.attrValuePrefix = "";
+    state.attrEntityBuffer = "";
 
     return;
   }
 
-  state.mode = char === "'" ? "sq-attr" : "unquoted-attr";
+  if (char === "'") {
+    state.mode = "sq-attr";
+    state.attrValuePrefix = "";
+    state.attrEntityBuffer = "";
+
+    return;
+  }
+
+  state.mode = "unquoted-attr";
+  state.attrValuePrefix = "";
+  state.attrEntityBuffer = "";
+  appendAttrValueChar(state, char);
 };
 
 const stepUnquotedAttr = (state: MutableHtmlScanState, char: string) => {
@@ -392,19 +800,34 @@ const stepUnquotedAttr = (state: MutableHtmlScanState, char: string) => {
 
   if (isHtmlWhitespace(char)) {
     state.mode = "tag-space";
+    resetAttrTracking(state);
+
+    return;
   }
+
+  appendAttrValueChar(state, char);
 };
 
 const stepDqAttr = (state: MutableHtmlScanState, char: string) => {
   if (char === '"') {
     state.mode = "tag-space";
+    resetAttrTracking(state);
+
+    return;
   }
+
+  appendAttrValueChar(state, char);
 };
 
 const stepSqAttr = (state: MutableHtmlScanState, char: string) => {
   if (char === "'") {
     state.mode = "tag-space";
+    resetAttrTracking(state);
+
+    return;
   }
+
+  appendAttrValueChar(state, char);
 };
 
 const stepRawText = (state: MutableHtmlScanState, char: string) => {
@@ -510,6 +933,9 @@ export const advanceHtmlState = (
   to: number
 ) => {
   const current: MutableHtmlScanState = {
+    attrEntityBuffer: state.attrEntityBuffer,
+    attrName: state.attrName,
+    attrValuePrefix: state.attrValuePrefix,
     mode: state.mode,
     rawTag: state.rawTag,
     tagName: state.tagName,
@@ -538,6 +964,9 @@ interface HtmlOpenTag {
 
 const skipHtmlComment = (html: string, afterOpen: number) => {
   const state: MutableHtmlScanState = {
+    attrEntityBuffer: "",
+    attrName: "",
+    attrValuePrefix: "",
     mode: "comment-start",
     rawTag: null,
     tagName: "",

@@ -27699,23 +27699,7 @@
                       },
                       "variables": {
                         "type": "object",
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "maxLength": 4096
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
+                        "description": "Structured Liquid template variables: scalars, arrays (up to 100 items), and nested objects up to depth 4 (root = 1), at most 100 keys per object, 2000 total keys, 10000 total nodes, 4096 chars per string, no NUL or prototype-reserved keys, max 64 KiB serialized UTF-8 JSON."
                       },
                       "html": {
                         "not": {}
@@ -27766,23 +27750,7 @@
                       },
                       "variables": {
                         "type": "object",
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "maxLength": 4096
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
+                        "description": "Structured Liquid template variables: scalars, arrays (up to 100 items), and nested objects up to depth 4 (root = 1), at most 100 keys per object, 2000 total keys, 10000 total nodes, 4096 chars per string, no NUL or prototype-reserved keys, max 64 KiB serialized UTF-8 JSON."
                       },
                       "html": {
                         "type": "string",

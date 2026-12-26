@@ -232,7 +232,7 @@ describe("merge-tag rendering", () => {
     );
   });
 
-  it("ignores inherited prototype properties via Object.hasOwn while rendering own saved fields", () => {
+  it("blocks prototype-chain keys and ignores inherited prototype properties via Object.hasOwn while rendering own saved fields", () => {
     const proto = {
       inherited_name: "from-prototype",
       constructor: "from-prototype",
@@ -240,27 +240,25 @@ describe("merge-tag rendering", () => {
 
     const fields: Record<string, string> = Object.assign(Object.create(proto), {
       constructor: "own-constructor",
+      first_name: "Ada",
       prototype: "own-prototype",
     });
 
     const rendered = renderMergeTagsSubject(
-      "[{{ inherited_name | safe }}][{{ constructor | safe }}][{{ prototype | safe }}][{{ toString | safe }}][{{ valueOf | safe }}]",
+      "[{{ first_name | safe }}][{{ inherited_name | safe }}][{{ constructor | safe }}][{{ prototype | safe }}][{{ __proto__ | safe }}][{{ toString | safe }}][{{ valueOf | safe }}]",
       { fields }
     );
 
-    assert.strictEqual(
-      rendered,
-      "[safe][own-constructor][own-prototype][safe][safe]"
-    );
+    assert.strictEqual(rendered, "[Ada][safe][safe][safe][safe][safe][safe]");
   });
 
   it("leaves malformed, unclosed, and non-tag expressions untouched without executing code", () => {
     const template =
-      "Keep {{ unclosed and {{ }} and {{ 1 + 1 }} and {{ alert(1) }} and {{ a.b.c }} and {{ name | 'unclosed }} and {{ first_name }}";
+      "Keep {{ unclosed and {{ }} and {{ 1 + 1 }} and {{ alert(1) }} and {{ a..b }} and {{ name | 'unclosed }} and {{ first_name }}";
 
     assert.strictEqual(
       renderMergeTagsSubject(template, { fields: { first_name: "Ada" } }),
-      "Keep {{ unclosed and {{ }} and {{ 1 + 1 }} and {{ alert(1) }} and {{ a.b.c }} and {{ name | 'unclosed }} and Ada"
+      "Keep {{ unclosed and {{ }} and {{ 1 + 1 }} and {{ alert(1) }} and {{ a..b }} and {{ name | 'unclosed }} and Ada"
     );
   });
 
