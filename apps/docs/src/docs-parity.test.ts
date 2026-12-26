@@ -66,20 +66,25 @@ const OPENAPI_HTTP_METHODS = [
 ] as const;
 
 const FENCED_SHELL_BLOCK_RE = /```(?:bash|sh)[^\n]*\n(?<shell>[\s\S]*?)```/gu;
-const CURL_COMMAND_SPLIT_RE = /\n(?=(?:[A-Z_]+=\$\()?curl\b)/u;
-const CURL_DATA_FLAG_RE = /-d\s+'(?<body>[\s\S]*?)'/u;
+const CURL_COMMAND_SPLIT_RE = /\n(?=[ \t]*(?:[A-Z_]+=\$\()?curl\b)/u;
+const CURL_DATA_FLAG_RE = /(?:--data(?:-raw)?|-d)\s+'(?<body>[^']*)'/u;
 const CURL_METHOD_FLAG_RE = /-X\s+(?<method>[A-Z]+)/u;
-const CURL_URL_RE = /(?:https?:\/\/[^\s"']+\/api\/[^\s"']+|\$MQ_BASE[^\s"']+)/u;
+
+const CURL_URL_RE =
+  /(?:https?:\/\/[^/\s"']+\/api\/[^\s"']+|\$MQ_BASE[^\s"']+)/u;
+
 const PLACEHOLDER_TYPEID_RE = /^(?<prefix>[a-z]{2,4})_\.\.\.$/u;
 const SCOPE_TOKEN_RE = /`(?<scope>[a-z-]+:(?:read|write|send))`/gu;
 
 const INLINE_4XX_TAG_RE =
   /\b(?<status>4\d{2})\s+`?(?<tag>[A-Z][a-z]+[A-Z][A-Za-z0-9]*)`?\b/gu;
 
-const TABLE_4XX_ROW_RE = /^\|\s*`(?<status>4\d{2})`\s*\|\s*(?<cell>.*)\s*\|$/u;
+const TABLE_4XX_ROW_PREFIX_RE = /^\|\s*`(?<status>4\d{2})`\s*\|/u;
 const PASCAL_BACKTICK_TAG_RE = /`(?<tag>[A-Z][a-z]+[A-Z][A-Za-z0-9]*)`/gu;
 const TELEMETRY_EVENT_RE = /readonly event:\s*"(?<event>[a-z0-9_]+)"/gu;
 const RETENTION_DELETE_FROM_RE = /delete from\s+(?<table>[a-z_]+)/gu;
+const RETENTION_HELPER_DECL_RE = /^const (?<name>[A-Za-z0-9_]+) = \(/gmu;
+const FUNCTION_CALL_RE = /\b(?<name>[A-Za-z0-9_]+)\s*\(/gu;
 
 const RETENTION_EVENT_BLOCK_START = "if (eventCutoff !== null) {";
 const RETENTION_FIXED_BLOCK_START = "const confirmationResult =";
@@ -412,6 +417,118 @@ const collectContractErrorStatuses = () => {
   return statusByTag;
 };
 
+const parseTopLevelHelperBodies = (helpersSource: string) => {
+  const declarations: { readonly index: number; readonly name: string }[] = [];
+
+  for (const match of helpersSource.matchAll(RETENTION_HELPER_DECL_RE)) {
+    const name = match.groups?.name;
+
+    if (name !== undefined) {
+      declarations.push({ index: match.index, name });
+    }
+  }
+
+  const helperBodies = new Map<string, string>();
+
+  for (const [index, decl] of declarations.entries()) {
+    const nextStart = declarations[index + 1]?.index ?? helpersSource.length;
+
+    helperBodies.set(decl.name, helpersSource.slice(decl.index, nextStart));
+  }
+
+  return helperBodies;
+};
+
+const collectHelperDeletesAndCalls = (
+  helperBodies: ReadonlyMap<string, string>
+) => {
+  const directTables = new Map<string, ReadonlySet<string>>();
+  const helperCalls = new Map<string, ReadonlySet<string>>();
+
+  for (const [name, body] of helperBodies) {
+    const deleted = new Set<string>();
+
+    for (const match of body.matchAll(RETENTION_DELETE_FROM_RE)) {
+      const tableName = match.groups?.table;
+
+      if (tableName !== undefined) {
+        deleted.add(tableName);
+      }
+    }
+
+    directTables.set(name, deleted);
+
+    const calls = new Set<string>();
+
+    for (const match of body.matchAll(FUNCTION_CALL_RE)) {
+      const callee = match.groups?.name;
+
+      if (callee !== undefined && callee !== name && helperBodies.has(callee)) {
+        calls.add(callee);
+      }
+    }
+
+    helperCalls.set(name, calls);
+  }
+
+  return { directTables, helperCalls };
+};
+
+const resolveDeletedTablesForHelper = (
+  startName: string,
+  directTables: ReadonlyMap<string, ReadonlySet<string>>,
+  helperCalls: ReadonlyMap<string, ReadonlySet<string>>
+) => {
+  const visited = new Set<string>();
+  const stack = [startName];
+  const collected = new Set<string>();
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+
+    if (current === undefined || visited.has(current)) {
+      continue;
+    }
+
+    visited.add(current);
+
+    for (const tableName of directTables.get(current) ?? []) {
+      collected.add(tableName);
+    }
+
+    for (const callee of helperCalls.get(current) ?? []) {
+      if (!visited.has(callee)) {
+        stack.push(callee);
+      }
+    }
+  }
+
+  return collected;
+};
+
+const buildHelperDeletedTables = (helpersSource: string) => {
+  const helperBodies = parseTopLevelHelperBodies(helpersSource);
+
+  const { directTables, helperCalls } =
+    collectHelperDeletesAndCalls(helperBodies);
+
+  const resolvedTables = new Map<string, ReadonlySet<string>>();
+
+  for (const name of helperBodies.keys()) {
+    const collected = resolveDeletedTablesForHelper(
+      name,
+      directTables,
+      helperCalls
+    );
+
+    if (collected.size > 0) {
+      resolvedTables.set(name, collected);
+    }
+  }
+
+  return resolvedTables;
+};
+
 const extractPrunedRetentionTables = (source: string) => {
   const eventStart = source.indexOf(RETENTION_EVENT_BLOCK_START);
   const fixedStart = source.indexOf(RETENTION_FIXED_BLOCK_START);
@@ -427,6 +544,7 @@ const extractPrunedRetentionTables = (source: string) => {
     );
   }
 
+  const helperTables = buildHelperDeletedTables(source.slice(0, eventStart));
   const tables = new Map<string, RetentionTier>();
 
   const collectFromSegment = (segment: string, tier: RetentionTier) => {
@@ -437,15 +555,24 @@ const extractPrunedRetentionTables = (source: string) => {
         tables.set(tableName, tier);
       }
     }
+
+    for (const match of segment.matchAll(FUNCTION_CALL_RE)) {
+      const callee = match.groups?.name;
+
+      const deletedByHelper =
+        callee === undefined ? undefined : helperTables.get(callee);
+
+      if (deletedByHelper !== undefined) {
+        for (const tableName of deletedByHelper) {
+          tables.set(tableName, tier);
+        }
+      }
+    }
   };
 
-  collectFromSegment(source.slice(0, fixedStart), "13 months");
+  collectFromSegment(source.slice(eventStart, fixedStart), "13 months");
   collectFromSegment(source.slice(fixedStart, expiryStart), "90 days");
   collectFromSegment(source.slice(expiryStart), "Until expiration");
-
-  if (tables.has("contact_import_skipped_rows")) {
-    tables.set("contact_import_skipped_rows", "90 days");
-  }
 
   return tables;
 };
@@ -561,14 +688,18 @@ const scanDocumented4xxErrorTags = (
   }
 
   for (const line of apiRefContent.split("\n")) {
-    const rowMatch = line.match(TABLE_4XX_ROW_RE);
-    const rawStatus = rowMatch?.groups?.status;
-    const cell = rowMatch?.groups?.cell;
-
-    if (rawStatus === undefined || cell === undefined) {
+    if (!line.endsWith("|")) {
       continue;
     }
 
+    const rowMatch = line.match(TABLE_4XX_ROW_PREFIX_RE);
+    const rawStatus = rowMatch?.groups?.status;
+
+    if (rowMatch === null || rawStatus === undefined) {
+      continue;
+    }
+
+    const cell = line.slice(rowMatch[0].length, -1);
     const status = Number(rawStatus);
 
     for (const tagMatch of cell.matchAll(PASCAL_BACKTICK_TAG_RE)) {
