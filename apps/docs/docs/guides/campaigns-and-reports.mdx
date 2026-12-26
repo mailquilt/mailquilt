@@ -47,14 +47,14 @@ On feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid 
 
 1. Mailquilt randomly selects **5%** of recipients (clamped between **100 and 1,000**) and dispatches only that sample first.
 2. Once the sample finishes sending, Mailquilt waits **30 minutes** for delayed bounces and complaints to arrive.
-3. If the sample has at least one accepted send, complaints stay `< 0.2%`, and hard bounces stay `< 5%`, Mailquilt automatically sends the remaining **95%**. Otherwise, the Campaign pauses (`sample-failed`) and emails Organization owners via the System Mailer.
+3. If the sample has at least one accepted send, complaints stay `< 0.08%`, and hard bounces stay `< 2.0%`, Mailquilt automatically sends the remaining **95%**. Otherwise, the Campaign pauses (`sample-failed`) and emails Organization owners via the System Mailer.
 
 ### Live Auto-pause
 
 Once any sending Campaign has delivered at least **100** accepted emails (`sent >= 100`), Mailquilt monitors incoming hard-bounce and complaint rates continuously:
 
-- **Complaint ceiling:** **`>= 0.2%`** (below Gmail and Yahoo's `0.3%` spam threshold)
-- **Hard-bounce ceiling:** **`>= 5%`**
+- **Complaint ceiling:** **`>= 0.08%`** (safely below AWS SES's `0.1%` probation tripwire and Gmail/Yahoo's `0.3%` spam ceiling)
+- **Hard-bounce ceiling:** **`>= 2.0%`** (safely below AWS SES's `5.0%` probation threshold)
 
 Crossing either threshold atomically pauses the Campaign before the next batch claim and notifies Organization **owners**. Explicitly clicking **Resume** records a manual override so the next single bounce or complaint does not immediately re-pause the Campaign.
 
@@ -64,6 +64,8 @@ Open any sent, sending, paused, or cancelled Campaign to view its **Report** (`G
 
 - **Core delivery metrics:** `sent` (accepted by your Provider), `failed` (permanent pre-acceptance failures), `delivered` (derived as `sent - (bounced - syncBounced)`, clamped at `0`), `bounced` (distinct bounced recipients; `hardBounced` and `softBounced` are tracked separately), `complained`, `unsubscribed`, `opened`, and `clicked`.
 - **Apple MPP inflation notice:** `opensInflatedByPrivacyProtection` flags that Apple Mail Privacy Protection and similar email proxies pre-fetch tracking pixels, inflating reported opens beyond confirmed human opens.
+- **Per-mailbox-provider breakdown (`ispBreakdown`):** Groups delivery, hard-bounce, soft-bounce, complaint, and click counts across five canonical recipient buckets (`gmail`, `outlook`, `yahoo`, `apple`, and `other`), stored durably in `campaign_isp_totals` so single-ISP blocks (such as Outlook `550 5.7.515`) cannot hide behind healthy aggregate totals. The report highlights any provider with `>= 25` sends that crosses `>= 2.0%` hard bounces or `>= 0.08%` complaints.
+- **Deterministic `List-Id` header:** Every Campaign and Automation marketing email emits a stable RFC 2919 `List-Id` header scoped to its List (or primary List/Segment/Automation), Organization, and `From` domain. Transactional Messages never emit `List-Id`.
 - **Per-link click reporting:** `links` lists every tracked URL with both `uniqueClicks` and `totalClicks`, sorted by `uniqueClicks` descending.
 - **Async feedback indicator (`feedbackTracked`):** `true` when the Campaign's Provider Connection can report delayed bounces and complaints (SES, webhook-configured Mailgun/Postmark/SendGrid, or SMTP with IMAP bounce polling or a feedback webhook).
 - **Per-recipient Delivery Issues drill-down:** Inspect affected recipients by category (`hard-bounce`, `soft-bounce`, `complaint`, or `failed`) in the report UI or via [GET /campaigns/:campaignId/issues](/reference/campaigns/campaigns-issues), including each failure `reason`, whether the address is currently `suppressed`, and `recordedAt` (`email` is `null` if the Contact was later deleted and anonymized).

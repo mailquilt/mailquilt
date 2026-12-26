@@ -53,9 +53,9 @@ export const SAMPLE_FIRST_MAX_SIZE = 1000;
 /** Delay in minutes after the sample finishes sending before evaluating delivery health. */
 export const SAMPLE_FIRST_WAIT_MINUTES = 30;
 
-const COMPLAINT_DENOMINATOR = 500;
+const COMPLAINT_DENOMINATOR = 1250;
 
-const HARD_BOUNCE_DENOMINATOR = 20;
+const HARD_BOUNCE_DENOMINATOR = 50;
 
 const ONE_HUNDRED = 100;
 
@@ -143,19 +143,19 @@ export const formatHardBounceRate = (hardBounced: number, sent: number) => {
   return `${((hardBounced / sent) * ONE_HUNDRED).toFixed(1)}%`;
 };
 
-/** Whether complaint rate meets or exceeds the 0.2% auto-pause ceiling (`complained / sent >= 0.002`). */
+/** Whether complaint rate meets or exceeds the 0.08% auto-pause ceiling (`complained / sent >= 0.0008`). */
 export const exceedsComplaintRateLimit = (complained: number, sent: number) =>
   sent > 0 && complained * COMPLAINT_DENOMINATOR >= sent;
 
-/** Whether hard-bounce rate meets or exceeds the 5% auto-pause ceiling (`hardBounced / sent >= 0.05`). */
+/** Whether hard-bounce rate meets or exceeds the 2.0% auto-pause ceiling (`hardBounced / sent >= 0.02`). */
 export const exceedsHardBounceRateLimit = (hardBounced: number, sent: number) =>
   sent > 0 && hardBounced * HARD_BOUNCE_DENOMINATOR >= sent;
 
 /**
  * Evaluates a Campaign's delivery totals against the automatic pause ceilings.
  * Returns `null` when healthy or when `enforceMinSent` is true (default) and
- * `sent < 100`. Uses exact integer comparisons so boundary ratios like 0.2%
- * and 5% never suffer floating-point drift.
+ * `sent < 100`. Uses exact integer comparisons so boundary ratios like 0.08%
+ * and 2.0% never suffer floating-point drift.
  */
 export const evaluateDeliveryHealth = (counts: {
   readonly complained: number;
@@ -175,7 +175,7 @@ export const evaluateDeliveryHealth = (counts: {
     const rate = formatComplaintRate(counts.complained, counts.sent);
 
     return {
-      detail: `Complaint rate reached ${rate} (${counts.complained} of ${counts.sent} sent, limit: 0.2%).`,
+      detail: `Complaint rate reached ${rate} (${counts.complained} of ${counts.sent} sent, limit: 0.08%).`,
       reason: "complaint-rate" as const,
     };
   }
@@ -184,7 +184,7 @@ export const evaluateDeliveryHealth = (counts: {
     const rate = formatHardBounceRate(counts.hardBounced, counts.sent);
 
     return {
-      detail: `Hard-bounce rate reached ${rate} (${counts.hardBounced} of ${counts.sent} sent, limit: 5%).`,
+      detail: `Hard-bounce rate reached ${rate} (${counts.hardBounced} of ${counts.sent} sent, limit: 2.0%).`,
       reason: "hard-bounce-rate" as const,
     };
   }
@@ -195,7 +195,7 @@ export const evaluateDeliveryHealth = (counts: {
 /**
  * Evaluates a Sample-first batch after its 30-minute health check window.
  * Returns `null` when at least one sample email was sent and both complaint
- * (< 0.2%) and hard-bounce (< 5%) rates stayed under the ceilings.
+ * (< 0.08%) and hard-bounce (< 2.0%) rates stayed under the ceilings.
  */
 export const evaluateSampleHealth = (counts: {
   readonly complained: number;
@@ -214,7 +214,7 @@ export const evaluateSampleHealth = (counts: {
     const rate = formatComplaintRate(counts.complained, counts.sent);
 
     return {
-      detail: `Sample complaint rate reached ${rate} (${counts.complained} of ${counts.sent} sample recipients, limit: 0.2%).`,
+      detail: `Sample complaint rate reached ${rate} (${counts.complained} of ${counts.sent} sample recipients, limit: 0.08%).`,
       reason: "sample-failed" as const,
     };
   }
@@ -223,7 +223,7 @@ export const evaluateSampleHealth = (counts: {
     const rate = formatHardBounceRate(counts.hardBounced, counts.sent);
 
     return {
-      detail: `Sample hard-bounce rate reached ${rate} (${counts.hardBounced} of ${counts.sent} sample recipients, limit: 5%).`,
+      detail: `Sample hard-bounce rate reached ${rate} (${counts.hardBounced} of ${counts.sent} sample recipients, limit: 2.0%).`,
       reason: "sample-failed" as const,
     };
   }

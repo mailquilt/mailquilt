@@ -117,6 +117,7 @@ const makeReport = (
   failed: 0,
   feedbackTracked: true,
   hardBounced: 0,
+  ispBreakdown: [],
   links: [],
   opened: 0,
   opensInflatedByPrivacyProtection: true,
@@ -172,7 +173,7 @@ describe("sample-first sending and auto-pause UI", () => {
     ).toBeDefined();
     expect(
       screen.getByText(
-        /if complaints stay under 0\.2% and hard bounces under 5%/u
+        /if complaints stay under 0\.08% and hard bounces under 2\.0%/u
       )
     ).toBeDefined();
     expect(screen.getByText(/240 contacts/u)).toBeDefined();
@@ -346,8 +347,8 @@ describe("sample-first sending and auto-pause UI", () => {
         null,
       hasLimits:
         (report.textContent ?? "").includes(
-          "Auto-pause limit: 5% hard bounces"
-        ) && (report.textContent ?? "").includes("Auto-pause limit: 0.2%"),
+          "Auto-pause limit: 2.0% hard bounces"
+        ) && (report.textContent ?? "").includes("Auto-pause limit: 0.08%"),
     }).toMatchObject({
       cardText: expect.stringMatching(
         /Step 1: Done.*Step 2: Waiting.*Step 3: Queued/u
@@ -403,7 +404,7 @@ describe("sample-first sending and auto-pause UI", () => {
 
     await expect(
       screen.findByText(
-        "Paused automatically: complaint rate reached 0.27% (limit: 0.2%)"
+        "Paused automatically: complaint rate reached 0.27% (limit: 0.08%)"
       )
     ).resolves.toBeDefined();
 
@@ -466,7 +467,7 @@ describe("sample-first sending and auto-pause UI", () => {
 
     await expect(
       screen.findByText(
-        "Paused after 5% sample check: hard-bounce rate reached 7.5% (limit: 5%)"
+        "Paused after 5% sample check: hard-bounce rate reached 7.5% (limit: 2.0%)"
       )
     ).resolves.toBeDefined();
     expect(screen.getByText(/4,560 contacts were never sent/u)).toBeDefined();
@@ -520,7 +521,7 @@ describe("sample-first sending and auto-pause UI", () => {
 
     await expect(
       screen.findByText(
-        "Paused automatically: hard-bounce rate reached 10.0% (limit: 5%)"
+        "Paused automatically: hard-bounce rate reached 10.0% (limit: 2.0%)"
       )
     ).resolves.toBeDefined();
 
@@ -559,6 +560,7 @@ describe("sample-first sending and auto-pause UI", () => {
           failed: 2,
           feedbackTracked: true,
           hardBounced: 2,
+          ispBreakdown: [],
           links: [],
           opened: 45,
           opensInflatedByPrivacyProtection: true,
@@ -608,6 +610,7 @@ describe("sample-first sending and auto-pause UI", () => {
           failed: 100,
           feedbackTracked: true,
           hardBounced: 0,
+          ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: true,
@@ -677,6 +680,7 @@ describe("sample-first sending and auto-pause UI", () => {
             failed: 0,
             feedbackTracked: true,
             hardBounced: 0,
+            ispBreakdown: [],
             links: [],
             opened: 0,
             opensInflatedByPrivacyProtection: false,

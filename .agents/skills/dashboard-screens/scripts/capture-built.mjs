@@ -319,6 +319,74 @@ export const createDefaultCaptureFixtures = ({
     total: 1,
   };
 
+  const campaignReport = {
+    bounced: 8,
+    clicked: 214,
+    complained: 0,
+    delivered: 1_230,
+    failed: 2,
+    feedbackTracked: true,
+    hardBounced: 7,
+    ispBreakdown: [
+      {
+        bounced: 1,
+        clicked: 108,
+        complained: 0,
+        delivered: 549,
+        hardBounced: 1,
+        provider: "gmail",
+        sent: 550,
+        softBounced: 0,
+      },
+      {
+        bounced: 6,
+        clicked: 21,
+        complained: 0,
+        delivered: 174,
+        hardBounced: 5,
+        provider: "outlook",
+        sent: 180,
+        softBounced: 1,
+      },
+      {
+        bounced: 0,
+        clicked: 32,
+        complained: 0,
+        delivered: 168,
+        hardBounced: 0,
+        provider: "apple",
+        sent: 168,
+        softBounced: 0,
+      },
+      {
+        bounced: 1,
+        clicked: 19,
+        complained: 0,
+        delivered: 119,
+        hardBounced: 1,
+        provider: "yahoo",
+        sent: 120,
+        softBounced: 0,
+      },
+      {
+        bounced: 0,
+        clicked: 34,
+        complained: 0,
+        delivered: 220,
+        hardBounced: 0,
+        provider: "other",
+        sent: 220,
+        softBounced: 0,
+      },
+    ],
+    links: [],
+    opened: 682,
+    opensInflatedByPrivacyProtection: true,
+    sent: 1_238,
+    softBounced: 1,
+    unsubscribed: 3,
+  };
+
   const automationSteps = [
     {
       document: null,
@@ -598,6 +666,7 @@ export const createDefaultCaptureFixtures = ({
     billing,
     campaign,
     campaignOverview,
+    campaignReport,
     campaigns,
     contactFields,
     contactImports: {
@@ -874,21 +943,7 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
     }
 
     if (/\/campaigns\/cmp_[a-z0-9]+\/report$/u.test(p)) {
-      return json(route, {
-        bounced: 2,
-        clicked: 214,
-        complained: 0,
-        delivered: 1_236,
-        failed: 2,
-        feedbackTracked: true,
-        hardBounced: 1,
-        links: [],
-        opened: 682,
-        opensInflatedByPrivacyProtection: true,
-        sent: 1_238,
-        softBounced: 1,
-        unsubscribed: 3,
-      });
+      return json(route, fixtures.campaignReport);
     }
 
     if (/\/campaigns\/cmp_[a-z0-9]+\/issues$/u.test(p)) {

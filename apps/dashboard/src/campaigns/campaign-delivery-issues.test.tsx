@@ -33,6 +33,7 @@ const makeReport = (overrides?: Partial<typeof CampaignReport.Type>) =>
     failed: 0,
     feedbackTracked: true,
     hardBounced: 0,
+    ispBreakdown: [],
     links: [],
     opened: 0,
     opensInflatedByPrivacyProtection: false,

@@ -189,7 +189,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "auto-pauses at >= 0.2% complaints once sent >= 100, stops in-flight batches, alerts owners once, and manual Resume overrides auto-pause",
+      "auto-pauses at >= 0.08% complaints once sent >= 100, stops in-flight batches, alerts owners once, and manual Resume overrides auto-pause",
       () =>
         Effect.gen(function* complaintSpikeAutoPauses() {
           const owner = yield* sesSetup;
@@ -270,7 +270,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(paused.status, "paused");
           assert.strictEqual(paused.pauseReason, "complaint-rate");
           assert.isNotNull(paused.pauseDetail);
-          assert.include(paused.pauseDetail ?? "", "0.2%");
+          assert.include(paused.pauseDetail ?? "", "0.08%");
 
           const newAlerts = (yield* outbox.sent).slice(alertsBefore);
 
@@ -343,7 +343,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "auto-pauses at >= 5% hard bounces once sent >= 100 and stays sending at 4%",
+      "auto-pauses at >= 2.0% hard bounces once sent >= 100 and stays sending at 1.0%",
       () =>
         Effect.gen(function* hardBounceSpikeAutoPauses() {
           const owner = yield* sesSetup;
@@ -385,33 +385,32 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.lengthOf(messageIds, 100);
 
-          for (const target of messageIds.slice(0, 4)) {
-            yield* postSignedSns(
-              owner.url,
-              notification(sesBounce(target.messageId, "Permanent"))
-            );
-          }
+          const [firstBounce, secondBounce] = messageIds;
 
-          const atFourPercent = yield* waitForSentCount(owner, campaign.id);
-
-          assert.strictEqual(atFourPercent.status, "sending");
-          assert.isNull(atFourPercent.pauseReason);
-          assert.strictEqual((yield* outbox.sent).length, alertsBefore);
-
-          const fifth = messageIds.at(4);
-
-          assert.isDefined(fifth);
+          assert.isDefined(firstBounce);
+          assert.isDefined(secondBounce);
 
           yield* postSignedSns(
             owner.url,
-            notification(sesBounce(fifth.messageId, "Permanent"))
+            notification(sesBounce(firstBounce.messageId, "Permanent"))
+          );
+
+          const atOnePercent = yield* waitForSentCount(owner, campaign.id);
+
+          assert.strictEqual(atOnePercent.status, "sending");
+          assert.isNull(atOnePercent.pauseReason);
+          assert.strictEqual((yield* outbox.sent).length, alertsBefore);
+
+          yield* postSignedSns(
+            owner.url,
+            notification(sesBounce(secondBounce.messageId, "Permanent"))
           );
 
           const paused = yield* waitForSentCount(owner, campaign.id);
 
           assert.strictEqual(paused.status, "paused");
           assert.strictEqual(paused.pauseReason, "hard-bounce-rate");
-          assert.include(paused.pauseDetail ?? "", "5.0%");
+          assert.include(paused.pauseDetail ?? "", "2.0%");
           assert.strictEqual((yield* outbox.sent).length, alertsBefore + 1);
 
           yield* TestClock.withLive(worker.deliver(batch1));
@@ -550,13 +549,15 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.lengthOf(sampleSent, 100);
 
-          // WARNING: 4 hard bounces (4% < 5%) during the 30-minute hold must keep the Campaign healthy and waiting.
-          for (const target of sampleSent.slice(0, 4)) {
-            yield* postSignedSns(
-              owner.url,
-              notification(sesBounce(target.messageId, "Permanent"))
-            );
-          }
+          // WARNING: 1 hard bounce (1.0% < 2.0%) during the 30-minute hold must keep the Campaign healthy and waiting.
+          const [sampleTarget] = sampleSent;
+
+          assert.isDefined(sampleTarget);
+
+          yield* postSignedSns(
+            owner.url,
+            notification(sesBounce(sampleTarget.messageId, "Permanent"))
+          );
 
           yield* TestClock.setTime(
             DateTime.toEpochMillis(evaluateAt) - MINUTE_MS
@@ -653,8 +654,8 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.lengthOf(sampleSent, 100);
 
-          // WARNING: 5 hard bounces (5.0% >= 5%) during the 30-minute hold must trigger `sample-failed` at evaluation.
-          for (const target of sampleSent.slice(0, 5)) {
+          // WARNING: 2 hard bounces (2.0% >= 2.0%) during the 30-minute hold must trigger `sample-failed` at evaluation.
+          for (const target of sampleSent.slice(0, 2)) {
             const status = yield* postSignedSns(
               owner.url,
               notification(sesBounce(target.messageId, "Permanent"))
@@ -668,7 +669,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.strictEqual(midReport.sent, 100);
-          assert.strictEqual(midReport.hardBounced, 5);
+          assert.strictEqual(midReport.hardBounced, 2);
 
           // WARNING: still in the 30-minute hold until `EvaluateCampaignSample` runs (zero in-flight sends).
           const stillWaiting = yield* waitForSentCount(owner, draft.id);
@@ -688,7 +689,7 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(paused.status, "paused");
           assert.strictEqual(paused.pauseReason, "sample-failed");
-          assert.include(paused.pauseDetail ?? "", "5.0%");
+          assert.include(paused.pauseDetail ?? "", "2.0%");
           assert.isNotNull(paused.sampleEvaluatedAt);
           assert.strictEqual(paused.recipients.sent, 100);
 

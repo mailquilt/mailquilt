@@ -1,5 +1,7 @@
 import { Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
+  checkMarketingTransactionalDomainOverlap,
+  evaluateSendingDomainBulkReadiness,
   isFeedbackCapableConnection,
   lintAppleIntelligenceOpening,
   SAMPLE_FIRST_MIN_RECIPIENTS,
@@ -25,8 +27,8 @@ import {
   domainLiveCheckAdvisory,
   domainOf,
   recordsOf,
+  separateSubdomainPhrase,
   statusOf,
-  warningsIn,
 } from "../domains/dns-records.ts";
 import {
   ArrowSquareOutIcon,
@@ -43,6 +45,10 @@ import {
   isSesSandboxConnection,
   sesAccountConsoleUrl,
 } from "../providers/ses-sandbox.ts";
+import {
+  CLOUDFLARE_EMAIL_SMTP_HOST,
+  isCloudflareEmailSmtpConnection,
+} from "../providers/smtp-presets.ts";
 import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
 import { estimateForOrganization, formatClipKiB } from "./email-clip-meter.tsx";
 import { failedToCount } from "./list-choice.tsx";
@@ -476,9 +482,15 @@ const buildDomainCheck = ({
     } satisfies PreflightCheck;
   }
 
-  const warnings = warningsIn(recordsOf(domain, []));
+  const spfHandledSeparately =
+    domain.check !== null && domain.check.spf.problem !== null;
 
-  if (status === "warning" && warnings > 0) {
+  const domainWarnings = recordsOf(domain, []).filter(
+    (record) =>
+      record.mark === "warn" && !(spfHandledSeparately && record.key === "spf")
+  ).length;
+
+  if (status === "warning" && domainWarnings > 0) {
     return {
       action: canManage
         ? {
@@ -486,7 +498,7 @@ const buildDomainCheck = ({
             label: "Review DNS",
           }
         : undefined,
-      description: `${domain.domain} is ready, with ${warnings} ${warnings === 1 ? "warning" : "warnings"} (re-checked when you send).`,
+      description: `${domain.domain} is ready, with ${domainWarnings} ${domainWarnings === 1 ? "warning" : "warnings"} (re-checked when you send).`,
       id: "domain",
       mark: "warn",
       title: "Sending domain",
@@ -501,6 +513,117 @@ const buildDomainCheck = ({
     id: "domain",
     mark: "pass",
     title: "Sending domain",
+  } satisfies PreflightCheck;
+};
+
+const buildSpfBulkCheck = ({
+  canManage,
+  counted,
+  domain,
+  returnQuery,
+}: {
+  readonly canManage: boolean;
+  readonly counted: number | undefined;
+  readonly domain: SendingDomain | undefined;
+  readonly returnQuery: string;
+}) => {
+  if (domain === undefined || domain.check === null) {
+    return;
+  }
+
+  const readiness = evaluateSendingDomainBulkReadiness(domain.check, counted);
+
+  if (readiness.spfProblem === null) {
+    return;
+  }
+
+  const spfTarget = readiness.spfName ?? domain.returnPath ?? domain.domain;
+  const multiple = readiness.spfProblem === "several";
+
+  let title = multiple
+    ? `Multiple SPF records on ${spfTarget}`
+    : `Missing SPF record on ${spfTarget}`;
+
+  if (readiness.isBulkSend && counted !== undefined) {
+    title = multiple
+      ? `Multiple SPF records will break bulk delivery (${formatCount(counted)} recipients)`
+      : `SPF required for bulk delivery (${formatCount(counted)} recipients)`;
+  }
+
+  const description = multiple
+    ? `Multiple TXT records starting with v=spf1 cause an SPF PermError. Microsoft Outlook.com (550 5.7.515) and Gmail (550 5.7.27) reject bulk sends (>5,000/day) without one valid SPF record alongside DKIM and DMARC (at least p=none).`
+    : `Microsoft Outlook.com (550 5.7.515) and Gmail (550 5.7.27) require valid SPF alongside DKIM and DMARC (at least p=none) for bulk senders over 5,000 emails/day. Add SPF on ${spfTarget} before scaling volume.`;
+
+  return {
+    action: canManage
+      ? {
+          href: `/domains/${domain.id}?${returnQuery}`,
+          label: "Fix SPF record",
+        }
+      : {
+          href: `/domains/${domain.id}?${returnQuery}`,
+          label: "See its DNS records",
+        },
+    description,
+    id: "spf-bulk",
+    mark: "warn",
+    title,
+  } satisfies PreflightCheck;
+};
+
+const buildCloudflareTransactionalOnlyCheck = ({
+  connection,
+  editHref,
+}: {
+  readonly connection: ProviderConnection | undefined;
+  readonly editHref: string;
+}) => {
+  if (!isCloudflareEmailSmtpConnection(connection)) {
+    return;
+  }
+
+  return {
+    action: { href: editHref, label: "Choose another provider" },
+    description: `${connection.name} uses Cloudflare Email Sending (${CLOUDFLARE_EMAIL_SMTP_HOST}), which prohibits bulk and marketing email and does not support open or click tracking. Switch this campaign to Amazon SES, Mailgun, Postmark, SendGrid, or a bulk-capable SMTP relay.`,
+    id: "cloudflare-transactional-only",
+    mark: "warn",
+    title: "Cloudflare Email is transactional only",
+  } satisfies PreflightCheck;
+};
+
+const buildSharedDomainCheck = ({
+  campaign,
+  editHref,
+  transactionalDefault,
+}: {
+  readonly campaign: Campaign;
+  readonly editHref: string;
+  readonly transactionalDefault: ProviderConnection | undefined;
+}) => {
+  if (transactionalDefault === undefined) {
+    return;
+  }
+
+  const overlap = checkMarketingTransactionalDomainOverlap({
+    campaignFromEmail: campaign.from.email,
+    transactionalFromEmail: transactionalDefault.from.email,
+  });
+
+  if (overlap === null) {
+    return;
+  }
+
+  const title =
+    overlap.kind === "same-address"
+      ? `Same From address as transactional mail (${overlap.email})`
+      : `Same From domain as transactional mail (${overlap.domain})`;
+
+  return {
+    action: { href: editHref, label: "Edit draft" },
+    description: `Your transactional default (${transactionalDefault.name}, ${transactionalDefault.from.email}) also sends from ${overlap.domain}. ${separateSubdomainPhrase(overlap.domain)} protects transactional receipts and password resets from Gmail’s Manage Subscriptions unsubscribes.`,
+    id: "shared-domain",
+    mark: "warn",
+    title,
   } satisfies PreflightCheck;
 };
 
@@ -773,6 +896,7 @@ const buildPreflightChecks = ({
   refusal,
   segments,
   trackingDomainRequired,
+  transactionalDefault,
   trialCap,
 }: Omit<CampaignPreflightProps, "problem">) => {
   const canManage = hasRole(organization.role, "admin");
@@ -825,6 +949,36 @@ const buildPreflightChecks = ({
 
   if (trialCapCheck !== undefined) {
     checks.push(trialCapCheck);
+  }
+
+  const spfBulkCheck = buildSpfBulkCheck({
+    canManage,
+    counted,
+    domain,
+    returnQuery,
+  });
+
+  if (spfBulkCheck !== undefined) {
+    checks.push(spfBulkCheck);
+  }
+
+  const cloudflareCheck = buildCloudflareTransactionalOnlyCheck({
+    connection,
+    editHref,
+  });
+
+  if (cloudflareCheck !== undefined) {
+    checks.push(cloudflareCheck);
+  }
+
+  const sharedDomainCheck = buildSharedDomainCheck({
+    campaign,
+    editHref,
+    transactionalDefault,
+  });
+
+  if (sharedDomainCheck !== undefined) {
+    checks.push(sharedDomainCheck);
   }
 
   const sesSandbox = buildSesSandboxCheck({
@@ -1114,6 +1268,7 @@ interface CampaignPreflightProps {
   readonly refusal: SendRefusal | undefined;
   readonly segments: readonly Segment[];
   readonly trackingDomainRequired: boolean;
+  readonly transactionalDefault?: ProviderConnection | undefined;
   readonly trialCap?: TrialCapInfo;
 }
 

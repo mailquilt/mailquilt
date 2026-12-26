@@ -11,7 +11,7 @@ Gmail, Yahoo, and Microsoft reject bulk mail that fails DKIM or lacks a DMARC po
 | --- | --- | --- | --- | --- |
 | **DKIM** | Yes (1–5 selectors) | Every configured selector resolves to a valid DKIM record and at least one publishes a non-empty public key (`p=…`). | — | Any selector is missing or invalid, or every selector publishes an empty (`p=`) key. |
 | **DMARC** | Yes | One valid DMARC TXT record at `_dmarc.<domain>` or up to 6 parent domains (`MAX_DMARC_LABELS = 7`, short of the TLD) with `p=quarantine` or `p=reject`. | Policy is `p=none` (Gmail and Yahoo accept it, but `quarantine` protects your domain). | Missing DMARC record, multiple DMARC records, or missing/invalid `p=` tag. |
-| **SPF** | Recommended | Single valid `v=spf1` TXT record on the return path (or the Sending Domain if no return path is set), aligned with DMARC. | Missing SPF, multiple SPF records, or an unaligned return path (outside your Sending Domain, or any subdomain under strict DMARC `aspf=s`). | Never blocks. |
+| **SPF** | Required for bulk (`>5,000/day`) | Single valid `v=spf1` TXT record on the return path (or the Sending Domain if no return path is set), aligned with DMARC. | Missing SPF, multiple SPF records (`PermError`), or an unaligned return path — surfaced prominently on Sending Domain checks and Campaign preflight (citing Microsoft Outlook.com `550 5.7.515` and Gmail `550 5.7.27`). | Never blocks small sends or providers managing their own envelope domain; strongly warned before bulk sends (`>= 5,000` recipients). |
 | **Return path MX** | Recommended (when custom return path is set) | At least one MX record on the custom return path so bounces reach your Provider. | Missing MX record on the custom return path. | Never blocks. |
 
 <Callout type="note" title="Amazon SES Easy DKIM rotation selectors">
@@ -48,8 +48,8 @@ If you connected [Amazon SES](/providers/amazon-ses), [Mailgun](/providers/mailg
     2. **DMARC (`_dmarc.<domain>`)**
        - Use the interactive **DMARC policy** picker right on the Sending Domain page to toggle between **Monitor only (`p=none`)** (recommended safe start) and **Quarantine failing mail (`p=quarantine`)**. Mailquilt updates the copyable `TXT` value immediately and suggests an optional `; rua=mailto:dmarc@<domain>` aggregate reporting tag.
        - If you send email from other services on the same domain (such as Google Workspace or Microsoft 365), make sure those services sign with DKIM before tightening `p=none` to `p=quarantine` or `p=reject`.
-    3. **SPF and optional Return Path MX**
-       - **Without a custom return path:** publish a single `v=spf1` `TXT` record on your Sending Domain (for Amazon SES: `v=spf1 include:amazonses.com ~all`). If an SPF record already exists on that domain, merge `include:…` into it—never create two SPF TXT records.
+    3. **SPF (required for bulk) and optional Return Path MX**
+       - **Without a custom return path:** publish a single `v=spf1` `TXT` record on your Sending Domain (for Amazon SES: `v=spf1 include:amazonses.com ~all`). Microsoft Outlook.com (`550 5.7.515`) and Gmail (`550 5.7.27`) require valid SPF alongside DKIM and DMARC (`p=none` minimum) for bulk senders over 5,000 emails/day. If an SPF record already exists on that domain, merge `include:…` into it—never create two SPF TXT records.
        - **With a custom return path** (for example `mail.example.com`): publish both the `TXT` SPF record (`v=spf1 include:amazonses.com ~all`) and the `MX` record (`10 feedback-smtp.<region>.amazonses.com` for SES) on the return-path subdomain. Never replace your apex domain's MX records if you receive regular mail there.
     4. **Hosted installs — Tracking Domain (Step 4):** on hosted installs, Step 4 appears directly below SPF/Return Path so you can configure and copy your Organization's custom Tracking Domain `CNAME` alongside your Sending Domain records.
 

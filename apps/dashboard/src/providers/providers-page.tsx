@@ -1,5 +1,8 @@
 import { Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
-import { hasRole } from "@repo/domain";
+import {
+  checkMarketingTransactionalDomainOverlap,
+  hasRole,
+} from "@repo/domain";
 import type {
   Organization,
   ProviderConnection,
@@ -21,7 +24,7 @@ import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
 import { StepUpReauthDialog } from "../auth/step-up-dialog.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
-import { domainOf } from "../domains/dns-records.ts";
+import { domainOf, separateSubdomainPhrase } from "../domains/dns-records.ts";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
@@ -61,6 +64,10 @@ import {
   sesAccountConsoleUrl,
   sesHealthSummary,
 } from "./ses-sandbox.ts";
+import {
+  CLOUDFLARE_EMAIL_SMTP_HOST,
+  isCloudflareEmailSmtpConnection,
+} from "./smtp-presets.ts";
 import { TestEmailDialog } from "./test-email-dialog.tsx";
 
 const ENCRYPTION_NAME: Record<SmtpSecurity, string> = {
@@ -414,25 +421,33 @@ const ConnectionBadges = ({
 }: {
   connection: ProviderConnection;
 }) => {
-  if (!connection.defaultForCampaigns && !connection.defaultForTransactional) {
-    return null;
-  }
+  const cloudflareTransactionalOnly =
+    isCloudflareEmailSmtpConnection(connection);
 
-  if (connection.defaultForCampaigns && connection.defaultForTransactional) {
-    return (
-      <span className="inline-flex shrink-0 items-center">
-        <SquareChip tone="strong">Default</SquareChip>
-      </span>
-    );
+  if (
+    !connection.defaultForCampaigns &&
+    !connection.defaultForTransactional &&
+    !cloudflareTransactionalOnly
+  ) {
+    return null;
   }
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      {connection.defaultForCampaigns ? (
-        <SquareChip tone="strong">Campaigns default</SquareChip>
-      ) : null}
-      {connection.defaultForTransactional ? (
-        <SquareChip>Transactional default</SquareChip>
+      {connection.defaultForCampaigns && connection.defaultForTransactional ? (
+        <SquareChip tone="strong">Default</SquareChip>
+      ) : (
+        <>
+          {connection.defaultForCampaigns ? (
+            <SquareChip tone="strong">Campaigns default</SquareChip>
+          ) : null}
+          {connection.defaultForTransactional ? (
+            <SquareChip>Transactional default</SquareChip>
+          ) : null}
+        </>
+      )}
+      {cloudflareTransactionalOnly ? (
+        <SquareChip>Transactional only</SquareChip>
       ) : null}
     </span>
   );
@@ -909,6 +924,86 @@ const SesSandboxBanner = ({
   );
 };
 
+const CloudflareCampaignDefaultBanner = ({
+  connection,
+}: {
+  readonly connection: ProviderConnection;
+}) => (
+  <section
+    aria-label="Cloudflare Email is transactional only"
+    className="mb-4 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) p-4 sm:px-5 sm:py-4"
+    role="alert"
+  >
+    <div className="flex items-start gap-2.5">
+      <WarningIcon
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-(--mq-warning-text)"
+      />
+      <div className="min-w-0 flex-1 space-y-1">
+        <h2 className="text-base font-semibold text-(--mq-warning-text)">
+          {connection.name} is set as Campaigns default, but Cloudflare Email is
+          transactional only
+        </h2>
+        <p className="text-sm leading-5 text-pretty text-(--mq-warning-text)">
+          Cloudflare Email Sending ({CLOUDFLARE_EMAIL_SMTP_HOST}) prohibits bulk
+          and marketing email and does not support open or click tracking. Set a
+          bulk-capable provider (Amazon SES, Mailgun, Postmark, or SendGrid) as
+          your Campaigns default and keep Cloudflare Email for Transactional
+          Messages.
+        </p>
+      </div>
+    </div>
+  </section>
+);
+
+const SharedDomainWarningBanner = ({
+  campaignDefault,
+  overlap,
+  transactionalDefault,
+}: {
+  readonly campaignDefault: ProviderConnection;
+  readonly overlap: NonNullable<
+    ReturnType<typeof checkMarketingTransactionalDomainOverlap>
+  >;
+  readonly transactionalDefault: ProviderConnection;
+}) => {
+  const sameConnection = campaignDefault.id === transactionalDefault.id;
+
+  const title =
+    overlap.kind === "same-address"
+      ? `Campaigns and transactional emails share ${overlap.email}`
+      : `Campaigns and transactional emails share ${overlap.domain}`;
+
+  const connectionContext = sameConnection
+    ? `${campaignDefault.name} is set as default for both Campaigns and Transactional Messages.`
+    : `${campaignDefault.name} (Campaigns default) and ${transactionalDefault.name} (Transactional default) both send from ${overlap.domain}.`;
+
+  return (
+    <section
+      aria-label="Shared marketing and transactional sending domain"
+      className="mt-4 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) p-4 sm:px-5 sm:py-4"
+      role="note"
+    >
+      <div className="flex items-start gap-2.5">
+        <WarningIcon
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-(--mq-warning-text)"
+        />
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="text-base font-semibold text-(--mq-warning-text)">
+            {title}
+          </h2>
+          <p className="text-sm leading-5 text-pretty text-(--mq-warning-text)">
+            {connectionContext} {separateSubdomainPhrase(overlap.domain)}{" "}
+            protects transactional receipts and password resets from Gmail’s
+            Manage Subscriptions unsubscribes and bulk-sender reputation shifts.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+};
+
 const ConnectionsTable = ({ rows }: { rows: readonly ConnectionRow[] }) => {
   const table = useTable({
     columns: COLUMNS,
@@ -990,6 +1085,28 @@ export const ProvidersPage = ({
   const degradedSesConnections = connected.filter(isSesHealthDegraded);
   const sandboxConnections = connected.filter(isSesSandboxConnection);
 
+  const campaignDefault = connected.find(
+    (connection) => connection.defaultForCampaigns
+  );
+
+  const transactionalDefault = connected.find(
+    (connection) => connection.defaultForTransactional
+  );
+
+  const cloudflareCampaignDefault =
+    campaignDefault !== undefined &&
+    isCloudflareEmailSmtpConnection(campaignDefault)
+      ? campaignDefault
+      : undefined;
+
+  const sharedDomainOverlap =
+    campaignDefault !== undefined && transactionalDefault !== undefined
+      ? checkMarketingTransactionalDomainOverlap({
+          campaignFromEmail: campaignDefault.from.email,
+          transactionalFromEmail: transactionalDefault.from.email,
+        })
+      : null;
+
   const body = () => {
     if (connections.data === undefined) {
       return (
@@ -1047,9 +1164,23 @@ export const ProvidersPage = ({
           <SesHealthAlertBanner connections={degradedSesConnections} />
         </div>
       ) : null}
+      {cloudflareCampaignDefault === undefined ? null : (
+        <CloudflareCampaignDefaultBanner
+          connection={cloudflareCampaignDefault}
+        />
+      )}
       <TableRegion bordered label="Providers">
         {body()}
       </TableRegion>
+      {sharedDomainOverlap !== null &&
+      campaignDefault !== undefined &&
+      transactionalDefault !== undefined ? (
+        <SharedDomainWarningBanner
+          campaignDefault={campaignDefault}
+          overlap={sharedDomainOverlap}
+          transactionalDefault={transactionalDefault}
+        />
+      ) : null}
       {sandboxConnections.length > 0 ? (
         <SesSandboxBanner
           connections={sandboxConnections}

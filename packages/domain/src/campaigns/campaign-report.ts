@@ -3,6 +3,25 @@ import { Schema } from "effect";
 import { ContactIdSchema } from "../ids.ts";
 import { MailAddress } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
+import { MailboxProviderSchema } from "./mailbox-provider.ts";
+
+/**
+ * Per-mailbox-provider delivery counts for one Campaign, stored durably in
+ * `campaign_isp_totals` so single-ISP bounce or complaint spikes stay visible
+ * even after raw delivery events expire.
+ */
+export class CampaignIspBreakdown extends Schema.Class<CampaignIspBreakdown>(
+  "CampaignIspBreakdown"
+)({
+  provider: MailboxProviderSchema,
+  sent: Count,
+  delivered: Count,
+  bounced: Count,
+  hardBounced: Count,
+  softBounced: Count,
+  complained: Count,
+  clicked: Count,
+}) {}
 
 /**
  * Click counts for one destination URL inside a Campaign, stored separately
@@ -78,7 +97,10 @@ export class CampaignDeliveryIssuePage extends Schema.Class<CampaignDeliveryIssu
  * Protection and similar email proxies pre-fetch tracking pixels, inflating
  * reported opens beyond confirmed human opens. `links` lists per-link click
  * counts ordered by `uniqueClicks` descending, then `totalClicks` descending,
- * then `url` ascending.
+ * then `url` ascending. `ispBreakdown` lists per-mailbox-provider (`gmail`,
+ * `outlook`, `yahoo`, `apple`, `other`) delivery, bounce, complaint, and click
+ * counts ordered by `sent` descending so single-ISP deliverability spikes stay
+ * visible.
  */
 export class CampaignReport extends Schema.Class<CampaignReport>(
   "CampaignReport"
@@ -96,4 +118,5 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   feedbackTracked: Schema.Boolean,
   opensInflatedByPrivacyProtection: Schema.Boolean,
   links: Schema.Array(CampaignLinkClick),
+  ispBreakdown: Schema.Array(CampaignIspBreakdown),
 }) {}

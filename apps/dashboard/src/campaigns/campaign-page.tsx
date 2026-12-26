@@ -1170,6 +1170,7 @@ const PageBanner = ({
   refusal,
   segments,
   trackingDomainRequired,
+  transactionalDefault,
   trialCap,
 }: {
   billing?: OrganizationBilling;
@@ -1187,6 +1188,7 @@ const PageBanner = ({
   refusal: SendRefusal | undefined;
   segments: readonly Segment[];
   trackingDomainRequired: boolean;
+  transactionalDefault?: ProviderConnection | undefined;
   trialCap?: TrialCapInfo;
 }) => {
   const { schedule } = campaign;
@@ -1269,6 +1271,7 @@ const PageBanner = ({
         refusal={refusal}
         segments={segments}
         trackingDomainRequired={trackingDomainRequired}
+        transactionalDefault={transactionalDefault}
         trialCap={trialCap}
       />
     </div>
@@ -1483,7 +1486,7 @@ const sampleFailedBannerCopy = ({
 
     return {
       description: `${formatCount(complained)} of ${formatCount(sent)} sample recipients complained during the 30-minute check. The remaining ${formatCount(remaining)} ${remainingWords} never sent. Organization owners were notified.`,
-      title: `Paused after 5% sample check: complaint rate reached ${rate} (limit: 0.2%)`,
+      title: `Paused after 5% sample check: complaint rate reached ${rate} (limit: 0.08%)`,
     };
   }
 
@@ -1497,7 +1500,7 @@ const sampleFailedBannerCopy = ({
 
     return {
       description: `${formatCount(hardBounced)} of ${sampleScope} hard-bounced during the 30-minute check. The remaining ${formatCount(remaining)} ${remainingWords} never sent. Organization owners were notified.`,
-      title: `Paused after 5% sample check: hard-bounce rate reached ${rate} (limit: 5%)`,
+      title: `Paused after 5% sample check: hard-bounce rate reached ${rate} (limit: 2.0%)`,
     };
   }
 
@@ -1522,8 +1525,8 @@ const autoPauseBannerCopy = (
   if (reason === "complaint-rate") {
     if (!hasReport) {
       return {
-        description: `${campaign.pauseDetail ?? "Spam complaints crossed the 0.2% auto-pause limit."} Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
-        title: "Paused automatically: complaint rate exceeded 0.2% limit",
+        description: `${campaign.pauseDetail ?? "Spam complaints crossed the 0.08% auto-pause limit."} Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+        title: "Paused automatically: complaint rate exceeded 0.08% limit",
       };
     }
 
@@ -1531,15 +1534,15 @@ const autoPauseBannerCopy = (
 
     return {
       description: `${formatCount(complained)} spam ${complained === 1 ? "complaint" : "complaints"} arrived across ${formatCount(sent)} sent emails. Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
-      title: `Paused automatically: complaint rate reached ${rate} (limit: 0.2%)`,
+      title: `Paused automatically: complaint rate reached ${rate} (limit: 0.08%)`,
     };
   }
 
   if (reason === "hard-bounce-rate") {
     if (!hasReport) {
       return {
-        description: `${campaign.pauseDetail ?? "Hard bounces crossed the 5% auto-pause limit."} Organization owners were notified by email. Clean invalid addresses before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
-        title: "Paused automatically: hard-bounce rate exceeded 5% limit",
+        description: `${campaign.pauseDetail ?? "Hard bounces crossed the 2.0% auto-pause limit."} Organization owners were notified by email. Clean invalid addresses before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+        title: "Paused automatically: hard-bounce rate exceeded 2.0% limit",
       };
     }
 
@@ -1552,7 +1555,7 @@ const autoPauseBannerCopy = (
 
     return {
       description: `${formatCount(hardBounced)} hard ${hardBounced === 1 ? "bounce" : "bounces"} arrived across ${across}. Organization owners were notified by email. Clean invalid addresses before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
-      title: `Paused automatically: hard-bounce rate reached ${rate} (limit: 5%)`,
+      title: `Paused automatically: hard-bounce rate reached ${rate} (limit: 2.0%)`,
     };
   }
 
@@ -2370,6 +2373,9 @@ const CampaignView = ({
             refusal={refusal}
             segments={segments}
             trackingDomainRequired={trackingDomainRequired}
+            transactionalDefault={connections.find(
+              (candidate) => candidate.defaultForTransactional
+            )}
             trialCap={trialCap}
           />
         </div>

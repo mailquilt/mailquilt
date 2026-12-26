@@ -1,4 +1,18 @@
-import type { SmtpSecurity } from "@repo/domain";
+import type { ProviderConnection, SmtpSecurity } from "@repo/domain";
+
+/** Cloudflare Email Sending authenticated SMTP hostname (strictly transactional only). */
+export const CLOUDFLARE_EMAIL_SMTP_HOST = "smtp.mx.cloudflare.net";
+
+/** True when an SMTP host targets Cloudflare Email Sending. */
+export const isCloudflareEmailSmtpHost = (host: string) =>
+  host.trim().toLowerCase() === CLOUDFLARE_EMAIL_SMTP_HOST;
+
+/** True when a Provider Connection uses Cloudflare Email Sending over SMTP. */
+export const isCloudflareEmailSmtpConnection = (
+  connection: ProviderConnection | undefined
+): connection is Extract<ProviderConnection, { readonly provider: "smtp" }> =>
+  connection?.provider === "smtp" &&
+  isCloudflareEmailSmtpHost(connection.smtp.host);
 
 /** One well-known SMTP sending service preset for quick one-click form fill. */
 export interface SmtpPreset {
@@ -13,6 +27,8 @@ export interface SmtpPreset {
   readonly port: string;
   readonly recommendedRate?: string;
   readonly security: SmtpSecurity;
+  /** True when the provider prohibits bulk/marketing campaigns and supports transactional email only. */
+  readonly transactionalOnly?: boolean;
 }
 
 /**
@@ -75,12 +91,13 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
   {
     defaultUsername: "api_token",
     docsUrl: "https://developers.cloudflare.com/email-service/",
-    host: "smtp.mx.cloudflare.net",
+    host: CLOUDFLARE_EMAIL_SMTP_HOST,
     id: "cloudflare-email",
     label: "Cloudflare Email",
     note: "Username is always api_token; password is a Cloudflare API token with Email Sending: Edit.",
     port: "465",
     security: "tls",
+    transactionalOnly: true,
   },
   {
     docsUrl:

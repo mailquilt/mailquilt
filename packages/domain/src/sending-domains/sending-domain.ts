@@ -204,3 +204,41 @@ export const SendingDomainChanges = Schema.Struct({
   dkimSelectors: DkimSelectors,
   returnPath: Schema.NullOr(DomainName),
 });
+
+const BULK_SENDER_SPF_THRESHOLD = 5000;
+
+/**
+ * Evaluates a Sending Domain check against bulk-sender authentication
+ * requirements (DKIM pass, DMARC at least `v=DMARC1; p=none`, and valid SPF).
+ */
+export const evaluateSendingDomainBulkReadiness = (
+  check: typeof SendingDomainCheck.Type | null,
+  recipientCount?: number
+) => {
+  const isBulkSend =
+    recipientCount !== undefined && recipientCount >= BULK_SENDER_SPF_THRESHOLD;
+
+  if (check === null) {
+    return {
+      bulkReady: false,
+      dkimPassed: false,
+      dmarcMinimumMet: false,
+      isBulkSend,
+      spfName: null,
+      spfProblem: null,
+    };
+  }
+
+  const dkimPassed = check.dkim.every((entry) => entry.status === "pass");
+  const dmarcMinimumMet = check.dmarc.status !== "fail";
+  const spfProblem = check.spf.problem;
+
+  return {
+    bulkReady: dkimPassed && dmarcMinimumMet && spfProblem === null,
+    dkimPassed,
+    dmarcMinimumMet,
+    isBulkSend,
+    spfName: check.spf.name,
+    spfProblem,
+  };
+};

@@ -37,7 +37,7 @@ const dialogCopyFor = (
   if (reason === "complaint-rate") {
     if (!hasReport) {
       return {
-        description: `This campaign paused after crossing the 0.2% spam complaint limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"} and can hurt domain reputation.`,
+        description: `This campaign paused after crossing the 0.08% spam complaint limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"} and can hurt domain reputation.`,
         title: "Resume despite high complaint rate?",
       };
     }
@@ -45,7 +45,7 @@ const dialogCopyFor = (
     const rate = formatComplaintRate(complained, sent);
 
     return {
-      description: `This campaign paused after hitting ${rate} complaints (${formatCount(complained)} of ${formatCount(sent)} sent), above the 0.2% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"} and can hurt domain reputation.`,
+      description: `This campaign paused after hitting ${rate} complaints (${formatCount(complained)} of ${formatCount(sent)} sent), above the 0.08% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"} and can hurt domain reputation.`,
       title: "Resume despite high complaint rate?",
     };
   }
@@ -53,7 +53,7 @@ const dialogCopyFor = (
   if (reason === "hard-bounce-rate") {
     if (!hasReport) {
       return {
-        description: `This campaign paused after crossing the 5% hard-bounce limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+        description: `This campaign paused after crossing the 2.0% hard-bounce limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
         title: "Resume despite high hard-bounce rate?",
       };
     }
@@ -66,7 +66,7 @@ const dialogCopyFor = (
         : `${formatCount(bounceDenominator)} attempted sends`;
 
     return {
-      description: `This campaign paused after hitting ${rate} hard bounces (${formatCount(hardBounced)} of ${counted}), above the 5% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+      description: `This campaign paused after hitting ${rate} hard bounces (${formatCount(hardBounced)} of ${counted}), above the 2.0% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
       title: "Resume despite high hard-bounce rate?",
     };
   }

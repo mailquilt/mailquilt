@@ -8,10 +8,16 @@ import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
   currentOrganizationId,
 } from "@repo/core";
-import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
+import type {
+  CampaignId,
+  ContactId,
+  MailboxProvider,
+  OrganizationId,
+} from "@repo/domain";
 import {
   Campaign,
   CampaignIdSchema,
+  classifyMailboxProvider,
   ContactIdSchema,
   evaluateDeliveryHealth,
   evaluateSampleHealth,
@@ -28,14 +34,19 @@ import type { SecureRandom } from "effect/crypto";
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
 import { suppressAddressesForFeedbackBatch } from "../../helpers/suppression-rules.ts";
 import {
+  campaignIspTotals,
+  campaignLists,
   campaignRecipients,
+  campaignSegments,
   campaignTotals,
   campaigns,
   contactEngagement,
   contactFields,
   contactFieldValues,
   contacts,
+  lists,
   organizations,
+  segments,
   suppressions,
 } from "../../schema.ts";
 import { inOrganization, loadCampaignRecipientsConfig } from "./shared.ts";
@@ -480,6 +491,11 @@ export const makeCampaignDispatchMethods = (deps: {
       readonly complained: number | null;
       readonly delta_sent: number;
       readonly hard_bounced: number | null;
+      readonly isp_outcomes: readonly {
+        readonly email: string | null;
+        readonly status: string;
+        readonly syncBounce: "hard-bounce" | "soft-bounce" | null;
+      }[];
       readonly sent: number | null;
       readonly sync_bounced: number | null;
       readonly sync_bounces: readonly RecordedSyncBounceRow[];
@@ -622,6 +638,20 @@ export const makeCampaignDispatchMethods = (deps: {
       (
         select coalesce(
           jsonb_agg(
+            jsonb_build_object(
+              'email', r.email,
+              'status', r.status,
+              'syncBounce', r.sync_bounce
+            )
+            order by r.contact_id asc
+          ) filter (where r.status = 'sent' or r.sync_bounce is not null),
+          '[]'::jsonb
+        )
+        from recorded r
+      ) as isp_outcomes,
+      (
+        select coalesce(
+          jsonb_agg(
             jsonb_build_object('email', r.email, 'syncBounce', r.sync_bounce)
             order by r.contact_id asc
           ) filter (where r.sync_bounce is not null and r.email is not null),
@@ -641,6 +671,95 @@ export const makeCampaignDispatchMethods = (deps: {
         const [row] = rows;
         const recordedSent = row?.delta_sent ?? 0;
         const totals = toTotalsRow(row);
+
+        const ispOutcomes = row?.isp_outcomes ?? [];
+
+        if (ispOutcomes.length > 0) {
+          const ispDeltas = new Map<
+            MailboxProvider,
+            {
+              bounced: number;
+              hard_bounced: number;
+              mailbox_provider: MailboxProvider;
+              sent: number;
+              soft_bounced: number;
+              sync_bounced: number;
+            }
+          >();
+
+          for (const item of ispOutcomes) {
+            const provider = classifyMailboxProvider(item.email);
+            let entry = ispDeltas.get(provider);
+
+            if (entry === undefined) {
+              entry = {
+                bounced: 0,
+                hard_bounced: 0,
+                mailbox_provider: provider,
+                sent: 0,
+                soft_bounced: 0,
+                sync_bounced: 0,
+              };
+              ispDeltas.set(provider, entry);
+            }
+
+            if (item.status === "sent") {
+              entry.sent += 1;
+            }
+
+            if (item.syncBounce === "hard-bounce") {
+              entry.bounced += 1;
+              entry.sync_bounced += 1;
+              entry.hard_bounced += 1;
+            } else if (item.syncBounce === "soft-bounce") {
+              entry.bounced += 1;
+              entry.sync_bounced += 1;
+              entry.soft_bounced += 1;
+            }
+          }
+
+          const sortedIspDeltas = [...ispDeltas.values()].toSorted((a, b) =>
+            a.mailbox_provider < b.mailbox_provider ? -1 : 1
+          );
+
+          yield* db.execute(sql`
+            insert into ${campaignIspTotals} (
+              organization_id,
+              campaign_id,
+              mailbox_provider,
+              sent,
+              bounced,
+              sync_bounced,
+              hard_bounced,
+              soft_bounced
+            )
+            select
+              ${organization},
+              ${id},
+              u.mailbox_provider,
+              u.sent,
+              u.bounced,
+              u.sync_bounced,
+              u.hard_bounced,
+              u.soft_bounced
+            from jsonb_to_recordset(${JSON.stringify(sortedIspDeltas)}::jsonb) as u(
+              mailbox_provider text,
+              sent int,
+              bounced int,
+              sync_bounced int,
+              hard_bounced int,
+              soft_bounced int
+            )
+            order by u.mailbox_provider asc
+            on conflict (organization_id, campaign_id, mailbox_provider) do update
+              set sent = ${campaignIspTotals}.sent + excluded.sent,
+                bounced = ${campaignIspTotals}.bounced + excluded.bounced,
+                sync_bounced = ${campaignIspTotals}.sync_bounced + excluded.sync_bounced,
+                hard_bounced = ${campaignIspTotals}.hard_bounced + excluded.hard_bounced,
+                soft_bounced = ${campaignIspTotals}.soft_bounced + excluded.soft_bounced,
+                updated_at = now()
+          `);
+        }
 
         let hasHardBounce = false;
 
@@ -747,6 +866,75 @@ export const makeCampaignDispatchMethods = (deps: {
 
         const status = yield* decodeCampaignStatus(campaign.status);
 
+        const includedLists = yield* db
+          .select({
+            listId: campaignLists.listId,
+            name: lists.name,
+          })
+          .from(campaignLists)
+          .innerJoin(
+            lists,
+            and(
+              eq(lists.organizationId, campaignLists.organizationId),
+              eq(lists.id, campaignLists.listId)
+            )
+          )
+          .where(
+            and(
+              eq(campaignLists.organizationId, organization),
+              eq(campaignLists.campaignId, id),
+              eq(campaignLists.excluded, false)
+            )
+          )
+          .orderBy(asc(campaignLists.listId))
+          .limit(2);
+
+        let listIdScope: string | null = null;
+        let listIdName: string | null = campaign.organizationName;
+
+        const [primaryList] = includedLists;
+
+        if (primaryList === undefined) {
+          const includedSegments = yield* db
+            .select({
+              name: segments.name,
+              segmentId: campaignSegments.segmentId,
+            })
+            .from(campaignSegments)
+            .innerJoin(
+              segments,
+              and(
+                eq(segments.organizationId, campaignSegments.organizationId),
+                eq(segments.id, campaignSegments.segmentId)
+              )
+            )
+            .where(
+              and(
+                eq(campaignSegments.organizationId, organization),
+                eq(campaignSegments.campaignId, id),
+                eq(campaignSegments.excluded, false)
+              )
+            )
+            .orderBy(asc(campaignSegments.segmentId))
+            .limit(2);
+
+          const [primarySegment] = includedSegments;
+
+          if (primarySegment !== undefined) {
+            listIdScope = primarySegment.segmentId;
+            listIdName =
+              includedSegments.length === 1
+                ? primarySegment.name
+                : campaign.organizationName;
+          }
+        } else {
+          listIdScope = primaryList.listId;
+          listIdName =
+            includedLists.length === 1
+              ? primaryList.name
+              : campaign.organizationName;
+        }
+
         const baseBatch = {
           from: {
             email: campaign.fromEmail,
@@ -754,6 +942,8 @@ export const makeCampaignDispatchMethods = (deps: {
           },
           html: campaign.html,
           legalFooter: campaign.legalFooter,
+          listIdName,
+          listIdScope,
           organizationName: campaign.organizationName,
           postalAddress: campaign.postalAddress,
           preheader: campaign.preheader,

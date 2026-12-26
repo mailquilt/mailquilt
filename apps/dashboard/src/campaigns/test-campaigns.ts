@@ -177,6 +177,7 @@ export const campaignPageDefaults = [
       failed: 0,
       feedbackTracked: true,
       hardBounced: 0,
+      ispBreakdown: [],
       links: [],
       opened: 0,
       opensInflatedByPrivacyProtection: true,

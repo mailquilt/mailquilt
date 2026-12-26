@@ -150,7 +150,7 @@ import {
   compileCampaignTemplate,
   renderCompiledCampaignEmail,
 } from "./campaign-render.ts";
-import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
+import { marketingHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
 /** How many of a Campaign's recipients one queue message sends to. */
 export const SEND_BATCH_SIZE = 100;
@@ -215,6 +215,8 @@ export interface CampaignBatch {
   readonly from: typeof Sender.Type;
   readonly replyTo: string | null;
   readonly html: string;
+  readonly listIdName?: string | null | undefined;
+  readonly listIdScope?: string | null | undefined;
   readonly organizationName: string;
   /** `null` only for a Campaign that started sending before Organizations had one. */
   readonly postalAddress: string | null;
@@ -1982,7 +1984,13 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           unsubscribeUrl: unsubscribe,
         });
 
-        const baseHeaders = unsubscribeHeaders(unsubscribe);
+        const baseHeaders = marketingHeaders({
+          displayName: batch.listIdName ?? batch.organizationName,
+          fromEmail: batch.from.email,
+          organizationId: message.organizationId,
+          scopeId: batch.listIdScope ?? null,
+          unsubscribeUrl: unsubscribe,
+        });
 
         const headers =
           Option.isSome(currentConnection) &&

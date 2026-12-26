@@ -239,7 +239,7 @@ describe("SMTP IMAP bounce mailbox polling and due-poll pagination", () => {
                       {
                         campaignId: CAMPAIGN_ID,
                         campaignSubject: "Spring launch",
-                        detail: "Hard bounce rate exceeded 5%",
+                        detail: "Hard bounce rate exceeded 2.0%",
                         reason: "hard-bounce-rate" as const,
                         remaining: 80,
                       },

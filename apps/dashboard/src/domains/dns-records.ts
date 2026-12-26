@@ -49,6 +49,43 @@ const DKIM_FOUND = {
 export const domainOf = (email: string) =>
   email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 
+const COMMON_SECOND_LEVEL_TLDS = new Set([
+  "ac",
+  "co",
+  "com",
+  "gov",
+  "ne",
+  "net",
+  "org",
+]);
+
+/**
+ * Formats subdomain-separation guidance without duplicating `mail.mail.*`
+ * when marketing and transactional mail already share a `mail.` subdomain.
+ */
+export const separateSubdomainPhrase = (domain: string) => {
+  const normalized = domain.trim().toLowerCase();
+
+  if (normalized.startsWith("mail.")) {
+    const root = normalized.slice("mail.".length);
+    const rootLabels = root.split(".");
+
+    if (
+      rootLabels.length >= 2 &&
+      !(
+        rootLabels.length === 2 &&
+        COMMON_SECOND_LEVEL_TLDS.has(rootLabels[0] ?? "")
+      )
+    ) {
+      return `Sending marketing campaigns and transactional mail from separate subdomains (such as ${normalized} and tx.${root})`;
+    }
+
+    return `Sending transactional mail from a separate subdomain (such as tx.${normalized})`;
+  }
+
+  return `Sending marketing campaigns from a separate subdomain (such as mail.${normalized})`;
+};
+
 /**
  * The SES connection that sends from the domain, if any: then Mailquilt
  * knows SES's own values for its records (Easy DKIM's CNAME targets, SPF,
@@ -190,14 +227,18 @@ const spfFound = (domain: SendingDomain) => {
   }
 
   if (spf.problem === "missing") {
-    return { found: "No SPF record here.", mark: "warn" as const };
+    return {
+      found:
+        "No SPF record here. Required alongside DKIM and DMARC (at least p=none) for bulk senders (>5,000/day) by Microsoft Outlook.com (550 5.7.515) and Gmail (550 5.7.27).",
+      mark: "warn" as const,
+    };
   }
 
   if (spf.problem === "several") {
     return {
       existing: true,
       found:
-        "There’s more than one SPF record here, which inboxes treat as an error. Merge them into one.",
+        "There’s more than one SPF record here, causing an SPF PermError and bulk rejections on Outlook.com (550 5.7.515) and Gmail (550 5.7.27). Merge them into one.",
       mark: "warn" as const,
     };
   }

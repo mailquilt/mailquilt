@@ -9,8 +9,12 @@ import type {
   DeliveryFeedbackBatchItem,
   ProviderFeedbackKind,
 } from "@repo/core";
-import { CampaignIdSchema, evaluateDeliveryHealth } from "@repo/domain";
-import type { OrganizationId } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  classifyMailboxProvider,
+  evaluateDeliveryHealth,
+} from "@repo/domain";
+import type { MailboxProvider, OrganizationId } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -170,6 +174,15 @@ interface CampaignTotalsDelta {
   checkAutoPause: boolean;
   complained: number;
   hardBounced: number;
+  softBounced: number;
+}
+
+interface CampaignIspTotalsDelta {
+  bounced: number;
+  readonly campaignId: string;
+  complained: number;
+  hardBounced: number;
+  readonly mailboxProvider: MailboxProvider;
   softBounced: number;
 }
 
@@ -474,6 +487,34 @@ const addCampaignTotalsDelta = (
   }
 };
 
+const addCampaignIspTotalsDelta = (
+  map: Map<string, CampaignIspTotalsDelta>,
+  campaignId: string,
+  mailboxProvider: MailboxProvider,
+  deltas: {
+    readonly bounced: number;
+    readonly complained: number;
+    readonly hardBounced: number;
+    readonly softBounced: number;
+  }
+) => {
+  const key = pairKey(campaignId, mailboxProvider);
+  const existing = map.get(key);
+
+  if (existing === undefined) {
+    map.set(key, {
+      ...deltas,
+      campaignId,
+      mailboxProvider,
+    });
+  } else {
+    existing.bounced += deltas.bounced;
+    existing.hardBounced += deltas.hardBounced;
+    existing.softBounced += deltas.softBounced;
+    existing.complained += deltas.complained;
+  }
+};
+
 interface BatchEffectAccumulator {
   readonly automationEvents: {
     readonly contactId: string;
@@ -488,6 +529,7 @@ interface BatchEffectAccumulator {
     readonly kind: string;
     readonly providerMessageId: string | null;
   }[];
+  readonly campaignIspTotalsDeltas: Map<string, CampaignIspTotalsDelta>;
   readonly campaignTotalsDeltas: Map<string, CampaignTotalsDelta>;
   readonly contactEngagementDeltas: Map<string, ContactEngagementDelta>;
   recordedCount: number;
@@ -534,6 +576,17 @@ const applyCampaignItem = (
     hardBounced: hardBouncedDelta,
     softBounced: softBouncedDelta,
   });
+  addCampaignIspTotalsDelta(
+    acc.campaignIspTotalsDeltas,
+    state.campaignId,
+    classifyMailboxProvider(state.email),
+    {
+      bounced: bouncedDelta,
+      complained: complainedDelta,
+      hardBounced: hardBouncedDelta,
+      softBounced: softBouncedDelta,
+    }
+  );
   addEngagementDelta(
     acc.contactEngagementDeltas,
     state.contactId,
@@ -640,6 +693,7 @@ const computeBatchEffects = (
   const acc: BatchEffectAccumulator = {
     automationEvents: [],
     campaignEvents: [],
+    campaignIspTotalsDeltas: new Map(),
     campaignTotalsDeltas: new Map(),
     contactEngagementDeltas: new Map(),
     recordedCount: 0,
@@ -1369,6 +1423,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const persistAggregatesAndAutoPause = (
       organization: OrganizationId,
       campaignTotalsDeltas: ReadonlyMap<string, CampaignTotalsDelta>,
+      campaignIspTotalsDeltas: ReadonlyMap<string, CampaignIspTotalsDelta>,
       contactEngagementDeltas: ReadonlyMap<string, ContactEngagementDelta>,
       suppressionEntries: readonly {
         readonly email: string;
@@ -1439,6 +1494,60 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
 
           updatedTotalsRows = rows;
+        }
+
+        const sortedIspTotals = [...campaignIspTotalsDeltas.values()].toSorted(
+          (a, b) =>
+            compareAscii(a.campaignId, b.campaignId) ||
+            compareAscii(a.mailboxProvider, b.mailboxProvider)
+        );
+
+        if (sortedIspTotals.length > 0) {
+          const ispPayload = JSON.stringify(
+            sortedIspTotals.map((delta) => ({
+              bounced: delta.bounced,
+              campaign_id: delta.campaignId,
+              complained: delta.complained,
+              hard_bounced: delta.hardBounced,
+              mailbox_provider: delta.mailboxProvider,
+              soft_bounced: delta.softBounced,
+            }))
+          );
+
+          yield* db.execute(sql`
+            insert into campaign_isp_totals (
+              organization_id,
+              campaign_id,
+              mailbox_provider,
+              bounced,
+              hard_bounced,
+              soft_bounced,
+              complained
+            )
+            select
+              ${organization},
+              u.campaign_id,
+              u.mailbox_provider,
+              u.bounced,
+              u.hard_bounced,
+              u.soft_bounced,
+              u.complained
+            from jsonb_to_recordset(${ispPayload}::jsonb) as u(
+              campaign_id text,
+              mailbox_provider text,
+              bounced int,
+              hard_bounced int,
+              soft_bounced int,
+              complained int
+            )
+            order by u.campaign_id asc, u.mailbox_provider asc
+            on conflict (organization_id, campaign_id, mailbox_provider) do update
+              set bounced = campaign_isp_totals.bounced + excluded.bounced,
+                hard_bounced = campaign_isp_totals.hard_bounced + excluded.hard_bounced,
+                soft_bounced = campaign_isp_totals.soft_bounced + excluded.soft_bounced,
+                complained = campaign_isp_totals.complained + excluded.complained,
+                updated_at = now()
+          `);
         }
 
         const sortedEngagement = [
@@ -1701,6 +1810,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         const autoPaused = yield* persistAggregatesAndAutoPause(
           organization,
           effects.campaignTotalsDeltas,
+          effects.campaignIspTotalsDeltas,
           effects.contactEngagementDeltas,
           effects.suppressionEntries
         );

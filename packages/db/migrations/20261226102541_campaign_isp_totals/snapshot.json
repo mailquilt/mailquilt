@@ -1,0 +1,287 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5891b078-2de1-4267-9ee2-8f5f57a1050f",
+  "prevIds": ["2b44757b-d743-4cbe-b0f8-aa7f67130d94"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "campaign_isp_totals"],
+      "writes": [
+        "s|tbl|public.campaign_isp_totals",
+        "n|tbl|public.campaign_isp_totals",
+        "e|tbl|public.campaign_isp_totals",
+        "n|rel|public.campaign_isp_totals",
+        "n|type|public.campaign_isp_totals",
+        "n|rel|public.campaign_isp_totals_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "campaign_isp_totals"],
+      "writes": [
+        "s|fk|public.campaign_isp_totals.campaign_isp_totals_campaign_fkey",
+        "n|fk|public.campaign_isp_totals.campaign_isp_totals_campaign_fkey",
+        "e|fk|public.campaign_isp_totals.campaign_isp_totals_campaign_fkey",
+        "n|con|public.campaign_isp_totals.campaign_isp_totals_campaign_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_isp_totals",
+        "n|sch|public",
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaign_isp_totals.organization_id",
+        "n|col|public.campaign_isp_totals.campaign_id",
+        "n|col|public.campaigns.organization_id",
+        "n|col|public.campaigns.id",
+        "e|uniqueness|public.campaigns.id.organization_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "campaign_isp_totals",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "campaign_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "mailbox_provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "sent",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "sync_bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "hard_bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "soft_bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "complained",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "clicked",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "campaign_isp_totals_campaign_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "campaign_id"],
+        "schemaTo": "public",
+        "tableTo": "campaigns",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "campaign_isp_totals_pkey",
+        "columns": ["organization_id", "campaign_id", "mailbox_provider"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "campaign_isp_totals_provider_check",
+        "value": "\"mailbox_provider\" in ('gmail', 'outlook', 'yahoo', 'apple', 'other')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "campaign_isp_totals_non_negative_check",
+        "value": "\"sent\" >= 0 and \"bounced\" >= 0 and \"hard_bounced\" >= 0 and \"soft_bounced\" >= 0 and \"complained\" >= 0 and \"clicked\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_isp_totals",
+        "name": "campaign_isp_totals_sync_bounced_check",
+        "value": "\"sync_bounced\" >= 0 and \"sync_bounced\" <= \"bounced\"",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

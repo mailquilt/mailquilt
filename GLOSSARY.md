@@ -46,7 +46,7 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Sample-first sending**: A Campaign guardrail on feedback-capable Provider Connections that sends to a 5% sample (100–1,000 Contacts) first and checks bounces and complaints after 30 minutes before sending the remainder. _Avoid_: Canary send, pilot batch, test slice
 
-**Auto-pause**: Automatic Campaign suspension after 100 sends when hard bounces reach 5% or complaints reach 0.2%, alerting Organization owners for manual resume or cancellation. _Avoid_: Circuit breaker, safety stop, reputation halt
+**Auto-pause**: Automatic Campaign suspension after 100 sends when hard bounces reach 2.0% or complaints reach 0.08%, alerting Organization owners for manual resume or cancellation. _Avoid_: Circuit breaker, safety stop, reputation halt
 
 ### Automations and events
 

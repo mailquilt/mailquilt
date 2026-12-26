@@ -45,6 +45,7 @@ import {
   loadFieldsForSegments,
 } from "../../helpers/segment-compiler.ts";
 import {
+  campaignIspTotals,
   campaignLinkClicks,
   campaignLists,
   campaignRecipients,
@@ -885,6 +886,45 @@ export const makeCampaignCrudMethods = (deps: {
           )
           .pipe(Effect.orDie);
 
+        const ispRows = yield* db
+          .select({
+            bounced: campaignIspTotals.bounced,
+            clicked: campaignIspTotals.clicked,
+            complained: campaignIspTotals.complained,
+            hardBounced: campaignIspTotals.hardBounced,
+            provider: campaignIspTotals.mailboxProvider,
+            sent: campaignIspTotals.sent,
+            softBounced: campaignIspTotals.softBounced,
+            syncBounced: campaignIspTotals.syncBounced,
+          })
+          .from(campaignIspTotals)
+          .where(
+            and(
+              eq(campaignIspTotals.organizationId, organization),
+              eq(campaignIspTotals.campaignId, id)
+            )
+          )
+          .orderBy(
+            desc(campaignIspTotals.sent),
+            asc(campaignIspTotals.mailboxProvider)
+          )
+          .pipe(Effect.orDie);
+
+        const ispBreakdown = ispRows.map((isp) => {
+          const ispAsyncBounced = Math.max(0, isp.bounced - isp.syncBounced);
+
+          return {
+            bounced: isp.bounced,
+            clicked: isp.clicked,
+            complained: isp.complained,
+            delivered: Math.max(0, isp.sent - ispAsyncBounced),
+            hardBounced: isp.hardBounced,
+            provider: isp.provider,
+            sent: isp.sent,
+            softBounced: isp.softBounced,
+          };
+        });
+
         const sent = row.sent ?? 0;
         const bounced = row.bounced ?? 0;
         const syncBounced = row.syncBounced ?? 0;
@@ -913,6 +953,7 @@ export const makeCampaignCrudMethods = (deps: {
           failed: row.recipientsFailed,
           feedbackTracked,
           hardBounced: row.hardBounced ?? 0,
+          ispBreakdown,
           links,
           opened: row.opened ?? 0,
           opensInflatedByPrivacyProtection: true,

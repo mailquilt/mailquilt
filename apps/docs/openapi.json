@@ -23320,7 +23320,7 @@
           }
         },
         "summary": "Get Campaign report",
-        "description": "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`) along with per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+        "description": "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`), per-mailbox-provider breakdown (`ispBreakdown`), and per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/issues": {
@@ -35092,6 +35092,12 @@
             "items": {
               "$ref": "#/components/schemas/CampaignLinkClickEncoded"
             }
+          },
+          "ispBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignIspBreakdownEncoded"
+            }
           }
         },
         "required": [
@@ -35107,10 +35113,67 @@
           "clicked",
           "feedbackTracked",
           "opensInflatedByPrivacyProtection",
-          "links"
+          "links",
+          "ispBreakdown"
         ],
         "additionalProperties": false,
-        "description": "Aggregate delivery, engagement, privacy-protection open flag, and per-link click totals for a Campaign."
+        "description": "Aggregate delivery, engagement, privacy-protection open flag, per-mailbox-provider (`ispBreakdown`) deliverability metrics, and per-link click totals for a Campaign."
+      },
+      "CampaignIspBreakdownEncoded": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["gmail", "outlook", "yahoo", "apple", "other"]
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "delivered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "bounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "hardBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "softBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "complained": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "clicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "provider",
+          "sent",
+          "delivered",
+          "bounced",
+          "hardBounced",
+          "softBounced",
+          "complained",
+          "clicked"
+        ],
+        "additionalProperties": false,
+        "description": "Per-mailbox-provider (`gmail`, `outlook`, `yahoo`, `apple`, `other`) delivery, bounce, complaint, and click counts for a Campaign."
       },
       "CampaignLinkClickEncoded": {
         "type": "object",

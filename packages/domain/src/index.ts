@@ -241,8 +241,21 @@ export type {
 
 export {
   CampaignDeliveryIssuePage,
+  CampaignIspBreakdown,
   CampaignReport,
 } from "./campaigns/campaign-report.ts";
+
+export {
+  classifyMailboxProvider,
+  evaluateIspSpike,
+} from "./campaigns/mailbox-provider.ts";
+
+export type { MailboxProvider } from "./campaigns/mailbox-provider.ts";
+
+export {
+  checkMarketingTransactionalDomainOverlap,
+  formatMarketingListId,
+} from "./campaigns/list-id.ts";
 
 /**
  * Per-link click summary row included in `CampaignReport.links`.
@@ -933,6 +946,7 @@ export {
   DkimSelector,
   DmarcCheck,
   DomainName,
+  evaluateSendingDomainBulkReadiness,
   fitsSendingDomainDns,
   MAX_DKIM_SELECTORS,
   NewSendingDomain,

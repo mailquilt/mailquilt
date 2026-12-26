@@ -717,11 +717,11 @@ export const systemMailerTestEmailContent = (input: {
 
 const autoPauseReasonLabel = (reason: AutoPauseReason) => {
   if (reason === "complaint-rate") {
-    return "Complaint rate exceeded 0.2%";
+    return "Complaint rate exceeded 0.08%";
   }
 
   if (reason === "hard-bounce-rate") {
-    return "Hard-bounce rate exceeded 5%";
+    return "Hard-bounce rate exceeded 2.0%";
   }
 
   return "5% sample check exceeded deliverability limits";

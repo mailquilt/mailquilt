@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import type { Database } from "../database.ts";
 import {
   automations,
+  campaignIspTotals,
   campaigns,
   campaignTotals,
   contactImports,
@@ -300,6 +301,16 @@ export const deleteOrganizationRows = (
           select count(*)::int as deleted from removed
         `)
       );
+
+      yield* db
+        .delete(campaignIspTotals)
+        .where(
+          and(
+            eq(campaignIspTotals.organizationId, organizationId),
+            inArray(campaignIspTotals.campaignId, campaignIds)
+          )
+        )
+        .pipe(Effect.orDie);
 
       yield* db
         .delete(campaignTotals)

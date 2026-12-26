@@ -151,12 +151,12 @@ const stepAbout = (
   }
 
   if (domain.returnPath === null) {
-    return `Lists who may send email as ${domain.domain}. Without a return path of its own, your provider’s SPF counts for little with DMARC, so it only warns.`;
+    return `Lists who may send email as ${domain.domain}. Required alongside DKIM and DMARC (at least p=none) for bulk senders (>5,000 emails/day) by Microsoft Outlook.com (550 5.7.515) and Gmail (550 5.7.27).`;
   }
 
   return ses === undefined
-    ? `Where your provider sends bounces back to. It needs an SPF record, and an MX record so bounces arrive.`
-    : `Where SES sends bounces back to, set as the custom MAIL FROM domain on its identity. It needs an SPF record, and an MX record so bounces arrive.`;
+    ? `Where your provider sends bounces back to. It needs an SPF record (required alongside DKIM and DMARC for bulk senders >5,000/day by Outlook.com 550 5.7.515 and Gmail 550 5.7.27) and an MX record so bounces arrive.`
+    : `Where SES sends bounces back to, set as the custom MAIL FROM domain on its identity. It needs an SPF record (required alongside DKIM and DMARC for bulk senders >5,000/day by Outlook.com 550 5.7.515 and Gmail 550 5.7.27) and an MX record so bounces arrive.`;
 };
 
 const Passed = ({ record }: { record: DnsRecordRow }) => (
@@ -341,7 +341,7 @@ const Steps = ({
                   {group === "spf" ? (
                     <span className="font-normal text-kumo-subtle">
                       {" "}
-                      (optional)
+                      (required for bulk)
                     </span>
                   ) : null}
                 </h2>
