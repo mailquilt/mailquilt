@@ -589,7 +589,7 @@ const verifySignupSpamCheck = (
       const signupForms = yield* SignupForms;
 
       const consumeChallenge =
-        signupForms.consumeAltchaChallenge ?? (() => Effect.succeed(true));
+        signupForms.consumeAltchaChallenge ?? (() => Effect.succeed(false));
 
       const altchaPassed = yield* verifyAltchaPayload(
         input.altchaPayload ?? "",

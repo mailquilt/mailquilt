@@ -138,9 +138,45 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  build-cli:
+    name: Build CLI binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+
+      - name: Compile standalone mailquilt CLI executables
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-cli
+          bun build --compile --target=bun-linux-x64 packages/cli/src/main.ts --outfile "dist-cli/mailquilt-cli-${RELEASE_TAG}-linux-x64"
+          bun build --compile --target=bun-linux-arm64 packages/cli/src/main.ts --outfile "dist-cli/mailquilt-cli-${RELEASE_TAG}-linux-arm64"
+          bun build --compile --target=bun-darwin-arm64 packages/cli/src/main.ts --outfile "dist-cli/mailquilt-cli-${RELEASE_TAG}-darwin-arm64"
+          bun build --compile --target=bun-darwin-x64 packages/cli/src/main.ts --outfile "dist-cli/mailquilt-cli-${RELEASE_TAG}-darwin-x64"
+          bun build --compile --target=bun-windows-x64 packages/cli/src/main.ts --outfile "dist-cli/mailquilt-cli-${RELEASE_TAG}-windows-x64.exe"
+          "./dist-cli/mailquilt-cli-${RELEASE_TAG}-linux-x64" --version
+
+      - name: Upload CLI binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-cli
+          path: dist-cli/
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Build, sign, and publish release
-    needs: build
+    needs: [build, build-cli]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -277,10 +313,20 @@ jobs:
           arm64_sbom="dist-release/mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json"
           aot_amd64_sbom="dist-release/mailquilt-${RELEASE_TAG}-aot-linux-amd64.spdx.json"
           aot_arm64_sbom="dist-release/mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json"
+          cli_linux_x64="dist-release/mailquilt-cli-${RELEASE_TAG}-linux-x64"
+          cli_linux_arm64="dist-release/mailquilt-cli-${RELEASE_TAG}-linux-arm64"
+          cli_darwin_arm64="dist-release/mailquilt-cli-${RELEASE_TAG}-darwin-arm64"
+          cli_darwin_x64="dist-release/mailquilt-cli-${RELEASE_TAG}-darwin-x64"
+          cli_windows_x64="dist-release/mailquilt-cli-${RELEASE_TAG}-windows-x64.exe"
           cp dist-platforms/release-jit-amd64/sbom.spdx.json "$amd64_sbom"
           cp dist-platforms/release-jit-arm64/sbom.spdx.json "$arm64_sbom"
           cp dist-platforms/release-aot-amd64/sbom.spdx.json "$aot_amd64_sbom"
           cp dist-platforms/release-aot-arm64/sbom.spdx.json "$aot_arm64_sbom"
+          cp "dist-platforms/release-cli/mailquilt-cli-${RELEASE_TAG}-linux-x64" "$cli_linux_x64"
+          cp "dist-platforms/release-cli/mailquilt-cli-${RELEASE_TAG}-linux-arm64" "$cli_linux_arm64"
+          cp "dist-platforms/release-cli/mailquilt-cli-${RELEASE_TAG}-darwin-arm64" "$cli_darwin_arm64"
+          cp "dist-platforms/release-cli/mailquilt-cli-${RELEASE_TAG}-darwin-x64" "$cli_darwin_x64"
+          cp "dist-platforms/release-cli/mailquilt-cli-${RELEASE_TAG}-windows-x64.exe" "$cli_windows_x64"
 
           # Checksums for standalone release assets.
           (cd dist-release && sha256sum \
@@ -288,6 +334,11 @@ jobs:
             "mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json" \
             "mailquilt-${RELEASE_TAG}-aot-linux-amd64.spdx.json" \
             "mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json" \
+            "mailquilt-cli-${RELEASE_TAG}-linux-x64" \
+            "mailquilt-cli-${RELEASE_TAG}-linux-arm64" \
+            "mailquilt-cli-${RELEASE_TAG}-darwin-arm64" \
+            "mailquilt-cli-${RELEASE_TAG}-darwin-x64" \
+            "mailquilt-cli-${RELEASE_TAG}-windows-x64.exe" \
             > SHA256SUMS)
 
           # Initialize Sigstore TUF root once sequentially before spawning parallel cosign
@@ -332,6 +383,11 @@ jobs:
           run_cosign blob-jit-arm64 sign-blob --yes --bundle "${arm64_sbom}.sigstore.json" "$arm64_sbom" & wave1+=($!)
           run_cosign blob-aot-amd64 sign-blob --yes --bundle "${aot_amd64_sbom}.sigstore.json" "$aot_amd64_sbom" & wave1+=($!)
           run_cosign blob-aot-arm64 sign-blob --yes --bundle "${aot_arm64_sbom}.sigstore.json" "$aot_arm64_sbom" & wave1+=($!)
+          run_cosign blob-cli-linux-x64 sign-blob --yes --bundle "${cli_linux_x64}.sigstore.json" "$cli_linux_x64" & wave1+=($!)
+          run_cosign blob-cli-linux-arm64 sign-blob --yes --bundle "${cli_linux_arm64}.sigstore.json" "$cli_linux_arm64" & wave1+=($!)
+          run_cosign blob-cli-darwin-arm64 sign-blob --yes --bundle "${cli_darwin_arm64}.sigstore.json" "$cli_darwin_arm64" & wave1+=($!)
+          run_cosign blob-cli-darwin-x64 sign-blob --yes --bundle "${cli_darwin_x64}.sigstore.json" "$cli_darwin_x64" & wave1+=($!)
+          run_cosign blob-cli-windows-x64 sign-blob --yes --bundle "${cli_windows_x64}.sigstore.json" "$cli_windows_x64" & wave1+=($!)
           run_cosign blob-sums sign-blob --yes --bundle "dist-release/SHA256SUMS.sigstore.json" "dist-release/SHA256SUMS" & wave1+=($!)
           run_parallel "${wave1[@]}"
 
@@ -365,6 +421,16 @@ jobs:
             "dist-release/mailquilt-${RELEASE_TAG}-aot-linux-amd64.spdx.json.sigstore.json"
             "dist-release/mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json"
             "dist-release/mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json.sigstore.json"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-linux-x64"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-linux-x64.sigstore.json"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-linux-arm64"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-linux-arm64.sigstore.json"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-darwin-arm64"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-darwin-arm64.sigstore.json"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-darwin-x64"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-darwin-x64.sigstore.json"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-windows-x64.exe"
+            "dist-release/mailquilt-cli-${RELEASE_TAG}-windows-x64.exe.sigstore.json"
             "dist-release/SHA256SUMS"
             "dist-release/SHA256SUMS.sigstore.json"
           )
@@ -391,6 +457,14 @@ jobs:
 
           - \`linux/amd64\`: \`${IMAGE}@${AOT_AMD64_DIGEST}\`
           - \`linux/arm64\`: \`${IMAGE}@${AOT_ARM64_DIGEST}\`
+
+          ### Mailquilt CLI (standalone binaries)
+
+          - \`mailquilt-cli-${RELEASE_TAG}-linux-x64\`
+          - \`mailquilt-cli-${RELEASE_TAG}-linux-arm64\`
+          - \`mailquilt-cli-${RELEASE_TAG}-darwin-arm64\`
+          - \`mailquilt-cli-${RELEASE_TAG}-darwin-x64\`
+          - \`mailquilt-cli-${RELEASE_TAG}-windows-x64.exe\`
 
           ### Verify image signature
 

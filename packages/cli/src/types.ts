@@ -1,7 +1,7 @@
 import type { JsonObject } from "./json.ts";
 
 /** Supported Mailquilt template authoring formats. */
-export type TemplateFormat = "html" | "mjml" | "visual";
+export type TemplateFormat = "html" | "markdown" | "mjml" | "visual";
 
 /** Supported declared variable types on a Template. */
 export type TemplateVariableType =
@@ -37,6 +37,7 @@ export interface TemplateSummary {
 export interface TemplateRecord extends TemplateSummary {
   readonly document: JsonObject | null;
   readonly html: string;
+  readonly markdown?: string | null;
   readonly mjml: string | null;
   readonly requiredVariables: readonly TemplateVariable[];
   readonly text: string;

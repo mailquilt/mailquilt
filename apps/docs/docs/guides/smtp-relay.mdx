@@ -31,7 +31,7 @@ The SMTP relay is **disabled by default** until `SMTP_RELAY_PORT` is set. It run
 | `SMTP_RELAY_HOST` | `127.0.0.1` | Bind address. Defaults to loopback for safety; set `0.0.0.0` inside Docker containers when exposing to other containers or clients behind TLS. |
 | `SMTP_RELAY_TLS_CERT_FILE` | Unset | Path to a PEM certificate file enabling `STARTTLS`. Must be paired with `SMTP_RELAY_TLS_KEY_FILE`. |
 | `SMTP_RELAY_TLS_KEY_FILE` | Unset | Path to a PEM private key file enabling `STARTTLS`. Must be paired with `SMTP_RELAY_TLS_CERT_FILE`. |
-| `SMTP_RELAY_REQUIRE_TLS` | `true` when TLS files are set, `false` otherwise | When `true`, rejects `AUTH`, `MAIL`, `RCPT`, and `DATA` with `530 5.7.0 Must issue a STARTTLS command first` until the client upgrades with `STARTTLS` (TLS 1.2+). Setting `true` without TLS cert/key files stops startup. |
+| `SMTP_RELAY_REQUIRE_TLS` | `true` when TLS files are set or `SMTP_RELAY_HOST` is non-loopback, `false` on loopback without TLS | When `true`, rejects `AUTH`, `MAIL`, `RCPT`, and `DATA` with `530 5.7.0 Must issue a STARTTLS command first` until the client upgrades with `STARTTLS` (TLS 1.2+). Binding a non-loopback host without TLS cert/key files stops startup unless `SMTP_RELAY_REQUIRE_TLS=false` is set explicitly. |
 | `SMTP_RELAY_MAX_MESSAGE_BYTES` | `15728640` (15 MiB) | Maximum raw RFC 5322 message size accepted during `DATA` (`16384`–`26214400`). Oversized streams abort mid-stream with `552 5.3.4`. |
 | `SMTP_RELAY_MAX_CONNECTIONS` | `100` | Maximum concurrent TCP connections (`1`–`10000`). Excess connections receive `421 4.7.0`. |
 | `SMTP_RELAY_IDLE_TIMEOUT_MS` | `30000` (30s) | Idle connection timeout in milliseconds (`1000`–`300000`). |

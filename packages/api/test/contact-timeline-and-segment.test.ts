@@ -318,9 +318,51 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(foreignError._tag, "ContactNotFound");
 
+          const contactsOnlyKey = yield* client.apiKeys.create({
+            params,
+            payload: { name: "Contacts only", scopes: ["contacts:read"] },
+          });
+
+          const contactsOnlyAll = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${params.organizationId}/contacts/${contact.id}/timeline`,
+              {
+                headers: { authorization: `Bearer ${contactsOnlyKey.token}` },
+                method: "GET",
+              }
+            )
+          );
+
+          const contactsOnlyEvents = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${params.organizationId}/contacts/${contact.id}/timeline?kind=events`,
+              {
+                headers: { authorization: `Bearer ${contactsOnlyKey.token}` },
+                method: "GET",
+              }
+            )
+          );
+
+          const contactsOnlyConsent = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${params.organizationId}/contacts/${contact.id}/timeline?kind=consent`,
+              {
+                headers: { authorization: `Bearer ${contactsOnlyKey.token}` },
+                method: "GET",
+              }
+            )
+          );
+
+          assert.strictEqual(contactsOnlyAll.status, 403);
+          assert.strictEqual(contactsOnlyEvents.status, 403);
+          assert.strictEqual(contactsOnlyConsent.status, 200);
+
           const key = yield* client.apiKeys.create({
             params,
-            payload: { name: "Timeline reader", scopes: ["contacts:read"] },
+            payload: {
+              name: "Timeline reader",
+              scopes: ["contacts:read", "events:read", "transactional:read"],
+            },
           });
 
           const badCursorResponse = yield* Effect.promise(() =>
@@ -358,10 +400,15 @@ layer(TestApp, { timeout: "2 minutes" })(
           const msgCId = "trx_01h455vb4pex5vsknk084sn0cc";
           const queuedId = "trx_01h455vb4pex5vsknk084sn0dd";
           const sendingId = "trx_01h455vb4pex5vsknk084sn0ee";
+          const scheduledId = "trx_01h455vb4pex5vsknk084sn0ff";
+          const cancelledId = "trx_01h455vb4pex5vsknk084sn0gg";
+          const sandboxId = "trx_01h455vb4pex5vsknk084sn0hh";
+          const ccRecipientId = "trx_01h455vb4pex5vsknk084sn0jj";
 
           yield* sql`
             insert into transactional_messages (
-              id, organization_id, to_email, from_email, subject, html, text, status,
+              id, organization_id, to_email, cc_emails, from_email, subject, html, text, status,
+              sandbox, scheduled_for, cancelled_at,
               created_at, sent_at, soft_bounced_at, hard_bounced_at, complained_at
             )
             values
@@ -369,11 +416,15 @@ layer(TestApp, { timeout: "2 minutes" })(
                 ${msgAId},
                 ${params.organizationId},
                 ${email},
+                '{}'::text[],
                 'receipts@acme.example',
                 'Message A',
                 '<p>A</p>',
                 'A',
                 'sent',
+                false,
+                null,
+                null,
                 '2026-12-10T08:00:00.000000Z'::timestamptz,
                 '2026-12-10T08:00:00.000000Z'::timestamptz,
                 '2026-12-10T09:00:00.000000Z'::timestamptz,
@@ -384,11 +435,15 @@ layer(TestApp, { timeout: "2 minutes" })(
                 ${msgBId},
                 ${params.organizationId},
                 ${email},
+                '{}'::text[],
                 'receipts@acme.example',
                 'Message B',
                 '<p>B</p>',
                 'B',
                 'sent',
+                false,
+                null,
+                null,
                 '2026-12-10T08:01:00.000000Z'::timestamptz,
                 '2026-12-10T08:01:00.000000Z'::timestamptz,
                 '2026-12-10T10:00:00.000000Z'::timestamptz,
@@ -399,11 +454,15 @@ layer(TestApp, { timeout: "2 minutes" })(
                 ${msgCId},
                 ${params.organizationId},
                 ${email},
+                '{}'::text[],
                 'receipts@acme.example',
                 'Message C',
                 '<p>C</p>',
                 'C',
                 'sent',
+                false,
+                null,
+                null,
                 '2026-12-10T08:02:00.000000Z'::timestamptz,
                 '2026-12-10T08:02:00.000000Z'::timestamptz,
                 null,
@@ -414,11 +473,15 @@ layer(TestApp, { timeout: "2 minutes" })(
                 ${queuedId},
                 ${params.organizationId},
                 ${email},
+                '{}'::text[],
                 'receipts@acme.example',
                 'Queued receipt',
                 '<p>Q</p>',
                 'Q',
                 'queued',
+                false,
+                null,
+                null,
                 '2026-12-10T08:03:00.000000Z'::timestamptz,
                 null,
                 null,
@@ -429,13 +492,93 @@ layer(TestApp, { timeout: "2 minutes" })(
                 ${sendingId},
                 ${params.organizationId},
                 ${email},
+                '{}'::text[],
                 'receipts@acme.example',
                 'Sending receipt',
                 '<p>S</p>',
                 'S',
                 'sending',
+                false,
+                null,
+                null,
                 '2026-12-10T08:04:00.000000Z'::timestamptz,
                 null,
+                null,
+                null,
+                null
+              ),
+              (
+                ${scheduledId},
+                ${params.organizationId},
+                ${email},
+                '{}'::text[],
+                'receipts@acme.example',
+                'Scheduled receipt',
+                '<p>SC</p>',
+                'SC',
+                'scheduled',
+                false,
+                '2026-12-11T08:05:00.000000Z'::timestamptz,
+                null,
+                '2026-12-10T08:05:00.000000Z'::timestamptz,
+                null,
+                null,
+                null,
+                null
+              ),
+              (
+                ${cancelledId},
+                ${params.organizationId},
+                ${email},
+                '{}'::text[],
+                'receipts@acme.example',
+                'Cancelled receipt',
+                '<p>CN</p>',
+                'CN',
+                'cancelled',
+                false,
+                null,
+                '2026-12-10T08:06:00.000000Z'::timestamptz,
+                '2026-12-10T08:05:30.000000Z'::timestamptz,
+                null,
+                null,
+                null,
+                null
+              ),
+              (
+                ${sandboxId},
+                ${params.organizationId},
+                ${email},
+                '{}'::text[],
+                'receipts@acme.example',
+                'Sandbox receipt',
+                '<p>SB</p>',
+                'SB',
+                'sandbox',
+                true,
+                null,
+                null,
+                '2026-12-10T08:07:00.000000Z'::timestamptz,
+                null,
+                null,
+                null,
+                null
+              ),
+              (
+                ${ccRecipientId},
+                ${params.organizationId},
+                'primary@acme.example',
+                array[${email.toUpperCase()}]::text[],
+                'receipts@acme.example',
+                'CC receipt',
+                '<p>CC</p>',
+                'CC',
+                'sent',
+                false,
+                null,
+                null,
+                '2026-12-10T08:08:00.000000Z'::timestamptz,
+                '2026-12-10T08:08:00.000000Z'::timestamptz,
                 null,
                 null,
                 null
@@ -492,6 +635,22 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.strictEqual(
             titleById.get(`trx:${msgAId}`),
+            "Transactional email sent"
+          );
+          assert.strictEqual(
+            titleById.get(`trx:${scheduledId}`),
+            "Transactional email scheduled"
+          );
+          assert.strictEqual(
+            titleById.get(`trx:${cancelledId}`),
+            "Transactional email cancelled"
+          );
+          assert.strictEqual(
+            titleById.get(`trx:${sandboxId}`),
+            "Transactional email sandbox dry run"
+          );
+          assert.strictEqual(
+            titleById.get(`trx:${ccRecipientId}`),
             "Transactional email sent"
           );
         })

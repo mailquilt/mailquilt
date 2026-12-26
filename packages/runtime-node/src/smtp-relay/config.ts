@@ -26,6 +26,17 @@ const MAX_SMTP_RELAY_IDLE_TIMEOUT_MS = 300_000;
 
 const WHOLE_NUMBER = /^(?:0|[1-9]\d*)$/u;
 
+const isLoopbackBindHost = (host: string) => {
+  const normalized = host.toLowerCase();
+
+  return (
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized === "[::1]" ||
+    normalized === "localhost"
+  );
+};
+
 const hasWhitespaceOrControl = (value: string) => {
   for (const ch of value) {
     const code = ch.codePointAt(0) ?? 0;
@@ -220,9 +231,12 @@ export const readSmtpRelayConfig = Effect.gen(function* readRelayConfig() {
   const hasTlsFiles = certFile !== "" && keyFile !== "";
   const requireTlsRaw = Option.getOrUndefined(rawRequireTls)?.trim() ?? "";
 
+  const nonLoopbackEnabled =
+    Option.isSome(portOption) && !isLoopbackBindHost(host);
+
   const requireTls =
     requireTlsRaw === ""
-      ? hasTlsFiles
+      ? hasTlsFiles || nonLoopbackEnabled
       : yield* parseOptionalBooleanFlag(
           "SMTP_RELAY_REQUIRE_TLS",
           requireTlsRaw
@@ -231,7 +245,9 @@ export const readSmtpRelayConfig = Effect.gen(function* readRelayConfig() {
   if (requireTls && !hasTlsFiles) {
     return yield* Effect.die(
       new Error(
-        "SMTP_RELAY_REQUIRE_TLS=true requires both SMTP_RELAY_TLS_CERT_FILE and SMTP_RELAY_TLS_KEY_FILE."
+        nonLoopbackEnabled && requireTlsRaw === ""
+          ? "Binding SMTP_RELAY_HOST to a non-loopback address requires SMTP_RELAY_TLS_CERT_FILE and SMTP_RELAY_TLS_KEY_FILE (or explicitly set SMTP_RELAY_REQUIRE_TLS=false on a trusted private network)."
+          : "SMTP_RELAY_REQUIRE_TLS=true requires both SMTP_RELAY_TLS_CERT_FILE and SMTP_RELAY_TLS_KEY_FILE."
       )
     );
   }

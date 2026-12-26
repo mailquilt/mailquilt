@@ -17,6 +17,7 @@ import {
   unsubscribeContactFromList,
   updateContact,
 } from "@repo/core";
+import type { ApiKeyScope, ContactTimelineCategory } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
@@ -31,6 +32,22 @@ import { signedIn } from "./auth/signed-in.ts";
 const CONTACT_TAG_WRITE_SCOPE = {
   anyOf: ["contacts:write", "tags:write"],
 } as const;
+
+const requireTimelineScopes = (kind: ContactTimelineCategory | undefined) => {
+  if (kind === "consent") {
+    return [] satisfies readonly ApiKeyScope[];
+  }
+
+  if (kind === "events") {
+    return ["events:read"] satisfies readonly ApiKeyScope[];
+  }
+
+  if (kind === "sends" || kind === "engagement") {
+    return ["transactional:read"] satisfies readonly ApiKeyScope[];
+  }
+
+  return ["events:read", "transactional:read"] satisfies readonly ApiKeyScope[];
+};
 
 /** An Organization's Contacts, for its members or scoped API keys (ADR 0007). */
 export const ContactsHandlers = HttpApiBuilder.group(
@@ -98,6 +115,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       .handle("timeline", ({ params, query }) =>
         getContactTimeline(params.contactId, query).pipe(
           authorizeOrganization(params.organizationId, {
+            extraScopes: requireTimelineScopes(query.kind),
             role: "member",
             scope: "contacts:read",
           })

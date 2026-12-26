@@ -159,7 +159,7 @@ describe("compileSegmentDefinition date validation", () => {
     assert.notInclude(notClicked.sql, "not exists");
     assert.include(
       notClicked.sql,
-      "cr.status = 'sent' and cr.clicked_at is null"
+      "cr.status = 'sent' and cr.human_clicked_at is null"
     );
   });
 

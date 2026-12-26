@@ -67,7 +67,7 @@ Pricing and capabilities across email platforms change often; check current vend
 **Where nobody is strong today, and Mailquilt aims to be:**
 
 - Full visual Automations + Transactional API + Campaigns in one lean, permanently AGPL-3.0 Docker + Postgres stack.
-- Zero SES lock-in: native bounce and complaint handling across AWS SES (with STS roles and SES Tenants), EU-sovereign relays (Lettermint, Scaleway TEM, Sweego), Postmark, Mailgun, SendGrid, Resend, Brevo, SMTP (with Cloudflare Email strictly for transactional streams), and optional failover.
+- Zero SES lock-in: native bounce and complaint handling across AWS SES (with STS roles and SES Tenants), EU-sovereign **Lettermint** (Broadcast + Transactional streams), Postmark, Mailgun, SendGrid, SMTP (with Cloudflare Email, Resend, and Brevo presets clearly flagged for transactional streams), and optional failover.
 - Anti-switch-back deliverability guardrails: live SPF + DKIM + DMARC pre-send checks, `2%` hard-bounce / `0.08%` complaint auto-pause, per-event bot-click filtering, and bounce-loop simulator preflights.
 - Agency-first multi-Organization isolation: SES Tenant isolation, zero-seat client proofing/approval links, cross-org cloning, and flat per-Org pricing.
 - E-commerce email (WooCommerce-first, then Shopify) with unique dynamic coupons and honest click-only + holdout revenue attribution at one flat price.

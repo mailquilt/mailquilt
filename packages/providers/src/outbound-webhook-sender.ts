@@ -147,6 +147,8 @@ const nodePinnedWebhookPost: PinnedWebhookPost = (input) =>
           });
         };
 
+        let intentionallyTruncated = false;
+
         res.on("data", (chunk: Buffer | Uint8Array | string) => {
           if (settled) {
             return;
@@ -159,6 +161,7 @@ const nodePinnedWebhookPost: PinnedWebhookPost = (input) =>
           const remaining = input.maxResponseBytes - totalBytes;
 
           if (remaining <= 0) {
+            intentionallyTruncated = true;
             finalize();
             req.destroy();
 
@@ -168,6 +171,7 @@ const nodePinnedWebhookPost: PinnedWebhookPost = (input) =>
           if (bytes.byteLength >= remaining) {
             chunks.push(bytes.subarray(0, remaining));
             totalBytes += remaining;
+            intentionallyTruncated = true;
             finalize();
             req.destroy();
 
@@ -179,6 +183,17 @@ const nodePinnedWebhookPost: PinnedWebhookPost = (input) =>
         });
 
         res.on("end", () => {
+          if (!intentionallyTruncated && !res.complete) {
+            finish({
+              errorMessage: "Webhook response stream ended unexpectedly.",
+              httpStatus: normalizedStatus,
+              ok: false,
+              responseSnippet: null,
+            });
+
+            return;
+          }
+
           finalize();
         });
 
@@ -193,6 +208,17 @@ const nodePinnedWebhookPost: PinnedWebhookPost = (input) =>
 
         res.on("close", () => {
           if (!settled) {
+            if (!intentionallyTruncated && !res.complete) {
+              finish({
+                errorMessage: "Webhook response stream ended unexpectedly.",
+                httpStatus: normalizedStatus,
+                ok: false,
+                responseSnippet: null,
+              });
+
+              return;
+            }
+
             finalize();
           }
         });

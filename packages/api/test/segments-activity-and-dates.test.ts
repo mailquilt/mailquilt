@@ -101,13 +101,14 @@ layer(TestApp, { timeout: "2 minutes" })(
               status,
               processed_at,
               opened_at,
-              clicked_at
+              clicked_at,
+              human_clicked_at
             )
             values
-              (${organizationId}, ${campaign.id}, ${alice.id}, ${alice.email}, 0, 'sent', now(), now(), now()),
-              (${organizationId}, ${campaign.id}, ${bob.id}, ${bob.email}, 0, 'sent', now(), now(), null),
-              (${organizationId}, ${campaign.id}, ${carol.id}, ${carol.email}, 0, 'sent', now(), null, null),
-              (${organizationId}, ${campaign.id}, ${eve.id}, ${eve.email}, 0, 'failed', now(), null, null)
+              (${organizationId}, ${campaign.id}, ${alice.id}, ${alice.email}, 0, 'sent', now(), now(), now(), now()),
+              (${organizationId}, ${campaign.id}, ${bob.id}, ${bob.email}, 0, 'sent', now(), now(), now(), null),
+              (${organizationId}, ${campaign.id}, ${carol.id}, ${carol.email}, 0, 'sent', now(), null, null, null),
+              (${organizationId}, ${campaign.id}, ${eve.id}, ${eve.email}, 0, 'failed', now(), null, null, null)
           `;
 
           const previewIds = (definition: SegmentDefinition) =>

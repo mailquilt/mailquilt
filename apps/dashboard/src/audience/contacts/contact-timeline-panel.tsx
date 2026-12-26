@@ -60,17 +60,29 @@ const CONSENT_SOURCE_LABELS: Record<ConsentEventSource, string> = {
   "unsubscribe-link": "Unsubscribe link",
 };
 
+const transactionalTimelineTone = (status: string) => {
+  if (status === "failed") {
+    return "danger" as const;
+  }
+
+  if (status === "cancelled") {
+    return "warn" as const;
+  }
+
+  if (status === "sandbox") {
+    return "grey" as const;
+  }
+
+  return status === "sent" ? ("ink" as const) : ("slot" as const);
+};
+
 const timelineItemTone = (item: ContactTimelineItem) => {
   if (item.kind === "campaign_sent" || item.kind === "automation_sent") {
     return "ink" as const;
   }
 
   if (item.kind === "transactional_sent") {
-    if (item.status === "failed") {
-      return "danger" as const;
-    }
-
-    return item.status === "sent" ? ("ink" as const) : ("slot" as const);
+    return transactionalTimelineTone(item.status);
   }
 
   if (item.kind === "email_opened") {
@@ -116,6 +128,30 @@ const timelineItemTone = (item: ContactTimelineItem) => {
   return "ink" as const;
 };
 
+const TransactionalStatusChip = ({ status }: { readonly status: string }) => {
+  if (status === "failed") {
+    return <SquareChip tone="danger">Failed</SquareChip>;
+  }
+
+  if (status === "queued" || status === "sending") {
+    return <SquareChip>Sending</SquareChip>;
+  }
+
+  if (status === "scheduled") {
+    return <SquareChip>Scheduled</SquareChip>;
+  }
+
+  if (status === "cancelled") {
+    return <SquareChip tone="warn">Cancelled</SquareChip>;
+  }
+
+  if (status === "sandbox") {
+    return <SquareChip>Sandbox</SquareChip>;
+  }
+
+  return null;
+};
+
 const TimelineItemChips = ({
   item,
 }: {
@@ -133,12 +169,7 @@ const TimelineItemChips = ({
     return (
       <>
         <SquareChip>Transactional</SquareChip>
-        {item.status === "failed" ? (
-          <SquareChip tone="danger">Failed</SquareChip>
-        ) : null}
-        {item.status === "queued" || item.status === "sending" ? (
-          <SquareChip>Sending</SquareChip>
-        ) : null}
+        <TransactionalStatusChip status={item.status} />
       </>
     );
   }

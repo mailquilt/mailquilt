@@ -119,6 +119,7 @@ describe("public web archive domain helpers", () => {
       "<!---><script>alert('c2')</script><!-- -->",
       "<!-- ok --!><script>alert('c3')</script><!-- -->",
       '<base href="https://evil.example/">',
+      '<link rel="stylesheet" href="https://evil.example/track.css">',
       '<meta http-equiv="&#114;efresh" content="0;url=https://evil.example">',
       '<form action="https://evil.example"><input name="x"></form>',
       '<object data="https://evil.example/a.swf"></object>',
@@ -140,6 +141,7 @@ describe("public web archive domain helpers", () => {
 
     assert.notInclude(lower, "<script");
     assert.notInclude(lower, "<base");
+    assert.notInclude(lower, "<link");
     assert.notInclude(lower, "http-equiv");
     assert.notInclude(lower, "<form");
     assert.notInclude(lower, "<object");

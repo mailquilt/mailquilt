@@ -47,7 +47,7 @@ const ARCHIVE_ISSUE_HEADERS = {
 const ARCHIVE_SANDBOX_BODY_HEADERS = {
   "Cache-Control": ARCHIVE_CACHE_CONTROL,
   "Content-Security-Policy":
-    "sandbox allow-popups allow-popups-to-escape-sandbox; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+    "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "SAMEORIGIN",

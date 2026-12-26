@@ -13,9 +13,9 @@ The official **Mailquilt CLI** (`@mailquilt/cli`, binary `mailquilt`) is a zero-
   - `templates:write` (or `campaigns:write`) for `templates push` and `--publish`.
   - `lists:read` (optional) so `status` and `whoami` also report List counts.
 
-## Building or running the CLI
+## Installing or building the CLI
 
-From the monorepo workspace, run the CLI directly with Bun or compile a standalone native binary:
+Download a signed standalone binary for Linux (`x64`/`arm64`), macOS (`arm64`/`x64`), or Windows (`x64`) from [GitHub Releases](https://github.com/mailquilt/mailquilt/releases), verify it against `SHA256SUMS` / Cosign `.sigstore.json`, or build locally from the monorepo workspace:
 
 ```bash
 # Run directly from source
@@ -123,7 +123,7 @@ mailquilt webhooks trigger hard-bounce \
   --recipient bounced@example.com
 ```
 
-- **Signature verification:** Verifies `X-Mailquilt-Timestamp` (±15 minute replay window) and `X-Mailquilt-Signature` (`v1=<64-hex>`) using constant-time HMAC-SHA256 comparison (`timingSafeEqual`), as well as raw `sha256=` custom webhook headers.
+- **Signature verification:** Verifies canonical Mailquilt Outbound Webhook signatures (`X-Mailquilt-Signature: t=<unix>,v1=<64-hex>`, ±15 minute replay window) using constant-time HMAC-SHA256 comparison (`timingSafeEqual`), as well as two-header SMTP feedback signatures (`X-Mailquilt-Timestamp` + `X-Mailquilt-Signature: v1=<64-hex>`) and raw `sha256=` custom webhook headers.
 - **Header redaction:** Sensitive headers (`Authorization`, `Cookie`, signature headers, and keys/secrets) are scrubbed from CLI logs while raw body bytes and headers are forwarded intact to `--forward`.
 - **Local replay:** When `--replay` is enabled, `POST http://127.0.0.1:4040/__mailquilt/replay` (or `/__mailquilt/replay/<deliveryId>`) re-sends a captured delivery to `--forward`.
 
@@ -146,6 +146,6 @@ mailquilt agent-context
 
 ## Next steps
 
-- [Templates, Images & Merge Tags](/guides/templates-merge-tags-and-campaigns) — understand Visual, MJML, and HTML authoring formats and Liquid merge tags.
+- [Templates, Images & Merge Tags](/guides/templates-merge-tags-and-campaigns) — understand Visual, Markdown, MJML, and HTML authoring formats and Liquid merge tags.
 - [Events & Incoming Webhooks](/guides/events-and-incoming-webhooks) — configure production Incoming Webhooks and signed delivery verification.
 - [API Reference](/api-reference) — inspect the HTTP endpoints and API key scopes backing the CLI.

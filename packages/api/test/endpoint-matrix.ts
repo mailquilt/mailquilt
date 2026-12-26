@@ -722,7 +722,7 @@ export const ENDPOINT_MATRIX = {
         params: { contactId, organizationId },
         query: {},
       }),
-    scopes: ["contacts:read"],
+    scopes: ["contacts:read", "events:read", "transactional:read"],
   },
   "GET /api/organizations/:organizationId/contacts/:contactId/events": {
     access: "api-key",

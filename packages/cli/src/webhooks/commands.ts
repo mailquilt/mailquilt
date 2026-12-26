@@ -13,7 +13,6 @@ import {
   inferWebhookEventType,
   MAILQUILT_EVENT_HEADER,
   MAILQUILT_SIGNATURE_HEADER,
-  MAILQUILT_TIMESTAMP_HEADER,
   redactHeadersForLog,
   signMailquiltWebhook,
   verifyWebhookSignature,
@@ -685,7 +684,6 @@ export const runWebhooksTrigger = async (
       Math.floor(Date.now() / 1000)
     );
 
-    headers.set(MAILQUILT_TIMESTAMP_HEADER, signedResult.timestamp);
     headers.set(MAILQUILT_SIGNATURE_HEADER, signedResult.signature);
     signed = true;
     ({ timestamp } = signedResult);

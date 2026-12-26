@@ -271,4 +271,51 @@ describe(outboundWebhookSenderLayer, () => {
       await server.close();
     }
   });
+
+  it("records ok: false when a 200 OK response stream aborts before completing", async () => {
+    const server = await startHttpsServer((_req, res) => {
+      res.writeHead(200, {
+        "content-length": "1024",
+        "content-type": "text/plain",
+      });
+      res.write("partial");
+      res.socket?.destroy();
+    });
+
+    try {
+      const layer = outboundWebhookSenderLayer({
+        ca: TEST_CERT.certificate,
+      }).pipe(
+        Layer.provide(outboundGuardLayer({ blockPrivateNetworks: false })),
+        Layer.provide(
+          staticDnsLayer({
+            [CERT_HOST]: ["127.0.0.1"],
+          })
+        )
+      );
+
+      const outcome = await Effect.runPromise(
+        Effect.gen(function* sendTruncatedResponse() {
+          const sender = yield* OutboundWebhookSender;
+
+          return yield* sender.send({
+            body: '{"event":"webhook.test"}',
+            deliveryId: DELIVERY_ID,
+            eventType: "webhook.test",
+            signatureHeader: "t=1700000000,v1=aaaaaaaaaaaaaaaa",
+            url: `https://${CERT_HOST}:${server.port}/truncated`,
+          });
+        }).pipe(Effect.provide(layer))
+      );
+
+      expect(outcome).toStrictEqual({
+        errorMessage: "Webhook response stream ended unexpectedly.",
+        httpStatus: 200,
+        ok: false,
+        responseSnippet: null,
+      });
+    } finally {
+      await server.close();
+    }
+  });
 });

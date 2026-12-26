@@ -1941,7 +1941,7 @@ export const TrackingEventsLive = Layer.effect(
           `);
         }
 
-        if (input.firstClick) {
+        if (input.firstHumanClick) {
           const provider = classifyMailboxProvider(input.email);
 
           yield* db.execute(sql`

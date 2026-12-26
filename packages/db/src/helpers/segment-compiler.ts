@@ -485,11 +485,11 @@ const compileCampaignActivityRowCondition = (
   }
 
   if (operator === "clicked") {
-    return sql`cr.status = 'sent' and cr.clicked_at is not null`;
+    return sql`cr.status = 'sent' and cr.human_clicked_at is not null`;
   }
 
   if (operator === "not_clicked") {
-    return sql`cr.status = 'sent' and cr.clicked_at is null`;
+    return sql`cr.status = 'sent' and cr.human_clicked_at is null`;
   }
 
   return sql`cr.status = 'sent'`;

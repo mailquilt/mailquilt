@@ -269,6 +269,42 @@ describe("JPEG upload optimization", () => {
   );
 
   it.effect(
+    "preserves APP2 ICC_PROFILE segments when a JPEG is EXIF-rotated or re-encoded",
+    () =>
+      Effect.gen(function* testJpegIccPreservedOnReencode() {
+        const rawLandscape = makeTestJpeg(160, 80, 90);
+        const iccPayload = utf8("ICC_PROFILE\0\u0001\u0001DisplayP3Sample");
+
+        const iccSegment = new Uint8Array(4 + iccPayload.byteLength);
+
+        iccSegment[0] = 0xff;
+        iccSegment[1] = 0xe2;
+        new DataView(iccSegment.buffer).setUint16(
+          2,
+          iccPayload.byteLength + 2,
+          false
+        );
+        iccSegment.set(iccPayload, 4);
+
+        const withExifAndIcc = injectJpegSegmentsAfterSoi(rawLandscape, [
+          makeExifApp1Segment(6, "GPS:51.5074,-0.1278"),
+          iccSegment,
+        ]);
+
+        const result = yield* optimizeUploadedImage(
+          withExifAndIcc,
+          "image/jpeg"
+        );
+
+        assert.strictEqual(result.width, 80);
+        assert.strictEqual(result.height, 160);
+        assert.isFalse(containsAscii(result.bytes, "51.5074"));
+        assert.isTrue(containsAscii(result.bytes, "ICC_PROFILE"));
+        assert.isTrue(containsAscii(result.bytes, "DisplayP3Sample"));
+      })
+  );
+
+  it.effect(
     "never inflates an already heavily compressed small JPEG while still stripping EXIF when present",
     () =>
       Effect.gen(function* testJpegNoInflation() {

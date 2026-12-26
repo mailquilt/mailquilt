@@ -17,25 +17,36 @@ import {
 import { createTestIo } from "./helpers.ts";
 
 describe("mailquilt webhooks listen & trigger", () => {
-  it("verifies valid, invalid, expired, and missing HMAC-SHA256 webhook signatures", () => {
+  it("verifies canonical single-header and legacy two-header HMAC-SHA256 webhook signatures", () => {
     const secret = "whsec_aaaa_aaaa_aaaa";
     const body = JSON.stringify({ type: "contact.created" });
     const now = 1_766_700_000;
     const signed = signMailquiltWebhook(secret, body, now);
 
-    const validHeaders = new Headers({
+    const canonicalHeaders = new Headers({
       [MAILQUILT_SIGNATURE_HEADER]: signed.signature,
+    });
+
+    const v1Part = signed.signature.split(",")[1] ?? "";
+
+    const legacyTwoHeader = new Headers({
+      [MAILQUILT_SIGNATURE_HEADER]: v1Part,
       [MAILQUILT_TIMESTAMP_HEADER]: signed.timestamp,
     });
 
     const tamperedHeaders = new Headers({
-      [MAILQUILT_SIGNATURE_HEADER]: `v1=${"0".repeat(64)}`,
-      [MAILQUILT_TIMESTAMP_HEADER]: signed.timestamp,
+      [MAILQUILT_SIGNATURE_HEADER]: `t=${signed.timestamp},v1=${"0".repeat(64)}`,
     });
 
     expect({
+      canonicalValid: verifyWebhookSignature({
+        headers: canonicalHeaders,
+        nowSeconds: now + 5,
+        rawBody: body,
+        secret,
+      }),
       expired: verifyWebhookSignature({
-        headers: validHeaders,
+        headers: canonicalHeaders,
         nowSeconds: now + 3600,
         rawBody: body,
         secret,
@@ -46,27 +57,32 @@ describe("mailquilt webhooks listen & trigger", () => {
         rawBody: body,
         secret,
       }).status,
+      legacyValid: verifyWebhookSignature({
+        headers: legacyTwoHeader,
+        nowSeconds: now + 5,
+        rawBody: body,
+        secret,
+      }),
       missing: verifyWebhookSignature({
         headers: new Headers(),
         nowSeconds: now,
         rawBody: body,
         secret,
       }).status,
-      valid: verifyWebhookSignature({
-        headers: validHeaders,
-        nowSeconds: now + 5,
-        rawBody: body,
-        secret,
-      }),
     }).toStrictEqual({
-      expired: "expired",
-      invalid: "invalid",
-      missing: "missing",
-      valid: {
+      canonicalValid: {
         reason: null,
         scheme: "mailquilt-v1",
         status: "verified",
       },
+      expired: "expired",
+      invalid: "invalid",
+      legacyValid: {
+        reason: null,
+        scheme: "mailquilt-v1",
+        status: "verified",
+      },
+      missing: "missing",
     });
   });
 
@@ -177,8 +193,9 @@ describe("mailquilt webhooks listen & trigger", () => {
         targetBodyHasRecipient:
           receivedByTarget[0]?.body.includes("bounced@example.com") ?? false,
         targetCount: receivedByTarget.length,
-        targetHasV1Sig:
-          receivedByTarget[0]?.signature?.startsWith("v1=") ?? false,
+        targetHasCanonicalSig: /^t=\d+,v1=[0-9a-f]{64}$/u.test(
+          receivedByTarget[0]?.signature ?? ""
+        ),
         targetHasTimestamp: receivedByTarget[0]?.timestamp !== null,
         triggerExit,
         triggerOk: triggerSummary?.ok,
@@ -198,8 +215,8 @@ describe("mailquilt webhooks listen & trigger", () => {
         replayStatus: 200,
         targetBodyHasRecipient: true,
         targetCount: 3,
-        targetHasTimestamp: true,
-        targetHasV1Sig: true,
+        targetHasCanonicalSig: true,
+        targetHasTimestamp: false,
         triggerExit: EXIT_CODES.OK,
         triggerOk: true,
         triggerSigned: true,
