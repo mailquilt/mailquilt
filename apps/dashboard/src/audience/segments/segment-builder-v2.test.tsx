@@ -73,6 +73,12 @@ const OLDER_CAMPAIGN = {
   subject: "Autumn archive",
 };
 
+const makeSentCampaign = (index: number) => ({
+  ...SENT_CAMPAIGN,
+  id: `cmp_01h455vb4pex5vsknk084sn${String(index).padStart(3, "0")}`,
+  subject: `Sent newsletter #${index}`,
+});
+
 const mockBaseEndpoints = () => [
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
   http.get("*/api/organizations/:organizationId/lists", () =>
@@ -226,8 +232,8 @@ describe("Segment builder campaign activity and contact date rules", () => {
   it("resolves referenced campaigns outside page 1 and flags deleted campaigns gracefully", async () => {
     const deletedCampaignId = "cmp_01h455vb4pex5vsknk084sn0zz";
 
+    server.use(...mockBaseEndpoints());
     server.use(
-      ...mockBaseEndpoints(),
       http.get("*/api/organizations/:organizationId/campaigns", () =>
         HttpResponse.json({
           campaigns: [SENT_CAMPAIGN],
@@ -313,5 +319,118 @@ describe("Segment builder campaign activity and contact date rules", () => {
     await expect(
       screen.findByText("A campaign referenced in these rules was deleted.")
     ).resolves.toBeDefined();
+  });
+
+  it("auto-paginates past draft-heavy pages and lets users load older campaigns beyond the auto-fetch cap", async () => {
+    const pages = [
+      Array.from({ length: 15 }, (_, idx) => makeSentCampaign(idx + 1)),
+      Array.from({ length: 15 }, (_, idx) => makeSentCampaign(idx + 16)),
+      Array.from({ length: 15 }, (_, idx) => makeSentCampaign(idx + 31)),
+      Array.from({ length: 15 }, (_, idx) => makeSentCampaign(idx + 46)),
+      [OLDER_CAMPAIGN],
+    ];
+
+    server.use(...mockBaseEndpoints());
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/campaigns",
+        ({ request }) => {
+          const after = new URL(request.url).searchParams.get("after");
+
+          const pageIndex =
+            after === null
+              ? 0
+              : pages.findIndex((page) => page.at(-1)?.id === after) + 1;
+
+          const current = pages[pageIndex] ?? [];
+          const hasMore = pageIndex < pages.length - 1;
+
+          return HttpResponse.json({
+            campaigns: current,
+            next: hasMore ? (current.at(-1)?.id ?? null) : null,
+            previous: null,
+            start: pageIndex * 15,
+            total: 61,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await expect(screen.findByLabelText("Name")).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /Attribute/u }));
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Campaign activity" })
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Campaign Sent newsletter #1$/u,
+      })
+    );
+
+    await expect(
+      screen.findByText("Showing 60 of 61 campaigns")
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("option", { name: /Autumn archive/u })
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Load older" }));
+
+    fireEvent.change(screen.getByLabelText("Search campaign"), {
+      target: { value: "Autumn" },
+    });
+
+    await expect(
+      screen.findByRole("option", { name: /Autumn archive/u })
+    ).resolves.toBeDefined();
+  });
+
+  it("scans past a full page of drafts to surface older sent campaigns in the picker", async () => {
+    server.use(...mockBaseEndpoints());
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/campaigns",
+        ({ request }) => {
+          const after = new URL(request.url).searchParams.get("after");
+
+          if (after === null) {
+            return HttpResponse.json({
+              campaigns: [DRAFT_CAMPAIGN],
+              next: DRAFT_CAMPAIGN.id,
+              previous: null,
+              start: 0,
+              total: 2,
+            });
+          }
+
+          return HttpResponse.json({
+            campaigns: [OLDER_CAMPAIGN],
+            next: null,
+            previous: OLDER_CAMPAIGN.id,
+            start: 1,
+            total: 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await expect(screen.findByLabelText("Name")).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /Attribute/u }));
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Campaign activity" })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Campaign /u }));
+    await expect(
+      screen.findByRole("option", { name: /Autumn archive/u })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("option", { name: /Unsent draft/u })).toBeNull();
   });
 });

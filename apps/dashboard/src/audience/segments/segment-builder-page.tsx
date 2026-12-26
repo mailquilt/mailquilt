@@ -1,6 +1,5 @@
 import { Banner, Button, Input, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
-  collectSegmentReferences,
   MAX_SEGMENT_NAME_LENGTH,
   MAX_SEGMENT_PREDICATES,
   MAX_SEGMENT_RELATIVE_DAYS,
@@ -10,6 +9,7 @@ import {
 } from "@repo/domain";
 import type {
   CampaignStatus,
+  CampaignSummary,
   Contact,
   ContactId,
   List,
@@ -19,7 +19,6 @@ import type {
   SegmentId,
   SegmentMatchMode,
 } from "@repo/domain";
-import { useQueries } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Predicate, Schema } from "effect";
 import type { RefObject } from "react";
@@ -27,10 +26,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
-import {
-  campaignQueryOptions,
-  useCampaignPage,
-} from "../../campaigns/campaigns-api.ts";
+import { useCampaignPickerPages } from "../../campaigns/campaigns-api.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
 import { PlusIcon, XIcon } from "../../icons/icons.tsx";
 import { useDialog } from "../../layout/action-dialog.tsx";
@@ -93,6 +89,7 @@ import type {
   EventPropertyValueType,
   SegmentContextData,
 } from "./segment-summary.ts";
+import { useHydratedSegmentCampaigns } from "./use-hydrated-segment-campaigns.ts";
 
 const CRUMBS = [{ href: "/segments", label: "Segments" }] as const;
 
@@ -272,10 +269,59 @@ const CampaignRuleValuePicker = ({
     triggerValue = value;
   }
 
+  const pager = context.campaignsPager;
+  const handleLoadMore = () => pager?.onLoadMore();
+
+  let pickerFooter: React.ReactNode;
+
+  if (pager !== undefined && pager.loadMoreError) {
+    pickerFooter = (
+      <div className="flex items-center justify-between gap-2 text-xs text-kumo-danger">
+        <span>Couldn’t load older campaigns</span>
+        <button
+          className="mq-press shrink-0 cursor-pointer rounded px-2 py-1 font-medium text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={handleLoadMore}
+          onMouseDown={(event) => event.preventDefault()}
+          type="button"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  } else if (pager !== undefined && pager.isLoadingMore) {
+    pickerFooter = (
+      <output className="block text-xs text-kumo-subtle">
+        Loading older campaigns…
+      </output>
+    );
+  } else if (pager !== undefined && pager.hasMore) {
+    pickerFooter = (
+      <div className="flex items-center justify-between gap-2 text-xs text-kumo-subtle">
+        <span className="tabular-nums">
+          Showing {formatCount(pager.loadedCount)} of{" "}
+          {formatCount(pager.totalCount)} campaigns
+        </span>
+        <button
+          className="mq-press shrink-0 cursor-pointer rounded px-2 py-1 font-medium text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={handleLoadMore}
+          onMouseDown={(event) => event.preventDefault()}
+          type="button"
+        >
+          Load older
+        </button>
+      </div>
+    );
+  }
+
   return (
     <SearchablePicker
       aria-describedby={ariaDescribedBy}
-      emptyMessage="No matching campaigns"
+      emptyMessage={
+        pager?.hasMore === true
+          ? "No matching campaigns in loaded pages"
+          : "No matching campaigns"
+      }
+      footer={pickerFooter}
       invalid={invalid}
       itemPlural="campaigns"
       itemSingular="campaign"
@@ -2282,6 +2328,9 @@ const SegmentBuilderView = ({
   );
 };
 
+const isEligibleActivityCampaign = (campaign: CampaignSummary) =>
+  isActivityCampaignStatus(campaign.status);
+
 const useSegmentBuilderContext = (
   organization: Organization,
   segment?: Segment
@@ -2290,8 +2339,8 @@ const useSegmentBuilderContext = (
   const tags = useTags(organization.id);
   const fields = useContactFields(organization.id);
 
-  const campaignsPage = useCampaignPage(organization.id, {}, true, {
-    poll: false,
+  const campaignsPicker = useCampaignPickerPages(organization.id, {
+    isEligible: isEligibleActivityCampaign,
   });
 
   const segments = useSegments(organization.id);
@@ -2299,33 +2348,23 @@ const useSegmentBuilderContext = (
   const canManageWebhooks = hasRole(organization.role, "admin");
   const webhooks = useIncomingWebhooks(organization.id, canManageWebhooks);
 
-  const missingCampaignIds = useMemo(() => {
-    if (segment === undefined || campaignsPage.data === undefined) {
-      return [];
-    }
-
-    const loadedIds = new Set(
-      campaignsPage.data.campaigns.map((campaign) => campaign.id)
-    );
-
-    return collectSegmentReferences(segment.definition).campaignIds.filter(
-      (id) => !loadedIds.has(id)
-    );
-  }, [campaignsPage.data, segment]);
-
-  const extraCampaignQueries = useQueries({
-    queries: missingCampaignIds.map((campaignId) =>
-      campaignQueryOptions(organization.id, campaignId)
-    ),
-  });
-
-  const extraCampaignsLoading = extraCampaignQueries.some(
-    (query) => query.isPending && query.data === undefined
+  const segmentDefinitions = useMemo(
+    () => (segment === undefined ? [] : [segment.definition]),
+    [segment]
   );
 
+  const hydratedCampaigns = useHydratedSegmentCampaigns({
+    definitions: segmentDefinitions,
+    loadedCampaigns:
+      campaignsPicker.data === undefined
+        ? undefined
+        : campaignsPicker.campaigns,
+    organizationId: organization.id,
+  });
+
   const loading =
-    [lists, tags, fields, campaignsPage].some(loadingFirstTime) ||
-    extraCampaignsLoading;
+    [lists, tags, fields, campaignsPicker].some(loadingFirstTime) ||
+    hydratedCampaigns.isPending;
 
   const missingNames: string[] = [];
 
@@ -2341,56 +2380,48 @@ const useSegmentBuilderContext = (
     missingNames.push("custom fields");
   }
 
-  if (campaignsPage.data === undefined) {
+  if (campaignsPicker.data === undefined) {
     missingNames.push("campaigns");
   }
-
-  const extraCampaignSummary = useMemo(() => {
-    const resolved: SegmentContextData["campaigns"][number][] = [];
-    const deleted = new Set<string>();
-
-    for (const [index, campaignId] of missingCampaignIds.entries()) {
-      const result = extraCampaignQueries[index];
-
-      if (result === undefined) {
-        continue;
-      }
-
-      if (result.data === null) {
-        deleted.add(campaignId);
-      } else if (result.data !== undefined) {
-        resolved.push(result.data);
-      }
-    }
-
-    return { deleted, resolved };
-  }, [extraCampaignQueries, missingCampaignIds]);
 
   const context = useMemo<SegmentContextData | undefined>(() => {
     if (
       lists.data === undefined ||
       tags.data === undefined ||
       fields.data === undefined ||
-      campaignsPage.data === undefined
+      campaignsPicker.data === undefined
     ) {
       return;
     }
 
     return {
-      campaigns: [
-        ...campaignsPage.data.campaigns,
-        ...extraCampaignSummary.resolved,
-      ],
-      campaignsIncomplete: campaignsPage.data.next !== null,
-      deletedCampaignIds: extraCampaignSummary.deleted,
+      campaigns: hydratedCampaigns.campaigns,
+      campaignsIncomplete: campaignsPicker.incomplete,
+      campaignsPager: {
+        hasMore: campaignsPicker.hasMore,
+        isLoadingMore: campaignsPicker.isFetchingNextPage,
+        loadMoreError: campaignsPicker.isFetchNextPageError,
+        loadedCount: campaignsPicker.campaigns.length,
+        onLoadMore: campaignsPicker.loadMore,
+        totalCount: campaignsPicker.total,
+      },
+      deletedCampaignIds: hydratedCampaigns.deletedCampaignIds,
       fields: fields.data,
       lists: lists.data,
       tags: tags.data,
     };
   }, [
-    campaignsPage.data,
-    extraCampaignSummary,
+    campaignsPicker.campaigns.length,
+    campaignsPicker.data,
+    campaignsPicker.hasMore,
+    campaignsPicker.incomplete,
+    campaignsPicker.isFetchNextPageError,
+    campaignsPicker.isFetchingNextPage,
+    campaignsPicker.loadMore,
+    campaignsPicker.total,
     fields.data,
+    hydratedCampaigns.campaigns,
+    hydratedCampaigns.deletedCampaignIds,
     lists.data,
     tags.data,
   ]);
@@ -2416,7 +2447,7 @@ const useSegmentBuilderContext = (
       : `Couldn’t load event name suggestions from ${missingSuggestions.join(" and ")}. You can still type event names manually.`;
 
   const retryFailed = () => {
-    for (const query of [lists, tags, fields, campaignsPage]) {
+    for (const query of [lists, tags, fields, campaignsPicker]) {
       if (query.isError || query.data === undefined) {
         query.refetch();
       }
@@ -2427,7 +2458,7 @@ const useSegmentBuilderContext = (
     lists.isFetching ||
     tags.isFetching ||
     fields.isFetching ||
-    campaignsPage.isFetching;
+    campaignsPicker.isFetching;
 
   return {
     context,

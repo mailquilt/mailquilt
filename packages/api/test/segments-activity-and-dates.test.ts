@@ -266,6 +266,23 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          const draftNotReceivedSegment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [
+                  {
+                    campaignId: draftToDelete.id,
+                    kind: "campaign_activity",
+                    operator: "not_received",
+                  },
+                ],
+              },
+              name: "Draft campaign non-recipients",
+            },
+          });
+
           yield* client.campaigns.delete({
             params: { ...params, campaignId: draftToDelete.id },
           });
@@ -275,7 +292,74 @@ layer(TestApp, { timeout: "2 minutes" })(
             query: {},
           });
 
+          const afterDeleteNotReceived = yield* client.segments.contacts({
+            params: { ...params, segmentId: draftNotReceivedSegment.id },
+            query: {},
+          });
+
           assert.strictEqual(afterDelete.total, 0);
+          assert.strictEqual(afterDeleteNotReceived.total, 0);
+
+          const prunedNotReceivedSegment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [
+                  {
+                    campaignId: campaign.id,
+                    kind: "campaign_activity",
+                    operator: "not_received",
+                  },
+                ],
+              },
+              name: "Spring launch non-recipients",
+            },
+          });
+
+          const beforePruneNotReceived = yield* client.segments.contacts({
+            params: { ...params, segmentId: prunedNotReceivedSegment.id },
+            query: {},
+          });
+
+          assert.deepStrictEqual(
+            beforePruneNotReceived.contacts
+              .map((contact) => contact.id)
+              .toSorted(),
+            [dave.id, eve.id].toSorted()
+          );
+
+          yield* sql`
+            delete from campaign_recipients
+            where organization_id = ${organizationId}
+              and campaign_id = ${campaign.id}
+          `;
+
+          yield* sql`
+            update campaigns
+            set recipients_pruned_at = now()
+            where organization_id = ${organizationId}
+              and id = ${campaign.id}
+          `;
+
+          const afterPruneNotReceived = yield* client.segments.contacts({
+            params: { ...params, segmentId: prunedNotReceivedSegment.id },
+            query: {},
+          });
+
+          const afterPruneReceived = yield* previewIds({
+            match: "all",
+            rules: [
+              {
+                campaignId: campaign.id,
+                kind: "campaign_activity",
+                operator: "received",
+              },
+            ],
+          });
+
+          assert.strictEqual(afterPruneNotReceived.total, 0);
+          assert.deepStrictEqual(afterPruneReceived, []);
         })
     );
 
@@ -546,6 +630,205 @@ layer(TestApp, { timeout: "2 minutes" })(
               ],
             }),
             [exactDay.id, recent.id].toSorted()
+          );
+        })
+    );
+
+    test.effect(
+      "aggregates subscribed_at by earliest active subscription so multi-List Contacts partition cleanly without overlap",
+      () =>
+        Effect.gen(function* partitionMultiListContacts() {
+          const { client, params } = yield* ownOrganization;
+          const { organizationId } = params;
+          const sql = yield* SqlClient.SqlClient;
+
+          const listA = yield* client.lists.create({
+            params,
+            payload: { name: "List A" },
+          });
+
+          const listB = yield* client.lists.create({
+            params,
+            payload: { name: "List B" },
+          });
+
+          const multiList = yield* client.contacts.create({
+            params,
+            payload: {
+              email: "multilist@example.com",
+              listIds: [listA.id, listB.id],
+            },
+          });
+
+          const recentOnly = yield* client.contacts.create({
+            params,
+            payload: { email: "recent-only@example.com", listIds: [listB.id] },
+          });
+
+          const resubscribed = yield* client.contacts.create({
+            params,
+            payload: {
+              email: "resubscribed@example.com",
+              listIds: [listA.id, listB.id],
+            },
+          });
+
+          const noActive = yield* client.contacts.create({
+            params,
+            payload: { email: "no-active@example.com", listIds: [] },
+          });
+
+          yield* sql`
+            update subscriptions
+            set consented_at = now() - interval '180 days',
+                created_at = now() - interval '180 days'
+            where organization_id = ${organizationId}
+              and contact_id = ${multiList.id}
+              and list_id = ${listA.id}
+          `;
+
+          yield* sql`
+            update subscriptions
+            set consented_at = now() - interval '2 days',
+                created_at = now() - interval '2 days'
+            where organization_id = ${organizationId}
+              and contact_id = ${multiList.id}
+              and list_id = ${listB.id}
+          `;
+
+          yield* sql`
+            update subscriptions
+            set consented_at = now() - interval '2 days',
+                created_at = now() - interval '2 days'
+            where organization_id = ${organizationId}
+              and contact_id = ${recentOnly.id}
+              and list_id = ${listB.id}
+          `;
+
+          yield* sql`
+            update subscriptions
+            set status = 'unsubscribed',
+                consented_at = now() - interval '180 days',
+                created_at = now() - interval '180 days'
+            where organization_id = ${organizationId}
+              and contact_id = ${resubscribed.id}
+              and list_id = ${listA.id}
+          `;
+
+          yield* sql`
+            update subscriptions
+            set consented_at = now() - interval '2 days',
+                created_at = now() - interval '2 days'
+            where organization_id = ${organizationId}
+              and contact_id = ${resubscribed.id}
+              and list_id = ${listB.id}
+          `;
+
+          const previewIds = (definition: SegmentDefinition) =>
+            client.segments
+              .preview({ params, payload: { definition }, query: {} })
+              .pipe(
+                Effect.map((page) =>
+                  page.contacts.map((contact) => contact.id).toSorted()
+                )
+              );
+
+          assert.deepStrictEqual(
+            yield* previewIds({
+              match: "all",
+              rules: [
+                {
+                  days: 30,
+                  field: "subscribed_at",
+                  kind: "contact_date",
+                  operator: "more_than_days_ago",
+                },
+              ],
+            }),
+            [multiList.id]
+          );
+
+          assert.deepStrictEqual(
+            yield* previewIds({
+              match: "all",
+              rules: [
+                {
+                  days: 7,
+                  field: "subscribed_at",
+                  kind: "contact_date",
+                  operator: "within_last_days",
+                },
+              ],
+            }),
+            [recentOnly.id, resubscribed.id].toSorted()
+          );
+
+          assert.deepStrictEqual(
+            yield* previewIds({
+              match: "any",
+              rules: [
+                {
+                  days: 7,
+                  field: "subscribed_at",
+                  kind: "contact_date",
+                  operator: "within_last_days",
+                },
+                {
+                  kind: "email",
+                  operator: "eq",
+                  value: noActive.email,
+                },
+              ],
+            }),
+            [noActive.id, recentOnly.id, resubscribed.id].toSorted()
+          );
+
+          yield* sql`
+            update subscriptions
+            set consented_at = '2026-01-10T12:00:00Z'::timestamptz,
+                created_at = '2026-01-10T12:00:00Z'::timestamptz
+            where organization_id = ${organizationId}
+              and contact_id = ${multiList.id}
+              and list_id = ${listA.id}
+          `;
+
+          yield* sql`
+            update subscriptions
+            set consented_at = '2026-12-20T12:00:00Z'::timestamptz,
+                created_at = '2026-12-20T12:00:00Z'::timestamptz
+            where organization_id = ${organizationId}
+              and contact_id in (${multiList.id}, ${recentOnly.id}, ${resubscribed.id})
+              and list_id = ${listB.id}
+          `;
+
+          assert.deepStrictEqual(
+            yield* previewIds({
+              match: "all",
+              rules: [
+                {
+                  date: "2026-06-01",
+                  field: "subscribed_at",
+                  kind: "contact_date",
+                  operator: "before",
+                },
+              ],
+            }),
+            [multiList.id]
+          );
+
+          assert.deepStrictEqual(
+            yield* previewIds({
+              match: "all",
+              rules: [
+                {
+                  date: "2026-06-01",
+                  field: "subscribed_at",
+                  kind: "contact_date",
+                  operator: "after",
+                },
+              ],
+            }),
+            [recentOnly.id, resubscribed.id].toSorted()
           );
         })
     );

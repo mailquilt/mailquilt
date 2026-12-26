@@ -1530,132 +1530,106 @@ layer(IsolationApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "never reaches another Organization's Segments, or foreign listId/tagId inside Segment rules and Campaign targeting",
+      "never reaches another Organization's Segments, or foreign listId/tagId/campaignId inside Segment rules and Campaign targeting",
       () =>
         Effect.gen(function* foreignSegments() {
           const { own, outsider, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
-          const getForeign = yield* outsider.segments
-            .get({ params: { ...params, segmentId: target.segmentId } })
-            .pipe(Effect.flip);
-
-          const updateForeign = yield* outsider.segments
-            .update({
-              params: { ...params, segmentId: target.segmentId },
-              payload: {
-                definition: {
-                  match: "all",
-                  rules: [{ kind: "opted_out", operator: "eq", value: false }],
-                },
-                name: "Hijacked",
+          const foreignRules = [
+            [
+              "list",
+              "ListNotFound",
+              {
+                kind: "list_subscription" as const,
+                listId: target.listId,
+                operator: "subscribed" as const,
               },
-            })
-            .pipe(Effect.flip);
-
-          const removeForeign = yield* outsider.segments
-            .remove({ params: { ...params, segmentId: target.segmentId } })
-            .pipe(Effect.flip);
-
-          const contactsForeign = yield* outsider.segments
-            .contacts({
-              params: { ...params, segmentId: target.segmentId },
-              query: {},
-            })
-            .pipe(Effect.flip);
-
-          const createWithForeignList = yield* outsider.segments
-            .create({
-              params,
-              payload: {
-                definition: {
-                  match: "all",
-                  rules: [
-                    {
-                      kind: "list_subscription",
-                      listId: target.listId,
-                      operator: "subscribed",
-                    },
-                  ],
-                },
-                name: "Cross-tenant list rule",
+            ],
+            [
+              "tag",
+              "TagNotFound",
+              {
+                kind: "tag" as const,
+                operator: "has" as const,
+                tagId: target.tagId,
               },
-            })
-            .pipe(Effect.flip);
-
-          const createWithForeignTag = yield* outsider.segments
-            .create({
-              params,
-              payload: {
-                definition: {
-                  match: "all",
-                  rules: [
-                    { kind: "tag", operator: "has", tagId: target.tagId },
-                  ],
-                },
-                name: "Cross-tenant tag rule",
+            ],
+            [
+              "campaign",
+              "CampaignNotFound",
+              {
+                campaignId: target.campaignId,
+                kind: "campaign_activity" as const,
+                operator: "opened" as const,
               },
-            })
-            .pipe(Effect.flip);
+            ],
+          ] as const;
 
-          const previewWithForeignList = yield* outsider.segments
-            .preview({
-              params,
-              payload: {
-                definition: {
-                  match: "all",
-                  rules: [
-                    {
-                      kind: "list_subscription",
-                      listId: target.listId,
-                      operator: "subscribed",
-                    },
-                  ],
-                },
-              },
-              query: {},
-            })
-            .pipe(Effect.flip);
-
-          const previewWithForeignTag = yield* outsider.segments
-            .preview({
-              params,
-              payload: {
-                definition: {
-                  match: "all",
-                  rules: [
-                    { kind: "tag", operator: "has", tagId: target.tagId },
-                  ],
-                },
-              },
-              query: {},
-            })
-            .pipe(Effect.flip);
-
-          const updateWithForeignList = yield* outsider.segments
-            .update({
-              params: { ...params, segmentId: own.segmentId },
-              payload: {
-                definition: {
-                  match: "all",
-                  rules: [
-                    {
-                      kind: "group",
-                      match: "any",
+          const [getForeign, updateForeign, removeForeign, contactsForeign] =
+            yield* Effect.all([
+              outsider.segments
+                .get({ params: { ...params, segmentId: target.segmentId } })
+                .pipe(Effect.flip),
+              outsider.segments
+                .update({
+                  params: { ...params, segmentId: target.segmentId },
+                  payload: {
+                    definition: {
+                      match: "all",
                       rules: [
-                        {
-                          kind: "list_subscription",
-                          listId: target.listId,
-                          operator: "subscribed",
-                        },
+                        { kind: "opted_out", operator: "eq", value: false },
                       ],
                     },
-                  ],
-                },
-                name: "Updated with foreign list",
-              },
-            })
-            .pipe(Effect.flip);
+                    name: "Hijacked",
+                  },
+                })
+                .pipe(Effect.flip),
+              outsider.segments
+                .remove({ params: { ...params, segmentId: target.segmentId } })
+                .pipe(Effect.flip),
+              outsider.segments
+                .contacts({
+                  params: { ...params, segmentId: target.segmentId },
+                  query: {},
+                })
+                .pipe(Effect.flip),
+            ]);
+
+          for (const [label, expectedTag, rule] of foreignRules) {
+            const definition = {
+              match: "all" as const,
+              rules: [rule] as const,
+            };
+
+            const [created, previewed, updated] = yield* Effect.all([
+              outsider.segments
+                .create({
+                  params,
+                  payload: { definition, name: `Cross-tenant ${label} rule` },
+                })
+                .pipe(Effect.flip),
+              outsider.segments
+                .preview({ params, payload: { definition }, query: {} })
+                .pipe(Effect.flip),
+              outsider.segments
+                .update({
+                  params: { ...params, segmentId: own.segmentId },
+                  payload: {
+                    definition: {
+                      match: "all",
+                      rules: [{ kind: "group", match: "any", rules: [rule] }],
+                    },
+                    name: `Updated with foreign ${label}`,
+                  },
+                })
+                .pipe(Effect.flip),
+            ]);
+
+            assert.strictEqual(created._tag, expectedTag);
+            assert.strictEqual(previewed._tag, expectedTag);
+            assert.strictEqual(updated._tag, expectedTag);
+          }
 
           const campaignCreateWithForeignSegment = yield* outsider.campaigns
             .create({
@@ -1703,11 +1677,6 @@ layer(IsolationApp, { timeout: "2 minutes" })(
           assert.strictEqual(updateForeign._tag, "SegmentNotFound");
           assert.strictEqual(removeForeign._tag, "SegmentNotFound");
           assert.strictEqual(contactsForeign._tag, "SegmentNotFound");
-          assert.strictEqual(createWithForeignList._tag, "ListNotFound");
-          assert.strictEqual(createWithForeignTag._tag, "TagNotFound");
-          assert.strictEqual(previewWithForeignList._tag, "ListNotFound");
-          assert.strictEqual(previewWithForeignTag._tag, "TagNotFound");
-          assert.strictEqual(updateWithForeignList._tag, "ListNotFound");
           assert.strictEqual(
             campaignCreateWithForeignSegment._tag,
             "SegmentNotFound"

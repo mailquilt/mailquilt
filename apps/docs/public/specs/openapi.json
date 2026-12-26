@@ -37686,7 +37686,7 @@
             "$ref": "#/components/schemas/ContactDateAbsoluteSegmentPredicate"
           }
         ],
-        "description": "Contact Date Segment Predicate schema."
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions, so multi-List Contacts fall into one non-overlapping signup cohort)."
       },
       "ContactDateAbsoluteSegmentPredicate": {
         "type": "object",
@@ -37709,7 +37709,7 @@
         },
         "required": ["date", "field", "kind", "operator"],
         "additionalProperties": false,
-        "description": "Contact Date Absolute Segment Predicate schema."
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a UTC calendar date (`YYYY-MM-DD`)."
       },
       "ContactDateRelativeSegmentPredicate": {
         "type": "object",
@@ -37734,7 +37734,7 @@
         },
         "required": ["days", "field", "kind", "operator"],
         "additionalProperties": false,
-        "description": "Contact Date Relative Segment Predicate schema."
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a relative day window."
       },
       "CampaignActivitySegmentPredicate": {
         "type": "object",
@@ -37761,7 +37761,7 @@
         },
         "required": ["campaignId", "kind", "operator"],
         "additionalProperties": false,
-        "description": "Campaign Activity Segment Predicate schema."
+        "description": "Matches per-recipient delivery, open, or click activity for a specific Campaign (`status = 'sent'`). `not_opened` and `not_clicked` scope to Contacts who received the Campaign; once a Campaign is deleted or its per-recipient rows are pruned after `EVENT_RETENTION_MONTHS`, all operators (including `not_received`) match 0 Contacts."
       },
       "AddressFlagSegmentPredicate": {
         "anyOf": [

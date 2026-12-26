@@ -1,6 +1,6 @@
 ---
 title: Segments & Tags
-description: Organize Contacts with flat Tags and build live SQL-evaluated Segments over custom fields, Tags, Subscriptions, engagement, address flags, and Events.
+description: Organize Contacts with flat Tags and build live SQL-evaluated Segments over custom fields, Tags, Subscriptions, campaign activity, dates, engagement, address flags, and Events.
 ---
 
 Mailquilt separates **consent** from **classification**:
@@ -45,6 +45,8 @@ Every Segment is a two-level rule tree (`definition`):
 | `tag` | `has`, `not_has` | Matches a specific `tagId`. |
 | `list_subscription` | `subscribed`, `pending`, `unsubscribed`, `not_in` | Matches a Contact’s Subscription status on a specific `listId`. |
 | `opted_out` | `eq` (`true` / `false`) | Matches whether the Contact has an Organization-wide Opt-out. |
+| `contact_date` | `within_last_days`, `more_than_days_ago` (1–3,650 days), `before`, `after`, `on` (`YYYY-MM-DD`, UTC calendar day) | Fields: `created_at` (Contact creation timestamp) and `subscribed_at` (earliest active `subscribed` List Subscription per Contact via `MIN(COALESCE(consented_at, created_at))`, so multi-List Contacts belong to one non-overlapping signup cohort). |
+| `campaign_activity` | `received`, `not_received`, `opened`, `not_opened`, `clicked`, `not_clicked` | Matches per-recipient delivery, open, and click state for a specific `campaignId` (`status = 'sent'`). `not_opened` and `not_clicked` scope to recipients who received the Campaign. Per-recipient rows are retained for `EVENT_RETENTION_MONTHS` (13 months by default); once pruned (or if a draft Campaign is deleted), all operators including `not_received` match 0 Contacts. |
 | `engagement` (counts) | `eq`, `neq`, `gt`, `gte`, `lt`, `lte` | Metrics: `sent_count`, `opened_count`, `clicked_count`. |
 | `engagement` (timestamps) | `within_last_days`, `more_than_days_ago` (1–3,650 days), `before`, `after`, `on` (`YYYY-MM-DD`), `is_set`, `is_empty` | Metrics: `last_sent_at`, `last_opened_at`, `last_clicked_at`. |
 | `address_flag` | `has`, `not_has` (specific flag), `any_flag`, `clean` | Matches built-in and verification address flags on the Contact. |

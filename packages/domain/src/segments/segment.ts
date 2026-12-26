@@ -249,7 +249,11 @@ const CampaignActivitySegmentPredicateSchema = Schema.Struct({
   campaignId: CampaignIdSchema,
   kind: Schema.Literal("campaign_activity"),
   operator: CampaignActivityOperatorSchema,
-}).annotate({ identifier: "CampaignActivitySegmentPredicate" });
+}).annotate({
+  description:
+    "Matches per-recipient delivery, open, or click activity for a specific Campaign (`status = 'sent'`). `not_opened` and `not_clicked` scope to Contacts who received the Campaign; once a Campaign is deleted or its per-recipient rows are pruned after `EVENT_RETENTION_MONTHS`, all operators (including `not_received`) match 0 Contacts.",
+  identifier: "CampaignActivitySegmentPredicate",
+});
 
 const ContactDateFieldSchema = Schema.Literals(["created_at", "subscribed_at"]);
 
@@ -258,19 +262,31 @@ const ContactDateRelativeSegmentPredicateSchema = Schema.Struct({
   field: ContactDateFieldSchema,
   kind: Schema.Literal("contact_date"),
   operator: Schema.Literals(["within_last_days", "more_than_days_ago"]),
-}).annotate({ identifier: "ContactDateRelativeSegmentPredicate" });
+}).annotate({
+  description:
+    "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a relative day window.",
+  identifier: "ContactDateRelativeSegmentPredicate",
+});
 
 const ContactDateAbsoluteSegmentPredicateSchema = Schema.Struct({
   date: SegmentIsoDate,
   field: ContactDateFieldSchema,
   kind: Schema.Literal("contact_date"),
   operator: Schema.Literals(["before", "after", "on"]),
-}).annotate({ identifier: "ContactDateAbsoluteSegmentPredicate" });
+}).annotate({
+  description:
+    "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a UTC calendar date (`YYYY-MM-DD`).",
+  identifier: "ContactDateAbsoluteSegmentPredicate",
+});
 
 const ContactDateSegmentPredicateSchema = Schema.Union([
   ContactDateRelativeSegmentPredicateSchema,
   ContactDateAbsoluteSegmentPredicateSchema,
-]).annotate({ identifier: "ContactDateSegmentPredicate" });
+]).annotate({
+  description:
+    "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions, so multi-List Contacts fall into one non-overlapping signup cohort).",
+  identifier: "ContactDateSegmentPredicate",
+});
 
 /**
  * One leaf predicate in a Segment rule tree. Structured as a discriminated

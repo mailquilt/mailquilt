@@ -128,9 +128,16 @@ describe("compileSegmentDefinition date validation", () => {
       )
     );
 
+    assert.include(notReceived.sql, "from campaigns cmp");
+    assert.include(notReceived.sql, "cmp.recipients_pruned_at is null");
     assert.include(notReceived.sql, "not exists");
     assert.include(notReceived.sql, "cr.status = 'sent'");
-    assert.deepStrictEqual(notReceived.params, [ORG_ID, CAMPAIGN_ID]);
+    assert.deepStrictEqual(notReceived.params, [
+      ORG_ID,
+      CAMPAIGN_ID,
+      ORG_ID,
+      CAMPAIGN_ID,
+    ]);
 
     const notClicked = dialect.sqlToQuery(
       compileSegmentDefinition(
@@ -197,7 +204,11 @@ describe("compileSegmentDefinition date validation", () => {
     assert.include(subscribedOn.sql, "from subscriptions s");
     assert.include(subscribedOn.sql, "s.organization_id = $1");
     assert.include(subscribedOn.sql, "s.status = 'subscribed'");
-    assert.include(subscribedOn.sql, "coalesce(s.consented_at, s.created_at)");
+    assert.include(subscribedOn.sql, "group by s.contact_id");
+    assert.include(
+      subscribedOn.sql,
+      "having min(coalesce(s.consented_at, s.created_at))"
+    );
     assert.deepStrictEqual(subscribedOn.params, [
       ORG_ID,
       "2026-12-10",
@@ -229,5 +240,9 @@ describe("compileSegmentDefinition date validation", () => {
     assert.include(anyUnion.sql, " union ");
     assert.include(anyUnion.sql, "campaign_recipients cr");
     assert.include(anyUnion.sql, "subscriptions s");
+    assert.include(
+      anyUnion.sql,
+      "group by s.contact_id having min(coalesce(s.consented_at, s.created_at))"
+    );
   });
 });

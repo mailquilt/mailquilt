@@ -29,9 +29,19 @@ interface SegmentCampaignOption {
   readonly subject: string;
 }
 
+interface SegmentCampaignPickerPagination {
+  readonly hasMore: boolean;
+  readonly isLoadingMore: boolean;
+  readonly loadMoreError: boolean;
+  readonly loadedCount: number;
+  readonly onLoadMore: () => void;
+  readonly totalCount: number;
+}
+
 export interface SegmentContextData {
   readonly campaigns: readonly SegmentCampaignOption[];
   readonly campaignsIncomplete?: boolean;
+  readonly campaignsPager?: SegmentCampaignPickerPagination;
   readonly deletedCampaignIds?: ReadonlySet<string>;
   readonly fields: readonly ContactField[];
   readonly lists: readonly List[];

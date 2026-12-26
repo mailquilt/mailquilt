@@ -350,4 +350,69 @@ describe(SegmentsPage, () => {
 
     await screen.findByRole("link", { name: "Active wholesale readers" });
   });
+
+  it("hydrates older and deleted campaigns referenced in segment summaries instead of rendering raw IDs", async () => {
+    const olderCampaignId = "cmp_01h455vb4pex5vsknk084sn02s";
+    const deletedCampaignId = "cmp_01h455vb4pex5vsknk084sn0zz";
+
+    const archiveSegment = {
+      createdAt: "2026-12-06T09:00:00.000Z",
+      definition: {
+        match: "all" as const,
+        rules: [
+          {
+            campaignId: olderCampaignId,
+            kind: "campaign_activity" as const,
+            operator: "opened" as const,
+          },
+          {
+            campaignId: deletedCampaignId,
+            kind: "campaign_activity" as const,
+            operator: "clicked" as const,
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02s",
+      name: "Historical activity",
+      updatedAt: "2026-12-19T09:00:00.000Z",
+    };
+
+    server.use(...mockSupportEndpoints());
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [SENT_CAMPAIGN],
+          next: SENT_CAMPAIGN.id,
+          previous: null,
+          start: 0,
+          total: 52,
+        })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${olderCampaignId}`,
+        () =>
+          HttpResponse.json({
+            ...SENT_CAMPAIGN,
+            html: "<p>Archive</p>",
+            id: olderCampaignId,
+            subject: "Autumn archive",
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${deletedCampaignId}`,
+        () => HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([archiveSegment])
+      )
+    );
+
+    renderWithOrganizations(<SegmentsPage organization={organization} />);
+
+    await expect(
+      screen.findByText("Opened Autumn archive, Clicked a deleted campaign")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(new RegExp(olderCampaignId, "u"))).toBeNull();
+    expect(screen.queryByText(new RegExp(deletedCampaignId, "u"))).toBeNull();
+  });
 });

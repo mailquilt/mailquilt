@@ -35,6 +35,7 @@ import { formatCount, formatDay } from "../format.ts";
 import { DeleteSegmentDialog } from "./delete-segment-dialog.tsx";
 import { summarizeSegmentDefinition } from "./segment-summary.ts";
 import type { SegmentContextData } from "./segment-summary.ts";
+import { useHydratedSegmentCampaigns } from "./use-hydrated-segment-campaigns.ts";
 
 const DESKTOP_ROW_HEIGHT = 64;
 const PHONE_ROW_HEIGHT = 88;
@@ -203,16 +204,37 @@ export const SegmentsPage = ({
   const rowTriggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const campaignsIncomplete =
+    campaignsPage.data !== undefined && campaignsPage.data.next !== null;
+
+  const segmentDefinitions = useMemo(
+    () => (segments.data ?? []).map((segment) => segment.definition),
+    [segments.data]
+  );
+
+  const hydratedCampaigns = useHydratedSegmentCampaigns({
+    definitions: segmentDefinitions,
+    loadedCampaigns: campaignsPage.data?.campaigns,
+    organizationId: organization.id,
+  });
+
   const context = useMemo<SegmentContextData>(
     () => ({
-      campaigns: campaignsPage.data?.campaigns ?? [],
-      campaignsIncomplete:
-        campaignsPage.data !== undefined && campaignsPage.data.next !== null,
+      campaigns: hydratedCampaigns.campaigns,
+      campaignsIncomplete,
+      deletedCampaignIds: hydratedCampaigns.deletedCampaignIds,
       fields: fields.data ?? [],
       lists: lists.data ?? [],
       tags: tags.data ?? [],
     }),
-    [campaignsPage.data, fields.data, lists.data, tags.data]
+    [
+      campaignsIncomplete,
+      fields.data,
+      hydratedCampaigns.campaigns,
+      hydratedCampaigns.deletedCampaignIds,
+      lists.data,
+      tags.data,
+    ]
   );
 
   const rows = useMemo<readonly SegmentRowData[]>(() => {
@@ -243,7 +265,8 @@ export const SegmentsPage = ({
     loadingFirstTime(lists) ||
     loadingFirstTime(tags) ||
     loadingFirstTime(fields) ||
-    loadingFirstTime(campaignsPage)
+    loadingFirstTime(campaignsPage) ||
+    hydratedCampaigns.isPending
   ) {
     return <PageAreaLoading label="Loading segments" />;
   }

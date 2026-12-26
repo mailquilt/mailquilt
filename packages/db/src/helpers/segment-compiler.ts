@@ -508,9 +508,16 @@ const compileCampaignActivityPredicate: PredicateCompiler<
       and ${rowCondition}
   )`;
 
-  return predicate.operator === "not_received"
-    ? sql`not exists ${subquery}`
-    : sql`exists ${subquery}`;
+  if (predicate.operator === "not_received") {
+    return sql`(exists (
+      select 1 from campaigns cmp
+      where cmp.organization_id = ${organizationId}
+        and cmp.id = ${predicate.campaignId}
+        and cmp.recipients_pruned_at is null
+    ) and not exists ${subquery})`;
+  }
+
+  return sql`exists ${subquery}`;
 };
 
 const compileContactDatePredicate: PredicateCompiler<"contact_date"> = (
@@ -527,7 +534,7 @@ const compileContactDatePredicate: PredicateCompiler<"contact_date"> = (
   }
 
   const condition = compileTimestampWindowCondition(
-    sql`coalesce(s.consented_at, s.created_at)`,
+    sql`min(coalesce(s.consented_at, s.created_at))`,
     predicate
   );
 
@@ -540,7 +547,8 @@ const compileContactDatePredicate: PredicateCompiler<"contact_date"> = (
     where s.organization_id = ${organizationId}
       and s.contact_id = ${contactAlias}.id
       and s.status = 'subscribed'
-      and ${condition}
+    group by s.contact_id
+    having ${condition}
   )`;
 };
 
@@ -616,7 +624,7 @@ const compilePositiveContactDateSelect = (
   }
 
   const condition = compileTimestampWindowCondition(
-    sql`coalesce(s.consented_at, s.created_at)`,
+    sql`min(coalesce(s.consented_at, s.created_at))`,
     predicate
   );
 
@@ -624,7 +632,7 @@ const compilePositiveContactDateSelect = (
     return;
   }
 
-  return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.status = 'subscribed' and ${condition}`;
+  return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.status = 'subscribed' group by s.contact_id having ${condition}`;
 };
 
 const compilePositiveAddressFlagOrEmailSelect = (
