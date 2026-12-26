@@ -1,9 +1,4 @@
-import type {
-  ContactFieldValue,
-  SendTransactionalMessagePayload,
-  TemplateId,
-  TransactionalVariablesValue,
-} from "@repo/domain";
+import type { SendTransactionalMessagePayload, TemplateId } from "@repo/domain";
 import {
   InvalidTemplateContent,
   normalizeSenderName,
@@ -25,22 +20,6 @@ import { plainTextOf } from "../shared/plain-text.ts";
 import { Templates } from "../templates/templates.ts";
 import { SendTransactionalMessage } from "./send-transactional-message.ts";
 import { TransactionalMessages } from "./transactional-messages.ts";
-
-const normalizeVariables = (
-  variables: TransactionalVariablesValue | undefined
-) => {
-  const fields: Record<string, ContactFieldValue | null | undefined> = {};
-
-  if (variables === undefined) {
-    return fields;
-  }
-
-  for (const [key, value] of Object.entries(variables)) {
-    fields[key.toLowerCase()] = value;
-  }
-
-  return fields;
-};
 
 /**
  * Validates a Transactional Message synchronously (suspension, 24h idempotency,
@@ -152,7 +131,7 @@ export const sendTransactionalMessageRequest = (
 
     const mergeContext = {
       email: input.to,
-      fields: normalizeVariables(input.variables),
+      variables: input.variables,
     };
 
     const subject = renderMergeTagsSubject(rawSubject, mergeContext).trim();

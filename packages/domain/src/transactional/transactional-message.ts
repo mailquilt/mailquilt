@@ -3,7 +3,9 @@ import { Schema } from "effect";
 import {
   CampaignHtml,
   CampaignSubject,
+  utf8ByteLength,
 } from "../campaigns/campaign-content.ts";
+import { isForbiddenLiquidKey } from "../campaigns/liquid-ast.ts";
 import { MAX_MERGE_TAG_SUBJECT_LENGTH } from "../campaigns/merge-tags.ts";
 import {
   ProviderConnectionIdSchema,
@@ -17,7 +19,10 @@ import {
 } from "../providers/provider-connection.ts";
 import { SendFailureReasonSchema } from "../providers/provider-errors.ts";
 import { Count } from "../shared/count.ts";
-import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import {
+  hasNoNulCharacters,
+  noNulCharacters,
+} from "../shared/no-nul-characters.ts";
 
 /** How many hours an `Idempotency-Key` deduplicates Transactional Message sends per Organization (ADR 0025). */
 export const TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS = 24;
@@ -32,6 +37,18 @@ const MAX_TRANSACTIONAL_VARIABLES = 100;
 const MAX_TRANSACTIONAL_VARIABLE_KEY_LENGTH = 100;
 
 const MAX_TRANSACTIONAL_VARIABLE_VALUE_LENGTH = 4096;
+
+/** Maximum nesting depth for structured Transactional Message `variables` (root = 1). */
+export const MAX_TRANSACTIONAL_VARIABLE_DEPTH = 4;
+
+/** Maximum elements per array inside Transactional Message `variables`. */
+export const MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH = 100;
+
+/** Maximum total object keys across all nesting levels in Transactional Message `variables`. */
+export const MAX_TRANSACTIONAL_VARIABLE_TOTAL_KEYS = 2000;
+
+/** Maximum UTF-8 JSON serialized byte size of Transactional Message `variables` (64 KiB). */
+export const MAX_TRANSACTIONAL_VARIABLES_BYTES = 64 * 1024;
 
 const HEADER_PRINTABLE_ASCII = /^[\u0020-\u007E]+$/u;
 
@@ -65,39 +82,183 @@ const TransactionalVariableKey = Schema.String.check(
   Schema.isMaxLength(MAX_TRANSACTIONAL_VARIABLE_KEY_LENGTH, {
     message: `Variable keys are at most ${MAX_TRANSACTIONAL_VARIABLE_KEY_LENGTH} characters.`,
   }),
-  noNulCharacters
+  noNulCharacters,
+  Schema.makeFilter((key) => !isForbiddenLiquidKey(key), {
+    message: "That variable key is reserved.",
+  })
 );
 
 const isTransactionalVariableKey = Schema.is(TransactionalVariableKey);
 
-const TransactionalVariableValue = Schema.NullOr(
-  Schema.Union([
-    Schema.String.check(
-      Schema.isMaxLength(MAX_TRANSACTIONAL_VARIABLE_VALUE_LENGTH, {
-        message: `Variable values are at most ${MAX_TRANSACTIONAL_VARIABLE_VALUE_LENGTH} characters.`,
-      }),
-      noNulCharacters
-    ),
-    Schema.Finite,
-    Schema.Boolean,
-  ])
-);
+const isString = Schema.is(Schema.String);
+const isNumber = Schema.is(Schema.Number);
+const isBoolean = Schema.is(Schema.Boolean);
 
-const TransactionalVariables = Schema.Record(
-  Schema.String,
-  TransactionalVariableValue
-).check(
-  Schema.makeFilter(
-    (variables) =>
-      Object.keys(variables).every((key) => isTransactionalVariableKey(key)),
-    {
-      message: `Variable keys must be non-empty, at most ${MAX_TRANSACTIONAL_VARIABLE_KEY_LENGTH} characters, and contain no NUL characters.`,
+const isPlainJsonObject = (
+  value: Schema.Json
+): value is Readonly<Record<string, Schema.Json>> =>
+  value !== null &&
+  !isString(value) &&
+  !isNumber(value) &&
+  !isBoolean(value) &&
+  !Array.isArray(value);
+
+const isValidScalarLeaf = (value: Schema.Json) => {
+  if (value === null || isBoolean(value)) {
+    return true;
+  }
+
+  if (isNumber(value)) {
+    return Number.isFinite(value);
+  }
+
+  if (isString(value)) {
+    return (
+      value.length <= MAX_TRANSACTIONAL_VARIABLE_VALUE_LENGTH &&
+      hasNoNulCharacters(value)
+    );
+  }
+
+  return false;
+};
+
+interface VariableTreeWalkState {
+  readonly seen: Set<object>;
+  readonly stack: { readonly depth: number; readonly value: Schema.Json }[];
+  totalKeys: number;
+}
+
+const pushTransactionalObjectChildren = (
+  obj: Readonly<Record<string, Schema.Json>>,
+  depth: number,
+  state: VariableTreeWalkState
+) => {
+  if (state.seen.has(obj)) {
+    return false;
+  }
+
+  state.seen.add(obj);
+
+  const keys = Object.keys(obj);
+
+  if (keys.length > MAX_TRANSACTIONAL_VARIABLES) {
+    return false;
+  }
+
+  state.totalKeys += keys.length;
+
+  if (state.totalKeys > MAX_TRANSACTIONAL_VARIABLE_TOTAL_KEYS) {
+    return false;
+  }
+
+  for (const key of keys) {
+    if (!isTransactionalVariableKey(key)) {
+      return false;
     }
-  ),
+
+    const child = obj[key];
+
+    if (child === undefined) {
+      return false;
+    }
+
+    state.stack.push({ depth: depth + 1, value: child });
+  }
+
+  return true;
+};
+
+const isValidTransactionalVariablesTree = (
+  root: Readonly<Record<string, Schema.Json>>
+) => {
+  if (Object.keys(root).length > MAX_TRANSACTIONAL_VARIABLES) {
+    return false;
+  }
+
+  const walkState: VariableTreeWalkState = {
+    seen: new Set<object>(),
+    stack: [{ depth: 1, value: root }],
+    totalKeys: 0,
+  };
+
+  while (walkState.stack.length > 0) {
+    const entry = walkState.stack.pop();
+
+    if (entry === undefined) {
+      continue;
+    }
+
+    const { depth, value } = entry;
+
+    if (
+      value === null ||
+      isBoolean(value) ||
+      isNumber(value) ||
+      isString(value)
+    ) {
+      if (!isValidScalarLeaf(value)) {
+        return false;
+      }
+
+      continue;
+    }
+
+    if (depth > MAX_TRANSACTIONAL_VARIABLE_DEPTH) {
+      return false;
+    }
+
+    if (Array.isArray(value)) {
+      if (
+        walkState.seen.has(value) ||
+        value.length > MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH
+      ) {
+        return false;
+      }
+
+      walkState.seen.add(value);
+
+      for (const item of value) {
+        walkState.stack.push({ depth: depth + 1, value: item });
+      }
+
+      continue;
+    }
+
+    if (
+      !isPlainJsonObject(value) ||
+      !pushTransactionalObjectChildren(value, depth, walkState)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const transactionalVariablesBytes = (
+  variables: Readonly<Record<string, Schema.Json>>
+) => {
+  const serialized = JSON.stringify(variables);
+
+  return serialized === undefined ? 0 : utf8ByteLength(serialized);
+};
+
+const TransactionalVariables = Schema.Record(Schema.String, Schema.Json).check(
   Schema.makeFilter(
     (variables) => Object.keys(variables).length <= MAX_TRANSACTIONAL_VARIABLES,
     {
       message: `Provide at most ${MAX_TRANSACTIONAL_VARIABLES} variables.`,
+    }
+  ),
+  Schema.makeFilter(isValidTransactionalVariablesTree, {
+    message: `Variables support scalars, arrays (up to ${MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH} items), and nested objects up to depth ${MAX_TRANSACTIONAL_VARIABLE_DEPTH} with valid non-NUL keys and values.`,
+  }),
+  Schema.makeFilter(
+    (variables) =>
+      transactionalVariablesBytes(variables) <=
+      MAX_TRANSACTIONAL_VARIABLES_BYTES,
+    {
+      message: "Variables must be at most 64 KiB when serialized as JSON.",
     }
   )
 );

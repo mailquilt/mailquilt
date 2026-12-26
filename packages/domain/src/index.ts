@@ -232,6 +232,24 @@ export {
   resolveCompiledHtmlMergeTagValue,
 } from "./campaigns/merge-tags.ts";
 
+/**
+ * Safe bounded Liquid-subset syntax validator and runtime budget constants.
+ *
+ * @public
+ */
+export {
+  MAX_LIQUID_AST_NODES,
+  MAX_LIQUID_EXPR_DEPTH,
+  MAX_LIQUID_FILTERS_PER_TAG,
+  MAX_LIQUID_LOOP_DEPTH,
+  MAX_LIQUID_LOOP_ITEMS,
+  MAX_LIQUID_NESTING_DEPTH,
+  MAX_LIQUID_OPERATIONS,
+  MAX_LIQUID_PATH_SEGMENTS,
+  MAX_LIQUID_TOTAL_ITERATIONS,
+  validateLiquidSyntax,
+} from "./campaigns/merge-tags.ts";
+
 export type {
   CompiledHtmlMergeTag,
   CompiledHtmlMergeTemplate,
@@ -239,6 +257,18 @@ export type {
   CompiledTextMergeTemplate,
   MergeTagEventData,
   MergeTagEventValue,
+} from "./campaigns/merge-tags.ts";
+
+/**
+ * Liquid syntax validation diagnostic types and render context.
+ *
+ * @public
+ */
+export type {
+  LiquidDiagnostic,
+  LiquidDiagnosticCode,
+  LiquidValidationResult,
+  MergeTagContext,
 } from "./campaigns/merge-tags.ts";
 
 export {
@@ -926,11 +956,29 @@ export {
   TransactionalMessageStatusSchema,
 } from "./transactional/transactional-message.ts";
 
+/**
+ * Structural limits for nested Transactional Message `variables`.
+ *
+ * @public
+ */
+export {
+  MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH,
+  MAX_TRANSACTIONAL_VARIABLE_DEPTH,
+  MAX_TRANSACTIONAL_VARIABLE_TOTAL_KEYS,
+  MAX_TRANSACTIONAL_VARIABLES_BYTES,
+} from "./transactional/transactional-message.ts";
+
 export type {
   SendTransactionalMessagePayload,
   TransactionalMessageStatus,
-  TransactionalVariablesValue,
 } from "./transactional/transactional-message.ts";
+
+/**
+ * Validated nested Transactional Message `variables` payload type.
+ *
+ * @public
+ */
+export type { TransactionalVariablesValue } from "./transactional/transactional-message.ts";
 
 export {
   InvalidSegmentDefinition,

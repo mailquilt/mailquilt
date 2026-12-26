@@ -71,6 +71,10 @@ const RAW_TEXT_ELEMENTS = new Set([
 
 const MAX_RAW_TEXT_TAG_LENGTH = 8;
 
+const MAX_ATTR_NAME_LENGTH = 16;
+
+const MAX_ATTR_VALUE_PREFIX_LENGTH = 32;
+
 const toRawTextTag = (name: string) =>
   RAW_TEXT_ELEMENTS.has(name) ? name : null;
 
@@ -103,6 +107,8 @@ type HtmlScanMode =
 
 /** Incremental HTML5 tokenizer state tracked across template fragments. */
 export interface HtmlScanState {
+  readonly attrName: string;
+  readonly attrValuePrefix: string;
   readonly mode: HtmlScanMode;
   readonly rawTag: string | null;
   readonly tagName: string;
@@ -110,12 +116,16 @@ export interface HtmlScanState {
 
 /** Starting HTML5 tokenizer state outside any tag, comment, or raw-text element. */
 export const INITIAL_HTML_SCAN_STATE: HtmlScanState = {
+  attrName: "",
+  attrValuePrefix: "",
   mode: "outside",
   rawTag: null,
   tagName: "",
 };
 
 interface MutableHtmlScanState {
+  attrName: string;
+  attrValuePrefix: string;
   mode: HtmlScanMode;
   rawTag: string | null;
   tagName: string;
@@ -124,6 +134,8 @@ interface MutableHtmlScanState {
 const finishTag = (state: MutableHtmlScanState) => {
   state.mode = state.rawTag === null ? "outside" : "rawtext";
   state.tagName = "";
+  state.attrName = "";
+  state.attrValuePrefix = "";
 };
 
 const stepOutside = (state: MutableHtmlScanState, char: string) => {
@@ -293,6 +305,8 @@ const stepTagOpen = (state: MutableHtmlScanState, char: string) => {
   if (isHtmlWhitespace(char) || char === "/") {
     state.rawTag = toRawTextTag(state.tagName);
     state.tagName = "";
+    state.attrName = "";
+    state.attrValuePrefix = "";
     state.mode = "tag-space";
 
     return;
@@ -312,6 +326,8 @@ const stepTagSpace = (state: MutableHtmlScanState, char: string) => {
 
   if (!isHtmlWhitespace(char) && char !== "/") {
     state.mode = "attr-name";
+    state.attrName = char.toLowerCase();
+    state.attrValuePrefix = "";
   }
 };
 
@@ -324,18 +340,27 @@ const stepAttrName = (state: MutableHtmlScanState, char: string) => {
 
   if (char === "=") {
     state.mode = "before-attr-value";
+    state.attrValuePrefix = "";
 
     return;
   }
 
   if (char === "/") {
     state.mode = "tag-space";
+    state.attrName = "";
+    state.attrValuePrefix = "";
 
     return;
   }
 
   if (isHtmlWhitespace(char)) {
     state.mode = "after-attr-name";
+
+    return;
+  }
+
+  if (state.attrName.length <= MAX_ATTR_NAME_LENGTH) {
+    state.attrName += char.toLowerCase();
   }
 };
 
@@ -348,18 +373,23 @@ const stepAfterAttrName = (state: MutableHtmlScanState, char: string) => {
 
   if (char === "=") {
     state.mode = "before-attr-value";
+    state.attrValuePrefix = "";
 
     return;
   }
 
   if (char === "/") {
     state.mode = "tag-space";
+    state.attrName = "";
+    state.attrValuePrefix = "";
 
     return;
   }
 
   if (!isHtmlWhitespace(char)) {
     state.mode = "attr-name";
+    state.attrName = char.toLowerCase();
+    state.attrValuePrefix = "";
   }
 };
 
@@ -376,11 +406,20 @@ const stepBeforeAttrValue = (state: MutableHtmlScanState, char: string) => {
 
   if (char === '"') {
     state.mode = "dq-attr";
+    state.attrValuePrefix = "";
 
     return;
   }
 
-  state.mode = char === "'" ? "sq-attr" : "unquoted-attr";
+  if (char === "'") {
+    state.mode = "sq-attr";
+    state.attrValuePrefix = "";
+
+    return;
+  }
+
+  state.mode = "unquoted-attr";
+  state.attrValuePrefix = char;
 };
 
 const stepUnquotedAttr = (state: MutableHtmlScanState, char: string) => {
@@ -392,18 +431,42 @@ const stepUnquotedAttr = (state: MutableHtmlScanState, char: string) => {
 
   if (isHtmlWhitespace(char)) {
     state.mode = "tag-space";
+    state.attrName = "";
+    state.attrValuePrefix = "";
+
+    return;
+  }
+
+  if (state.attrValuePrefix.length < MAX_ATTR_VALUE_PREFIX_LENGTH) {
+    state.attrValuePrefix += char;
   }
 };
 
 const stepDqAttr = (state: MutableHtmlScanState, char: string) => {
   if (char === '"') {
     state.mode = "tag-space";
+    state.attrName = "";
+    state.attrValuePrefix = "";
+
+    return;
+  }
+
+  if (state.attrValuePrefix.length < MAX_ATTR_VALUE_PREFIX_LENGTH) {
+    state.attrValuePrefix += char;
   }
 };
 
 const stepSqAttr = (state: MutableHtmlScanState, char: string) => {
   if (char === "'") {
     state.mode = "tag-space";
+    state.attrName = "";
+    state.attrValuePrefix = "";
+
+    return;
+  }
+
+  if (state.attrValuePrefix.length < MAX_ATTR_VALUE_PREFIX_LENGTH) {
+    state.attrValuePrefix += char;
   }
 };
 
@@ -510,6 +573,8 @@ export const advanceHtmlState = (
   to: number
 ) => {
   const current: MutableHtmlScanState = {
+    attrName: state.attrName,
+    attrValuePrefix: state.attrValuePrefix,
     mode: state.mode,
     rawTag: state.rawTag,
     tagName: state.tagName,
@@ -538,6 +603,8 @@ interface HtmlOpenTag {
 
 const skipHtmlComment = (html: string, afterOpen: number) => {
   const state: MutableHtmlScanState = {
+    attrName: "",
+    attrValuePrefix: "",
     mode: "comment-start",
     rawTag: null,
     tagName: "",
