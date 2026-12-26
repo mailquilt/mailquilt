@@ -18,7 +18,10 @@ import {
   Semaphore,
 } from "effect";
 
-import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import {
+  emitAutomationTrigger,
+  wakeAutomationDeliveryWait,
+} from "../automations/automation-triggers.ts";
 import { Automations } from "../automations/automations-port.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
@@ -41,6 +44,7 @@ import type {
   OpenTrackingContext,
   OpenTrackingTarget,
   RecordedClickResult,
+  RecordedOpenResult,
   RecordedTrackingEvent,
   TrackingEventInput,
 } from "./tracking.ts";
@@ -522,6 +526,56 @@ const resolveOrgBound = (
   return Math.max(1, Math.min(globalMax, explicitPerOrg ?? defaultPerOrg));
 };
 
+const wakeDeliveryWaitsForBatch = (
+  organizationId: OrganizationId,
+  recorded: readonly RecordedTrackingEvent[],
+  automationsService: Automations["Service"],
+  queueService: Queue["Service"]
+) =>
+  Effect.gen(function* wakeBatchDeliveryWaits() {
+    for (const event of recorded) {
+      if (
+        event.automationRunId === undefined ||
+        event.automationStepId === undefined
+      ) {
+        continue;
+      }
+
+      if (event.kind === "open") {
+        yield* wakeAutomationDeliveryWait({
+          automationRunId: event.automationRunId,
+          automationStepId: event.automationStepId,
+          contactId: event.contactId,
+          deliveryId: event.deliveryId ?? null,
+          kind: "opened_step",
+          likelyMachineOpen: event.likelyMachineOpen,
+        }).pipe(
+          Effect.provideService(CurrentOrganization, {
+            id: organizationId,
+          }),
+          Effect.provideService(Automations, automationsService),
+          Effect.provideService(Queue, queueService)
+        );
+      } else if (event.classification === "human") {
+        yield* wakeAutomationDeliveryWait({
+          automationRunId: event.automationRunId,
+          automationStepId: event.automationStepId,
+          classification: event.classification,
+          contactId: event.contactId,
+          deliveryId: event.deliveryId ?? null,
+          kind: "clicked_step",
+          url: event.url,
+        }).pipe(
+          Effect.provideService(CurrentOrganization, {
+            id: organizationId,
+          }),
+          Effect.provideService(Automations, automationsService),
+          Effect.provideService(Queue, queueService)
+        );
+      }
+    }
+  });
+
 /**
  * Builds a scoped, micro-batched `TrackingRecorder` layer.
  *
@@ -788,7 +842,10 @@ export const makeTrackingRecorderBatchedLayer = (
 
           for (const event of events) {
             if (event.kind === "open") {
-              let result = { likelyMachineOpen: false, recorded: false };
+              let result: RecordedOpenResult = {
+                likelyMachineOpen: false,
+                recorded: false,
+              };
 
               if ("campaignId" in event.target) {
                 result = yield* tracking.recordOpen(
@@ -812,11 +869,22 @@ export const makeTrackingRecorderBatchedLayer = (
               }
 
               if (result.recorded) {
-                recorded.push({
-                  contactId: event.target.contactId,
-                  kind: "open",
-                  likelyMachineOpen: result.likelyMachineOpen,
-                });
+                recorded.push(
+                  "campaignId" in event.target
+                    ? {
+                        contactId: event.target.contactId,
+                        kind: "open",
+                        likelyMachineOpen: result.likelyMachineOpen,
+                      }
+                    : {
+                        automationRunId: event.target.automationRunId,
+                        automationStepId: event.target.automationStepId,
+                        contactId: event.target.contactId,
+                        deliveryId: result.deliveryId ?? null,
+                        kind: "open",
+                        likelyMachineOpen: result.likelyMachineOpen,
+                      }
+                );
               }
             } else {
               let result: RecordedClickResult = {
@@ -854,14 +922,28 @@ export const makeTrackingRecorderBatchedLayer = (
               }
 
               if (result.recorded) {
-                recorded.push({
-                  botReasons: result.botReasons,
-                  botScore: result.botScore,
-                  classification: result.classification,
-                  contactId: event.target.contactId,
-                  kind: "click",
-                  url: event.target.url,
-                });
+                recorded.push(
+                  "campaignId" in event.target
+                    ? {
+                        botReasons: result.botReasons,
+                        botScore: result.botScore,
+                        classification: result.classification,
+                        contactId: event.target.contactId,
+                        kind: "click",
+                        url: event.target.url,
+                      }
+                    : {
+                        automationRunId: event.target.automationRunId,
+                        automationStepId: event.target.automationStepId,
+                        botReasons: result.botReasons,
+                        botScore: result.botScore,
+                        classification: result.classification,
+                        contactId: event.target.contactId,
+                        deliveryId: result.deliveryId ?? null,
+                        kind: "click",
+                        url: event.target.url,
+                      }
+                );
               }
             }
           }
@@ -884,9 +966,25 @@ export const makeTrackingRecorderBatchedLayer = (
             return;
           }
 
+          yield* wakeDeliveryWaitsForBatch(
+            organizationId,
+            recorded,
+            automations.value,
+            queue.value
+          );
+
           let activeKinds: ReadonlySet<string> | null = null;
 
-          if (automations.value.activeTriggerKinds !== undefined) {
+          const hasDeliveryInteraction = recorded.some(
+            (event) =>
+              event.automationRunId !== undefined &&
+              (event.kind === "open" || event.classification === "human")
+          );
+
+          if (
+            !hasDeliveryInteraction &&
+            automations.value.activeTriggerKinds !== undefined
+          ) {
             const nowMs = yield* Clock.currentTimeMillis;
 
             const cached = getCachedActiveTriggerKinds(organizationId, nowMs);
@@ -999,7 +1097,16 @@ export const makeTrackingRecorderBatchedLayer = (
             return;
           }
 
-          if (automations.value.activeTriggerKinds !== undefined) {
+          const hasDeliveryInteraction = recorded.some(
+            (event) =>
+              event.automationRunId !== undefined &&
+              (event.kind === "open" || event.classification === "human")
+          );
+
+          if (
+            !hasDeliveryInteraction &&
+            automations.value.activeTriggerKinds !== undefined
+          ) {
             const nowMs = yield* Clock.currentTimeMillis;
             const cached = getCachedActiveTriggerKinds(organizationId, nowMs);
 

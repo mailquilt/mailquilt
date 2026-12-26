@@ -25344,7 +25344,7 @@
           "required": true
         },
         "summary": "Create an Automation",
-        "description": "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps; per Send Step: optional single-line preheader up to 200 characters, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
+        "description": "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps across `send`, `wait`, `wait_for_event`, `branch`, `ab_split`, `add_tag`, `remove_tag`, `add_to_list`, `remove_from_list`, `update_field`, and `exit`; optional Exit-on-Event `goal`; per Send Step: optional single-line preheader up to 200 characters, `event.*` and Contact merge tags, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
       }
     },
     "/api/organizations/{organizationId}/automations/{automationId}": {
@@ -27073,6 +27073,25 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "eventProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
                   "fromEmail": {
                     "type": "string"
                   },
@@ -27294,7 +27313,7 @@
           "required": true
         },
         "summary": "Simulate an Automation for a Contact",
-        "description": "Runs a read-only dry-run trace of an Automation's draft or latest published version for a single Contact without creating Runs, mutating state, or sending email.\n\nRequires a signed-in session or an Organization API key with the `automations:read` and `contacts:read` scopes."
+        "description": "Runs a read-only dry-run trace of an Automation's draft or latest published version for a single Contact without creating Runs, mutating state, or sending email. Accepts optional sample `eventProperties` to render `event.*` merge tags and evaluate event conditions, plus optional `goalEventMet` and `waitForEventOutcome` simulation toggles.\n\nRequires a signed-in session or an Organization API key with the `automations:read` and `contacts:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/transactional": {
@@ -33208,6 +33227,16 @@
           "eligible": {
             "type": "boolean"
           },
+          "goalSummary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "optedOut": {
             "type": "boolean"
           },
@@ -33285,6 +33314,9 @@
           "detail": {
             "type": "string"
           },
+          "emailPreview": {
+            "$ref": "#/components/schemas/AutomationSimulationEmailPreview"
+          },
           "kind": {
             "$ref": "#/components/schemas/AutomationSimulationStepKind"
           },
@@ -33322,9 +33354,14 @@
           "enters",
           "would-send",
           "waiting",
+          "matched",
+          "timed-out",
           "yes-branch",
           "no-branch",
+          "path-a",
+          "path-b",
           "would-apply",
+          "goal-met",
           "exits",
           "skipped",
           "stopped"
@@ -33337,13 +33374,42 @@
           "trigger",
           "send",
           "wait",
+          "wait_for_event",
           "branch",
+          "ab_split",
           "add_tag",
           "remove_tag",
+          "add_to_list",
+          "remove_from_list",
           "update_field",
+          "goal",
           "exit"
         ],
         "description": "Automation Simulation Step Kind schema."
+      },
+      "AutomationSimulationEmailPreview": {
+        "type": "object",
+        "properties": {
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["preheader", "subject", "text"],
+        "additionalProperties": false,
+        "description": "Automation Simulation Email Preview schema."
       },
       "AutomationSimulationRequest": {
         "type": "object",
@@ -33352,13 +33418,43 @@
             "type": "string",
             "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
+          "eventProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "goalEventMet": {
+            "type": "boolean"
+          },
           "version": {
             "$ref": "#/components/schemas/AutomationSimulationVersion"
+          },
+          "waitForEventOutcome": {
+            "$ref": "#/components/schemas/AutomationSimulationWaitOutcome"
           }
         },
         "required": ["contactId"],
         "additionalProperties": false,
         "description": "Request payload for dry-running an Automation against a single Contact."
+      },
+      "AutomationSimulationWaitOutcome": {
+        "type": "string",
+        "enum": ["matched", "timeout"],
+        "description": "Automation Simulation Wait Outcome schema."
       },
       "AutomationInvalidDefinitionEncoded": {
         "type": "object",
@@ -33585,6 +33681,26 @@
               }
             ]
           },
+          "exitDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exitReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationRunExitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hopDepth": {
             "type": "integer",
             "minimum": 0,
@@ -33652,6 +33768,11 @@
           "failed"
         ],
         "description": "Automation Run Status schema."
+      },
+      "AutomationRunExitReason": {
+        "type": "string",
+        "enum": ["exit_step", "goal_met", "consent_blocked", "archived"],
+        "description": "Automation Run Exit Reason schema."
       },
       "AutomationEncoded": {
         "type": "object",
@@ -33739,6 +33860,16 @@
           },
           "entryStepId": {
             "$ref": "#/components/schemas/StepId"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationGoal"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",
@@ -33967,13 +34098,25 @@
             "$ref": "#/components/schemas/AutomationWaitStep"
           },
           {
+            "$ref": "#/components/schemas/AutomationWaitForEventStep"
+          },
+          {
             "$ref": "#/components/schemas/AutomationBranchStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAbSplitStep"
           },
           {
             "$ref": "#/components/schemas/AutomationAddTagStep"
           },
           {
             "$ref": "#/components/schemas/AutomationRemoveTagStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAddToListStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationRemoveFromListStep"
           },
           {
             "$ref": "#/components/schemas/AutomationUpdateFieldStep"
@@ -34044,6 +34187,64 @@
         "additionalProperties": false,
         "description": "Automation Update Field Step schema."
       },
+      "AutomationRemoveFromListStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["remove_from_list"]
+          },
+          "listId": {
+            "type": "string",
+            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "kind", "listId", "nextStepId"],
+        "additionalProperties": false,
+        "description": "Automation Remove From List Step schema."
+      },
+      "AutomationAddToListStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["add_to_list"]
+          },
+          "listId": {
+            "type": "string",
+            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "kind", "listId", "nextStepId"],
+        "additionalProperties": false,
+        "description": "Automation Add To List Step schema."
+      },
       "AutomationRemoveTagStep": {
         "type": "object",
         "properties": {
@@ -34101,6 +34302,46 @@
         "required": ["id", "kind", "nextStepId", "tagId"],
         "additionalProperties": false,
         "description": "Automation Add Tag Step schema."
+      },
+      "AutomationAbSplitStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["ab_split"]
+          },
+          "pathAStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pathBStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "percentageA": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          }
+        },
+        "required": ["id", "kind", "pathAStepId", "pathBStepId", "percentageA"],
+        "additionalProperties": false,
+        "description": "Automation Ab Split Step schema."
       },
       "AutomationBranchStep": {
         "type": "object",
@@ -34305,6 +34546,196 @@
         "additionalProperties": false,
         "description": "Clicked Step Branch Condition schema."
       },
+      "AutomationWaitForEventStep": {
+        "type": "object",
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/WaitForEventCondition"
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["wait_for_event"]
+          },
+          "matchedStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeout": {
+            "$ref": "#/components/schemas/DurationWaitSchedule"
+          },
+          "timeoutStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "condition",
+          "id",
+          "kind",
+          "matchedStepId",
+          "timeout",
+          "timeoutStepId"
+        ],
+        "additionalProperties": false,
+        "description": "Automation Wait For Event Step schema."
+      },
+      "DurationWaitSchedule": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["duration"]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/WaitDurationUnit"
+          }
+        },
+        "required": ["amount", "kind", "unit"],
+        "additionalProperties": false,
+        "description": "Duration Wait Schedule schema."
+      },
+      "WaitDurationUnit": {
+        "type": "string",
+        "enum": ["minutes", "hours", "days"],
+        "description": "Wait Duration Unit schema."
+      },
+      "WaitForEventCondition": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WaitForEventRecordedCondition"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForClickedStepCondition_1"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForOpenedStepCondition_1"
+          }
+        ],
+        "description": "Wait For Event Condition schema."
+      },
+      "WaitForOpenedStepCondition_1": {
+        "type": "object",
+        "properties": {
+          "excludeMachineOpens": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["opened_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          }
+        },
+        "required": ["excludeMachineOpens", "kind", "stepId"],
+        "additionalProperties": false,
+        "description": "Wait For Opened Step Condition_1 schema."
+      },
+      "WaitForClickedStepCondition_1": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["clicked_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "stepId", "url"],
+        "additionalProperties": false,
+        "description": "Wait For Clicked Step Condition_1 schema."
+      },
+      "WaitForEventRecordedCondition": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event_recorded"]
+          },
+          "propertyFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventPropertyFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["eventName", "kind", "propertyFilter"],
+        "additionalProperties": false,
+        "description": "Wait For Event Recorded Condition schema."
+      },
+      "EventPropertyFilter": {
+        "type": "object",
+        "properties": {
+          "operator": {
+            "$ref": "#/components/schemas/BranchComparisonOperator"
+          },
+          "propertyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["operator", "propertyKey", "value"],
+        "additionalProperties": false,
+        "description": "Event Property Filter schema."
+      },
       "AutomationWaitStep": {
         "type": "object",
         "properties": {
@@ -34358,31 +34789,6 @@
         "required": ["kind", "until"],
         "additionalProperties": false,
         "description": "Until Wait Schedule schema."
-      },
-      "DurationWaitSchedule": {
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 525600
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["duration"]
-          },
-          "unit": {
-            "$ref": "#/components/schemas/WaitDurationUnit"
-          }
-        },
-        "required": ["amount", "kind", "unit"],
-        "additionalProperties": false,
-        "description": "Duration Wait Schedule schema."
-      },
-      "WaitDurationUnit": {
-        "type": "string",
-        "enum": ["minutes", "hours", "days"],
-        "description": "Wait Duration Unit schema."
       },
       "AutomationSendStep": {
         "type": "object",
@@ -34504,6 +34910,50 @@
         "additionalProperties": false,
         "description": "Automation Send Step schema."
       },
+      "AutomationGoal": {
+        "type": "object",
+        "properties": {
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationGoalCondition"
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": ["conditions"],
+        "additionalProperties": false,
+        "description": "Automation Goal schema."
+      },
+      "AutomationGoalCondition": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event_recorded"]
+          },
+          "propertyFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventPropertyFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["eventName", "kind", "propertyFilter"],
+        "additionalProperties": false,
+        "description": "Automation Goal Condition schema."
+      },
       "AutomationDefinition": {
         "type": "object",
         "properties": {
@@ -34511,6 +34961,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationGoal"
               },
               {
                 "type": "null"
@@ -34669,6 +35129,16 @@
               }
             ]
           },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationGoalDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "steps": {
             "type": "array",
             "items": {
@@ -34693,13 +35163,25 @@
             "$ref": "#/components/schemas/AutomationWaitStep"
           },
           {
+            "$ref": "#/components/schemas/AutomationWaitForEventStepDraft"
+          },
+          {
             "$ref": "#/components/schemas/AutomationBranchStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAbSplitStep"
           },
           {
             "$ref": "#/components/schemas/AutomationAddTagStep"
           },
           {
             "$ref": "#/components/schemas/AutomationRemoveTagStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAddToListStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationRemoveFromListStep"
           },
           {
             "$ref": "#/components/schemas/AutomationUpdateFieldStep"
@@ -34709,6 +35191,139 @@
           }
         ],
         "description": "Automation Step Draft schema."
+      },
+      "AutomationWaitForEventStepDraft": {
+        "type": "object",
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/WaitForEventConditionDraft"
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["wait_for_event"]
+          },
+          "matchedStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeout": {
+            "$ref": "#/components/schemas/DurationWaitSchedule"
+          },
+          "timeoutStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "condition",
+          "id",
+          "kind",
+          "matchedStepId",
+          "timeout",
+          "timeoutStepId"
+        ],
+        "additionalProperties": false,
+        "description": "Automation Wait For Event Step Draft schema."
+      },
+      "WaitForEventConditionDraft": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WaitForEventRecordedConditionDraft"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForClickedStepCondition"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForOpenedStepCondition"
+          }
+        ],
+        "description": "Wait For Event Condition Draft schema."
+      },
+      "WaitForOpenedStepCondition": {
+        "type": "object",
+        "properties": {
+          "excludeMachineOpens": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["opened_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          }
+        },
+        "required": ["excludeMachineOpens", "kind", "stepId"],
+        "additionalProperties": false,
+        "description": "Wait For Opened Step Condition schema."
+      },
+      "WaitForClickedStepCondition": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["clicked_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "stepId", "url"],
+        "additionalProperties": false,
+        "description": "Wait For Clicked Step Condition schema."
+      },
+      "WaitForEventRecordedConditionDraft": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event_recorded"]
+          },
+          "propertyFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventPropertyFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["eventName", "kind"],
+        "additionalProperties": false,
+        "description": "Wait For Event Recorded Condition Draft schema."
       },
       "AutomationSendStepDraft": {
         "type": "object",
@@ -34827,6 +35442,50 @@
         ],
         "additionalProperties": false,
         "description": "Automation Send Step Draft schema."
+      },
+      "AutomationGoalDraft": {
+        "type": "object",
+        "properties": {
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationGoalConditionDraft"
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": ["conditions"],
+        "additionalProperties": false,
+        "description": "Automation Goal Draft schema."
+      },
+      "AutomationGoalConditionDraft": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event_recorded"]
+          },
+          "propertyFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventPropertyFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["eventName", "kind"],
+        "additionalProperties": false,
+        "description": "Automation Goal Condition Draft schema."
       },
       "AutomationSummaryEncoded": {
         "type": "object",
@@ -37795,6 +38454,7 @@
                 "type": "string",
                 "enum": [
                   "api",
+                  "automation",
                   "double-opt-in",
                   "import",
                   "incoming-webhook",
@@ -39646,7 +40306,8 @@
               "unsubscribe-link",
               "one-click",
               "api",
-              "incoming-webhook"
+              "incoming-webhook",
+              "automation"
             ]
           },
           "userAgent": {

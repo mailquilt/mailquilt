@@ -90,6 +90,7 @@ const sourceLabelFor = (
 
   const labels: Record<Exclude<ConsentEventSource, "member">, string> = {
     api: "API key",
+    automation: "Automation",
     "double-opt-in": "Double opt-in",
     import: "CSV import",
     "incoming-webhook": "Incoming webhook",

@@ -10,12 +10,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { formatCount } from "../audience/format.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import {
+  CheckIcon,
   ClockIcon,
   EnvelopeSimpleIcon,
   FieldEditIcon,
+  FlowchartIcon,
   GitBranchStepIcon,
   LightningIcon,
+  ListBulletsIcon,
   PlusIcon,
   SignOutIcon,
   TagIcon,
@@ -29,6 +33,7 @@ import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   describeStep,
   describeTrigger,
+  isTwoBranchStep,
   RE_ENTRY_LABELS,
   STEP_KIND_LABELS,
 } from "./automation-dag.ts";
@@ -57,9 +62,29 @@ const STEP_PICKER_OPTIONS: readonly {
     name: "Wait",
   },
   {
+    description: "Pause for a custom event, open, or human click with timeout.",
+    kind: "wait_for_event",
+    name: "Wait for event",
+  },
+  {
     description: "Split into Yes and No paths on a condition.",
     kind: "branch",
     name: "Branch",
+  },
+  {
+    description: "Randomly split contacts between Path A and Path B.",
+    kind: "ab_split",
+    name: "Random A/B split",
+  },
+  {
+    description: "Subscribe the contact to a list (respecting opt-outs).",
+    kind: "add_to_list",
+    name: "Add to list",
+  },
+  {
+    description: "Unsubscribe the contact from a list.",
+    kind: "remove_from_list",
+    name: "Remove from list",
   },
   {
     description: "Apply a tag to the contact.",
@@ -83,21 +108,37 @@ const STEP_PICKER_OPTIONS: readonly {
   },
 ];
 
-const StepIcon = ({ kind }: { readonly kind: StepKind | "trigger" }) => {
+const StepIcon = ({
+  kind,
+}: {
+  readonly kind: StepKind | "goal" | "trigger";
+}) => {
   if (kind === "trigger") {
     return <LightningIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "goal") {
+    return <CheckIcon aria-hidden="true" className="size-4" />;
   }
 
   if (kind === "send") {
     return <EnvelopeSimpleIcon aria-hidden="true" className="size-4" />;
   }
 
-  if (kind === "wait") {
+  if (kind === "wait" || kind === "wait_for_event") {
     return <ClockIcon aria-hidden="true" className="size-4" />;
   }
 
   if (kind === "branch") {
     return <GitBranchStepIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "ab_split") {
+    return <FlowchartIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "add_to_list" || kind === "remove_from_list") {
+    return <ListBulletsIcon aria-hidden="true" className="size-4" />;
   }
 
   if (kind === "add_tag") {
@@ -462,7 +503,9 @@ const StepCountsFooter = ({
           sent
         </span>
       ) : null}
-      {counts.waiting > 0 || stepKind === "wait" ? (
+      {counts.waiting > 0 ||
+      stepKind === "wait" ||
+      stepKind === "wait_for_event" ? (
         <span>
           <strong className="font-medium text-kumo-strong">
             {formatCount(counts.waiting)}
@@ -525,10 +568,48 @@ const iconBoxClass = (hasError: boolean, isSelected: boolean) => {
   return "border-kumo-hairline bg-kumo-tint text-kumo-subtle";
 };
 
+type TwoBranchStep = Extract<
+  AutomationStep,
+  { readonly kind: "ab_split" | "branch" | "wait_for_event" }
+>;
+
+const twoBranchMeta = (step: TwoBranchStep) => {
+  if (step.kind === "branch") {
+    return {
+      leftId: step.yesStepId,
+      leftLabel: "Yes",
+      leftSlot: { kind: "yes" as const, stepId: step.id },
+      rightId: step.noStepId,
+      rightLabel: "No",
+      rightSlot: { kind: "no" as const, stepId: step.id },
+    };
+  }
+
+  if (step.kind === "wait_for_event") {
+    return {
+      leftId: step.matchedStepId,
+      leftLabel: "Matched",
+      leftSlot: { kind: "matched" as const, stepId: step.id },
+      rightId: step.timeoutStepId,
+      rightLabel: "Timed out",
+      rightSlot: { kind: "timeout" as const, stepId: step.id },
+    };
+  }
+
+  return {
+    leftId: step.pathAStepId,
+    leftLabel: `Path A (${step.percentageA}%)`,
+    leftSlot: { kind: "pathA" as const, stepId: step.id },
+    rightId: step.pathBStepId,
+    rightLabel: `Path B (${100 - step.percentageA}%)`,
+    rightSlot: { kind: "pathB" as const, stepId: step.id },
+  };
+};
+
 const handleBranchTabKeyDown = (
   event: React.KeyboardEvent<HTMLButtonElement>,
-  current: "no" | "yes",
-  onSelect: (next: "no" | "yes") => void
+  current: "left" | "right",
+  onSelect: (next: "left" | "right") => void
 ) => {
   if (
     event.key !== "ArrowLeft" &&
@@ -546,31 +627,31 @@ const handleBranchTabKeyDown = (
     ...(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []),
   ];
 
-  let next: "no" | "yes" = current;
+  let next: "left" | "right" = current;
 
   if (event.key === "Home") {
-    next = "yes";
+    next = "left";
   } else if (event.key === "End") {
-    next = "no";
+    next = "right";
   } else {
-    next = current === "yes" ? "no" : "yes";
+    next = current === "left" ? "right" : "left";
   }
 
   onSelect(next);
-  tabs[next === "yes" ? 0 : 1]?.focus();
+  tabs[next === "left" ? 0 : 1]?.focus();
 };
 
 type FlowChainItem =
   | { readonly kind: "ref"; readonly stepId: StepId }
   | {
       readonly kind: "step";
-      readonly step: Exclude<AutomationStep, { readonly kind: "branch" }>;
+      readonly step: Exclude<AutomationStep, TwoBranchStep>;
     }
   | {
       readonly kind: "branch";
-      readonly noChain: readonly FlowChainItem[];
-      readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
-      readonly yesChain: readonly FlowChainItem[];
+      readonly leftChain: readonly FlowChainItem[];
+      readonly rightChain: readonly FlowChainItem[];
+      readonly step: TwoBranchStep;
     };
 
 const buildFlowChain = (
@@ -595,20 +676,22 @@ const buildFlowChain = (
 
     renderedStepIds.add(currentId);
 
-    if (step.kind === "branch") {
-      const yesChain = buildFlowChain(
-        step.yesStepId,
+    if (isTwoBranchStep(step)) {
+      const meta = twoBranchMeta(step);
+
+      const leftChain = buildFlowChain(meta.leftId, stepsById, renderedStepIds);
+
+      const rightChain = buildFlowChain(
+        meta.rightId,
         stepsById,
         renderedStepIds
       );
 
-      const noChain = buildFlowChain(step.noStepId, stepsById, renderedStepIds);
-
       items.push({
         kind: "branch",
-        noChain,
+        leftChain,
+        rightChain,
         step,
-        yesChain,
       });
       break;
     }
@@ -628,25 +711,24 @@ const buildFlowChain = (
 const BranchNodeChildren = ({
   branchStep,
   context,
-  noChain,
-  yesChain,
+  leftChain,
+  rightChain,
 }: {
-  readonly branchStep: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly branchStep: TwoBranchStep;
   readonly context: ChainContext;
-  readonly noChain: readonly FlowChainItem[];
-  readonly yesChain: readonly FlowChainItem[];
+  readonly leftChain: readonly FlowChainItem[];
+  readonly rightChain: readonly FlowChainItem[];
 }) => {
-  const [mobileBranch, setMobileBranch] = useState<"no" | "yes">("yes");
+  const [mobileBranch, setMobileBranch] = useState<"left" | "right">("left");
+  const meta = twoBranchMeta(branchStep);
 
-  const yesCounts =
-    branchStep.yesStepId === null
-      ? undefined
-      : context.countsByStepId.get(branchStep.yesStepId);
+  const leftCounts =
+    meta.leftId === null ? undefined : context.countsByStepId.get(meta.leftId);
 
-  const noCounts =
-    branchStep.noStepId === null
+  const rightCounts =
+    meta.rightId === null
       ? undefined
-      : context.countsByStepId.get(branchStep.noStepId);
+      : context.countsByStepId.get(meta.rightId);
 
   return (
     <>
@@ -659,38 +741,38 @@ const BranchNodeChildren = ({
           role="tablist"
         >
           <button
-            aria-selected={mobileBranch === "yes"}
+            aria-selected={mobileBranch === "left"}
             className="mq-auto-tab h-full! w-full"
-            onClick={() => setMobileBranch("yes")}
+            onClick={() => setMobileBranch("left")}
             onKeyDown={(event) =>
               handleBranchTabKeyDown(event, mobileBranch, setMobileBranch)
             }
             role="tab"
-            tabIndex={mobileBranch === "yes" ? 0 : -1}
+            tabIndex={mobileBranch === "left" ? 0 : -1}
             type="button"
           >
-            Yes
-            {yesCounts === undefined ? null : (
+            {meta.leftLabel}
+            {leftCounts === undefined ? null : (
               <span className="text-xs text-kumo-subtle tabular-nums">
-                {formatCount(yesCounts.entered)}
+                {formatCount(leftCounts.entered)}
               </span>
             )}
           </button>
           <button
-            aria-selected={mobileBranch === "no"}
+            aria-selected={mobileBranch === "right"}
             className="mq-auto-tab h-full! w-full"
-            onClick={() => setMobileBranch("no")}
+            onClick={() => setMobileBranch("right")}
             onKeyDown={(event) =>
               handleBranchTabKeyDown(event, mobileBranch, setMobileBranch)
             }
             role="tab"
-            tabIndex={mobileBranch === "no" ? 0 : -1}
+            tabIndex={mobileBranch === "right" ? 0 : -1}
             type="button"
           >
-            No
-            {noCounts === undefined ? null : (
+            {meta.rightLabel}
+            {rightCounts === undefined ? null : (
               <span className="text-xs text-kumo-subtle tabular-nums">
-                {formatCount(noCounts.entered)}
+                {formatCount(rightCounts.entered)}
               </span>
             )}
           </button>
@@ -700,15 +782,15 @@ const BranchNodeChildren = ({
       <div className="mq-branch-grid">
         <div
           className="mq-branch-col"
-          data-mobile-hidden={mobileBranch === "yes" ? "false" : "true"}
+          data-mobile-hidden={mobileBranch === "left" ? "false" : "true"}
         >
           <div className="mq-branch-drop hidden sm:block" />
           <span className="hidden h-6.5 items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2.5 text-xs font-medium text-kumo-strong sm:inline-flex">
             <span aria-hidden="true" className="mq-branch-sq-yes" />
-            <span>Yes</span>
-            {yesCounts === undefined ? null : (
+            <span>{meta.leftLabel}</span>
+            {leftCounts === undefined ? null : (
               <span className="font-normal text-kumo-subtle tabular-nums">
-                {formatCount(yesCounts.entered)}
+                {formatCount(leftCounts.entered)}
               </span>
             )}
           </span>
@@ -717,29 +799,29 @@ const BranchNodeChildren = ({
             activeSlotKey={context.activeSlotKey}
             atStepLimit={context.atStepLimit}
             isMobile={context.isMobile}
-            label="Add step at start of Yes branch"
+            label={`Add step at start of ${meta.leftLabel} branch`}
             onPickerClose={context.handlePickerClose}
             onPickerOpen={context.handlePickerOpen}
             onStepPick={context.handleStepPick}
             readOnly={context.readOnly}
-            slot={{ kind: "yes", stepId: branchStep.id }}
-            terminal={branchStep.yesStepId === null}
+            slot={meta.leftSlot}
+            terminal={meta.leftId === null}
           />
 
-          <StepChain context={context} inBranch items={yesChain} />
+          <StepChain context={context} inBranch items={leftChain} />
         </div>
 
         <div
           className="mq-branch-col"
-          data-mobile-hidden={mobileBranch === "no" ? "false" : "true"}
+          data-mobile-hidden={mobileBranch === "right" ? "false" : "true"}
         >
           <div className="mq-branch-drop hidden sm:block" />
           <span className="hidden h-6.5 items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2.5 text-xs font-medium text-kumo-strong sm:inline-flex">
             <span aria-hidden="true" className="mq-branch-sq-no" />
-            <span>No</span>
-            {noCounts === undefined ? null : (
+            <span>{meta.rightLabel}</span>
+            {rightCounts === undefined ? null : (
               <span className="font-normal text-kumo-subtle tabular-nums">
-                {formatCount(noCounts.entered)}
+                {formatCount(rightCounts.entered)}
               </span>
             )}
           </span>
@@ -748,16 +830,16 @@ const BranchNodeChildren = ({
             activeSlotKey={context.activeSlotKey}
             atStepLimit={context.atStepLimit}
             isMobile={context.isMobile}
-            label="Add step at start of No branch"
+            label={`Add step at start of ${meta.rightLabel} branch`}
             onPickerClose={context.handlePickerClose}
             onPickerOpen={context.handlePickerOpen}
             onStepPick={context.handleStepPick}
             readOnly={context.readOnly}
-            slot={{ kind: "no", stepId: branchStep.id }}
-            terminal={branchStep.noStepId === null}
+            slot={meta.rightSlot}
+            terminal={meta.rightId === null}
           />
 
-          <StepChain context={context} inBranch items={noChain} />
+          <StepChain context={context} inBranch items={rightChain} />
         </div>
       </div>
     </>
@@ -884,8 +966,8 @@ const StepChain = ({
           <BranchNodeChildren
             branchStep={item.step}
             context={context}
-            noChain={item.noChain}
-            yesChain={item.yesChain}
+            leftChain={item.leftChain}
+            rightChain={item.rightChain}
           />
         </div>
       );
@@ -997,6 +1079,86 @@ const EmptyFlowSlot = ({
         </div>
       </div>
     </>
+  );
+};
+
+const GoalNodeSlot = ({
+  goal,
+  isSelected,
+  onSelect,
+  readOnly,
+}: {
+  readonly goal: AutomationDefinition["goal"];
+  readonly isSelected: boolean;
+  readonly onSelect: (button: HTMLButtonElement | null) => void;
+  readonly readOnly: boolean;
+}) => {
+  const activeGoal =
+    goal !== undefined && goal !== null && goal.conditions.length > 0
+      ? goal
+      : null;
+
+  if (activeGoal !== null) {
+    return (
+      <button
+        aria-label={`Goal: exits on ${activeGoal.conditions.map((c) => c.eventName).join(", ")}`}
+        aria-pressed={isSelected}
+        className="mq-step-node mt-2.5"
+        data-goal-node=""
+        data-selected={isSelected ? "true" : undefined}
+        onClick={(event) => onSelect(event.currentTarget)}
+        type="button"
+      >
+        <div className="flex items-start gap-2.5 px-3.5 py-2.5">
+          <span
+            aria-hidden="true"
+            className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border ${
+              isSelected
+                ? "border-kumo-brand bg-kumo-brand text-kumo-inverse"
+                : "border-kumo-hairline bg-kumo-tint text-kumo-subtle"
+            }`}
+          >
+            <StepIcon kind="goal" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-kumo-subtle">Goal</span>
+              <span className="text-xs text-kumo-subtle">
+                Exits runs on event
+              </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {activeGoal.conditions.map((condition, idx) => (
+                <SquareChip key={`${condition.eventName}:${idx}`}>
+                  {condition.eventName}
+                </SquareChip>
+              ))}
+            </div>
+          </div>
+        </div>
+      </button>
+    );
+  }
+
+  if (readOnly) {
+    return null;
+  }
+
+  return (
+    <button
+      aria-pressed={isSelected}
+      className="mt-2.5 flex w-full max-w-92 cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-kumo-line bg-kumo-base px-3.5 py-2 text-left text-xs text-kumo-subtle hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:min-h-11 pointer-coarse:min-h-11"
+      data-goal-node=""
+      data-selected={isSelected ? "true" : undefined}
+      onClick={(event) => onSelect(event.currentTarget)}
+      type="button"
+    >
+      <span className="font-medium text-kumo-strong">Goal: exit on event</span>
+      <span className="inline-flex items-center gap-1 text-kumo-subtle">
+        <PlusIcon aria-hidden="true" className="size-3.5" />
+        Add goal
+      </span>
+    </button>
   );
 };
 
@@ -1150,10 +1312,11 @@ export const FlowchartCanvas = ({
     return map;
   }, [issues]);
 
-  const hasBranch = definition.steps.some((step) => step.kind === "branch");
+  const hasBranch = definition.steps.some((step) => isTwoBranchStep(step));
   const atStepLimit = definition.steps.length >= MAX_AUTOMATION_STEPS;
   const triggerText = describeTrigger(definition.trigger, lookup);
   const isTriggerSelected = selectedTarget?.kind === "trigger";
+  const isGoalSelected = selectedTarget?.kind === "goal";
   const isPaused = status === "paused";
 
   const entryStepIdForCounts =
@@ -1271,6 +1434,13 @@ export const FlowchartCanvas = ({
             </div>
           )}
         </button>
+
+        <GoalNodeSlot
+          goal={definition.goal}
+          isSelected={isGoalSelected}
+          onSelect={(button) => onSelectTarget({ kind: "goal" }, button)}
+          readOnly={readOnly}
+        />
 
         {definition.entryStepId === null ? (
           <EmptyFlowSlot

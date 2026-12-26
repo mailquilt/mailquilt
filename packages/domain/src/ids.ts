@@ -385,6 +385,15 @@ export const newAutomationRunId = newId("aur").pipe(
   Effect.map((id) => AutomationRunIdSchema.make(id))
 );
 
+const AutomationDeliveryIdSchema = Schema.String.check(hasPrefix("aud")).pipe(
+  Schema.brand("AutomationDeliveryId")
+);
+
+/** A new Automation Delivery ID. IDs made later sort after earlier ones. */
+export const newAutomationDeliveryId = newId("aud").pipe(
+  Effect.map((id) => AutomationDeliveryIdSchema.make(id))
+);
+
 /** A hosted Billing Account's ID, `bac_…` (ADR 0028). */
 export const BillingAccountIdSchema = Schema.String.check(
   hasPrefix("bac")

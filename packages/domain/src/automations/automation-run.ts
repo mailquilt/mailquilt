@@ -42,6 +42,15 @@ export const AutomationRunStatusSchema = Schema.Literals([
 
 export type AutomationRunStatus = typeof AutomationRunStatusSchema.Type;
 
+const AutomationRunExitReasonSchema = Schema.Literals([
+  "exit_step",
+  "goal_met",
+  "consent_blocked",
+  "archived",
+]).annotate({ identifier: "AutomationRunExitReason" });
+
+export type AutomationRunExitReason = typeof AutomationRunExitReasonSchema.Type;
+
 /** One Contact's single trip through a pinned version of an Automation (`aur_…`). */
 export class AutomationRun extends Schema.Class<AutomationRun>("AutomationRun")(
   {
@@ -50,6 +59,10 @@ export class AutomationRun extends Schema.Class<AutomationRun>("AutomationRun")(
     contactEmail: Schema.String,
     contactId: ContactIdSchema,
     currentStepId: Schema.NullOr(StepIdSchema),
+    exitDetail: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    exitReason: Schema.optionalKey(
+      Schema.NullOr(AutomationRunExitReasonSchema)
+    ),
     hopDepth: Count,
     id: AutomationRunIdSchema,
     startedAt: Schema.DateTimeUtc,

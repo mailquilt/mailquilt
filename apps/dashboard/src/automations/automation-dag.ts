@@ -13,12 +13,15 @@ import type {
   Tag,
 } from "@repo/domain";
 import {
+  AutomationGoalSchema,
   AutomationStepSchema,
   AutomationTriggerSchema,
   CampaignHtml,
   campaignHtmlBytes,
   CampaignPreheader,
   CampaignSubject,
+  EventName,
+  ListIdSchema,
   MailAddress,
   MAX_AUTOMATION_STEPS,
   MAX_CAMPAIGN_HTML_BYTES,
@@ -53,17 +56,29 @@ export type InsertionSlot =
   | { readonly kind: "entry" }
   | { readonly kind: "after"; readonly stepId: StepId }
   | { readonly kind: "yes"; readonly stepId: StepId }
-  | { readonly kind: "no"; readonly stepId: StepId };
+  | { readonly kind: "no"; readonly stepId: StepId }
+  | { readonly kind: "matched"; readonly stepId: StepId }
+  | { readonly kind: "timeout"; readonly stepId: StepId }
+  | { readonly kind: "pathA"; readonly stepId: StepId }
+  | { readonly kind: "pathB"; readonly stepId: StepId };
 
 export const DEFAULT_SEND_SUBJECT = "New email";
 
 const DEFAULT_SEND_HTML =
   "<h1>Hello {{ email }}</h1><p>Write your email content here.</p>";
 
+export type TwoBranchSlotKind =
+  | "matched"
+  | "no"
+  | "pathA"
+  | "pathB"
+  | "timeout"
+  | "yes";
+
 interface BranchDeletionImpact {
-  readonly keptBranch: "no" | "yes" | null;
+  readonly keptBranch: TwoBranchSlotKind | null;
   readonly keptCount: number;
-  readonly removedBranch: "no" | "yes" | null;
+  readonly removedBranch: TwoBranchSlotKind | null;
   readonly removedCount: number;
 }
 
@@ -116,13 +131,17 @@ export const RE_ENTRY_LABELS: Record<ReEntryPolicy, string> = {
 };
 
 export const STEP_KIND_LABELS: Record<StepKind, string> = {
+  ab_split: "Random A/B split",
   add_tag: "Add tag",
+  add_to_list: "Add to list",
   branch: "Branch",
   exit: "Exit",
+  remove_from_list: "Remove from list",
   remove_tag: "Remove tag",
   send: "Send email",
   update_field: "Update field",
   wait: "Wait",
+  wait_for_event: "Wait for event",
 };
 
 export const BRANCH_OPERATOR_LABELS: Record<BranchComparisonOperator, string> =
@@ -139,6 +158,18 @@ export const BRANCH_OPERATOR_LABELS: Record<BranchComparisonOperator, string> =
   };
 
 const PLACEHOLDER_TAG_ID = TagIdSchema.make("tag_00000000000000000000000000");
+const PLACEHOLDER_LIST_ID = ListIdSchema.make("lst_00000000000000000000000000");
+
+/** Whether a Step splits into two downstream branches (`branch`, `wait_for_event`, `ab_split`). */
+export const isTwoBranchStep = (
+  step: AutomationStep
+): step is Extract<
+  AutomationStep,
+  { readonly kind: "ab_split" | "branch" | "wait_for_event" }
+> =>
+  step.kind === "branch" ||
+  step.kind === "wait_for_event" ||
+  step.kind === "ab_split";
 
 const decodeSubject = Schema.decodeUnknownOption(CampaignSubject);
 const decodePreheader = Schema.decodeUnknownOption(CampaignPreheader);
@@ -183,6 +214,34 @@ const outgoingEdgesOf = (step: AutomationStep) => {
 
     if (step.noStepId !== null) {
       edges.push(step.noStepId);
+    }
+
+    return edges satisfies readonly StepId[];
+  }
+
+  if (step.kind === "wait_for_event") {
+    const edges: StepId[] = [];
+
+    if (step.matchedStepId !== null) {
+      edges.push(step.matchedStepId);
+    }
+
+    if (step.timeoutStepId !== null) {
+      edges.push(step.timeoutStepId);
+    }
+
+    return edges satisfies readonly StepId[];
+  }
+
+  if (step.kind === "ab_split") {
+    const edges: StepId[] = [];
+
+    if (step.pathAStepId !== null) {
+      edges.push(step.pathAStepId);
+    }
+
+    if (step.pathBStepId !== null) {
+      edges.push(step.pathBStepId);
     }
 
     return edges satisfies readonly StepId[];
@@ -363,35 +422,69 @@ const defaultBranchCondition = (
   } satisfies BranchCondition;
 };
 
-/** Creates a valid starter Step for any of the 7 ADR 0026 Step kinds. */
+const createDefaultWaitForEventStep = (
+  id: StepId,
+  definition: AutomationDefinition,
+  slot: InsertionSlot
+) => {
+  const firstSend = earlierSendStepsAtSlot(definition, slot).at(-1);
+
+  return {
+    condition:
+      firstSend === undefined
+        ? {
+            eventName: EventName.make("order_placed"),
+            kind: "event_recorded",
+            propertyFilter: null,
+          }
+        : {
+            kind: "clicked_step",
+            stepId: firstSend.id,
+            url: null,
+          },
+    id,
+    kind: "wait_for_event",
+    matchedStepId: null,
+    timeout: { amount: 3, kind: "duration", unit: "days" },
+    timeoutStepId: null,
+  } satisfies AutomationStep;
+};
+
+const createDefaultSendStep = (
+  id: StepId,
+  connections: AutomationLookup["connections"]
+) => {
+  const connection = defaultConnectionFor(connections);
+
+  return {
+    document: null,
+    fromEmail: connection?.from.email ?? MailAddress.make("hello@example.com"),
+    fromName: connection?.from.name ?? null,
+    html: CampaignHtml.make(DEFAULT_SEND_HTML),
+    id,
+    kind: "send",
+    nextStepId: null,
+    preheader: null,
+    providerConnectionId: null,
+    replyTo: null,
+    subject: CampaignSubject.make(DEFAULT_SEND_SUBJECT),
+    text: null,
+    trackClicks: false,
+    trackOpens: false,
+  } satisfies AutomationStep;
+};
+
+/** Creates a valid starter Step for any supported Automation Step kind. */
 export const createDefaultStep = (
   kind: StepKind,
   definition: AutomationDefinition,
   slot: InsertionSlot,
-  lookup: Pick<AutomationLookup, "connections" | "fields" | "tags">
+  lookup: Pick<AutomationLookup, "connections" | "fields" | "lists" | "tags">
 ) => {
   const id = generateStepId(kind, definition.steps);
 
   if (kind === "send") {
-    const connection = defaultConnectionFor(lookup.connections);
-
-    return {
-      document: null,
-      fromEmail:
-        connection?.from.email ?? MailAddress.make("hello@example.com"),
-      fromName: connection?.from.name ?? null,
-      html: CampaignHtml.make(DEFAULT_SEND_HTML),
-      id,
-      kind: "send",
-      nextStepId: null,
-      preheader: null,
-      providerConnectionId: null,
-      replyTo: null,
-      subject: CampaignSubject.make(DEFAULT_SEND_SUBJECT),
-      text: null,
-      trackClicks: false,
-      trackOpens: false,
-    } satisfies AutomationStep;
+    return createDefaultSendStep(id, lookup.connections);
   }
 
   if (kind === "wait") {
@@ -401,6 +494,10 @@ export const createDefaultStep = (
       nextStepId: null,
       schedule: { amount: 1, kind: "duration", unit: "days" },
     } satisfies AutomationStep;
+  }
+
+  if (kind === "wait_for_event") {
+    return createDefaultWaitForEventStep(id, definition, slot);
   }
 
   if (kind === "branch") {
@@ -413,12 +510,31 @@ export const createDefaultStep = (
     } satisfies AutomationStep;
   }
 
+  if (kind === "ab_split") {
+    return {
+      id,
+      kind: "ab_split",
+      pathAStepId: null,
+      pathBStepId: null,
+      percentageA: 50,
+    } satisfies AutomationStep;
+  }
+
   if (kind === "add_tag" || kind === "remove_tag") {
     return {
       id,
       kind,
       nextStepId: null,
       tagId: lookup.tags.at(0)?.id ?? PLACEHOLDER_TAG_ID,
+    } satisfies AutomationStep;
+  }
+
+  if (kind === "add_to_list" || kind === "remove_from_list") {
+    return {
+      id,
+      kind,
+      listId: lookup.lists.at(0)?.id ?? PLACEHOLDER_LIST_ID,
+      nextStepId: null,
     } satisfies AutomationStep;
   }
 
@@ -450,6 +566,20 @@ const attachContinuation = (
     return {
       ...step,
       yesStepId: continuation,
+    } satisfies AutomationStep;
+  }
+
+  if (step.kind === "wait_for_event") {
+    return {
+      ...step,
+      matchedStepId: continuation,
+    } satisfies AutomationStep;
+  }
+
+  if (step.kind === "ab_split") {
+    return {
+      ...step,
+      pathAStepId: continuation,
     } satisfies AutomationStep;
   }
 
@@ -489,7 +619,7 @@ export const insertStepAtSlot = (
 
     if (
       slot.kind === "after" &&
-      existing.kind !== "branch" &&
+      !isTwoBranchStep(existing) &&
       existing.kind !== "exit"
     ) {
       previousChild = existing.nextStepId;
@@ -507,6 +637,30 @@ export const insertStepAtSlot = (
       previousChild = existing.noStepId;
 
       return { ...existing, noStepId: rawStep.id };
+    }
+
+    if (slot.kind === "matched" && existing.kind === "wait_for_event") {
+      previousChild = existing.matchedStepId;
+
+      return { ...existing, matchedStepId: rawStep.id };
+    }
+
+    if (slot.kind === "timeout" && existing.kind === "wait_for_event") {
+      previousChild = existing.timeoutStepId;
+
+      return { ...existing, timeoutStepId: rawStep.id };
+    }
+
+    if (slot.kind === "pathA" && existing.kind === "ab_split") {
+      previousChild = existing.pathAStepId;
+
+      return { ...existing, pathAStepId: rawStep.id };
+    }
+
+    if (slot.kind === "pathB" && existing.kind === "ab_split") {
+      previousChild = existing.pathBStepId;
+
+      return { ...existing, pathBStepId: rawStep.id };
     }
 
     return existing;
@@ -551,6 +705,10 @@ const rewireForDeletion = (
 
   if (target.kind === "branch") {
     replacement = target.yesStepId ?? target.noStepId;
+  } else if (target.kind === "wait_for_event") {
+    replacement = target.matchedStepId ?? target.timeoutStepId;
+  } else if (target.kind === "ab_split") {
+    replacement = target.pathAStepId ?? target.pathBStepId;
   } else if (target.kind !== "exit") {
     replacement = target.nextStepId;
   }
@@ -570,6 +728,26 @@ const rewireForDeletion = (
           ...step,
           noStepId: step.noStepId === stepId ? replacement : step.noStepId,
           yesStepId: step.yesStepId === stepId ? replacement : step.yesStepId,
+        };
+      }
+
+      if (step.kind === "wait_for_event") {
+        return {
+          ...step,
+          matchedStepId:
+            step.matchedStepId === stepId ? replacement : step.matchedStepId,
+          timeoutStepId:
+            step.timeoutStepId === stepId ? replacement : step.timeoutStepId,
+        };
+      }
+
+      if (step.kind === "ab_split") {
+        return {
+          ...step,
+          pathAStepId:
+            step.pathAStepId === stepId ? replacement : step.pathAStepId,
+          pathBStepId:
+            step.pathBStepId === stepId ? replacement : step.pathBStepId,
         };
       }
 
@@ -602,19 +780,15 @@ export const deleteStepFromDefinition = (
   stepId: StepId
 ) => rewireForDeletion(definition, stepId)?.nextDefinition ?? definition;
 
-type IncomingPointer =
-  | { readonly kind: "entry" }
-  | { readonly kind: "after"; readonly stepId: StepId }
-  | { readonly kind: "yes"; readonly stepId: StepId }
-  | { readonly kind: "no"; readonly stepId: StepId };
+type IncomingPointer = InsertionSlot;
 
 type LinearStep = Exclude<
   AutomationStep,
-  { readonly kind: "branch" } | { readonly kind: "exit" }
+  { readonly kind: "ab_split" | "branch" | "exit" | "wait_for_event" }
 >;
 
 const isLinearStep = (step: AutomationStep): step is LinearStep =>
-  step.kind !== "branch" && step.kind !== "exit";
+  !isTwoBranchStep(step) && step.kind !== "exit";
 
 const findUniqueIncomingPointer = (
   definition: AutomationDefinition,
@@ -638,6 +812,30 @@ const findUniqueIncomingPointer = (
 
       if (step.noStepId === targetStepId) {
         pointers.push({ kind: "no", stepId: step.id });
+      }
+
+      continue;
+    }
+
+    if (step.kind === "wait_for_event") {
+      if (step.matchedStepId === targetStepId) {
+        pointers.push({ kind: "matched", stepId: step.id });
+      }
+
+      if (step.timeoutStepId === targetStepId) {
+        pointers.push({ kind: "timeout", stepId: step.id });
+      }
+
+      continue;
+    }
+
+    if (step.kind === "ab_split") {
+      if (step.pathAStepId === targetStepId) {
+        pointers.push({ kind: "pathA", stepId: step.id });
+      }
+
+      if (step.pathBStepId === targetStepId) {
+        pointers.push({ kind: "pathB", stepId: step.id });
       }
 
       continue;
@@ -676,6 +874,22 @@ const redirectPointer = (
 
       if (pointer.kind === "no" && step.kind === "branch") {
         return { ...step, noStepId: nextTargetId };
+      }
+
+      if (pointer.kind === "matched" && step.kind === "wait_for_event") {
+        return { ...step, matchedStepId: nextTargetId };
+      }
+
+      if (pointer.kind === "timeout" && step.kind === "wait_for_event") {
+        return { ...step, timeoutStepId: nextTargetId };
+      }
+
+      if (pointer.kind === "pathA" && step.kind === "ab_split") {
+        return { ...step, pathAStepId: nextTargetId };
+      }
+
+      if (pointer.kind === "pathB" && step.kind === "ab_split") {
+        return { ...step, pathBStepId: nextTargetId };
       }
 
       if (pointer.kind === "after" && isLinearStep(step)) {
@@ -858,8 +1072,43 @@ export const sendStepHasCustomContent = (step: AutomationSendStep) => {
   return hasCustomSubject || hasCustomHtml || hasDocument || hasPlainText;
 };
 
+const twoBranchEdges = (
+  target: Extract<
+    AutomationStep,
+    { readonly kind: "ab_split" | "branch" | "wait_for_event" }
+  >
+) => {
+  if (target.kind === "branch") {
+    return {
+      primaryKind: "yes" as const,
+      primaryStepId: target.yesStepId,
+      secondaryKind: "no" as const,
+      secondaryStepId: target.noStepId,
+    };
+  }
+
+  if (target.kind === "wait_for_event") {
+    return {
+      primaryKind: "matched" as const,
+      primaryStepId: target.matchedStepId,
+      secondaryKind: "timeout" as const,
+      secondaryStepId: target.timeoutStepId,
+    };
+  }
+
+  return {
+    primaryKind: "pathA" as const,
+    primaryStepId: target.pathAStepId,
+    secondaryKind: "pathB" as const,
+    secondaryStepId: target.pathBStepId,
+  };
+};
+
 const branchImpactOf = (
-  target: Extract<AutomationStep, { readonly kind: "branch" }>,
+  target: Extract<
+    AutomationStep,
+    { readonly kind: "ab_split" | "branch" | "wait_for_event" }
+  >,
   rewired: readonly AutomationStep[],
   nextIds: ReadonlySet<StepId>,
   removedCount: number
@@ -869,19 +1118,22 @@ const branchImpactOf = (
       nextIds.has(step.id)
     ).length;
 
-  if (target.yesStepId !== null) {
+  const { primaryKind, primaryStepId, secondaryKind, secondaryStepId } =
+    twoBranchEdges(target);
+
+  if (primaryStepId !== null) {
     return {
-      keptBranch: "yes",
-      keptCount: countKeptFrom(target.yesStepId),
-      removedBranch: target.noStepId === null ? null : "no",
+      keptBranch: primaryKind,
+      keptCount: countKeptFrom(primaryStepId),
+      removedBranch: secondaryStepId === null ? null : secondaryKind,
       removedCount,
     } satisfies BranchDeletionImpact;
   }
 
-  if (target.noStepId !== null) {
+  if (secondaryStepId !== null) {
     return {
-      keptBranch: "no",
-      keptCount: countKeptFrom(target.noStepId),
+      keptBranch: secondaryKind,
+      keptCount: countKeptFrom(secondaryStepId),
       removedBranch: null,
       removedCount,
     } satisfies BranchDeletionImpact;
@@ -919,10 +1171,9 @@ export const getStepDeletionImpact = (
 
   const removedCount = removedSteps.length;
 
-  const branch =
-    target.kind === "branch"
-      ? branchImpactOf(target, rewired, nextIds, removedCount)
-      : null;
+  const branch = isTwoBranchStep(target)
+    ? branchImpactOf(target, rewired, nextIds, removedCount)
+    : null;
 
   const hasCustomSendContent =
     target.kind === "send" && sendStepHasCustomContent(target);
@@ -936,7 +1187,7 @@ export const getStepDeletionImpact = (
     branch,
     hasCustomSendContent,
     nextDefinition,
-    removedBranchCount: removedSteps.filter((step) => step.kind === "branch")
+    removedBranchCount: removedSteps.filter((step) => isTwoBranchStep(step))
       .length,
     removedCount,
     removedSendCount: removedSteps.filter((step) => step.kind === "send")
@@ -967,7 +1218,7 @@ export const getExitInsertionImpact = (
   const prunedSteps = definition.steps.filter((step) => !nextIds.has(step.id));
 
   return {
-    prunedBranchCount: prunedSteps.filter((step) => step.kind === "branch")
+    prunedBranchCount: prunedSteps.filter((step) => isTwoBranchStep(step))
       .length,
     prunedCount: prunedSteps.length,
     prunedSendCount: prunedSteps.filter((step) => step.kind === "send").length,
@@ -1169,11 +1420,111 @@ const describeBranchStep = (
   };
 };
 
+const describeWaitForEventStep = (
+  step: Extract<AutomationStep, { readonly kind: "wait_for_event" }>,
+  allSteps: readonly AutomationStep[]
+) => {
+  const timeoutText = formatWaitTitle(step.timeout).replace(/^Wait /u, "");
+
+  if (step.condition.kind === "event_recorded") {
+    return {
+      badge: `Timeout ${timeoutText}`,
+      detail:
+        step.condition.propertyFilter === null
+          ? "Waits for this event while the run is paused here."
+          : `Filter: ${step.condition.propertyFilter.propertyKey} ${BRANCH_OPERATOR_LABELS[step.condition.propertyFilter.operator].toLowerCase()}${step.condition.propertyFilter.value === null ? "" : ` ${String(step.condition.propertyFilter.value)}`}.`,
+      missingTitle: false,
+      title: `Wait for event: ${step.condition.eventName}`,
+    };
+  }
+
+  const targetTitle = sendStepTitleById(allSteps, step.condition.stepId);
+
+  if (step.condition.kind === "clicked_step") {
+    return {
+      badge: `Timeout ${timeoutText}`,
+      detail:
+        step.condition.url === null
+          ? "Verified human clicks only on this run’s email."
+          : `Verified human click on ${step.condition.url}.`,
+      missingTitle: false,
+      title: `Wait for click in "${targetTitle}"`,
+    };
+  }
+
+  return {
+    badge: `Timeout ${timeoutText}`,
+    detail: step.condition.excludeMachineOpens
+      ? "Human opens on this run’s email (best-effort)."
+      : "Any recorded open on this run’s email.",
+    missingTitle: false,
+    title: `Wait for open of "${targetTitle}"`,
+  };
+};
+
+const describeMutationStep = (
+  step: Extract<
+    AutomationStep,
+    {
+      readonly kind:
+        | "add_tag"
+        | "add_to_list"
+        | "remove_from_list"
+        | "remove_tag"
+        | "update_field";
+    }
+  >,
+  lookup: Pick<AutomationLookup, "fields" | "lists" | "tags">
+) => {
+  if (step.kind === "add_tag" || step.kind === "remove_tag") {
+    const tagName =
+      lookup.tags.find((item) => item.id === step.tagId)?.name ??
+      "Selected tag";
+
+    return {
+      badge: undefined,
+      detail: undefined,
+      missingTitle: false,
+      title: tagName,
+    };
+  }
+
+  if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
+    const listName =
+      lookup.lists.find((item) => item.id === step.listId)?.name ??
+      "Selected list";
+
+    return {
+      badge: undefined,
+      detail:
+        step.kind === "add_to_list"
+          ? "Skips opted-out, suppressed, or unsubscribed contacts."
+          : "Unsubscribes the contact from this list.",
+      missingTitle: false,
+      title: listName,
+    };
+  }
+
+  const fieldName =
+    lookup.fields.find((item) => item.key === step.fieldKey)?.name ??
+    step.fieldKey;
+
+  return {
+    badge: undefined,
+    detail:
+      step.value === null
+        ? "Clears this field value."
+        : `Sets value to ${String(step.value)}.`,
+    missingTitle: false,
+    title: fieldName,
+  };
+};
+
 /** Describes one Step for flowchart cards and Run timelines. */
 export const describeStep = (
   step: AutomationStep,
   allSteps: readonly AutomationStep[],
-  lookup: Pick<AutomationLookup, "connections" | "fields" | "tags">
+  lookup: Pick<AutomationLookup, "connections" | "fields" | "lists" | "tags">
 ) => {
   if (step.kind === "send") {
     const connection =
@@ -1205,37 +1556,31 @@ export const describeStep = (
     };
   }
 
+  if (step.kind === "wait_for_event") {
+    return describeWaitForEventStep(step, allSteps);
+  }
+
   if (step.kind === "branch") {
     return describeBranchStep(step.condition, allSteps, lookup);
   }
 
-  if (step.kind === "add_tag" || step.kind === "remove_tag") {
-    const tagName =
-      lookup.tags.find((item) => item.id === step.tagId)?.name ??
-      "Selected tag";
-
+  if (step.kind === "ab_split") {
     return {
       badge: undefined,
-      detail: undefined,
+      detail: "Randomly routes contacts by percentage.",
       missingTitle: false,
-      title: tagName,
+      title: `Split ${step.percentageA}% / ${100 - step.percentageA}%`,
     };
   }
 
-  if (step.kind === "update_field") {
-    const fieldName =
-      lookup.fields.find((item) => item.key === step.fieldKey)?.name ??
-      step.fieldKey;
-
-    return {
-      badge: undefined,
-      detail:
-        step.value === null
-          ? "Clears this field value."
-          : `Sets value to ${String(step.value)}.`,
-      missingTitle: false,
-      title: fieldName,
-    };
+  if (
+    step.kind === "add_tag" ||
+    step.kind === "remove_tag" ||
+    step.kind === "add_to_list" ||
+    step.kind === "remove_from_list" ||
+    step.kind === "update_field"
+  ) {
+    return describeMutationStep(step, lookup);
   }
 
   return {
@@ -1290,6 +1635,8 @@ const decodeAutomationTrigger = Schema.decodeUnknownOption(
 );
 
 const decodeAutomationStep = Schema.decodeUnknownOption(AutomationStepSchema);
+
+const decodeAutomationGoal = Schema.decodeUnknownOption(AutomationGoalSchema);
 
 const validateTriggerReferences = (
   trigger: AutomationTrigger,
@@ -1468,6 +1815,50 @@ const validateBranchStep = (
   return [] satisfies readonly DraftValidationIssue[];
 };
 
+const validateWaitForEventStep = (
+  step: Extract<AutomationStep, { readonly kind: "wait_for_event" }>,
+  forPublish: boolean,
+  allSteps: readonly AutomationStep[]
+) => {
+  const { condition } = step;
+
+  if (
+    !forPublish ||
+    (condition.kind !== "clicked_step" && condition.kind !== "opened_step")
+  ) {
+    return [] satisfies readonly DraftValidationIssue[];
+  }
+
+  const target = allSteps.find((item) => item.id === condition.stepId);
+
+  if (target?.kind !== "send") {
+    return [] satisfies readonly DraftValidationIssue[];
+  }
+
+  const subjectLabel =
+    target.subject.trim() === "" ? "Untitled email" : target.subject;
+
+  if (condition.kind === "clicked_step" && !target.trackClicks) {
+    return [
+      {
+        message: `Wait for event step: Turn on click tracking on “${subjectLabel}” so this step can detect clicks.`,
+        stepId: step.id,
+      },
+    ];
+  }
+
+  if (condition.kind === "opened_step" && !target.trackOpens) {
+    return [
+      {
+        message: `Wait for event step: Turn on open tracking on “${subjectLabel}” so this step can detect opens.`,
+        stepId: step.id,
+      },
+    ];
+  }
+
+  return [] satisfies readonly DraftValidationIssue[];
+};
+
 const validateSingleStep = (
   step: AutomationStep,
   lookup: AutomationLookup,
@@ -1492,6 +1883,26 @@ const validateSingleStep = (
         stepId: step.id,
       },
     ];
+  }
+
+  if (
+    (step.kind === "add_to_list" || step.kind === "remove_from_list") &&
+    !lookup.lists.some((list) => list.id === step.listId)
+  ) {
+    return [
+      {
+        message: `${STEP_KIND_LABELS[step.kind]} step: Choose an existing list.`,
+        stepId: step.id,
+      },
+    ];
+  }
+
+  if (step.kind === "wait_for_event") {
+    const waitIssues = validateWaitForEventStep(step, forPublish, allSteps);
+
+    if (waitIssues.length > 0) {
+      return waitIssues;
+    }
   }
 
   if (
@@ -1554,6 +1965,17 @@ export const validateDraftDefinition = (
     });
   }
 
+  if (
+    definition.goal !== undefined &&
+    definition.goal !== null &&
+    Option.isNone(decodeAutomationGoal(definition.goal))
+  ) {
+    issues.push({
+      message:
+        "Goal: Check your exit-on-event goal conditions for valid event names and property filters.",
+    });
+  }
+
   const structural = validateAutomationDefinition(definition, {
     requireSteps: options.forPublish,
   });
@@ -1587,6 +2009,11 @@ const stableJsonStringify = (definition: AutomationDefinition) =>
     );
   });
 
+const normalizeDefinitionForCompare = (definition: AutomationDefinition) => ({
+  ...definition,
+  goal: definition.goal ?? null,
+});
+
 /**
  * Compares two `AutomationDefinition` objects structurally independent of
  * object key insertion order (handling `DateTime` values via JSON serialization
@@ -1600,7 +2027,10 @@ export const areAutomationDefinitionsEqual = (
     return true;
   }
 
-  return stableJsonStringify(left) === stableJsonStringify(right);
+  return (
+    stableJsonStringify(normalizeDefinitionForCompare(left)) ===
+    stableJsonStringify(normalizeDefinitionForCompare(right))
+  );
 };
 
 /** Checks whether the editable draft differs from the latest published version. */
@@ -1614,6 +2044,7 @@ export const hasUnpublishedVersionChanges = (
 
   const publishedDefinition: AutomationDefinition = {
     entryStepId: automation.publishedVersion.entryStepId,
+    goal: automation.publishedVersion.goal ?? null,
     steps: automation.publishedVersion.steps,
     trigger: automation.publishedVersion.trigger,
   };

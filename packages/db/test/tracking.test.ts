@@ -626,12 +626,18 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             assert.strictEqual(autoRecorded.length, 3);
             assert.deepStrictEqual(autoRecorded[0], {
+              automationRunId: runId,
+              automationStepId: stepId,
               contactId: CONTACT_3,
+              deliveryId: null,
               kind: "open",
               likelyMachineOpen: true,
             });
             assert.deepStrictEqual(autoRecorded[1], {
+              automationRunId: runId,
+              automationStepId: stepId,
               contactId: CONTACT_3,
+              deliveryId: null,
               kind: "open",
               likelyMachineOpen: false,
             });

@@ -53,6 +53,10 @@ import {
 } from "../campaigns/campaign-render.ts";
 import { marketingHeaders, unsubscribeUrl } from "../campaigns/unsubscribe.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
+import {
+  newConfirmationClaimId,
+  SendConfirmationEmail,
+} from "../lists/list-jobs.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
@@ -94,15 +98,19 @@ import type {
 export { Automations } from "./automations-port.ts";
 
 export type {
+  AutomationDeliveryInteractionSignal,
   AutomationRunFilter,
   AutomationTriggerSignal,
   EnrolledAutomationRun,
+  EnterWaitForEventResult,
+  ListStepOutcome,
   LoadedAutomationRun,
   MutationStepOutcome,
   PublishAutomationResult,
   ResumedAutomationRun,
   SendStepClaimResult,
   SendStepPreflightResult,
+  WokenAutomationRun,
 } from "./automations-port.ts";
 
 const MINUTE_MILLIS = 60_000;
@@ -177,6 +185,24 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
     const normalizedSteps: AutomationStep[] = [];
 
     for (const step of draft.definition.steps) {
+      if (step.kind === "wait_for_event") {
+        normalizedSteps.push(
+          step.condition.kind === "event_recorded"
+            ? {
+                ...step,
+                condition: {
+                  ...step.condition,
+                  propertyFilter: step.condition.propertyFilter ?? null,
+                },
+              }
+            : {
+                ...step,
+                condition: step.condition,
+              }
+        );
+        continue;
+      }
+
       if (step.kind !== "send") {
         normalizedSteps.push(step);
         continue;
@@ -220,10 +246,21 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
       normalizedSteps.push({ ...step, document: decoded.value, preheader });
     }
 
+    const normalizedGoal =
+      draft.definition.goal === undefined || draft.definition.goal === null
+        ? null
+        : {
+            conditions: draft.definition.goal.conditions.map((condition) => ({
+              ...condition,
+              propertyFilter: condition.propertyFilter ?? null,
+            })),
+          };
+
     return {
       ...draft,
       definition: {
         ...draft.definition,
+        goal: normalizedGoal,
         steps: normalizedSteps,
       },
     } satisfies AutomationDraft;
@@ -593,6 +630,7 @@ export const sendAutomationStepTest = (
 
     const mergeContext = {
       email: recipient,
+      event: request.eventProperties,
       fields: {},
     };
 
@@ -808,6 +846,7 @@ const buildAutomationStepEmail = (
       automationStepId: step.id,
       contactId: run.contactId,
       email: claim.contactEmail,
+      event: run.triggerContext.eventProperties,
       fields: claim.contactFields,
       legalFooter: claim.legalFooter,
       locale: claim.recipientLocale,
@@ -1229,6 +1268,22 @@ const advanceWaitingRun = (
       return false;
     }
 
+    if (step.kind === "wait_for_event") {
+      if (automations.completeWaitForEventTimeout === undefined) {
+        return false;
+      }
+
+      const transitioned = yield* automations.completeWaitForEventTimeout({
+        expectedWakeAt: run.wakeAt,
+        runId: run.runId,
+        stepId: step.id,
+        timeoutStepId: step.timeoutStepId,
+        versionId: run.versionId,
+      });
+
+      return transitioned && step.timeoutStepId !== null;
+    }
+
     const nextStepId = step.kind === "wait" ? step.nextStepId : null;
 
     const transitioned = yield* automations.completeWaitStep({
@@ -1240,6 +1295,144 @@ const advanceWaitingRun = (
     });
 
     return transitioned && nextStepId !== null;
+  });
+
+const executeWaitForEventStep = (
+  run: LoadedAutomationRun,
+  step: Extract<AutomationStep, { readonly kind: "wait_for_event" }>,
+  organizationId: AdvanceAutomationRun["organizationId"]
+) =>
+  Effect.gen(function* runWaitForEventStep() {
+    const automations = yield* Automations;
+
+    if (automations.enterWaitForEventStep === undefined) {
+      return false;
+    }
+
+    const scheduler = yield* Scheduler;
+    const now = yield* DateTime.now;
+    const timeoutAt = computeWakeAt(now, step.timeout);
+
+    const entered = yield* automations.enterWaitForEventStep(
+      {
+        automationId: run.automationId,
+        condition: step.condition,
+        contactId: run.contactId,
+        matchedStepId: step.matchedStepId,
+        runId: run.runId,
+        stepId: step.id,
+        timeoutAt,
+        timeoutStepId: step.timeoutStepId,
+        versionId: run.versionId,
+      },
+      () =>
+        scheduler.schedule(
+          new AdvanceAutomationRun({
+            expectedStepId: step.id,
+            expectedWakeAt: timeoutAt,
+            organizationId,
+            runId: run.runId,
+          }),
+          timeoutAt
+        )
+    );
+
+    if (entered._tag === "matched" || entered._tag === "missing_delivery") {
+      return entered.nextStepId !== null;
+    }
+
+    return false;
+  });
+
+const executeListStep = (
+  run: LoadedAutomationRun,
+  step: Extract<
+    AutomationStep,
+    { readonly kind: "add_to_list" } | { readonly kind: "remove_from_list" }
+  >
+) =>
+  Effect.gen(function* runListStep() {
+    const automations = yield* Automations;
+
+    if (automations.executeListStep === undefined) {
+      return false;
+    }
+
+    const queueOption = yield* Effect.serviceOption(Queue);
+    const organizationId = yield* currentOrganizationId;
+
+    const outcome = yield* automations.executeListStep(
+      {
+        action: step.kind === "add_to_list" ? "add" : "remove",
+        automationId: run.automationId,
+        contactId: run.contactId,
+        listId: step.listId,
+        nextStepId: step.nextStepId,
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+      },
+      step.kind === "add_to_list" && Option.isSome(queueOption)
+        ? () =>
+            Effect.gen(function* enqueueAutoConfirmation() {
+              const claimId = yield* newConfirmationClaimId;
+
+              yield* queueOption.value.enqueue([
+                new SendConfirmationEmail({
+                  claimId,
+                  contactId: run.contactId,
+                  listId: step.listId,
+                  organizationId,
+                }),
+              ]);
+            })
+        : undefined
+    );
+
+    if (
+      step.kind === "add_to_list" &&
+      outcome._tag === "applied" &&
+      outcome.changed &&
+      outcome.pendingConfirmation !== true
+    ) {
+      yield* emitAutomationTrigger(
+        {
+          contactId: run.contactId,
+          kind: "list_joined",
+          listId: step.listId,
+        },
+        {
+          hopDepth: run.hopDepth + 1,
+          sourceAutomationId: run.automationId,
+        }
+      );
+    }
+
+    return step.nextStepId !== null;
+  });
+
+const executeAbSplitStep = (
+  run: LoadedAutomationRun,
+  step: Extract<AutomationStep, { readonly kind: "ab_split" }>
+) =>
+  Effect.gen(function* runAbSplitStep() {
+    const automations = yield* Automations;
+
+    if (automations.executeAbSplitStep === undefined) {
+      return false;
+    }
+
+    const outcome = yield* automations.executeAbSplitStep({
+      automationId: run.automationId,
+      pathAStepId: step.pathAStepId,
+      pathBStepId: step.pathBStepId,
+      percentageA: step.percentageA,
+      runId: run.runId,
+      stepId: step.id,
+      versionId: run.versionId,
+    });
+
+    return outcome.transitioned && outcome.nextStepId !== null;
   });
 
 const executeWaitStep = (
@@ -1418,12 +1611,24 @@ const executeRunningStep = (
     return executeWaitStep(run, step, message.organizationId);
   }
 
+  if (step.kind === "wait_for_event") {
+    return executeWaitForEventStep(run, step, message.organizationId);
+  }
+
   if (step.kind === "branch") {
     return executeBranchStep(run, step);
   }
 
+  if (step.kind === "ab_split") {
+    return executeAbSplitStep(run, step);
+  }
+
   if (step.kind === "add_tag" || step.kind === "remove_tag") {
     return executeTagStep(run, step);
+  }
+
+  if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
+    return executeListStep(run, step);
   }
 
   if (step.kind === "update_field") {

@@ -41,6 +41,9 @@ const MAX_AUTOMATION_NAME_LENGTH = 100;
 /** Maximum number of Steps allowed in a single Automation definition (ADR 0026). */
 export const MAX_AUTOMATION_STEPS = 50;
 
+/** Maximum number of Exit-on-Event Goal conditions per Automation (ADR 0035). */
+export const MAX_AUTOMATION_GOAL_CONDITIONS = 5;
+
 /** Maximum HTML size (in JSON-encoded UTF-8 bytes) per Send Step (256 KiB). */
 export { MAX_CAMPAIGN_HTML_BYTES as MAX_AUTOMATION_SEND_HTML_BYTES } from "../campaigns/campaign-content.ts";
 
@@ -223,29 +226,30 @@ const WaitDurationUnitSchema = Schema.Literals([
   "days",
 ]).annotate({ identifier: "WaitDurationUnit" });
 
-const WaitScheduleSchema = Schema.Union([
-  Schema.Struct({
-    amount: Schema.Int.check(
-      Schema.isGreaterThanOrEqualTo(1, {
-        message: "Wait duration must be at least 1.",
-      }),
-      Schema.isLessThanOrEqualTo(MAX_WAIT_DURATION_BY_UNIT.minutes, {
-        message: `Wait duration must be at most ${MAX_WAIT_DURATION_BY_UNIT.minutes} minutes (365 days).`,
-      })
-    ),
-    kind: Schema.Literal("duration"),
-    unit: WaitDurationUnitSchema,
-  })
-    .check(
-      Schema.makeFilter(
-        (schedule) =>
-          schedule.amount <= MAX_WAIT_DURATION_BY_UNIT[schedule.unit],
-        {
-          message: "Wait duration must be at most 365 days.",
-        }
-      )
+const DurationWaitScheduleSchema = Schema.Struct({
+  amount: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(1, {
+      message: "Wait duration must be at least 1.",
+    }),
+    Schema.isLessThanOrEqualTo(MAX_WAIT_DURATION_BY_UNIT.minutes, {
+      message: `Wait duration must be at most ${MAX_WAIT_DURATION_BY_UNIT.minutes} minutes (365 days).`,
+    })
+  ),
+  kind: Schema.Literal("duration"),
+  unit: WaitDurationUnitSchema,
+})
+  .check(
+    Schema.makeFilter(
+      (schedule) => schedule.amount <= MAX_WAIT_DURATION_BY_UNIT[schedule.unit],
+      {
+        message: "Wait duration must be at most 365 days.",
+      }
     )
-    .annotate({ identifier: "DurationWaitSchedule" }),
+  )
+  .annotate({ identifier: "DurationWaitSchedule" });
+
+const WaitScheduleSchema = Schema.Union([
+  DurationWaitScheduleSchema,
   Schema.Struct({
     kind: Schema.Literal("until"),
     until: Schema.DateTimeUtc,
@@ -266,6 +270,98 @@ const BranchComparisonOperatorSchema = Schema.Literals([
 
 export type BranchComparisonOperator =
   typeof BranchComparisonOperatorSchema.Type;
+
+/** Optional property predicate applied to a Contact Event in a Goal or `wait_for_event` Step. */
+export const EventPropertyFilterSchema = Schema.Struct({
+  operator: BranchComparisonOperatorSchema,
+  propertyKey: EventPropertyKey,
+  value: EventPropertyValueSchema,
+}).annotate({ identifier: "EventPropertyFilter" });
+
+export type EventPropertyFilter = typeof EventPropertyFilterSchema.Type;
+
+const AutomationGoalConditionDraftSchema = Schema.Struct({
+  eventName: EventName,
+  kind: Schema.Literal("event_recorded"),
+  propertyFilter: Schema.optionalKey(Schema.NullOr(EventPropertyFilterSchema)),
+}).annotate({ identifier: "AutomationGoalConditionDraft" });
+
+const AutomationGoalConditionSchema = Schema.Struct({
+  eventName: EventName,
+  kind: Schema.Literal("event_recorded"),
+  propertyFilter: Schema.NullOr(EventPropertyFilterSchema),
+}).annotate({ identifier: "AutomationGoalCondition" });
+
+export type AutomationGoalCondition = typeof AutomationGoalConditionSchema.Type;
+
+const AutomationGoalDraftSchema = Schema.Struct({
+  conditions: Schema.Array(AutomationGoalConditionDraftSchema).check(
+    Schema.isMinLength(1, {
+      message: "Add at least one goal event condition.",
+    }),
+    Schema.isMaxLength(MAX_AUTOMATION_GOAL_CONDITIONS, {
+      message: `Use at most ${MAX_AUTOMATION_GOAL_CONDITIONS} goal event conditions.`,
+    })
+  ),
+}).annotate({ identifier: "AutomationGoalDraft" });
+
+/**
+ * Optional Exit-on-Event Goal attached to an Automation definition or frozen
+ * version (ADR 0035). When any listed condition matches an incoming Contact
+ * Event, active and waiting Runs exit immediately with `exitReason: "goal_met"`.
+ */
+export const AutomationGoalSchema = Schema.Struct({
+  conditions: Schema.Array(AutomationGoalConditionSchema).check(
+    Schema.isMinLength(1, {
+      message: "Add at least one goal event condition.",
+    }),
+    Schema.isMaxLength(MAX_AUTOMATION_GOAL_CONDITIONS, {
+      message: `Use at most ${MAX_AUTOMATION_GOAL_CONDITIONS} goal event conditions.`,
+    })
+  ),
+}).annotate({ identifier: "AutomationGoal" });
+
+export type AutomationGoal = typeof AutomationGoalSchema.Type;
+
+const WaitForEventConditionDraftSchema = Schema.Union([
+  Schema.Struct({
+    eventName: EventName,
+    kind: Schema.Literal("event_recorded"),
+    propertyFilter: Schema.optionalKey(
+      Schema.NullOr(EventPropertyFilterSchema)
+    ),
+  }).annotate({ identifier: "WaitForEventRecordedConditionDraft" }),
+  Schema.Struct({
+    kind: Schema.Literal("clicked_step"),
+    stepId: StepIdSchema,
+    url: Schema.NullOr(TriggerUrlSchema),
+  }).annotate({ identifier: "WaitForClickedStepCondition" }),
+  Schema.Struct({
+    excludeMachineOpens: Schema.Boolean,
+    kind: Schema.Literal("opened_step"),
+    stepId: StepIdSchema,
+  }).annotate({ identifier: "WaitForOpenedStepCondition" }),
+]).annotate({ identifier: "WaitForEventConditionDraft" });
+
+const WaitForEventConditionSchema = Schema.Union([
+  Schema.Struct({
+    eventName: EventName,
+    kind: Schema.Literal("event_recorded"),
+    propertyFilter: Schema.NullOr(EventPropertyFilterSchema),
+  }).annotate({ identifier: "WaitForEventRecordedCondition" }),
+  Schema.Struct({
+    kind: Schema.Literal("clicked_step"),
+    stepId: StepIdSchema,
+    url: Schema.NullOr(TriggerUrlSchema),
+  }).annotate({ identifier: "WaitForClickedStepCondition" }),
+  Schema.Struct({
+    excludeMachineOpens: Schema.Boolean,
+    kind: Schema.Literal("opened_step"),
+    stepId: StepIdSchema,
+  }).annotate({ identifier: "WaitForOpenedStepCondition" }),
+]).annotate({ identifier: "WaitForEventCondition" });
+
+export type WaitForEventCondition = typeof WaitForEventConditionSchema.Type;
 
 const BranchConditionSchema = Schema.Union([
   Schema.Struct({
@@ -397,6 +493,53 @@ const AutomationUpdateFieldStepSchema = Schema.Struct({
   value: Schema.NullOr(FieldValueScalarSchema),
 }).annotate({ identifier: "AutomationUpdateFieldStep" });
 
+const AutomationWaitForEventStepDraftSchema = Schema.Struct({
+  condition: WaitForEventConditionDraftSchema,
+  id: StepIdSchema,
+  kind: Schema.Literal("wait_for_event"),
+  matchedStepId: Schema.NullOr(StepIdSchema),
+  timeout: DurationWaitScheduleSchema,
+  timeoutStepId: Schema.NullOr(StepIdSchema),
+}).annotate({ identifier: "AutomationWaitForEventStepDraft" });
+
+const AutomationWaitForEventStepSchema = Schema.Struct({
+  condition: WaitForEventConditionSchema,
+  id: StepIdSchema,
+  kind: Schema.Literal("wait_for_event"),
+  matchedStepId: Schema.NullOr(StepIdSchema),
+  timeout: DurationWaitScheduleSchema,
+  timeoutStepId: Schema.NullOr(StepIdSchema),
+}).annotate({ identifier: "AutomationWaitForEventStep" });
+
+const AutomationAddToListStepSchema = Schema.Struct({
+  id: StepIdSchema,
+  kind: Schema.Literal("add_to_list"),
+  listId: ListIdSchema,
+  nextStepId: Schema.NullOr(StepIdSchema),
+}).annotate({ identifier: "AutomationAddToListStep" });
+
+const AutomationRemoveFromListStepSchema = Schema.Struct({
+  id: StepIdSchema,
+  kind: Schema.Literal("remove_from_list"),
+  listId: ListIdSchema,
+  nextStepId: Schema.NullOr(StepIdSchema),
+}).annotate({ identifier: "AutomationRemoveFromListStep" });
+
+const AutomationAbSplitStepSchema = Schema.Struct({
+  id: StepIdSchema,
+  kind: Schema.Literal("ab_split"),
+  pathAStepId: Schema.NullOr(StepIdSchema),
+  pathBStepId: Schema.NullOr(StepIdSchema),
+  percentageA: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(1, {
+      message: "Path A percentage must be at least 1%.",
+    }),
+    Schema.isLessThanOrEqualTo(99, {
+      message: "Path A percentage must be at most 99%.",
+    })
+  ),
+}).annotate({ identifier: "AutomationAbSplitStep" });
+
 const AutomationExitStepSchema = Schema.Struct({
   id: StepIdSchema,
   kind: Schema.Literal("exit"),
@@ -405,20 +548,28 @@ const AutomationExitStepSchema = Schema.Struct({
 const AutomationStepDraftSchema = Schema.Union([
   AutomationSendStepDraftSchema,
   AutomationWaitStepSchema,
+  AutomationWaitForEventStepDraftSchema,
   AutomationBranchStepSchema,
+  AutomationAbSplitStepSchema,
   AutomationAddTagStepSchema,
   AutomationRemoveTagStepSchema,
+  AutomationAddToListStepSchema,
+  AutomationRemoveFromListStepSchema,
   AutomationUpdateFieldStepSchema,
   AutomationExitStepSchema,
 ]).annotate({ identifier: "AutomationStepDraft" });
 
-/** Any supported Step in an Automation flow (ADR 0026). */
+/** Any supported Step in an Automation flow (ADR 0026, ADR 0035). */
 export const AutomationStepSchema = Schema.Union([
   AutomationSendStepSchema,
   AutomationWaitStepSchema,
+  AutomationWaitForEventStepSchema,
   AutomationBranchStepSchema,
+  AutomationAbSplitStepSchema,
   AutomationAddTagStepSchema,
   AutomationRemoveTagStepSchema,
+  AutomationAddToListStepSchema,
+  AutomationRemoveFromListStepSchema,
   AutomationUpdateFieldStepSchema,
   AutomationExitStepSchema,
 ]).annotate({ identifier: "AutomationStep" });
@@ -427,6 +578,7 @@ export type AutomationStep = typeof AutomationStepSchema.Type;
 
 const AutomationDefinitionDraftSchema = Schema.Struct({
   entryStepId: Schema.NullOr(StepIdSchema),
+  goal: Schema.optionalKey(Schema.NullOr(AutomationGoalDraftSchema)),
   steps: Schema.Array(AutomationStepDraftSchema).check(
     Schema.isMaxLength(MAX_AUTOMATION_STEPS, {
       message: `An automation may have at most ${MAX_AUTOMATION_STEPS} steps.`,
@@ -437,9 +589,10 @@ const AutomationDefinitionDraftSchema = Schema.Struct({
 
 type AutomationDefinitionDraft = typeof AutomationDefinitionDraftSchema.Type;
 
-/** The full flow definition (Trigger, entry Step, and acyclic Step graph). */
+/** The full flow definition (Trigger, optional Goal, entry Step, and acyclic Step graph). */
 export const AutomationDefinitionSchema = Schema.Struct({
   entryStepId: Schema.NullOr(StepIdSchema),
+  goal: Schema.optionalKey(Schema.NullOr(AutomationGoalSchema)),
   steps: Schema.Array(AutomationStepSchema).check(
     Schema.isMaxLength(MAX_AUTOMATION_STEPS, {
       message: `An automation may have at most ${MAX_AUTOMATION_STEPS} steps.`,
@@ -502,6 +655,30 @@ const outgoingEdgesOf = (step: AnyAutomationStep) => {
     return edges;
   }
 
+  if (step.kind === "wait_for_event") {
+    if (step.matchedStepId !== null) {
+      edges.push(step.matchedStepId);
+    }
+
+    if (step.timeoutStepId !== null) {
+      edges.push(step.timeoutStepId);
+    }
+
+    return edges;
+  }
+
+  if (step.kind === "ab_split") {
+    if (step.pathAStepId !== null) {
+      edges.push(step.pathAStepId);
+    }
+
+    if (step.pathBStepId !== null) {
+      edges.push(step.pathBStepId);
+    }
+
+    return edges;
+  }
+
   if (step.nextStepId !== null) {
     edges.push(step.nextStepId);
   }
@@ -544,21 +721,60 @@ const isStrictlyReachable = (
   return false;
 };
 
-const validateBranchOperatorValue = (
-  stepId: StepId,
+const validateOperatorValueFor = (
+  label: string,
   operator: BranchComparisonOperator,
   value: string | number | boolean | null
 ) => {
   if (operator === "is_set" || operator === "is_empty") {
     if (value !== null) {
-      return `Branch step "${stepId}" must omit value (use null) for operator "${operator}".`;
+      return `${label} must omit value (use null) for operator "${operator}".`;
     }
 
     return null;
   }
 
   if (value === null) {
-    return `Branch step "${stepId}" requires a non-null value for operator "${operator}".`;
+    return `${label} requires a non-null value for operator "${operator}".`;
+  }
+
+  return null;
+};
+
+const validateBranchOperatorValue = (
+  stepId: StepId,
+  operator: BranchComparisonOperator,
+  value: string | number | boolean | null
+) => validateOperatorValueFor(`Branch step "${stepId}"`, operator, value);
+
+const validateGoalConditions = (
+  goal: typeof AutomationGoalDraftSchema.Type | null | undefined
+) => {
+  if (goal === undefined || goal === null) {
+    return null;
+  }
+
+  if (
+    goal.conditions.length === 0 ||
+    goal.conditions.length > MAX_AUTOMATION_GOAL_CONDITIONS
+  ) {
+    return `Goal must include between 1 and ${MAX_AUTOMATION_GOAL_CONDITIONS} event conditions.`;
+  }
+
+  for (const condition of goal.conditions) {
+    const filter = condition.propertyFilter;
+
+    if (filter !== undefined && filter !== null) {
+      const error = validateOperatorValueFor(
+        `Goal event "${condition.eventName}"`,
+        filter.operator,
+        filter.value
+      );
+
+      if (error !== null) {
+        return error;
+      }
+    }
   }
 
   return null;
@@ -673,45 +889,115 @@ const findUnreachableStep = (
   return null;
 };
 
-const validateBranchSteps = (
+const validateEarlierSendReference = (
+  label: string,
+  stepId: StepId,
+  targetStepId: StepId,
+  byId: ReadonlyMap<StepId, AnyAutomationStep>,
+  edgesById: ReadonlyMap<StepId, readonly StepId[]>
+) => {
+  const referenced = byId.get(targetStepId);
+
+  if (referenced === undefined) {
+    return `${label} "${stepId}" references unknown step "${targetStepId}".`;
+  }
+
+  if (referenced.kind !== "send") {
+    return `${label} "${stepId}" must reference a send step, not "${referenced.kind}".`;
+  }
+
+  if (!isStrictlyReachable(targetStepId, stepId, edgesById)) {
+    return `${label} "${stepId}" can only reference an earlier send step ("${targetStepId}" does not precede it).`;
+  }
+
+  return null;
+};
+
+const validateBranchAndWaitSteps = (
   steps: readonly AnyAutomationStep[],
   byId: ReadonlyMap<StepId, AnyAutomationStep>,
   edgesById: ReadonlyMap<StepId, readonly StepId[]>
 ) => {
   for (const step of steps) {
-    if (step.kind !== "branch") {
+    if (step.kind === "branch") {
+      const { condition } = step;
+
+      if (
+        condition.kind === "clicked_step" ||
+        condition.kind === "opened_step"
+      ) {
+        const refError = validateEarlierSendReference(
+          "Branch step",
+          step.id,
+          condition.stepId,
+          byId,
+          edgesById
+        );
+
+        if (refError !== null) {
+          return refError;
+        }
+      } else if (
+        condition.kind === "field_value" ||
+        condition.kind === "event_property"
+      ) {
+        const opError = validateBranchOperatorValue(
+          step.id,
+          condition.operator,
+          condition.value
+        );
+
+        if (opError !== null) {
+          return opError;
+        }
+      }
+
       continue;
     }
 
-    const { condition } = step;
+    if (step.kind === "wait_for_event") {
+      const { condition } = step;
 
-    if (condition.kind === "clicked_step" || condition.kind === "opened_step") {
-      const referenced = byId.get(condition.stepId);
+      if (
+        condition.kind === "clicked_step" ||
+        condition.kind === "opened_step"
+      ) {
+        const refError = validateEarlierSendReference(
+          "Wait for event step",
+          step.id,
+          condition.stepId,
+          byId,
+          edgesById
+        );
 
-      if (referenced === undefined) {
-        return `Branch step "${step.id}" references unknown step "${condition.stepId}".`;
+        if (refError !== null) {
+          return refError;
+        }
+      } else if (
+        condition.propertyFilter !== undefined &&
+        condition.propertyFilter !== null
+      ) {
+        const opError = validateOperatorValueFor(
+          `Wait for event step "${step.id}"`,
+          condition.propertyFilter.operator,
+          condition.propertyFilter.value
+        );
+
+        if (opError !== null) {
+          return opError;
+        }
       }
 
-      if (referenced.kind !== "send") {
-        return `Branch step "${step.id}" must reference a send step, not "${referenced.kind}".`;
-      }
+      continue;
+    }
 
-      if (!isStrictlyReachable(condition.stepId, step.id, edgesById)) {
-        return `Branch step "${step.id}" can only check an earlier send step ("${condition.stepId}" does not precede it).`;
-      }
-    } else if (
-      condition.kind === "field_value" ||
-      condition.kind === "event_property"
+    if (
+      step.kind === "ab_split" &&
+      (!Number.isInteger(step.percentageA) ||
+        step.percentageA < 1 ||
+        step.percentageA > 99)
     ) {
-      const opError = validateBranchOperatorValue(
-        step.id,
-        condition.operator,
-        condition.value
-      );
-
-      if (opError !== null) {
-        return opError;
-      }
+      return `A/B split step "${step.id}" must use an integer Path A percentage between 1 and 99.`;
     }
   }
 
@@ -734,6 +1020,12 @@ export const validateAutomationDefinition = (
   definition: AutomationDefinitionDraft,
   options?: { readonly requireSteps?: boolean }
 ) => {
+  const goalError = validateGoalConditions(definition.goal);
+
+  if (goalError !== null) {
+    return { message: goalError, ok: false as const };
+  }
+
   if (definition.steps.length > MAX_AUTOMATION_STEPS) {
     return {
       message: `An automation may have at most ${MAX_AUTOMATION_STEPS} steps.`,
@@ -805,7 +1097,7 @@ export const validateAutomationDefinition = (
     };
   }
 
-  const branchError = validateBranchSteps(
+  const branchError = validateBranchAndWaitSteps(
     definition.steps,
     indexed.byId,
     edgeResult.edgesById
@@ -848,6 +1140,11 @@ export const collectAutomationReferences = (
       }
     } else if (step.kind === "add_tag" || step.kind === "remove_tag") {
       tagIds.add(step.tagId);
+    } else if (
+      step.kind === "add_to_list" ||
+      step.kind === "remove_from_list"
+    ) {
+      listIds.add(step.listId);
     } else if (step.kind === "update_field") {
       fieldKeys.add(step.fieldKey);
     } else if (step.kind === "branch") {

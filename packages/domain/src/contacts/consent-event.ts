@@ -147,6 +147,7 @@ const ConsentEventSourceSchema = Schema.Literals([
   "one-click",
   "api",
   "incoming-webhook",
+  "automation",
 ]);
 
 export type ConsentEventSource = typeof ConsentEventSourceSchema.Type;

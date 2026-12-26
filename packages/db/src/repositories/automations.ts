@@ -13,6 +13,7 @@ import {
   DEFAULT_STEP_COUNT_FLUSH_INTERVAL,
   makeStepCountManager,
 } from "./automations/step-counts.ts";
+import { makeV2StepMethods } from "./automations/v2-steps.ts";
 
 /**
  * Builds the Core Automations Postgres repository, scoped to
@@ -68,6 +69,12 @@ export const makeAutomationsLive = (config?: {
           applyStepCountDelta,
           db,
           decodedVersions,
+          withCommittedStepCounts,
+          withRandom,
+        }),
+        ...makeV2StepMethods({
+          applyStepCountDelta,
+          db,
           withCommittedStepCounts,
           withRandom,
         }),

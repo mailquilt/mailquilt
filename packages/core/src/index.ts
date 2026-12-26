@@ -33,15 +33,21 @@ export {
 } from "./automations/automations.ts";
 
 export type {
+  AutomationDeliveryInteractionSignal,
   AutomationTriggerSignal,
   EnrolledAutomationRun,
+  EnterWaitForEventResult,
+  ListStepOutcome,
   LoadedAutomationRun,
   MutationStepOutcome,
   PublishAutomationResult,
   ResumedAutomationRun,
   SendStepClaimResult,
   SendStepPreflightResult,
+  WokenAutomationRun,
 } from "./automations/automations.ts";
+
+export { plainTextOf } from "./shared/plain-text.ts";
 
 export {
   AddressVerifier,

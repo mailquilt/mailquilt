@@ -894,7 +894,7 @@ export const subscriptions = pgTable(
     ),
     check(
       "subscriptions_consent_source_check",
-      sql`${table.consentSource} in ('api', 'double-opt-in', 'import', 'incoming-webhook', 'member', 'preferences', 'signup-form')`
+      sql`${table.consentSource} in ('api', 'automation', 'double-opt-in', 'import', 'incoming-webhook', 'member', 'preferences', 'signup-form')`
     ),
     check(
       "subscriptions_consent_pair_check",
@@ -1024,7 +1024,7 @@ export const contactConsentEvents = pgTable(
     ),
     check(
       "contact_consent_events_source_check",
-      sql`${table.source} in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook')`
+      sql`${table.source} in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation')`
     ),
     check(
       "contact_consent_events_utm_object_check",
@@ -2995,6 +2995,7 @@ export const automationVersions = pgTable(
     automationId: text("automation_id").notNull(),
     versionNumber: integer("version_number").notNull(),
     trigger: jsonb("trigger").notNull(),
+    goal: jsonb("goal"),
     entryStepId: text("entry_step_id").notNull(),
     steps: jsonb("steps").notNull(),
     createdAt: createdAt(),
@@ -3026,6 +3027,10 @@ export const automationVersions = pgTable(
       "automation_versions_entry_step_id_check",
       sql`char_length(${table.entryStepId}) between 1 and 64`
     ),
+    check(
+      "automation_versions_goal_object_check",
+      sql`${table.goal} is null or jsonb_typeof(${table.goal}) = 'object'`
+    ),
   ]
 );
 
@@ -3054,6 +3059,8 @@ export const automationRuns = pgTable(
       .notNull()
       .defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    exitReason: text("exit_reason"),
+    exitDetail: text("exit_detail"),
     historyPrunedAt: timestamp("history_pruned_at", { withTimezone: true }),
     updatedAt: updatedAt(),
   },
@@ -3075,6 +3082,9 @@ export const automationRuns = pgTable(
       table.organizationId,
       table.contactId
     ),
+    index("automation_runs_org_contact_active_idx")
+      .on(table.organizationId, table.contactId, table.id)
+      .where(sql`${table.status} in ('running', 'waiting')`),
     index("automation_runs_org_automation_contact_status_idx").on(
       table.organizationId,
       table.automationId,
@@ -3121,6 +3131,18 @@ export const automationRuns = pgTable(
     check(
       "automation_runs_completed_at_check",
       sql`(${table.status} in ('completed', 'exited', 'failed')) = (${table.completedAt} is not null)`
+    ),
+    check(
+      "automation_runs_exit_reason_check",
+      sql`${table.exitReason} is null or ${table.exitReason} in ('exit_step', 'goal_met', 'consent_blocked', 'archived')`
+    ),
+    check(
+      "automation_runs_exit_reason_status_check",
+      sql`${table.exitReason} is null or ${table.status} = 'exited'`
+    ),
+    check(
+      "automation_runs_exit_detail_status_check",
+      sql`${table.exitDetail} is null or ${table.status} = 'exited'`
     ),
     check(
       "automation_runs_trigger_context_object_check",
@@ -3188,6 +3210,7 @@ export const automationDeliveries = pgTable(
     organizationId: text("organization_id").notNull(),
     runId: text("run_id").notNull(),
     stepId: text("step_id").notNull(),
+    deliveryId: text("delivery_id"),
     contactId: text("contact_id").notNull(),
     email: text("email").notNull(),
     providerMessageId: text("provider_message_id"),
@@ -3222,6 +3245,9 @@ export const automationDeliveries = pgTable(
       table.organizationId,
       table.contactId
     ),
+    uniqueIndex("automation_deliveries_org_delivery_id_idx")
+      .on(table.organizationId, table.deliveryId)
+      .where(sql`${table.deliveryId} is not null`),
     index("automation_deliveries_provider_message_id_idx")
       .on(table.organizationId, table.providerMessageId)
       .where(sql`${table.providerMessageId} is not null`),
@@ -3233,6 +3259,94 @@ export const automationDeliveries = pgTable(
       foreignColumns: [automationRuns.organizationId, automationRuns.id],
       name: "automation_deliveries_run_fkey",
     }).onDelete("cascade"),
+  ]
+);
+
+/**
+ * Active `wait_for_event` registrations keyed by `run_id` (ADR 0035). At most
+ * one active event wait exists per Automation Run; deleting the row inside a
+ * `SELECT ... FOR UPDATE` transaction on `automation_runs` guarantees atomic
+ * single-winner resolution between event arrival, timeout jobs, Goal exits,
+ * and archiving. Delivery-based waits correlate strictly on
+ * `(contact_id, run_id, delivery_id)`.
+ */
+export const automationRunWaits = pgTable(
+  "automation_run_waits",
+  {
+    runId: text("run_id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    automationId: text("automation_id").notNull(),
+    versionId: text("version_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    stepId: text("step_id").notNull(),
+    conditionKind: text("condition_kind").notNull(),
+    eventName: text("event_name"),
+    targetStepId: text("target_step_id"),
+    deliveryId: text("delivery_id"),
+    url: text("url"),
+    excludeMachineOpens: boolean("exclude_machine_opens")
+      .notNull()
+      .default(true),
+    propertyFilter: jsonb("property_filter"),
+    matchedStepId: text("matched_step_id"),
+    timeoutStepId: text("timeout_step_id"),
+    timeoutAt: timestamp("timeout_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("automation_run_waits_organization_id_run_id_idx").on(
+      table.organizationId,
+      table.runId
+    ),
+    index("automation_run_waits_organization_id_automation_id_idx").on(
+      table.organizationId,
+      table.automationId
+    ),
+    index("automation_run_waits_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
+    index("automation_run_waits_org_contact_event_idx")
+      .on(table.organizationId, table.contactId, table.eventName)
+      .where(sql`${table.conditionKind} = 'event_recorded'`),
+    index("automation_run_waits_org_delivery_idx")
+      .on(table.organizationId, table.contactId, table.runId, table.deliveryId)
+      .where(sql`${table.deliveryId} is not null`),
+    foreignKey({
+      columns: [table.organizationId, table.runId],
+      foreignColumns: [automationRuns.organizationId, automationRuns.id],
+      name: "automation_run_waits_run_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.automationId],
+      foreignColumns: [automations.organizationId, automations.id],
+      name: "automation_run_waits_automation_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "automation_run_waits_contact_fkey",
+    }).onDelete("cascade"),
+    check(
+      "automation_run_waits_condition_kind_check",
+      sql`${table.conditionKind} in ('event_recorded', 'clicked_step', 'opened_step')`
+    ),
+    check(
+      "automation_run_waits_event_name_check",
+      sql`(${table.conditionKind} = 'event_recorded') = (${table.eventName} is not null)`
+    ),
+    check(
+      "automation_run_waits_delivery_pair_check",
+      sql`(${table.targetStepId} is null) = (${table.deliveryId} is null) and (${table.conditionKind} in ('clicked_step', 'opened_step')) = (${table.targetStepId} is not null)`
+    ),
+    check(
+      "automation_run_waits_url_check",
+      sql`${table.url} is null or ${table.conditionKind} = 'clicked_step'`
+    ),
+    check(
+      "automation_run_waits_property_filter_check",
+      sql`${table.propertyFilter} is null or (${table.conditionKind} = 'event_recorded' and jsonb_typeof(${table.propertyFilter}) = 'object')`
+    ),
   ]
 );
 

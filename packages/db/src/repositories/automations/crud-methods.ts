@@ -736,9 +736,17 @@ export const makeCrudMethods = (deps: {
                       and ar.status in ('running', 'waiting', 'paused')
                     for update
                   ),
+                  deleted_waits as (
+                    delete from automation_run_waits arw
+                    using doomed d
+                    where arw.organization_id = ${organization}
+                      and arw.run_id = d.id
+                  ),
                   updated as (
                     update automation_runs ar
                     set status = 'exited',
+                      exit_reason = 'archived',
+                      exit_detail = 'Automation was archived.',
                       wake_at = null,
                       completed_at = now(),
                       updated_at = now()
@@ -864,6 +872,8 @@ export const makeCrudMethods = (deps: {
                       contactEmail: contacts.email,
                       contactId: automationRuns.contactId,
                       currentStepId: automationRuns.currentStepId,
+                      exitDetail: automationRuns.exitDetail,
+                      exitReason: automationRuns.exitReason,
                       hopDepth: automationRuns.hopDepth,
                       id: automationRuns.id,
                       startedAt: automationRuns.startedAt,
@@ -910,6 +920,8 @@ export const makeCrudMethods = (deps: {
                     contactEmail: row.contactEmail,
                     contactId: row.contactId,
                     currentStepId: row.currentStepId,
+                    exitDetail: row.exitDetail,
+                    exitReason: row.exitReason,
                     hopDepth: row.hopDepth,
                     id: row.id,
                     startedAt: DateTime.fromDateUnsafe(row.startedAt),

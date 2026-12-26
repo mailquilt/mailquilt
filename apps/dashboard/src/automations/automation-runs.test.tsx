@@ -622,6 +622,7 @@ const EventTriggerInspectorHarness = () => {
       onClose={() => false}
       onDeleteStep={() => {}}
       onMoveStep={() => {}}
+      onUpdateGoal={() => {}}
       onUpdateStep={(step) =>
         setDefinition((prev) => ({
           ...prev,
@@ -651,6 +652,7 @@ const EventBranchInspectorHarness = () => {
       onClose={() => false}
       onDeleteStep={() => {}}
       onMoveStep={() => {}}
+      onUpdateGoal={() => {}}
       onUpdateStep={(step) =>
         setDefinition((prev) => ({
           ...prev,

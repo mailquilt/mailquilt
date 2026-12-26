@@ -4,7 +4,7 @@ import type {
   SendStepClaimResult,
   SendStepPreflightResult,
 } from "@repo/core";
-import { resolveRecipientLocale } from "@repo/domain";
+import { newAutomationDeliveryId, resolveRecipientLocale } from "@repo/domain";
 import type {
   AutomationId,
   AutomationTrigger,
@@ -15,7 +15,7 @@ import type {
 import { and, eq, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect } from "effect";
-import type { SecureRandom } from "effect/crypto";
+import { SecureRandom } from "effect/crypto";
 
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
 import { suppressAddressForFeedback } from "../../helpers/suppression-rules.ts";
@@ -391,6 +391,8 @@ export const makeSendMethods = (deps: {
           .execute(sql`
             update automation_runs
             set status = 'exited',
+              exit_reason = 'consent_blocked',
+              exit_detail = 'Contact no longer consents, opted out, or is suppressed.',
               current_step_id = null,
               wake_at = null,
               completed_at = now(),
@@ -586,6 +588,10 @@ export const makeSendMethods = (deps: {
 
               const sentAtIso = DateTime.formatIso(input.sentAt);
 
+              const deliveryId = yield* newAutomationDeliveryId.pipe(
+                Effect.provideService(SecureRandom.SecureRandom, random)
+              );
+
               const messageId =
                 input.providerMessageId.length > 0
                   ? input.providerMessageId
@@ -610,6 +616,7 @@ export const makeSendMethods = (deps: {
                             organization_id,
                             run_id,
                             step_id,
+                            delivery_id,
                             contact_id,
                             email,
                             provider_message_id,
@@ -619,6 +626,7 @@ export const makeSendMethods = (deps: {
                             ${organization},
                             ${input.runId},
                             ${input.stepId},
+                            ${deliveryId},
                             ${input.contactId},
                             ${input.contactEmail},
                             ${messageId},
@@ -688,6 +696,7 @@ export const makeSendMethods = (deps: {
                             organization_id,
                             run_id,
                             step_id,
+                            delivery_id,
                             contact_id,
                             email,
                             provider_message_id,
@@ -697,6 +706,7 @@ export const makeSendMethods = (deps: {
                             ${organization},
                             ${input.runId},
                             ${input.stepId},
+                            ${deliveryId},
                             ${input.contactId},
                             ${input.contactEmail},
                             ${messageId},

@@ -1,0 +1,1119 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4ea7e226-b747-47f8-97c3-8b8e6d96d18b",
+  "prevIds": ["e6af0fec-6f98-4789-8d1c-f20c67cedcf3"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "automation_run_waits"],
+      "writes": [
+        "s|tbl|public.automation_run_waits",
+        "n|tbl|public.automation_run_waits",
+        "e|tbl|public.automation_run_waits",
+        "n|rel|public.automation_run_waits",
+        "n|type|public.automation_run_waits",
+        "n|rel|public.automation_run_waits_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_deliveries",
+        "delivery_id"
+      ],
+      "writes": [
+        "s|col|public.automation_deliveries.delivery_id",
+        "n|col|public.automation_deliveries.delivery_id",
+        "e|col|public.automation_deliveries.delivery_id"
+      ],
+      "reads": ["n|tbl|public.automation_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "automation_runs", "exit_reason"],
+      "writes": [
+        "s|col|public.automation_runs.exit_reason",
+        "n|col|public.automation_runs.exit_reason",
+        "e|col|public.automation_runs.exit_reason"
+      ],
+      "reads": ["n|tbl|public.automation_runs", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "automation_runs", "exit_detail"],
+      "writes": [
+        "s|col|public.automation_runs.exit_detail",
+        "n|col|public.automation_runs.exit_detail",
+        "e|col|public.automation_runs.exit_detail"
+      ],
+      "reads": ["n|tbl|public.automation_runs", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "automation_versions", "goal"],
+      "writes": [
+        "s|col|public.automation_versions.goal",
+        "n|col|public.automation_versions.goal",
+        "e|col|public.automation_versions.goal"
+      ],
+      "reads": ["n|tbl|public.automation_versions", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_deliveries",
+        "automation_deliveries_org_delivery_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_deliveries_org_delivery_id_idx",
+        "n|idx|public.automation_deliveries_org_delivery_id_idx",
+        "e|idx|public.automation_deliveries_org_delivery_id_idx",
+        "n|rel|public.automation_deliveries_org_delivery_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_deliveries",
+        "n|sch|public",
+        "n|col|public.automation_deliveries.organization_id",
+        "n|col|public.automation_deliveries.delivery_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_run_waits",
+        "automation_run_waits_organization_id_run_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_run_waits_organization_id_run_id_idx",
+        "n|idx|public.automation_run_waits_organization_id_run_id_idx",
+        "e|idx|public.automation_run_waits_organization_id_run_id_idx",
+        "n|rel|public.automation_run_waits_organization_id_run_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.run_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_run_waits",
+        "automation_run_waits_organization_id_automation_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_run_waits_organization_id_automation_id_idx",
+        "n|idx|public.automation_run_waits_organization_id_automation_id_idx",
+        "e|idx|public.automation_run_waits_organization_id_automation_id_idx",
+        "n|rel|public.automation_run_waits_organization_id_automation_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.automation_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_run_waits",
+        "automation_run_waits_organization_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_run_waits_organization_id_contact_id_idx",
+        "n|idx|public.automation_run_waits_organization_id_contact_id_idx",
+        "e|idx|public.automation_run_waits_organization_id_contact_id_idx",
+        "n|rel|public.automation_run_waits_organization_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_run_waits",
+        "automation_run_waits_org_contact_event_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_run_waits_org_contact_event_idx",
+        "n|idx|public.automation_run_waits_org_contact_event_idx",
+        "e|idx|public.automation_run_waits_org_contact_event_idx",
+        "n|rel|public.automation_run_waits_org_contact_event_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.contact_id",
+        "n|col|public.automation_run_waits.event_name"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_run_waits",
+        "automation_run_waits_org_delivery_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_run_waits_org_delivery_idx",
+        "n|idx|public.automation_run_waits_org_delivery_idx",
+        "e|idx|public.automation_run_waits_org_delivery_idx",
+        "n|rel|public.automation_run_waits_org_delivery_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.contact_id",
+        "n|col|public.automation_run_waits.run_id",
+        "n|col|public.automation_run_waits.delivery_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_runs",
+        "automation_runs_org_contact_active_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_runs_org_contact_active_idx",
+        "n|idx|public.automation_runs_org_contact_active_idx",
+        "e|idx|public.automation_runs_org_contact_active_idx",
+        "n|rel|public.automation_runs_org_contact_active_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.contact_id",
+        "n|col|public.automation_runs.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_run_waits"],
+      "writes": [
+        "s|fk|public.automation_run_waits.automation_run_waits_run_fkey",
+        "n|fk|public.automation_run_waits.automation_run_waits_run_fkey",
+        "e|fk|public.automation_run_waits.automation_run_waits_run_fkey",
+        "n|con|public.automation_run_waits.automation_run_waits_run_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.run_id",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.id",
+        "e|uniqueness|public.automation_runs.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_run_waits"],
+      "writes": [
+        "s|fk|public.automation_run_waits.automation_run_waits_automation_fkey",
+        "n|fk|public.automation_run_waits.automation_run_waits_automation_fkey",
+        "e|fk|public.automation_run_waits.automation_run_waits_automation_fkey",
+        "n|con|public.automation_run_waits.automation_run_waits_automation_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.automation_id",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.id",
+        "e|uniqueness|public.automations.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_run_waits"],
+      "writes": [
+        "s|fk|public.automation_run_waits.automation_run_waits_contact_fkey",
+        "n|fk|public.automation_run_waits.automation_run_waits_contact_fkey",
+        "e|fk|public.automation_run_waits.automation_run_waits_contact_fkey",
+        "n|con|public.automation_run_waits.automation_run_waits_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_waits",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.automation_run_waits.organization_id",
+        "n|col|public.automation_run_waits.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|ck|public.automation_runs.automation_runs_exit_reason_check",
+        "n|ck|public.automation_runs.automation_runs_exit_reason_check",
+        "e|ck|public.automation_runs.automation_runs_exit_reason_check",
+        "n|con|public.automation_runs.automation_runs_exit_reason_check"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.exit_reason"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|ck|public.automation_runs.automation_runs_exit_reason_status_check",
+        "n|ck|public.automation_runs.automation_runs_exit_reason_status_check",
+        "e|ck|public.automation_runs.automation_runs_exit_reason_status_check",
+        "n|con|public.automation_runs.automation_runs_exit_reason_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.exit_reason",
+        "n|col|public.automation_runs.status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|ck|public.automation_runs.automation_runs_exit_detail_status_check",
+        "n|ck|public.automation_runs.automation_runs_exit_detail_status_check",
+        "e|ck|public.automation_runs.automation_runs_exit_detail_status_check",
+        "n|con|public.automation_runs.automation_runs_exit_detail_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.exit_detail",
+        "n|col|public.automation_runs.status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "automation_versions"],
+      "writes": [
+        "s|ck|public.automation_versions.automation_versions_goal_object_check",
+        "n|ck|public.automation_versions.automation_versions_goal_object_check",
+        "e|ck|public.automation_versions.automation_versions_goal_object_check",
+        "n|con|public.automation_versions.automation_versions_goal_object_check"
+      ],
+      "reads": [
+        "n|tbl|public.automation_versions",
+        "n|sch|public",
+        "n|col|public.automation_versions.goal"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "subscriptions"],
+      "writes": [
+        "s|ck|public.subscriptions.subscriptions_consent_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|col|public.subscriptions.consent_source",
+        "e|col|public.subscriptions.consent_source"
+      ],
+      "sqlHash": "e349aefd8b57de46"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.source",
+        "e|col|public.contact_consent_events.source"
+      ],
+      "sqlHash": "fd6ce9b5864cdfb4"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "automation_run_waits",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "delivery_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "run_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "version_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "condition_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "event_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "target_step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "delivery_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "exclude_machine_opens",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "property_filter",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "matched_step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "timeout_step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "timeout_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "exit_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "exit_detail",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "goal",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "automation_deliveries_org_delivery_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "delivery_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"delivery_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_organization_id_run_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "run_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_organization_id_automation_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_organization_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_org_contact_event_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "event_name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"condition_kind\" = 'event_recorded'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_org_delivery_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "run_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "delivery_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"delivery_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_org_contact_active_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"status\" in ('running', 'waiting')",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_run_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "run_id"],
+        "schemaTo": "public",
+        "tableTo": "automation_runs",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_automation_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "automation_id"],
+        "schemaTo": "public",
+        "tableTo": "automations",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_pkey",
+        "columns": ["run_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_condition_kind_check",
+        "value": "\"condition_kind\" in ('event_recorded', 'clicked_step', 'opened_step')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_event_name_check",
+        "value": "(\"condition_kind\" = 'event_recorded') = (\"event_name\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_delivery_pair_check",
+        "value": "(\"target_step_id\" is null) = (\"delivery_id\" is null) and (\"condition_kind\" in ('clicked_step', 'opened_step')) = (\"target_step_id\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_url_check",
+        "value": "\"url\" is null or \"condition_kind\" = 'clicked_step'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_waits",
+        "name": "automation_run_waits_property_filter_check",
+        "value": "\"property_filter\" is null or (\"condition_kind\" = 'event_recorded' and jsonb_typeof(\"property_filter\") = 'object')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_exit_reason_check",
+        "value": "\"exit_reason\" is null or \"exit_reason\" in ('exit_step', 'goal_met', 'consent_blocked', 'archived')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_exit_reason_status_check",
+        "value": "\"exit_reason\" is null or \"status\" = 'exited'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_exit_detail_status_check",
+        "value": "\"exit_detail\" is null or \"status\" = 'exited'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_goal_object_check",
+        "value": "\"goal\" is null or jsonb_typeof(\"goal\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"subscriptions\",\"subscriptions_consent_source_check\"]",
+      "set": {
+        "value": "\"consent_source\" in ('api', 'automation', 'double-opt-in', 'import', 'incoming-webhook', 'member', 'preferences', 'signup-form')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_consent_events\",\"contact_consent_events_source_check\"]",
+      "set": {
+        "value": "\"source\" in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation')"
+      }
+    }
+  ]
+}

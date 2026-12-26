@@ -237,6 +237,8 @@ export type {
   CompiledHtmlMergeTemplate,
   CompiledSubjectMergeTemplate,
   CompiledTextMergeTemplate,
+  MergeTagEventData,
+  MergeTagEventValue,
 } from "./campaigns/merge-tags.ts";
 
 export {
@@ -565,6 +567,7 @@ export {
   ListIdSchema,
   MemberIdSchema,
   newApiKeyId,
+  newAutomationDeliveryId,
   newAutomationId,
   newAutomationRunId,
   newAutomationVersionId,
@@ -1167,6 +1170,7 @@ export { AutomationVersionSummary } from "./automations/automation.ts";
  * @public
  */
 export {
+  AutomationSimulationEmailPreview,
   AutomationSimulationOutcomeSchema,
   AutomationSimulationRequest,
   AutomationSimulationResult,
@@ -1176,11 +1180,14 @@ export {
 export {
   AutomationDefinitionSchema,
   AutomationDraftSchema,
+  AutomationGoalSchema,
   AutomationStatusSchema,
   AutomationStepSchema,
   AutomationTriggerContextSchema,
   AutomationTriggerSchema,
   collectAutomationReferences,
+  EventPropertyFilterSchema,
+  MAX_AUTOMATION_GOAL_CONDITIONS,
   MAX_AUTOMATION_HOP_DEPTH,
   MAX_AUTOMATION_STEPS,
   MAX_WAIT_DURATION_BY_UNIT,
@@ -1192,12 +1199,16 @@ export {
 export type {
   AutomationDefinition,
   AutomationDraft,
+  AutomationGoal,
+  AutomationGoalCondition,
   AutomationSendStep,
   AutomationStep,
   AutomationTrigger,
   AutomationTriggerContext,
   BranchComparisonOperator,
+  EventPropertyFilter,
   StepId,
+  WaitForEventCondition,
 } from "./automations/automation-definition.ts";
 
 export {
@@ -1208,6 +1219,7 @@ export {
 } from "./automations/automation-run.ts";
 
 export type {
+  AutomationRunExitReason,
   AutomationRunStatus,
   AutomationRunStepStatus,
 } from "./automations/automation-run.ts";

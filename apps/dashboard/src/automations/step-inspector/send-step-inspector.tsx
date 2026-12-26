@@ -486,6 +486,7 @@ export const SendStepInspectorBody = ({
   automationProviderConnectionId,
   copiedTemplateName,
   dependentBranches,
+  isEventTriggered = false,
   lookup,
   onChange,
   onOpenEditor,
@@ -503,6 +504,7 @@ export const SendStepInspectorBody = ({
     readonly clicks: boolean;
     readonly opens: boolean;
   };
+  readonly isEventTriggered?: boolean;
   readonly lookup: AutomationLookup;
   readonly onChange: (next: AutomationSendStep) => void;
   readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
@@ -622,6 +624,17 @@ export const SendStepInspectorBody = ({
             Enter a subject line before publishing.
           </p>
         )}
+        {subjectValid && isEventTriggered ? (
+          <p className="text-xs text-kumo-subtle">
+            Supports event tags like{" "}
+            <code className="mq-inline-mono">{"{{ event.order_id }}"}</code>{" "}
+            with{" "}
+            <code className="mq-inline-mono">
+              | default: &quot;your order&quot;
+            </code>
+            .
+          </p>
+        ) : null}
       </div>
 
       <SendStepPreheaderField

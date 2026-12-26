@@ -8,6 +8,7 @@ import type {
   AutomationTestSendRequest,
   AutomationVersionId,
   ContactId,
+  EventPropertiesRecord,
   OrganizationId,
   StepId,
 } from "@repo/domain";
@@ -502,15 +503,36 @@ export const useTestSendAutomationStep = (
       ),
   });
 
+interface SimulateAutomationPayload {
+  contactId: ContactId;
+  eventProperties?: EventPropertiesRecord;
+  goalEventMet?: boolean;
+  version: "draft" | "live";
+  waitForEventOutcome?: "matched" | "timeout";
+}
+
 /** Runs a read-only dry-run simulation of an Automation for one Contact. */
 export const useSimulateAutomation = (
   organizationId: OrganizationId,
   automationId: AutomationId,
   contactId: ContactId | undefined,
   version: "draft" | "live",
-  enabled: boolean
-) =>
-  useQuery({
+  enabled: boolean,
+  options?: {
+    readonly eventProperties?: EventPropertiesRecord | undefined;
+    readonly goalEventMet?: boolean | undefined;
+    readonly waitForEventOutcome?: "matched" | "timeout" | undefined;
+  }
+) => {
+  const eventPropertiesKey =
+    options?.eventProperties === undefined
+      ? ""
+      : JSON.stringify(options.eventProperties);
+
+  const goalEventMet = options?.goalEventMet ?? false;
+  const waitForEventOutcome = options?.waitForEventOutcome ?? "timeout";
+
+  return useQuery({
     enabled: enabled && contactId !== undefined,
     gcTime: 0,
     queryFn: ({ signal }) => {
@@ -518,11 +540,25 @@ export const useSimulateAutomation = (
         return Promise.reject(new Error("Missing contact ID"));
       }
 
+      const payload: SimulateAutomationPayload = { contactId, version };
+
+      if (options?.eventProperties !== undefined) {
+        payload.eventProperties = options.eventProperties;
+      }
+
+      if (goalEventMet) {
+        payload.goalEventMet = true;
+      }
+
+      if (waitForEventOutcome === "matched") {
+        payload.waitForEventOutcome = "matched";
+      }
+
       return callApi(
         (client) =>
           client.automations.simulate({
             params: { automationId, organizationId },
-            payload: { contactId, version },
+            payload,
           }),
         signal
       );
@@ -533,9 +569,13 @@ export const useSimulateAutomation = (
       automationId,
       contactId ?? "",
       version,
+      eventPropertiesKey,
+      goalEventMet,
+      waitForEventOutcome,
     ],
     staleTime: 0,
   });
+};
 
 /** Distinct Contact Event names and top-level property keys observed in the Organization. */
 export const useEventNames = (organizationId: OrganizationId, enabled = true) =>

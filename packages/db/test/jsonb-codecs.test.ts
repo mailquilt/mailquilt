@@ -33,13 +33,17 @@ import { DateTime, Effect, Schema } from "effect";
 import { makeJsonbCodec } from "../src/helpers/jsonb-codec.ts";
 import {
   decodeAutomationDefinition,
+  decodeAutomationGoal,
   decodeAutomationSteps,
   decodeAutomationTrigger,
   decodeAutomationTriggerContext,
+  decodeEventPropertyFilter,
   encodeAutomationDefinitionJson,
+  encodeAutomationGoalJson,
   encodeAutomationStepsJson,
   encodeAutomationTriggerContextJson,
   encodeAutomationTriggerJson,
+  encodeEventPropertyFilterJson,
 } from "../src/repositories/automations/shared.ts";
 import {
   decodeTrackingDomainCheck,
@@ -177,6 +181,19 @@ const sampleAutomationDefinition = {
 };
 
 const JSONB_COLUMN_REGISTRY = {
+  "automation_run_waits.property_filter": {
+    roundTrip: Effect.asVoid(
+      roundTripViaJson(
+        encodeEventPropertyFilterJson,
+        decodeEventPropertyFilter,
+        {
+          operator: "eq",
+          propertyKey: "plan",
+          value: "pro",
+        }
+      )
+    ),
+  },
   "automation_runs.trigger_context": {
     roundTrip: Effect.asVoid(
       roundTripViaJson(
@@ -188,6 +205,23 @@ const JSONB_COLUMN_REGISTRY = {
           kind: "event_recorded",
         }
       )
+    ),
+  },
+  "automation_versions.goal": {
+    roundTrip: Effect.asVoid(
+      roundTripViaJson(encodeAutomationGoalJson, decodeAutomationGoal, {
+        conditions: [
+          {
+            eventName: "order_placed",
+            kind: "event_recorded",
+            propertyFilter: {
+              operator: "gte",
+              propertyKey: "total",
+              value: 100,
+            },
+          },
+        ],
+      })
     ),
   },
   "automation_versions.steps": {
