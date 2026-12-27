@@ -474,11 +474,27 @@ const partitionBatchByExistingIdempotency = (
       }
     }
 
-    for (const key of uniqueKeys) {
-      const found = yield* messages.findByIdempotencyKey(key, now);
+    if (uniqueKeys.size > 0) {
+      if (
+        Object.hasOwn(messages, "findByIdempotencyKeys") &&
+        messages.findByIdempotencyKeys !== undefined
+      ) {
+        const found = yield* messages.findByIdempotencyKeys(
+          [...uniqueKeys],
+          now
+        );
 
-      if (Option.isSome(found)) {
-        existingByKey.set(key, found.value);
+        for (const [key, accepted] of found) {
+          existingByKey.set(key, accepted);
+        }
+      } else {
+        for (const key of uniqueKeys) {
+          const found = yield* messages.findByIdempotencyKey(key, now);
+
+          if (Option.isSome(found)) {
+            existingByKey.set(key, found.value);
+          }
+        }
       }
     }
 

@@ -169,7 +169,7 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
   trackingCnameTarget: Schema.NullOr(Schema.String).pipe(
     Schema.withConstructorDefault(Effect.succeed(null))
   ),
-  /** Cookieless public pages origin (`PUBLIC_PAGES_URL`) when `MAILQUILT_HOSTED=true`, else `null`. */
+  /** Cookieless public pages origin (`PUBLIC_PAGES_URL`) when `MAILQUILT_HOSTED=true` or `PUBLIC_PAGES_URL` configures a separate domain, else `null`. */
   publicPagesOrigin: Schema.NullOr(Schema.String).pipe(
     Schema.withConstructorDefault(Effect.succeed(null))
   ),

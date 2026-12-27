@@ -209,4 +209,50 @@ describe(mcpCimdFetcherLayer, () => {
         assert.strictEqual(mismatchErr._tag, "McpOAuthInvalidClient");
       })
   );
+
+  it.effect(
+    "strips brackets from IPv6 literal hostnames before guard.check and pinnedHttps",
+    () =>
+      Effect.gen(function* stripIpv6Brackets() {
+        const ipv6Host = "2606:4700:4700::1111";
+        const clientId = `https://[${ipv6Host}]/oauth/metadata.json`;
+        const seenHostnames: string[] = [];
+
+        const dns = makeDnsLayer([]);
+
+        const doc = yield* Effect.gen(function* fetchIpv6() {
+          const fetcher = yield* McpCimdFetcher;
+
+          return yield* fetcher.fetchMetadataDocument(clientId);
+        }).pipe(
+          Effect.provide(
+            mcpCimdFetcherLayer({
+              pinnedHttps: (input) => {
+                seenHostnames.push(input.hostname);
+
+                return Effect.succeed({
+                  body: JSON.stringify({
+                    client_id: clientId,
+                    client_name: "IPv6 Client",
+                    redirect_uris: ["https://client.example/callback"],
+                    token_endpoint_auth_method: "none",
+                  }),
+                  contentType: "application/json",
+                  status: 200,
+                });
+              },
+            }).pipe(
+              Layer.provide(
+                outboundGuardLayer({ blockPrivateNetworks: true }).pipe(
+                  Layer.provide(dns)
+                )
+              )
+            )
+          )
+        );
+
+        assert.strictEqual(doc.client_id, clientId);
+        assert.deepStrictEqual(seenHostnames, [ipv6Host]);
+      })
+  );
 });

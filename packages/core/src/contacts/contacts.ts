@@ -137,6 +137,7 @@ export interface IdentifyContactOutcome {
     readonly value: ContactFieldValue | null;
   }[];
   readonly contact: Contact;
+  readonly created?: boolean | undefined;
   readonly joinedListIds: readonly ListId[];
 }
 
@@ -207,6 +208,13 @@ export class Contacts extends Context.Service<
       userId: string
     ) => Effect.Effect<ContactId | null, never, CurrentOrganization>;
     /**
+     * Looks up a Contact ID by email address (case-insensitive) in the
+     * current Organization, or `null` if no matching Contact exists.
+     */
+    readonly findIdByEmail?: (
+      email: string
+    ) => Effect.Effect<ContactId | null, never, CurrentOrganization>;
+    /**
      * Returns the append-only consent audit log for one Contact, newest first.
      */
     readonly consentEvents: (
@@ -257,7 +265,7 @@ export class Contacts extends Context.Service<
       listId: ListId,
       source?: MembershipActor
     ) => Effect.Effect<
-      Contact,
+      { readonly changed: boolean; readonly contact: Contact },
       ContactNotFound | ListNotFound,
       CurrentOrganization
     >;
@@ -468,8 +476,15 @@ export const identifyContact = (input: {
     let addressFlags: readonly AddressFlag[] | undefined;
 
     if (target.kind === "email") {
-      const settings = yield* organizations.addressCheckSettings;
-      addressFlags = yield* checkContactEmail(target.email, settings, "api");
+      const existingId =
+        contacts.findIdByEmail === undefined
+          ? null
+          : yield* contacts.findIdByEmail(target.email);
+
+      if (existingId === null) {
+        const settings = yield* organizations.addressCheckSettings;
+        addressFlags = yield* checkContactEmail(target.email, settings, "api");
+      }
     }
 
     const outcome = yield* contacts.identify({
@@ -503,6 +518,14 @@ export const identifyContact = (input: {
       traits: input.traits ?? {},
       userId: input.userId,
     });
+
+    if (outcome.created === true) {
+      yield* enqueueOutboundWebhookEvent("contact.created", {
+        contactId: outcome.contact.id,
+        email: outcome.contact.email,
+        listIds: outcome.contact.subscriptions.map((sub) => sub.listId),
+      });
+    }
 
     for (const listId of outcome.joinedListIds) {
       yield* emitAutomationTrigger({
@@ -604,13 +627,19 @@ export const unsubscribeContactFromList = (id: ContactId, listId: ListId) =>
     const contacts = yield* Contacts;
     const source = yield* currentConsentActor;
 
-    const updated = yield* contacts.unsubscribeFromList(id, listId, source);
-
-    yield* enqueueOutboundWebhookEvent("contact.unsubscribed", {
-      contactId: updated.id,
-      email: updated.email,
+    const { changed, contact: updated } = yield* contacts.unsubscribeFromList(
+      id,
       listId,
-    });
+      source
+    );
+
+    if (changed) {
+      yield* enqueueOutboundWebhookEvent("contact.unsubscribed", {
+        contactId: updated.id,
+        email: updated.email,
+        listId,
+      });
+    }
 
     return updated;
   });

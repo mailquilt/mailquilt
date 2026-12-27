@@ -179,7 +179,8 @@ export class DeliveryFeedback extends Context.Service<
      * batch.
      */
     readonly recordBatch: (
-      items: readonly DeliveryFeedbackBatchItem[]
+      items: readonly DeliveryFeedbackBatchItem[],
+      additionalClaims?: readonly ReceivedWebhookEvent[]
     ) => Effect.Effect<
       readonly AutoPausedCampaign[],
       never,
@@ -190,7 +191,8 @@ export class DeliveryFeedback extends Context.Service<
      * and recorded (excluding deduplicated or unmatched items).
      */
     readonly recordBatchWithCount?: (
-      items: readonly DeliveryFeedbackBatchItem[]
+      items: readonly DeliveryFeedbackBatchItem[],
+      additionalClaims?: readonly ReceivedWebhookEvent[]
     ) => Effect.Effect<
       {
         readonly autoPaused: readonly AutoPausedCampaign[];
@@ -204,7 +206,8 @@ export class DeliveryFeedback extends Context.Service<
      * delivery feedback outcomes for downstream outbound webhook emission.
      */
     readonly recordBatchWithOutcomes?: (
-      items: readonly DeliveryFeedbackBatchItem[]
+      items: readonly DeliveryFeedbackBatchItem[],
+      additionalClaims?: readonly ReceivedWebhookEvent[]
     ) => Effect.Effect<
       {
         readonly autoPaused: readonly AutoPausedCampaign[];

@@ -1,12 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   OrganizationIdSchema,
+  OutboundWebhookDelivery,
   OutboundWebhookDeliveryIdSchema,
   OutboundWebhookIdSchema,
   ProviderConnectionIdSchema,
   ProviderWebhookDeliveryIdSchema,
 } from "@repo/domain";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 
 import { DeliveryFeedback } from "../delivery/delivery-feedback.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
@@ -51,6 +52,7 @@ import {
   OutboundWebhookSender,
   recordRejectedIncomingProviderWebhook,
   sanitizeOutboundWebhookText,
+  sendTestOutboundWebhook,
 } from "./outbound-webhooks.ts";
 import type {
   NewProviderWebhookDeliveryRecord,
@@ -546,5 +548,57 @@ describe("incoming provider webhook rejection logging", () => {
         assert.strictEqual(recorded[0]?.status, "failed");
         assert.strictEqual(recorded[0]?.attemptCount, 5);
       })
+  );
+
+  it.effect("rate limits repeated sendTestOutboundWebhook pings", () =>
+    Effect.gen(function* testWebhookPingRateLimit() {
+      const limiter = makeInMemoryRateLimiter();
+      let created = 0;
+
+      const deps = Layer.mergeAll(
+        Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+        Layer.succeed(RateLimiter, limiter),
+        Layer.mock(OutboundWebhooks, {
+          createDeliveryForWebhook: (_id, _event, _payload, enqueue) => {
+            created += 1;
+
+            return enqueue(DELIVERY_ID).pipe(
+              Effect.as(
+                new OutboundWebhookDelivery({
+                  attemptCount: 0,
+                  createdAt: DateTime.makeUnsafe(0),
+                  deliveredAt: null,
+                  errorMessage: null,
+                  eventType: "webhook.test",
+                  failedAt: null,
+                  httpStatus: null,
+                  id: DELIVERY_ID,
+                  maxAttempts: 5,
+                  nextRetryAt: null,
+                  responseSnippet: null,
+                  status: "pending",
+                  updatedAt: DateTime.makeUnsafe(0),
+                  webhookId: WEBHOOK_ID,
+                  webhookUrl: "https://hooks.example.com/events",
+                })
+              )
+            );
+          },
+        }),
+        Layer.mock(Queue, { enqueue: () => Effect.void })
+      );
+
+      for (let i = 0; i < 10; i += 1) {
+        yield* sendTestOutboundWebhook(WEBHOOK_ID).pipe(Effect.provide(deps));
+      }
+
+      const err = yield* sendTestOutboundWebhook(WEBHOOK_ID).pipe(
+        Effect.provide(deps),
+        Effect.flip
+      );
+
+      assert.strictEqual(created, 10);
+      assert.strictEqual(err._tag, "RateLimited");
+    })
   );
 });

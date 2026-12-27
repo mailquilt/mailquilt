@@ -140,30 +140,29 @@ const mapMailgunFeedback = (
  * Decodes a Mailgun webhook JSON payload into its signature fields and mapped
  * delivery feedback event (including `expectedRecipient` when present).
  */
-export const parseMailgunWebhookPayload = (rawBody: string) => {
-  const decoded = decodeMailgunWebhookPayload(rawBody);
+export const parseMailgunWebhookPayload = (rawBody: string) =>
+  Effect.gen(function* parseMailgunPayload() {
+    const decoded = decodeMailgunWebhookPayload(rawBody);
 
-  if (Option.isNone(decoded)) {
-    return Effect.fail(
-      new InvalidMailgunWebhook({
+    if (Option.isNone(decoded)) {
+      return yield* new InvalidMailgunWebhook({
         detail: "Mailgun webhook payload could not be decoded.",
-      })
-    );
-  }
+      });
+    }
 
-  const { "event-data": eventData, signature } = decoded.value;
+    const { "event-data": eventData, signature } = decoded.value;
 
-  return Effect.succeed({
-    eventId: eventData.id.trim(),
-    feedback: mapMailgunFeedback(
-      eventData.event,
-      eventData.severity,
-      eventData.message?.headers?.["message-id"],
-      eventData.recipient
-    ),
-    signature,
+    return {
+      eventId: eventData.id.trim(),
+      feedback: mapMailgunFeedback(
+        eventData.event,
+        eventData.severity,
+        eventData.message?.headers?.["message-id"],
+        eventData.recipient
+      ),
+      signature,
+    };
   });
-};
 
 /**
  * Port: sends through Mailgun's fixed regional REST API, inspects account

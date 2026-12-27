@@ -6,6 +6,7 @@ import {
   STEP_UP_USER_LIMIT,
   updateMyOnboardingEmailPreferences,
 } from "@repo/core";
+import type { RateLimitInfo } from "@repo/core";
 import { verifyPassword } from "better-auth/crypto";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
@@ -24,20 +25,31 @@ export const AccountHandlers = HttpApiBuilder.group(
     handlers
       .handle("stepUpStatus", () => getAccountStepUpStatus.pipe(signedIn))
       .handle("confirmStepUp", ({ payload }) =>
-        confirmAccountStepUp({
-          password: payload.password,
-          verifyPassword: (args) => Effect.promise(() => verifyPassword(args)),
-        }).pipe(
-          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
-            attachRateLimitHeaders({
-              limit: STEP_UP_USER_LIMIT.max,
-              remaining: 0,
-              resetSeconds: retryAfterSeconds,
-              retryAfterSeconds,
-            })
-          ),
-          signedIn
-        )
+        Effect.suspend(() => {
+          let limitedInfo: RateLimitInfo | undefined;
+
+          return confirmAccountStepUp({
+            onRateLimited: (info) =>
+              Effect.sync(() => {
+                limitedInfo = info;
+              }),
+            password: payload.password,
+            verifyPassword: (args) =>
+              Effect.promise(() => verifyPassword(args)),
+          }).pipe(
+            Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+              attachRateLimitHeaders(
+                limitedInfo ?? {
+                  limit: STEP_UP_USER_LIMIT.max,
+                  remaining: 0,
+                  resetSeconds: retryAfterSeconds,
+                  retryAfterSeconds,
+                }
+              )
+            ),
+            signedIn
+          );
+        })
       )
       .handle("getOnboardingEmailPreferences", () =>
         getMyOnboardingEmailPreferences.pipe(signedIn)

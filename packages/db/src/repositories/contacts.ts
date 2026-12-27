@@ -1412,6 +1412,25 @@ export const ContactsLive = Layer.effect(
           return yield* findContactIdByUserId(db, organization, userId);
         }),
 
+      findIdByEmail: (email) =>
+        Effect.gen(function* lookupContactIdByEmail() {
+          const organization = yield* currentOrganizationId;
+
+          const [found] = yield* db
+            .select({ id: contacts.id })
+            .from(contacts)
+            .where(
+              and(
+                eq(contacts.organizationId, organization),
+                sql`lower(${contacts.email}) = lower(${email})`
+              )
+            )
+            .limit(1)
+            .pipe(Effect.orDie);
+
+          return found === undefined ? null : ContactIdSchema.make(found.id);
+        }),
+
       get: (id) =>
         Effect.gen(function* getContact() {
           const organization = yield* currentOrganizationId;
@@ -1683,7 +1702,10 @@ export const ContactsLive = Layer.effect(
                   .pipe(Effect.orDie);
               }
 
-              return yield* loadOneContact(organization, id);
+              return {
+                changed: updated.length > 0,
+                contact: yield* loadOneContact(organization, id),
+              };
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

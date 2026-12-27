@@ -278,6 +278,7 @@ export class BillingAccounts extends Context.Service<
     readonly updateSubscriptionPlan: (input: {
       readonly billingAccountId: BillingAccountId;
       readonly billingInterval: BillingInterval;
+      readonly expectedUpdatedAt?: DateTime.Utc | undefined;
       readonly extraBurstBlocks: number;
       readonly extraOrganizations: number;
       readonly extraVolumeBlocks: number;
@@ -849,6 +850,7 @@ export const updateBillingPlan = (input: {
       .updateSubscriptionPlan({
         billingAccountId: account.id,
         billingInterval: input.billingInterval,
+        expectedUpdatedAt: account.updatedAt,
         extraBurstBlocks,
         extraOrganizations: input.extraOrganizations,
         extraVolumeBlocks: input.extraVolumeBlocks,

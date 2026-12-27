@@ -807,4 +807,101 @@ describe("Transactional Messages review regressions", () => {
         assert.deepStrictEqual(yield* Ref.get(recorded), [rejectedRecipients]);
       })
   );
+
+  it.effect(
+    "emits transactional.failed when claimAndFail fails a message with missing provider connection",
+    () =>
+      Effect.gen(function* emitFailedOnClaimAndFail() {
+        const emittedEvents: string[] = [];
+
+        const messagesLayer = Layer.mock(TransactionalMessages, {
+          claim: () => Effect.succeed("claimed" as const),
+          get: () =>
+            Effect.succeed({
+              attachments: [],
+              bcc: [],
+              bodyRedactedAt: null,
+              bodyRetentionDays: 30,
+              cancelledAt: null,
+              cc: [],
+              complainedAt: null,
+              createdAt: NOW,
+              failedAt: NOW,
+              failureDetail: "Connection deleted",
+              failureReason: "unavailable" as const,
+              from: { email: "noreply@acme.example", name: "Acme" },
+              hardBouncedAt: null,
+              headers: {},
+              id: MSG_ID,
+              providerConnectionId: null,
+              providerMessageId: null,
+              replayedFromMessageId: null,
+              replyTo: null,
+              sandbox: false,
+              scheduledFor: null,
+              sentAt: null,
+              softBouncedAt: null,
+              status: "failed" as const,
+              subject: "Receipt",
+              templateId: null,
+              to: "alice@example.com",
+              updatedAt: NOW,
+            }),
+          loadForDelivery: () =>
+            Effect.succeed(
+              Option.some({
+                attachments: null,
+                bccEmails: [],
+                ccEmails: [],
+                claimedAt: null,
+                customHeaders: {},
+                fromEmail: "noreply@acme.example",
+                fromName: "Acme",
+                html: "<p>Receipt</p>",
+                id: MSG_ID,
+                providerConnectionId: null,
+                replyTo: null,
+                sandbox: false,
+                scheduledFor: null,
+                status: "queued" as const,
+                subject: "Receipt",
+                text: "Receipt",
+                toEmail: "alice@example.com",
+              })
+            ),
+          recordFailed: () => Effect.void,
+        });
+
+        const env = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          messagesLayer,
+          Layer.mock(ProviderConnections, {}),
+          Layer.mock(SignedTokens, {}),
+          Layer.mock(SmtpProvider, {}),
+          RecordingSesProviderLive,
+          RecordingMailgunProviderLive,
+          RecordingLettermintProviderLive,
+          RecordingPostmarkProviderLive,
+          RecordingSendGridProviderLive,
+          Layer.mock(OutboundWebhooks, {
+            createDeliveriesForEvent: (eventType) => {
+              emittedEvents.push(eventType);
+
+              return Effect.succeed(0);
+            },
+          }),
+          Layer.mock(Queue, { enqueue: () => Effect.void })
+        );
+
+        yield* deliverTransactionalMessage(
+          new SendTransactionalMessage({
+            messageId: MSG_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(Effect.provide(env));
+
+        assert.deepStrictEqual(emittedEvents, ["transactional.failed"]);
+      })
+  );
 });

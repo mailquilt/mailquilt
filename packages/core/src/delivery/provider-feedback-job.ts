@@ -181,16 +181,21 @@ const recordSingleWithClaims = (
 
 const recordBatchItems = (
   feedback: DeliveryFeedback["Service"],
-  items: ProcessProviderFeedback["items"]
+  items: ProcessProviderFeedback["items"],
+  additionalClaims: readonly NonNullable<
+    ProcessProviderFeedback["additionalClaims"]
+  >[number][]
 ) => {
+  const claims = additionalClaims.length > 0 ? additionalClaims : undefined;
+
   if (
     Object.hasOwn(feedback, "recordBatchWithOutcomes") &&
     feedback.recordBatchWithOutcomes !== undefined
   ) {
-    return feedback.recordBatchWithOutcomes(items);
+    return feedback.recordBatchWithOutcomes(items, claims);
   }
 
-  return feedback.recordBatch(items).pipe(
+  return feedback.recordBatch(items, claims).pipe(
     Effect.map((autoPaused) => ({
       autoPaused,
       outcomes: EMPTY_FEEDBACK_OUTCOMES,
@@ -274,7 +279,7 @@ export const processProviderFeedback = (
     }
 
     const { autoPaused: autoPausedCampaigns, outcomes } =
-      yield* recordBatchItems(feedback, message.items);
+      yield* recordBatchItems(feedback, message.items, additionalClaims);
 
     for (const paused of autoPausedCampaigns) {
       yield* notifyOwnersCampaignAutoPaused(paused);

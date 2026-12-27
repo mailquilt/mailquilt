@@ -8,6 +8,7 @@ import type {
 import {
   ContactIdSchema,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
+  ListIdSchema,
   OrganizationIdSchema,
   SuppressionIdSchema,
   UserIdSchema,
@@ -24,8 +25,16 @@ import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
 import { SecurityEvents } from "../organizations/security-events.ts";
 import type { NewSecurityEvent } from "../organizations/security-events.ts";
+import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
+import { Queue } from "../queue/queue.ts";
 import { ContactFields } from "./contact-fields.ts";
-import { Contacts, exportContacts, updateContact } from "./contacts.ts";
+import {
+  Contacts,
+  exportContacts,
+  identifyContact,
+  unsubscribeContactFromList,
+  updateContact,
+} from "./contacts.ts";
 import type { ContactChanges } from "./contacts.ts";
 import { exportSuppressions, Suppressions } from "./suppressions.ts";
 
@@ -316,6 +325,154 @@ describe("updateContact email hygiene preservation", () => {
         assert.isFalse(checkedAddressSettings);
         assert.isDefined(capturedChanges);
         assert.isUndefined(capturedChanges?.addressFlags);
+      })
+  );
+
+  it.effect(
+    "emits contact.unsubscribed only when unsubscribeFromList transitions a subscription",
+    () =>
+      Effect.gen(function* testConditionalUnsubscribeWebhook() {
+        const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn001");
+        const emittedEvents: string[] = [];
+
+        const existingContact = {
+          addressFlags: [],
+          addressVerificationStatus: null,
+          addressVerifiedAt: null,
+          createdAt: NOW,
+          email: "ada@example.com",
+          engagement: {
+            bounced: 0,
+            clicked: 0,
+            complained: 0,
+            lastClickedAt: null,
+            lastOpenedAt: null,
+            lastSentAt: null,
+            opened: 0,
+            sent: 0,
+            unsubscribed: 0,
+          },
+          fields: {},
+          id: CONTACT_1,
+          optedOutAt: null,
+          subscriptions: [],
+          suppression: null,
+          tags: [],
+        } satisfies Contact;
+
+        const runUnsubscribe = (changed: boolean) =>
+          unsubscribeContactFromList(CONTACT_1, listId).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+                Layer.mock(Contacts, {
+                  unsubscribeFromList: () =>
+                    Effect.succeed({ changed, contact: existingContact }),
+                }),
+                Layer.mock(OutboundWebhooks, {
+                  createDeliveriesForEvent: (eventType) => {
+                    emittedEvents.push(eventType);
+
+                    return Effect.succeed(0);
+                  },
+                }),
+                Layer.mock(Queue, {
+                  enqueue: () => Effect.void,
+                })
+              )
+            )
+          );
+
+        yield* runUnsubscribe(false);
+        assert.deepStrictEqual(emittedEvents, []);
+
+        yield* runUnsubscribe(true);
+        assert.deepStrictEqual(emittedEvents, ["contact.unsubscribed"]);
+      })
+  );
+
+  it.effect(
+    "skips email verification for existing contacts in identifyContact and emits contact.created only when created is true",
+    () =>
+      Effect.gen(function* testIdentifyCreatedAndVerificationSkip() {
+        const emittedEvents: string[] = [];
+        let checkedAddressSettings = false;
+
+        const existingContact = {
+          addressFlags: [],
+          addressVerificationStatus: null,
+          addressVerifiedAt: null,
+          createdAt: NOW,
+          email: "ada@example.com",
+          engagement: {
+            bounced: 0,
+            clicked: 0,
+            complained: 0,
+            lastClickedAt: null,
+            lastOpenedAt: null,
+            lastSentAt: null,
+            opened: 0,
+            sent: 0,
+            unsubscribed: 0,
+          },
+          fields: {},
+          id: CONTACT_1,
+          optedOutAt: null,
+          subscriptions: [],
+          suppression: null,
+          tags: [],
+        } satisfies Contact;
+
+        const runIdentify = (created: boolean) =>
+          identifyContact({ email: "ada@example.com" }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+                Layer.mock(Contacts, {
+                  findIdByEmail: () =>
+                    Effect.succeed(created ? null : CONTACT_1),
+                  identify: () =>
+                    Effect.succeed({
+                      changedFields: [],
+                      contact: existingContact,
+                      created,
+                      joinedListIds: [],
+                    }),
+                }),
+                Layer.mock(Organizations, {
+                  addressCheckSettings: Effect.sync(() => {
+                    checkedAddressSettings = true;
+
+                    return DEFAULT_ADDRESS_CHECK_SETTINGS;
+                  }),
+                }),
+                Layer.mock(OutboundWebhooks, {
+                  createDeliveriesForEvent: (eventType) => {
+                    emittedEvents.push(eventType);
+
+                    return Effect.succeed(0);
+                  },
+                }),
+                Layer.mock(Queue, {
+                  enqueue: () => Effect.void,
+                }),
+                Layer.mock(Dns.Dns, {
+                  resolve: () =>
+                    Effect.succeed([
+                      { exchange: "mx.example.com", priority: 10 },
+                    ]),
+                })
+              )
+            )
+          );
+
+        yield* runIdentify(false);
+        assert.isFalse(checkedAddressSettings);
+        assert.deepStrictEqual(emittedEvents, []);
+
+        yield* runIdentify(true);
+        assert.isTrue(checkedAddressSettings);
+        assert.deepStrictEqual(emittedEvents, ["contact.created"]);
       })
   );
 });

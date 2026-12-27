@@ -1011,6 +1011,17 @@ export const makeBillingAccountMethods = (deps: {
               }
 
               if (
+                input.expectedUpdatedAt !== undefined &&
+                existing.updatedAt.getTime() !==
+                  DateTime.toEpochMillis(input.expectedUpdatedAt)
+              ) {
+                return yield* new BillingPlanChangeNotAllowed({
+                  detail:
+                    "This billing account was updated by another request. Refresh and try again.",
+                });
+              }
+
+              if (
                 existing.providerSubscriptionId === null ||
                 (existing.status !== "active" && existing.status !== "past_due")
               ) {

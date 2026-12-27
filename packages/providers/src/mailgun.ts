@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   InvalidMailgunWebhook,
   MailgunProvider,
+  parseMailgunWebhookPayload,
   SendDeferred,
 } from "@repo/core";
 import type {
@@ -12,7 +13,6 @@ import type {
   MailgunSettings,
   MailgunVerifyWebhookInput,
   OutgoingEmail,
-  ProviderFeedback,
   VerifiedMailgunWebhook,
 } from "@repo/core";
 import type {
@@ -177,35 +177,6 @@ const decodeDomainWebhooksResponse = Schema.decodeUnknownOption(
   DomainWebhooksResponseSchema
 );
 
-const MailgunWebhookPayloadSchema = Schema.fromJsonString(
-  Schema.Struct({
-    "event-data": Schema.Struct({
-      event: Schema.String,
-      id: Schema.String,
-      message: Schema.optionalKey(
-        Schema.Struct({
-          headers: Schema.optionalKey(
-            Schema.Struct({
-              "message-id": Schema.optionalKey(Schema.String),
-            })
-          ),
-        })
-      ),
-      recipient: Schema.optionalKey(Schema.String),
-      severity: Schema.optionalKey(Schema.String),
-    }),
-    signature: Schema.Struct({
-      signature: Schema.String,
-      timestamp: Schema.Union([Schema.String, Schema.Number]),
-      token: Schema.String,
-    }),
-  })
-);
-
-const decodeMailgunWebhookPayload = Schema.decodeUnknownOption(
-  MailgunWebhookPayloadSchema
-);
-
 const decodeDomainName = Schema.decodeUnknownOption(DomainName);
 
 const decodeDkimSelector = Schema.decodeUnknownOption(DkimSelector);
@@ -282,66 +253,16 @@ const urlsFromWebhookEntry = (
   return collected;
 };
 
-const mapMailgunFeedback = (
-  event: string,
-  severity: string | undefined,
-  rawMessageId: string | undefined,
-  rawRecipient: string | undefined
-) => {
-  const providerMessageId =
-    rawMessageId === undefined ? "" : normalizeMailgunMessageId(rawMessageId);
-
-  if (providerMessageId === "") {
-    return Option.none<ProviderFeedback>();
-  }
-
-  const trimmedRecipient = rawRecipient?.trim() ?? "";
-
-  const withRecipient = (kind: ProviderFeedback["kind"]) =>
-    Option.some<ProviderFeedback>(
-      trimmedRecipient === ""
-        ? { kind, providerMessageId }
-        : { expectedRecipient: trimmedRecipient, kind, providerMessageId }
+export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
+  Effect.gen(function* verifyMailgunPayload() {
+    const { eventId, feedback, signature } = yield* parseMailgunWebhookPayload(
+      input.body
     );
 
-  if (event === "failed" && severity === "permanent") {
-    return withRecipient("hard-bounce");
-  }
-
-  if (event === "failed" && severity === "temporary") {
-    return withRecipient("soft-bounce");
-  }
-
-  if (event === "complained") {
-    return withRecipient("complaint");
-  }
-
-  return Option.none<ProviderFeedback>();
-};
-
-/**
- * Verifies an inbound Mailgun webhook JSON payload against a connection's HTTP
- * webhook signing key using HMAC-SHA256 with `timingSafeEqual` and a ±15 minute
- * timestamp window, and maps permanent failures, temporary failures, and spam
- * complaints to `ProviderFeedback`.
- */
-export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
-  Effect.suspend(() => {
-    const decoded = decodeMailgunWebhookPayload(input.body);
-
-    if (Option.isNone(decoded)) {
-      return Effect.fail(
-        new InvalidMailgunWebhook({
-          detail: "Mailgun webhook payload could not be decoded.",
-        })
-      );
-    }
-
-    const { "event-data": eventData, signature } = decoded.value;
     const timestampText = String(signature.timestamp).trim();
 
     if (!TIMESTAMP_PATTERN.test(timestampText)) {
-      return Effect.fail(
+      return yield* Effect.fail(
         new InvalidMailgunWebhook({
           detail: "Mailgun webhook timestamp is not an integer.",
         })
@@ -351,7 +272,7 @@ export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
     const timestampSeconds = Number(timestampText);
 
     if (!Number.isSafeInteger(timestampSeconds)) {
-      return Effect.fail(
+      return yield* Effect.fail(
         new InvalidMailgunWebhook({
           detail: "Mailgun webhook timestamp is out of range.",
         })
@@ -363,7 +284,7 @@ export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
     );
 
     if (Math.abs(nowSeconds - timestampSeconds) > MAX_WEBHOOK_SKEW_SECONDS) {
-      return Effect.fail(
+      return yield* Effect.fail(
         new InvalidMailgunWebhook({
           detail:
             "Mailgun webhook timestamp is outside the allowed 15-minute window.",
@@ -374,7 +295,7 @@ export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
     const providedHex = signature.signature.trim();
 
     if (signature.token.length === 0 || !HEX_64_PATTERN.test(providedHex)) {
-      return Effect.fail(
+      return yield* Effect.fail(
         new InvalidMailgunWebhook({
           detail: "Mailgun webhook signature format is invalid.",
         })
@@ -395,34 +316,27 @@ export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
       expectedBuf.length !== providedBuf.length ||
       !timingSafeEqual(expectedBuf, providedBuf)
     ) {
-      return Effect.fail(
+      return yield* Effect.fail(
         new InvalidMailgunWebhook({
           detail: "Mailgun webhook signature did not match.",
         })
       );
     }
 
-    const eventId = eventData.id.trim();
-
     if (eventId.length === 0) {
-      return Effect.fail(
+      return yield* Effect.fail(
         new InvalidMailgunWebhook({
           detail: "Mailgun webhook event-data.id is missing.",
         })
       );
     }
 
-    return Effect.succeed({
+    return {
       eventId,
-      feedback: mapMailgunFeedback(
-        eventData.event,
-        eventData.severity,
-        eventData.message?.headers?.["message-id"],
-        eventData.recipient
-      ),
+      feedback,
       timestamp: DateTime.makeUnsafe(timestampSeconds * MS_PER_SECOND),
       token: signature.token,
-    } satisfies VerifiedMailgunWebhook);
+    } satisfies VerifiedMailgunWebhook;
   });
 
 const buildSendFormData = (email: OutgoingEmail) => {

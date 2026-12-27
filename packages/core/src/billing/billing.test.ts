@@ -115,12 +115,20 @@ describe("billing use-case rollback and guards", () => {
           Layer.mock(BillingAccounts, {
             forCurrentOrganization: () =>
               Effect.succeed(Option.some(makeAccountRecord(true))),
-            updateSubscriptionPlan: () =>
-              Effect.fail(
+            updateSubscriptionPlan: (input) => {
+              assert.strictEqual(
+                input.expectedUpdatedAt === undefined
+                  ? undefined
+                  : DateTime.toEpochMillis(input.expectedUpdatedAt),
+                DateTime.toEpochMillis(NOW)
+              );
+
+              return Effect.fail(
                 new BillingPlanChangeNotAllowed({
                   detail: "Concurrent org creation exceeded limit.",
                 })
-              ),
+              );
+            },
           })
         );
 

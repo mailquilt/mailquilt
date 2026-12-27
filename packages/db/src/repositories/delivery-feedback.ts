@@ -35,8 +35,6 @@ const MAX_PRUNE_CHUNKS_PER_RUN = 200;
 
 const POSTMARK_TEST_PROBE_MESSAGE_ID = "00000000-0000-0000-0000-000000000000";
 
-const EMPTY_FEEDBACK_OUTCOMES: readonly AppliedDeliveryFeedbackOutcome[] = [];
-
 const matchesExpectedRecipient = (
   email: string | null,
   expectedRecipient: string | undefined
@@ -2013,13 +2011,34 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const recordBatchInTx = (
       organization: OrganizationId,
-      items: readonly DeliveryFeedbackBatchItem[]
+      items: readonly DeliveryFeedbackBatchItem[],
+      additionalClaims?: readonly {
+        readonly id: string;
+        readonly expiresAt: DateTime.Utc;
+      }[]
     ) =>
       Effect.gen(function* recordFeedbackBatch() {
         const uniqueItems = deduplicateBatchByMessageId(items);
 
         if (uniqueItems.length === 0) {
           return { autoPaused: [], outcomes: [], recordedCount: 0 };
+        }
+
+        if (additionalClaims !== undefined && additionalClaims.length > 0) {
+          const uniqueClaims = [
+            ...new Map(
+              additionalClaims.map((claim) => [claim.id, claim])
+            ).values(),
+          ];
+
+          const claimedExtraIds = yield* claimSnsMessagesBatch(
+            organization,
+            uniqueClaims
+          );
+
+          if (uniqueClaims.some((claim) => !claimedExtraIds.has(claim.id))) {
+            return { autoPaused: [], outcomes: [], recordedCount: 0 };
+          }
         }
 
         const claimedIds = yield* claimSnsMessagesBatch(
@@ -2337,29 +2356,11 @@ export const DeliveryFeedbackLive = Layer.effect(
       }[]
     ) =>
       Effect.gen(function* recordSingleWithClaims() {
-        if (additionalClaims !== undefined && additionalClaims.length > 0) {
-          const uniqueClaims = [
-            ...new Map(
-              additionalClaims.map((claim) => [claim.id, claim])
-            ).values(),
-          ];
-
-          const claimedIds = yield* claimSnsMessagesBatch(
-            organization,
-            uniqueClaims
-          );
-
-          if (uniqueClaims.some((claim) => !claimedIds.has(claim.id))) {
-            return {
-              autoPaused: Option.none<AutoPausedCampaign>(),
-              outcomes: EMPTY_FEEDBACK_OUTCOMES,
-            };
-          }
-        }
-
-        const { autoPaused, outcomes } = yield* recordBatchInTx(organization, [
-          { feedback, message },
-        ]);
+        const { autoPaused, outcomes } = yield* recordBatchInTx(
+          organization,
+          [{ feedback, message }],
+          additionalClaims
+        );
 
         return {
           autoPaused: Option.fromUndefinedOr(autoPaused[0]),
@@ -2653,7 +2654,7 @@ export const DeliveryFeedbackLive = Layer.effect(
           )
           .pipe(Effect.orDie),
 
-      recordBatch: (items) =>
+      recordBatch: (items, additionalClaims) =>
         items.length === 0
           ? Effect.succeed([])
           : db
@@ -2663,7 +2664,8 @@ export const DeliveryFeedbackLive = Layer.effect(
 
                   const { autoPaused } = yield* recordBatchInTx(
                     organization,
-                    items
+                    items,
+                    additionalClaims
                   );
 
                   return autoPaused;
@@ -2671,7 +2673,7 @@ export const DeliveryFeedbackLive = Layer.effect(
               )
               .pipe(Effect.orDie),
 
-      recordBatchWithCount: (items) =>
+      recordBatchWithCount: (items, additionalClaims) =>
         items.length === 0
           ? Effect.succeed({ autoPaused: [], recordedCount: 0 })
           : db
@@ -2681,7 +2683,8 @@ export const DeliveryFeedbackLive = Layer.effect(
 
                   const { autoPaused, recordedCount } = yield* recordBatchInTx(
                     organization,
-                    items
+                    items,
+                    additionalClaims
                   );
 
                   return { autoPaused, recordedCount };
@@ -2689,7 +2692,7 @@ export const DeliveryFeedbackLive = Layer.effect(
               )
               .pipe(Effect.orDie),
 
-      recordBatchWithOutcomes: (items) =>
+      recordBatchWithOutcomes: (items, additionalClaims) =>
         items.length === 0
           ? Effect.succeed({ autoPaused: [], outcomes: [], recordedCount: 0 })
           : db
@@ -2697,7 +2700,11 @@ export const DeliveryFeedbackLive = Layer.effect(
                 Effect.gen(function* recordBatchFeedbackWithOutcomes() {
                   const organization = yield* currentOrganizationId;
 
-                  return yield* recordBatchInTx(organization, items);
+                  return yield* recordBatchInTx(
+                    organization,
+                    items,
+                    additionalClaims
+                  );
                 })
               )
               .pipe(Effect.orDie),
