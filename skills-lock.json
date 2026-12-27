@@ -42,10 +42,31 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "content-strategy": {
+      "commit": "52e78c716af775e50b80f72025413872aa0b09b5",
+      "computedHash": "36d68269151f5cf18c122516124e9427a1034132a2eb4ba977cb96a6c5ab927c",
+      "skillPath": "skills/content-strategy/SKILL.md",
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
+    "copy-editing": {
+      "commit": "52e78c716af775e50b80f72025413872aa0b09b5",
+      "computedHash": "f419f842fb99de48fbc60d5b0105608c44e1f5a0cd7bff6e13785055bc1a4c30",
+      "skillPath": "skills/copy-editing/SKILL.md",
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
     "copywriting": {
       "commit": "90606af73c0848bc7d86e011a2e305c83961e0b3",
       "computedHash": "2446a866518cae9503a96bb691c7233521bb99d0fc54b33a18d8bd8c4555609b",
       "skillPath": "skills/copywriting/SKILL.md",
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
+    "cro": {
+      "commit": "52e78c716af775e50b80f72025413872aa0b09b5",
+      "computedHash": "1a0bee77286904e873563a1e2a15a2a98a4f7a73c317aa2dae779bbe257fbe86",
+      "skillPath": "skills/cro/SKILL.md",
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github"
     },

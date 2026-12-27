@@ -51,6 +51,10 @@ Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 - **No "UX now, UI later" debt.** UX changes must pass Mailquilt's UI lint rules, CSS token tests, and visual checks in the same PR. Check existing workspace and `@mailquilt/*` packages before designing new features. Before implementing a multi-screen fix plan, run a codebase-wide sibling sweep and an independent second-opinion critique.
 - **Done means checked (with post-build screenshots, ledger sync & Blind Spots receipt).** Static pre-build mockups do not count as post-build verification: verify the **actual built dashboard** with the `dashboard-screens` skill (using the zero-DB `capture-built.mjs` harness in worktrees when Postgres isn't booted, or `screens.mjs` against a live server), pass a fresh design review, record any newly settled UI/UX pattern in `docs/agents/design-decisions.md` in the same PR, and list what was checked and what was **not** visually verified.
 
+### Editorial, copy, and SEO
+
+Before writing or changing marketing pages (`apps/docs/pages/`), blog posts, comparison or migration pages, `README.md` positioning, or SEO/AI-discovery files (`schema.ts`, `blume.config.ts`, `public/*.md`), read `docs/agents/editorial.md` and `.agents/product-marketing.md`. Follow the skill order in `docs/agents/editorial.md` (`content-strategy` / `copywriting` / `cro` / `seo-audit` / `ai-seo` / `docs-seo` / `schema` -> `copy-editing` -> `unslop` and fresh-context critique), require a first-party evidence packet before drafting any blog post, keep facts synchronized across `facts.ts`, `schema.ts`, `llms.txt`, and comparison pages, and verify with `bun run --filter docs test && bun run --filter docs check-types && bun run --filter docs build && bun run --filter docs doctor`.
+
 ### Running commands
 
 In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, `bun run verify:pr` for repo-wide format/lint/regex-safety/knip/migrations/types, dashboard build/budgets, and the zero-Docker unit & dashboard test suites (plus affected Docker-backed `@repo/api`, `@repo/db`, `@repo/runtime-node`, `@repo/providers` tests or `bun run --filter docs build && bun run --filter docs doctor` when touching those areas), and `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
@@ -82,7 +86,8 @@ Prefer mechanical enforcement over prose reminders. Keep this table current when
 | Full-history secret scanning & dependency advisories | CI / Script | `.github/workflows/ci.yml` (`secrets`, `audit`) |
 | Safe release tagging (clean synced `main`, immutable tags, Verified badge preservation) | CI / Script | `scripts/release-tag.ts` |
 | Local pre-push CI parity (checks + zero-Docker unit & dashboard suites) | CI / Script | `bun run verify:pr` |
-| Release bar, mockups, design ledger, ADRs, consent/billing/shutdown judgment | Prose | `docs/agents/review.md`, `docs/agents/design.md`, `docs/agents/decisions.md` |
+| Docs, OpenAPI, legal mirror, and GEO/roadmap parity | Test | `apps/docs/src/{docs-parity,geo-docs-parity,facts,openapi}.test.ts` (`bun run --filter docs test`) |
+| Release bar, mockups, design ledger, editorial/SEO bar, ADRs, consent/billing/shutdown judgment | Prose | `docs/agents/review.md`, `docs/agents/design.md`, `docs/agents/editorial.md`, `.agents/product-marketing.md`, `docs/agents/decisions.md` |
 
 # Ultracite Code Standards
 

@@ -788,13 +788,23 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
       {
+        heading: "Studio & SaaS UX · v0.11",
+        items: [
+          "Writing-first visual Campaign studio, simple sheet & draft autosave",
+          "Living Brand Kit guardrails, synced visual blocks & BYO-key AI",
+          "60-second create-first onboarding, Command Palette & quick drawers",
+          "Native 1-click Stripe/SaaS billing sync & lifecycle blueprints",
+          "Campaign A/B testing with Verified-Human-Click auto-winner",
+        ],
+      },
+      {
         heading: "Wave 3 · Agency & Cloud GA",
         items: [
           "AWS SES Tenant Isolation & Multi-Org Health Dashboard",
-          "Zero-seat client proofing/approval & live report links",
-          "Cross-org cloning, multilingual variants & 1-click Org transfer",
+          "Zero-seat canvas client proofing/approval & live report links",
+          "Cross-org cloning, locked brand regions & multilingual variants",
           "Quebec/CNIL default-off tracking, CASL expiry & DPDPA readiness",
-          "Preference Snooze, sunset, trial anti-abuse & EU Cloud sovereignty",
+          "EU Cloud sovereignty, trial anti-abuse, SEO/tools & GA launch",
         ],
       },
     ],
@@ -804,9 +814,9 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     state: "next",
     statusLabel: "Phase 2b · Building next (v0.10 – v1.0)",
     summary:
-      "Wave 1 shipped in v0.9.0; two focused pre-Cloud waves remain — adding EU-sovereign providers, MCP/CLI, transactional parity, and Agency multi-org workflows before Mailquilt Cloud opens broadly.",
+      "Wave 1 shipped in v0.9.0; three focused pre-Cloud milestones follow — Wave 2 (EU providers, MCP/CLI, transactional parity), Studio & SaaS UX (writing-first Campaign studio, full editor wiring, billing sync, A/B tests), and Wave 3 (Agency multi-org, global privacy, and EU Cloud GA).",
     tabLabel: "Phase 2b · Next",
-    title: "Integrations, transactional parity & Agency readiness",
+    title: "Studio UX, integrations, transactional parity & Agency readiness",
   },
   {
     columns: [
@@ -824,29 +834,30 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "Google Postmaster Tools v2 API & Microsoft JMRP attribution",
           "BIMI (VMC/CMC) validator & free Apple Branded Mail guide",
-          "Human-click A/B tests & opt-in Provider failover",
+          "Opt-in Provider failover & blocklist monitoring",
           "Recipient time-zone sending & cross-stream frequency caps",
         ],
       },
       {
-        heading: "Inbound & B2B",
+        heading: "Forms, Inbound & B2B",
         items: [
+          "Visual Form, Popup, Slide-In & Landing Page designer",
           "BYO Inbound Email webhooks & exit_on_reply Automations",
-          "First-class B2B Accounts / Company Objects",
-          "BYO-key AI writing/translation, polls & landing pages",
-          "Ghost, Webflow, Clerk, Supabase, Paddle & PostHog connectors",
+          "First-class B2B Accounts / Company Objects & in-email polls",
+          "Webflow, Framer, WordPress, Ghost, Clerk, Supabase & Paddle sync",
         ],
       },
     ],
-    exitBar: "Exit bar: Store revenue attribution & active reputation tools",
+    exitBar:
+      "Exit bar: Store revenue attribution, visual forms & reputation tools",
     id: "p3",
     number: "3",
     state: "planned",
     statusLabel: "Phase 3 · Planned",
     summary:
-      "Connect WooCommerce (first) or Shopify for abandoned-cart and post-purchase Automations with unique coupons and honest click-only + holdout attribution — plus Deliverability v2, BYO inbound replies, and B2B Account objects.",
+      "Connect WooCommerce (first) or Shopify for abandoned-cart and post-purchase Automations with unique coupons and honest click-only + holdout attribution — plus visual forms/popups, Deliverability v2, BYO inbound replies, and B2B Account objects.",
     tabLabel: "Phase 3 · Commerce",
-    title: "Commerce, deliverability & inbound",
+    title: "Commerce, forms, deliverability & inbound",
   },
   {
     columns: [
