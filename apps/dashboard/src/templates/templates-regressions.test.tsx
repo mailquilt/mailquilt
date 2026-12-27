@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -20,6 +21,7 @@ import { server } from "../test-setup.ts";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
 import { insertBlockSnippetForFormat } from "./template-editor-page.tsx";
 import { TemplateVariablesPanel } from "./template-variables-panel.tsx";
+import type { EditableTemplateVariable } from "./template-variables-panel.tsx";
 
 const ORG = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -36,6 +38,16 @@ const SAMPLE_BLOCK_JSON = {
 const SAMPLE_BLOCK = Schema.decodeUnknownSync(Schema.toCodecJson(ContentBlock))(
   SAMPLE_BLOCK_JSON
 );
+
+const StatefulVariablesPanel = () => {
+  const [variables, setVariables] = useState<
+    readonly EditableTemplateVariable[]
+  >([]);
+
+  return (
+    <TemplateVariablesPanel onChange={setVariables} variables={variables} />
+  );
+};
 
 describe("templates regressions", () => {
   afterEach(() => {
@@ -180,5 +192,64 @@ describe("templates regressions", () => {
       "Hi\n<strong> there</strong>\n</mj-text>"
     );
     expect(insideText.value.match(/<mj-text>/gu)).toHaveLength(1);
+  });
+
+  it("defers blank-row variable errors until blur while keeping newly added rows calm and flagging duplicates immediately", () => {
+    render(<StatefulVariablesPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+
+    const firstKey = screen.getByLabelText("Variable 1 key");
+
+    const beforeBlur = {
+      alerts: screen.queryAllByRole("alert").length,
+      ariaInvalid: firstKey.getAttribute("aria-invalid"),
+      focused: document.activeElement === firstKey,
+      placeholder: firstKey.getAttribute("placeholder"),
+    };
+
+    fireEvent.blur(firstKey);
+
+    const afterBlur = {
+      alertText: screen.getByRole("alert").textContent,
+      ariaInvalid: firstKey.getAttribute("aria-invalid"),
+    };
+
+    fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+
+    const secondKey = screen.getByLabelText("Variable 2 key");
+
+    const afterSecondAdd = {
+      alerts: screen.getAllByRole("alert").length,
+      ariaInvalid: secondKey.getAttribute("aria-invalid"),
+      focused: document.activeElement === secondKey,
+    };
+
+    fireEvent.change(firstKey, { target: { value: "customer_id" } });
+    fireEvent.change(secondKey, { target: { value: "CUSTOMER_ID" } });
+
+    expect({
+      afterBlur,
+      afterSecondAdd,
+      beforeBlur,
+      duplicateAlert: screen.getByRole("alert").textContent,
+    }).toStrictEqual({
+      afterBlur: {
+        alertText: "Enter a variable key or remove this row.",
+        ariaInvalid: "true",
+      },
+      afterSecondAdd: {
+        alerts: 1,
+        ariaInvalid: null,
+        focused: true,
+      },
+      beforeBlur: {
+        alerts: 0,
+        ariaInvalid: null,
+        focused: true,
+        placeholder: "e.g. customer_id",
+      },
+      duplicateAlert: "Duplicate variable key “CUSTOMER_ID”.",
+    });
   });
 });
