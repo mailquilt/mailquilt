@@ -485,8 +485,8 @@ const makeRelayHarness = (options: HarnessOptions = {}) =>
       page: () => Effect.die(new Error("unused")),
       pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
       putBack: () => Effect.void,
-      recordFailed: () => Effect.void,
-      recordSent: () => Effect.void,
+      recordFailed: () => Effect.succeed(true),
+      recordSent: () => Effect.succeed(true),
     });
 
     const billingLayer = Layer.succeed(BillingAccounts, {

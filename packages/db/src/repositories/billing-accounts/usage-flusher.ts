@@ -488,6 +488,28 @@ export const makeBillingUsageFlusher = (deps: {
           readOnly,
         };
 
+        const existing = guardCache.get(organizationId);
+
+        if (
+          existing !== undefined &&
+          nowMs < existing.expiresAtMs &&
+          existing.hasUsageSnapshot &&
+          existing.billingAccountId === snapshot.billingAccountId &&
+          existing.periodStart !== null &&
+          existing.periodStart.getTime() === period.periodStart.getTime()
+        ) {
+          snapshot.combinedSentCount = Math.max(
+            existing.combinedSentCount,
+            snapshot.combinedSentCount
+          );
+          snapshot.orgSentCount = Math.max(
+            existing.orgSentCount,
+            snapshot.orgSentCount
+          );
+          snapshot.firstSendRecorded =
+            existing.firstSendRecorded || snapshot.firstSendRecorded;
+        }
+
         setCachedGuard(organizationId, snapshot);
 
         return snapshot;
@@ -924,10 +946,15 @@ export const makeBillingUsageFlusher = (deps: {
       Effect.gen(function* recordOrgAcceptedSends() {
         const delta = Math.trunc(count);
 
+        let inFlightReleased = false;
+
         const releaseInFlight = () => {
-          if (pending !== undefined) {
-            removeInFlightUsage(pending.key, pending.entry.delta);
+          if (inFlightReleased || pending === undefined) {
+            return;
           }
+
+          inFlightReleased = true;
+          removeInFlightUsage(pending.key, pending.entry.delta);
         };
 
         if (!(delta > 0)) {
@@ -936,15 +963,33 @@ export const makeBillingUsageFlusher = (deps: {
           return Option.none<BillingUsageAlert>();
         }
 
-        let shouldRequeue = pending !== undefined;
+        let shouldRequeue = coalesceUsage || pending !== undefined;
+
+        let requeueEntry: PendingUsageDelta | undefined =
+          pending === undefined
+            ? undefined
+            : {
+                ...pending.entry,
+                delta,
+                latestNow: DateTime.isGreaterThan(now, pending.entry.latestNow)
+                  ? now
+                  : pending.entry.latestNow,
+              };
 
         const requeueAndRelease = () => {
-          if (!shouldRequeue || pending === undefined) {
+          if (!shouldRequeue) {
+            releaseInFlight();
+
             return Effect.void;
           }
 
           shouldRequeue = false;
-          const dropped = requeuePendingUsageChunk([pending.entry]);
+
+          const dropped =
+            requeueEntry === undefined
+              ? { droppedDelta: 0, droppedEntries: 0 }
+              : requeuePendingUsageChunk([requeueEntry]);
+
           releaseInFlight();
 
           return logDroppedRequeue(dropped);
@@ -992,63 +1037,84 @@ export const makeBillingUsageFlusher = (deps: {
             now
           );
 
-          const nowDate = DateTime.toDateUtc(now);
-
-          if (account.firstSendAt === null) {
-            yield* db
-              .execute(sql`
-              update billing_accounts
-              set first_send_at = coalesce(first_send_at, ${nowDate})
-              where id = ${account.id}
-                and first_send_at is null
-            `)
-              .pipe(Effect.orDie);
+          if (coalesceUsage) {
+            requeueEntry = {
+              accountRow: account,
+              billingAccountId: account.id,
+              delta,
+              latestNow: now,
+              limits,
+              organizationId,
+              organizationName,
+              periodEnd: period.periodEnd,
+              periodStart: period.periodStart,
+              plan,
+            };
           }
 
+          const nowDate = DateTime.toDateUtc(now);
+
           return yield* db
-            .execute<{
-              readonly alert80SentAt: Date | null;
-              readonly alert100SentAt: Date | null;
-              readonly otherSentCount: string | number;
-              readonly sentCount: string | number;
-            }>(sql`
-            with upserted as (
-              insert into billing_usage_periods (
-                billing_account_id,
-                organization_id,
-                period_start,
-                period_end,
-                sent_count
-              )
-              values (
-                ${account.id},
-                ${organizationId},
-                ${period.periodStart},
-                ${period.periodEnd},
-                ${delta}
-              )
-              on conflict (billing_account_id, organization_id, period_start)
-              do update set
-                sent_count = billing_usage_periods.sent_count + ${delta},
-                period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
-              returning
-                sent_count as "sentCount",
-                alert_80_sent_at as "alert80SentAt",
-                alert_100_sent_at as "alert100SentAt"
+            .transaction(() =>
+              Effect.gen(function* commitDirectUsage() {
+                if (account.firstSendAt === null) {
+                  yield* db
+                    .execute(sql`
+                    update billing_accounts
+                    set first_send_at = coalesce(first_send_at, ${nowDate})
+                    where id = ${account.id}
+                      and first_send_at is null
+                  `)
+                    .pipe(Effect.orDie);
+                }
+
+                return yield* db
+                  .execute<{
+                    readonly alert80SentAt: Date | null;
+                    readonly alert100SentAt: Date | null;
+                    readonly otherSentCount: string | number;
+                    readonly sentCount: string | number;
+                  }>(sql`
+                  with upserted as (
+                    insert into billing_usage_periods (
+                      billing_account_id,
+                      organization_id,
+                      period_start,
+                      period_end,
+                      sent_count
+                    )
+                    values (
+                      ${account.id},
+                      ${organizationId},
+                      ${period.periodStart},
+                      ${period.periodEnd},
+                      ${delta}
+                    )
+                    on conflict (billing_account_id, organization_id, period_start)
+                    do update set
+                      sent_count = billing_usage_periods.sent_count + ${delta},
+                      period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
+                    returning
+                      sent_count as "sentCount",
+                      alert_80_sent_at as "alert80SentAt",
+                      alert_100_sent_at as "alert100SentAt"
+                  )
+                  select
+                    u."sentCount",
+                    u."alert80SentAt",
+                    u."alert100SentAt",
+                    coalesce((
+                      select sum(other.sent_count)::bigint
+                      from billing_usage_periods other
+                      where other.billing_account_id = ${account.id}
+                        and other.period_start = ${period.periodStart}
+                        and other.organization_id <> ${organizationId}
+                    ), 0)::bigint as "otherSentCount"
+                  from upserted u
+                `)
+                  .pipe(Effect.orDie);
+              })
             )
-            select
-              u."sentCount",
-              u."alert80SentAt",
-              u."alert100SentAt",
-              coalesce((
-                select sum(other.sent_count)::bigint
-                from billing_usage_periods other
-                where other.billing_account_id = ${account.id}
-                  and other.period_start = ${period.periodStart}
-                  and other.organization_id <> ${organizationId}
-              ), 0)::bigint as "otherSentCount"
-            from upserted u
-          `)
             .pipe(
               Effect.map(({ rows }) => {
                 shouldRequeue = false;

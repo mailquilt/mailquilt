@@ -28,7 +28,7 @@ import {
   StepIdSchema,
   validateAutomationDefinition,
 } from "@repo/domain";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, pipe } from "effect";
 import type { SecureRandom } from "effect/crypto";
@@ -37,8 +37,10 @@ import { compareAscii } from "../../helpers/compare-ascii.ts";
 import { escapeLikePattern } from "../../helpers/like-pattern.ts";
 import { newestFirstPage } from "../../helpers/newest-first-page.ts";
 import {
+  automationDeliveries,
   automationRuns,
   automationRunSteps,
+  automationRunWaits,
   automations,
   automationStepCounts,
   automationVersions,
@@ -62,7 +64,11 @@ import {
   verifyReferences,
 } from "./shared.ts";
 import type { PendingStepCountEntry, StepCountDelta } from "./step-counts.ts";
-import { stepCountKeyOf } from "./step-counts.ts";
+import { advanceRunCursor, stepCountKeyOf } from "./step-counts.ts";
+import {
+  deliveryMatchedDetail,
+  isDeliveryWaitAlreadyMatched,
+} from "./v2-steps.ts";
 
 export const makeCrudMethods = (deps: {
   readonly applyStepCountDelta: (
@@ -579,120 +585,279 @@ export const makeCrudMethods = (deps: {
         runs: readonly ResumedAutomationRun[]
       ) => Effect.Effect<void>
     ) =>
-      db
-        .transaction(() =>
-          Effect.gen(function* resumeOne() {
-            const organization = yield* currentOrganizationId;
+      withCommittedStepCounts((committedDeltas) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* resumeOne() {
+              const organization = yield* currentOrganizationId;
 
-            const [org] = yield* db
-              .select({ suspendedAt: organizations.suspendedAt })
-              .from(organizations)
-              .where(eq(organizations.id, organization))
-              .for("share")
-              .pipe(Effect.orDie);
+              const [org] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization))
+                .for("share")
+                .pipe(Effect.orDie);
 
-            if (org?.suspendedAt !== null && org?.suspendedAt !== undefined) {
-              return yield* new OrganizationSuspended();
-            }
+              if (org?.suspendedAt !== null && org?.suspendedAt !== undefined) {
+                return yield* new OrganizationSuspended();
+              }
 
-            const [existing] = yield* db
-              .select({
-                id: automations.id,
-                status: automations.status,
-              })
-              .from(automations)
-              .where(
-                and(
-                  eq(automations.organizationId, organization),
-                  eq(automations.id, id)
+              const [existing] = yield* db
+                .select({
+                  id: automations.id,
+                  status: automations.status,
+                })
+                .from(automations)
+                .where(
+                  and(
+                    eq(automations.organizationId, organization),
+                    eq(automations.id, id)
+                  )
                 )
-              )
-              .for("update")
-              .pipe(Effect.orDie);
+                .for("update")
+                .pipe(Effect.orDie);
 
-            if (existing === undefined) {
-              return yield* new AutomationNotFound();
-            }
+              if (existing === undefined) {
+                return yield* new AutomationNotFound();
+              }
 
-            if (existing.status === "archived") {
-              return yield* new AutomationArchived();
-            }
+              if (existing.status === "archived") {
+                return yield* new AutomationArchived();
+              }
 
-            if (existing.status === "active") {
+              if (existing.status === "active") {
+                return {
+                  automation: yield* loadAutomationById(
+                    db,
+                    organization,
+                    id
+                  ).pipe(Effect.orDie),
+                  transitioned: false,
+                };
+              }
+
+              if (existing.status !== "paused") {
+                return yield* new AutomationNotPaused();
+              }
+
+              yield* db
+                .update(automations)
+                .set({ status: "active", updatedAt: sql`now()` })
+                .where(
+                  and(
+                    eq(automations.organizationId, organization),
+                    eq(automations.id, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              const { rows: resumedRows } = yield* db
+                .execute<{
+                  readonly current_step_id: string | null;
+                  readonly id: string;
+                  readonly wake_at: Date | null;
+                }>(sql`
+                    with locked as (
+                      select id
+                      from automation_runs
+                      where organization_id = ${organization}
+                        and automation_id = ${id}
+                        and status = 'paused'
+                      order by id asc
+                      for update
+                    )
+                    update automation_runs ar
+                    set status = case when ar.wake_at is not null then 'waiting' else 'running' end,
+                      updated_at = now()
+                    from locked l
+                    where ar.organization_id = ${organization}
+                      and ar.id = l.id
+                    returning ar.id, ar.current_step_id, ar.wake_at
+                  `)
+                .pipe(Effect.orDie);
+
+              const waitingRunIds = resumedRows
+                .filter((row) => row.wake_at !== null)
+                .map((row) => row.id);
+
+              const matchedRuns = new Map<
+                string,
+                ReturnType<typeof StepIdSchema.make> | null
+              >();
+
+              if (waitingRunIds.length > 0) {
+                // WARNING: lock `automation_deliveries` FOR NO KEY UPDATE after `organizations` (FOR SHARE), `automations` (FOR UPDATE), and `automation_runs` (FOR UPDATE) to serialize against concurrent tracking writes without deadlocking `tracking.ts`.
+                const deliveryWaits = yield* db
+                  .select({
+                    conditionKind: automationRunWaits.conditionKind,
+                    excludeMachineOpens: automationRunWaits.excludeMachineOpens,
+                    humanClickedAt: automationDeliveries.humanClickedAt,
+                    humanClickedUrlHashes:
+                      automationDeliveries.humanClickedUrlHashes,
+                    humanOpenedAt: automationDeliveries.humanOpenedAt,
+                    matchedStepId: automationRunWaits.matchedStepId,
+                    openedAt: automationDeliveries.openedAt,
+                    runId: automationRunWaits.runId,
+                    stepId: automationRunWaits.stepId,
+                    url: automationRunWaits.url,
+                    versionId: automationRunWaits.versionId,
+                  })
+                  .from(automationRunWaits)
+                  .innerJoin(
+                    automationDeliveries,
+                    and(
+                      eq(
+                        automationDeliveries.organizationId,
+                        automationRunWaits.organizationId
+                      ),
+                      eq(automationDeliveries.runId, automationRunWaits.runId),
+                      eq(
+                        automationDeliveries.stepId,
+                        automationRunWaits.targetStepId
+                      ),
+                      eq(
+                        automationDeliveries.contactId,
+                        automationRunWaits.contactId
+                      )
+                    )
+                  )
+                  .where(
+                    and(
+                      eq(automationRunWaits.organizationId, organization),
+                      inArray(automationRunWaits.conditionKind, [
+                        "clicked_step",
+                        "opened_step",
+                      ]),
+                      sql`${automationRunWaits.runId} in (select jsonb_array_elements_text(${JSON.stringify(waitingRunIds)}::jsonb))`
+                    )
+                  )
+                  .orderBy(
+                    asc(automationRunWaits.runId),
+                    asc(automationRunWaits.targetStepId)
+                  )
+                  .for("no key update", { of: automationDeliveries })
+                  .pipe(Effect.orDie);
+
+                for (const wait of deliveryWaits) {
+                  const condition =
+                    wait.conditionKind === "clicked_step"
+                      ? ({ kind: "clicked_step", url: wait.url } as const)
+                      : ({
+                          excludeMachineOpens: wait.excludeMachineOpens,
+                          kind: "opened_step",
+                        } as const);
+
+                  if (
+                    !isDeliveryWaitAlreadyMatched(condition, {
+                      human_clicked_at: wait.humanClickedAt,
+                      human_clicked_url_hashes: wait.humanClickedUrlHashes,
+                      human_opened_at: wait.humanOpenedAt,
+                      opened_at: wait.openedAt,
+                    })
+                  ) {
+                    continue;
+                  }
+
+                  const deleted = yield* db
+                    .delete(automationRunWaits)
+                    .where(
+                      and(
+                        eq(automationRunWaits.organizationId, organization),
+                        eq(automationRunWaits.runId, wait.runId)
+                      )
+                    )
+                    .returning({ runId: automationRunWaits.runId })
+                    .pipe(Effect.orDie);
+
+                  if (deleted.length === 0) {
+                    continue;
+                  }
+
+                  const waitStepId = StepIdSchema.make(wait.stepId);
+
+                  const matchedStepId =
+                    wait.matchedStepId === null
+                      ? null
+                      : StepIdSchema.make(wait.matchedStepId);
+
+                  const detail = deliveryMatchedDetail(
+                    condition.kind,
+                    wait.url
+                  );
+
+                  yield* db
+                    .execute(sql`
+                      update automation_run_steps
+                      set status = 'completed',
+                        detail = ${detail},
+                        executed_at = now()
+                      where organization_id = ${organization}
+                        and run_id = ${wait.runId}
+                        and step_id = ${waitStepId}
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* applyStepCountDelta(
+                    {
+                      automationId: id,
+                      organizationId: organization,
+                      stepId: waitStepId,
+                      versionId: wait.versionId,
+                      waitingDelta: -1,
+                    },
+                    committedDeltas
+                  );
+
+                  yield* advanceRunCursor(
+                    db,
+                    organization,
+                    wait.runId,
+                    matchedStepId
+                  );
+
+                  matchedRuns.set(wait.runId, matchedStepId);
+                }
+              }
+
+              const resumedRuns: ResumedAutomationRun[] = [];
+
+              for (const row of resumedRows) {
+                const matched = matchedRuns.get(row.id);
+
+                if (matched === undefined) {
+                  resumedRuns.push({
+                    currentStepId:
+                      row.current_step_id === null
+                        ? null
+                        : StepIdSchema.make(row.current_step_id),
+                    runId: AutomationRunIdSchema.make(row.id),
+                    wakeAt: toNullableUtc(row.wake_at),
+                  });
+                } else if (matched !== null) {
+                  resumedRuns.push({
+                    currentStepId: matched,
+                    runId: AutomationRunIdSchema.make(row.id),
+                    wakeAt: null,
+                  });
+                }
+              }
+
+              if (resumedRuns.length > 0) {
+                yield* onResumedRuns(resumedRuns);
+              }
+
               return {
                 automation: yield* loadAutomationById(
                   db,
                   organization,
                   id
                 ).pipe(Effect.orDie),
-                transitioned: false,
+                transitioned: true,
               };
-            }
-
-            if (existing.status !== "paused") {
-              return yield* new AutomationNotPaused();
-            }
-
-            yield* db
-              .update(automations)
-              .set({ status: "active", updatedAt: sql`now()` })
-              .where(
-                and(
-                  eq(automations.organizationId, organization),
-                  eq(automations.id, id)
-                )
-              )
-              .pipe(Effect.orDie);
-
-            const { rows: resumedRows } = yield* db
-              .execute<{
-                readonly current_step_id: string | null;
-                readonly id: string;
-                readonly wake_at: Date | null;
-              }>(sql`
-                  with locked as (
-                    select id
-                    from automation_runs
-                    where organization_id = ${organization}
-                      and automation_id = ${id}
-                      and status = 'paused'
-                    order by id asc
-                    for update
-                  )
-                  update automation_runs ar
-                  set status = case when ar.wake_at is not null then 'waiting' else 'running' end,
-                    updated_at = now()
-                  from locked l
-                  where ar.organization_id = ${organization}
-                    and ar.id = l.id
-                  returning ar.id, ar.current_step_id, ar.wake_at
-                `)
-              .pipe(Effect.orDie);
-
-            const resumedRuns: ResumedAutomationRun[] = resumedRows.map(
-              (row) => ({
-                currentStepId:
-                  row.current_step_id === null
-                    ? null
-                    : StepIdSchema.make(row.current_step_id),
-                runId: AutomationRunIdSchema.make(row.id),
-                wakeAt: toNullableUtc(row.wake_at),
-              })
-            );
-
-            if (resumedRuns.length > 0) {
-              yield* onResumedRuns(resumedRuns);
-            }
-
-            return {
-              automation: yield* loadAutomationById(db, organization, id).pipe(
-                Effect.orDie
-              ),
-              transitioned: true,
-            };
-          })
-        )
-        .pipe(Effect.catchTag("SqlError", Effect.die)),
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+      ),
 
     archive: (id: AutomationId) =>
       withCommittedStepCounts((committedDeltas) =>
@@ -789,6 +954,7 @@ export const makeCrudMethods = (deps: {
                     set status = 'exited',
                       exit_reason = 'archived',
                       exit_detail = 'Automation was archived.',
+                      current_step_id = null,
                       wake_at = null,
                       completed_at = now(),
                       updated_at = now()

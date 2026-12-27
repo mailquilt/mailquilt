@@ -37,7 +37,7 @@ import type {
   OrganizationId,
   OutboundWebhookEvent,
 } from "@repo/domain";
-import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
@@ -682,6 +682,7 @@ export const OutboundWebhooksLive = Layer.effect(
               secretKeyVersion: outboundWebhooks.secretKeyVersion,
               secretSealed: outboundWebhooks.secretSealed,
               status: outboundWebhookDeliveries.status,
+              updatedAt: outboundWebhookDeliveries.updatedAt,
               url: outboundWebhooks.url,
               webhookId: outboundWebhooks.id,
             })
@@ -741,6 +742,7 @@ export const OutboundWebhooksLive = Layer.effect(
             payload: row.payload,
             secret,
             status,
+            updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
             url: row.url,
             webhookId: OutboundWebhookIdSchema.make(row.webhookId),
           } satisfies OutboundWebhookDeliveryDispatchRecord);
@@ -928,7 +930,8 @@ export const OutboundWebhooksLive = Layer.effect(
             .where(
               and(
                 eq(providerWebhookDeliveries.organizationId, organizationId),
-                eq(providerWebhookDeliveries.id, id)
+                eq(providerWebhookDeliveries.id, id),
+                eq(providerWebhookDeliveries.status, "accepted")
               )
             )
             .pipe(Effect.orDie);
@@ -949,7 +952,8 @@ export const OutboundWebhooksLive = Layer.effect(
             .where(
               and(
                 eq(providerWebhookDeliveries.organizationId, organizationId),
-                eq(providerWebhookDeliveries.id, id)
+                eq(providerWebhookDeliveries.id, id),
+                eq(providerWebhookDeliveries.status, "accepted")
               )
             )
             .pipe(Effect.orDie);
@@ -1189,7 +1193,43 @@ export const OutboundWebhooksLive = Layer.effect(
           yield* db
             .transaction(() =>
               Effect.gen(function* updateDeliveryAndEndpoint() {
-                yield* db
+                const guardConditions = [
+                  eq(outboundWebhookDeliveries.organizationId, organizationId),
+                  eq(outboundWebhookDeliveries.id, input.deliveryId),
+                ];
+
+                if (input.status === "delivered") {
+                  guardConditions.push(
+                    ne(outboundWebhookDeliveries.status, "delivered")
+                  );
+                } else {
+                  guardConditions.push(
+                    inArray(outboundWebhookDeliveries.status, [
+                      "pending",
+                      "retrying",
+                    ]),
+                    lt(
+                      outboundWebhookDeliveries.attemptCount,
+                      input.attemptCount
+                    )
+                  );
+
+                  if (input.expectedUpdatedAt !== undefined) {
+                    const pendingGuard = or(
+                      ne(outboundWebhookDeliveries.status, "pending"),
+                      eq(
+                        outboundWebhookDeliveries.updatedAt,
+                        DateTime.toDateUtc(input.expectedUpdatedAt)
+                      )
+                    );
+
+                    if (pendingGuard !== undefined) {
+                      guardConditions.push(pendingGuard);
+                    }
+                  }
+                }
+
+                const updated = yield* db
                   .update(outboundWebhookDeliveries)
                   .set({
                     attemptCount: input.attemptCount,
@@ -1211,16 +1251,13 @@ export const OutboundWebhooksLive = Layer.effect(
                     status: input.status,
                     updatedAt: sql`now()`,
                   })
-                  .where(
-                    and(
-                      eq(
-                        outboundWebhookDeliveries.organizationId,
-                        organizationId
-                      ),
-                      eq(outboundWebhookDeliveries.id, input.deliveryId)
-                    )
-                  )
+                  .where(and(...guardConditions))
+                  .returning({ id: outboundWebhookDeliveries.id })
                   .pipe(Effect.orDie);
+
+                if (updated.length === 0) {
+                  return;
+                }
 
                 yield* db
                   .update(outboundWebhooks)

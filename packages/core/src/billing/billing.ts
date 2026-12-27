@@ -282,6 +282,17 @@ export class BillingAccounts extends Context.Service<
     readonly updateSubscriptionPlan: (input: {
       readonly billingAccountId: BillingAccountId;
       readonly billingInterval: BillingInterval;
+      readonly expectedPlanState?:
+        | {
+            readonly billingInterval: BillingInterval;
+            readonly extraBurstBlocks: number;
+            readonly extraOrganizations: number;
+            readonly extraVolumeBlocks: number;
+            readonly plan: Plan;
+            readonly providerSubscriptionId: string;
+            readonly status: BillingStatus;
+          }
+        | undefined;
       readonly expectedUpdatedAt?: DateTime.Utc | undefined;
       readonly extraBurstBlocks: number;
       readonly extraOrganizations: number;
@@ -854,6 +865,15 @@ export const updateBillingPlan = (input: {
       .updateSubscriptionPlan({
         billingAccountId: account.id,
         billingInterval: input.billingInterval,
+        expectedPlanState: {
+          billingInterval: account.billingInterval,
+          extraBurstBlocks: account.extraBurstBlocks,
+          extraOrganizations: account.extraOrganizations,
+          extraVolumeBlocks: account.extraVolumeBlocks,
+          plan: account.plan,
+          providerSubscriptionId,
+          status: account.status,
+        },
         expectedUpdatedAt: account.updatedAt,
         extraBurstBlocks,
         extraOrganizations: input.extraOrganizations,

@@ -1427,7 +1427,8 @@ export const makeTrackingRecorderBatchedLayer = (
         events: readonly TrackingEventInput[]
       ) =>
         Effect.gen(function* persistOrgGroup() {
-          const annotatedEvents = burstTracker.annotateBatch(events);
+          const { annotated: annotatedEvents, commit } =
+            burstTracker.prepareBatch(events);
 
           const recorded =
             tracking.recordBatch === undefined
@@ -1438,6 +1439,7 @@ export const makeTrackingRecorderBatchedLayer = (
                   })
                 );
 
+          commit();
           yield* enqueueTriggersForOrganization(organizationId, recorded);
         }).pipe(
           catchNonInterruptCause((cause) =>
@@ -1521,16 +1523,22 @@ export const makeTrackingRecorderBatchedLayer = (
 
       const drainAll = flushLock.withPermits(1)(
         Effect.gen(function* drainBufferedBatches() {
-          const remainingPending = pendingClicks.drainAll();
+          while (pendingClicks.size() > 0 || buffer.size() > 0) {
+            if (pendingClicks.size() > 0) {
+              const remainingPending = pendingClicks.drainAll();
 
-          if (
-            remainingPending.length > 0 &&
-            pushReadyEvents(remainingPending)
-          ) {
-            yield* maybeLogDropped("buffer-full");
-          }
+              if (
+                remainingPending.length > 0 &&
+                pushReadyEvents(remainingPending)
+              ) {
+                yield* maybeLogDropped("buffer-full");
+              }
+            }
 
-          while (buffer.size() > 0) {
+            if (buffer.size() === 0) {
+              continue;
+            }
+
             const batch = takeEventBatch(batchSize);
 
             if (batch.length === 0) {
@@ -1643,84 +1651,93 @@ export const makeTrackingRecorderBatchedLayer = (
       );
 
       const enqueue = (event: TrackingEventInput) =>
-        Effect.gen(function* enqueueTrackingEvent() {
-          const enqueuedAtMs = yield* Clock.currentTimeMillis;
-          const { organizationId } = event.target;
+        Effect.suspend(() =>
+          closed
+            ? Effect.void
+            : Effect.gen(function* enqueueTrackingEvent() {
+                const enqueuedAtMs = yield* Clock.currentTimeMillis;
 
-          if (
-            maxOrgBufferSize < maxBufferSize &&
-            (orgBufferCounts.get(organizationId) ?? 0) >= maxOrgBufferSize
-          ) {
-            droppedSinceLastLog += 1;
-            yield* maybeLogDropped("org-cap");
+                if (closed) {
+                  return;
+                }
 
-            return;
-          }
+                const { organizationId } = event.target;
 
-          let dropped = false;
+                if (
+                  maxOrgBufferSize < maxBufferSize &&
+                  (orgBufferCounts.get(organizationId) ?? 0) >= maxOrgBufferSize
+                ) {
+                  droppedSinceLastLog += 1;
+                  yield* maybeLogDropped("org-cap");
 
-          if (totalBufferedSize() >= maxBufferSize) {
-            if (buffer.size() > 0) {
-              const [evicted] = takeEventBatch(1);
+                  return;
+                }
 
-              if (evicted !== undefined) {
-                droppedSinceLastLog += 1;
-                dropped = true;
-              }
-            } else {
-              const evicted = pendingClicks.evictOldest();
+                let dropped = false;
 
-              if (evicted !== undefined) {
-                decrementOrgCount(
-                  orgBufferCounts,
-                  evicted.target.organizationId
-                );
-                droppedSinceLastLog += 1;
-                dropped = true;
-              }
-            }
-          }
+                if (totalBufferedSize() >= maxBufferSize) {
+                  if (buffer.size() > 0) {
+                    const [evicted] = takeEventBatch(1);
 
-          incrementOrgCount(orgBufferCounts, organizationId);
+                    if (evicted !== undefined) {
+                      droppedSinceLastLog += 1;
+                      dropped = true;
+                    }
+                  } else {
+                    const evicted = pendingClicks.evictOldest();
 
-          if (
-            event.kind === "open" ||
-            clickSettleWindowMs === 0 ||
-            isImmediateBotClick(event)
-          ) {
-            if (event.kind === "click") {
-              const promoted =
-                pendingClicks.releaseBurstForIncomingClick(event);
+                    if (evicted !== undefined) {
+                      decrementOrgCount(
+                        orgBufferCounts,
+                        evicted.target.organizationId
+                      );
+                      droppedSinceLastLog += 1;
+                      dropped = true;
+                    }
+                  }
+                }
 
-              if (promoted.length > 0 && pushReadyEvents(promoted)) {
-                dropped = true;
-              }
-            }
+                incrementOrgCount(orgBufferCounts, organizationId);
 
-            if (pushReadyEvent(event)) {
-              dropped = true;
-            }
-          } else {
-            const promoted = pendingClicks.add({
-              bucketKey: clickBurstBucketKey(event.target),
-              enqueuedAtMs,
-              event,
-              receivedAtMs: DateTime.toEpochMillis(event.receivedAt),
-            });
+                if (
+                  event.kind === "open" ||
+                  clickSettleWindowMs === 0 ||
+                  isImmediateBotClick(event)
+                ) {
+                  if (event.kind === "click") {
+                    const promoted =
+                      pendingClicks.releaseBurstForIncomingClick(event);
 
-            if (promoted.length > 0 && pushReadyEvents(promoted)) {
-              dropped = true;
-            }
-          }
+                    if (promoted.length > 0 && pushReadyEvents(promoted)) {
+                      dropped = true;
+                    }
+                  }
 
-          if (buffer.size() >= batchSize) {
-            wake();
-          }
+                  if (pushReadyEvent(event)) {
+                    dropped = true;
+                  }
+                } else {
+                  const promoted = pendingClicks.add({
+                    bucketKey: clickBurstBucketKey(event.target),
+                    enqueuedAtMs,
+                    event,
+                    receivedAtMs: DateTime.toEpochMillis(event.receivedAt),
+                  });
 
-          if (dropped) {
-            yield* maybeLogDropped("buffer-full");
-          }
-        });
+                  if (promoted.length > 0 && pushReadyEvents(promoted)) {
+                    dropped = true;
+                  }
+                }
+
+                if (buffer.size() >= batchSize) {
+                  wake();
+                }
+
+                if (dropped) {
+                  yield* maybeLogDropped("buffer-full");
+                }
+              })
+        );
 
       return {
         flush: drainAll.pipe(Effect.andThen(awaitTriggersIdle)),

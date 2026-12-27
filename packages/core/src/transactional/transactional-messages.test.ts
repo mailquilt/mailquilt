@@ -75,8 +75,8 @@ const runTransactionalWithWait = (
             toEmail: "alice@example.com",
           })
         ),
-      recordFailed: () => Effect.void,
-      recordSent: () => Effect.void,
+      recordFailed: () => Effect.succeed(true),
+      recordSent: () => Effect.succeed(true),
     });
 
     const connectionsLayer = Layer.mock(ProviderConnections, {
@@ -275,8 +275,10 @@ describe("Transactional Messages review regressions", () => {
                 toEmail: "alice@example.com",
               })
             ),
-          recordFailed: (id) => Ref.update(failedIds, (ids) => [...ids, id]),
-          recordSent: (id) => Ref.update(sentIds, (ids) => [...ids, id]),
+          recordFailed: (id) =>
+            Ref.update(failedIds, (ids) => [...ids, id]).pipe(Effect.as(true)),
+          recordSent: (id) =>
+            Ref.update(sentIds, (ids) => [...ids, id]).pipe(Effect.as(true)),
         });
 
         const connectionsLayer = Layer.mock(ProviderConnections, {
@@ -400,7 +402,7 @@ describe("Transactional Messages review regressions", () => {
             Ref.update(failed, (items) => [
               ...items,
               { detail: failure.detail, reason: failure.reason },
-            ]),
+            ]).pipe(Effect.as(true)),
           recordSent: () => Effect.die("Should not send when read_only"),
         });
 
@@ -469,8 +471,8 @@ describe("Transactional Messages review regressions", () => {
                 toEmail: "alice@example.com",
               })
             ),
-          recordFailed: () => Effect.void,
-          recordSent: () => Effect.void,
+          recordFailed: () => Effect.succeed(true),
+          recordSent: () => Effect.succeed(true),
         });
 
         const connectionsLayer = Layer.mock(ProviderConnections, {
@@ -590,7 +592,9 @@ describe("Transactional Messages review regressions", () => {
             ),
           recordFailed: () => Effect.die("Should not fail on partial accept"),
           recordSent: (_id, _messageId, _at, rejected) =>
-            Ref.update(recordedRejections, (list) => [...list, rejected]),
+            Ref.update(recordedRejections, (list) => [...list, rejected]).pipe(
+              Effect.as(true)
+            ),
         });
 
         const connectionsLayer = Layer.mock(ProviderConnections, {
@@ -735,7 +739,9 @@ describe("Transactional Messages review regressions", () => {
               })
             ),
           recordFailed: (_id, _failure, _at, _syncBounce, rejected) =>
-            Ref.update(recorded, (list) => [...list, rejected]),
+            Ref.update(recorded, (list) => [...list, rejected]).pipe(
+              Effect.as(true)
+            ),
           recordSent: () => Effect.die("Should not mark sent"),
         });
 
@@ -869,7 +875,7 @@ describe("Transactional Messages review regressions", () => {
                 toEmail: "alice@example.com",
               })
             ),
-          recordFailed: () => Effect.void,
+          recordFailed: () => Effect.succeed(true),
         });
 
         const env = Layer.mergeAll(
@@ -977,7 +983,7 @@ describe("Transactional Messages review regressions", () => {
                   toEmail: "alice@example.com",
                 })
               ),
-            recordFailed: () => Effect.void,
+            recordFailed: () => Effect.succeed(true),
           });
 
           const env = Layer.mergeAll(

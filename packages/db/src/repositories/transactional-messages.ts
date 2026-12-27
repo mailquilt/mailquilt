@@ -742,6 +742,7 @@ export const TransactionalMessagesLive = Layer.effect(
               case
                 when c.status in ('sent', 'failed', 'cancelled', 'sandbox') then 'settled'
                 when c.status = 'scheduled' and (${expectedScheduledIso}::timestamptz is null or c.scheduled_for is distinct from ${expectedScheduledIso}::timestamptz) then 'settled'
+                when c.status = 'queued' and ${expectedScheduledIso}::timestamptz is not null and c.scheduled_for is distinct from ${expectedScheduledIso}::timestamptz then 'settled'
                 when c.status = 'sending' and c.claimed_at is not null and c.claimed_at < ${staleIso}::timestamptz then 'stale_failed'
                 when c.status = 'sending' then 'still_sending'
                 when ${onlyIfSending}::boolean then 'queued'
@@ -1128,9 +1129,10 @@ export const TransactionalMessagesLive = Layer.effect(
 
               const { rows: sourceRows } = yield* db
                 .execute<{
+                  readonly body_redacted_at: Date | null;
                   readonly status: string;
                 }>(sql`
-                  select status
+                  select status, body_redacted_at
                   from transactional_messages
                   where organization_id = ${organization}
                     and id = ${sourceMessageId}
@@ -1145,6 +1147,10 @@ export const TransactionalMessagesLive = Layer.effect(
                   detail:
                     "Only failed transactional messages can be replayed from the failed jobs queue.",
                 });
+              }
+
+              if (sourceRow.body_redacted_at !== null) {
+                return yield* new TransactionalBodyRedacted();
               }
 
               const { rows: existingReplays } = yield* db
@@ -1649,7 +1655,7 @@ export const TransactionalMessagesLive = Layer.effect(
           return Effect.gen(function* recordTransactionalFailed() {
             const organization = yield* currentOrganizationId;
 
-            yield* db
+            const updated = yield* db
               .update(transactionalMessages)
               .set({
                 ...bodyRetentionSet,
@@ -1665,7 +1671,10 @@ export const TransactionalMessagesLive = Layer.effect(
                   inOrganization(organization, id),
                   eq(transactionalMessages.status, "sending")
                 )
-              );
+              )
+              .returning({ id: transactionalMessages.id });
+
+            return updated.length > 0;
           }).pipe(Effect.orDie);
         }
 
@@ -1714,7 +1723,7 @@ export const TransactionalMessagesLive = Layer.effect(
                 });
 
               if (updated === undefined) {
-                return;
+                return false;
               }
 
               const isSingleRecipient =
@@ -1747,6 +1756,8 @@ export const TransactionalMessagesLive = Layer.effect(
                   targetEntries
                 );
               }
+
+              return true;
             })
           )
           .pipe(Effect.orDie);
@@ -1775,7 +1786,7 @@ export const TransactionalMessagesLive = Layer.effect(
             const organization = yield* currentOrganizationId;
 
             // WARNING: when `body_retention_days = 0`, immediately wipes `html`, `text`, and `attachments` to `null` and stamps `body_redacted_at` in the same transaction; otherwise schedules `body_redact_after` while keeping all delivery metadata intact.
-            yield* db
+            const updated = yield* db
               .update(transactionalMessages)
               .set(baseSet)
               .where(
@@ -1783,7 +1794,10 @@ export const TransactionalMessagesLive = Layer.effect(
                   inOrganization(organization, id),
                   eq(transactionalMessages.status, "sending")
                 )
-              );
+              )
+              .returning({ id: transactionalMessages.id });
+
+            return updated.length > 0;
           }).pipe(Effect.orDie);
         }
 
@@ -1820,7 +1834,7 @@ export const TransactionalMessagesLive = Layer.effect(
                 .returning({ id: transactionalMessages.id });
 
               if (updated === undefined) {
-                return;
+                return false;
               }
 
               yield* upsertTransactionalRecipientBounces(
@@ -1837,6 +1851,8 @@ export const TransactionalMessagesLive = Layer.effect(
                 organization,
                 bouncedEntries
               );
+
+              return true;
             })
           )
           .pipe(Effect.orDie);

@@ -187,7 +187,7 @@ export const makeClickBurstTracker = (options?: {
   const getBucketEntries = (key: string) =>
     buckets.get(key) ?? EMPTY_BURST_ENTRIES;
 
-  const annotateBatch = (events: readonly TrackingEventInput[]) => {
+  const prepareBatch = (events: readonly TrackingEventInput[]) => {
     const batchSnapshots = new Map<string, ClickBurstEntry[]>();
 
     for (const event of events) {
@@ -240,12 +240,22 @@ export const makeClickBurstTracker = (options?: {
       } satisfies TrackingEventInput;
     });
 
-    for (const [key, snapshot] of batchSnapshots) {
-      commitBucketSnapshot(key, snapshot);
-    }
+    const commit = () => {
+      for (const [key, snapshot] of batchSnapshots) {
+        commitBucketSnapshot(key, snapshot);
+      }
+    };
+
+    return { annotated, commit };
+  };
+
+  const annotateBatch = (events: readonly TrackingEventInput[]) => {
+    const { annotated, commit } = prepareBatch(events);
+
+    commit();
 
     return annotated;
   };
 
-  return { annotateBatch, getBucketEntries, record };
+  return { annotateBatch, getBucketEntries, prepareBatch, record };
 };

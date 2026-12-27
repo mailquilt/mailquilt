@@ -2037,6 +2037,19 @@ export const DeliveryFeedbackLive = Layer.effect(
           );
 
           if (uniqueClaims.some((claim) => !claimedExtraIds.has(claim.id))) {
+            if (claimedExtraIds.size > 0) {
+              const claimPayload = JSON.stringify([...claimedExtraIds]);
+
+              yield* db.execute(sql`
+                delete from sns_messages
+                where organization_id = ${organization}
+                  and message_id in (
+                    select value
+                    from jsonb_array_elements_text(${claimPayload}::jsonb) as c(value)
+                  )
+              `);
+            }
+
             return { autoPaused: [], outcomes: [], recordedCount: 0 };
           }
         }

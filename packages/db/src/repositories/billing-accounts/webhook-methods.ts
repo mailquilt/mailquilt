@@ -83,6 +83,17 @@ const isStaleWebhookEvent = (
   DateTime.toEpochMillis(event.occurredAt) <
     target.lastWebhookOccurredAt.getTime();
 
+const isEqualTimestampReactivationOfCanceledSubscription = (
+  target: RawBillingAccountRow,
+  event: ActivationWebhookEvent
+) =>
+  target.status === "read_only" &&
+  target.providerSubscriptionId !== null &&
+  target.providerSubscriptionId === event.providerSubscriptionId &&
+  target.lastWebhookOccurredAt !== null &&
+  DateTime.toEpochMillis(event.occurredAt) <=
+    target.lastWebhookOccurredAt.getTime();
+
 const nextWebhookOccurredAt = (
   target: RawBillingAccountRow,
   event: { readonly occurredAt: DateTime.Utc }
@@ -183,7 +194,8 @@ export const makeBillingWebhookMethods = (deps: {
     Effect.gen(function* applyActivation() {
       if (
         shouldIgnoreActivationWebhook(target, event) ||
-        isStaleWebhookEvent(target, event)
+        isStaleWebhookEvent(target, event) ||
+        isEqualTimestampReactivationOfCanceledSubscription(target, event)
       ) {
         return ignoredOutcome();
       }

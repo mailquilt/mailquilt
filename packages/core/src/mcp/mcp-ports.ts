@@ -89,10 +89,13 @@ export class McpOAuthStore extends Context.Service<
       readonly scopes: readonly [McpOAuthScope, ...McpOAuthScope[]];
       readonly userId: UserId;
     }) => Effect.Effect<McpOAuthCodeId>;
-    readonly consumeAuthorizationCode: (
-      codeHash: string,
-      now: DateTime.Utc
-    ) => Effect.Effect<Option.Option<ConsumedMcpOAuthCode>>;
+    readonly consumeAuthorizationCode: (input: {
+      readonly clientId: string;
+      readonly codeChallenge: string;
+      readonly codeHash: string;
+      readonly now: DateTime.Utc;
+      readonly redirectUri: string;
+    }) => Effect.Effect<Option.Option<ConsumedMcpOAuthCode>>;
     readonly createTokenGrant: (input: {
       readonly accessTokenExpiresAt: DateTime.Utc;
       readonly accessTokenHash: string;

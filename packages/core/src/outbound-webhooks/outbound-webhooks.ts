@@ -115,6 +115,7 @@ export interface OutboundWebhookDeliveryDispatchRecord {
   readonly payload: OutboundWebhookPayload;
   readonly secret: Option.Option<Redacted.Redacted<string>>;
   readonly status: OutboundWebhookDeliveryStatus;
+  readonly updatedAt?: DateTime.Utc | undefined;
   readonly url: string;
   readonly webhookId: OutboundWebhookId;
 }
@@ -125,6 +126,7 @@ export interface OutboundWebhookAttemptUpdate {
   readonly deliveredAt: DateTime.Utc | null;
   readonly deliveryId: OutboundWebhookDeliveryId;
   readonly errorMessage: string | null;
+  readonly expectedUpdatedAt?: DateTime.Utc | undefined;
   readonly failedAt: DateTime.Utc | null;
   readonly httpStatus: number | null;
   readonly nextRetryAt: DateTime.Utc | null;
@@ -701,6 +703,7 @@ export const deliverOutboundWebhook = (
     let activeWebhooks: OutboundWebhooks["Service"] | undefined;
     let activeRecord: OutboundWebhookDeliveryDispatchRecord | undefined;
     let resolvedMaxAttempts = MAX_OUTBOUND_WEBHOOK_ATTEMPTS;
+    let httpDelivered = false;
     let recordedTerminal = false;
 
     return Effect.gen(function* runOutboundWebhookDelivery() {
@@ -726,7 +729,7 @@ export const deliverOutboundWebhook = (
 
       const record = recordOpt.value;
 
-      if (record.status === "delivered") {
+      if (record.status === "delivered" || record.status === "failed") {
         return;
       }
 
@@ -751,6 +754,7 @@ export const deliverOutboundWebhook = (
           deliveredAt: null,
           deliveryId: record.deliveryId,
           errorMessage: "Organization is suspended.",
+          expectedUpdatedAt: record.updatedAt,
           failedAt: now,
           httpStatus: null,
           nextRetryAt: null,
@@ -769,6 +773,7 @@ export const deliverOutboundWebhook = (
           deliveredAt: null,
           deliveryId: record.deliveryId,
           errorMessage: "Endpoint was disabled before delivery.",
+          expectedUpdatedAt: record.updatedAt,
           failedAt: now,
           httpStatus: null,
           nextRetryAt: null,
@@ -787,6 +792,7 @@ export const deliverOutboundWebhook = (
           deliveredAt: null,
           deliveryId: record.deliveryId,
           errorMessage: "Signing secret could not be unsealed.",
+          expectedUpdatedAt: record.updatedAt,
           failedAt: now,
           httpStatus: null,
           nextRetryAt: null,
@@ -824,11 +830,14 @@ export const deliverOutboundWebhook = (
       const normalizedHttpStatus = normalizeHttpStatus(outcome.httpStatus);
 
       if (outcome.ok) {
+        httpDelivered = true;
+
         yield* webhooks.recordDeliveryAttempt({
           attemptCount: attempt,
           deliveredAt: now,
           deliveryId: record.deliveryId,
           errorMessage: null,
+          expectedUpdatedAt: record.updatedAt,
           failedAt: null,
           httpStatus: normalizedHttpStatus,
           nextRetryAt: null,
@@ -854,6 +863,7 @@ export const deliverOutboundWebhook = (
           deliveredAt: null,
           deliveryId: record.deliveryId,
           errorMessage: scrubbedError,
+          expectedUpdatedAt: record.updatedAt,
           failedAt: null,
           httpStatus: normalizedHttpStatus,
           nextRetryAt,
@@ -873,6 +883,7 @@ export const deliverOutboundWebhook = (
         deliveredAt: null,
         deliveryId: record.deliveryId,
         errorMessage: scrubbedError,
+        expectedUpdatedAt: record.updatedAt,
         failedAt: now,
         httpStatus: normalizedHttpStatus,
         nextRetryAt: null,
@@ -884,6 +895,7 @@ export const deliverOutboundWebhook = (
     }).pipe(
       Effect.tapCause((cause) => {
         if (
+          httpDelivered ||
           recordedTerminal ||
           activeWebhooks === undefined ||
           activeRecord === undefined ||
@@ -903,6 +915,7 @@ export const deliverOutboundWebhook = (
               deliveredAt: null,
               deliveryId: record.deliveryId,
               errorMessage: scrubError(Cause.pretty(cause)),
+              expectedUpdatedAt: record.updatedAt,
               failedAt,
               httpStatus: null,
               nextRetryAt: null,

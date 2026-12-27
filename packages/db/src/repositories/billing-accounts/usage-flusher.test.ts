@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { OrganizationIdSchema } from "@repo/domain";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import {
+  Clock,
   DateTime,
   Deferred,
   Duration,
@@ -105,7 +106,12 @@ const makeFakeDb = (
   handler: (
     query: string,
     params: readonly unknown[]
-  ) => Effect.Effect<readonly unknown[], SqlError.SqlError>
+  ) => Effect.Effect<readonly unknown[], SqlError.SqlError>,
+  options?: {
+    readonly onTransaction?: <A, E, R>(
+      effect: Effect.Effect<A, E, R>
+    ) => Effect.Effect<A, E, R>;
+  }
 ) => {
   const connection: SqlConnection.Connection = {
     execute: (query, params) => handler(query, params),
@@ -160,7 +166,10 @@ const makeFakeDb = (
         }),
         queryTextValues: () => Effect.die(new Error("unused")),
         [PgClient.TypeId]: PgClient.TypeId,
-        withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+        withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          options?.onTransaction === undefined
+            ? effect
+            : options.onTransaction(effect),
       }
     );
 
@@ -765,7 +774,11 @@ describe("billing usage flusher & alerts unit guards", () => {
           )
         );
 
-        const cached = flusher.getCachedGuard(ORG_ID, Date.now());
+        const cached = flusher.getCachedGuard(
+          ORG_ID,
+          yield* Clock.currentTimeMillis
+        );
+
         assert.isDefined(cached);
 
         if (cached !== undefined) {
@@ -893,6 +906,210 @@ describe("billing usage flusher & alerts unit guards", () => {
             period_end: PERIOD_END.toISOString(),
             period_start: PERIOD_START.toISOString(),
           },
+        ]);
+
+        yield* Scope.close(scope, Exit.void);
+      })
+  );
+
+  it.effect(
+    "preserves monotonic guardCache counts and firstSendRecorded when a stale loadUsageGuardSnapshot resolves after a newer send",
+    () =>
+      Effect.gen(function* testMonotonicGuardSnapshotMerge() {
+        const account = makeAccountRow({ firstSendAt: null });
+        const sumEntered = yield* Deferred.make<undefined>();
+        const releaseSum = yield* Deferred.make<undefined>();
+
+        const db = yield* makeFakeDb(() =>
+          Effect.succeed([makeAccountSelectArrayRow(account)])
+        );
+
+        const scope = yield* Scope.make();
+
+        const flusher = yield* makeBillingUsageFlusher({
+          coalesceUsage: true,
+          db,
+          flushInterval: Duration.minutes(10),
+          guardCacheTtlMs: 60_000,
+          shared: makeUnusedShared({
+            sumSentCountForAccountPeriod: () =>
+              Deferred.succeed(sumEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseSum)),
+                Effect.as(500)
+              ),
+          }),
+          usageAlerts: makeUnusedAlerts(),
+        }).pipe(Scope.provide(scope));
+
+        const snapshotFiber = yield* Effect.forkChild(
+          flusher.loadUsageGuardSnapshot(ORG_ID, NOW)
+        );
+
+        yield* Deferred.await(sumEntered);
+        seedUnder75Guard(flusher, account, 800);
+
+        yield* Deferred.succeed(releaseSum, undefined);
+        const snapshot = yield* Fiber.join(snapshotFiber);
+
+        assert.strictEqual(snapshot.combinedSentCount, 800);
+        assert.strictEqual(snapshot.orgSentCount, 800);
+        assert.isTrue(snapshot.firstSendRecorded);
+
+        const cached = flusher.getCachedGuard(
+          ORG_ID,
+          yield* Clock.currentTimeMillis
+        );
+
+        assert.strictEqual(cached?.combinedSentCount, 800);
+        assert.strictEqual(cached?.orgSentCount, 800);
+        assert.isTrue(cached?.firstSendRecorded);
+
+        yield* Scope.close(scope, Exit.void);
+      })
+  );
+
+  it.effect(
+    "wraps direct first_send_at update and upsert in one transaction and requeues full totalDelta on failure",
+    () =>
+      Effect.gen(function* testDirectAtomicFirstSendAndFullRequeue() {
+        const account = makeAccountRow({ firstSendAt: null });
+        let txDepth = 0;
+        let txCalls = 0;
+        let firstSendTxDepth = -1;
+        let upsertTxDepth = -1;
+        let failUpsert = true;
+        const flushedPayloads: unknown[] = [];
+
+        const db = yield* makeFakeDb(
+          (query, params) => {
+            if (query.includes("jsonb_to_recordset")) {
+              flushedPayloads.push(JSON.parse(String(params[0])));
+
+              return Effect.succeed([]);
+            }
+
+            if (query.includes("update billing_accounts")) {
+              firstSendTxDepth = txDepth;
+
+              return Effect.succeed([]);
+            }
+
+            if (query.includes("with upserted as")) {
+              upsertTxDepth = txDepth;
+
+              if (failUpsert) {
+                return Effect.die(new Error("direct upsert failed"));
+              }
+
+              return Effect.succeed([
+                {
+                  alert80SentAt: null,
+                  alert100SentAt: null,
+                  otherSentCount: 0,
+                  sentCount: 200,
+                },
+              ]);
+            }
+
+            return Effect.succeed([makeAccountSelectArrayRow(account)]);
+          },
+          {
+            onTransaction: (effect) =>
+              Effect.acquireUseRelease(
+                Effect.sync(() => {
+                  txCalls += 1;
+                  txDepth += 1;
+                }),
+                () => effect,
+                () =>
+                  Effect.sync(() => {
+                    txDepth -= 1;
+                  })
+              ),
+          }
+        );
+
+        const scope = yield* Scope.make();
+
+        const flusher = yield* makeBillingUsageFlusher({
+          coalesceUsage: true,
+          db,
+          flushInterval: Duration.minutes(10),
+          guardCacheTtlMs: 60_000,
+          shared: makeUnusedShared(),
+          usageAlerts: makeUnusedAlerts(),
+        }).pipe(Scope.provide(scope));
+
+        seedUnder75Guard(flusher, account, 600);
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 100, NOW);
+
+        const pendingFailExit = yield* flusher
+          .recordAcceptedSendsForOrg(ORG_ID, 100, NOW)
+          .pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(pendingFailExit));
+        assert.strictEqual(txCalls, 1);
+        assert.strictEqual(firstSendTxDepth, 1);
+        assert.strictEqual(upsertTxDepth, 1);
+
+        yield* flusher.flushPendingUsage;
+        assert.deepStrictEqual(flushedPayloads, [
+          [
+            {
+              billing_account_id: ACCOUNT_ID,
+              delta: 200,
+              organization_id: ORG_ID,
+              period_end: PERIOD_END.toISOString(),
+              period_start: PERIOD_START.toISOString(),
+            },
+          ],
+        ]);
+
+        flushedPayloads.length = 0;
+
+        flusher.setCachedGuard(ORG_ID, {
+          accountRow: account,
+          billingAccountId: ACCOUNT_ID,
+          combinedAllowance: 1000,
+          combinedSentCount: 0,
+          expiresAtMs: Date.now() + 60_000,
+          firstSendRecorded: false,
+          hasUsageSnapshot: true,
+          limits: {
+            betaMonthlyLimit: 1000,
+            extraBurstBlocks: 0,
+            extraVolumeBlocks: 0,
+            plan: "pro",
+            status: "beta",
+          },
+          organizationName: "Acme Org",
+          orgSentCount: 0,
+          periodEnd: PERIOD_END,
+          periodStart: PERIOD_START,
+          perOrgAllowance: null,
+          plan: "pro",
+          readOnly: false,
+        });
+
+        const noPendingFailExit = yield* flusher
+          .recordAcceptedSendsForOrg(ORG_ID, 50, NOW)
+          .pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(noPendingFailExit));
+        assert.strictEqual(txCalls, 2);
+
+        failUpsert = false;
+        yield* flusher.flushPendingUsage;
+        assert.deepStrictEqual(flushedPayloads, [
+          [
+            {
+              billing_account_id: ACCOUNT_ID,
+              delta: 50,
+              organization_id: ORG_ID,
+              period_end: PERIOD_END.toISOString(),
+              period_start: PERIOD_START.toISOString(),
+            },
+          ],
         ]);
 
         yield* Scope.close(scope, Exit.void);

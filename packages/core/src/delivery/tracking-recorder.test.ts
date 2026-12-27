@@ -7,7 +7,7 @@ import {
   OutboundWebhookIdSchema,
 } from "@repo/domain";
 import type { OutboundWebhookEvent } from "@repo/domain";
-import { DateTime, Duration, Effect, Layer } from "effect";
+import { DateTime, Duration, Effect, Fiber, Latch, Layer, Scope } from "effect";
 
 import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import type { OutboundWebhookPayload } from "../outbound-webhooks/outbound-webhooks.ts";
@@ -267,6 +267,215 @@ describe("makeTrackingRecorderBatchedLayer tenant isolation", () => {
           url: "https://example.com/pricing",
         });
         assert.strictEqual(enqueuedCount.length, 3);
+      })
+  );
+
+  it.effect(
+    "drains clicks arriving in pendingClicks while flush is persisting an earlier batch",
+    () =>
+      Effect.gen(function* verifyFlushDrainsConcurrentPendingClicks() {
+        const persistedUrls: string[] = [];
+        const firstWriteEntered = Latch.makeUnsafe(false);
+        const allowFirstWrite = Latch.makeUnsafe(false);
+        let calls = 0;
+
+        const trackingLayer = Layer.succeed(TrackingEvents, {
+          recordBatch: (events) =>
+            Effect.gen(function* recordChunk() {
+              calls += 1;
+
+              if (calls === 1) {
+                yield* firstWriteEntered.open;
+                yield* allowFirstWrite.await;
+              }
+
+              for (const event of events) {
+                if (event.kind === "click") {
+                  persistedUrls.push(event.target.url);
+                }
+              }
+
+              return [];
+            }),
+          recordClick: () =>
+            Effect.succeed({
+              botReasons: [],
+              botScore: 0,
+              classification: "human" as const,
+              recorded: true,
+            }),
+          recordOpen: () =>
+            Effect.succeed({ likelyMachineOpen: false, recorded: true }),
+        });
+
+        const recorderLayer = makeTrackingRecorderBatchedLayer({
+          batchSize: 10,
+          clickSettleWindowMs: 5000,
+          flushInterval: Duration.minutes(5),
+        }).pipe(Layer.provide(trackingLayer));
+
+        yield* Effect.gen(function* runConcurrentFlush() {
+          const recorder = yield* TrackingRecorder;
+
+          yield* recorder.recordClick(
+            {
+              campaignId: CAMP_A,
+              contactId: CONTACT_A,
+              organizationId: ORG_A,
+              url: "https://example.com/first",
+            },
+            { receivedAt: NOW }
+          );
+
+          const flushFiber = yield* Effect.forkChild(recorder.flush);
+
+          yield* firstWriteEntered.await;
+
+          yield* recorder.recordClick(
+            {
+              campaignId: CAMP_A,
+              contactId: CONTACT_B,
+              organizationId: ORG_A,
+              url: "https://example.com/during-flush",
+            },
+            { receivedAt: NOW }
+          );
+
+          yield* allowFirstWrite.open;
+          yield* Fiber.join(flushFiber);
+        }).pipe(Effect.provide(recorderLayer), Effect.scoped);
+
+        assert.deepStrictEqual(persistedUrls, [
+          "https://example.com/first",
+          "https://example.com/during-flush",
+        ]);
+      })
+  );
+
+  it.effect("ignores enqueue calls after the recorder scope closes", () =>
+    Effect.gen(function* verifyEnqueueIgnoredAfterClose() {
+      const persisted: string[] = [];
+
+      const trackingLayer = Layer.succeed(TrackingEvents, {
+        recordBatch: (events) =>
+          Effect.sync(() => {
+            for (const event of events) {
+              persisted.push(event.target.contactId);
+            }
+
+            return [];
+          }),
+        recordClick: () =>
+          Effect.succeed({
+            botReasons: [],
+            botScore: 0,
+            classification: "human" as const,
+            recorded: true,
+          }),
+        recordOpen: () =>
+          Effect.succeed({ likelyMachineOpen: false, recorded: true }),
+      });
+
+      const recorderLayer = makeTrackingRecorderBatchedLayer({
+        batchSize: 10,
+        clickSettleWindowMs: 0,
+        flushInterval: Duration.minutes(5),
+      }).pipe(Layer.provide(trackingLayer));
+
+      const scope = yield* Scope.make();
+
+      const recorder = yield* TrackingRecorder.pipe(
+        Effect.provide(recorderLayer),
+        Scope.provide(scope)
+      );
+
+      yield* Scope.close(scope, Effect.exit(Effect.void).pipe(Effect.runSync));
+
+      yield* recorder.recordClick(
+        {
+          campaignId: CAMP_A,
+          contactId: CONTACT_A,
+          organizationId: ORG_A,
+          url: "https://example.com/after-close",
+        },
+        { receivedAt: NOW }
+      );
+
+      yield* recorder.flush;
+      assert.strictEqual(persisted.length, 0);
+    })
+  );
+
+  it.effect(
+    "does not commit burst tracker state when recordBatch fails so retry is not poisoned",
+    () =>
+      Effect.gen(function* verifyBurstTrackerNotPoisonedOnFailure() {
+        const seenCounts: number[] = [];
+        let attempts = 0;
+
+        const trackingLayer = Layer.succeed(TrackingEvents, {
+          recordBatch: (events) =>
+            Effect.gen(function* failFirstBatch() {
+              attempts += 1;
+
+              for (const event of events) {
+                if (event.kind === "click") {
+                  seenCounts.push(event.recentDistinctLinkCount ?? 1);
+                }
+              }
+
+              if (attempts === 1) {
+                return yield* Effect.die(new Error("transient db failure"));
+              }
+
+              return [];
+            }),
+          recordClick: () =>
+            Effect.succeed({
+              botReasons: [],
+              botScore: 0,
+              classification: "human" as const,
+              recorded: true,
+            }),
+          recordOpen: () =>
+            Effect.succeed({ likelyMachineOpen: false, recorded: true }),
+        });
+
+        const recorderLayer = makeTrackingRecorderBatchedLayer({
+          batchSize: 10,
+          clickSettleWindowMs: 0,
+          flushInterval: Duration.minutes(5),
+        }).pipe(Layer.provide(trackingLayer));
+
+        yield* Effect.gen(function* runFailedThenRetry() {
+          const recorder = yield* TrackingRecorder;
+
+          yield* recorder.recordClick(
+            {
+              campaignId: CAMP_A,
+              contactId: CONTACT_A,
+              organizationId: ORG_A,
+              url: "https://example.com/link-1",
+            },
+            { receivedAt: NOW }
+          );
+
+          yield* recorder.flush;
+
+          yield* recorder.recordClick(
+            {
+              campaignId: CAMP_A,
+              contactId: CONTACT_A,
+              organizationId: ORG_A,
+              url: "https://example.com/link-2",
+            },
+            { receivedAt: NOW }
+          );
+
+          yield* recorder.flush;
+        }).pipe(Effect.provide(recorderLayer), Effect.scoped);
+
+        assert.deepStrictEqual(seenCounts, [1, 1]);
       })
   );
 });
