@@ -233,6 +233,31 @@ const compareStrings = (left: string, right: string) => {
   return left > right ? 1 : 0;
 };
 
+const lockContactsForKeyShare = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  contactIds: Iterable<ContactId>
+) => {
+  const sortedContactIds = [...new Set(contactIds)].toSorted(compareStrings);
+
+  if (sortedContactIds.length === 0) {
+    return Effect.void;
+  }
+
+  // WARNING: lock matched `contacts` rows FOR KEY SHARE in ascending ID order before locking `campaign_recipients` or `automation_deliveries` to match `ContactsLive.remove` (`contacts` FOR UPDATE -> child tables) and prevent AB-BA 40P01 deadlocks when inserting into `contact_engagement`.
+  return db
+    .execute(sql`
+      select c.id
+      from contacts as c
+      inner join jsonb_array_elements_text(${JSON.stringify(sortedContactIds)}::jsonb) as k(id)
+        on c.id = k.id
+      where c.organization_id = ${organization}
+      order by c.id asc
+      for key share of c
+    `)
+    .pipe(Effect.asVoid);
+};
+
 const getOrCreateEngagementDelta = (
   map: Map<ContactId, ContactEngagementDelta>,
   contactId: ContactId
@@ -406,6 +431,10 @@ const updateCampaignRecipientFlags = (
       if (setClick) {
         campaignDelta.clicked += 1;
         engagementDelta.clickedDelta += 1;
+      }
+
+      if (setHumanClick) {
+        campaignDelta.humanClicked += 1;
 
         const provider = classifyMailboxProvider(row.email);
         const ispKey = `${row.campaign_id}:${provider}`;
@@ -420,10 +449,6 @@ const updateCampaignRecipientFlags = (
         } else {
           existingIsp.clicked += 1;
         }
-      }
-
-      if (setHumanClick) {
-        campaignDelta.humanClicked += 1;
       }
     }
 
@@ -1693,6 +1718,8 @@ export const TrackingEventsLive = Layer.effect(
           Effect.gen(function* recordCampaignOpenTx() {
             const openedAt = context?.receivedAt ?? (yield* DateTime.now);
 
+            yield* lockContactsForKeyShare(db, organization, [contactId]);
+
             // WARNING: locked so concurrent pixel loads only increment `campaign_totals` and `contact_engagement` counts once per recipient.
             const { rows } = yield* db.execute<TrackingRecipientRow>(sql`
               select email, provider_message_id, opened_at, clicked_at, processed_at
@@ -1971,6 +1998,8 @@ export const TrackingEventsLive = Layer.effect(
           Effect.gen(function* recordCampaignClickTx() {
             const clickedAt = context?.receivedAt ?? (yield* DateTime.now);
 
+            yield* lockContactsForKeyShare(db, organization, [contactId]);
+
             // WARNING: locked so concurrent clicks only increment `campaign_totals`, `campaign_isp_totals`, `campaign_link_clicks.unique_clicks`, and `contact_engagement` counts once per recipient.
             const { rows } = yield* db.execute<TrackingRecipientRow>(sql`
               select email, provider_message_id, opened_at, clicked_at, human_clicked_at, processed_at
@@ -2120,6 +2149,8 @@ export const TrackingEventsLive = Layer.effect(
           Effect.gen(function* recordAutomationOpenTx() {
             const openedAt = context?.receivedAt ?? (yield* DateTime.now);
 
+            yield* lockContactsForKeyShare(db, organization, [contactId]);
+
             const { rows } =
               yield* db.execute<TrackingAutomationDeliveryRow>(sql`
                 select delivery_id, provider_message_id, opened_at, human_opened_at, clicked_at, sent_at
@@ -2224,6 +2255,8 @@ export const TrackingEventsLive = Layer.effect(
         .transaction(() =>
           Effect.gen(function* recordAutomationClickTx() {
             const clickedAt = context?.receivedAt ?? (yield* DateTime.now);
+
+            yield* lockContactsForKeyShare(db, organization, [contactId]);
 
             const { rows } =
               yield* db.execute<TrackingAutomationDeliveryRow>(sql`
@@ -2423,6 +2456,13 @@ export const TrackingEventsLive = Layer.effect(
             >();
 
             const recorded: RecordedTrackingEvent[] = [];
+
+            const contactIds = [
+              ...campaignEvents.map((event) => event.target.contactId),
+              ...automationEvents.map((event) => event.target.contactId),
+            ];
+
+            yield* lockContactsForKeyShare(db, organization, contactIds);
 
             if (campaignEvents.length > 0) {
               yield* persistCampaignBatch(

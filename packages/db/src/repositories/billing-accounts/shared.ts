@@ -288,10 +288,16 @@ export const betaUpdateFor = (
   const nowDate = DateTime.toDateUtc(now);
 
   if (input.enabled) {
+    const clearSubscription =
+      existing.status === "read_only" || existing.status === "past_due";
+
     return {
       betaMonthlyLimit: input.betaMonthlyLimit,
       deleteAfter: null,
       graceEndsAt: null,
+      providerSubscriptionId: clearSubscription
+        ? null
+        : existing.providerSubscriptionId,
       readOnlyLastReminderDay: null,
       readOnlySince: null,
       status: "beta" as const,
@@ -299,7 +305,41 @@ export const betaUpdateFor = (
     };
   }
 
-  if (existing.providerSubscriptionId !== null) {
+  if (existing.status === "read_only") {
+    const preservePair =
+      existing.readOnlySince !== null && existing.deleteAfter !== null;
+
+    return {
+      betaMonthlyLimit: null,
+      deleteAfter: preservePair
+        ? existing.deleteAfter
+        : addDaysDate(now, READ_ONLY_RETENTION_DAYS),
+      graceEndsAt: null,
+      readOnlyLastReminderDay: preservePair
+        ? existing.readOnlyLastReminderDay
+        : null,
+      readOnlySince: preservePair ? existing.readOnlySince : nowDate,
+      status: "read_only" as const,
+      updatedAt: nowDate,
+    };
+  }
+
+  if (existing.status === "past_due" && existing.graceEndsAt !== null) {
+    return {
+      betaMonthlyLimit: null,
+      deleteAfter: null,
+      graceEndsAt: existing.graceEndsAt,
+      readOnlyLastReminderDay: null,
+      readOnlySince: null,
+      status: "past_due" as const,
+      updatedAt: nowDate,
+    };
+  }
+
+  if (
+    (existing.status === "beta" || existing.status === "active") &&
+    existing.providerSubscriptionId !== null
+  ) {
     return {
       betaMonthlyLimit: null,
       deleteAfter: null,

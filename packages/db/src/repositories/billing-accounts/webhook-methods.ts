@@ -276,7 +276,27 @@ export const makeBillingWebhookMethods = (deps: {
         } satisfies AppliedBillingWebhookResult;
       }
 
-      if (target.status === "beta" || target.status === "read_only") {
+      if (target.status === "beta") {
+        if (target.providerSubscriptionId !== null) {
+          yield* db
+            .update(billingAccounts)
+            .set({
+              providerCustomerId:
+                event.providerCustomerId ?? target.providerCustomerId,
+              providerSubscriptionId: null,
+              updatedAt: nowDate,
+            })
+            .where(eq(billingAccounts.id, target.id))
+            .pipe(Effect.orDie);
+        }
+
+        return {
+          notification: null,
+          status: "ignored",
+        } satisfies AppliedBillingWebhookResult;
+      }
+
+      if (target.status === "read_only") {
         return {
           notification: null,
           status: "ignored",
@@ -345,6 +365,19 @@ export const makeBillingWebhookMethods = (deps: {
       }
 
       if (target.status === "beta") {
+        if (target.providerSubscriptionId !== null) {
+          yield* db
+            .update(billingAccounts)
+            .set({
+              providerCustomerId:
+                event.providerCustomerId ?? target.providerCustomerId,
+              providerSubscriptionId: null,
+              updatedAt: nowDate,
+            })
+            .where(eq(billingAccounts.id, target.id))
+            .pipe(Effect.orDie);
+        }
+
         return {
           notification: null,
           status: "ignored",

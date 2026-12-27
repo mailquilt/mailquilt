@@ -1308,6 +1308,7 @@ export {
   TemplateDocument,
   templateDocumentBytes,
   TemplateDraft,
+  TemplateFormatSchema,
   TemplateName,
   TemplateUpdateDraft,
   TemplateVersionNote,

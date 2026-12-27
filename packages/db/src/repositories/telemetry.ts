@@ -1,25 +1,18 @@
 import { TelemetrySnapshot } from "@repo/core";
 import type { TelemetryDbSnapshot, TelemetryProvider } from "@repo/core";
 import type { TemplateFormat } from "@repo/domain";
-import { SignUpPolicySchema } from "@repo/domain";
+import {
+  ProviderKindSchema,
+  SignUpPolicySchema,
+  TemplateFormatSchema,
+} from "@repo/domain";
 import { Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 const decodeSignUp = Schema.decodeUnknownEffect(SignUpPolicySchema);
 
-const TelemetryProviderSchema = Schema.Literals([
-  "smtp",
-  "ses",
-  "mailgun",
-  "postmark",
-  "sendgrid",
-  "lettermint",
-]);
-
-const TemplateFormatSchema = Schema.Literals(["visual", "html", "mjml"]);
-
 const decodeProviders = Schema.decodeUnknownEffect(
-  Schema.Array(TelemetryProviderSchema)
+  Schema.Array(ProviderKindSchema)
 );
 
 const decodeTemplateFormats = Schema.decodeUnknownEffect(
@@ -27,7 +20,7 @@ const decodeTemplateFormats = Schema.decodeUnknownEffect(
 );
 
 const decodeOptionalProvider = Schema.decodeUnknownEffect(
-  Schema.NullOr(TelemetryProviderSchema)
+  Schema.NullOr(ProviderKindSchema)
 );
 
 interface HeartbeatAggregateRow {
