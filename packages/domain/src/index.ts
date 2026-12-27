@@ -1662,16 +1662,27 @@ export type {
 export { TemplateImportWarning } from "./templates/template-importer.ts";
 
 export {
+  addCalendarDays,
+  calendarDaysBetweenInclusive,
+  DEFAULT_GROWTH_ANALYTICS_TIME_ZONE,
   EngagementDailyBucket,
+  formatCalendarDayInTimeZone,
   GrowthAnalytics,
   GrowthAnalyticsWindowParamSchema,
   GrowthDailyBucket,
-  parseGrowthAnalyticsWindow,
+  IanaTimeZoneSchema,
+  InvalidGrowthAnalyticsRange,
+  isValidIanaTimeZone,
+  MAX_GROWTH_ANALYTICS_RANGE_DAYS,
+  resolveGrowthAnalyticsRange,
+  UtcDateStringSchema,
 } from "./analytics/growth-analytics.ts";
 
 export type {
-  GrowthAnalyticsWindow,
   GrowthAnalyticsWindowParam,
+  IanaTimeZone,
+  ResolvedGrowthAnalyticsRange,
+  UtcDateString,
 } from "./analytics/growth-analytics.ts";
 
 export {

@@ -1830,11 +1830,14 @@ export type FieldValueBranchCondition = {
  */
 export type GrowthAnalyticsEncoded = {
   readonly engagementSeries: readonly (EngagementDailyBucketEncoded)[];
+  readonly from: string;
   readonly growthSeries: readonly (GrowthDailyBucketEncoded)[];
   readonly listId: string | null;
   readonly summary: GrowthAnalyticsSummaryEncoded;
+  readonly timeZone: string;
+  readonly to: string;
   readonly topCampaigns: readonly (TopCampaignPerformanceEncoded)[];
-  readonly windowDays: 7 | 30 | 90;
+  readonly windowDays: number;
 };
 
 /**
@@ -1958,6 +1961,15 @@ export type InvalidContactImportMappingEncoded = {
  */
 export type InvalidCsvFileEncoded = {
   readonly _tag: "InvalidCsvFile";
+  readonly detail: string;
+};
+
+/**
+ * Invalid Growth Analytics Range schema.
+ * @public
+ */
+export type InvalidGrowthAnalyticsRangeEncoded = {
+  readonly _tag: "InvalidGrowthAnalyticsRange";
   readonly detail: string;
 };
 
@@ -3146,6 +3158,7 @@ export type MailquiltErrorTag =
   | "InvalidContactFieldValue"
   | "InvalidContactImportMapping"
   | "InvalidCsvFile"
+  | "InvalidGrowthAnalyticsRange"
   | "InvalidImageFile"
   | "InvalidSegmentDefinition"
   | "InvalidTemplateContent"
@@ -3203,7 +3216,10 @@ export interface MailquiltOperations {
     readonly organizationId?: string | undefined;
     readonly query?: {
       readonly days?: "7" | "30" | "90" | undefined;
+      readonly from?: string | undefined;
       readonly listId?: string | undefined;
+      readonly to?: string | undefined;
+      readonly tz?: string | undefined;
     } | undefined;
   };
     readonly path: "/api/organizations/{organizationId}/analytics/growth";

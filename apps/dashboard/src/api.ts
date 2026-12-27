@@ -114,6 +114,7 @@ export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "InvalidContactFieldValue",
   "InvalidContactImportMapping",
   "InvalidCsvFile",
+  "InvalidGrowthAnalyticsRange",
   "InvalidImageFile",
   "InvalidIntegrationApiKey",
   "InvalidPassword",

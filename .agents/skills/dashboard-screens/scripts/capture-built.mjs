@@ -1163,6 +1163,7 @@ export const createDefaultCaptureFixtures = ({
         sent: 748,
       },
     ],
+    from: "2026-03-03",
     growthSeries: [
       {
         bounced: 1,
@@ -1217,6 +1218,8 @@ export const createDefaultCaptureFixtures = ({
       unsubscribed: 15,
       verifiedHumanCtr: 0.1126,
     },
+    timeZone: "UTC",
+    to: "2026-04-01",
     topCampaigns: [
       {
         humanClickRate: 0.1317,
@@ -1941,13 +1944,35 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/analytics/growth")) {
       const daysParam = url.searchParams.get("days");
-      const windowDays =
-        daysParam === "7" ? 7 : daysParam === "90" ? 90 : 30;
+      const fromParam = url.searchParams.get("from");
+      const toParam = url.searchParams.get("to");
+      const tzParam = url.searchParams.get("tz") || "UTC";
       const listId = url.searchParams.get("listId");
+
+      let windowDays = daysParam === "7" ? 7 : daysParam === "90" ? 90 : 30;
+      let from = fixtures.growthAnalytics.from;
+      let to = fixtures.growthAnalytics.to;
+
+      if (fromParam && toParam) {
+        const startMs = Date.parse(`${fromParam}T00:00:00Z`);
+        const endMs = Date.parse(`${toParam}T00:00:00Z`);
+
+        if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs >= startMs) {
+          from = fromParam;
+          to = toParam;
+          windowDays = Math.min(
+            365,
+            Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1)
+          );
+        }
+      }
 
       return json(route, {
         ...fixtures.growthAnalytics,
+        from,
         listId,
+        timeZone: tzParam,
+        to,
         windowDays,
       });
     }

@@ -1,13 +1,16 @@
 import {
   GrowthAnalytics,
   GrowthAnalyticsWindowParamSchema,
+  IanaTimeZoneSchema,
   ListIdSchema,
+  UtcDateStringSchema,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
 import {
   InsufficientScopeError,
+  InvalidGrowthAnalyticsRangeError,
   ListNotFoundError,
   OrganizationNotFoundError,
   RateLimitedError,
@@ -17,7 +20,10 @@ import { organizationParams } from "./params.ts";
 
 const GrowthAnalyticsQuery = Schema.Struct({
   days: Schema.optionalKey(GrowthAnalyticsWindowParamSchema),
+  from: Schema.optionalKey(UtcDateStringSchema),
   listId: Schema.optionalKey(ListIdSchema),
+  to: Schema.optionalKey(UtcDateStringSchema),
+  tz: Schema.optionalKey(IanaTimeZoneSchema),
 });
 
 /**
@@ -33,6 +39,7 @@ export class AnalyticsApi extends HttpApiGroup.make("analytics").add(
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        InvalidGrowthAnalyticsRangeError,
         ListNotFoundError,
         RateLimitedError,
       ],

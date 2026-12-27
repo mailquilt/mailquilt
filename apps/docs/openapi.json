@@ -393,8 +393,19 @@
               "enum": ["7", "30", "90"]
             },
             "required": false,
-            "description": "Rolling UTC window in days for growth and engagement aggregation (`7`, `30`, or `90`; defaults to `30`).",
+            "description": "Rolling window in days for growth and engagement aggregation (`7`, `30`, or `90`; defaults to `30` when `from` and `to` are omitted).",
             "example": "30"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "description": "Inclusive start calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `to`, on or before `to`, with an inclusive span of at most 365 days.",
+            "example": "2026-03-01"
           },
           {
             "name": "listId",
@@ -406,6 +417,29 @@
             "required": false,
             "description": "Optional List ID (`lst_…`) belonging to the Organization to scope subscriber growth, engagement series, and top Campaigns to a single List.",
             "example": "lst_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "description": "Inclusive end calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `from` and cannot be in the future.",
+            "example": "2026-03-31"
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z0-9_+-]+)?(?:\\/[A-Za-z0-9_+-]+)?$"
+            },
+            "required": false,
+            "description": "IANA time zone identifier used for calendar day boundaries and daily bucketing (for example `UTC`, `Asia/Kolkata`, or `America/New_York`; defaults to `UTC`).",
+            "example": "America/New_York"
           }
         ],
         "security": [
@@ -420,6 +454,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GrowthAnalyticsEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidGrowthAnalyticsRange",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidGrowthAnalyticsRangeEncoded"
                 }
               }
             }
@@ -503,7 +547,7 @@
           }
         },
         "summary": "Get audience growth and engagement analytics",
-        "description": "Returns Organization-scoped daily subscriber growth, unsubscribes, opt-outs, suppressions, net growth, delivery and engagement trends (including verified human clicks vs. filtered bot/NHI clicks), and top recent sent Campaigns over a rolling 7-, 30-, or 90-day UTC window, optionally filtered to a single List.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` and `contacts:read` scopes. Also requires the `lists:read` scope when `listId` is provided."
+        "description": "Returns Organization-scoped daily subscriber growth, unsubscribes, opt-outs, suppressions, net growth, delivery and engagement trends (including verified human clicks vs. filtered bot/NHI clicks), and top sent Campaigns over either a custom `[from, to]` date range (up to 365 days) or a rolling 7-, 30-, or 90-day window bucketed in the requested IANA time zone (`tz`, defaulting to `UTC`), optionally filtered to a single List.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` and `contacts:read` scopes. Also requires the `lists:read` scope when `listId` is provided."
       }
     },
     "/api/organizations": {
@@ -57315,6 +57359,21 @@
         "additionalProperties": false,
         "description": "Organization Limit Reached schema."
       },
+      "InvalidGrowthAnalyticsRangeEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidGrowthAnalyticsRange"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Invalid Growth Analytics Range schema."
+      },
       "GrowthAnalyticsEncoded": {
         "type": "object",
         "properties": {
@@ -57323,6 +57382,10 @@
             "items": {
               "$ref": "#/components/schemas/EngagementDailyBucketEncoded"
             }
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "growthSeries": {
             "type": "array",
@@ -57344,6 +57407,15 @@
           "summary": {
             "$ref": "#/components/schemas/GrowthAnalyticsSummaryEncoded"
           },
+          "timeZone": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z0-9_+-]+)?(?:\\/[A-Za-z0-9_+-]+)?$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
           "topCampaigns": {
             "type": "array",
             "items": {
@@ -57351,15 +57423,19 @@
             }
           },
           "windowDays": {
-            "type": "number",
-            "enum": [7, 30, 90]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
           }
         },
         "required": [
           "engagementSeries",
+          "from",
           "growthSeries",
           "listId",
           "summary",
+          "timeZone",
+          "to",
           "topCampaigns",
           "windowDays"
         ],

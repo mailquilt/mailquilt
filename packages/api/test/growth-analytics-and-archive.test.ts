@@ -1,11 +1,16 @@
 import { assert, layer } from "@effect/vitest";
-import { ARCHIVE_PUBLIC_RATE_LIMIT } from "@repo/domain";
+import {
+  addCalendarDays,
+  ARCHIVE_PUBLIC_RATE_LIMIT,
+  formatCalendarDayInTimeZone,
+} from "@repo/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
   clientWithCookie,
   signedInClient,
+  signedInPerson,
   uniqueEmail,
   uniqueIp,
 } from "./accounts.ts";
@@ -272,6 +277,299 @@ layer(TestApp, { timeout: 60_000 })(
             .pipe(Effect.flip);
 
           assert.strictEqual(crossOrgErr._tag, "OrganizationNotFound");
+        })
+    );
+
+    it.effect(
+      "supports custom from/to historical ranges, upper-bound filtering, historical growthRate baseline, non-UTC tz bucketing, and 400 rejections",
+      () =>
+        Effect.gen(function* testCustomRangeAndTimezone() {
+          const cookie = yield* signedInPerson;
+          const client = yield* clientWithCookie(cookie);
+          const fetch = yield* AppFetch;
+          const sql = yield* SqlClient.SqlClient;
+
+          const org = yield* client.organizations.create({
+            payload: { name: "Historical Growth Co" },
+          });
+
+          const list = yield* client.lists.create({
+            params: { organizationId: org.id },
+            payload: { name: "Main List" },
+          });
+
+          const todayUtc = formatCalendarDayInTimeZone(new Date(), "UTC");
+          const baselineDay = addCalendarDays(todayUtc, -30);
+          const windowStart = addCalendarDays(todayUtc, -20);
+          const boundaryDay = addCalendarDays(todayUtc, -15);
+          const nextBoundaryDay = addCalendarDays(todayUtc, -14);
+          const windowEnd = addCalendarDays(todayUtc, -10);
+          const postWindowDay = addCalendarDays(todayUtc, -2);
+          const futureDay = addCalendarDays(todayUtc, 2);
+
+          for (let i = 0; i < 4; i += 1) {
+            const c = yield* client.contacts.create({
+              params: { organizationId: org.id },
+              payload: { email: uniqueEmail(), listIds: [list.id] },
+            });
+
+            yield* sql`
+              update contacts
+              set created_at = ${`${baselineDay}T12:00:00.000Z`}::timestamptz
+              where organization_id = ${org.id} and id = ${c.id}
+            `;
+
+            yield* sql`
+              update subscriptions
+              set created_at = ${`${baselineDay}T12:00:00.000Z`}::timestamptz
+              where organization_id = ${org.id} and contact_id = ${c.id}
+            `;
+          }
+
+          const inWindow1 = yield* client.contacts.create({
+            params: { organizationId: org.id },
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          const boundaryContact = yield* client.contacts.create({
+            params: { organizationId: org.id },
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          yield* sql`
+            update contacts
+            set created_at = ${`${windowStart}T12:00:00.000Z`}::timestamptz
+            where organization_id = ${org.id} and id = ${inWindow1.id}
+          `;
+
+          yield* sql`
+            update subscriptions
+            set created_at = ${`${windowStart}T12:00:00.000Z`}::timestamptz
+            where organization_id = ${org.id} and contact_id = ${inWindow1.id}
+          `;
+
+          yield* sql`
+            update contacts
+            set created_at = ${`${boundaryDay}T20:00:00.000Z`}::timestamptz
+            where organization_id = ${org.id} and id = ${boundaryContact.id}
+          `;
+
+          yield* sql`
+            update subscriptions
+            set created_at = ${`${boundaryDay}T20:00:00.000Z`}::timestamptz
+            where organization_id = ${org.id} and contact_id = ${boundaryContact.id}
+          `;
+
+          for (let i = 0; i < 4; i += 1) {
+            const c = yield* client.contacts.create({
+              params: { organizationId: org.id },
+              payload: { email: uniqueEmail(), listIds: [list.id] },
+            });
+
+            yield* sql`
+              update contacts
+              set created_at = ${`${postWindowDay}T12:00:00.000Z`}::timestamptz
+              where organization_id = ${org.id} and id = ${c.id}
+            `;
+
+            yield* sql`
+              update subscriptions
+              set created_at = ${`${postWindowDay}T12:00:00.000Z`}::timestamptz
+              where organization_id = ${org.id} and contact_id = ${c.id}
+            `;
+          }
+
+          yield* sql`
+            insert into suppressions (id, organization_id, email, reason, created_at)
+            values (
+              'sup_01h455vb4pex5vsknk084sn0z9',
+              ${org.id},
+              ${uniqueEmail()},
+              'hard-bounce',
+              ${`${postWindowDay}T12:00:00.000Z`}::timestamptz
+            )
+          `;
+
+          const inWindowCampaign = yield* client.campaigns.create({
+            params: { organizationId: org.id },
+            payload: {
+              from: { email: "news@hist.example", name: "Historical" },
+              html: "<p>In window</p>",
+              listIds: [list.id],
+              providerConnectionId: null,
+              subject: "Historical Issue",
+              trackClicks: true,
+              trackOpens: true,
+            },
+          });
+
+          const postWindowCampaign = yield* client.campaigns.create({
+            params: { organizationId: org.id },
+            payload: {
+              from: { email: "news@hist.example", name: "Historical" },
+              html: "<p>Post window</p>",
+              listIds: [list.id],
+              providerConnectionId: null,
+              subject: "Post-Window Issue",
+              trackClicks: true,
+              trackOpens: true,
+            },
+          });
+
+          yield* sql`
+            update campaigns
+            set status = 'sent', recipients_total = 10, recipients_sent = 10,
+                sent_at = ${`${boundaryDay}T20:00:00.000Z`}::timestamptz
+            where organization_id = ${org.id} and id = ${inWindowCampaign.id}
+          `;
+
+          yield* sql`
+            update campaigns
+            set status = 'sent', recipients_total = 50, recipients_sent = 50,
+                sent_at = ${`${postWindowDay}T12:00:00.000Z`}::timestamptz
+            where organization_id = ${org.id} and id = ${postWindowCampaign.id}
+          `;
+
+          yield* sql`
+            insert into delivery_events (
+              organization_id, campaign_id, contact_id, kind,
+              click_classification, bot_score, bot_reasons, occurred_at
+            ) values
+              (${org.id}, ${inWindowCampaign.id}, ${boundaryContact.id}, 'sent', null, null, null, ${`${boundaryDay}T20:00:00.000Z`}::timestamptz),
+              (${org.id}, ${inWindowCampaign.id}, ${boundaryContact.id}, 'clicked', 'human', 0, '[]'::jsonb, ${`${boundaryDay}T20:00:00.000Z`}::timestamptz),
+              (${org.id}, ${postWindowCampaign.id}, ${inWindow1.id}, 'sent', null, null, null, ${`${postWindowDay}T12:00:00.000Z`}::timestamptz),
+              (${org.id}, ${postWindowCampaign.id}, ${inWindow1.id}, 'opened', null, null, null, ${`${postWindowDay}T12:00:00.000Z`}::timestamptz)
+          `;
+
+          const histUtc = yield* client.analytics.growth({
+            params: { organizationId: org.id },
+            query: { from: windowStart, to: windowEnd, tz: "UTC" },
+          });
+
+          assert.strictEqual(histUtc.from, windowStart);
+          assert.strictEqual(histUtc.to, windowEnd);
+          assert.strictEqual(histUtc.timeZone, "UTC");
+          assert.strictEqual(histUtc.windowDays, 11);
+          assert.strictEqual(histUtc.growthSeries.length, 11);
+          assert.strictEqual(histUtc.summary.activeSubscribedContacts, 10);
+          assert.strictEqual(histUtc.summary.newContacts, 2);
+          assert.strictEqual(histUtc.summary.bounced, 0);
+          assert.strictEqual(histUtc.summary.netDelta, 2);
+          assert.strictEqual(histUtc.summary.growthRate, 0.5);
+          assert.strictEqual(histUtc.summary.totalSent, 1);
+          assert.strictEqual(histUtc.summary.totalOpened, 0);
+          assert.strictEqual(histUtc.summary.totalHumanClicked, 1);
+          assert.strictEqual(histUtc.topCampaigns.length, 1);
+          assert.strictEqual(histUtc.topCampaigns[0]?.id, inWindowCampaign.id);
+
+          const utcBoundaryGrowth = histUtc.growthSeries.find(
+            (b) => b.date === boundaryDay
+          );
+
+          const utcNextGrowth = histUtc.growthSeries.find(
+            (b) => b.date === nextBoundaryDay
+          );
+
+          const utcBoundaryEngagement = histUtc.engagementSeries.find(
+            (b) => b.date === boundaryDay
+          );
+
+          assert.strictEqual(utcBoundaryGrowth?.newContacts, 1);
+          assert.strictEqual(utcNextGrowth?.newContacts, 0);
+          assert.strictEqual(utcBoundaryEngagement?.humanClicked, 1);
+
+          const histIst = yield* client.analytics.growth({
+            params: { organizationId: org.id },
+            query: { from: windowStart, to: windowEnd, tz: "Asia/Kolkata" },
+          });
+
+          assert.strictEqual(histIst.timeZone, "Asia/Kolkata");
+          assert.strictEqual(histIst.summary.newContacts, 2);
+          assert.strictEqual(histIst.summary.growthRate, 0.5);
+
+          const istBoundaryGrowth = histIst.growthSeries.find(
+            (b) => b.date === boundaryDay
+          );
+
+          const istNextGrowth = histIst.growthSeries.find(
+            (b) => b.date === nextBoundaryDay
+          );
+
+          const istNextEngagement = histIst.engagementSeries.find(
+            (b) => b.date === nextBoundaryDay
+          );
+
+          assert.strictEqual(istBoundaryGrowth?.newContacts, 0);
+          assert.strictEqual(istNextGrowth?.newContacts, 1);
+          assert.strictEqual(istNextEngagement?.humanClicked, 1);
+
+          for (const badQuery of [
+            { from: windowStart },
+            { from: windowEnd, to: windowStart },
+            {
+              from: addCalendarDays(todayUtc, -365),
+              to: todayUtc,
+            },
+            { from: windowStart, to: futureDay },
+          ]) {
+            const err = yield* client.analytics
+              .growth({
+                params: { organizationId: org.id },
+                query: badQuery,
+              })
+              .pipe(Effect.flip);
+
+            assert.strictEqual(err._tag, "InvalidGrowthAnalyticsRange");
+          }
+
+          const badTzRes = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/api/organizations/${org.id}/analytics/growth?tz=Mars%2FOlympus_Mons`,
+              { headers: { cookie } }
+            )
+          );
+
+          assert.strictEqual(badTzRes.status, 400);
+
+          const icuOnlyTzRes = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/api/organizations/${org.id}/analytics/growth?tz=US%2FPacific-New`,
+              { headers: { cookie } }
+            )
+          );
+
+          assert.strictEqual(icuOnlyTzRes.status, 400);
+
+          const icuOnlyTzErr = yield* client.analytics
+            .growth({
+              params: { organizationId: org.id },
+              query: { tz: "US/Pacific-New" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(icuOnlyTzErr._tag, "InvalidGrowthAnalyticsRange");
+
+          const lowerCaseTzRes = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/api/organizations/${org.id}/analytics/growth?from=${windowStart}&to=${windowEnd}&tz=asia%2Fkolkata`,
+              { headers: { cookie } }
+            )
+          );
+
+          assert.strictEqual(lowerCaseTzRes.status, 200);
+
+          const lowerCaseIst = yield* client.analytics.growth({
+            params: { organizationId: org.id },
+            query: { from: windowStart, to: windowEnd, tz: "asia/kolkata" },
+          });
+
+          assert.strictEqual(lowerCaseIst.timeZone, "Asia/Kolkata");
+          assert.strictEqual(lowerCaseIst.summary.newContacts, 2);
+          assert.strictEqual(
+            lowerCaseIst.growthSeries.find((b) => b.date === nextBoundaryDay)
+              ?.newContacts,
+            1
+          );
         })
     );
 

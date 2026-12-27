@@ -2014,7 +2014,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "analytics.growth",
     {
       description:
-        "Returns Organization-scoped daily subscriber growth, unsubscribes, opt-outs, suppressions, net growth, delivery and engagement trends (including verified human clicks vs. filtered bot/NHI clicks), and top recent sent Campaigns over a rolling 7-, 30-, or 90-day UTC window, optionally filtered to a single List.",
+        "Returns Organization-scoped daily subscriber growth, unsubscribes, opt-outs, suppressions, net growth, delivery and engagement trends (including verified human clicks vs. filtered bot/NHI clicks), and top sent Campaigns over either a custom `[from, to]` date range (up to 365 days) or a rolling 7-, 30-, or 90-day window bucketed in the requested IANA time zone (`tz`, defaulting to `UTC`), optionally filtered to a single List.",
       summary: "Get audience growth and engagement analytics",
     },
   ],
@@ -2839,7 +2839,7 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     "query:days",
     {
       description:
-        "Rolling UTC window in days for growth and engagement aggregation (`7`, `30`, or `90`; defaults to `30`).",
+        "Rolling window in days for growth and engagement aggregation (`7`, `30`, or `90`; defaults to `30` when `from` and `to` are omitted).",
       example: "30",
     },
   ],
@@ -3035,11 +3035,35 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
 
 const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
   [
+    "analytics.growth:query:from",
+    {
+      description:
+        "Inclusive start calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `to`, on or before `to`, with an inclusive span of at most 365 days.",
+      example: "2026-03-01",
+    },
+  ],
+  [
     "analytics.growth:query:listId",
     {
       description:
         "Optional List ID (`lst_…`) belonging to the Organization to scope subscriber growth, engagement series, and top Campaigns to a single List.",
       example: `lst_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "analytics.growth:query:to",
+    {
+      description:
+        "Inclusive end calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `from` and cannot be in the future.",
+      example: "2026-03-31",
+    },
+  ],
+  [
+    "analytics.growth:query:tz",
+    {
+      description:
+        "IANA time zone identifier used for calendar day boundaries and daily bucketing (for example `UTC`, `Asia/Kolkata`, or `America/New_York`; defaults to `UTC`).",
+      example: "America/New_York",
     },
   ],
   [
