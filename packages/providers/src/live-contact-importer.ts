@@ -397,19 +397,21 @@ const resolveListmonkSubscriberStatus = (
     return "non-subscribed";
   }
 
-  if (lists !== null && lists !== undefined && lists.length > 0) {
-    const hasConfirmed = lists.some(
-      (entry) => entry.subscription_status?.trim().toLowerCase() === "confirmed"
+  if (lists === null || lists === undefined || lists.length === 0) {
+    return "non-subscribed";
+  }
+
+  const hasConfirmed = lists.some(
+    (entry) => entry.subscription_status?.trim().toLowerCase() === "confirmed"
+  );
+
+  if (!hasConfirmed) {
+    const hasUnsubscribed = lists.some(
+      (entry) =>
+        entry.subscription_status?.trim().toLowerCase() === "unsubscribed"
     );
 
-    if (!hasConfirmed) {
-      const hasUnsubscribed = lists.some(
-        (entry) =>
-          entry.subscription_status?.trim().toLowerCase() === "unsubscribed"
-      );
-
-      return hasUnsubscribed ? "unsubscribed" : "non-subscribed";
-    }
+    return hasUnsubscribed ? "unsubscribed" : "non-subscribed";
   }
 
   return "enabled";

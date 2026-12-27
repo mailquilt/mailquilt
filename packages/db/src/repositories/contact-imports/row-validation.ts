@@ -110,7 +110,8 @@ const parseContactRowFields = (
   mappedFields: readonly (readonly [string, number])[],
   sourcePlatform: ContactImportSourcePlatform,
   fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>,
-  fieldTypesByKey: ReadonlyMap<string, ContactFieldType>
+  fieldTypesByKey: ReadonlyMap<string, ContactFieldType>,
+  allowInvalidFields: boolean
 ) => {
   const parsedFields = new Map<string, TypedContactFieldValue>();
 
@@ -122,12 +123,12 @@ const parseContactRowFields = (
       fieldTypesByKey
     );
 
-    if (!parsedAttributes.ok) {
+    if (parsedAttributes.ok) {
+      for (const [key, value] of parsedAttributes.fields) {
+        parsedFields.set(key, value);
+      }
+    } else if (!allowInvalidFields) {
       return { error: parsedAttributes.detail, ok: false as const };
-    }
-
-    for (const [key, value] of parsedAttributes.fields) {
-      parsedFields.set(key, value);
     }
   }
 
@@ -151,6 +152,10 @@ const parseContactRowFields = (
     );
 
     if (!parsed.ok) {
+      if (allowInvalidFields) {
+        continue;
+      }
+
       return {
         error: `Invalid value for field "${key}": ${parsed.detail}`,
         ok: false as const,
@@ -331,13 +336,15 @@ export const validateBatchRows = (
         ? addressOutcome.verification
         : undefined;
 
+    // WARNING: never drop opted_out or unsubscribed rows on custom-field or listmonk-attributes errors, or consent revocations are silently discarded.
     const fieldsResult = parseContactRowFields(
       cells,
       mapping,
       mappedFields,
       sourcePlatform,
       fieldDefinitionsByKey,
-      fieldTypesByKey
+      fieldTypesByKey,
+      !shouldApplyAddressBlock
     );
 
     if (!fieldsResult.ok) {
