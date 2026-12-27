@@ -18,7 +18,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
-import { LayoutIcon, TrashIcon } from "../icons/icons.tsx";
+import { LayoutIcon, PlusIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { Tabs } from "../layout/tabs.tsx";
@@ -396,6 +396,23 @@ const BlockEditorSection = ({
   );
 };
 
+const InsertBlockTriggerContent = ({
+  compact,
+}: {
+  readonly compact: boolean;
+}) =>
+  compact ? (
+    <>
+      <PlusIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      Block
+    </>
+  ) : (
+    <>
+      <LayoutIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      Insert block
+    </>
+  );
+
 /**
  * Button + modal dialog letting members insert Saved Reusable Content Blocks
  * (`blk_…`) into Template or Campaign editors in one click, or create, edit,
@@ -404,6 +421,7 @@ const BlockEditorSection = ({
 export const InsertContentBlockButton = ({
   brandKit,
   buttonClassName,
+  compact = false,
   defaultFormat = "markdown",
   onInsert,
   organizationId,
@@ -412,6 +430,7 @@ export const InsertContentBlockButton = ({
 }: {
   readonly brandKit?: BrandKit | null;
   readonly buttonClassName?: string;
+  readonly compact?: boolean;
   readonly defaultFormat?: ContentBlockFormat;
   readonly onInsert: (block: ContentBlock, snippet: string) => void;
   readonly organizationId: OrganizationId;
@@ -540,6 +559,7 @@ export const InsertContentBlockButton = ({
   return (
     <>
       <Button
+        aria-label={compact ? "Insert block" : undefined}
         className={buttonClassName}
         onClick={() => {
           createBlock.reset();
@@ -554,8 +574,7 @@ export const InsertContentBlockButton = ({
         type="button"
         variant="secondary"
       >
-        <LayoutIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        Insert block
+        <InsertBlockTriggerContent compact={compact} />
       </Button>
 
       <ActionDialog

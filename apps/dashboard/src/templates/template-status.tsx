@@ -14,9 +14,11 @@ type TemplateVersionState = Pick<
 export const TemplateStatusLabel = ({
   compact = false,
   template,
+  unified = false,
 }: {
   readonly compact?: boolean;
   readonly template: TemplateVersionState;
+  readonly unified?: boolean;
 }) => {
   if (
     template.publishedVersionId === null ||
@@ -26,6 +28,24 @@ export const TemplateStatusLabel = ({
       <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle">
         <QuiltStatusBlock tone="slot" />
         <span>Draft</span>
+      </span>
+    );
+  }
+
+  if (unified) {
+    if (template.hasUnpublishedChanges) {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle tabular-nums">
+          <QuiltStatusBlock tone="warn" />
+          <span>{`v${template.publishedVersionNumber} · Unpublished changes`}</span>
+        </span>
+      );
+    }
+
+    return (
+      <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle tabular-nums">
+        <QuiltStatusBlock tone="ink" />
+        <span>{`Published v${template.publishedVersionNumber}`}</span>
       </span>
     );
   }

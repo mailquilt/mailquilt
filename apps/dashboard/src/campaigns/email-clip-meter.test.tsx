@@ -14,7 +14,7 @@ const ORG = Schema.decodeUnknownSync(Organization)({
 });
 
 describe(EmailClipMeter, () => {
-  it("stays quiet when HTML is empty and shows healthy status for small emails", () => {
+  it("stays quiet when HTML is empty and renders a single quiet line without progress bars when healthy", () => {
     const { container, rerender } = render(
       <EmailClipMeter
         html=""
@@ -31,16 +31,21 @@ describe(EmailClipMeter, () => {
         html="<p>Short update</p>"
         organization={ORG}
         preheader="Quick preview"
+        secondaryLabel="0.1 / 900 KB source"
         trackClicks
         trackOpens
       />
     );
 
-    expect(screen.getByText(/Within Gmail clip limit/u)).toBeTruthy();
+    expect(
+      screen.getByText(/Est\. ~\d+\.\d \/ 102 KB Gmail clip/u)
+    ).toBeTruthy();
+    expect(screen.getByText("0.1 / 900 KB source")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/Gmail will clip/u)).toBeNull();
   });
 
-  it("warns when click-tracking expansion pushes delivered size over Gmail's 102 KB clip limit", () => {
+  it("escalates to a single banner without duplicating the quiet readout when approaching or exceeding 102 KB", () => {
     const links = Array.from(
       { length: 40 },
       (_, index) => `<a href="https://example.com/item/${index}">Item</a>`
@@ -52,21 +57,63 @@ describe(EmailClipMeter, () => {
       <EmailClipMeter
         html={html}
         organization={ORG}
+        secondaryLabel="95.6 / 900 KB source"
+        trackClicks={false}
+        trackOpens={false}
+      />
+    );
+
+    expect({
+      duplicateQuietLine: screen.queryByText(/Est\. ~.*Gmail clip/u),
+      hasSecondary: screen.queryByText("95.6 / 900 KB source") !== null,
+      hasWarning:
+        screen.queryByText(/Approaching Gmail’s 102 KB clip limit/u) !== null,
+    }).toStrictEqual({
+      duplicateQuietLine: null,
+      hasSecondary: true,
+      hasWarning: true,
+    });
+
+    rerender(
+      <EmailClipMeter
+        html={html}
+        organization={ORG}
+        secondaryLabel="95.6 / 900 KB source"
+        trackClicks
+        trackOpens
+      />
+    );
+
+    expect({
+      duplicateQuietLine: screen.queryByText(/Est\. ~.*Gmail clip/u),
+      hasClipBanner: screen.queryByText(/Gmail will clip this email/u) !== null,
+      hasTrackedLinks: screen.queryByText(/40 tracked links/u) !== null,
+    }).toStrictEqual({
+      duplicateQuietLine: null,
+      hasClipBanner: true,
+      hasTrackedLinks: true,
+    });
+  });
+
+  it("renders a single compact inline warning line when showBanner is false", () => {
+    const html = `<html><body><p>${"a".repeat(106_000)}</p></body></html>`;
+
+    render(
+      <EmailClipMeter
+        html={html}
+        organization={ORG}
+        showBanner={false}
         trackClicks={false}
         trackOpens={false}
       />
     );
 
     expect(
-      screen.getByText(/Approaching Gmail’s 102 KB clip limit/u)
+      screen.getByText(
+        /Est\. ~.*102 KB Gmail clip · Over 102 KB, Gmail will clip/u
+      )
     ).toBeTruthy();
-
-    rerender(
-      <EmailClipMeter html={html} organization={ORG} trackClicks trackOpens />
-    );
-
-    expect(screen.getByText(/Gmail will clip this email/u)).toBeTruthy();
-    expect(screen.getByText(/40 tracked links/u)).toBeTruthy();
+    expect(screen.queryByText(/Gmail will clip this email/u)).toBeNull();
   });
 
   it("announces only status-tier transitions via aria-live without wrapping the banner in output", () => {
