@@ -36,9 +36,10 @@ echarts.use([
 
 const CHART_HEIGHT = 224;
 const BAR_MAX_WIDTH = 22;
+const CHART_OPTION_UPDATE_BEHAVIOR = { notMerge: true } as const;
 
 const CHART_FONT_FAMILY =
-  '"Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif';
+  "'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif";
 
 interface ChartTokens {
   readonly accent: string;
@@ -221,8 +222,14 @@ const extractAxisPointerIndex = (params: AxisPointerInput) => {
   return first?.value ?? null;
 };
 
-const useAxisPointerSelection = (seriesLength: number, enabled: boolean) => {
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+const useAxisPointerSelection = (
+  series: readonly unknown[],
+  enabled: boolean
+) => {
+  const [selection, setSelection] = useState<{
+    readonly index: number;
+    readonly series: readonly unknown[];
+  } | null>(null);
 
   const [chartInstance, setChartInstance] = useState<echarts.ECharts | null>(
     null
@@ -233,24 +240,26 @@ const useAxisPointerSelection = (seriesLength: number, enabled: boolean) => {
   }, []);
 
   useEffect(() => {
-    if (!(chartInstance && enabled)) {
+    if (!(chartInstance && enabled) || chartInstance.isDisposed()) {
       return;
     }
 
     const handleAxisPointer = (params: AxisPointerInput) => {
       const nextIndex = extractAxisPointerIndex(params);
 
-      if (nextIndex !== null && nextIndex >= 0 && nextIndex < seriesLength) {
-        setSelectedIndex(nextIndex);
+      if (nextIndex !== null && nextIndex >= 0 && nextIndex < series.length) {
+        setSelection({ index: nextIndex, series });
       }
     };
 
     chartInstance.on("updateaxispointer", handleAxisPointer);
 
     return () => {
-      chartInstance.off("updateaxispointer", handleAxisPointer);
+      if (!chartInstance.isDisposed()) {
+        chartInstance.off("updateaxispointer", handleAxisPointer);
+      }
     };
-  }, [chartInstance, enabled, seriesLength]);
+  }, [chartInstance, enabled, series]);
 
   const onEvents = useMemo<Partial<ChartEvents>>(
     () => ({
@@ -258,19 +267,23 @@ const useAxisPointerSelection = (seriesLength: number, enabled: boolean) => {
         if (
           Predicate.isNumber(params.dataIndex) &&
           params.dataIndex >= 0 &&
-          params.dataIndex < seriesLength
+          params.dataIndex < series.length
         ) {
-          setSelectedIndex(params.dataIndex);
+          setSelection({ index: params.dataIndex, series });
         }
       },
     }),
-    [seriesLength]
+    [series]
   );
 
+  const selectedIndex = selection?.series === series ? selection.index : null;
+
   const activeIndex =
-    selectedIndex !== null && selectedIndex >= 0 && selectedIndex < seriesLength
+    selectedIndex !== null &&
+    selectedIndex >= 0 &&
+    selectedIndex < series.length
       ? selectedIndex
-      : Math.max(0, seriesLength - 1);
+      : Math.max(0, series.length - 1);
 
   return { activeIndex, onEvents, setChartRef };
 };
@@ -653,7 +666,7 @@ export const SubscriberGrowthCanvas = ({
   const reducedMotion = useReducedMotion();
 
   const { activeIndex, onEvents, setChartRef } = useAxisPointerSelection(
-    series.length,
+    series,
     isPhone
   );
 
@@ -714,7 +727,7 @@ export const SubscriberGrowthCanvas = ({
           isDarkMode={isDarkMode}
           key={isDarkMode ? "dark" : "light"}
           onEvents={onEvents}
-          optionUpdateBehavior={{ notMerge: true }}
+          optionUpdateBehavior={CHART_OPTION_UPDATE_BEHAVIOR}
           options={options}
           ref={setChartRef}
         />
@@ -743,7 +756,7 @@ export const EngagementTrendsCanvas = ({
   const reducedMotion = useReducedMotion();
 
   const { activeIndex, onEvents, setChartRef } = useAxisPointerSelection(
-    series.length,
+    series,
     isPhone
   );
 
@@ -802,7 +815,7 @@ export const EngagementTrendsCanvas = ({
           isDarkMode={isDarkMode}
           key={isDarkMode ? "dark" : "light"}
           onEvents={onEvents}
-          optionUpdateBehavior={{ notMerge: true }}
+          optionUpdateBehavior={CHART_OPTION_UPDATE_BEHAVIOR}
           options={options}
           ref={setChartRef}
         />

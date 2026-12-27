@@ -560,4 +560,116 @@ describe("growth chart ECharts option builders", () => {
       hasOpens: true,
     });
   });
+
+  it("emits valid tooltip style attributes without broken double quotes and escapes raw date strings", () => {
+    const rawDate = '<img src=x onerror="alert(1)">';
+
+    const growthOption = buildSubscriberGrowthOption({
+      isDarkMode: false,
+      isPhone: false,
+      reducedMotion: false,
+      series: [
+        {
+          bounced: 1,
+          complained: 0,
+          date: rawDate,
+          netGrowth: 21,
+          newContacts: 25,
+          optedOut: 1,
+          unsubscribed: 2,
+        },
+      ],
+    });
+
+    const engagementOption = buildEngagementTrendsOption({
+      isDarkMode: false,
+      isPhone: false,
+      reducedMotion: false,
+      series: [
+        {
+          botClicked: 8,
+          bounced: 1,
+          date: rawDate,
+          humanClicked: 40,
+          opened: 180,
+          sent: 400,
+        },
+      ],
+    });
+
+    const growthTooltip = Array.isArray(growthOption.tooltip)
+      ? growthOption.tooltip[0]
+      : growthOption.tooltip;
+
+    const engagementTooltip = Array.isArray(engagementOption.tooltip)
+      ? engagementOption.tooltip[0]
+      : engagementOption.tooltip;
+
+    const growthHtml = Predicate.isFunction(
+      growthTooltip?.dangerousHtmlFormatter
+    )
+      ? String(
+          growthTooltip.dangerousHtmlFormatter(
+            // SAFETY: ECharts passes an array of series callback items with `dataIndex` at runtime; our formatter only reads `dataIndex`.
+            [{ dataIndex: 0 }] as Parameters<
+              typeof growthTooltip.dangerousHtmlFormatter
+            >[0],
+            "",
+            () => {}
+          )
+        )
+      : "";
+
+    const engagementHtml = Predicate.isFunction(
+      engagementTooltip?.dangerousHtmlFormatter
+    )
+      ? String(
+          engagementTooltip.dangerousHtmlFormatter(
+            // SAFETY: ECharts passes an array of series callback items with `dataIndex` at runtime; our formatter only reads `dataIndex`.
+            [{ dataIndex: 0 }] as Parameters<
+              typeof engagementTooltip.dangerousHtmlFormatter
+            >[0],
+            "",
+            () => {}
+          )
+        )
+      : "";
+
+    const parseTooltip = (html: string) => {
+      const container = document.createElement("div");
+      container.innerHTML = html;
+      const root = container.firstElementChild;
+      const style = root?.getAttribute("style") ?? "";
+
+      return {
+        attributeCount: root?.attributes.length ?? 0,
+        escapedInHtml: html.includes(
+          "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"
+        ),
+        hasFontFamily: style.includes(
+          "font-family:'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;"
+        ),
+        hasFontSize: style.includes("font-size:12px;line-height:1.4;"),
+        injectedImgCount: container.querySelectorAll("img").length,
+        textIncludesRawDate: (container.textContent ?? "").includes(rawDate),
+      };
+    };
+
+    const expected = {
+      attributeCount: 1,
+      escapedInHtml: true,
+      hasFontFamily: true,
+      hasFontSize: true,
+      injectedImgCount: 0,
+      textIncludesRawDate: true,
+    };
+
+    expect({
+      engagement: parseTooltip(engagementHtml),
+      growth: parseTooltip(growthHtml),
+    }).toStrictEqual({
+      engagement: expected,
+      growth: expected,
+    });
+  });
 });
