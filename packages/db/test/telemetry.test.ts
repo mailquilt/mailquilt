@@ -97,14 +97,23 @@ layer(TelemetryDbTestLive, { timeout: "2 minutes" })(
           `;
 
           yield* sql`
-            insert into templates (id, organization_id, name, format, html, text)
+            insert into templates (id, organization_id, name, format, markdown, html, text)
             values (
               'tpl_01h455vb4pex5vsknk084sn02q',
               'org_01h455vb4pex5vsknk084sn02q',
               'Welcome',
               'html',
+              null,
               '<p>Hi</p>',
               'Hi'
+            ), (
+              'tpl_01h455vb4pex5vsknk084sn02r',
+              'org_01h455vb4pex5vsknk084sn02q',
+              'Release Notes',
+              'markdown',
+              '# Release',
+              '<p>Release</p>',
+              'Release'
             )
           `;
 
@@ -117,10 +126,13 @@ layer(TelemetryDbTestLive, { timeout: "2 minutes" })(
             assert.strictEqual(read.value.orgCount, 1);
             assert.strictEqual(read.value.contactCount, 1);
             assert.strictEqual(read.value.listCount, 1);
-            assert.strictEqual(read.value.templateCount, 1);
+            assert.strictEqual(read.value.templateCount, 2);
             assert.strictEqual(read.value.campaignSentTotal, 0);
             assert.deepStrictEqual(read.value.activeProviders, ["smtp"]);
-            assert.deepStrictEqual(read.value.templateFormatsUsed, ["html"]);
+            assert.deepStrictEqual(read.value.templateFormatsUsed, [
+              "html",
+              "markdown",
+            ]);
             assert.isTrue(read.value.hasVerifiedSendingDomain);
             assert.isTrue(read.value.hasEnabledSignupForm);
             assert.isTrue(read.value.hasDoubleOptInList);

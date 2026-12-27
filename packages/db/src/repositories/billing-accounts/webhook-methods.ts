@@ -276,7 +276,36 @@ export const makeBillingWebhookMethods = (deps: {
         } satisfies AppliedBillingWebhookResult;
       }
 
-      if (target.status === "beta" || target.status === "read_only") {
+      if (target.status === "beta") {
+        if (target.providerSubscriptionId !== null) {
+          const clampedTrialEndsAt =
+            target.trialEndsAt !== null &&
+            target.trialEndsAt.getTime() > nowDate.getTime()
+              ? nowDate
+              : target.trialEndsAt;
+
+          yield* db
+            .update(billingAccounts)
+            .set({
+              providerCustomerId:
+                event.providerCustomerId ?? target.providerCustomerId,
+              providerSubscriptionId: null,
+              trialEndsAt: clampedTrialEndsAt,
+              updatedAt: nowDate,
+            })
+            .where(eq(billingAccounts.id, target.id))
+            .pipe(Effect.orDie);
+
+          invalidateAccountCache(target.id);
+        }
+
+        return {
+          notification: null,
+          status: "ignored",
+        } satisfies AppliedBillingWebhookResult;
+      }
+
+      if (target.status === "read_only") {
         return {
           notification: null,
           status: "ignored",
@@ -345,6 +374,28 @@ export const makeBillingWebhookMethods = (deps: {
       }
 
       if (target.status === "beta") {
+        if (target.providerSubscriptionId !== null) {
+          const clampedTrialEndsAt =
+            target.trialEndsAt !== null &&
+            target.trialEndsAt.getTime() > nowDate.getTime()
+              ? nowDate
+              : target.trialEndsAt;
+
+          yield* db
+            .update(billingAccounts)
+            .set({
+              providerCustomerId:
+                event.providerCustomerId ?? target.providerCustomerId,
+              providerSubscriptionId: null,
+              trialEndsAt: clampedTrialEndsAt,
+              updatedAt: nowDate,
+            })
+            .where(eq(billingAccounts.id, target.id))
+            .pipe(Effect.orDie);
+
+          invalidateAccountCache(target.id);
+        }
+
         return {
           notification: null,
           status: "ignored",
