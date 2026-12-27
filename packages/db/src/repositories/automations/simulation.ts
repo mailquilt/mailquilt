@@ -9,22 +9,25 @@ import type {
   AutomationSimulationStep,
   AutomationStep,
   AutomationTrigger,
+  BrandKit,
   ContactFieldValue,
   ContactId,
   StepId,
 } from "@repo/domain";
 import {
   AutomationVersionNotFound,
+  BrandKitSchema,
   collectAutomationReferences,
   ContactNotFound,
   normalizePreheaderText,
+  renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   renderMergeTagsText,
 } from "@repo/domain";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
 import { extractContactFieldValue } from "../../helpers/contact-field-values.ts";
 import {
@@ -34,6 +37,7 @@ import {
   contacts,
   contactTags,
   lists,
+  organizations,
   subscriptions,
   suppressions,
   tags,
@@ -47,6 +51,18 @@ import type { ScalarValue } from "./shared.ts";
 
 const MAX_SIMULATION_PREVIEW_TEXT_LENGTH = 400;
 
+const decodeBrandKit = Schema.decodeUnknownEffect(BrandKitSchema);
+
+interface SimulationBrandContext {
+  readonly brandKit: BrandKit | null;
+  readonly organizationName: string | null;
+}
+
+const EMPTY_SIMULATION_BRAND_CONTEXT: SimulationBrandContext = {
+  brandKit: null,
+  organizationName: null,
+};
+
 interface SimulationListInfo {
   readonly doubleOptIn: boolean;
   readonly name: string;
@@ -58,6 +74,7 @@ interface SimulationNames {
 }
 
 interface SimulationState {
+  readonly brand: SimulationBrandContext;
   readonly contactEmail: string;
   readonly contactId: ContactId;
   readonly eventName: string | null;
@@ -187,9 +204,19 @@ const renderSimulatedEmailPreview = (
       ? null
       : normalizePreheaderText(renderMergeTagsSubject(step.preheader, context));
 
+  const effectiveHtml =
+    step.format === "markdown" &&
+    step.markdown !== undefined &&
+    step.markdown !== null
+      ? renderMarkdownEmailHtml(step.markdown, {
+          brandKit: state.brand.brandKit,
+          organizationName: state.brand.organizationName,
+        })
+      : step.html;
+
   const rawText =
     step.text === null
-      ? plainTextOf(renderMergeTagsHtml(step.html, context))
+      ? plainTextOf(renderMergeTagsHtml(effectiveHtml, context))
       : renderMergeTagsText(step.text, context);
 
   const trimmedText = rawText.trim();
@@ -927,6 +954,35 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
 
                 const refs = collectAutomationReferences(definition);
 
+                let brand: SimulationBrandContext =
+                  EMPTY_SIMULATION_BRAND_CONTEXT;
+
+                if (refs.sendSteps.some((step) => step.format === "markdown")) {
+                  const [orgRow] = yield* db
+                    .select({
+                      brandKit: organizations.brandKit,
+                      name: organizations.name,
+                    })
+                    .from(organizations)
+                    .where(eq(organizations.id, organization))
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  if (orgRow !== undefined) {
+                    const decodedBrandKit =
+                      orgRow.brandKit === null || orgRow.brandKit === undefined
+                        ? null
+                        : yield* decodeBrandKit(orgRow.brandKit).pipe(
+                            Effect.orDie
+                          );
+
+                    brand = {
+                      brandKit: decodedBrandKit,
+                      organizationName: orgRow.name,
+                    };
+                  }
+                }
+
                 const listNameRows =
                   refs.listIds.length === 0
                     ? []
@@ -1044,6 +1100,7 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                   names: { lists: listNames, tags: tagNames },
                   sendConsentDetail: consent.sendConsentDetail,
                   state: {
+                    brand,
                     contactEmail: contact.email,
                     contactId: request.contactId,
                     eventName,

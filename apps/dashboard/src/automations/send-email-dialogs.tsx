@@ -16,12 +16,14 @@ import {
   CampaignHtml,
   campaignHtmlBytes,
   MailAddress,
+  MAX_AUTOMATION_SEND_MARKDOWN_BYTES,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_SOURCE_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
   normalizePreheaderText,
   postalAddressLine,
+  renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   renderMergeTagsText,
@@ -33,6 +35,7 @@ import {
 } from "@repo/domain";
 import type {
   AutomationId,
+  AutomationSendFormat,
   AutomationSendStep,
   ContactField,
   Organization,
@@ -132,6 +135,7 @@ const sampleForField = (field: ContactField) => {
 };
 
 const MAX_HTML_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+const MAX_MARKDOWN_KB = Math.floor(MAX_AUTOMATION_SEND_MARKDOWN_BYTES / 1024);
 const MAX_SOURCE_KB = Math.floor(MAX_TEMPLATE_SOURCE_BYTES / 1024);
 const MAX_TEXT_KB = Math.floor(MAX_TEMPLATE_TEXT_BYTES / 1024);
 const MAX_COMBINED_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
@@ -140,6 +144,20 @@ const ADDRESS_SLOT = "Your postal address goes here";
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 const decodeRecipientEmail = Schema.decodeUnknownOption(MailAddress);
 const decodeCampaignHtml = Schema.decodeUnknownOption(CampaignHtml);
+
+/** Returns the Brand-Kit-rendered HTML for Markdown steps, or the stored HTML otherwise. */
+export const effectiveSendStepHtml = (
+  step: AutomationSendStep,
+  organization: Pick<Organization, "brandKit" | "name">
+) =>
+  step.format === "markdown" &&
+  step.markdown !== undefined &&
+  step.markdown !== null
+    ? renderMarkdownEmailHtml(step.markdown, {
+        brandKit: organization.brandKit,
+        organizationName: organization.name,
+      })
+    : step.html;
 
 const plainTextValidationError = (text: string | null) => {
   if (text === null) {
@@ -192,12 +210,24 @@ const applyPlainTextToDocument = (
   };
 };
 
+type EditorMode = "html" | "markdown" | "visual";
+
+type PendingFocusTarget =
+  | HTMLElement
+  | "html-tab"
+  | "html-textarea"
+  | "markdown-tab"
+  | "markdown-textarea"
+  | "visual-tab";
+
 const resolvePendingFocus = (
-  pending: HTMLElement | "html-tab" | "html-textarea" | "visual-tab",
+  pending: PendingFocusTarget,
   refs: {
     readonly close: HTMLButtonElement | null;
     readonly htmlTab: HTMLButtonElement | null;
     readonly htmlTextarea: HTMLTextAreaElement | null;
+    readonly markdownTab: HTMLButtonElement | null;
+    readonly markdownTextarea: HTMLTextAreaElement | null;
     readonly visualTab: HTMLButtonElement | null;
   }
 ) => {
@@ -207,6 +237,14 @@ const resolvePendingFocus = (
 
   if (pending === "html-tab") {
     return refs.htmlTab ?? refs.close;
+  }
+
+  if (pending === "markdown-textarea") {
+    return refs.markdownTextarea ?? refs.markdownTab ?? refs.close;
+  }
+
+  if (pending === "markdown-tab") {
+    return refs.markdownTab ?? refs.close;
   }
 
   if (pending === "visual-tab") {
@@ -412,11 +450,64 @@ export const htmlSaveValidationError = ({
     : null;
 };
 
+const markdownSaveValidationError = ({
+  compiledHtml,
+  markdown,
+  text,
+}: {
+  readonly compiledHtml: string;
+  readonly markdown: string;
+  readonly text: string | null;
+}) => {
+  if (markdown.trim() === "") {
+    return {
+      field: "body" as const,
+      message: "Enter Markdown content before applying.",
+    };
+  }
+
+  if (markdown.includes("\0")) {
+    return {
+      field: "body" as const,
+      message: "Markdown source cannot contain NUL characters.",
+    };
+  }
+
+  if (campaignHtmlBytes(markdown) > MAX_AUTOMATION_SEND_MARKDOWN_BYTES) {
+    return {
+      field: "body" as const,
+      message: `Markdown source must stay under ${MAX_MARKDOWN_KB} KB.`,
+    };
+  }
+
+  if (campaignHtmlBytes(compiledHtml) > MAX_CAMPAIGN_HTML_BYTES) {
+    return {
+      field: "body" as const,
+      message: `Rendered email HTML from Markdown must stay under ${MAX_HTML_KB} KB.`,
+    };
+  }
+
+  const textError = plainTextValidationError(text);
+
+  if (textError !== null) {
+    return {
+      field: "text" as const,
+      message: textError,
+    };
+  }
+
+  return null;
+};
+
 type PendingEditorConfirm =
   | { readonly kind: "discard" }
   | {
+      readonly kind: "switch-to-markdown";
+      readonly reason: "html-from-visual" | "visual-design";
+    }
+  | {
       readonly kind: "switch-to-visual";
-      readonly reason: "custom-html" | "html-edits";
+      readonly reason: "custom-html" | "custom-markdown" | "html-edits";
     };
 
 const confirmCopyFor = (pending: PendingEditorConfirm) => {
@@ -429,12 +520,33 @@ const confirmCopyFor = (pending: PendingEditorConfirm) => {
     };
   }
 
+  if (pending.kind === "switch-to-markdown") {
+    return {
+      body: "Switching to Markdown detaches the visual design. Applying changes in Markdown mode will replace your visual email.",
+      cancelLabel:
+        pending.reason === "visual-design"
+          ? "Stay in visual editor"
+          : "Stay in HTML",
+      confirmLabel: "Switch to Markdown",
+      title: "Switch from visual editor to Markdown?",
+    };
+  }
+
   if (pending.reason === "custom-html") {
     return {
       body: "Switching to the visual editor starts with a blank email. Applying changes will replace your custom HTML.",
       cancelLabel: "Stay in HTML",
       confirmLabel: "Switch to visual editor",
       title: "Replace custom HTML with a visual email?",
+    };
+  }
+
+  if (pending.reason === "custom-markdown") {
+    return {
+      body: "Switching to the visual editor starts with a blank email. Applying changes will replace your Markdown content.",
+      cancelLabel: "Stay in Markdown",
+      confirmLabel: "Switch to visual editor",
+      title: "Replace Markdown with a visual email?",
     };
   }
 
@@ -618,7 +730,9 @@ export const SendStepTemplatePickerDialog = ({
   readonly onOpenChange: (open: boolean) => void;
   readonly onPicked: (copied: {
     readonly document: BlocksDocument | null;
+    readonly format: AutomationSendFormat;
     readonly html: string;
+    readonly markdown: string | null;
     readonly subject: string | null;
     readonly templateName: string;
     readonly text: string | null;
@@ -667,6 +781,24 @@ export const SendStepTemplatePickerDialog = ({
       }
     },
     onSuccess: (full: Template) => {
+      if (full.format === "markdown" && full.markdown !== null) {
+        onPicked({
+          document: null,
+          format: "markdown",
+          html: renderMarkdownEmailHtml(full.markdown, {
+            brandKit: organization.brandKit,
+            organizationName: organization.name,
+          }),
+          markdown: full.markdown,
+          subject: full.subject,
+          templateName: full.name,
+          text: full.text,
+        });
+        onOpenChange(false);
+
+        return;
+      }
+
       let blocksDocument: BlocksDocument | null = null;
 
       if (full.format === "visual" && full.document !== null) {
@@ -679,7 +811,9 @@ export const SendStepTemplatePickerDialog = ({
 
       onPicked({
         document: blocksDocument,
+        format: "html",
         html: full.html,
+        markdown: null,
         subject: full.subject,
         templateName: full.name,
         text: full.text,
@@ -901,9 +1035,12 @@ export const SendStepTestDialog = ({
     setOutcome(null);
     sendTest.mutate(
       {
+        format: step.format ?? "html",
         fromEmail: step.fromEmail,
         fromName: step.fromName,
-        html: step.html,
+        ...(step.format === "markdown"
+          ? { markdown: step.markdown ?? null }
+          : { html: step.html }),
         preheader: step.preheader,
         providerConnectionId:
           step.providerConnectionId ?? draftProviderConnectionId ?? null,
@@ -1186,6 +1323,11 @@ export const SendStepPreviewDialog = ({
 }) => {
   const instanceStatus = useInstanceStatus();
 
+  const effectiveHtml = useMemo(
+    () => effectiveSendStepHtml(step, organization),
+    [organization, step]
+  );
+
   return (
     <ActionDialog
       busy={false}
@@ -1201,7 +1343,7 @@ export const SendStepPreviewDialog = ({
         {step.text !== null && step.text.trim() !== "" ? (
           <SendStepPreviewFrame
             from={{ email: step.fromEmail, name: step.fromName }}
-            html={step.html}
+            html={effectiveHtml}
             organization={organization}
             preheader={step.preheader}
             subject={step.subject}
@@ -1211,14 +1353,14 @@ export const SendStepPreviewDialog = ({
           <CampaignPreviewFrame
             className="h-96"
             from={{ email: step.fromEmail, name: step.fromName }}
-            html={step.html}
+            html={effectiveHtml}
             organization={organization}
             preheader={step.preheader}
             subject={step.subject}
           />
         )}
         <EmailClipMeter
-          html={step.html}
+          html={effectiveHtml}
           organization={organization}
           preheader={step.preheader}
           publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
@@ -1226,7 +1368,7 @@ export const SendStepPreviewDialog = ({
           trackClicks={step.trackClicks}
           trackOpens={step.trackOpens}
         />
-        <AppleLintNotice html={step.html} />
+        <AppleLintNotice html={effectiveHtml} />
       </div>
     </ActionDialog>
   );
@@ -1430,27 +1572,60 @@ const activeElementInsideDialog = (
 
 const isSendEditorDirty = ({
   doc,
+  editorMode,
   hasDocument,
   html,
   htmlEditedSinceExport,
   initialDocJson,
+  initialFormat,
   initialHadDocument,
+  initialMarkdown,
+  markdown,
   stepHtml,
   stepText,
   text,
   textEditedSinceExport,
 }: {
   readonly doc: BlocksDocument;
+  readonly editorMode: EditorMode;
   readonly hasDocument: boolean;
   readonly html: string;
   readonly htmlEditedSinceExport: boolean;
   readonly initialDocJson: string | null;
+  readonly initialFormat: AutomationSendFormat;
   readonly initialHadDocument: boolean;
+  readonly initialMarkdown: string;
+  readonly markdown: string;
   readonly stepHtml: string;
   readonly stepText: string | null;
   readonly text: string;
   readonly textEditedSinceExport: boolean;
 }) => {
+  if (editorMode === "markdown") {
+    if (markdown !== initialMarkdown || text !== (stepText ?? "")) {
+      return true;
+    }
+
+    if (initialFormat === "markdown") {
+      return false;
+    }
+
+    if (initialHadDocument) {
+      return (
+        !hasDocument ||
+        JSON.stringify(doc) !== initialDocJson ||
+        htmlEditedSinceExport ||
+        textEditedSinceExport
+      );
+    }
+
+    return html !== stepHtml;
+  }
+
+  if (initialFormat === "markdown") {
+    return true;
+  }
+
   if (!initialHadDocument) {
     return hasDocument || html !== stepHtml || text !== (stepText ?? "");
   }
@@ -1541,6 +1716,7 @@ const exportVisualEmail = async (
 };
 
 const HtmlEditorPane = ({
+  bodyError,
   html,
   htmlId,
   htmlTextareaRef,
@@ -1553,11 +1729,14 @@ const HtmlEditorPane = ({
   showDetachNotice,
   sizeKb,
   text,
+  textError,
   textId,
   textInvalid,
+  textTextareaRef,
   trackClicks,
   trackOpens,
 }: {
+  readonly bodyError: string | null;
   readonly html: string;
   readonly htmlId: string;
   readonly htmlTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -1570,15 +1749,21 @@ const HtmlEditorPane = ({
   readonly showDetachNotice: boolean;
   readonly sizeKb: string;
   readonly text: string;
+  readonly textError: string | null;
   readonly textId: string;
   readonly textInvalid: boolean;
+  readonly textTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
   readonly trackClicks: boolean;
   readonly trackOpens: boolean;
 }) => {
   const instanceStatus = useInstanceStatus();
+  const bodyErrorId = useId();
+  const bodyHintId = useId();
+  const textErrorId = useId();
+  const bodyInvalid = overBudget || bodyError !== null;
 
   return (
-    <div className="flex flex-1 flex-col gap-4 px-5 py-4">
+    <div className="flex flex-1 flex-col gap-4 px-5 py-4 max-sm:px-4">
       {showDetachNotice ? (
         <output className="block">
           <Banner
@@ -1590,9 +1775,9 @@ const HtmlEditorPane = ({
       ) : null}
 
       <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
           <label
-            className="text-base font-medium text-kumo-strong"
+            className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
             htmlFor={htmlId}
           >
             Email HTML
@@ -1606,7 +1791,11 @@ const HtmlEditorPane = ({
           </span>
         </div>
         <Textarea
-          className={`min-h-72 w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${overBudget ? "!ring-kumo-danger" : ""}`}
+          aria-describedby={
+            bodyError === null ? bodyHintId : `${bodyErrorId} ${bodyHintId}`
+          }
+          aria-invalid={bodyInvalid || undefined}
+          className={`min-h-72 w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${bodyInvalid ? "!ring-kumo-danger" : ""}`}
           id={htmlId}
           onChange={(event) => onChangeHtml(event.target.value)}
           ref={htmlTextareaRef}
@@ -1614,7 +1803,12 @@ const HtmlEditorPane = ({
           spellCheck={false}
           value={html}
         />
-        <p className="text-xs text-kumo-subtle">
+        {bodyError === null ? null : (
+          <p className="text-xs text-kumo-danger" id={bodyErrorId} role="alert">
+            {bodyError}
+          </p>
+        )}
+        <p className="text-xs text-kumo-subtle" id={bodyHintId}>
           Use Liquid merge tags such as{" "}
           <code className="mq-inline-mono">{"{{ email }}"}</code> or custom
           field keys. Mailquilt adds unsubscribe links and your organization
@@ -1625,17 +1819,17 @@ const HtmlEditorPane = ({
           organization={organization}
           preheader={preheader}
           publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
+          showBanner={false}
           targetKind="automation"
           trackClicks={trackClicks}
           trackOpens={trackOpens}
         />
-        <AppleLintNotice html={html} />
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
           <label
-            className="text-base font-medium text-kumo-strong"
+            className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
             htmlFor={textId}
           >
             Plain text
@@ -1645,30 +1839,168 @@ const HtmlEditorPane = ({
           </span>
         </div>
         <Textarea
-          aria-invalid={textInvalid || undefined}
-          className={`w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${textInvalid ? "!ring-kumo-danger" : ""}`}
+          aria-describedby={textError === null ? undefined : textErrorId}
+          aria-invalid={textInvalid || textError !== null || undefined}
+          className={`w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${textInvalid || textError !== null ? "!ring-kumo-danger" : ""}`}
           id={textId}
           onChange={(event) => onChangeText(event.target.value)}
+          ref={textTextareaRef}
           rows={4}
           value={text}
         />
+        {textError === null ? null : (
+          <p className="text-xs text-kumo-danger" id={textErrorId} role="alert">
+            {textError}
+          </p>
+        )}
       </div>
     </div>
   );
 };
 
+const MarkdownEditorPane = ({
+  bodyError,
+  compiledHtml,
+  markdown,
+  markdownId,
+  markdownTextareaRef,
+  onChangeMarkdown,
+  onChangeText,
+  organization,
+  overBudget,
+  preheader,
+  sizeKb,
+  text,
+  textError,
+  textId,
+  textInvalid,
+  textTextareaRef,
+  trackClicks,
+  trackOpens,
+}: {
+  readonly bodyError: string | null;
+  readonly compiledHtml: string;
+  readonly markdown: string;
+  readonly markdownId: string;
+  readonly markdownTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  readonly onChangeMarkdown: (value: string) => void;
+  readonly onChangeText: (value: string) => void;
+  readonly organization: Organization;
+  readonly overBudget: boolean;
+  readonly preheader: string | null;
+  readonly sizeKb: string;
+  readonly text: string;
+  readonly textError: string | null;
+  readonly textId: string;
+  readonly textInvalid: boolean;
+  readonly textTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  readonly trackClicks: boolean;
+  readonly trackOpens: boolean;
+}) => {
+  const instanceStatus = useInstanceStatus();
+  const bodyErrorId = useId();
+  const bodyHintId = useId();
+  const textErrorId = useId();
+  const bodyInvalid = overBudget || bodyError !== null;
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 px-5 py-4 max-sm:px-4">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <label
+            className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
+            htmlFor={markdownId}
+          >
+            Email Markdown
+          </label>
+          <span
+            className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
+          >
+            {sizeKb} KB of {MAX_MARKDOWN_KB} KB
+          </span>
+        </div>
+        <Textarea
+          aria-describedby={
+            bodyError === null ? bodyHintId : `${bodyErrorId} ${bodyHintId}`
+          }
+          aria-invalid={bodyInvalid || undefined}
+          className={`min-h-72 w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${bodyInvalid ? "!ring-kumo-danger" : ""}`}
+          id={markdownId}
+          onChange={(event) => onChangeMarkdown(event.target.value)}
+          placeholder="Write your email in Markdown..."
+          ref={markdownTextareaRef}
+          rows={14}
+          spellCheck={true}
+          value={markdown}
+        />
+        {bodyError === null ? null : (
+          <p className="text-xs text-kumo-danger" id={bodyErrorId} role="alert">
+            {bodyError}
+          </p>
+        )}
+        <p className="text-xs text-kumo-subtle" id={bodyHintId}>
+          Styled with your organization’s Brand Kit. Use{" "}
+          <code className="mq-inline-mono">[[Button label]](https://...)</code>{" "}
+          for buttons and{" "}
+          <code className="mq-inline-mono">{"{{ email }}"}</code> for merge
+          tags.
+        </p>
+        <EmailClipMeter
+          html={compiledHtml}
+          organization={organization}
+          preheader={preheader}
+          publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
+          showBanner={false}
+          targetKind="automation"
+          trackClicks={trackClicks}
+          trackOpens={trackOpens}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <label
+            className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
+            htmlFor={textId}
+          >
+            Plain text
+          </label>
+          <span className="text-xs text-kumo-subtle">
+            Optional (generated from Markdown when blank)
+          </span>
+        </div>
+        <Textarea
+          aria-describedby={textError === null ? undefined : textErrorId}
+          aria-invalid={textInvalid || textError !== null || undefined}
+          className={`w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${textInvalid || textError !== null ? "!ring-kumo-danger" : ""}`}
+          id={textId}
+          onChange={(event) => onChangeText(event.target.value)}
+          ref={textTextareaRef}
+          rows={4}
+          value={text}
+        />
+        {textError === null ? null : (
+          <p className="text-xs text-kumo-danger" id={textErrorId} role="alert">
+            {textError}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const EDITOR_MODE_ORDER: readonly EditorMode[] = ["html", "markdown", "visual"];
+
 const handleEditorModeTabKeyDown = ({
   controlsDisabled,
   editorMode,
   event,
-  onSwitchToHtml,
-  onSwitchToVisual,
+  onSelectMode,
 }: {
   readonly controlsDisabled: boolean;
-  readonly editorMode: "html" | "visual";
+  readonly editorMode: EditorMode;
   readonly event: React.KeyboardEvent<HTMLButtonElement>;
-  readonly onSwitchToHtml: () => void;
-  readonly onSwitchToVisual: () => void;
+  readonly onSelectMode: (mode: EditorMode, fromKeyboard: boolean) => void;
 }) => {
   if (
     controlsDisabled ||
@@ -1681,41 +2013,45 @@ const handleEditorModeTabKeyDown = ({
   }
 
   event.preventDefault();
-  let nextMode: "html" | "visual" = editorMode;
+  const currentIndex = EDITOR_MODE_ORDER.indexOf(editorMode);
+  let nextMode: EditorMode = editorMode;
 
   if (event.key === "Home") {
     nextMode = "html";
   } else if (event.key === "End") {
     nextMode = "visual";
+  } else if (event.key === "ArrowRight") {
+    nextMode =
+      EDITOR_MODE_ORDER[(currentIndex + 1) % EDITOR_MODE_ORDER.length] ??
+      "html";
   } else {
-    nextMode = editorMode === "html" ? "visual" : "html";
+    nextMode =
+      EDITOR_MODE_ORDER[
+        (currentIndex - 1 + EDITOR_MODE_ORDER.length) % EDITOR_MODE_ORDER.length
+      ] ?? "visual";
   }
 
   if (nextMode === editorMode) {
     return;
   }
 
-  if (nextMode === "html") {
-    onSwitchToHtml();
-  } else {
-    onSwitchToVisual();
-  }
+  onSelectMode(nextMode, true);
 };
 
 const EditorModeTabs = ({
   controlsDisabled,
   editorMode,
   htmlTabRef,
-  onSwitchToHtml,
-  onSwitchToVisual,
+  markdownTabRef,
+  onSelectMode,
   switchingMode,
   visualTabRef,
 }: {
   readonly controlsDisabled: boolean;
-  readonly editorMode: "html" | "visual";
+  readonly editorMode: EditorMode;
   readonly htmlTabRef: React.RefObject<HTMLButtonElement | null>;
-  readonly onSwitchToHtml: () => void;
-  readonly onSwitchToVisual: () => void;
+  readonly markdownTabRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onSelectMode: (mode: EditorMode, fromKeyboard: boolean) => void;
   readonly switchingMode: boolean;
   readonly visualTabRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
@@ -1724,24 +2060,23 @@ const EditorModeTabs = ({
       controlsDisabled,
       editorMode,
       event,
-      onSwitchToHtml,
-      onSwitchToVisual,
+      onSelectMode,
     });
 
   return (
     <div
       aria-label="Editor mode"
-      className="mq-auto-tabs order-3 h-8 shrink-0 sm:order-2"
+      className="mq-auto-tabs order-3 h-8 shrink-0 max-sm:grid! max-sm:h-10! max-sm:w-full max-sm:grid-cols-3 sm:order-2"
       role="tablist"
     >
       <button
         aria-busy={switchingMode || undefined}
         aria-disabled={controlsDisabled || undefined}
         aria-selected={editorMode === "html"}
-        className="mq-auto-tab h-full! aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        className="mq-auto-tab h-full! aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-sm:w-full max-sm:px-2"
         onClick={() => {
           if (!controlsDisabled) {
-            onSwitchToHtml();
+            onSelectMode("html", false);
           }
         }}
         onKeyDown={onKeyDown}
@@ -1754,11 +2089,28 @@ const EditorModeTabs = ({
       </button>
       <button
         aria-disabled={controlsDisabled || undefined}
-        aria-selected={editorMode === "visual"}
-        className="mq-auto-tab h-full! aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        aria-selected={editorMode === "markdown"}
+        className="mq-auto-tab h-full! aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-sm:w-full max-sm:px-2"
         onClick={() => {
           if (!controlsDisabled) {
-            onSwitchToVisual();
+            onSelectMode("markdown", false);
+          }
+        }}
+        onKeyDown={onKeyDown}
+        ref={markdownTabRef}
+        role="tab"
+        tabIndex={editorMode === "markdown" ? 0 : -1}
+        type="button"
+      >
+        Markdown
+      </button>
+      <button
+        aria-disabled={controlsDisabled || undefined}
+        aria-selected={editorMode === "visual"}
+        className="mq-auto-tab h-full! aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-sm:w-full max-sm:px-2"
+        onClick={() => {
+          if (!controlsDisabled) {
+            onSelectMode("visual", false);
           }
         }}
         onKeyDown={onKeyDown}
@@ -1773,9 +2125,213 @@ const EditorModeTabs = ({
   );
 };
 
+const markdownBudgetFor = ({
+  compiledMarkdownHtml,
+  markdown,
+}: {
+  readonly compiledMarkdownHtml: string;
+  readonly markdown: string;
+}) => {
+  const markdownBytes = markdown === "" ? 0 : campaignHtmlBytes(markdown);
+
+  const sizeKb = (Math.ceil((markdownBytes / 1024) * 10) / 10).toFixed(1);
+  const overSource = markdownBytes > MAX_AUTOMATION_SEND_MARKDOWN_BYTES;
+
+  const overRendered =
+    compiledMarkdownHtml !== "" &&
+    campaignHtmlBytes(compiledMarkdownHtml) > MAX_CAMPAIGN_HTML_BYTES;
+
+  let liveError: string | null = null;
+
+  if (overSource) {
+    liveError = `Markdown source must stay under ${MAX_MARKDOWN_KB} KB.`;
+  } else if (overRendered) {
+    liveError = `Rendered email HTML from Markdown must stay under ${MAX_HTML_KB} KB.`;
+  }
+
+  return {
+    liveError,
+    overBudget: overSource || overRendered,
+    sizeKb,
+  };
+};
+
+const isFocusReadyForMode = (
+  editorMode: EditorMode,
+  pending: PendingFocusTarget
+) => {
+  if (editorMode !== "html" && pending === "html-textarea") {
+    return false;
+  }
+
+  if (editorMode !== "markdown" && pending === "markdown-textarea") {
+    return false;
+  }
+
+  return !(editorMode !== "visual" && pending === "visual-tab");
+};
+
+const EditorDialogBody = ({
+  activeMarkdownBodyError,
+  bodyError,
+  compiledMarkdownHtml,
+  doc,
+  editorMode,
+  editorRef,
+  fields,
+  hasDocument,
+  html,
+  htmlEditedSinceExport,
+  htmlId,
+  htmlOverBudget,
+  htmlSizeKb,
+  htmlTextareaRef,
+  keepingDocument,
+  markdown,
+  markdownId,
+  markdownOverBudget,
+  markdownSizeKb,
+  markdownTextareaRef,
+  nextText,
+  onChangeDoc,
+  onChangeHtml,
+  onChangeMarkdown,
+  onChangeText,
+  onVisualError,
+  organization,
+  step,
+  text,
+  textError,
+  textId,
+  textTextareaRef,
+}: {
+  readonly activeMarkdownBodyError: string | null;
+  readonly bodyError: string | null;
+  readonly compiledMarkdownHtml: string;
+  readonly doc: BlocksDocument;
+  readonly editorMode: EditorMode;
+  readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly fields: readonly ContactField[];
+  readonly hasDocument: boolean;
+  readonly html: string;
+  readonly htmlEditedSinceExport: boolean;
+  readonly htmlId: string;
+  readonly htmlOverBudget: boolean;
+  readonly htmlSizeKb: string;
+  readonly htmlTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  readonly keepingDocument: boolean;
+  readonly markdown: string;
+  readonly markdownId: string;
+  readonly markdownOverBudget: boolean;
+  readonly markdownSizeKb: string;
+  readonly markdownTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  readonly nextText: string | null;
+  readonly onChangeDoc: (doc: BlocksDocument) => void;
+  readonly onChangeHtml: (value: string) => void;
+  readonly onChangeMarkdown: (value: string) => void;
+  readonly onChangeText: (value: string) => void;
+  readonly onVisualError: (message: string) => void;
+  readonly organization: Organization;
+  readonly step: AutomationSendStep;
+  readonly text: string;
+  readonly textError: string | null;
+  readonly textId: string;
+  readonly textTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
+}) => {
+  const textInvalid = plainTextValidationError(nextText) !== null;
+
+  if (editorMode === "visual") {
+    return (
+      <VisualSurface
+        documentValue={doc}
+        editorRef={editorRef}
+        fields={fields}
+        onChangeDocument={onChangeDoc}
+        onError={onVisualError}
+        organization={organization}
+        subject={step.subject}
+      />
+    );
+  }
+
+  if (editorMode === "markdown") {
+    return (
+      <MarkdownEditorPane
+        bodyError={activeMarkdownBodyError}
+        compiledHtml={compiledMarkdownHtml}
+        markdown={markdown}
+        markdownId={markdownId}
+        markdownTextareaRef={markdownTextareaRef}
+        onChangeMarkdown={onChangeMarkdown}
+        onChangeText={onChangeText}
+        organization={organization}
+        overBudget={markdownOverBudget}
+        preheader={step.preheader}
+        sizeKb={markdownSizeKb}
+        text={text}
+        textError={textError}
+        textId={textId}
+        textInvalid={textInvalid}
+        textTextareaRef={textTextareaRef}
+        trackClicks={step.trackClicks}
+        trackOpens={step.trackOpens}
+      />
+    );
+  }
+
+  return (
+    <HtmlEditorPane
+      bodyError={bodyError}
+      html={html}
+      htmlId={htmlId}
+      htmlTextareaRef={htmlTextareaRef}
+      keepingDocument={keepingDocument}
+      onChangeHtml={onChangeHtml}
+      onChangeText={onChangeText}
+      organization={organization}
+      overBudget={htmlOverBudget}
+      preheader={step.preheader}
+      showDetachNotice={hasDocument && htmlEditedSinceExport}
+      sizeKb={htmlSizeKb}
+      text={text}
+      textError={textError}
+      textId={textId}
+      textInvalid={textInvalid}
+      textTextareaRef={textTextareaRef}
+      trackClicks={step.trackClicks}
+      trackOpens={step.trackOpens}
+    />
+  );
+};
+
+const initialEditorSettingsFor = (
+  step: AutomationSendStep,
+  initialDocument: BlocksDocument | null
+) => {
+  const initialHadDocument = initialDocument !== null;
+
+  const initialFormat: AutomationSendFormat =
+    !initialHadDocument && step.format === "markdown" ? "markdown" : "html";
+
+  const initialEditorMode: EditorMode = initialHadDocument
+    ? "visual"
+    : initialFormat;
+
+  const initialMarkdown =
+    initialFormat === "markdown" ? (step.markdown ?? "") : "";
+
+  return {
+    initialEditorMode,
+    initialFormat,
+    initialHadDocument,
+    initialMarkdown,
+  };
+};
+
 /**
- * Full-screen modal editor for a Send email Step, offering both raw HTML mode
- * and visual `@mailquilt/editor` mode plus optional plain-text override.
+ * Full-screen modal editor for a Send email Step, offering raw HTML,
+ * Brand-Kit-styled Markdown, and visual `@mailquilt/editor` modes plus
+ * optional plain-text override.
  */
 export const SendStepEmailEditorDialog = ({
   fields,
@@ -1793,26 +2349,31 @@ export const SendStepEmailEditorDialog = ({
   readonly onClose: () => void;
   readonly onSave: (next: {
     readonly document: BlocksDocument | null;
+    readonly format: AutomationSendFormat;
     readonly html: string;
+    readonly markdown: string | null;
     readonly text: string | null;
   }) => void;
   readonly open: boolean;
   readonly organization: Organization;
   readonly step: AutomationSendStep;
 }) => {
-  const initialHadDocument = initialDocument !== null;
+  const {
+    initialEditorMode,
+    initialFormat,
+    initialHadDocument,
+    initialMarkdown,
+  } = initialEditorSettingsFor(step, initialDocument);
 
   const initialDocJson = useMemo(
     () => (initialDocument === null ? null : JSON.stringify(initialDocument)),
     [initialDocument]
   );
 
-  const [editorMode, setEditorMode] = useState<"html" | "visual">(
-    initialHadDocument ? "visual" : "html"
-  );
-
+  const [editorMode, setEditorMode] = useState<EditorMode>(initialEditorMode);
   const [hasDocument, setHasDocument] = useState(initialHadDocument);
   const [html, setHtml] = useState(step.html);
+  const [markdown, setMarkdown] = useState(initialMarkdown);
   const [text, setText] = useState(step.text ?? "");
   const [htmlEditedSinceExport, setHtmlEditedSinceExport] = useState(false);
   const [textEditedSinceExport, setTextEditedSinceExport] = useState(false);
@@ -1827,13 +2388,16 @@ export const SendStepEmailEditorDialog = ({
   const [pendingConfirm, setPendingConfirm] =
     useState<PendingEditorConfirm | null>(null);
 
-  const [error, setError] = useState<string | null>(null);
+  const [visualError, setVisualError] = useState<string | null>(null);
+  const [bodyError, setBodyError] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
   const [prevOpen, setPrevOpen] = useState(open);
 
   const resetForOpen = () => {
-    setEditorMode(initialHadDocument ? "visual" : "html");
+    setEditorMode(initialEditorMode);
     setHasDocument(initialHadDocument);
     setHtml(step.html);
+    setMarkdown(initialMarkdown);
     setText(step.text ?? "");
     setHtmlEditedSinceExport(false);
     setTextEditedSinceExport(false);
@@ -1841,7 +2405,9 @@ export const SendStepEmailEditorDialog = ({
     setSaving(false);
     setSwitchingMode(false);
     setPendingConfirm(null);
-    setError(null);
+    setVisualError(null);
+    setBodyError(null);
+    setTextError(null);
   };
 
   if (prevOpen !== open) {
@@ -1856,27 +2422,32 @@ export const SendStepEmailEditorDialog = ({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const htmlTabRef = useRef<HTMLButtonElement>(null);
+  const markdownTabRef = useRef<HTMLButtonElement>(null);
   const visualTabRef = useRef<HTMLButtonElement>(null);
   const htmlTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const textTextareaRef = useRef<HTMLTextAreaElement>(null);
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
   const confirmReturnFocusRef = useRef<HTMLElement | null>(null);
-
-  const pendingFocusRef = useRef<
-    HTMLElement | "html-tab" | "html-textarea" | "visual-tab" | null
-  >(null);
+  const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
 
   const dialogStateRef = useRef({ editorMode, pendingConfirm });
   const escapeActionRef = useRef<(() => void) | null>(null);
   const htmlId = useId();
+  const markdownId = useId();
   const textId = useId();
 
   const isDirty = isSendEditorDirty({
     doc,
+    editorMode,
     hasDocument,
     html,
     htmlEditedSinceExport,
     initialDocJson,
+    initialFormat,
     initialHadDocument,
+    initialMarkdown,
+    markdown,
     stepHtml: step.html,
     stepText: step.text,
     text,
@@ -1900,6 +2471,17 @@ export const SendStepEmailEditorDialog = ({
         ? decodeTemplateDocument(effectiveDocument)
         : Option.none(),
     [editorMode, effectiveDocument, keepingDocument, open]
+  );
+
+  const compiledMarkdownHtml = useMemo(
+    () =>
+      open && editorMode === "markdown" && markdown.trim() !== ""
+        ? renderMarkdownEmailHtml(markdown, {
+            brandKit: organization.brandKit,
+            organizationName: organization.name,
+          })
+        : "",
+    [editorMode, markdown, open, organization.brandKit, organization.name]
   );
 
   const closeImmediately = () => {
@@ -1963,14 +2545,7 @@ export const SendStepEmailEditorDialog = ({
 
     const pending = pendingFocusRef.current;
 
-    if (pending === null) {
-      return;
-    }
-
-    if (
-      (editorMode === "visual" && pending === "html-textarea") ||
-      (editorMode === "html" && pending === "visual-tab")
-    ) {
+    if (pending === null || !isFocusReadyForMode(editorMode, pending)) {
       return;
     }
 
@@ -1980,6 +2555,8 @@ export const SendStepEmailEditorDialog = ({
       close: closeRef.current,
       htmlTab: htmlTabRef.current,
       htmlTextarea: htmlTextareaRef.current,
+      markdownTab: markdownTabRef.current,
+      markdownTextarea: markdownTextareaRef.current,
       visualTab: visualTabRef.current,
     })?.focus();
   }, [editorMode, open, pendingConfirm, switchingMode]);
@@ -2028,14 +2605,26 @@ export const SendStepEmailEditorDialog = ({
     return null;
   }
 
-  const { overBudget, sizeKb } = htmlModeBudgetFor({
+  const { overBudget: htmlOverBudget, sizeKb: htmlSizeKb } = htmlModeBudgetFor({
     decodedDocument: decodedEffectiveDocument,
     html,
     keepingDocument,
     text: nextText,
   });
 
+  const {
+    liveError: liveMarkdownBudgetError,
+    overBudget: markdownOverBudget,
+    sizeKb: markdownSizeKb,
+  } = markdownBudgetFor({ compiledMarkdownHtml, markdown });
+
   const controlsDisabled = saving || switchingMode || pendingConfirm !== null;
+
+  const clearErrors = () => {
+    setVisualError(null);
+    setBodyError(null);
+    setTextError(null);
+  };
 
   const enterVisualMode = () => {
     if (!hasDocument) {
@@ -2046,16 +2635,44 @@ export const SendStepEmailEditorDialog = ({
     setHtmlEditedSinceExport(false);
     setTextEditedSinceExport(false);
     setEditorMode("visual");
-    setError(null);
+    clearErrors();
   };
 
-  const handleSwitchToHtml = async () => {
+  const enterMarkdownMode = (fromKeyboard: boolean) => {
+    setHasDocument(false);
+    setHtmlEditedSinceExport(false);
+    pendingFocusRef.current = fromKeyboard
+      ? "markdown-tab"
+      : "markdown-textarea";
+    setEditorMode("markdown");
+    clearErrors();
+  };
+
+  const handleSwitchToHtml = async (fromKeyboard: boolean) => {
     if (editorMode === "html" || controlsDisabled) {
       return;
     }
 
+    if (editorMode === "markdown") {
+      if (markdown.trim() !== "") {
+        const rendered = renderMarkdownEmailHtml(markdown, {
+          brandKit: organization.brandKit,
+          organizationName: organization.name,
+        });
+
+        setHtml(rendered);
+        setHtmlEditedSinceExport(true);
+      }
+
+      pendingFocusRef.current = fromKeyboard ? "html-tab" : "html-textarea";
+      setEditorMode("html");
+      clearErrors();
+
+      return;
+    }
+
     if (editorRef.current === null) {
-      setError(
+      setVisualError(
         "The visual editor is still loading. Wait a moment before switching to HTML."
       );
 
@@ -2063,7 +2680,7 @@ export const SendStepEmailEditorDialog = ({
     }
 
     setSwitchingMode(true);
-    setError(null);
+    clearErrors();
 
     try {
       const exportedHtml = await editorRef.current.exportHtml();
@@ -2073,13 +2690,13 @@ export const SendStepEmailEditorDialog = ({
       setText(exportedText);
       setHtmlEditedSinceExport(false);
       setTextEditedSinceExport(false);
-      pendingFocusRef.current = "html-textarea";
+      pendingFocusRef.current = fromKeyboard ? "html-tab" : "html-textarea";
       setEditorMode("html");
       setSwitchingMode(false);
     } catch (error_) {
       pendingFocusRef.current = "html-tab";
       setSwitchingMode(false);
-      setError(
+      setVisualError(
         error_ instanceof Error
           ? error_.message
           : "Could not export HTML from the visual editor."
@@ -2087,8 +2704,36 @@ export const SendStepEmailEditorDialog = ({
     }
   };
 
+  const handleSwitchToMarkdown = (fromKeyboard: boolean) => {
+    if (editorMode === "markdown" || controlsDisabled) {
+      return;
+    }
+
+    if (hasDocument) {
+      rememberConfirmTrigger();
+      setPendingConfirm({
+        kind: "switch-to-markdown",
+        reason: editorMode === "visual" ? "visual-design" : "html-from-visual",
+      });
+
+      return;
+    }
+
+    enterMarkdownMode(fromKeyboard);
+  };
+
   const handleSwitchToVisual = () => {
     if (editorMode === "visual" || controlsDisabled) {
+      return;
+    }
+
+    if (editorMode === "markdown" && markdown.trim() !== "") {
+      rememberConfirmTrigger();
+      setPendingConfirm({
+        kind: "switch-to-visual",
+        reason: "custom-markdown",
+      });
+
       return;
     }
 
@@ -2110,6 +2755,16 @@ export const SendStepEmailEditorDialog = ({
     enterVisualMode();
   };
 
+  const handleSelectMode = (nextMode: EditorMode, fromKeyboard: boolean) => {
+    if (nextMode === "html") {
+      void handleSwitchToHtml(fromKeyboard);
+    } else if (nextMode === "markdown") {
+      handleSwitchToMarkdown(fromKeyboard);
+    } else {
+      handleSwitchToVisual();
+    }
+  };
+
   const handleConfirmPending = () => {
     if (pendingConfirm === null) {
       return;
@@ -2118,6 +2773,14 @@ export const SendStepEmailEditorDialog = ({
     if (pendingConfirm.kind === "discard") {
       setPendingConfirm(null);
       closeImmediately();
+
+      return;
+    }
+
+    if (pendingConfirm.kind === "switch-to-markdown") {
+      confirmReturnFocusRef.current = null;
+      setPendingConfirm(null);
+      enterMarkdownMode(false);
 
       return;
     }
@@ -2133,7 +2796,7 @@ export const SendStepEmailEditorDialog = ({
       return;
     }
 
-    setError(null);
+    clearErrors();
 
     if (editorMode === "visual") {
       setSaving(true);
@@ -2144,20 +2807,22 @@ export const SendStepEmailEditorDialog = ({
         setSaving(false);
 
         if (!result.ok) {
-          setError(result.error);
+          setVisualError(result.error);
 
           return;
         }
 
         onSave({
           document: result.document,
+          format: "html",
           html: result.html,
+          markdown: null,
           text: result.text,
         });
         closeImmediately();
       } catch (error_) {
         setSaving(false);
-        setError(
+        setVisualError(
           error_ instanceof Error
             ? error_.message
             : "Could not export HTML from the visual editor."
@@ -2167,27 +2832,76 @@ export const SendStepEmailEditorDialog = ({
       return;
     }
 
+    if (editorMode === "markdown") {
+      const renderedHtml =
+        markdown.trim() === ""
+          ? ""
+          : renderMarkdownEmailHtml(markdown, {
+              brandKit: organization.brandKit,
+              organizationName: organization.name,
+            });
+
+      const mdError = markdownSaveValidationError({
+        compiledHtml: renderedHtml,
+        markdown,
+        text: nextText,
+      });
+
+      if (mdError !== null) {
+        if (mdError.field === "text") {
+          setTextError(mdError.message);
+          textTextareaRef.current?.focus();
+        } else {
+          setBodyError(mdError.message);
+          markdownTextareaRef.current?.focus();
+        }
+
+        return;
+      }
+
+      onSave({
+        document: null,
+        format: "markdown",
+        html: renderedHtml,
+        markdown,
+        text: nextText,
+      });
+      closeImmediately();
+
+      return;
+    }
+
     const htmlError = htmlSaveValidationError({
       decodedDocument: decodedEffectiveDocument,
       html,
       keepingDocument,
-      overBudget,
+      overBudget: htmlOverBudget,
       text: nextText,
     });
 
     if (htmlError !== null) {
-      setError(htmlError);
+      if (plainTextValidationError(nextText) === htmlError) {
+        setTextError(htmlError);
+        textTextareaRef.current?.focus();
+      } else {
+        setBodyError(htmlError);
+        htmlTextareaRef.current?.focus();
+      }
 
       return;
     }
 
     onSave({
       document: keepingDocument ? effectiveDocument : null,
+      format: "html",
       html,
+      markdown: null,
       text: nextText,
     });
     closeImmediately();
   };
+
+  const activeMarkdownBodyError = bodyError ?? liveMarkdownBudgetError;
 
   return (
     <dialog
@@ -2213,17 +2927,15 @@ export const SendStepEmailEditorDialog = ({
             controlsDisabled={controlsDisabled}
             editorMode={editorMode}
             htmlTabRef={htmlTabRef}
-            onSwitchToHtml={() => {
-              void handleSwitchToHtml();
-            }}
-            onSwitchToVisual={handleSwitchToVisual}
+            markdownTabRef={markdownTabRef}
+            onSelectMode={handleSelectMode}
             switchingMode={switchingMode}
             visualTabRef={visualTabRef}
           />
 
-          <div className="order-4 flex shrink-0 items-center gap-2 sm:order-3 sm:ml-auto">
+          <div className="order-4 flex shrink-0 items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 sm:order-3 sm:ml-auto">
             <Button
-              className="h-8"
+              className="h-8 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
               disabled={saving || switchingMode}
               onClick={requestClose}
               size="sm"
@@ -2235,7 +2947,7 @@ export const SendStepEmailEditorDialog = ({
             <BusyButton
               busy={saving}
               busyLabel="Applying…"
-              className="h-8"
+              className="h-8 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
               disabled={switchingMode || pendingConfirm !== null}
               onClick={() => {
                 void handleSave();
@@ -2250,7 +2962,7 @@ export const SendStepEmailEditorDialog = ({
 
           <Button
             aria-label="Close email editor"
-            className="order-2 size-8 shrink-0 sm:order-4"
+            className="order-2 size-8.5 shrink-0 sm:order-4"
             disabled={saving || switchingMode}
             onClick={requestClose}
             ref={closeRef}
@@ -2271,56 +2983,63 @@ export const SendStepEmailEditorDialog = ({
           />
         )}
 
-        {error === null ? null : (
+        {editorMode === "visual" && visualError !== null ? (
           <div className="border-b border-kumo-hairline px-4 py-2.5">
             <Banner
               icon={<WarningCircleIcon />}
               role="alert"
-              title={error}
+              title={visualError}
               variant="error"
             />
           </div>
-        )}
+        ) : null}
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {editorMode === "visual" ? (
-            <VisualSurface
-              documentValue={doc}
-              editorRef={editorRef}
-              fields={fields}
-              onChangeDocument={setDoc}
-              onError={setError}
-              organization={organization}
-              subject={step.subject}
-            />
-          ) : (
-            <HtmlEditorPane
-              html={html}
-              htmlId={htmlId}
-              htmlTextareaRef={htmlTextareaRef}
-              keepingDocument={keepingDocument}
-              onChangeHtml={(value) => {
-                setHtml(value);
-                setHtmlEditedSinceExport(true);
-                setError(null);
-              }}
-              onChangeText={(value) => {
-                setText(value);
-                setTextEditedSinceExport(true);
-                setError(null);
-              }}
-              organization={organization}
-              overBudget={overBudget}
-              preheader={step.preheader}
-              showDetachNotice={hasDocument && htmlEditedSinceExport}
-              sizeKb={sizeKb}
-              text={text}
-              textId={textId}
-              textInvalid={plainTextValidationError(nextText) !== null}
-              trackClicks={step.trackClicks}
-              trackOpens={step.trackOpens}
-            />
-          )}
+          <EditorDialogBody
+            activeMarkdownBodyError={activeMarkdownBodyError}
+            bodyError={bodyError}
+            compiledMarkdownHtml={compiledMarkdownHtml}
+            doc={doc}
+            editorMode={editorMode}
+            editorRef={editorRef}
+            fields={fields}
+            hasDocument={hasDocument}
+            html={html}
+            htmlEditedSinceExport={htmlEditedSinceExport}
+            htmlId={htmlId}
+            htmlOverBudget={htmlOverBudget}
+            htmlSizeKb={htmlSizeKb}
+            htmlTextareaRef={htmlTextareaRef}
+            keepingDocument={keepingDocument}
+            markdown={markdown}
+            markdownId={markdownId}
+            markdownOverBudget={markdownOverBudget}
+            markdownSizeKb={markdownSizeKb}
+            markdownTextareaRef={markdownTextareaRef}
+            nextText={nextText}
+            onChangeDoc={setDoc}
+            onChangeHtml={(value) => {
+              setHtml(value);
+              setHtmlEditedSinceExport(true);
+              setBodyError(null);
+            }}
+            onChangeMarkdown={(value) => {
+              setMarkdown(value);
+              setBodyError(null);
+            }}
+            onChangeText={(value) => {
+              setText(value);
+              setTextEditedSinceExport(true);
+              setTextError(null);
+            }}
+            onVisualError={setVisualError}
+            organization={organization}
+            step={step}
+            text={text}
+            textError={textError}
+            textId={textId}
+            textTextareaRef={textTextareaRef}
+          />
         </div>
       </div>
     </dialog>

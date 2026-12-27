@@ -6,6 +6,7 @@ import {
   campaignHtmlBytes,
   CampaignPreheader,
   CampaignSubject,
+  MAX_CAMPAIGN_HTML_BYTES,
 } from "../campaigns/campaign-content.ts";
 import {
   UtmConfigInputSchema,
@@ -33,6 +34,7 @@ import {
   noNulCharacters,
   noNulCharactersInJson,
 } from "../shared/no-nul-characters.ts";
+import { renderMarkdownEmailHtml } from "../templates/markdown-email.ts";
 import {
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
@@ -50,6 +52,9 @@ export const MAX_AUTOMATION_GOAL_CONDITIONS = 5;
 
 /** Maximum HTML size (in JSON-encoded UTF-8 bytes) per Send Step (256 KiB). */
 export { MAX_CAMPAIGN_HTML_BYTES as MAX_AUTOMATION_SEND_HTML_BYTES } from "../campaigns/campaign-content.ts";
+
+/** Maximum Markdown source size (in JSON-encoded UTF-8 bytes) per Send Step (256 KiB). */
+export const MAX_AUTOMATION_SEND_MARKDOWN_BYTES = 256 * 1024;
 
 /** Maximum concurrent active Runs per Contact per Automation under the `always` re-entry policy. */
 export const MAX_CONCURRENT_RUNS_PER_CONTACT = 10;
@@ -404,10 +409,31 @@ const OptionalPlainText = Schema.String.check(
   )
 );
 
+/** Authoring format supported on an Automation Send Step. */
+export const AutomationSendFormatSchema = Schema.Literals([
+  "html",
+  "markdown",
+]).annotate({ identifier: "AutomationSendFormat" });
+
+export type AutomationSendFormat = typeof AutomationSendFormatSchema.Type;
+
+/** Raw Markdown source stored on a Markdown Automation Send Step (up to 256 KiB). */
+export const AutomationSendStepMarkdown = Schema.String.check(
+  Schema.isNonEmpty({ message: "Enter the email’s Markdown." }),
+  Schema.makeFilter((markdown) => markdown.trim().length > 0, {
+    message: "Enter the email’s Markdown.",
+  }),
+  noNulCharacters,
+  Schema.makeFilter(
+    (markdown) =>
+      campaignHtmlBytes(markdown) <= MAX_AUTOMATION_SEND_MARKDOWN_BYTES,
+    { message: "Markdown source must stay under 256 KB." }
+  )
+);
+
 const sendStepBaseFields = {
   fromEmail: MailAddress,
   fromName: Schema.NullOr(SenderNameInput),
-  html: CampaignHtml,
   id: StepIdSchema,
   kind: Schema.Literal("send"),
   nextStepId: Schema.NullOr(StepIdSchema),
@@ -419,12 +445,68 @@ const sendStepBaseFields = {
   trackOpens: Schema.Boolean,
 };
 
+const hasValidSendStepFormatSource = (step: {
+  readonly document?: typeof TemplateDocument.Type | null | undefined;
+  readonly format?: AutomationSendFormat | undefined;
+  readonly html?: string | undefined;
+  readonly markdown?: string | null | undefined;
+}) => {
+  const format = step.format ?? "html";
+  const hasMarkdown = step.markdown !== undefined && step.markdown !== null;
+  const hasDocument = step.document !== undefined && step.document !== null;
+  const hasHtml = step.html !== undefined;
+
+  if (format === "markdown") {
+    return hasMarkdown && !hasDocument;
+  }
+
+  return hasHtml && !hasMarkdown;
+};
+
+const SEND_STEP_FORMAT_SOURCE_FILTER = Schema.makeFilter(
+  hasValidSendStepFormatSource,
+  {
+    message:
+      "HTML send steps require HTML without Markdown source; Markdown send steps require Markdown source without a visual document.",
+  }
+);
+
+const hasValidSendStepMarkdownRenderedSize = (step: {
+  readonly format?: AutomationSendFormat | undefined;
+  readonly markdown?: string | null | undefined;
+}) => {
+  if (
+    step.format !== "markdown" ||
+    step.markdown === undefined ||
+    step.markdown === null
+  ) {
+    return true;
+  }
+
+  return (
+    campaignHtmlBytes(renderMarkdownEmailHtml(step.markdown)) <=
+    MAX_CAMPAIGN_HTML_BYTES
+  );
+};
+
+const SEND_STEP_MARKDOWN_RENDERED_SIZE_FILTER = Schema.makeFilter(
+  hasValidSendStepMarkdownRenderedSize,
+  {
+    message:
+      "The rendered Markdown HTML is too large to save. Keep it under 256 KB.",
+  }
+);
+
 const hasValidSendStepSize = (step: {
   readonly document?: typeof TemplateDocument.Type | null | undefined;
-  readonly html: string;
+  readonly html?: string | undefined;
+  readonly markdown?: string | null | undefined;
   readonly text: string | null;
 }) => {
-  if (step.document === undefined || step.document === null) {
+  const hasDocument = step.document !== undefined && step.document !== null;
+  const hasMarkdown = step.markdown !== undefined && step.markdown !== null;
+
+  if (!hasDocument && !hasMarkdown) {
     return true;
   }
 
@@ -432,6 +514,7 @@ const hasValidSendStepSize = (step: {
     templateContentBytes({
       document: step.document,
       html: step.html,
+      markdown: step.markdown,
       text: step.text,
     }) <= MAX_TEMPLATE_CONTENT_BYTES
   );
@@ -445,19 +528,33 @@ const SEND_STEP_SIZE_FILTER = Schema.makeFilter(hasValidSendStepSize, {
 const AutomationSendStepDraftSchema = Schema.Struct({
   ...sendStepBaseFields,
   document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
+  format: Schema.optionalKey(AutomationSendFormatSchema),
+  html: Schema.optionalKey(CampaignHtml),
+  markdown: Schema.optionalKey(Schema.NullOr(AutomationSendStepMarkdown)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigInputSchema)),
 })
-  .check(SEND_STEP_SIZE_FILTER)
+  .check(
+    SEND_STEP_FORMAT_SOURCE_FILTER,
+    SEND_STEP_MARKDOWN_RENDERED_SIZE_FILTER,
+    SEND_STEP_SIZE_FILTER
+  )
   .annotate({ identifier: "AutomationSendStepDraft" });
 
 const AutomationSendStepSchema = Schema.Struct({
   ...sendStepBaseFields,
   document: Schema.NullOr(TemplateDocument),
+  format: Schema.optionalKey(AutomationSendFormatSchema),
+  html: CampaignHtml,
+  markdown: Schema.optionalKey(Schema.NullOr(AutomationSendStepMarkdown)),
   preheader: Schema.NullOr(CampaignPreheader),
   utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigSchema)),
 })
-  .check(SEND_STEP_SIZE_FILTER)
+  .check(
+    SEND_STEP_FORMAT_SOURCE_FILTER,
+    SEND_STEP_MARKDOWN_RENDERED_SIZE_FILTER,
+    SEND_STEP_SIZE_FILTER
+  )
   .annotate({ identifier: "AutomationSendStep" });
 
 export type AutomationSendStep = typeof AutomationSendStepSchema.Type;

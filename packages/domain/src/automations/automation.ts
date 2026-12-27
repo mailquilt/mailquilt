@@ -5,6 +5,7 @@ import {
   campaignHtmlBytes,
   CampaignPreheader,
   CampaignSubject,
+  MAX_CAMPAIGN_HTML_BYTES,
 } from "../campaigns/campaign-content.ts";
 import { EventProperties } from "../contacts/contact-event.ts";
 import {
@@ -20,11 +21,14 @@ import {
 import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import { SuppressionReasonSchema } from "../suppressions/suppression-reason.ts";
+import { renderMarkdownEmailHtml } from "../templates/markdown-email.ts";
 import { MAX_TEMPLATE_TEXT_BYTES } from "../templates/template-content.ts";
 import {
   AutomationDefinitionSchema,
   AutomationGoalSchema,
   AutomationName,
+  AutomationSendFormatSchema,
+  AutomationSendStepMarkdown,
   AutomationStatusSchema,
   AutomationStepSchema,
   AutomationTriggerSchema,
@@ -200,9 +204,11 @@ const OptionalTestPlainText = Schema.NullOr(
  */
 export const AutomationTestSendRequest = Schema.Struct({
   eventProperties: Schema.optionalKey(EventProperties),
+  format: Schema.optionalKey(AutomationSendFormatSchema),
   fromEmail: Schema.optionalKey(MailAddress),
   fromName: Schema.optionalKey(Schema.NullOr(SenderNameInput)),
   html: Schema.optionalKey(CampaignHtml),
+  markdown: Schema.optionalKey(Schema.NullOr(AutomationSendStepMarkdown)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   providerConnectionId: Schema.optionalKey(
     Schema.NullOr(ProviderConnectionIdSchema)
@@ -212,7 +218,30 @@ export const AutomationTestSendRequest = Schema.Struct({
   subject: Schema.optionalKey(CampaignSubject),
   text: Schema.optionalKey(OptionalTestPlainText),
   to: Schema.optionalKey(MailAddress),
-});
+}).check(
+  Schema.makeFilter(
+    (request) =>
+      !(
+        request.format === "html" &&
+        request.markdown !== undefined &&
+        request.markdown !== null
+      ),
+    {
+      message: "HTML test sends cannot include Markdown source.",
+    }
+  ),
+  Schema.makeFilter(
+    (request) =>
+      request.markdown === undefined ||
+      request.markdown === null ||
+      campaignHtmlBytes(renderMarkdownEmailHtml(request.markdown)) <=
+        MAX_CAMPAIGN_HTML_BYTES,
+    {
+      message:
+        "The rendered Markdown HTML is too large to send. Keep it under 256 KB.",
+    }
+  )
+);
 
 /** Full view of an Automation (`aut_…`) with its editable draft and latest published version. */
 export class Automation extends Schema.Class<Automation>("Automation")({

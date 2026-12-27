@@ -14,6 +14,7 @@ import type {
 } from "@repo/domain";
 import {
   AutomationGoalSchema,
+  AutomationSendStepMarkdown,
   AutomationStepSchema,
   AutomationTriggerSchema,
   CampaignHtml,
@@ -23,11 +24,13 @@ import {
   EventName,
   ListIdSchema,
   MailAddress,
+  MAX_AUTOMATION_SEND_MARKDOWN_BYTES,
   MAX_AUTOMATION_STEPS,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_SOURCE_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
+  renderMarkdownEmailHtml,
   StepIdSchema,
   TagIdSchema,
   templateContentBytes,
@@ -174,8 +177,14 @@ export const isTwoBranchStep = (
 const decodeSubject = Schema.decodeUnknownOption(CampaignSubject);
 const decodePreheader = Schema.decodeUnknownOption(CampaignPreheader);
 const decodeHtml = Schema.decodeUnknownOption(CampaignHtml);
+const decodeMarkdown = Schema.decodeUnknownOption(AutomationSendStepMarkdown);
 const decodeMail = Schema.decodeUnknownOption(MailAddress);
 const MAX_SEND_HTML_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+
+const MAX_SEND_MARKDOWN_KB = Math.floor(
+  MAX_AUTOMATION_SEND_MARKDOWN_BYTES / 1024
+);
+
 const MAX_SEND_SOURCE_KB = Math.floor(MAX_TEMPLATE_SOURCE_BYTES / 1024);
 const MAX_SEND_TEXT_KB = Math.floor(MAX_TEMPLATE_TEXT_BYTES / 1024);
 const MAX_SEND_COMBINED_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
@@ -1066,10 +1075,19 @@ export const sendStepHasCustomContent = (step: AutomationSendStep) => {
 
   const hasCustomHtml = trimmedHtml !== "" && trimmedHtml !== DEFAULT_SEND_HTML;
 
+  const hasCustomMarkdown =
+    step.format === "markdown" && (step.markdown ?? "").trim() !== "";
+
   const hasDocument = step.document !== null;
   const hasPlainText = step.text !== null && step.text.trim() !== "";
 
-  return hasCustomSubject || hasCustomHtml || hasDocument || hasPlainText;
+  return (
+    hasCustomSubject ||
+    hasCustomHtml ||
+    hasCustomMarkdown ||
+    hasDocument ||
+    hasPlainText
+  );
 };
 
 const twoBranchEdges = (
@@ -1668,6 +1686,94 @@ const validateTriggerReferences = (
   return null;
 };
 
+const validateSendStepMarkdownContent = (step: AutomationSendStep) => {
+  if (
+    step.markdown === undefined ||
+    step.markdown === null ||
+    Option.isNone(decodeMarkdown(step.markdown))
+  ) {
+    return {
+      message: `Send email step: Markdown source is required and must stay within ${MAX_SEND_MARKDOWN_KB} KB.`,
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  if (step.document !== null) {
+    return {
+      message:
+        "Send email step: Markdown steps cannot also include a visual editor document.",
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  if (
+    campaignHtmlBytes(renderMarkdownEmailHtml(step.markdown)) >
+    MAX_CAMPAIGN_HTML_BYTES
+  ) {
+    return {
+      message: `Send email step: Rendered Markdown HTML must stay within ${MAX_SEND_HTML_KB} KB.`,
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  if (
+    step.text !== null &&
+    campaignHtmlBytes(step.text) > MAX_TEMPLATE_TEXT_BYTES
+  ) {
+    return {
+      message: `Send email step: Plain text must stay within ${MAX_SEND_TEXT_KB} KB.`,
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  return null;
+};
+
+const validateSendStepHtmlContent = (step: AutomationSendStep) => {
+  if (Option.isNone(decodeHtml(step.html))) {
+    return {
+      message: `Send email step: Email HTML content is required and must stay within ${MAX_SEND_HTML_KB} KB.`,
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  if (
+    step.document !== null &&
+    templateDocumentBytes(step.document) > MAX_TEMPLATE_SOURCE_BYTES
+  ) {
+    return {
+      message: `Send email step: Visual editor document must stay within ${MAX_SEND_SOURCE_KB} KB.`,
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  if (
+    step.text !== null &&
+    campaignHtmlBytes(step.text) > MAX_TEMPLATE_TEXT_BYTES
+  ) {
+    return {
+      message: `Send email step: Plain text must stay within ${MAX_SEND_TEXT_KB} KB.`,
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  if (
+    step.document !== null &&
+    templateContentBytes({
+      document: step.document,
+      html: step.html,
+      text: step.text,
+    }) > MAX_TEMPLATE_CONTENT_BYTES
+  ) {
+    return {
+      message: `Send email step: Email content exceeds the ${MAX_SEND_COMBINED_KB} KB limit (document, HTML, and plain text combined).`,
+      stepId: step.id,
+    } satisfies DraftValidationIssue;
+  }
+
+  return null;
+};
+
 const validateSendStep = (
   step: AutomationSendStep,
   lookup: AutomationLookup,
@@ -1712,39 +1818,13 @@ const validateSendStep = (
     });
   }
 
-  if (Option.isNone(decodeHtml(step.html))) {
-    issues.push({
-      message: `Send email step: Email HTML content is required and must stay within ${MAX_SEND_HTML_KB} KB.`,
-      stepId: step.id,
-    });
-  } else if (
-    step.document !== null &&
-    templateDocumentBytes(step.document) > MAX_TEMPLATE_SOURCE_BYTES
-  ) {
-    issues.push({
-      message: `Send email step: Visual editor document must stay within ${MAX_SEND_SOURCE_KB} KB.`,
-      stepId: step.id,
-    });
-  } else if (
-    step.text !== null &&
-    campaignHtmlBytes(step.text) > MAX_TEMPLATE_TEXT_BYTES
-  ) {
-    issues.push({
-      message: `Send email step: Plain text must stay within ${MAX_SEND_TEXT_KB} KB.`,
-      stepId: step.id,
-    });
-  } else if (
-    step.document !== null &&
-    templateContentBytes({
-      document: step.document,
-      html: step.html,
-      text: step.text,
-    }) > MAX_TEMPLATE_CONTENT_BYTES
-  ) {
-    issues.push({
-      message: `Send email step: Email content exceeds the ${MAX_SEND_COMBINED_KB} KB limit (document, HTML, and plain text combined).`,
-      stepId: step.id,
-    });
+  const contentIssue =
+    step.format === "markdown"
+      ? validateSendStepMarkdownContent(step)
+      : validateSendStepHtmlContent(step);
+
+  if (contentIssue !== null) {
+    issues.push(contentIssue);
   }
 
   return issues;
@@ -2012,6 +2092,15 @@ const stableJsonStringify = (definition: AutomationDefinition) =>
 const normalizeDefinitionForCompare = (definition: AutomationDefinition) => ({
   ...definition,
   goal: definition.goal ?? null,
+  steps: definition.steps.map((step) =>
+    step.kind === "send"
+      ? {
+          ...step,
+          format: step.format ?? "html",
+          markdown: step.format === "markdown" ? (step.markdown ?? null) : null,
+        }
+      : step
+  ),
 });
 
 /**

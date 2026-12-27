@@ -11,6 +11,7 @@ import {
 } from "@repo/domain";
 import type {
   AutomationId,
+  AutomationSendFormat,
   AutomationSendStep,
   ContactField,
   Organization,
@@ -21,6 +22,7 @@ import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { LabeledSelect } from "../../audience/labeled-select.tsx";
+import { SquareChip } from "../../brand/quilt-block.tsx";
 import { AppleLintNotice } from "../../campaigns/apple-lint-notice.tsx";
 import { EmailClipMeter } from "../../campaigns/email-clip-meter.tsx";
 import { EyeIcon, PencilSimpleIcon } from "../../icons/icons.tsx";
@@ -29,6 +31,7 @@ import type { useDialog } from "../../layout/action-dialog.tsx";
 import { sendingDomainStatusForEmail } from "../automation-dag.ts";
 import type { AutomationLookup } from "../automation-dag.ts";
 import {
+  effectiveSendStepHtml,
   SendStepEmailEditorDialog,
   SendStepPreviewDialog,
   SendStepTemplatePickerDialog,
@@ -111,7 +114,9 @@ const SendingDomainHint = ({
   readonly errorId: string;
   readonly fromEmailValid: boolean;
 }) => {
-  if (!fromEmailValid) {
+  const fromEmailValidBlock = !fromEmailValid;
+
+  if (fromEmailValidBlock) {
     return (
       <p className="text-xs text-kumo-danger" id={errorId} role="alert">
         Enter a valid email address.
@@ -587,6 +592,11 @@ export const SendStepInspectorBody = ({
     [defaultConn, lookup.connections]
   );
 
+  const effectiveHtml = useMemo(
+    () => effectiveSendStepHtml(step, organization),
+    [organization, step]
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
@@ -710,10 +720,15 @@ export const SendStepInspectorBody = ({
       />
 
       <div className="flex flex-col gap-2.5 border-y border-kumo-hairline py-3.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="text-sm font-medium text-kumo-strong">
-            Email content
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium text-kumo-strong">
+              Email content
+            </span>
+            {step.format === "markdown" ? (
+              <SquareChip>Markdown</SquareChip>
+            ) : null}
+          </div>
           {copiedTemplateName === undefined ? null : (
             <span className="text-xs text-kumo-subtle">
               Copied from {copiedTemplateName}
@@ -778,7 +793,7 @@ export const SendStepInspectorBody = ({
 
         <EmailClipMeter
           compact
-          html={step.html}
+          html={effectiveHtml}
           organization={organization}
           preheader={step.preheader}
           publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
@@ -786,7 +801,7 @@ export const SendStepInspectorBody = ({
           trackClicks={step.trackClicks}
           trackOpens={step.trackOpens}
         />
-        <AppleLintNotice html={step.html} />
+        <AppleLintNotice html={effectiveHtml} />
       </div>
 
       <SendStepProviderAndTracking
@@ -825,12 +840,16 @@ export const SendStepModalSuite = ({
   readonly onCloseEditor: () => void;
   readonly onSaveEditor: (next: {
     readonly document: BlocksDocument | null;
+    readonly format: AutomationSendFormat;
     readonly html: string;
+    readonly markdown: string | null;
     readonly text: string | null;
   }) => void;
   readonly onTemplatePicked: (copied: {
     readonly document: BlocksDocument | null;
+    readonly format: AutomationSendFormat;
     readonly html: string;
+    readonly markdown: string | null;
     readonly subject: string | null;
     readonly templateName: string;
     readonly text: string | null;

@@ -33149,6 +33149,9 @@
                       ]
                     }
                   },
+                  "format": {
+                    "$ref": "#/components/schemas/AutomationSendFormat"
+                  },
                   "fromEmail": {
                     "type": "string"
                   },
@@ -33168,6 +33171,17 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "preheader": {
                     "anyOf": [
@@ -43611,6 +43625,11 @@
         "additionalProperties": false,
         "description": "Automation Invalid Definition schema."
       },
+      "AutomationSendFormat": {
+        "type": "string",
+        "enum": ["html", "markdown"],
+        "description": "Automation Send Format schema."
+      },
       "AutomationStepCountEncoded": {
         "type": "object",
         "properties": {
@@ -44949,10 +44968,6 @@
               }
             ]
           },
-          "html": {
-            "type": "string",
-            "minLength": 1
-          },
           "id": {
             "$ref": "#/components/schemas/StepId"
           },
@@ -45014,6 +45029,24 @@
             "anyOf": [
               {
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/AutomationSendFormat"
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -45112,7 +45145,6 @@
         "required": [
           "fromEmail",
           "fromName",
-          "html",
           "id",
           "kind",
           "nextStepId",
@@ -45123,6 +45155,7 @@
           "trackClicks",
           "trackOpens",
           "document",
+          "html",
           "preheader"
         ],
         "additionalProperties": false,
@@ -45562,10 +45595,6 @@
               }
             ]
           },
-          "html": {
-            "type": "string",
-            "minLength": 1
-          },
           "id": {
             "$ref": "#/components/schemas/StepId"
           },
@@ -45627,6 +45656,24 @@
             "anyOf": [
               {
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/AutomationSendFormat"
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -45717,7 +45764,6 @@
         "required": [
           "fromEmail",
           "fromName",
-          "html",
           "id",
           "kind",
           "nextStepId",

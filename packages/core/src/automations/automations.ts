@@ -9,6 +9,7 @@ import type {
   AutomationStep,
   AutomationTestSendRequest,
   AutomationVersionId,
+  BrandKit,
   ProviderConnectionId,
   SmtpConnection,
 } from "@repo/domain";
@@ -16,13 +17,17 @@ import {
   AutomationArchived,
   AutomationInvalidDefinition,
   AutomationNotPublishable,
+  CampaignHtml,
+  campaignHtmlBytes,
   hasLiquidSyntax,
   MAX_AUTOMATION_STEPS,
+  MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   normalizePreheaderText,
   normalizeUtmConfig,
   postalAddressLine,
   ProviderConnectionNotFound,
+  renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   renderMergeTagsText,
@@ -182,9 +187,197 @@ export const getAutomation = (id: AutomationId) =>
 
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 
+interface AutomationBrandKitState {
+  readonly brandKit: BrandKit | null;
+  readonly name: string | null;
+}
+
+const EMPTY_AUTOMATION_BRAND_KIT_STATE: AutomationBrandKitState = {
+  brandKit: null,
+  name: null,
+};
+
+const loadOptionalAutomationBrandKit = Effect.gen(
+  function* readOptionalAutomationBrandKit() {
+    const organizations = yield* Effect.serviceOption(Organizations);
+
+    if (
+      Option.isNone(organizations) ||
+      organizations.value.brandKitState === undefined
+    ) {
+      return EMPTY_AUTOMATION_BRAND_KIT_STATE;
+    }
+
+    const state = yield* organizations.value.brandKitState;
+
+    return Option.match(state, {
+      onNone: () => EMPTY_AUTOMATION_BRAND_KIT_STATE,
+      onSome: (value) => value,
+    });
+  }
+);
+
+const normalizeMarkdownSendStep = (
+  step: Extract<
+    AutomationDraft["definition"]["steps"][number],
+    { readonly kind: "send" }
+  >,
+  brand: AutomationBrandKitState
+) => {
+  const preheader = step.preheader ?? null;
+  const utmConfig = normalizeUtmConfig(step.utmConfig);
+
+  if (
+    step.markdown === undefined ||
+    step.markdown === null ||
+    step.markdown.trim().length === 0
+  ) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" uses Markdown format and requires Markdown content.`,
+      })
+    );
+  }
+
+  if (step.document !== undefined && step.document !== null) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" cannot combine Markdown content with a visual editor document.`,
+      })
+    );
+  }
+
+  const compiledHtml = renderMarkdownEmailHtml(step.markdown, {
+    brandKit: brand.brandKit,
+    organizationName: brand.name,
+  });
+
+  if (campaignHtmlBytes(compiledHtml) > MAX_CAMPAIGN_HTML_BYTES) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" rendered Markdown HTML is too large to save. Keep it under 256 KB.`,
+      })
+    );
+  }
+
+  if (
+    templateContentBytes({
+      html: compiledHtml,
+      markdown: step.markdown,
+      text: step.text,
+    }) > MAX_TEMPLATE_CONTENT_BYTES
+  ) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" email content is too large to save. Keep the combined content under 900 KB.`,
+      })
+    );
+  }
+
+  return Effect.succeed({
+    ...step,
+    document: null,
+    format: "markdown" as const,
+    html: CampaignHtml.make(compiledHtml),
+    markdown: step.markdown,
+    preheader,
+    utmConfig,
+  } satisfies AutomationSendStep);
+};
+
+const normalizeHtmlSendStep = (
+  step: Extract<
+    AutomationDraft["definition"]["steps"][number],
+    { readonly kind: "send" }
+  >
+) => {
+  const preheader = step.preheader ?? null;
+  const utmConfig = normalizeUtmConfig(step.utmConfig);
+
+  if (step.html === undefined) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" requires email HTML content.`,
+      })
+    );
+  }
+
+  if (step.markdown !== undefined && step.markdown !== null) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" uses HTML format and cannot include Markdown source.`,
+      })
+    );
+  }
+
+  if (step.document === undefined || step.document === null) {
+    return Effect.succeed({
+      ...step,
+      document: null,
+      format: "html" as const,
+      html: step.html,
+      markdown: null,
+      preheader,
+      utmConfig,
+    } satisfies AutomationSendStep);
+  }
+
+  const loaded = loadBlocksDocument(step.document);
+
+  if (!loaded.ok) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" has an invalid Mailquilt editor document: ${loaded.reason}`,
+      })
+    );
+  }
+
+  const decoded = decodeTemplateDocument(loaded.document);
+
+  if (Option.isNone(decoded)) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" has an invalid Mailquilt editor document.`,
+      })
+    );
+  }
+
+  if (
+    templateContentBytes({
+      document: decoded.value,
+      html: step.html,
+      text: step.text,
+    }) > MAX_TEMPLATE_CONTENT_BYTES
+  ) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: `Send step "${step.id}" email content is too large to save. Keep the combined document, HTML, and plain text under 900 KB.`,
+      })
+    );
+  }
+
+  return Effect.succeed({
+    ...step,
+    document: decoded.value,
+    format: "html" as const,
+    html: step.html,
+    markdown: null,
+    preheader,
+    utmConfig,
+  } satisfies AutomationSendStep);
+};
+
 const normalizeAutomationDraft = (draft: AutomationDraft) =>
   Effect.gen(function* normalizeDraftSteps() {
     yield* requireValidDraftDefinition(draft.definition);
+
+    const needsBrandKit = draft.definition.steps.some(
+      (step) => step.kind === "send" && step.format === "markdown"
+    );
+
+    const brand = needsBrandKit
+      ? yield* loadOptionalAutomationBrandKit
+      : EMPTY_AUTOMATION_BRAND_KIT_STATE;
 
     const normalizedSteps: AutomationStep[] = [];
 
@@ -212,48 +405,12 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
         continue;
       }
 
-      const preheader = step.preheader ?? null;
-      const utmConfig = normalizeUtmConfig(step.utmConfig);
+      const normalizedSend =
+        (step.format ?? "html") === "markdown"
+          ? yield* normalizeMarkdownSendStep(step, brand)
+          : yield* normalizeHtmlSendStep(step);
 
-      if (step.document === undefined || step.document === null) {
-        normalizedSteps.push({ ...step, document: null, preheader, utmConfig });
-        continue;
-      }
-
-      const loaded = loadBlocksDocument(step.document);
-
-      if (!loaded.ok) {
-        return yield* new AutomationInvalidDefinition({
-          message: `Send step "${step.id}" has an invalid Mailquilt editor document: ${loaded.reason}`,
-        });
-      }
-
-      const decoded = decodeTemplateDocument(loaded.document);
-
-      if (Option.isNone(decoded)) {
-        return yield* new AutomationInvalidDefinition({
-          message: `Send step "${step.id}" has an invalid Mailquilt editor document.`,
-        });
-      }
-
-      if (
-        templateContentBytes({
-          document: decoded.value,
-          html: step.html,
-          text: step.text,
-        }) > MAX_TEMPLATE_CONTENT_BYTES
-      ) {
-        return yield* new AutomationInvalidDefinition({
-          message: `Send step "${step.id}" email content is too large to save. Keep the combined document, HTML, and plain text under 900 KB.`,
-        });
-      }
-
-      normalizedSteps.push({
-        ...step,
-        document: decoded.value,
-        preheader,
-        utmConfig,
-      });
+      normalizedSteps.push(normalizedSend);
     }
 
     const normalizedGoal =
@@ -539,51 +696,126 @@ const pickOptionalField = <T>(
   saved: T | null | undefined
 ) => (override === undefined ? (saved ?? null) : override);
 
-const resolveTestSendInput = (
-  steps: readonly AutomationStep[],
-  request: typeof AutomationTestSendRequest.Type
+const resolveEffectiveTestFormat = (
+  request: typeof AutomationTestSendRequest.Type,
+  step: AutomationSendStep | undefined
 ) => {
-  const step = steps.find((candidate) => candidate.id === request.stepId);
-
-  if (step !== undefined && step.kind !== "send") {
-    return Effect.fail(
-      new AutomationInvalidDefinition({
-        message: "Select a Send email step to send a test.",
-      })
-    );
+  if (request.format !== undefined) {
+    return request.format;
   }
 
-  const fromEmail = request.fromEmail ?? step?.fromEmail;
-  const rawSubject = request.subject ?? step?.subject;
-  const rawHtml = request.html ?? step?.html;
+  if (request.markdown !== undefined && request.markdown !== null) {
+    return "markdown" as const;
+  }
 
+  if (request.html !== undefined) {
+    return "html" as const;
+  }
+
+  return step?.format ?? "html";
+};
+
+const resolveTestSendHtml = (
+  request: typeof AutomationTestSendRequest.Type,
+  step: AutomationSendStep | undefined,
+  organization: {
+    readonly brandKit: BrandKit | null;
+    readonly name: string;
+  }
+) => {
   if (
-    fromEmail === undefined ||
-    rawSubject === undefined ||
-    rawHtml === undefined
+    request.format === "html" &&
+    request.markdown !== undefined &&
+    request.markdown !== null
   ) {
     return Effect.fail(
       new AutomationInvalidDefinition({
-        message:
-          "Save this Send email step or provide fromEmail, subject, and html to send a test.",
+        message: "HTML test sends cannot include Markdown source.",
       })
     );
   }
 
-  return Effect.succeed({
-    fromEmail,
-    fromName: pickOptionalField(request.fromName, step?.fromName),
-    rawHtml,
-    rawPreheader: pickOptionalField(request.preheader, step?.preheader),
-    rawSubject,
-    rawText: pickOptionalField(request.text, step?.text),
-    replyTo: pickOptionalField(request.replyTo, step?.replyTo),
-    requestedConnectionId: pickOptionalField(
-      request.providerConnectionId,
-      step?.providerConnectionId
-    ),
+  if (resolveEffectiveTestFormat(request, step) !== "markdown") {
+    return Effect.succeed(request.html ?? step?.html);
+  }
+
+  const effectiveMarkdown =
+    request.markdown === undefined
+      ? (step?.markdown ?? null)
+      : request.markdown;
+
+  if (effectiveMarkdown === null || effectiveMarkdown.trim().length === 0) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message:
+          "Save this Send email step or provide Markdown content to send a test.",
+      })
+    );
+  }
+
+  const compiledHtml = renderMarkdownEmailHtml(effectiveMarkdown, {
+    brandKit: organization.brandKit,
+    organizationName: organization.name,
   });
+
+  if (campaignHtmlBytes(compiledHtml) > MAX_CAMPAIGN_HTML_BYTES) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message:
+          "The rendered Markdown HTML is too large to send. Keep it under 256 KB.",
+      })
+    );
+  }
+
+  return Effect.succeed(compiledHtml);
 };
+
+const resolveTestSendInput = (
+  steps: readonly AutomationStep[],
+  request: typeof AutomationTestSendRequest.Type,
+  organization: {
+    readonly brandKit: BrandKit | null;
+    readonly name: string;
+  }
+) =>
+  Effect.gen(function* buildTestSendInput() {
+    const step = steps.find((candidate) => candidate.id === request.stepId);
+
+    if (step !== undefined && step.kind !== "send") {
+      return yield* new AutomationInvalidDefinition({
+        message: "Select a Send email step to send a test.",
+      });
+    }
+
+    const rawHtml = yield* resolveTestSendHtml(request, step, organization);
+    const fromEmail = request.fromEmail ?? step?.fromEmail;
+    const rawSubject = request.subject ?? step?.subject;
+
+    if (
+      fromEmail === undefined ||
+      rawSubject === undefined ||
+      rawHtml === undefined
+    ) {
+      return yield* new AutomationInvalidDefinition({
+        message:
+          "Save this Send email step or provide fromEmail, subject, and html to send a test.",
+      });
+    }
+
+    return {
+      fromEmail,
+      fromName: pickOptionalField(request.fromName, step?.fromName),
+      rawHtml,
+      rawPreheader: pickOptionalField(request.preheader, step?.preheader),
+      rawSubject,
+      rawText: pickOptionalField(request.text, step?.text),
+      replyTo: pickOptionalField(request.replyTo, step?.replyTo),
+      requestedConnectionId: pickOptionalField(
+        request.providerConnectionId,
+        step?.providerConnectionId
+      ),
+    };
+  });
 
 /**
  * Sends a test copy of an Automation `send` step through its configured
@@ -630,7 +862,11 @@ export const sendAutomationStepTest = (
       rawText,
       replyTo,
       requestedConnectionId,
-    } = yield* resolveTestSendInput(automation.draftDefinition.steps, request);
+    } = yield* resolveTestSendInput(
+      automation.draftDefinition.steps,
+      request,
+      organization
+    );
 
     yield* requireReadySendingDomain(fromEmail);
 
@@ -850,10 +1086,36 @@ const buildAutomationStepEmail = (
       (claim.trackingDomain !== null &&
         claim.trackingDomainVerifiedAt !== null);
 
+    let effectiveHtml = step.html;
+    let cacheKey = `${organizationId}:${run.versionId}:${step.id}`;
+
+    if (
+      step.format === "markdown" &&
+      step.markdown !== undefined &&
+      step.markdown !== null
+    ) {
+      const brandKit =
+        claim.brandKit === undefined
+          ? (yield* loadOptionalAutomationBrandKit).brandKit
+          : claim.brandKit;
+
+      effectiveHtml = renderMarkdownEmailHtml(step.markdown, {
+        brandKit,
+        organizationName: claim.organizationName,
+      });
+
+      const brandKey = JSON.stringify({
+        brandKit,
+        organizationName: claim.organizationName,
+      });
+
+      cacheKey = `${organizationId}:${run.versionId}:${step.id}:${brandKey}`;
+    }
+
     const compiledTemplate = yield* compileAutomationStepTemplate({
-      cacheKey: `${organizationId}:${run.versionId}:${step.id}`,
+      cacheKey,
       canTrack,
-      html: step.html,
+      html: effectiveHtml,
       preheader: step.preheader,
       subject: step.subject,
       text: step.text,
@@ -940,6 +1202,16 @@ const buildAutomationStepEmail = (
 
     return email;
   });
+
+const hasLiquidTag = (value: string | null | undefined) =>
+  value !== undefined && value !== null && hasLiquidSyntax(value);
+
+const sendStepNeedsContactFields = (step: AutomationSendStep) =>
+  hasLiquidTag(step.html) ||
+  hasLiquidTag(step.markdown) ||
+  hasLiquidTag(step.subject) ||
+  hasLiquidTag(step.preheader) ||
+  hasLiquidTag(step.text);
 
 const executeSendStep = (
   run: LoadedAutomationRun,
@@ -1121,11 +1393,7 @@ const executeSendStep = (
         const claim = yield* automations.claimSendStep({
           automationId: run.automationId,
           contactId: run.contactId,
-          loadContactFields:
-            hasLiquidSyntax(step.html) ||
-            hasLiquidSyntax(step.subject) ||
-            (step.preheader !== null && hasLiquidSyntax(step.preheader)) ||
-            (step.text !== null && hasLiquidSyntax(step.text)),
+          loadContactFields: sendStepNeedsContactFields(step),
           runId: run.runId,
           stepId: step.id,
           trigger: run.trigger,

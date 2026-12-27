@@ -468,6 +468,7 @@ const usesEventMergeTags = (steps: Automation["draftDefinition"]["steps"]) =>
       (step.subject.includes("event.") ||
         (step.preheader ?? "").includes("event.") ||
         step.html.includes("event.") ||
+        (step.markdown ?? "").includes("event.") ||
         (step.text ?? "").includes("event."))
   );
 
