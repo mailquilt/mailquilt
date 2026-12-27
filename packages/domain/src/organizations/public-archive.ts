@@ -7,13 +7,14 @@ import {
 } from "../campaigns/merge-tags.ts";
 import {
   decodeHtmlCharRefs,
+  findRawTextElementEnd,
   isHtmlWhitespace,
-  scanHtmlOpenTags,
+  scanHtmlOpenTagAt,
 } from "../shared/html-scan.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 
 const MIN_ARCHIVE_SLUG_LENGTH = 3;
-const MAX_ARCHIVE_SLUG_LENGTH = 64;
+const MAX_ARCHIVE_SLUG_LENGTH = 63;
 const MAX_ARCHIVE_TITLE_LENGTH = 120;
 const MAX_ARCHIVE_DESCRIPTION_LENGTH = 300;
 const MAX_ARCHIVE_EXCERPT_LENGTH = 220;
@@ -61,7 +62,7 @@ const ARCHIVE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/u;
 
 /**
  * Organization public web archive URL slug (`/archive/:orgSlug`). Lowercase
- * ASCII letters, numbers, and hyphens, 3 to 64 characters, excluding reserved
+ * ASCII letters, numbers, and hyphens, 3 to 63 characters, excluding reserved
  * application route names.
  */
 export const PublicArchiveSlug = Schema.Trim.check(
@@ -82,7 +83,7 @@ export const PublicArchiveSlug = Schema.Trim.check(
 
 /**
  * Campaign public web archive issue slug (`/archive/:orgSlug/:issueSlug`).
- * Lowercase ASCII letters, numbers, and hyphens, 3 to 64 characters.
+ * Lowercase ASCII letters, numbers, and hyphens, 3 to 63 characters.
  */
 export const CampaignArchiveSlug = Schema.Trim.check(
   Schema.isMinLength(MIN_ARCHIVE_SLUG_LENGTH, {
@@ -156,7 +157,7 @@ const trimEdgeHyphens = (value: string) => {
 };
 
 /**
- * Generates a deterministic, URL-safe issue slug (`3..64` chars) from a
+ * Generates a deterministic, URL-safe issue slug (`3..63` chars) from a
  * Campaign's subject and ID, guaranteed to satisfy `ARCHIVE_SLUG_PATTERN`.
  */
 export const deriveCampaignArchiveSlug = (
@@ -195,12 +196,28 @@ const STRIPPED_ARCHIVE_BLOCK_TAGS = new Set([
   "iframe",
   "link",
   "math",
+  "noembed",
   "noframes",
   "noscript",
   "object",
   "script",
   "set",
   "svg",
+  "textarea",
+  "title",
+  "xmp",
+]);
+
+const RAW_TEXT_ARCHIVE_TAGS = new Set([
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
 ]);
 
 const NESTABLE_STRIPPED_ARCHIVE_TAGS = new Set([
@@ -645,6 +662,10 @@ const skipStrippedBlock = (
     return tagEnd;
   }
 
+  if (RAW_TEXT_ARCHIVE_TAGS.has(tagName)) {
+    return findRawTextElementEnd(html, tagEnd, tagName);
+  }
+
   const closeNeedle = `</${tagName}`;
   const openNeedle = `<${tagName}`;
   const trackNesting = NESTABLE_STRIPPED_ARCHIVE_TAGS.has(tagName);
@@ -745,6 +766,12 @@ const sanitizeNonOpenTag = (html: string, open: number) => {
   return { end: close + 1, output: rawTag };
 };
 
+const isAsciiLetterAt = (text: string, index: number) => {
+  const code = text.codePointAt(index) ?? 0;
+
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+};
+
 const sanitizeSingleArchivePass = (html: string) => {
   const parts: string[] = [];
   const lower = html.toLowerCase();
@@ -769,13 +796,15 @@ const sanitizeSingleArchivePass = (html: string) => {
       continue;
     }
 
-    const tags = scanHtmlOpenTags(
-      html.slice(open, Math.min(html.length, open + 16_384))
-    );
+    const firstTag = scanHtmlOpenTagAt(html, open);
 
-    const [firstTag] = tags;
+    if (firstTag === null) {
+      if (isAsciiLetterAt(html, open + 1)) {
+        parts.push("&lt;");
+        cursor = open + 1;
+        continue;
+      }
 
-    if (firstTag === undefined || firstTag.start !== 0) {
       const step = sanitizeNonOpenTag(html, open);
 
       if (step.output.length > 0) {
@@ -786,7 +815,7 @@ const sanitizeSingleArchivePass = (html: string) => {
       continue;
     }
 
-    const tagEnd = open + firstTag.end;
+    const tagEnd = firstTag.end;
     const nestedOpen = html.indexOf("<", open + 1);
 
     if (nestedOpen !== -1 && nestedOpen < tagEnd) {
@@ -819,6 +848,13 @@ const sanitizeSingleArchivePass = (html: string) => {
       parts.push(`<${tagName}${attrString}${closeSuffix}`);
     } else {
       parts.push(rawTag);
+    }
+
+    if (tagName === "style") {
+      const styleEnd = findRawTextElementEnd(html, tagEnd, "style");
+      parts.push(html.slice(tagEnd, styleEnd));
+      cursor = styleEnd;
+      continue;
     }
 
     cursor = tagEnd;

@@ -502,6 +502,89 @@ describe(importTemplateSource, () => {
     });
   });
 
+  it("handles HTML5 RCDATA/RAWTEXT elements and self-closing raw-text tags across HTML, MJML compiledHtml, and MJML fallback", () => {
+    const rawtextPayload = [
+      "<p>Safe</p>",
+      "<title><!--</title><script>alert(1)</script>--></title>",
+      "<title/><!--</title><img src=x onerror=alert(2)>--></title>",
+      "<style/><!--</style><script>alert(3)</script>--></style>",
+      "<textarea><!--</textarea><script>alert(4)</script>--></textarea>",
+      '<noscript><p title="</noscript><img src=x onerror=alert(5)>"></noscript>',
+      "<xmp><!--</xmp><script>alert(6)</script>--></xmp>",
+      "<noembed><!--</noembed><img src=x onerror=alert(7)>--></noembed>",
+      "<noframes><!--</noframes><script>alert(8)</script>--></noframes>",
+    ].join("");
+
+    const htmlReport = expectImported(
+      importTemplateSource({
+        format: "html",
+        platform: "generic",
+        source: rawtextPayload,
+      })
+    );
+
+    expect({
+      hasNoembed: htmlReport.html.toLowerCase().includes("<noembed"),
+      hasNoframes: htmlReport.html.toLowerCase().includes("<noframes"),
+      hasNoscript: htmlReport.html.toLowerCase().includes("<noscript"),
+      hasOnerror: htmlReport.html.toLowerCase().includes("onerror"),
+      hasSafe: htmlReport.html.includes("<p>Safe</p>"),
+      hasScript: htmlReport.html.toLowerCase().includes("<script"),
+      hasTextarea: htmlReport.html.toLowerCase().includes("<textarea"),
+      hasXmp: htmlReport.html.toLowerCase().includes("<xmp"),
+    }).toStrictEqual({
+      hasNoembed: false,
+      hasNoframes: false,
+      hasNoscript: false,
+      hasOnerror: false,
+      hasSafe: true,
+      hasScript: false,
+      hasTextarea: false,
+      hasXmp: false,
+    });
+
+    const compiledReport = expectImported(
+      importTemplateSource({
+        compiledHtml: rawtextPayload,
+        format: "mjml",
+        platform: "generic",
+        source: "<mjml><mj-body><mj-text>Safe</mj-text></mj-body></mjml>",
+      })
+    );
+
+    expect({
+      hasOnerror: compiledReport.html.toLowerCase().includes("onerror"),
+      hasSafe: compiledReport.html.includes("<p>Safe</p>"),
+      hasScript: compiledReport.html.toLowerCase().includes("<script"),
+      hasTextarea: compiledReport.html.toLowerCase().includes("<textarea"),
+    }).toStrictEqual({
+      hasOnerror: false,
+      hasSafe: true,
+      hasScript: false,
+      hasTextarea: false,
+    });
+
+    const fallbackReport = expectImported(
+      importTemplateSource({
+        format: "mjml",
+        platform: "generic",
+        source: `<mjml><mj-body><mj-text>${rawtextPayload}</mj-text></mj-body></mjml>`,
+      })
+    );
+
+    expect({
+      hasOnerror: fallbackReport.html.toLowerCase().includes("onerror"),
+      hasSafe: fallbackReport.html.includes("Safe"),
+      hasScript: fallbackReport.html.toLowerCase().includes("<script"),
+      hasTextarea: fallbackReport.html.toLowerCase().includes("<textarea"),
+    }).toStrictEqual({
+      hasOnerror: false,
+      hasSafe: true,
+      hasScript: false,
+      hasTextarea: false,
+    });
+  });
+
   it("neutralizes backtick URLs, enforces a strict raster data: image allowlist, and strips svg/math/animate/set/foreignobject", () => {
     const source = `<div>
       <a href=\`${JS_PROTOCOL}alert(1)\`>Backtick JS</a>

@@ -1302,6 +1302,49 @@ const visitHtmlTags = (html: string, visitor: HtmlTagVisitor) => {
 };
 
 /**
+ * Finds the end index immediately after the matching closing tag for an HTML5
+ * RAWTEXT, RCDATA, or SCRIPT element starting at `contentStart`, ignoring
+ * comment markers inside the element content. Returns `html.length` when no
+ * matching closing tag is found.
+ */
+export const findRawTextElementEnd = (
+  html: string,
+  contentStart: number,
+  tagName: string
+) => skipRawTextElement(html, contentStart, tagName.toLowerCase(), {});
+
+/**
+ * Parses a single HTML5 opening tag starting at `start` directly from `html`
+ * without truncating the input string. Returns `null` when `start` does not
+ * begin an opening tag or when the tag is unclosed before EOF.
+ */
+export const scanHtmlOpenTagAt = (html: string, start: number) => {
+  if (
+    start < 0 ||
+    start + 1 >= html.length ||
+    html[start] !== "<" ||
+    !isAsciiLetterChar(html[start + 1] ?? "")
+  ) {
+    return null;
+  }
+
+  const nameEnd = scanTagNameEnd(html, start + 1);
+  const name = html.slice(start + 1, nameEnd).toLowerCase();
+  const scanned = scanTagAttributes(html, nameEnd, true);
+
+  if (scanned === null) {
+    return null;
+  }
+
+  return {
+    attributes: scanned.attributes,
+    end: scanned.end,
+    name,
+    start,
+  } satisfies HtmlOpenTag;
+};
+
+/**
  * Scans HTML5 opening tags outside comments, other tags' quoted attributes,
  * and RAWTEXT/RCDATA/SCRIPT elements. When `tagName` is given
  * (case-insensitive), returns only matching tags.

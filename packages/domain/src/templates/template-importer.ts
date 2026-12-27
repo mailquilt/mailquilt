@@ -12,6 +12,7 @@ import { Count } from "../shared/count.ts";
 import {
   decodeHtmlCharRefs,
   escapeHtml,
+  findRawTextElementEnd,
   isHtmlWhitespace,
 } from "../shared/html-scan.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
@@ -160,10 +161,15 @@ const STRIPPED_BLOCK_TAGS = new Set([
   "form",
   "iframe",
   "math",
+  "noembed",
+  "noframes",
+  "noscript",
   "object",
   "script",
   "set",
   "svg",
+  "textarea",
+  "xmp",
 ]);
 
 const NESTABLE_STRIPPED_TAGS = new Set([
@@ -174,7 +180,19 @@ const NESTABLE_STRIPPED_TAGS = new Set([
 ]);
 
 const STRIPPED_VOID_TAGS = new Set(["base", "embed"]);
-const RAW_STYLE_TAGS = new Set(["mj-style", "style"]);
+const RAW_TEXT_TAGS = new Set(["mj-style", "style", "title"]);
+
+const HTML_RAW_TEXT_TAGS = new Set([
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+]);
 
 const SAFE_DATA_IMAGE_PREFIXES = [
   "data:image/png;base64,",
@@ -1021,18 +1039,26 @@ const consumeOpeningTag = (
     return { chunk: "<", nextPos: lt + 1 };
   }
 
+  const ignoresSelfClosing = HTML_RAW_TEXT_TAGS.has(parsed.lowerTagName);
+
   if (STRIPPED_BLOCK_TAGS.has(parsed.lowerTagName)) {
     tracker.strippedElementCount += 1;
     tracker.strippedLabels.add(`<${parsed.lowerTagName}>`);
 
-    const nextPos = parsed.selfClosing
-      ? parsed.end
-      : findClosingTagEnd(
-          input,
-          parsed.end,
-          parsed.lowerTagName,
-          NESTABLE_STRIPPED_TAGS.has(parsed.lowerTagName)
-        );
+    let nextPos: number;
+
+    if (parsed.selfClosing && !ignoresSelfClosing) {
+      nextPos = parsed.end;
+    } else if (ignoresSelfClosing) {
+      nextPos = findRawTextElementEnd(input, parsed.end, parsed.lowerTagName);
+    } else {
+      nextPos = findClosingTagEnd(
+        input,
+        parsed.end,
+        parsed.lowerTagName,
+        NESTABLE_STRIPPED_TAGS.has(parsed.lowerTagName)
+      );
+    }
 
     return { chunk: "", nextPos };
   }
@@ -1058,17 +1084,19 @@ const consumeOpeningTag = (
     passExternal
   );
 
-  if (RAW_STYLE_TAGS.has(parsed.lowerTagName) && !parsed.selfClosing) {
-    const styleEnd = findClosingTagEnd(
+  if (
+    RAW_TEXT_TAGS.has(parsed.lowerTagName) &&
+    (!parsed.selfClosing || ignoresSelfClosing)
+  ) {
+    const rawEnd = findRawTextElementEnd(
       input,
       parsed.end,
-      parsed.lowerTagName,
-      false
+      parsed.lowerTagName
     );
 
     return {
-      chunk: `${tagChunk}${input.slice(parsed.end, styleEnd)}`,
-      nextPos: styleEnd,
+      chunk: `${tagChunk}${input.slice(parsed.end, rawEnd)}`,
+      nextPos: rawEnd,
     };
   }
 
