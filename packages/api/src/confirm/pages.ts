@@ -154,6 +154,22 @@ export const brokenConfirmationLinkPage = (
   });
 };
 
+/** Shown when a confirmation request exceeds the IP or token rate limit. */
+export const rateLimitedConfirmationPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
+    block: "empty",
+    body: h("p", null, copy.signup.rateLimitedBody),
+    footer,
+    locale,
+    title: copy.signup.rateLimitedTitle,
+  });
+};
+
 /** The step a failed confirmation page offers to try again. */
 export type ConfirmationStep = "load" | "confirm";
 

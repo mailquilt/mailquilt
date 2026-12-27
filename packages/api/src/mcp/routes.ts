@@ -9,6 +9,7 @@ import {
   readMcpResource,
   refreshMcpOAuthToken,
   revokeMcpOAuthToken,
+  scrubLogText,
 } from "@repo/core";
 import type { AuthenticatedMcpCaller } from "@repo/core";
 import {
@@ -19,6 +20,7 @@ import {
 } from "@repo/domain";
 import {
   ByteSize,
+  Cause,
   Duration,
   Effect,
   Layer,
@@ -89,14 +91,22 @@ const jsonResponse = (
     status,
   });
 
-const oauthErrorResponse = (error: string, description: string, status = 400) =>
+const oauthErrorResponse = (
+  error: string,
+  description: string,
+  status = 400,
+  extraHeaders?: Readonly<Record<string, string>>
+) =>
   jsonResponse(
     {
       error,
       error_description: description,
     },
     status,
-    NO_STORE_HEADERS
+    {
+      ...NO_STORE_HEADERS,
+      ...extraHeaders,
+    }
   );
 
 const jsonRpcError = (
@@ -330,7 +340,8 @@ const handleTokenEndpoint = Effect.gen(function* tokenEndpoint() {
     return oauthErrorResponse(
       "temporarily_unavailable",
       "Too many token requests. Try again shortly.",
-      429
+      429,
+      { "retry-after": String(limitOutcome.failure.retryAfterSeconds) }
     );
   }
 
@@ -375,7 +386,8 @@ const handleRevokeEndpoint = Effect.gen(function* revokeEndpoint() {
     return oauthErrorResponse(
       "temporarily_unavailable",
       "Too many revocation requests. Try again shortly.",
-      429
+      429,
+      { "retry-after": String(limitOutcome.failure.retryAfterSeconds) }
     );
   }
 
@@ -454,7 +466,10 @@ const authenticateMcpRequest = (
                 "Token rate limit exceeded. Try again shortly.",
             },
             429,
-            NO_STORE_HEADERS
+            {
+              ...NO_STORE_HEADERS,
+              "retry-after": String(authOutcome.failure.retryAfterSeconds),
+            }
           ),
         } as const;
       }
@@ -673,7 +688,10 @@ const handleMcpPost = Effect.gen(function* mcpPostHandler() {
         error_description: "Too many MCP requests from this IP address.",
       },
       429,
-      NO_STORE_HEADERS
+      {
+        ...NO_STORE_HEADERS,
+        "retry-after": String(ipLimit.failure.retryAfterSeconds),
+      }
     );
   }
 
@@ -750,14 +768,20 @@ const handleMcpPost = Effect.gen(function* mcpPostHandler() {
     });
   }
 
-  const rpcOutcome = yield* Effect.result(
-    dispatchMcpMethod(
-      auth.caller,
-      rpc.id ?? null,
-      rpc.method,
-      rpc.params ?? {},
-      negotiatedVersion
-    )
+  const rpcOutcome = yield* dispatchMcpMethod(
+    auth.caller,
+    rpc.id ?? null,
+    rpc.method,
+    rpc.params ?? {},
+    negotiatedVersion
+  ).pipe(
+    Effect.tapCause((cause) =>
+      Effect.logError(
+        "An MCP request failed",
+        scrubLogText(Cause.pretty(cause))
+      )
+    ),
+    Effect.result
   );
 
   if (rpcOutcome._tag === "Failure") {

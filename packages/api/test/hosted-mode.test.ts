@@ -128,14 +128,14 @@ layer(
   { timeout: "2 minutes" }
 )("hosted-mode security headers, public pages, and suspension", (test) => {
   test.effect(
-    "keeps publicPagesOrigin null on GET /api/instance when self-hosted even if PUBLIC_PAGES_URL is set",
+    "exposes publicPagesOrigin on GET /api/instance when self-hosted with a separate PUBLIC_PAGES_URL",
     () =>
       Effect.gen(function* checkSelfHostedPublicPagesOrigin() {
         const client = yield* ApiClient;
         const status = yield* client.instance.status();
 
         assert.isFalse(status.hosted);
-        assert.isNull(status.publicPagesOrigin);
+        assert.strictEqual(status.publicPagesOrigin, PUBLIC_PAGES_ORIGIN);
       })
   );
 

@@ -1322,10 +1322,16 @@ const makeAuth: Effect.Effect<
             after: async (user, ctx) => {
               const path = ctx?.path ?? "";
 
-              const isOAuthCreation =
-                path.startsWith("/callback/") || path === "/sign-in/social";
+              const isVerifiedOnCreation =
+                path.startsWith("/callback/") ||
+                path === "/sign-in/social" ||
+                path === "/magic-link/verify";
 
-              if (hosted && isOAuthCreation && user.emailVerified === true) {
+              if (
+                hosted &&
+                isVerifiedOnCreation &&
+                user.emailVerified === true
+              ) {
                 await runPromise(
                   sendWelcomeOnboardingEmail(UserIdSchema.make(user.id))
                 );

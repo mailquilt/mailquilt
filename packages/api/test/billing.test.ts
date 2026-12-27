@@ -2041,7 +2041,9 @@ layer(
       "DELETE /api/organizations/{organizationId}/integrations/address-verification",
       "DELETE /api/organizations/{organizationId}/invitations/{invitationId}",
       "DELETE /api/organizations/{organizationId}/members/{memberId}",
+      "DELETE /api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}",
+      "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/lettermint-webhooks/secret",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-bounce-mailbox",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-webhooks/signing-secret",
       "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
@@ -2053,6 +2055,7 @@ layer(
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preflight",
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preview",
       "POST /api/organizations/{organizationId}/segments/preview",
+      "POST /api/organizations/{organizationId}/transactional/{messageId}/cancel",
     ]);
 
     const MUTATING_METHODS = ["post", "put", "patch", "delete"] as const;

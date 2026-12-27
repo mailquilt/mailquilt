@@ -12,6 +12,7 @@ import {
 } from "effect/http";
 
 import { tokenParam } from "../public-pages/responses.ts";
+import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
 
 const MAX_MAILGUN_BODY_SIZE = ByteSize.kibibytes(256);
 
@@ -34,6 +35,15 @@ const receive = Effect.gen(function* receiveMailgunWebhook() {
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
+
+  const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
+    request,
+    "Mailgun"
+  );
+
+  if (unsupportedEncoding !== null) {
+    return unsupportedEncoding;
+  }
 
   const body = yield* request.text.pipe(
     Effect.provideService(

@@ -121,8 +121,8 @@ export const ASIA_AFRICA_COPY: Readonly<
     },
     unsubscribe: {
       brokenLinkBody:
-        "Dit is dalk afgesny toe dit gekopieer is. Maak dit weer oop uit die e-pos of gebruik die uittekenslakel in ’n nuwer e-pos van dieselfde sender.",
-      brokenLinkTitle: "Hierdie uittekenslakel werk nie",
+        "Dit is dalk afgesny toe dit gekopieer is. Maak dit weer oop uit die e-pos of gebruik die uittekenskakel in ’n nuwer e-pos van dieselfde sender.",
+      brokenLinkTitle: "Hierdie uittekenskakel werk nie",
       confirmBody: "{organization} sal ophou om {lists} na {email} te stuur.",
       confirmOptOutBody:
         "{organization} sal ophou om bemarkings-e-posse na {email} te stuur. E-posse oor ’n bestelling of jou rekening kan steeds aankom.",

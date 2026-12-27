@@ -998,8 +998,6 @@ const hasUnanchoredTrailingQuantifier = (ast: RegexAlternation) => {
         return true;
       }
 
-      let hasRequiredBefore = false;
-
       for (let index = 0; index < branch.length; index += 1) {
         const item = branch[index];
 
@@ -1021,13 +1019,9 @@ const hasUnanchoredTrailingQuantifier = (ast: RegexAlternation) => {
 
           stack.push({
             alternation: item.atom.body,
-            anchoredBefore: branchAnchored || hasRequiredBefore,
+            anchoredBefore: branchAnchored,
             dollarAfter: followedByEndDollar,
           });
-        }
-
-        if (item.min > 0 && item.atom.kind !== "anchor") {
-          hasRequiredBefore = true;
         }
       }
     }

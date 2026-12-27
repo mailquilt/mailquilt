@@ -57,6 +57,15 @@ export const onboardingBrokenLinkPage = (footer?: PublicPageFooter) =>
     title: "This unsubscribe link doesn’t work",
   });
 
+/** Shown when an onboarding unsubscribe request exceeds the IP or token rate limit. */
+export const onboardingRateLimitedPage = (footer?: PublicPageFooter) =>
+  page({
+    block: "empty",
+    body: h("p", null, "Too many requests. Wait a moment, then try again."),
+    footer,
+    title: "Slow down for a moment",
+  });
+
 /** Shown if loading the confirmation page or saving the opt-out failed unexpectedly. */
 export const onboardingFailedPage = (
   step: "load" | "unsubscribe",

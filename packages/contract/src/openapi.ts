@@ -140,7 +140,13 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contacts.removeTag", requireAnyScope("contacts:write", "tags:write")],
   [
     "contacts.timeline",
-    requireAllScopes("contacts:read", "events:read", "transactional:read"),
+    requireScope("contacts:read", [
+      { scope: "events:read", when: "`kind` is omitted or `events`" },
+      {
+        scope: "transactional:read",
+        when: "`kind` is omitted, `sends`, or `engagement`",
+      },
+    ]),
   ],
   ["contacts.unsubscribe", requireScope("contacts:write")],
   ["contacts.update", requireScope("contacts:write")],
@@ -651,7 +657,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "operations.listIncomingWebhooks",
     {
       description:
-        "Lists cursor-paginated incoming Provider delivery-feedback webhook logs (Amazon SES, Postmark, Mailgun, SendGrid, and SMTP) strictly scoped to the Organization. Requires admin or owner role.",
+        "Lists cursor-paginated incoming Provider delivery-feedback webhook logs (Amazon SES, Postmark, Mailgun, SendGrid, Lettermint, and SMTP) strictly scoped to the Organization. Requires admin or owner role.",
       summary: "List incoming Provider Webhook deliveries",
     },
   ],
@@ -1602,7 +1608,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.create",
     {
       description:
-        "Creates an Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Creates an Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Create a Provider Connection",
     },
   ],
@@ -1778,7 +1784,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.inspect",
     {
       description:
-        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, discovering Mailgun domains and DKIM selectors, listing Postmark server Message Streams, or inspecting SendGrid API key scopes and authenticated domains. Requires admin or owner role.",
+        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, discovering Mailgun domains and DKIM selectors, listing Postmark server Message Streams, inspecting SendGrid API key scopes and authenticated domains, or validating a Lettermint API token. Requires admin or owner role.",
       summary: "Inspect Provider credentials",
     },
   ],
@@ -1930,7 +1936,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.create",
     {
       description:
-        "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).",
+        "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid/Lettermint with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).",
       summary: "Create a Campaign",
     },
   ],
@@ -2081,7 +2087,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "templates.list",
     {
       description:
-        "Returns a cursor-paged list of reusable Templates (`visual`, `mjml`, or `html`), newest first.",
+        "Returns a cursor-paged list of reusable Templates (`visual`, `mjml`, `markdown`, or `html`), newest first.",
       summary: "List Templates",
     },
   ],
@@ -2280,7 +2286,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "instance.updateSystemMailer",
     {
       description:
-        "Configures the instance's System Mailer (SMTP, Amazon SES, Mailgun, Postmark, or SendGrid) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
+        "Configures the instance's System Mailer (SMTP, Amazon SES, Mailgun, Postmark, SendGrid, or Lettermint) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
       summary: "Update System Mailer",
     },
   ],
@@ -2405,7 +2411,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "providerConnections",
-    "Encrypted credentials, rate limits, domain and stream discovery, and webhook/guided setup for Amazon SES, Mailgun, Postmark, SendGrid, and SMTP.",
+    "Encrypted credentials, rate limits, domain and stream discovery, and webhook/guided setup for Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, and SMTP.",
   ],
   [
     "securityEvents",
@@ -2425,7 +2431,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "transactional",
-    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and bounce and complaint feedback across Amazon SES, Mailgun, Postmark, SendGrid, and SMTP.",
+    "Application-triggered Transactional Messages (including optional `cc`/`bcc` recipients and `sendBatch` requests) validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and bounce and complaint feedback across Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, and SMTP.",
   ],
   [
     "templates",
@@ -2724,7 +2730,7 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     "query:excludedListIds",
     {
       description:
-        "Up to 20 List IDs (`lst_…`) whose subscribed Contacts are excluded from the recipient count.",
+        "Up to 20 List IDs (`lst_…`) whose Contacts with any Subscription status (`subscribed`, `pending`, or `unsubscribed`) are excluded from the recipient count.",
       example: [`lst_${SAMPLE_ULID}`],
     },
   ],
@@ -2819,7 +2825,7 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     "query:provider",
     {
       description:
-        "Filter incoming Provider Webhook deliveries by sending provider (`ses`, `postmark`, `mailgun`, `sendgrid`, or `smtp`).",
+        "Filter incoming Provider Webhook deliveries by sending provider (`ses`, `postmark`, `mailgun`, `sendgrid`, `lettermint`, or `smtp`).",
       example: "ses",
     },
   ],
@@ -3622,9 +3628,15 @@ const annotateOperation = (operation: OpenApi.OpenAPISpecOperation) => {
   }
 
   if (SESSION_ONLY_OPERATIONS.has(operation.operationId)) {
+    const isHumanApproval =
+      operation.operationId === "mcp.approveApproval" ||
+      operation.operationId === "mcp.rejectApproval";
+
     updated.description = appendDescription(
       baseDescription,
-      "Session-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      isHumanApproval
+        ? "Session-only endpoint. Requires a signed-in human owner or admin browser session; OAuth tokens and API keys are rejected with 403 McpHumanApprovalRequired."
+        : "Session-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
     );
     updated.security = [{ cookieAuth: [] }];
 

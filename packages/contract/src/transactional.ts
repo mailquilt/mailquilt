@@ -178,7 +178,6 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
-          BillingAccountReadOnlyError,
           InsufficientScopeError,
           TransactionalMessageNotFoundError,
           TransactionalMessageNotScheduledError,

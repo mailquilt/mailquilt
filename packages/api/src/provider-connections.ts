@@ -380,7 +380,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       )
       .handle("removeLettermintWebhookSecret", ({ params }) =>
         removeLettermintWebhookSecret(params.providerConnectionId).pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

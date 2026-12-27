@@ -1,11 +1,14 @@
+import { createHash } from "node:crypto";
+
 import {
+  consumeRateLimit,
   DeploymentMode,
   OnboardingEmails,
   optOutOnboardingEmails,
   scrubLogText,
   verifyOnboardingUnsubscribeToken,
 } from "@repo/core";
-import { Cause, Effect, Layer, Option } from "effect";
+import { Cause, Duration, Effect, Layer, Option } from "effect";
 import {
   HttpRouter,
   HttpServerRequest,
@@ -13,6 +16,8 @@ import {
   UrlParams,
 } from "effect/http";
 
+import { AuthConfig } from "../auth/config.ts";
+import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import {
   formFields,
   htmlPage as htmlResponse,
@@ -27,8 +32,47 @@ import {
   onboardingBrokenLinkPage,
   onboardingConfirmUnsubscribePage,
   onboardingFailedPage,
+  onboardingRateLimitedPage,
   onboardingUnsubscribedPage,
 } from "./pages.ts";
+
+const ONBOARDING_UNSUBSCRIBE_IP_LIMIT = {
+  max: 30,
+  window: Duration.minutes(1),
+} as const;
+
+const ONBOARDING_UNSUBSCRIBE_TOKEN_LIMIT = {
+  max: 10,
+  window: Duration.minutes(1),
+} as const;
+
+const hashTokenKey = (token: string) =>
+  createHash("sha256").update(token).digest("hex").slice(0, 24);
+
+const enforceOnboardingUnsubscribeRateLimit = (
+  request: HttpServerRequest.HttpServerRequest,
+  clientIpHeader: Option.Option<string>,
+  token: string
+) =>
+  Effect.gen(function* checkOnboardingUnsubscribeRateLimits() {
+    const ip = Option.getOrNull(
+      clientIpFromHeaderOrPeer(request, clientIpHeader)
+    );
+
+    if (ip !== null) {
+      yield* consumeRateLimit(
+        `onboarding-unsubscribe:ip:${ip}`,
+        ONBOARDING_UNSUBSCRIBE_IP_LIMIT
+      );
+    }
+
+    if (token !== "") {
+      yield* consumeRateLimit(
+        `onboarding-unsubscribe:token:${hashTokenKey(token)}`,
+        ONBOARDING_UNSUBSCRIBE_TOKEN_LIMIT
+      );
+    }
+  });
 
 const pathOf = (token: string) =>
   `/onboarding-unsubscribe?token=${encodeURIComponent(token)}`;
@@ -49,9 +93,16 @@ const isOneClick = formFields.pipe(
   )
 );
 
-const oneClickText = (text: string, status = 200) =>
+const oneClickText = (
+  text: string,
+  status = 200,
+  extraHeaders?: Readonly<Record<string, string>>
+) =>
   HttpServerResponse.text(text, {
-    headers: TOKEN_SAFE_NOT_FOUND_HEADERS,
+    headers: {
+      ...TOKEN_SAFE_NOT_FOUND_HEADERS,
+      ...extraHeaders,
+    },
     status,
   });
 
@@ -69,11 +120,17 @@ const showPage = Effect.gen(function* showOnboardingUnsubscribePage() {
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
+  const authConfig = yield* AuthConfig;
   const token = yield* tokenParam;
   const footer = yield* publicPageFooter;
   const onboardingEmails = yield* OnboardingEmails;
 
-  return yield* verifyOnboardingUnsubscribeToken(token).pipe(
+  return yield* enforceOnboardingUnsubscribeRateLimit(
+    request,
+    authConfig.clientIpHeader,
+    token
+  ).pipe(
+    Effect.andThen(verifyOnboardingUnsubscribeToken(token)),
     Effect.flatMap((userId) => onboardingEmails.getPreference(userId)),
     Effect.map(
       Option.match({
@@ -92,6 +149,17 @@ const showPage = Effect.gen(function* showOnboardingUnsubscribePage() {
               )
             : htmlResponse(onboardingUnsubscribedPage(footer)),
       })
+    ),
+    Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "onboarding-unsubscribe-rate-limited",
+          footer,
+          () => onboardingRateLimitedPage(footer),
+          { retryAfterSeconds, status: 429 }
+        )
+      )
     ),
     Effect.catchTag("InvalidToken", () =>
       Effect.succeed(
@@ -122,13 +190,34 @@ const submitOptOut = Effect.gen(function* submitOnboardingOptOut() {
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
+  const authConfig = yield* AuthConfig;
   const token = yield* tokenParam;
   const oneClick = yield* isOneClick;
   const footer = yield* publicPageFooter;
 
-  return yield* optOutOnboardingEmails(token).pipe(
+  return yield* enforceOnboardingUnsubscribeRateLimit(
+    request,
+    authConfig.clientIpHeader,
+    token
+  ).pipe(
+    Effect.andThen(optOutOnboardingEmails(token)),
     Effect.as(
       oneClick ? oneClickText("Unsubscribed.") : seeOther(pathOf(token))
+    ),
+    Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+      Effect.succeed(
+        oneClick
+          ? oneClickText("Too many requests. Try again in a moment.", 429, {
+              "Retry-After": String(retryAfterSeconds),
+            })
+          : precompressedErrorPage(
+              request,
+              "onboarding-unsubscribe-rate-limited",
+              footer,
+              () => onboardingRateLimitedPage(footer),
+              { retryAfterSeconds, status: 429 }
+            )
+      )
     ),
     Effect.catchTag("InvalidToken", () =>
       Effect.succeed(

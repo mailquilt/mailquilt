@@ -91,8 +91,9 @@ const LettermintSystemMailerChanges = Schema.Struct({
  * instance admin, once: after it succeeds it answers `SetupClosed` (409)
  * forever. The settings endpoints answer only the instance admin. The
  * System Mailer supports SMTP (`provider` `smtp` or omitted), Amazon SES
- * (`ses`, access-key only), Mailgun (`mailgun`), Postmark (`postmark`), and
- * SendGrid (`sendgrid`). Its credentials are write-only, kept when left out
+ * (`ses`, access-key only), Mailgun (`mailgun`), Postmark (`postmark`),
+ * SendGrid (`sendgrid`), and Lettermint (`lettermint`). Its credentials are
+ * write-only, kept when left out
  * and removed when `null` for SMTP, and only ever sent to the provider and
  * target they were entered for (`CredentialsRequired`). Environment variables
  * win over the saved System Mailer, which then can't be changed

@@ -510,6 +510,14 @@ const decodeStaticPathname = (url: string) => {
 const acceptsHtml = (accept: string | undefined) =>
   accept !== undefined && accept.toLowerCase().includes("text/html");
 
+const isDynamicallyCompressibleType = (contentType: string) =>
+  contentType.startsWith("text/") ||
+  contentType.includes("javascript") ||
+  contentType.includes("json") ||
+  contentType.includes("svg+xml") ||
+  contentType.includes("xml") ||
+  contentType.includes("manifest");
+
 const respondDiskEntry = (
   request: HttpServerRequest.HttpServerRequest,
   entry: StaticDiskEntry,
@@ -552,7 +560,11 @@ const respondDiskEntry = (
     etag = `W/"${entry.baseEtag}-gzip"`;
   }
 
-  const conditionalHeaders = hasPrecompressed
+  const includeVary =
+    hasPrecompressed ||
+    (selectedSize >= 1024 && isDynamicallyCompressibleType(entry.contentType));
+
+  const conditionalHeaders = includeVary
     ? {
         "cache-control": cacheControl,
         etag,
@@ -576,13 +588,11 @@ const respondDiskEntry = (
     contentEncoding === undefined
       ? {
           ...conditionalHeaders,
-          "accept-ranges": "bytes",
           "content-length": String(selectedSize),
           "content-type": entry.contentType,
         }
       : {
           ...conditionalHeaders,
-          "accept-ranges": "bytes",
           "content-encoding": contentEncoding,
           "content-length": String(selectedSize),
           "content-type": entry.contentType,

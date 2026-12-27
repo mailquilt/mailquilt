@@ -13,24 +13,12 @@ import {
 } from "effect/http";
 
 import { tokenParam } from "../public-pages/responses.ts";
+import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
 
 const MAX_LETTERMINT_BODY_SIZE = ByteSize.kibibytes(256);
 
 const answer = (status: number, text: string) =>
   HttpServerResponse.text(text, { status });
-
-const hasUnsupportedContentEncoding = (header: string | undefined) => {
-  if (header === undefined) {
-    return false;
-  }
-
-  const tokens = header
-    .split(",")
-    .map((part) => part.trim().toLowerCase())
-    .filter((part) => part.length > 0);
-
-  return tokens.some((encoding) => encoding !== "identity");
-};
 
 const receive = Effect.gen(function* receiveLettermintWebhook() {
   const token = yield* tokenParam;
@@ -49,20 +37,13 @@ const receive = Effect.gen(function* receiveLettermintWebhook() {
 
   const request = yield* HttpServerRequest.HttpServerRequest;
 
-  if (hasUnsupportedContentEncoding(request.headers["content-encoding"])) {
-    yield* Effect.logWarning(
-      "Refused a compressed Lettermint webhook request",
-      scrubLogText(request.headers["content-encoding"] ?? "")
-    );
+  const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
+    request,
+    "Lettermint"
+  );
 
-    return yield* HttpServerResponse.json(
-      {
-        error: "UnsupportedMediaType",
-        message:
-          "Compressed request bodies are not supported for Lettermint webhooks.",
-      },
-      { status: 415 }
-    ).pipe(Effect.orDie);
+  if (unsupportedEncoding !== null) {
+    return unsupportedEncoding;
   }
 
   const signatureHeader = request.headers[LETTERMINT_WEBHOOK_SIGNATURE_HEADER];

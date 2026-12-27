@@ -132,7 +132,15 @@ describe("public-page and webhook catchDefect 500 security headers", () => {
           Layer.mock(Dns.Dns, {}),
           Layer.mock(Preferences, {}),
           Layer.mock(Queue, {}),
-          Layer.mock(RateLimiter, {}),
+          Layer.mock(RateLimiter, {
+            consume: () =>
+              Effect.succeed({
+                allowed: true,
+                limit: 30,
+                remaining: 29,
+                resetSeconds: 60,
+              }),
+          }),
           Layer.mock(Unsubscribes, {}),
           Layer.mock(SignedTokens, {
             verify: () => Effect.die(new Error("token verifier crashed")),

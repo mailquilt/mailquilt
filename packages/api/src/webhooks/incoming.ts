@@ -12,6 +12,8 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
+
 const MAX_WEBHOOK_BODY_SIZE = ByteSize.bytes(MAX_INCOMING_WEBHOOK_BODY_BYTES);
 
 const jsonResponse = (
@@ -44,6 +46,16 @@ const receive = Effect.gen(function* handleIncomingWebhook() {
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
+
+  const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
+    request,
+    "incoming",
+    { strictHeaders: true }
+  );
+
+  if (unsupportedEncoding !== null) {
+    return unsupportedEncoding;
+  }
 
   const body = yield* request.text.pipe(
     Effect.provideService(
