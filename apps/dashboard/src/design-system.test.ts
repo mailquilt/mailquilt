@@ -24,6 +24,7 @@ const BANNED_UTILITY_CLASS =
 
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
 const KUMO_INPUT_TAG_START = /<Input(?=\s|>)/gu;
+const BUTTON_TAG_START = /<(?:Button|BusyButton|LinkButton)(?=\s|>)/gu;
 const DROPDOWN_ITEM_START = /<DropdownMenu\.Item(?=\s|>)/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
 const RENDER_PROP = /\brender\s*=/u;
@@ -35,6 +36,8 @@ const MAX_SM_TEXT_LG = /\bmax-sm:text-lg\b/u;
 const MAX_SM_HEIGHT_11 = /\bmax-sm:h-11\b/u;
 const POINTER_COARSE_TEXT_LG = /\bpointer-coarse:text-lg\b/u;
 const POINTER_COARSE_HEIGHT_11 = /\bpointer-coarse:h-11\b/u;
+const MAX_SM_FULL_WIDTH = /(?<![:\w-])max-sm:(?:w-full|flex-1)(?![\w-])/u;
+const MAX_SM_JUSTIFY_CENTER = /(?<![:\w-])(?:max-sm:)?justify-center(?![\w-])/u;
 
 const PIXEL_WIDTH_MEDIA_QUERY =
   /\(\s*(?:(?:min-|max-)?width\s*:\s*\d+(?:\.\d+)?px|width\s*[<>]=?\s*\d+(?:\.\d+)?px|\d+(?:\.\d+)?px\s*[<>]=?\s*width(?:\s*[<>]=?\s*\d+(?:\.\d+)?px)?)\s*\)|\b(?:min|max)-\[\d+(?:\.\d+)?px\]:/giu;
@@ -334,6 +337,30 @@ describe("Dashboard design-system invariants", () => {
       }
     }
 
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("centers label text on full-width mobile buttons (max-sm:w-full or max-sm:flex-1)", () => {
+    const violations: string[] = [];
+    let checked = 0;
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, BUTTON_TAG_START)) {
+        if (!MAX_SM_FULL_WIDTH.test(tag)) {
+          continue;
+        }
+
+        checked += 1;
+
+        if (!MAX_SM_JUSTIFY_CENTER.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
     expect(violations).toStrictEqual([]);
   });
 });
