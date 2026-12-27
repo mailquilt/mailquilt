@@ -206,9 +206,14 @@ export const parseListmonkBaseUrl = (raw: string) => {
   const pathPrefix = stripTrailingSlashes(parsed.pathname);
   const baseUrl = `${parsed.origin}${pathPrefix}`;
 
+  const hostname =
+    parsed.hostname.startsWith("[") && parsed.hostname.endsWith("]")
+      ? parsed.hostname.slice(1, -1)
+      : parsed.hostname;
+
   return {
     baseUrl,
-    hostname: parsed.hostname,
+    hostname,
     pathPrefix,
     port,
   } satisfies ParsedListmonkBaseUrl;

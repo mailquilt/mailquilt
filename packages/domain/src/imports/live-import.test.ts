@@ -229,4 +229,15 @@ describe("live contact import domain schemas", () => {
     expect(normalized).not.toContain("\0");
     expect(normalizeLiveImportSourceName("  \0  ")).toBe("");
   });
+
+  it("strips IPv6 brackets from parsed listmonk hostnames while preserving URL origin", () => {
+    expect(
+      parseListmonkBaseUrl("https://[2606:4700::1]:8443/lm/")
+    ).toStrictEqual({
+      baseUrl: "https://[2606:4700::1]:8443/lm",
+      hostname: "2606:4700::1",
+      pathPrefix: "/lm",
+      port: 8443,
+    });
+  });
 });

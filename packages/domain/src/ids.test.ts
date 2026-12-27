@@ -7,6 +7,7 @@ import {
   encodeTypeId,
   newOrganizationId,
   OrganizationIdSchema,
+  UserIdSchema,
 } from "./ids.ts";
 
 const isOrganizationId = Schema.is(OrganizationIdSchema);
@@ -45,5 +46,12 @@ describe("prefixed IDs", () => {
     assert.isTrue(isOrganizationId("org_01h455vb4pex5vsknk084sn02q"));
     assert.isFalse(isOrganizationId("mem_01h455vb4pex5vsknk084sn02q"));
     assert.isFalse(isOrganizationId("org_81h455vb4pex5vsknk084sn02q"));
+  });
+
+  it("rejects empty strings and NUL characters for UserIdSchema", () => {
+    const isUserId = Schema.is(UserIdSchema);
+    assert.isTrue(isUserId("usr_abc123"));
+    assert.isFalse(isUserId(""));
+    assert.isFalse(isUserId("usr_\0abc"));
   });
 });

@@ -67,7 +67,9 @@ const DkimSelectors = Schema.NonEmptyArray(DkimSelector).check(
 /**
  * How one DKIM selector checked: `missing` has no DKIM record, `revoked`
  * has one with an empty key, and `invalid` has records that aren't a DKIM
- * key. Any of them fails, and blocks sending.
+ * key. Any of them fails and blocks sending, except an empty key (`p=`) on a
+ * standby rotation selector when another selector on the domain passes (see
+ * `acceptStandbyRotationKeys`).
  */
 export const DkimCheck = Schema.Struct({
   selector: DkimSelector,

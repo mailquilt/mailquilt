@@ -153,6 +153,8 @@ const MAX_SANITIZE_DEPTH = 4;
 const MAX_SANITIZE_PASSES = 5;
 const MAX_MAILCHIMP_TAG_LENGTH = 160;
 const MAX_KLAVIYO_TAG_LENGTH = 512;
+
+const MALFORMED_MSO_COND_HEADER_PATTERN = /[<>]|--/u;
 const DEFAULT_IMPORT_NAME = "Imported template";
 
 const STRIPPED_BLOCK_TAGS = new Set([
@@ -450,11 +452,12 @@ const dangerousSrcsetSchemeOf = (rawValue: string) => {
 
 const extractUrlHost = (rawUrl: string) => {
   const trimmed = decodeHtmlCharRefs(rawUrl).trim();
+  const lowerPrefix = trimmed.slice(0, 8).toLowerCase();
   let start = -1;
 
-  if (trimmed.startsWith("https://")) {
+  if (lowerPrefix === "https://") {
     start = 8;
-  } else if (trimmed.startsWith("http://")) {
+  } else if (lowerPrefix.startsWith("http://")) {
     start = 7;
   } else if (trimmed.startsWith("//")) {
     start = 2;
@@ -978,9 +981,9 @@ const consumeComment = (
     return stripMalformedMso();
   }
 
-  const condHeader = new Set(input.slice(lt + 7, condEnd));
+  const condHeader = input.slice(lt + 7, condEnd);
 
-  if (condHeader.has("<") || condHeader.has(">") || condHeader.has("--")) {
+  if (MALFORMED_MSO_COND_HEADER_PATTERN.test(condHeader)) {
     return stripMalformedMso();
   }
 
@@ -2180,6 +2183,40 @@ const convertKlaviyoStatementTag = (
   return fullTag;
 };
 
+const findKlaviyoTagClose = (
+  input: string,
+  start: number,
+  closeDelimiter: string
+) => {
+  let quote: '"' | "'" | null = null;
+  const maxPos = Math.min(input.length - 1, start + MAX_KLAVIYO_TAG_LENGTH);
+
+  for (let i = start; i < maxPos; i += 1) {
+    const ch = input[i];
+
+    if (quote !== null) {
+      if (ch === "\\" && i + 1 < input.length) {
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+
+    if (ch === closeDelimiter[0] && input[i + 1] === closeDelimiter[1]) {
+      return i;
+    }
+  }
+
+  return -1;
+};
+
 const convertKlaviyoTags = (input: string, tracker: ConversionTracker) => {
   if (!input.includes("{{") && !input.includes("{%")) {
     return input;
@@ -2212,7 +2249,7 @@ const convertKlaviyoTags = (input: string, tracker: ConversionTracker) => {
     }
 
     const closeDelimiter = isOutput ? "}}" : "%}";
-    const close = input.indexOf(closeDelimiter, open + 2);
+    const close = findKlaviyoTagClose(input, open + 2, closeDelimiter);
 
     if (close === -1 || close - open > MAX_KLAVIYO_TAG_LENGTH) {
       parts.push(input.slice(open, open + 2));

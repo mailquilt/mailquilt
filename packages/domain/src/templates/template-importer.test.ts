@@ -818,4 +818,29 @@ describe(importTemplateSource, () => {
       scriptOnly: false,
     });
   });
+
+  it("strips malformed MSO headers with --, detects uppercase CDN schemes, and preserves quoted delimiters in Klaviyo tags", () => {
+    const msoReport = expectImported(
+      importTemplateSource({
+        format: "html",
+        platform: "generic",
+        source:
+          '<!--[if gte mso 9--]><script>alert(1)</script><![endif]--><p>Safe</p><img src="HTTPS://mcusercontent.com/org1/hero.png" alt="Hero">',
+      })
+    );
+
+    expect(msoReport.html).not.toContain("<!--[if gte mso 9--]");
+    expect(msoReport.html).not.toContain("<script");
+    expect(msoReport.externalImageCount).toBe(1);
+
+    const klaviyoReport = expectImported(
+      importTemplateSource({
+        format: "html",
+        platform: "klaviyo",
+        source: '<p>{{ person.first_name | default: "a}}b" }}</p>',
+      })
+    );
+
+    expect(klaviyoReport.html).toContain('{{ first_name | default: "a}}b" }}');
+  });
 });

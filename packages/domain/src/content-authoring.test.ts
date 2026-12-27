@@ -2,7 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
 import { Url } from "effect/http";
 
-import { analyzeEmailPreflight } from "./campaigns/email-preflight.ts";
+import {
+  analyzeEmailPreflight,
+  CampaignPreflightRequest,
+} from "./campaigns/email-preflight.ts";
 import {
   applyUtmParametersToHtml,
   applyUtmParametersToText,
@@ -241,6 +244,30 @@ describe(ContentBlockInput, () => {
         name: "Broken Visual",
       })
     );
+
+    const arrayBlock = Schema.decodeUnknownSync(ContentBlockInput)({
+      category: "custom",
+      content: '[{"type":"text","value":"Hello"}]',
+      format: "visual",
+      name: "Array Visual",
+    });
+
+    assert.strictEqual(arrayBlock.format, "visual");
+  });
+
+  it("keeps Liquid filter pipes inside Markdown table cells intact", () => {
+    const md = [
+      '| {{ first_name | default: "Friend" }} | Score |',
+      "| --- | --- |",
+      '| {{ plan | default: "Free" }} | 42 |',
+    ].join("\n");
+
+    const html = renderMarkdownBodyHtml(md);
+
+    assert.include(html, "<th");
+    assert.include(html, '{{ first_name | default: "Friend" }}</th>');
+    assert.include(html, '{{ plan | default: "Free" }}</td>');
+    assert.include(html, ">42</td>");
   });
 });
 
@@ -365,6 +392,13 @@ describe("UTM parameter injection", () => {
       "https://app.mailquilt.example/unsubscribe?token=abc"
     );
     assert.notInclude(rewrittenText, "token=abc&utm_source");
+
+    const turkishText = "İstanbul: https://example.com/offer";
+    const turkishRewritten = applyUtmParametersToText(turkishText, config);
+    assert.include(
+      turkishRewritten,
+      "https://example.com/offer?utm_source=newsletter"
+    );
   });
 });
 
@@ -459,5 +493,68 @@ describe(analyzeEmailPreflight, () => {
     const codes = new Set(report.issues.map((item) => item.code));
     assert.isFalse(codes.has("malformed_url"));
     assert.isTrue(codes.has("insecure_http_link"));
+  });
+
+  it("validates CampaignPreflightRequest bounds and NUL characters", () => {
+    const valid = Schema.decodeUnknownSync(CampaignPreflightRequest)({
+      html: "<p>Hello</p>",
+      markdown: "# Hello",
+      preheader: "Preview",
+      subject: "Subject",
+    });
+
+    assert.strictEqual(valid.subject, "Subject");
+    assert.throws(() =>
+      Schema.decodeUnknownSync(CampaignPreflightRequest)({
+        subject: "a".repeat(201),
+      })
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(CampaignPreflightRequest)({
+        preheader: "Line 1\nLine 2",
+      })
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(CampaignPreflightRequest)({
+        html: "<p>bad\0</p>",
+      })
+    );
+    assert.throws(() =>
+      Schema.decodeUnknownSync(CampaignPreflightRequest)({
+        markdown: "bad\0",
+      })
+    );
+  });
+
+  it("extracts visible text accurately with quoted > attributes, HTML5 comments, spaced closing tags, and hidden blocks", () => {
+    const report = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: [
+        "<head><title>act now</title></head>",
+        '<style>.a{color:red}</style ><div style="display:none">free money limited time offer hidden filler text that should not hide image heavy ratio</div>',
+        "<!--><div><p>Hello world</p></div>",
+        '<a title="a > act now" href="https://example.com">Read</a>',
+        '<img src="https://example.com/hero.png" alt="Hero">',
+      ].join(""),
+      preheader: "Update",
+      subject: "Weekly notes",
+    });
+
+    const codes = new Set(report.issues.map((item) => item.code));
+    assert.isFalse(codes.has("spam_trigger_phrases"));
+    assert.isTrue(codes.has("image_heavy_ratio"));
+  });
+
+  it("flags control-obfuscated dangerous schemes combined with Liquid expressions", () => {
+    const report = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: '<a href="java&#9;script:{{url}}">Click</a>',
+      preheader: "Update",
+      subject: "Quick update",
+    });
+
+    const codes = new Set(report.issues.map((item) => item.code));
+    assert.isTrue(codes.has("unsafe_link_protocol"));
+    assert.isFalse(codes.has("malformed_url"));
   });
 });

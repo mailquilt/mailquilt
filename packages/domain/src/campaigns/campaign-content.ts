@@ -258,7 +258,8 @@ export const CampaignFormatSchema = Schema.Literals(["html", "markdown"]);
 
 export type CampaignFormat = typeof CampaignFormatSchema.Type;
 
-const MAX_CAMPAIGN_MARKDOWN_BYTES = 512 * 1024;
+/** The most a Campaign's Markdown source may take as a JSON string in UTF-8: 512 KiB. */
+export const MAX_CAMPAIGN_MARKDOWN_BYTES = 512 * 1024;
 
 /** Raw Markdown source stored on a Markdown Campaign. */
 export const CampaignMarkdown = Schema.String.check(

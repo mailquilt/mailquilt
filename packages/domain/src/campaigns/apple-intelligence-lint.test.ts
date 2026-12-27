@@ -117,4 +117,22 @@ describe(lintAppleIntelligenceOpening, () => {
       ).map((w) => w.code)
     ).toStrictEqual(["apple-image-only-hero"]);
   });
+
+  it("handles HTML5 abrupt comments and does not treat non-void elements or trailing slashes as self-closing", () => {
+    const abruptComment = lintAppleIntelligenceOpening(
+      '<!--><img src="https://cdn.example/hero.jpg" width="600" alt="Hero"><p>Body</p>'
+    );
+
+    expect(abruptComment.map((w) => w.code)).toStrictEqual([
+      "apple-image-only-hero",
+    ]);
+
+    const nonVoidSelfClosing = lintAppleIntelligenceOpening(
+      '<div style="display:none" data-url=https://example.com/>Hidden preview text</div><img src="https://cdn.example/hero.jpg" width="600" alt="Hero"><p>Body</p>'
+    );
+
+    expect(nonVoidSelfClosing.map((w) => w.code)).toStrictEqual([
+      "apple-image-only-hero",
+    ]);
+  });
 });

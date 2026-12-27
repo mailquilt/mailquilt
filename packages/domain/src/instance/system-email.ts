@@ -1,3 +1,6 @@
+import { Option } from "effect";
+import { HttpClientRequest } from "effect/http";
+
 import type {
   BillingStatus,
   Plan,
@@ -117,8 +120,45 @@ const BODY_FONT =
 
 const PREHEADER_PADDING = "&#847;&zwnj;&nbsp;".repeat(40);
 
-const HTTP_ORIGIN =
-  /^(?<protocol>https?):\/\/(?<hostname>\[[0-9a-f:]+\]|[^/:?#@]+)(?<port>:\d+)?(?:[/?#].*)?$/iu;
+const HTTP_URL_FORBIDDEN_CHARS = /[\s\\]/u;
+
+const hasAsciiControlChar = (value: string) => {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.codePointAt(index);
+
+    if (code !== undefined && (code <= 0x1f || code === 0x7f)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const parseStrictHttpUrl = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (
+    trimmed === "" ||
+    HTTP_URL_FORBIDDEN_CHARS.test(trimmed) ||
+    hasAsciiControlChar(trimmed)
+  ) {
+    return null;
+  }
+
+  const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(trimmed));
+
+  if (Option.isNone(parsed)) {
+    return null;
+  }
+
+  const url = parsed.value;
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return null;
+  }
+
+  return { trimmed, url };
+};
 
 const PUBLIC_TLD = /^[a-z]{2,}$/u;
 
@@ -165,29 +205,28 @@ const isPublicHttpsHost = (hostname: string) => {
 };
 
 const logoUrlFromOrigin = (appOrigin?: string | null) => {
+  if (appOrigin === undefined || appOrigin === null) {
+    return null;
+  }
+
+  const parsed = parseStrictHttpUrl(appOrigin);
+
+  if (parsed === null) {
+    return null;
+  }
+
+  const { url } = parsed;
+
   if (
-    appOrigin === undefined ||
-    appOrigin === null ||
-    appOrigin.trim() === ""
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    !isPublicHttpsHost(url.hostname)
   ) {
     return null;
   }
 
-  const match = HTTP_ORIGIN.exec(appOrigin.trim());
-
-  if (match === null) {
-    return null;
-  }
-
-  const protocol = match.groups?.protocol?.toLowerCase() ?? "";
-  const hostname = match.groups?.hostname ?? "";
-  const port = match.groups?.port ?? "";
-
-  if (protocol !== "https" || !isPublicHttpsHost(hostname)) {
-    return null;
-  }
-
-  return `${protocol}://${hostname}${port}${EMAIL_LOGO_PATH}`;
+  return `${url.origin}${EMAIL_LOGO_PATH}`;
 };
 
 const roleWithArticle = (role: Role) => {
@@ -256,6 +295,7 @@ interface InkFrameEmailSpec {
   readonly headingMuted?: string;
   readonly bodyHtml: string;
   readonly section: ActionSection | DetailsSection | PlainSection;
+  readonly followUpSection?: ActionSection | undefined;
   readonly note: string;
   readonly appOrigin?: string | null | undefined;
   readonly footer?:
@@ -266,8 +306,11 @@ interface InkFrameEmailSpec {
     | undefined;
 }
 
-const safeActionHref = (url: string) =>
-  HTTP_ORIGIN.test(url.trim()) ? url.trim() : null;
+const safeActionHref = (url: string) => {
+  const parsed = parseStrictHttpUrl(url);
+
+  return parsed === null ? null : parsed.trimmed;
+};
 
 const renderActionSection = (section: ActionSection) => {
   const href = safeActionHref(section.url);
@@ -392,7 +435,11 @@ const renderInkFrameHtml = (spec: InkFrameEmailSpec) => {
       ? ""
       : ` <span class="mq-title-muted" style="color:#71717a;font-weight:600">${escapeHtml(spec.headingMuted)}</span>`;
 
-  const middleHtml = renderSection(spec.section);
+  const middleHtml = `${renderSection(spec.section)}${
+    spec.followUpSection === undefined
+      ? ""
+      : renderActionSection(spec.followUpSection)
+  }`;
 
   const noteTopBorder =
     spec.section.kind === "none"
@@ -781,29 +828,29 @@ export const campaignAutoPausedEmailContent = (input: {
     "No further emails will be sent for this campaign unless a member reviews the report and resumes sending."
   );
 
-  const actionHtml =
-    safeCampaignHref === null
-      ? ""
-      : renderActionSection({
-          buttonLabel: "Review campaign",
-          kind: "action",
-          url: safeCampaignHref,
-        });
-
-  const bodyHtml = `${escapeHtml(
+  const bodyHtml = escapeHtml(
     `Mailquilt automatically paused a sending campaign in ${input.organizationName} to protect your sender reputation.`
-  )}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+  );
 
   return {
     html: renderInkFrameHtml({
       appOrigin: input.appOrigin,
       bodyHtml,
+      followUpSection:
+        safeCampaignHref === null
+          ? undefined
+          : {
+              buttonLabel: "Review campaign",
+              kind: "action",
+              url: safeCampaignHref,
+            },
       heading: "Campaign paused",
       headingMuted: input.organizationName,
       note: "No further emails will be sent for this campaign unless a member reviews the report and resumes sending.",
       preheader: input.detail,
       section: {
-        kind: "none",
+        kind: "details",
+        rows,
       },
       title: subject,
     }),
@@ -911,29 +958,29 @@ export const sesHealthAlertEmailContent = (input: {
     textLines.push("", "Open Providers in Mailquilt:", "", safeProvidersHref);
   }
 
-  const actionHtml =
-    safeProvidersHref === null
-      ? ""
-      : renderActionSection({
-          buttonLabel: "Review provider connection",
-          kind: "action",
-          url: safeProvidersHref,
-        });
-
-  const bodyHtml = `${escapeHtml(
+  const bodyHtml = escapeHtml(
     `Mailquilt detected an Amazon SES account health change on ${input.connectionName} (${input.region}) in ${input.organizationName}.`
-  )}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+  );
 
   return {
     html: renderInkFrameHtml({
       appOrigin: input.appOrigin,
       bodyHtml,
+      followUpSection:
+        safeProvidersHref === null
+          ? undefined
+          : {
+              buttonLabel: "Review provider connection",
+              kind: "action",
+              url: safeProvidersHref,
+            },
       heading: "Amazon SES alert",
       headingMuted: input.organizationName,
       note: guidance,
       preheader: `${input.connectionName} (${input.region}): ${statusLabel}.`,
       section: {
-        kind: "none",
+        kind: "details",
+        rows,
       },
       title: subject,
     }),
@@ -980,28 +1027,28 @@ export const billingPaymentFailedEmailContent = (input: {
     textLines.push("", "Manage billing:", "", safeBillingHref);
   }
 
-  const actionHtml =
-    safeBillingHref === null
-      ? ""
-      : renderActionSection({
-          buttonLabel: "Update payment method",
-          kind: "action",
-          url: safeBillingHref,
-        });
-
-  const bodyHtml = `${escapeHtml(
+  const bodyHtml = escapeHtml(
     `We could not process your latest Mailquilt Cloud payment. Your sending stays active for ${PAST_DUE_GRACE_DAYS} days while you update your payment method.`
-  )}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+  );
 
   return {
     html: renderInkFrameHtml({
       appOrigin: input.appOrigin,
       bodyHtml,
+      followUpSection:
+        safeBillingHref === null
+          ? undefined
+          : {
+              buttonLabel: "Update payment method",
+              kind: "action",
+              url: safeBillingHref,
+            },
       heading: "Payment failed",
       note: `If unpaid after ${PAST_DUE_GRACE_DAYS} days, your organizations will move to read-only mode for ${READ_ONLY_RETENTION_DAYS} days before permanent deletion.`,
       preheader: `Update your payment method before ${input.graceEndsIso} to keep sending without interruption.`,
       section: {
-        kind: "none",
+        kind: "details",
+        rows,
       },
       title: subject,
     }),
@@ -1075,26 +1122,26 @@ export const billingReadOnlyReminderEmailContent = (input: {
     textLines.push("", "Reactivate or export your data:", "", safeBillingHref);
   }
 
-  const actionHtml =
-    safeBillingHref === null
-      ? ""
-      : renderActionSection({
-          buttonLabel: "Open billing settings",
-          kind: "action",
-          url: safeBillingHref,
-        });
-
-  const bodyHtml = `${escapeHtml(copy.body)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+  const bodyHtml = escapeHtml(copy.body);
 
   return {
     html: renderInkFrameHtml({
       appOrigin: input.appOrigin,
       bodyHtml,
+      followUpSection:
+        safeBillingHref === null
+          ? undefined
+          : {
+              buttonLabel: "Open billing settings",
+              kind: "action",
+              url: safeBillingHref,
+            },
       heading: copy.heading,
       note: "Resubscribing before the deletion date immediately restores full access to your organizations.",
       preheader: copy.body,
       section: {
-        kind: "none",
+        kind: "details",
+        rows,
       },
       title: subject,
     }),
@@ -1215,21 +1262,20 @@ export const billingUsageAlertEmailContent = (input: {
     "Mailquilt never silently auto-charges overages. Changes only happen when an owner confirms in Billing settings."
   );
 
-  const actionHtml =
-    safeBillingHref === null
-      ? ""
-      : renderActionSection({
-          buttonLabel: "Open billing settings",
-          kind: "action",
-          url: safeBillingHref,
-        });
-
-  const bodyHtml = `${escapeHtml(bodyText)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+  const bodyHtml = escapeHtml(bodyText);
 
   return {
     html: renderInkFrameHtml({
       appOrigin: input.appOrigin,
       bodyHtml,
+      followUpSection:
+        safeBillingHref === null
+          ? undefined
+          : {
+              buttonLabel: "Open billing settings",
+              kind: "action",
+              url: safeBillingHref,
+            },
       heading,
       note:
         input.plan === "agency" && input.scope === "organization"
@@ -1237,7 +1283,8 @@ export const billingUsageAlertEmailContent = (input: {
           : "Mailquilt never silently auto-charges overages. Plan upgrades, +1M burst packs, and +10M capacity blocks only apply when confirmed by an owner in Billing settings.",
       preheader: `${sentLabel} of ${allowanceLabel} emails sent in this billing period.`,
       section: {
-        kind: "none",
+        kind: "details",
+        rows,
       },
       title: subject,
     }),
@@ -1309,26 +1356,26 @@ export const billingHighVolumeVerificationEmailContent = (input: {
 
   textLines.push("", copy.note);
 
-  const actionHtml =
-    safeBillingHref === null
-      ? ""
-      : renderActionSection({
-          buttonLabel: "Open billing",
-          kind: "action",
-          url: safeBillingHref,
-        });
-
-  const bodyHtml = `${escapeHtml(copy.body)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+  const bodyHtml = escapeHtml(copy.body);
 
   return {
     html: renderInkFrameHtml({
       appOrigin: input.appOrigin,
       bodyHtml,
+      followUpSection:
+        safeBillingHref === null
+          ? undefined
+          : {
+              buttonLabel: "Open billing",
+              kind: "action",
+              url: safeBillingHref,
+            },
       heading: copy.heading,
       note: copy.note,
       preheader: copy.preheader,
       section: {
-        kind: "none",
+        kind: "details",
+        rows,
       },
       title: subject,
     }),
@@ -1400,7 +1447,7 @@ export const onboardingWelcomeEmailContent = (input: {
   const homeUrl = trimmedOrigin === "" ? null : safeActionHref(trimmedOrigin);
 
   const body =
-    "Your Mailquilt Cloud account is ready. Create your organization, connect your own sending provider (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP), and verify a sending domain to start sending.";
+    "Your Mailquilt Cloud account is ready. Create your organization, connect your own sending provider (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP), and verify a sending domain to start sending.";
 
   const textLines = ["Welcome to Mailquilt Cloud", "", body];
 
@@ -1665,21 +1712,20 @@ export const onboardingTrialEndingEmailContent = (input: {
 
   appendOnboardingTextFooter(textLines, input);
 
-  const actionHtml =
-    billingUrl === null
-      ? ""
-      : renderActionSection({
-          buttonLabel: "Open billing",
-          kind: "action",
-          url: billingUrl,
-        });
-
-  const bodyHtml = `${escapeHtml(body)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+  const bodyHtml = escapeHtml(body);
 
   return {
     html: renderInkFrameHtml({
       appOrigin: input.appOrigin,
       bodyHtml,
+      followUpSection:
+        billingUrl === null
+          ? undefined
+          : {
+              buttonLabel: "Open billing",
+              kind: "action",
+              url: billingUrl,
+            },
       footer: {
         postalAddress: input.postalAddress,
         unsubscribeUrl: input.unsubscribeUrl,
@@ -1691,7 +1737,8 @@ export const onboardingTrialEndingEmailContent = (input: {
           ? "Choose a plan in Billing to keep sending without interruption."
           : "Pick a plan in Billing anytime. Nothing is charged automatically.",
       section: {
-        kind: "none",
+        kind: "details",
+        rows,
       },
       title: subject,
     }),

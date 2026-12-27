@@ -56,7 +56,7 @@ const isValidVisualSnippetJson = (content: string) => {
   try {
     const parsed: unknown = JSON.parse(content);
 
-    return Predicate.isObject(parsed);
+    return Predicate.isObject(parsed) || Array.isArray(parsed);
   } catch {
     return false;
   }

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  billingHighVolumeVerificationEmailContent,
   billingPaymentFailedEmailContent,
   billingReadOnlyReminderEmailContent,
   billingUsageAlertEmailContent,
@@ -9,9 +10,12 @@ import {
   emailVerificationContent,
   invitationEmailContent,
   magicLinkEmailContent,
+  onboardingTrialEndingEmailContent,
+  onboardingWelcomeEmailContent,
   passwordResetEmailContent,
   providerTestEmailContent,
   securityAlertEmailContent,
+  sesHealthAlertEmailContent,
   systemMailerTestEmailContent,
 } from "./system-email.ts";
 
@@ -335,5 +339,84 @@ describe("system email rendering", () => {
       'href="https://app.mailquilt.example/billing"'
     );
     assert.include(reminder.text, "https://app.mailquilt.example/billing");
+  });
+
+  it('renders details/action tables outside <p class="mq-body">, rejects malformed URLs, and lists Lettermint in welcome copy', () => {
+    const samples = [
+      campaignAutoPausedEmailContent({
+        appOrigin: "https://app.mailquilt.example",
+        campaignSubject: "Spring",
+        campaignUrl: "https://app.mailquilt.example/campaigns/cmp_1",
+        detail: "Bounce spike",
+        organizationName: "Acme",
+        reason: "hard-bounce-rate",
+        remaining: 100,
+      }),
+      sesHealthAlertEmailContent({
+        appOrigin: "https://app.mailquilt.example",
+        connectionName: "Primary SES",
+        enforcementStatus: "PROBATION",
+        organizationName: "Acme",
+        providersUrl: "https://app.mailquilt.example/providers",
+        region: "us-east-1",
+        sendingEnabled: true,
+      }),
+      billingPaymentFailedEmailContent({
+        appOrigin: "https://app.mailquilt.example",
+        billingUrl: "https://app.mailquilt.example/billing",
+        graceEndsIso: "2026-12-30T00:00:00.000Z",
+      }),
+      billingReadOnlyReminderEmailContent({
+        appOrigin: "https://app.mailquilt.example",
+        billingUrl: "https://app.mailquilt.example/billing",
+        day: 1,
+        deleteAfterIso: "2027-01-15T00:00:00.000Z",
+      }),
+      billingUsageAlertEmailContent({
+        allowance: 100_000,
+        appOrigin: "https://app.mailquilt.example",
+        billingUrl: "https://app.mailquilt.example/billing",
+        organizationName: "Acme",
+        plan: "starter",
+        scope: "account",
+        sentCount: 85_000,
+        softBufferLimit: 110_000,
+        status: "active",
+        threshold: 80,
+      }),
+      billingHighVolumeVerificationEmailContent({
+        appOrigin: "https://app.mailquilt.example",
+        billingUrl: "https://app.mailquilt.example/billing",
+        outcome: "approved",
+      }),
+      onboardingTrialEndingEmailContent({
+        appOrigin: "https://app.mailquilt.example",
+        daysLeft: 3,
+      }),
+    ];
+
+    for (const email of samples) {
+      const bodyMatch = /<p class="mq-body"[^>]*>(?<inner>.*?)<\/p>/su.exec(
+        email.html
+      );
+
+      assert.isNotNull(bodyMatch);
+      assert.notInclude(bodyMatch?.groups?.inner ?? "", "<table");
+    }
+
+    const badOrigin = emailVerificationContent({
+      appOrigin: "https://app.mailquilt.example\\evil",
+      url: "https://app.mailquilt.example/verify\nbad",
+    });
+
+    assert.notInclude(badOrigin.html, EMAIL_LOGO_PATH);
+    assert.notInclude(badOrigin.html, 'class="mq-btn-link"');
+
+    const welcome = onboardingWelcomeEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+    });
+
+    assert.include(welcome.text, "Lettermint");
+    assert.include(welcome.html, "Lettermint");
   });
 });
