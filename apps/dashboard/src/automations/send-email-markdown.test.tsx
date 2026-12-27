@@ -584,4 +584,190 @@ describe("Automation Send Step native Markdown authoring", () => {
       ).toBeNull();
     });
   });
+
+  it("shows an inline error banner instead of throwing when copying a Markdown template exceeding 256 KB", async () => {
+    const oversizedMarkdownTemplate = {
+      ...MARKDOWN_TEMPLATE,
+      id: "tpl_01h455vb4pex5vsknk084sn03n",
+      markdown: "x".repeat(MAX_AUTOMATION_SEND_MARKDOWN_BYTES + 2048),
+      name: "Oversized markdown template",
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get("*/api/organizations/:organizationId/templates", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [oversizedMarkdownTemplate],
+          total: 1,
+        })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/templates/${oversizedMarkdownTemplate.id}`,
+        () => HttpResponse.json(oversizedMarkdownTemplate)
+      ),
+      ...commonAutomationHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={BRANDED_ORG}
+        search={{}}
+      />
+    );
+
+    const inspector = await openSendStepInspector();
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Copy template" })
+    );
+
+    const picker = await screen.findByRole("dialog", {
+      name: "Copy from template",
+    });
+
+    fireEvent.click(
+      await within(picker).findByRole("button", {
+        name: /Oversized markdown template/u,
+      })
+    );
+
+    await within(picker).findByRole("alert");
+    expect({
+      alertText: within(picker).getByRole("alert").textContent,
+      dialogStillOpen:
+        screen.queryByRole("dialog", { name: "Copy from template" }) !== null,
+      markdownChipShown: within(inspector).queryByText("Markdown") !== null,
+    }).toStrictEqual({
+      alertText:
+        "“Oversized markdown template” has Markdown content that exceeds the 256 KB limit or contains invalid characters.",
+      dialogStillOpen: true,
+      markdownChipShown: false,
+    });
+  });
+
+  it("prompts before discarding edited HTML on HTML to Markdown and before overwriting unmodified HTML on Markdown to HTML", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonAutomationHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={BRANDED_ORG}
+        search={{}}
+      />
+    );
+
+    const inspector = await openSendStepInspector();
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Edit email" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    const htmlArea =
+      within(dialog).getByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    fireEvent.change(htmlArea, {
+      target: { value: "<p>Unsaved custom HTML</p>" },
+    });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Markdown" }));
+
+    const confirmHtmlToMd = await within(dialog).findByRole("alertdialog");
+
+    fireEvent.click(
+      within(confirmHtmlToMd).getByRole("button", { name: "Stay in HTML" })
+    );
+
+    expect(
+      within(dialog).getByLabelText<HTMLTextAreaElement>("Email HTML").value
+    ).toBe("<p>Unsaved custom HTML</p>");
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Markdown" }));
+
+    const confirmHtmlToMdAgain = await within(dialog).findByRole("alertdialog");
+
+    fireEvent.click(
+      within(confirmHtmlToMdAgain).getByRole("button", {
+        name: "Switch to Markdown",
+      })
+    );
+
+    await expect(
+      within(dialog).findByLabelText<HTMLTextAreaElement>("Email Markdown")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    const discardBar = await within(dialog).findByRole("alertdialog");
+
+    fireEvent.click(
+      within(discardBar).getByRole("button", { name: "Discard changes" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Edit email content" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Edit email" })
+    );
+
+    const reopened = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    fireEvent.click(within(reopened).getByRole("tab", { name: "Markdown" }));
+
+    const mdArea =
+      await within(reopened).findByLabelText<HTMLTextAreaElement>(
+        "Email Markdown"
+      );
+
+    fireEvent.change(mdArea, { target: { value: "# Replacement draft" } });
+    fireEvent.click(within(reopened).getByRole("tab", { name: "HTML" }));
+
+    const confirmMdToHtml = await within(reopened).findByRole("alertdialog");
+
+    fireEvent.click(
+      within(confirmMdToHtml).getByRole("button", { name: "Stay in Markdown" })
+    );
+
+    expect(
+      within(reopened).getByLabelText<HTMLTextAreaElement>("Email Markdown")
+        .value
+    ).toBe("# Replacement draft");
+
+    fireEvent.click(within(reopened).getByRole("tab", { name: "HTML" }));
+
+    const confirmMdToHtmlAgain =
+      await within(reopened).findByRole("alertdialog");
+
+    fireEvent.click(
+      within(confirmMdToHtmlAgain).getByRole("button", { name: "Replace HTML" })
+    );
+
+    const nextHtmlArea =
+      await within(reopened).findByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    expect(nextHtmlArea.value).toContain("Replacement draft");
+  });
 });

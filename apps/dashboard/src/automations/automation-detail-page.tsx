@@ -6,6 +6,7 @@ import {
   Input,
   LinkButton,
 } from "@cloudflare/kumo";
+import { AutomationDraftSchema } from "@repo/domain";
 import type {
   Automation,
   AutomationDefinition,
@@ -18,6 +19,7 @@ import type {
   StepId,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { Result, Schema } from "effect";
 import {
   useCallback,
   useEffect,
@@ -105,6 +107,10 @@ import {
 import { FlowchartCanvas } from "./flowchart-canvas.tsx";
 import { StepInspector } from "./step-inspector.tsx";
 import type { InspectorTarget } from "./step-inspector.tsx";
+
+const decodeAutomationName = Schema.decodeUnknownResult(
+  AutomationDraftSchema.fields.name
+);
 
 interface ServerBannerError {
   readonly linkHref?: "/domains" | "/settings" | "/settings/tracking-domain";
@@ -415,21 +421,19 @@ const RenameDialog = ({
             return;
           }
 
-          const trimmed = name.trim();
+          const parsedName = decodeAutomationName(name);
 
-          if (trimmed === "") {
-            setError("Enter an automation name.");
+          if (Result.isFailure(parsedName)) {
+            setError(
+              parsedName.failure.message.split("\n")[0] ??
+                "Enter an automation name."
+            );
             inputRef.current?.focus();
 
             return;
           }
 
-          if (trimmed.length > 100) {
-            setError("Use at most 100 characters.");
-            inputRef.current?.focus();
-
-            return;
-          }
+          const trimmed = parsedName.success;
 
           if (trimmed === currentName) {
             onOpenChange(false);
@@ -1674,8 +1678,8 @@ const AutomationDetailWorkspace = ({
   );
 
   const hasUnpublishedChanges = useMemo(
-    () => isDirty || hasUnpublishedVersionChanges(automation, draftDefinition),
-    [automation, draftDefinition, isDirty]
+    () => hasUnpublishedVersionChanges(automation, draftDefinition),
+    [automation, draftDefinition]
   );
 
   const canPublish = useMemo(
@@ -1900,19 +1904,21 @@ const AutomationDetailWorkspace = ({
       return;
     }
 
-    if (kind === "exit") {
-      const impact = getExitInsertionImpact(draftDefinition, slot);
+    runOrPromptInspectorLeave(() => {
+      if (kind === "exit") {
+        const impact = getExitInsertionImpact(draftDefinition, slot);
 
-      if (impact.prunedCount > 0) {
-        insertExitFinalFocusRef.current = triggerEl ?? null;
-        setPendingExitInsert({ impact, slot });
-        insertExitDialog.setOpen(true);
+        if (impact.prunedCount > 0) {
+          insertExitFinalFocusRef.current = triggerEl ?? null;
+          setPendingExitInsert({ impact, slot });
+          insertExitDialog.setOpen(true);
 
-        return;
+          return;
+        }
       }
-    }
 
-    performInsertStep(slot, kind);
+      performInsertStep(slot, kind);
+    });
   };
 
   const handleUpdateTrigger = (nextTrigger: AutomationTrigger) => {
@@ -2030,17 +2036,22 @@ const AutomationDetailWorkspace = ({
     }
 
     try {
+      const submittedGeneration = draftGenerationRef.current;
+
       const updated = await update.mutateAsync({
         definition: draftDefinition,
         name: draftName,
         providerConnectionId: draftProviderConnectionId,
       });
 
-      commitServerDefinition(
-        updated.name,
-        updated.draftDefinition,
-        updated.providerConnectionId
-      );
+      if (draftGenerationRef.current === submittedGeneration) {
+        commitServerDefinition(
+          updated.name,
+          updated.draftDefinition,
+          updated.providerConnectionId
+        );
+      }
+
       toasts.add({ title: "Saved automation draft" });
     } catch (error) {
       if (error instanceof Error) {
@@ -2078,6 +2089,8 @@ const AutomationDetailWorkspace = ({
     }
 
     try {
+      let submittedGeneration = draftGenerationRef.current;
+
       if (isDirty) {
         const saved = await update.mutateAsync({
           definition: draftDefinition,
@@ -2085,19 +2098,25 @@ const AutomationDetailWorkspace = ({
           providerConnectionId: draftProviderConnectionId,
         });
 
-        commitServerDefinition(
-          saved.name,
-          saved.draftDefinition,
-          saved.providerConnectionId
-        );
+        if (draftGenerationRef.current === submittedGeneration) {
+          commitServerDefinition(
+            saved.name,
+            saved.draftDefinition,
+            saved.providerConnectionId
+          );
+          submittedGeneration = draftGenerationRef.current;
+        }
       }
 
       const published = await publish.mutateAsync();
-      commitServerDefinition(
-        published.name,
-        published.draftDefinition,
-        published.providerConnectionId
-      );
+
+      if (draftGenerationRef.current === submittedGeneration) {
+        commitServerDefinition(
+          published.name,
+          published.draftDefinition,
+          published.providerConnectionId
+        );
+      }
 
       const ver = published.publishedVersion?.versionNumber;
 
@@ -2716,6 +2735,7 @@ export const AutomationDetailPage = ({
       <PageFrame>
         <TableRegion bordered label="Automation">
           <LoadFailed
+            headingLevel="h1"
             onRetry={() => {
               void automationQuery.refetch();
             }}
@@ -2740,6 +2760,7 @@ export const AutomationDetailPage = ({
               </LinkButton>
             }
             description="This automation may have been deleted or belongs to a different organization."
+            headingLevel="h1"
             title="Automation not found"
           />
         </TableRegion>
@@ -2769,6 +2790,7 @@ export const AutomationDetailPage = ({
         <TableRegion bordered label="Automation">
           <LoadFailed
             description={`Mailquilt couldn’t load ${failedNames} needed to open this automation. Check your connection, then try again.`}
+            headingLevel="h1"
             onRetry={() => {
               for (const { query } of failedSupporting) {
                 void query.refetch();

@@ -341,6 +341,23 @@ describe("automation blueprints catalog", () => {
     expect(
       buildAutomationBlueprintDraft({
         blueprintId: "product-onboarding",
+        eventName: "signed_up",
+        listId: "",
+        name: "Welcome\0series",
+        organizationName: "Northstar",
+        providerConnection: null,
+        tagId: "",
+        targetTagId: "",
+      })
+    ).toStrictEqual({
+      error: "Text cannot contain NUL characters.",
+      field: "name",
+      ok: false,
+    });
+
+    expect(
+      buildAutomationBlueprintDraft({
+        blueprintId: "product-onboarding",
         eventName: "Invalid Event!",
         listId: "",
         name: "Product onboarding drip",

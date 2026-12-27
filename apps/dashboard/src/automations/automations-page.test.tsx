@@ -1138,4 +1138,51 @@ describe("automations starter blueprints", () => {
       secondResumeDisabled: null,
     });
   });
+
+  it("rejects NUL characters in NewAutomationDialog via AutomationName without sending a request", async () => {
+    let postCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([ACTIVE_SUMMARY])
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([LIST_ROAST])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([TAG_ENGAGED])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([DEFAULT_PROVIDER])
+      ),
+      http.post("*/api/organizations/:organizationId/automations", () => {
+        postCalls += 1;
+
+        return HttpResponse.json(ACTIVE_SUMMARY, { status: 201 });
+      })
+    );
+
+    renderWithOrganizations(<AutomationsPage organization={organization} />);
+    await screen.findByText("New contact welcome");
+
+    fireEvent.click(screen.getByRole("button", { name: "New automation" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "New automation",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Automation name"), {
+      target: { value: "Bad\0name" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create automation" })
+    );
+
+    await within(dialog).findByText("Text cannot contain NUL characters.");
+    expect(postCalls).toBe(0);
+  });
 });

@@ -13,6 +13,7 @@ import type {
 } from "@mailquilt/editor";
 import "@mailquilt/editor/react";
 import {
+  AutomationSendStepMarkdown,
   CampaignHtml,
   campaignHtmlBytes,
   MailAddress,
@@ -499,11 +500,19 @@ const markdownSaveValidationError = ({
   return null;
 };
 
+const decodeSendStepMarkdown = Schema.decodeUnknownOption(
+  AutomationSendStepMarkdown
+);
+
 type PendingEditorConfirm =
   | { readonly kind: "discard" }
   | {
+      readonly kind: "switch-to-html";
+      readonly reason: "markdown-overwrites-html";
+    }
+  | {
       readonly kind: "switch-to-markdown";
-      readonly reason: "html-from-visual" | "visual-design";
+      readonly reason: "html-edits" | "html-from-visual" | "visual-design";
     }
   | {
       readonly kind: "switch-to-visual";
@@ -520,7 +529,25 @@ const confirmCopyFor = (pending: PendingEditorConfirm) => {
     };
   }
 
+  if (pending.kind === "switch-to-html") {
+    return {
+      body: "Switching to HTML compiles your Markdown and replaces the existing HTML.",
+      cancelLabel: "Stay in Markdown",
+      confirmLabel: "Replace HTML",
+      title: "Replace HTML with compiled Markdown?",
+    };
+  }
+
   if (pending.kind === "switch-to-markdown") {
+    if (pending.reason === "html-edits") {
+      return {
+        body: "Switching to Markdown will replace your HTML edits when you apply changes or switch back to HTML.",
+        cancelLabel: "Stay in HTML",
+        confirmLabel: "Switch to Markdown",
+        title: "Switch from HTML to Markdown?",
+      };
+    }
+
     return {
       body: "Switching to Markdown detaches the visual design. Applying changes in Markdown mode will replace your visual email.",
       cancelLabel:
@@ -713,6 +740,104 @@ const TemplatePickerBody = ({
   );
 };
 
+interface PickedTemplateContent {
+  readonly document: BlocksDocument | null;
+  readonly format: AutomationSendFormat;
+  readonly html: string;
+  readonly markdown: string | null;
+  readonly subject: string | null;
+  readonly templateName: string;
+  readonly text: string | null;
+}
+
+const resolvePickedTemplateContent = (
+  full: Template,
+  organization: Organization
+) => {
+  if (full.format === "markdown" && full.markdown !== null) {
+    const decodedMarkdown = decodeSendStepMarkdown(full.markdown);
+
+    if (Option.isNone(decodedMarkdown)) {
+      return {
+        error: `“${full.name}” has Markdown content that exceeds the 256 KB limit or contains invalid characters.`,
+        ok: false as const,
+      };
+    }
+
+    const renderedHtml = renderMarkdownEmailHtml(decodedMarkdown.value, {
+      brandKit: organization.brandKit,
+      organizationName: organization.name,
+    });
+
+    const decodedHtml = decodeCampaignHtml(renderedHtml);
+
+    if (Option.isNone(decodedHtml)) {
+      return {
+        error: `“${full.name}” renders to more than 256 KB of HTML with your brand kit and can’t be copied into a send step.`,
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      picked: {
+        document: null,
+        format: "markdown",
+        html: decodedHtml.value,
+        markdown: decodedMarkdown.value,
+        subject: full.subject,
+        templateName: full.name,
+        text: full.text,
+      } satisfies PickedTemplateContent,
+    };
+  }
+
+  let blocksDocument: BlocksDocument | null = null;
+
+  if (full.format === "visual" && full.document !== null) {
+    const loaded = loadBlocksDocument(full.document);
+
+    if (loaded.ok) {
+      blocksDocument = loaded.document;
+    }
+  }
+
+  return {
+    ok: true as const,
+    picked: {
+      document: blocksDocument,
+      format: "html",
+      html: full.html,
+      markdown: null,
+      subject: full.subject,
+      templateName: full.name,
+      text: full.text,
+    } satisfies PickedTemplateContent,
+  };
+};
+
+const formatTemplatePickError = (
+  contentError: string | null,
+  error: Error | null,
+  templateName: string | undefined
+) => {
+  if (contentError !== null) {
+    return contentError;
+  }
+
+  if (error === null) {
+    return null;
+  }
+
+  return matchApiError(error, {
+    fallback: `Mailquilt couldn’t load “${templateName ?? "this template"}”. Check your connection, then try again.`,
+    overrides: {
+      SignInRequired: "Your session expired. Sign in again to pick a template.",
+      TemplateNotFound: "This template was deleted.",
+    },
+  });
+};
+
 /**
  * Dialog that picks an Organization Template and copies its subject, HTML,
  * plain text, and optional visual document into a Send email Step.
@@ -743,8 +868,18 @@ export const SendStepTemplatePickerDialog = ({
   const [search, setSearch] = useState<TemplateSearch>({});
   const templates = useTemplatePage(organization.id, search, { enabled: open });
   const [query, setQuery] = useState("");
+  const [contentError, setContentError] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
   const searchRef = useRef<HTMLInputElement>(null);
   const dialogBodyRef = useRef<HTMLDivElement>(null);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+
+    if (open) {
+      setContentError(null);
+    }
+  }
 
   const templateList = templates.data?.templates;
 
@@ -776,48 +911,26 @@ export const SendStepTemplatePickerDialog = ({
         })
       ),
     onError: (error) => {
+      setContentError(null);
+
       if (isApiErrorTag(error, "TemplateNotFound")) {
         void templates.refetch();
       }
     },
+    onMutate: () => {
+      setContentError(null);
+    },
     onSuccess: (full: Template) => {
-      if (full.format === "markdown" && full.markdown !== null) {
-        onPicked({
-          document: null,
-          format: "markdown",
-          html: renderMarkdownEmailHtml(full.markdown, {
-            brandKit: organization.brandKit,
-            organizationName: organization.name,
-          }),
-          markdown: full.markdown,
-          subject: full.subject,
-          templateName: full.name,
-          text: full.text,
-        });
-        onOpenChange(false);
+      const resolved = resolvePickedTemplateContent(full, organization);
+
+      if (!resolved.ok) {
+        setContentError(resolved.error);
 
         return;
       }
 
-      let blocksDocument: BlocksDocument | null = null;
-
-      if (full.format === "visual" && full.document !== null) {
-        const loaded = loadBlocksDocument(full.document);
-
-        if (loaded.ok) {
-          blocksDocument = loaded.document;
-        }
-      }
-
-      onPicked({
-        document: blocksDocument,
-        format: "html",
-        html: full.html,
-        markdown: null,
-        subject: full.subject,
-        templateName: full.name,
-        text: full.text,
-      });
+      setContentError(null);
+      onPicked(resolved.picked);
       onOpenChange(false);
     },
   });
@@ -834,17 +947,11 @@ export const SendStepTemplatePickerDialog = ({
     ? (pickTemplate.variables?.templateId ?? null)
     : null;
 
-  const pickError =
-    pickTemplate.error === null
-      ? null
-      : matchApiError(pickTemplate.error, {
-          fallback: `Mailquilt couldn’t load “${pickTemplate.variables?.templateName ?? "this template"}”. Check your connection, then try again.`,
-          overrides: {
-            SignInRequired:
-              "Your session expired. Sign in again to pick a template.",
-            TemplateNotFound: "This template was deleted.",
-          },
-        });
+  const pickError = formatTemplatePickError(
+    contentError,
+    pickTemplate.error,
+    pickTemplate.variables?.templateName
+  );
 
   const page = templates.data;
   const templatesFailed = failedWithoutRealData(templates);
@@ -1379,6 +1486,7 @@ const VisualSurface = ({
   editorRef,
   fields,
   onChangeDocument,
+  onClearError,
   onError,
   organization,
   subject,
@@ -1387,6 +1495,7 @@ const VisualSurface = ({
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly fields: readonly ContactField[];
   readonly onChangeDocument: (doc: BlocksDocument) => void;
+  readonly onClearError: () => void;
   readonly onError: (message: string) => void;
   readonly organization: Organization;
   readonly subject: string;
@@ -1523,7 +1632,10 @@ const VisualSurface = ({
       <div className="flex min-h-96 items-center justify-center px-5 py-4">
         <LoadFailed
           description={loadError}
-          onRetry={() => setLoadError(null)}
+          onRetry={() => {
+            onClearError();
+            setLoadError(null);
+          }}
           retrying={false}
           title="The visual editor didn’t load"
         />
@@ -2197,6 +2309,7 @@ const EditorDialogBody = ({
   onChangeHtml,
   onChangeMarkdown,
   onChangeText,
+  onClearVisualError,
   onVisualError,
   organization,
   step,
@@ -2230,6 +2343,7 @@ const EditorDialogBody = ({
   readonly onChangeHtml: (value: string) => void;
   readonly onChangeMarkdown: (value: string) => void;
   readonly onChangeText: (value: string) => void;
+  readonly onClearVisualError: () => void;
   readonly onVisualError: (message: string) => void;
   readonly organization: Organization;
   readonly step: AutomationSendStep;
@@ -2247,6 +2361,7 @@ const EditorDialogBody = ({
         editorRef={editorRef}
         fields={fields}
         onChangeDocument={onChangeDoc}
+        onClearError={onClearVisualError}
         onError={onVisualError}
         organization={organization}
         subject={step.subject}
@@ -2376,6 +2491,7 @@ export const SendStepEmailEditorDialog = ({
   const [markdown, setMarkdown] = useState(initialMarkdown);
   const [text, setText] = useState(step.text ?? "");
   const [htmlEditedSinceExport, setHtmlEditedSinceExport] = useState(false);
+  const [discardedHtmlOnSwitch, setDiscardedHtmlOnSwitch] = useState(false);
   const [textEditedSinceExport, setTextEditedSinceExport] = useState(false);
 
   const [doc, setDoc] = useState<BlocksDocument>(
@@ -2400,6 +2516,7 @@ export const SendStepEmailEditorDialog = ({
     setMarkdown(initialMarkdown);
     setText(step.text ?? "");
     setHtmlEditedSinceExport(false);
+    setDiscardedHtmlOnSwitch(false);
     setTextEditedSinceExport(false);
     setDoc(initialDocument ?? createEmail());
     setSaving(false);
@@ -2633,6 +2750,7 @@ export const SendStepEmailEditorDialog = ({
     }
 
     setHtmlEditedSinceExport(false);
+    setDiscardedHtmlOnSwitch(false);
     setTextEditedSinceExport(false);
     setEditorMode("visual");
     clearErrors();
@@ -2654,16 +2772,35 @@ export const SendStepEmailEditorDialog = ({
     }
 
     if (editorMode === "markdown") {
-      if (markdown.trim() !== "") {
-        const rendered = renderMarkdownEmailHtml(markdown, {
-          brandKit: organization.brandKit,
-          organizationName: organization.name,
+      const rendered =
+        markdown.trim() === ""
+          ? ""
+          : renderMarkdownEmailHtml(markdown, {
+              brandKit: organization.brandKit,
+              organizationName: organization.name,
+            });
+
+      if (
+        markdown.trim() !== "" &&
+        html.trim() !== "" &&
+        html !== rendered &&
+        initialFormat !== "markdown" &&
+        !discardedHtmlOnSwitch
+      ) {
+        rememberConfirmTrigger();
+        setPendingConfirm({
+          kind: "switch-to-html",
+          reason: "markdown-overwrites-html",
         });
 
-        setHtml(rendered);
-        setHtmlEditedSinceExport(true);
+        return;
       }
 
+      if (rendered !== "") {
+        setHtml(rendered);
+      }
+
+      setDiscardedHtmlOnSwitch(false);
       pendingFocusRef.current = fromKeyboard ? "html-tab" : "html-textarea";
       setEditorMode("html");
       clearErrors();
@@ -2714,6 +2851,16 @@ export const SendStepEmailEditorDialog = ({
       setPendingConfirm({
         kind: "switch-to-markdown",
         reason: editorMode === "visual" ? "visual-design" : "html-from-visual",
+      });
+
+      return;
+    }
+
+    if (htmlEditedSinceExport && html.trim() !== "") {
+      rememberConfirmTrigger();
+      setPendingConfirm({
+        kind: "switch-to-markdown",
+        reason: "html-edits",
       });
 
       return;
@@ -2780,7 +2927,29 @@ export const SendStepEmailEditorDialog = ({
     if (pendingConfirm.kind === "switch-to-markdown") {
       confirmReturnFocusRef.current = null;
       setPendingConfirm(null);
+      setDiscardedHtmlOnSwitch(true);
       enterMarkdownMode(false);
+
+      return;
+    }
+
+    if (pendingConfirm.kind === "switch-to-html") {
+      confirmReturnFocusRef.current = null;
+      setPendingConfirm(null);
+
+      if (markdown.trim() !== "") {
+        setHtml(
+          renderMarkdownEmailHtml(markdown, {
+            brandKit: organization.brandKit,
+            organizationName: organization.name,
+          })
+        );
+      }
+
+      setDiscardedHtmlOnSwitch(false);
+      pendingFocusRef.current = "html-textarea";
+      setEditorMode("html");
+      clearErrors();
 
       return;
     }
@@ -3017,7 +3186,10 @@ export const SendStepEmailEditorDialog = ({
             markdownSizeKb={markdownSizeKb}
             markdownTextareaRef={markdownTextareaRef}
             nextText={nextText}
-            onChangeDoc={setDoc}
+            onChangeDoc={(nextDoc) => {
+              setDoc(nextDoc);
+              setVisualError(null);
+            }}
             onChangeHtml={(value) => {
               setHtml(value);
               setHtmlEditedSinceExport(true);
@@ -3032,6 +3204,7 @@ export const SendStepEmailEditorDialog = ({
               setTextEditedSinceExport(true);
               setTextError(null);
             }}
+            onClearVisualError={() => setVisualError(null)}
             onVisualError={setVisualError}
             organization={organization}
             step={step}

@@ -18,6 +18,7 @@ import {
   ACTIVE_AUTOMATION,
   AUT_ID,
   AUTOMATION_ORGANIZATION as organization,
+  commonAutomationHandlers,
 } from "./test-automations.ts";
 
 const RUN_FAILED = {
@@ -989,5 +990,55 @@ describe("step inspector event suggestions", () => {
     } finally {
       window.happyDOM?.setViewport({ height: 768, width: 1024 });
     }
+  });
+
+  it("clears runId from search when paginating runs", async () => {
+    const searchUpdates: AutomationDetailSearch[] = [];
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: RUN_FAILED.id,
+            previous: null,
+            runs: [RUN_FAILED],
+            start: 0,
+            total: 2,
+            versions: [],
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/${RUN_FAILED.id}/steps`,
+        () => HttpResponse.json([])
+      ),
+      ...commonAutomationHandlers()
+    );
+
+    renderWithOrganizations(
+      <RunsHarness
+        initialSearch={{
+          runId: AutomationRunIdSchema.make(RUN_FAILED.id),
+          tab: "runs",
+        }}
+        onSearch={(next) => {
+          searchUpdates.push(next);
+        }}
+      />
+    );
+
+    const nextBtn = await screen.findByRole("button", { name: "Next page" });
+    fireEvent.click(nextBtn);
+
+    await waitFor(() => {
+      expect(searchUpdates.at(-1)).toMatchObject({
+        after: RUN_FAILED.id,
+        runId: undefined,
+      });
+    });
   });
 });

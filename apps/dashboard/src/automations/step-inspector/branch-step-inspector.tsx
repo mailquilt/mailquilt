@@ -904,24 +904,28 @@ export const BranchStepInspectorBody = ({
   );
 
   const handleConditionKindChange = (nextKind: BranchConditionKind) => {
-    const fallbackSendId = earlierSends.at(-1)?.id ?? step.id;
+    if (nextKind === "clicked_step" || nextKind === "opened_step") {
+      const targetSend = earlierSends.at(-1);
 
-    if (nextKind === "clicked_step") {
-      onChange({
-        ...step,
-        condition: { kind: "clicked_step", stepId: fallbackSendId, url: null },
-      });
+      if (targetSend === undefined) {
+        return;
+      }
 
-      return;
-    }
+      if (nextKind === "clicked_step") {
+        onChange({
+          ...step,
+          condition: { kind: "clicked_step", stepId: targetSend.id, url: null },
+        });
 
-    if (nextKind === "opened_step") {
+        return;
+      }
+
       onChange({
         ...step,
         condition: {
           excludeMachineOpens: true,
           kind: "opened_step",
-          stepId: fallbackSendId,
+          stepId: targetSend.id,
         },
       });
 
@@ -980,7 +984,14 @@ export const BranchStepInspectorBody = ({
         value={step.condition.kind}
       >
         {BRANCH_CONDITION_KINDS.map((kind) => (
-          <LabeledSelect.Option key={kind} value={kind}>
+          <LabeledSelect.Option
+            disabled={
+              earlierSends.length === 0 &&
+              (kind === "clicked_step" || kind === "opened_step")
+            }
+            key={kind}
+            value={kind}
+          >
             {BRANCH_CONDITION_LABELS[kind]}
           </LabeledSelect.Option>
         ))}

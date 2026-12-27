@@ -1,4 +1,5 @@
 import {
+  AutomationDraftSchema,
   CampaignHtml,
   CampaignSubject,
   escapeHtml,
@@ -15,7 +16,11 @@ import type {
   ProviderConnection,
   Tag,
 } from "@repo/domain";
-import { Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
+
+const decodeAutomationName = Schema.decodeUnknownResult(
+  AutomationDraftSchema.fields.name
+);
 
 type AutomationBlueprintGroupId = "audience" | "lifecycle";
 
@@ -632,23 +637,19 @@ export const buildAutomationBlueprintDraft = ({
   readonly tagId: string;
   readonly targetTagId: string;
 }) => {
-  const trimmedName = name.trim();
+  const parsedName = decodeAutomationName(name);
 
-  if (trimmedName === "") {
+  if (Result.isFailure(parsedName)) {
     return {
-      error: "Enter an automation name.",
+      error:
+        parsedName.failure.message.split("\n")[0] ??
+        "Enter an automation name.",
       field: "name" as const,
       ok: false as const,
     };
   }
 
-  if (trimmedName.length > 100) {
-    return {
-      error: "Use at most 100 characters.",
-      field: "name" as const,
-      ok: false as const,
-    };
-  }
+  const trimmedName = parsedName.success;
 
   const fromEmail = providerConnection?.from.email ?? FALLBACK_FROM_EMAIL;
   const fromName = providerConnection?.from.name ?? null;

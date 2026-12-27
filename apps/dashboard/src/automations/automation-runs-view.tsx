@@ -305,7 +305,7 @@ const RunInspectorHeader = ({
         <Breakable value={run.contactEmail} />
       </h2>
       <Link
-        className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        className="mt-1 inline-flex min-h-6 items-center gap-1 text-xs font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
         params={{ contactId: run.contactId }}
         to="/contacts/$contactId"
       >
@@ -731,7 +731,7 @@ const RunsFiltersForm = ({
         <div className="w-full sm:w-36">
           <LabeledSelect
             aria-label="Filter by status"
-            className="w-full"
+            className="w-full pointer-coarse:h-11"
             items={RUN_STATUS_ITEMS}
             onValueChange={(value) => {
               if (!Predicate.isString(value)) {
@@ -766,7 +766,7 @@ const RunsFiltersForm = ({
           <div className="w-full sm:w-36">
             <LabeledSelect
               aria-label="Filter by version"
-              className="w-full"
+              className="w-full pointer-coarse:h-11"
               items={versionItems}
               onValueChange={(value) => {
                 if (!Predicate.isString(value)) {
@@ -819,7 +819,7 @@ const RunsFiltersForm = ({
         <div className="w-full sm:w-44">
           <LabeledSelect
             aria-label="Filter by step"
-            className="w-full"
+            className="w-full pointer-coarse:h-11"
             items={stepItems}
             onValueChange={(value) => {
               if (!Predicate.isString(value)) {
@@ -915,7 +915,7 @@ const RunsEmptyView = ({
     <TableRegion bordered label="Automation runs">
       <EmptyState
         actions={
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <>
             <Button onClick={onBackToFlow} type="button" variant="primary">
               Back to flow
             </Button>
@@ -932,7 +932,7 @@ const RunsEmptyView = ({
                 Refresh
               </span>
             </BusyButton>
-          </div>
+          </>
         }
         description={
           isDraft
@@ -1176,6 +1176,7 @@ export const AutomationRunsView = ({
                     ...search,
                     after: "after" in cursor ? cursor.after : undefined,
                     before: "before" in cursor ? cursor.before : undefined,
+                    runId: undefined,
                   });
                 }}
                 previous={page.previous}

@@ -102,6 +102,7 @@ export const automationErrorMessage = (error: Error, fallback: string) =>
       AutomationVersionNotFound: "That automation version could not be found.",
       ContactFieldNotFound:
         "One of the referenced contact fields no longer exists.",
+      ContactNotFound: "This contact no longer exists.",
       DnsLookupFailed:
         "Mailquilt could not verify your sending domain DNS records right now. Try again shortly.",
       InsufficientScope:
@@ -333,6 +334,16 @@ export const useArchiveAutomation = (organizationId: OrganizationId) => {
       await syncAutomationCache(queryClient, organizationId, archived);
       void queryClient.invalidateQueries({
         queryKey: runsKey(organizationId, archived.id),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [
+          ...automationsKey(organizationId),
+          "step-counts",
+          archived.id,
+        ],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...automationsKey(organizationId), "run-steps", archived.id],
       });
     },
   });

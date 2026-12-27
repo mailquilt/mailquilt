@@ -7,7 +7,12 @@ import {
   Input,
   LinkButton,
 } from "@cloudflare/kumo";
-import { EventName, ListIdSchema, TagIdSchema } from "@repo/domain";
+import {
+  AutomationDraftSchema,
+  EventName,
+  ListIdSchema,
+  TagIdSchema,
+} from "@repo/domain";
 import type {
   AutomationSummary,
   AutomationTrigger,
@@ -18,7 +23,7 @@ import type {
   Tag,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Option, Predicate, Schema } from "effect";
+import { Option, Predicate, Result, Schema } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -70,6 +75,10 @@ import {
   isValidHttpUrl,
   triggerUrlErrorMessage,
 } from "./step-inspector/shared.tsx";
+
+const decodeAutomationName = Schema.decodeUnknownResult(
+  AutomationDraftSchema.fields.name
+);
 
 const DESCRIPTION =
   "Multi-step flows that respond to triggers and send email through your own provider.";
@@ -717,21 +726,18 @@ const NewAutomationDialog = ({
       return;
     }
 
-    const trimmedName = name.trim();
+    const parsedName = decodeAutomationName(name);
 
-    if (trimmedName === "") {
-      setNameError("Enter an automation name.");
+    if (Result.isFailure(parsedName)) {
+      setNameError(
+        parsedName.failure.message.split("\n")[0] ?? "Enter an automation name."
+      );
       nameRef.current?.focus();
 
       return;
     }
 
-    if (trimmedName.length > 100) {
-      setNameError("Use at most 100 characters.");
-      nameRef.current?.focus();
-
-      return;
-    }
+    const trimmedName = parsedName.success;
 
     const triggerResult = buildStarterTrigger({
       eventName,
