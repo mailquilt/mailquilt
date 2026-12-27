@@ -195,4 +195,35 @@ describe("SMTP multi-recipient partial rejections", () => {
         );
       })
   );
+
+  it.effect(
+    "preserves hard-bounce SendBounced classification when a later rejected recipient returns a non-bounce policy 550",
+    () =>
+      Effect.gen(function* mixedAllRejectedLastPolicy() {
+        const port = yield* rcptServer({
+          "cc-policy@example.com": "550 5.7.1 Blocked by policy",
+          "to-bad@example.com": "550 5.1.1 User unknown",
+        });
+
+        const error = yield* Effect.flip(
+          sendLocal(port, {
+            ...emailTo("to-bad@example.com"),
+            cc: ["cc-policy@example.com"],
+          })
+        );
+
+        assert.instanceOf(error, SendBounced);
+        assert.strictEqual(error.kind, "hard-bounce");
+        assert.deepStrictEqual(
+          error.rejectedRecipients?.map((item) => ({
+            bounceKind: item.bounceKind,
+            email: item.email,
+          })),
+          [
+            { bounceKind: "hard-bounce", email: "to-bad@example.com" },
+            { bounceKind: null, email: "cc-policy@example.com" },
+          ]
+        );
+      })
+  );
 });

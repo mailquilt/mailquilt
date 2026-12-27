@@ -355,15 +355,24 @@ const toSendFailure = (
       : new SendDeferred({ failed });
   }
 
-  const kind = classifySmtpSyncBounce(error);
+  const rejectedRecipients = extractRejectedRecipients(
+    error.rejected,
+    error.rejectedErrors,
+    secrets
+  );
+
+  let kind = classifySmtpSyncBounce(error);
+
+  if (rejectedRecipients.some((item) => item.bounceKind === "hard-bounce")) {
+    kind = "hard-bounce";
+  } else if (
+    kind === null &&
+    rejectedRecipients.some((item) => item.bounceKind === "soft-bounce")
+  ) {
+    kind = "soft-bounce";
+  }
 
   if (kind !== null) {
-    const rejectedRecipients = extractRejectedRecipients(
-      error.rejected,
-      error.rejectedErrors,
-      secrets
-    );
-
     const bouncedFailed = new SendFailed({
       detail: failed.detail,
       reason: "rejected",

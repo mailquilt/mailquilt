@@ -189,6 +189,26 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             "trx_01h455vb4pex5vsknk084sn02d"
           );
 
+          const syncFailMultiId = TransactionalMessageIdSchema.make(
+            "trx_01h455vb4pex5vsknk084sn02e"
+          );
+
+          const bccSoft2Id = TransactionalMessageIdSchema.make(
+            "trx_01h455vb4pex5vsknk084sn02f"
+          );
+
+          const bccSoft3Id = TransactionalMessageIdSchema.make(
+            "trx_01h455vb4pex5vsknk084sn02g"
+          );
+
+          const singleImapId = TransactionalMessageIdSchema.make(
+            "trx_01h455vb4pex5vsknk084sn02h"
+          );
+
+          const authTargetedMultiId = TransactionalMessageIdSchema.make(
+            "trx_01h455vb4pex5vsknk084sn02j"
+          );
+
           yield* seedBase.pipe(Effect.provide(pg));
           yield* Effect.gen(function* seedMessages() {
             yield* insertTransactionalMessage({
@@ -221,6 +241,41 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               subject: "Partial SMTP",
               to: "victim@acme.example",
             });
+            yield* insertTransactionalMessage({
+              cc: ["cc-bouncer@acme.example"],
+              id: syncFailMultiId,
+              providerMessageId: "sync-fail-multi-1",
+              status: "sending",
+              subject: "Multi SMTP soft failure",
+              to: "victim@acme.example",
+            });
+            yield* insertTransactionalMessage({
+              bcc: ["bcc-soft@acme.example"],
+              id: bccSoft2Id,
+              providerMessageId: "bcc-soft-msg-2",
+              subject: "Invoice #3",
+              to: "victim@acme.example",
+            });
+            yield* insertTransactionalMessage({
+              bcc: ["bcc-soft@acme.example"],
+              id: bccSoft3Id,
+              providerMessageId: "bcc-soft-msg-3",
+              subject: "Invoice #4",
+              to: "victim@acme.example",
+            });
+            yield* insertTransactionalMessage({
+              id: singleImapId,
+              providerMessageId: "single-imap-msg-1",
+              subject: "Single recipient receipt",
+              to: "single-imap@acme.example",
+            });
+            yield* insertTransactionalMessage({
+              cc: ["cc-auth-target@acme.example"],
+              id: authTargetedMultiId,
+              providerMessageId: "auth-target-multi-1",
+              subject: "Authenticated SMTP webhook multi",
+              to: "victim@acme.example",
+            });
           }).pipe(Effect.provide(pg));
 
           yield* Effect.gen(function* applyFeedback() {
@@ -235,6 +290,28 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 kind: "hard-bounce",
                 target: { kind: "transactional", messageId: multiId },
                 unauthenticated: true,
+              }
+            );
+
+            yield* feedback.record(
+              { expiresAt, id: "imap-single-valid-1" },
+              {
+                expectedRecipient: "single-imap@acme.example",
+                kind: "hard-bounce",
+                target: { kind: "transactional", messageId: singleImapId },
+                unauthenticated: true,
+              }
+            );
+
+            yield* feedback.record(
+              { expiresAt, id: "hmac-multi-valid-1" },
+              {
+                expectedRecipient: "cc-auth-target@acme.example",
+                kind: "hard-bounce",
+                target: {
+                  kind: "transactional",
+                  messageId: authTargetedMultiId,
+                },
               }
             );
 
@@ -276,6 +353,24 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             );
 
             yield* feedback.record(
+              { expiresAt, id: "webhook-bcc-soft-2" },
+              {
+                expectedRecipient: "bcc-soft@acme.example",
+                kind: "soft-bounce",
+                providerMessageId: "bcc-soft-msg-2",
+              }
+            );
+
+            yield* feedback.record(
+              { expiresAt, id: "webhook-bcc-soft-3" },
+              {
+                expectedRecipient: "bcc-soft@acme.example",
+                kind: "soft-bounce",
+                providerMessageId: "bcc-soft-msg-3",
+              }
+            );
+
+            yield* feedback.record(
               { expiresAt, id: "webhook-unnamed-soft-1" },
               {
                 kind: "soft-bounce",
@@ -292,7 +387,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             ]);
 
             yield* messages.recordFailed(
-              unnamedId,
+              syncFailMultiId,
               new SendFailed({
                 detail: "552 5.3.1 System full",
                 reason: "rejected",
@@ -310,6 +405,18 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             const sql = yield* SqlClient.SqlClient;
             const db = yield* Database;
 
+            const [syncFailRow] = yield* sql<{
+              readonly soft_bounced_at: Date | null;
+              readonly status: string;
+            }>`
+              select status, soft_bounced_at
+              from transactional_messages
+              where id = ${syncFailMultiId}
+            `;
+
+            assert.strictEqual(syncFailRow?.status, "failed");
+            assert.isNotNull(syncFailRow?.soft_bounced_at);
+
             const suppressions = yield* sql<{
               readonly email: string;
               readonly reason: string;
@@ -321,7 +428,10 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             `;
 
             assert.deepStrictEqual(suppressions, [
+              { email: "bcc-soft@acme.example", reason: "soft-bounce" },
+              { email: "cc-auth-target@acme.example", reason: "hard-bounce" },
               { email: "cc-bouncer@acme.example", reason: "hard-bounce" },
+              { email: "single-imap@acme.example", reason: "hard-bounce" },
             ]);
 
             const victimTimeline = yield* loadContactTimeline(
@@ -358,8 +468,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             );
 
             assert.deepStrictEqual(
-              bccTimeline.items.map((item) => item.id),
-              [`txsb:${multiId}`]
+              bccTimeline.items.map((item) => item.id).toSorted(),
+              [`txsb:${bccSoft2Id}`, `txsb:${bccSoft3Id}`, `txsb:${multiId}`]
             );
           }).pipe(Effect.provide(DatabaseLive.pipe(Layer.provideMerge(pg))));
         })
