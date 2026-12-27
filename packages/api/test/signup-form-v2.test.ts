@@ -467,10 +467,26 @@ layer(TestApp, { timeout: 90_000 })(
           );
 
           assert.strictEqual(decodedExport.consentEvents.length, 3);
-          assert.strictEqual(decodedExport.consentArtifacts.length, 2);
+          assert.strictEqual(decodedExport.consentArtifacts.length, 3);
+
+          const subscribedPrimaryEvent = decodedExport.consentEvents.find(
+            (event) =>
+              event.action === "subscribed" && event.listId === primaryList.id
+          );
+
+          const subscribedExtraEvent = decodedExport.consentEvents.find(
+            (event) =>
+              event.action === "subscribed" && event.listId === extraListA.id
+          );
 
           const signupArtifact = decodedExport.consentArtifacts.find(
-            (artifact) => artifact.kind === "signup_form"
+            (artifact) =>
+              artifact.id === subscribedPrimaryEvent?.consentArtifactId
+          );
+
+          const extraSignupArtifact = decodedExport.consentArtifacts.find(
+            (artifact) =>
+              artifact.id === subscribedExtraEvent?.consentArtifactId
           );
 
           const doiArtifact = decodedExport.consentArtifacts.find(
@@ -478,11 +494,19 @@ layer(TestApp, { timeout: 90_000 })(
           );
 
           assert.isDefined(signupArtifact);
+          assert.isDefined(extraSignupArtifact);
           assert.isDefined(doiArtifact);
 
-          if (signupArtifact === undefined || doiArtifact === undefined) {
+          if (
+            signupArtifact === undefined ||
+            extraSignupArtifact === undefined ||
+            doiArtifact === undefined
+          ) {
             return;
           }
+
+          assert.notStrictEqual(signupArtifact.id, extraSignupArtifact.id);
+          assert.isNull(extraSignupArtifact.payload.confirmationEmail);
 
           assert.strictEqual(
             signupArtifact.sha256,
@@ -510,11 +534,6 @@ layer(TestApp, { timeout: 90_000 })(
           assert.strictEqual(
             secondEvents[0]?.consentArtifactId,
             signupArtifact.id
-          );
-
-          const subscribedPrimaryEvent = decodedExport.consentEvents.find(
-            (event) =>
-              event.action === "subscribed" && event.listId === primaryList.id
           );
 
           assert.strictEqual(

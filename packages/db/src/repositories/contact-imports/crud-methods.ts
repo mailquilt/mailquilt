@@ -579,6 +579,8 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
 
                 const uploadIds = abandonedUploads.map((row) => row.id);
 
+                yield* deleteStagedRowsForImports(db, uploadIds);
+
                 const deletedUploads = yield* db
                   .delete(contactImports)
                   .where(

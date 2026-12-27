@@ -225,10 +225,10 @@ export const GrowthAnalyticsLive = Layer.effect(
                   sup_rows as (
                     select distinct
                       (sup.created_at at time zone 'UTC')::date as day,
-                      c.id as contact_id,
+                      coalesce(c.id, 'email:' || lower(sup.email)) as subject_key,
                       sup.reason
                     from ${suppressions} sup
-                    join ${contacts} c
+                    left join ${contacts} c
                       on c.organization_id = sup.organization_id
                       and lower(c.email) = lower(sup.email)
                     where sup.organization_id = ${organizationId}
@@ -238,19 +238,19 @@ export const GrowthAnalyticsLive = Layer.effect(
                   sups as (
                     select
                       day,
-                      count(distinct contact_id) filter (where reason in ('hard-bounce', 'soft-bounce'))::int as bounced,
-                      count(distinct contact_id) filter (where reason = 'complaint')::int as complained
+                      count(distinct subject_key) filter (where reason in ('hard-bounce', 'soft-bounce'))::int as bounced,
+                      count(distinct subject_key) filter (where reason = 'complaint')::int as complained
                     from sup_rows
                     group by 1
                   ),
                   daily_churn as (
-                    select day, count(distinct contact_id)::int as churned
+                    select day, count(distinct subject_key)::int as churned
                     from (
-                      select day, contact_id from unsub_rows
+                      select day, contact_id as subject_key from unsub_rows
                       union
-                      select day, contact_id from opt_out_rows
+                      select day, contact_id as subject_key from opt_out_rows
                       union
-                      select day, contact_id from sup_rows
+                      select day, subject_key from sup_rows
                     ) ch
                     group by 1
                   )
@@ -374,23 +374,23 @@ export const GrowthAnalyticsLive = Layer.effect(
           const windowChurnQuery =
             listId === undefined
               ? sql`
-                  select count(distinct contact_id)::int as churned_count
+                  select count(distinct subject_key)::int as churned_count
                   from (
-                    select s.contact_id
+                    select s.contact_id as subject_key
                     from ${subscriptions} s
                     where s.organization_id = ${organizationId}
                       and s.status = 'unsubscribed'
                       and s.updated_at >= ${startTimestampIso}::timestamptz
                     union
-                    select c.id as contact_id
+                    select c.id as subject_key
                     from ${contacts} c
                     where c.organization_id = ${organizationId}
                       and c.opted_out_at is not null
                       and c.opted_out_at >= ${startTimestampIso}::timestamptz
                     union
-                    select c.id as contact_id
+                    select coalesce(c.id, 'email:' || lower(sup.email)) as subject_key
                     from ${suppressions} sup
-                    join ${contacts} c
+                    left join ${contacts} c
                       on c.organization_id = sup.organization_id
                       and lower(c.email) = lower(sup.email)
                     where sup.organization_id = ${organizationId}
