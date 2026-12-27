@@ -3076,6 +3076,14 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
     },
   ],
   [
+    "analytics.transactional:query:days",
+    {
+      description:
+        "Rolling window in days for live transactional delivery aggregation (`7`, `30`, or `90`; defaults to `30` when `from` and `to` are omitted).",
+      example: "30",
+    },
+  ],
+  [
     "analytics.transactional:query:from",
     {
       description:

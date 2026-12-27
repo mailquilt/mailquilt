@@ -574,7 +574,7 @@
               "enum": ["7", "30", "90"]
             },
             "required": false,
-            "description": "Rolling window in days for growth and engagement aggregation (`7`, `30`, or `90`; defaults to `30` when `from` and `to` are omitted).",
+            "description": "Rolling window in days for live transactional delivery aggregation (`7`, `30`, or `90`; defaults to `30` when `from` and `to` are omitted).",
             "example": "30"
           },
           {

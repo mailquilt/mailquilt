@@ -2,6 +2,7 @@ import { resolveGrowthAnalyticsRange } from "@repo/domain";
 import type {
   GrowthAnalyticsWindowParam,
   IanaTimeZone,
+  InvalidGrowthAnalyticsRange,
   ResolvedGrowthAnalyticsRange,
   TransactionalAnalytics,
   UtcDateString,
@@ -35,7 +36,11 @@ export class TransactionalAnalyticsPort extends Context.Service<
      */
     readonly getTransactionalAnalytics: (
       query: TransactionalAnalyticsRepositoryQuery
-    ) => Effect.Effect<TransactionalAnalytics, never, CurrentOrganization>;
+    ) => Effect.Effect<
+      TransactionalAnalytics,
+      InvalidGrowthAnalyticsRange,
+      CurrentOrganization
+    >;
   }
 >()("@repo/core/TransactionalAnalyticsPort") {}
 

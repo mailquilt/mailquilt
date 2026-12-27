@@ -3,7 +3,11 @@ import { addCalendarDays, formatCalendarDayInTimeZone } from "@repo/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { signedInClient } from "./accounts.ts";
+import {
+  clientWithCookie,
+  signedInClient,
+  signedInPerson,
+} from "./accounts.ts";
 import { APP_URL, AppFetch, TestApp } from "./harness.ts";
 
 let txCounter = 0;
@@ -20,7 +24,8 @@ layer(TestApp, { timeout: 60_000 })("transactional analytics API", (it) => {
     "aggregates live sends, excludes sandbox/non-settled rows, reconciles delivery issues, computes 7d rolling average with lookback, groups top templates, respects tz boundaries, and enforces tenant isolation",
     () =>
       Effect.gen(function* testTransactionalAnalytics() {
-        const client = yield* signedInClient;
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
         const otherClient = yield* signedInClient;
         const sql = yield* SqlClient.SqlClient;
 
@@ -368,11 +373,54 @@ layer(TestApp, { timeout: 60_000 })("transactional analytics API", (it) => {
 
         const invalidTzRes = yield* Effect.promise(() =>
           fetch(
-            `${APP_URL}/api/organizations/${org.id}/analytics/transactional?tz=Mars%2FOlympus_Mons`
+            `${APP_URL}/api/organizations/${org.id}/analytics/transactional?tz=Mars%2FOlympus_Mons`,
+            { headers: { cookie } }
           )
         );
 
         assert.strictEqual(invalidTzRes.status, 400);
+
+        const icuOnlyTzRes = yield* Effect.promise(() =>
+          fetch(
+            `${APP_URL}/api/organizations/${org.id}/analytics/transactional?tz=US%2FPacific-New`,
+            { headers: { cookie } }
+          )
+        );
+
+        assert.strictEqual(icuOnlyTzRes.status, 400);
+
+        const icuOnlyTzErr = yield* Effect.flip(
+          client.analytics.transactional({
+            params: { organizationId: org.id },
+            query: { tz: "US/Pacific-New" },
+          })
+        );
+
+        assert.strictEqual(icuOnlyTzErr._tag, "InvalidGrowthAnalyticsRange");
+
+        const lowerCaseTzRes = yield* Effect.promise(() =>
+          fetch(
+            `${APP_URL}/api/organizations/${org.id}/analytics/transactional?from=2026-03-10&to=2026-03-12&tz=asia%2Fkolkata`,
+            { headers: { cookie } }
+          )
+        );
+
+        assert.strictEqual(lowerCaseTzRes.status, 200);
+
+        const lowerCaseIst = yield* client.analytics.transactional({
+          params: { organizationId: org.id },
+          query: { from: "2026-03-10", to: "2026-03-12", tz: "asia/kolkata" },
+        });
+
+        assert.strictEqual(lowerCaseIst.timeZone, "Asia/Kolkata");
+        assert.deepStrictEqual(
+          lowerCaseIst.daily.map((d) => ({ date: d.date, sent: d.sent })),
+          [
+            { date: "2026-03-10", sent: 5 },
+            { date: "2026-03-11", sent: 1 },
+            { date: "2026-03-12", sent: 2 },
+          ]
+        );
       })
   );
 });

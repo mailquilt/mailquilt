@@ -957,9 +957,7 @@ export const TransactionalLookupPage = ({
     onSearch(nextId === undefined ? rest : { ...rest, messageId: nextId });
   };
 
-  if (!isAnalytics && loadingFirstTime(page)) {
-    return <PageAreaLoading label="Loading transactional messages" />;
-  }
+  const recentLoading = !isAnalytics && loadingFirstTime(page);
 
   const {
     failed,
@@ -976,22 +974,40 @@ export const TransactionalLookupPage = ({
     shownSearch,
   });
 
+  const clearQuickstartHold = () => {
+    setQuickstartHold(false);
+    setSentTest(null);
+  };
+
   const handleSentTest = (sent: SentTransactionalTest) => {
     setQuickstartHold(true);
     setSentTest(sent);
   };
 
   const handleViewSentTestInLog = (messageId: TransactionalMessageId) => {
-    setQuickstartHold(false);
-    setSentTest(null);
+    clearQuickstartHold();
     selectMessage(messageId);
     focusMain();
   };
 
   const handleReturnToLog = () => {
-    setQuickstartHold(false);
-    setSentTest(null);
+    clearQuickstartHold();
     focusMain();
+  };
+
+  const handleSearch = (next: TransactionalSearch) => {
+    clearQuickstartHold();
+    onSearch(next);
+  };
+
+  const handleInspectFailed = () => {
+    clearQuickstartHold();
+    onSearch({ status: "failed" });
+  };
+
+  const handleInspectTemplate = (templateId: TemplateId) => {
+    clearQuickstartHold();
+    onSearch({ templateId });
   };
 
   const handleTabChange = (value: string) => {
@@ -999,10 +1015,65 @@ export const TransactionalLookupPage = ({
       return;
     }
 
+    clearQuickstartHold();
     onSearch(value === "analytics" ? { tab: "analytics" } : {});
   };
 
   const tabs = buildTransactionalTabs(tabsId, activeTab);
+
+  let tabPanelContent: React.ReactNode;
+
+  if (isAnalytics) {
+    tabPanelContent = (
+      <TransactionalAnalyticsView
+        onInspectFailed={handleInspectFailed}
+        onInspectTemplate={handleInspectTemplate}
+        onSearch={handleSearch}
+        organization={organization}
+        search={search}
+      />
+    );
+  } else if (recentLoading) {
+    tabPanelContent = (
+      <PageAreaLoading label="Loading transactional messages" />
+    );
+  } else {
+    tabPanelContent = (
+      <>
+        {showMissingProviderBanner ? <NoDefaultProviderBanner /> : null}
+
+        <TransactionalPageBody
+          defaultTransactionalProvider={refs.defaultTransactionalProvider}
+          displayedMessages={displayedMessages}
+          domains={refs.domains}
+          domainsFailed={refs.domainsFailed}
+          domainsLoaded={refs.domainsLoaded}
+          domainsPending={refs.domainsPending}
+          failed={failed}
+          onClearSentTest={() => setSentTest(null)}
+          onRetryPrerequisites={() => refs.retryPrerequisites()}
+          onSearch={handleSearch}
+          onSelectMessage={(id) => selectMessage(id)}
+          onSentTest={handleSentTest}
+          onViewSentTestInLog={handleViewSentTestInLog}
+          organizationId={organization.id}
+          page={page}
+          providersFailed={refs.providersFailed}
+          providersPending={refs.providersPending}
+          retryingPrerequisites={refs.retryingPrerequisites}
+          search={search}
+          selectedMessageId={selectedMessageId}
+          selectedRowRef={selectedRowRef}
+          sentTest={sentTest}
+          showQuickstart={showQuickstart}
+          templateItems={refs.templateItems}
+          templateOptions={refs.templateOptions}
+          templatesById={refs.templatesById}
+          total={total}
+        />
+      </>
+    );
+  }
 
   return (
     <div
@@ -1040,51 +1111,7 @@ export const TransactionalLookupPage = ({
             id={`${tabsId}-panel-${activeTab}`}
             role="tabpanel"
           >
-            {isAnalytics ? (
-              <TransactionalAnalyticsView
-                onInspectFailed={() => onSearch({ status: "failed" })}
-                onInspectTemplate={(templateId) => onSearch({ templateId })}
-                onSearch={onSearch}
-                organization={organization}
-                search={search}
-              />
-            ) : (
-              <>
-                {showMissingProviderBanner ? <NoDefaultProviderBanner /> : null}
-
-                <TransactionalPageBody
-                  defaultTransactionalProvider={
-                    refs.defaultTransactionalProvider
-                  }
-                  displayedMessages={displayedMessages}
-                  domains={refs.domains}
-                  domainsFailed={refs.domainsFailed}
-                  domainsLoaded={refs.domainsLoaded}
-                  domainsPending={refs.domainsPending}
-                  failed={failed}
-                  onClearSentTest={() => setSentTest(null)}
-                  onRetryPrerequisites={() => refs.retryPrerequisites()}
-                  onSearch={onSearch}
-                  onSelectMessage={(id) => selectMessage(id)}
-                  onSentTest={handleSentTest}
-                  onViewSentTestInLog={handleViewSentTestInLog}
-                  organizationId={organization.id}
-                  page={page}
-                  providersFailed={refs.providersFailed}
-                  providersPending={refs.providersPending}
-                  retryingPrerequisites={refs.retryingPrerequisites}
-                  search={search}
-                  selectedMessageId={selectedMessageId}
-                  selectedRowRef={selectedRowRef}
-                  sentTest={sentTest}
-                  showQuickstart={showQuickstart}
-                  templateItems={refs.templateItems}
-                  templateOptions={refs.templateOptions}
-                  templatesById={refs.templatesById}
-                  total={total}
-                />
-              </>
-            )}
+            {tabPanelContent}
           </div>
         </PageFrame>
       </div>

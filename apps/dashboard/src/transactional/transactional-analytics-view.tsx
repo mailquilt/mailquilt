@@ -1,5 +1,4 @@
 import { Button, LayerCard } from "@cloudflare/kumo";
-import { calendarDaysBetweenInclusive } from "@repo/domain";
 import type {
   GrowthAnalyticsWindowParam,
   Organization,
@@ -113,7 +112,6 @@ const resolveActiveRangeState = (
       activePreset: matchDateRangePreset(search.from, search.to, todayInTz),
       activeTo: search.to,
       days: undefined,
-      expectedSpanDays: calendarDaysBetweenInclusive(search.from, search.to),
     };
   }
 
@@ -125,10 +123,6 @@ const resolveActiveRangeState = (
     activePreset,
     activeTo: fallbackRange.to,
     days,
-    expectedSpanDays: calendarDaysBetweenInclusive(
-      fallbackRange.from,
-      fallbackRange.to
-    ),
   };
 };
 

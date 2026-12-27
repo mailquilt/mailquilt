@@ -1,9 +1,5 @@
 import { currentOrganizationId, GrowthAnalyticsPort } from "@repo/core";
-import {
-  GrowthAnalytics,
-  InvalidGrowthAnalyticsRange,
-  ListNotFound,
-} from "@repo/domain";
+import { GrowthAnalytics, ListNotFound } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 
@@ -18,12 +14,9 @@ import {
   subscriptions,
   suppressions,
 } from "../schema.ts";
+import { resolvePostgresTimeZone } from "./analytics-timezone.ts";
 
 const decodeGrowthAnalytics = Schema.decodeUnknownEffect(GrowthAnalytics);
-
-interface TimeZoneNameRow {
-  readonly name: string;
-}
 
 interface GrowthBucketRow {
   readonly bounced: number;
@@ -409,30 +402,11 @@ export const GrowthAnalyticsLive = Layer.effect(
   Effect.gen(function* growthAnalyticsRepository() {
     const db = yield* Database;
 
-    const resolvePostgresTimeZone = (requested: string) =>
-      Effect.gen(function* lookupTimeZone() {
-        const result = yield* db
-          .execute<TimeZoneNameRow>(
-            sql`select name from pg_timezone_names where lower(name) = lower(${requested}) limit 1`
-          )
-          .pipe(Effect.orDie);
-
-        const canonical = result.rows[0]?.name;
-
-        if (canonical === undefined) {
-          return yield* new InvalidGrowthAnalyticsRange({
-            detail: `Time zone "${requested}" is not supported.`,
-          });
-        }
-
-        return canonical;
-      });
-
     return {
       getGrowthAnalytics: ({ listId, range }) =>
         Effect.gen(function* queryGrowthAnalytics() {
           const organizationId = yield* currentOrganizationId;
-          const timeZone = yield* resolvePostgresTimeZone(range.timeZone);
+          const timeZone = yield* resolvePostgresTimeZone(db, range.timeZone);
 
           if (listId !== undefined) {
             const [listRow] = yield* db

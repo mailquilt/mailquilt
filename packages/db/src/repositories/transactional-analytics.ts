@@ -5,6 +5,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "../database.ts";
 import { templates, transactionalMessages } from "../schema.ts";
+import { resolvePostgresTimeZone } from "./analytics-timezone.ts";
 
 const decodeTransactionalAnalytics = Schema.decodeUnknownEffect(
   TransactionalAnalytics
@@ -114,6 +115,7 @@ export const TransactionalAnalyticsLive = Layer.effect(
       getTransactionalAnalytics: ({ range }) =>
         Effect.gen(function* queryTransactionalAnalytics() {
           const organizationId = yield* currentOrganizationId;
+          const timeZone = yield* resolvePostgresTimeZone(db, range.timeZone);
           const startTimestampIso = range.startInstantUtc.toISOString();
 
           const endExclusiveTimestampIso =
@@ -126,13 +128,12 @@ export const TransactionalAnalyticsLive = Layer.effect(
 
           const lookbackStartIso = resolveLookbackStartUtc(
             lookbackFrom,
-            range.timeZone,
+            timeZone,
             range.startInstantUtc
           ).toISOString();
 
           const startDateStr = range.from;
           const endDateStr = range.to;
-          const { timeZone } = range;
 
           const dailyQuery = sql`
             with days as (
@@ -250,7 +251,7 @@ export const TransactionalAnalyticsLive = Layer.effect(
             daily,
             from: range.from,
             summary,
-            timeZone: range.timeZone,
+            timeZone,
             to: range.to,
             topTemplates,
             windowDays: range.windowDays,

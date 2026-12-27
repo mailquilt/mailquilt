@@ -486,4 +486,69 @@ describe("Transactional Analytics tab UI", () => {
     await screen.findByText("No live transactional sends in this range");
     expect(screen.getByRole("button", { name: /Date range/u })).toBeDefined();
   });
+
+  it("keeps PageHeader, UnderlineTabs, and keyboard focus mounted while switching from Analytics to a loading Recent sends tab", async () => {
+    const { promise: messagesGate, resolve: releaseMessages } =
+      Promise.withResolvers<undefined>();
+
+    mockBaseHandlers();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, async () => {
+        await messagesGate;
+
+        return HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ tab: "analytics" }} />
+    );
+
+    await screen.findByRole("region", {
+      name: "Transactional delivery summary",
+    });
+
+    const headingBefore = screen.getByRole("heading", {
+      level: 1,
+      name: "Transactional",
+    });
+
+    const recentTab = screen.getByRole("tab", { name: "Recent sends" });
+    recentTab.focus();
+    fireEvent.click(recentTab);
+
+    const loadingOutput = await screen.findByText(
+      "Loading transactional messages"
+    );
+
+    const tabPanel = screen.getByRole("tabpanel");
+
+    expect({
+      activeElementIsRecentTab: document.activeElement === recentTab,
+      headingStillMounted:
+        screen.getByRole("heading", { level: 1, name: "Transactional" }) ===
+        headingBefore,
+      loadingInsideTabPanel: tabPanel.contains(loadingOutput),
+      recentSelected: recentTab.getAttribute("aria-selected"),
+      tabsStillMounted: screen.getByRole("tablist").contains(recentTab),
+    }).toStrictEqual({
+      activeElementIsRecentTab: true,
+      headingStillMounted: true,
+      loadingInsideTabPanel: true,
+      recentSelected: "true",
+      tabsStillMounted: true,
+    });
+
+    releaseMessages(undefined);
+
+    await waitFor(() => {
+      expect(screen.queryByText("Loading transactional messages")).toBeNull();
+    });
+  });
 });
