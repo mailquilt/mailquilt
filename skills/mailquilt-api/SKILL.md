@@ -9,7 +9,7 @@ Use this skill when making direct HTTP requests against a Mailquilt Cloud or sel
 
 ## Base URL and Tenant Scoping
 
-- All **123 bearer-authenticated operations across 16 tags** live under `/api/organizations/{organizationId}/...` where `organizationId` is a TypeID (`org_...`).
+- All **125 bearer-authenticated operations across 16 tags** live under `/api/organizations/{organizationId}/...` where `organizationId` is a TypeID (`org_...`).
 - Unauthenticated health checks live at `GET /health`.
 - The canonical OpenAPI 3.1 specification is published at `https://mailquilt.com/specs/openapi.json` (checked into `apps/docs/public/specs/openapi.json`).
 

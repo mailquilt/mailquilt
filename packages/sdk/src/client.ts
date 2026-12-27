@@ -1027,7 +1027,7 @@ const bindNamespaces = (
 
 /**
  * Zero-dependency typed client for Mailquilt's bearer-authenticated HTTP API
- * covering all 16 resource namespaces and 123 OpenAPI operations.
+ * covering all 16 resource namespaces and 125 OpenAPI operations.
  * @public
  */
 export class MailquiltClient implements MailquiltResources<RequestOptions> {
