@@ -42,6 +42,21 @@
 #   POSTHOG_HOST            optional https:// PostHog ingestion base URL
 #                           (https://us.i.posthog.com by default).
 #
+# Hosted Domain Connect 1-click DNS setup (optional):
+#
+#   DOMAIN_CONNECT_PRIVATE_KEY
+#                           optional PEM-encoded RSA private key used to sign
+#                           Domain Connect Sync UX redirect URLs (sig). Set
+#                           together with DOMAIN_CONNECT_KEY_LABEL, or leave
+#                           both unset to disable Domain Connect.
+#   DOMAIN_CONNECT_KEY_LABEL
+#                           DNS TXT label under DOMAIN_CONNECT_PROVIDER_ID
+#                           publishing the matching Domain Connect public key
+#                           (such as _dckey).
+#   DOMAIN_CONNECT_PROVIDER_ID
+#                           optional Domain Connect providerId domain
+#                           (mailquilt.com by default).
+#
 # Hosted cross-account Amazon SES IAM Role setup:
 #
 #   SES_CFN_ROLE_TEMPLATE_URL
@@ -183,6 +198,9 @@ services:
       OPERATOR_POSTAL_ADDRESS: ${OPERATOR_POSTAL_ADDRESS:-}
       POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-}
+      DOMAIN_CONNECT_PRIVATE_KEY: ${DOMAIN_CONNECT_PRIVATE_KEY:-}
+      DOMAIN_CONNECT_KEY_LABEL: ${DOMAIN_CONNECT_KEY_LABEL:-}
+      DOMAIN_CONNECT_PROVIDER_ID: ${DOMAIN_CONNECT_PROVIDER_ID:-}
       SES_CFN_ROLE_TEMPLATE_URL: ${SES_CFN_ROLE_TEMPLATE_URL:-}
       HOSTED_AWS_ACCOUNT_ID: ${HOSTED_AWS_ACCOUNT_ID:-}
       HOSTED_AWS_ACCESS_KEY_ID: ${HOSTED_AWS_ACCESS_KEY_ID:-}

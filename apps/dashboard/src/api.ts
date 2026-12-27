@@ -97,6 +97,8 @@ export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "ContentBlockLimitReached",
   "ContentBlockNotFound",
   "CredentialsRequired",
+  "DomainConnectStateInvalid",
+  "DomainConnectUnavailable",
   "FailedJobNotRetryable",
   "Forbidden",
   "Gone",

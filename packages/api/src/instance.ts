@@ -4,6 +4,7 @@ import {
   Captcha,
   checkForUpdate,
   DeploymentMode,
+  DomainConnectConfig,
   getInstanceSettings,
   instanceStatus,
   listAllBillingAccounts,
@@ -53,6 +54,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
           const authConfig = yield* AuthConfig;
           const captcha = yield* Captcha;
           const { hosted } = yield* DeploymentMode;
+          const domainConnectConfig = yield* DomainConnectConfig;
           const publicPagesUrl = yield* PublicPagesUrl;
           const trackingDomainConfig = yield* TrackingDomainConfig;
 
@@ -63,6 +65,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
 
           return new InstanceStatus({
             ...base,
+            domainConnectEnabled: Option.isSome(domainConnectConfig.signing),
             hosted,
             publicPagesOrigin:
               hosted || publicPagesUrl.separateDomain

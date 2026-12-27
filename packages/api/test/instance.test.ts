@@ -104,6 +104,7 @@ layer(
         assert.deepStrictEqual(
           { ...(yield* client.instance.status()) },
           {
+            domainConnectEnabled: false,
             hosted: false,
             imageUploadsEnabled: true,
             magicLinkEnabled: false,

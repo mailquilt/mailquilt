@@ -118,7 +118,7 @@ const PendingTrackingCard = ({
           }}
           size="sm"
           type="button"
-          variant="ghost"
+          variant="secondary"
         >
           Remove
         </Button>

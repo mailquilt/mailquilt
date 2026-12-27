@@ -5,6 +5,7 @@ import { authClient } from "../auth/auth-client.ts";
 /** Default self-hosted `InstanceStatus` JSON payload for dashboard tests. */
 export const makeInstanceStatus = (
   overrides: Partial<{
+    readonly domainConnectEnabled: boolean;
     readonly hosted: boolean;
     readonly imageUploadsEnabled: boolean;
     readonly magicLinkEnabled: boolean;
@@ -20,6 +21,7 @@ export const makeInstanceStatus = (
     readonly turnstileSiteKey: string | null;
   }> = {}
 ) => ({
+  domainConnectEnabled: false,
   hosted: false,
   imageUploadsEnabled: false,
   magicLinkEnabled: false,

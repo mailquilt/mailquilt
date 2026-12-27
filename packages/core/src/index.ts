@@ -664,6 +664,28 @@ export type {
 } from "./providers/cloudflare-dns.ts";
 
 export {
+  DomainConnectConfig,
+  DomainConnectConfigFromEnv,
+  domainConnectConfigLayer,
+} from "./providers/domain-connect-config.ts";
+
+export type { DomainConnectSigningConfig } from "./providers/domain-connect-config.ts";
+
+export {
+  completeSendingDomainConnect,
+  completeTrackingDomainConnect,
+  DomainConnect,
+  getSendingDomainConnect,
+  getTrackingDomainConnect,
+  startSendingDomainConnect,
+  startTrackingDomainConnect,
+  validateDomainConnectSyncUxUrl,
+  validateDomainConnectUrlApi,
+} from "./providers/domain-connect.ts";
+
+export type { DomainConnectSettings } from "./providers/domain-connect.ts";
+
+export {
   InvalidLettermintWebhook,
   LETTERMINT_WEBHOOK_SIGNATURE_HEADER,
   LETTERMINT_WEBHOOK_TOLERANCE_SECONDS,

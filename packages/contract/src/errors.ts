@@ -36,6 +36,8 @@ import {
   CredentialsRequired,
   DatabaseUnreachable,
   DnsLookupFailed,
+  DomainConnectStateInvalid,
+  DomainConnectUnavailable,
   FailedJobNotRetryable,
   HighVolumeVerificationRequired,
   ImageNotFound,
@@ -413,6 +415,16 @@ export const SendingDomainNotReadyError = SendingDomainNotReady.pipe(
 /** A DNS lookup failed, so a Sending Domain couldn't be checked; trying again may work. */
 export const DnsLookupFailedError = DnsLookupFailed.pipe(
   HttpApiSchema.status(502)
+);
+
+/** Domain Connect is not configured on this install or not supported by the domain's DNS host. */
+export const DomainConnectUnavailableError = DomainConnectUnavailable.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The Domain Connect callback state token is invalid, expired, or bound to a different user, Organization, or domain. */
+export const DomainConnectStateInvalidError = DomainConnectStateInvalid.pipe(
+  HttpApiSchema.status(400)
 );
 
 /** No uploaded image with this ID exists in the Organization. */

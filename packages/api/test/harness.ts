@@ -16,6 +16,7 @@ import {
   DeliveryFeedback,
   deploymentModeLayer,
   dispatchDueSesHealthPolls,
+  domainConnectConfigLayer,
   handleQueueMessage,
   HoneypotCaptchaLive,
   MetricsConfig,
@@ -49,6 +50,9 @@ import type {
   CampaignDispatchLaneResolver,
   Captcha,
   DeploymentMode,
+  DomainConnect,
+  DomainConnectConfig,
+  DomainConnectSigningConfig,
   ImapClient,
   LettermintProvider,
   LiveContactImporter,
@@ -76,6 +80,7 @@ import type {
   AddressVerifierOutbox,
   DnsZone,
   CloudflareDnsOutbox,
+  DomainConnectOutbox,
   ImapOutbox,
   InMemoryStorage,
   LettermintOutbox,
@@ -97,6 +102,7 @@ import {
   QueueInbox,
   RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
+  RecordingDomainConnectLive,
   RecordingImapClientLive,
   RecordingLettermintProviderLive,
   RecordingLiveContactImporterLive,
@@ -204,6 +210,9 @@ type Fakes =
   | LettermintOutbox
   | CloudflareDns
   | CloudflareDnsOutbox
+  | DomainConnect
+  | DomainConnectConfig
+  | DomainConnectOutbox
   | SesNotifications
   | SesSetupConfig
   | Queue
@@ -357,6 +366,8 @@ interface TestAppOptions {
   readonly storage?: "in-memory" | "unconfigured";
   /** Whether `/t/o` and `/t/c` persist immediately (`"immediate"`, default) or via the micro-batched recorder (`"batched"`). */
   readonly trackingRecorder?: "immediate" | "batched";
+  /** Optional hosted Domain Connect RSA signing config (unconfigured by default). */
+  readonly domainConnectSigning?: DomainConnectSigningConfig;
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -619,6 +630,10 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingSendGridProviderLive,
           RecordingLettermintProviderLive,
           RecordingCloudflareDnsLive,
+          RecordingDomainConnectLive,
+          domainConnectConfigLayer(
+            Option.fromNullishOr(options.domainConnectSigning)
+          ),
           sesNotificationsFor(snsSigner),
           sesSetupConfigLayer(),
           InProcessQueueLive,

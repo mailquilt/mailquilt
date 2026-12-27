@@ -11,6 +11,8 @@ export { CloudflareDnsLive } from "./cloudflare-dns.ts";
 
 export { DnsFromEnv } from "./dns.ts";
 
+export { DomainConnectLive } from "./domain-connect.ts";
+
 export { EmailLinksFromEnv } from "./email-links.ts";
 
 export { noRedirectFetchHttpClientLayer } from "./http-client.ts";

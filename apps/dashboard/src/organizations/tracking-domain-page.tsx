@@ -1,5 +1,11 @@
 import { Banner, Button, Input, LinkButton } from "@cloudflare/kumo";
-import { hasRole, DnsLookupFailed, DomainName } from "@repo/domain";
+import {
+  hasRole,
+  DnsLookupFailed,
+  DomainConnectStateInvalid,
+  DomainConnectUnavailable,
+  DomainName,
+} from "@repo/domain";
 import type { CampaignId, Organization } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
@@ -21,11 +27,13 @@ import {
 } from "../api.ts";
 import {
   QuiltStatusBlock,
+  SquareChip,
   StepBlock,
   StepSeam,
 } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { checkedWhen } from "../domains/dns-records.ts";
+import { domainConnectCallbackErrorMessage } from "../domains/domain-search.ts";
 import { CopyValue, MarkBlock } from "../domains/domain-status.tsx";
 import {
   dnsHostMeta,
@@ -46,6 +54,9 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
+  useCompleteTrackingDomainConnect,
+  useStartTrackingDomainConnect,
+  useTrackingDomainConnect,
   useUpdateTrackingDomain,
   useVerifyTrackingDomain,
 } from "./organizations.tsx";
@@ -108,6 +119,38 @@ const verifyErrorMessage = (error: Error) => {
     },
   });
 };
+
+const domainConnectErrorMessage = (error: Error) => {
+  if (
+    error instanceof DnsLookupFailed ||
+    error instanceof DomainConnectStateInvalid ||
+    error instanceof DomainConnectUnavailable
+  ) {
+    return error.detail;
+  }
+
+  return matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t complete Domain Connect right now. Check your DNS record below or click Check now.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can use Domain Connect.",
+      RateLimited: (failure) => rateLimitedMessage(failure),
+      TrackingDomainRequired: "Save a tracking domain first, then try again.",
+    },
+  });
+};
+
+const openHttpsRedirect = (url: string) => {
+  if (url.startsWith("https://")) {
+    window.location.assign(url);
+  }
+};
+
+type DomainConnectBannerState =
+  | { readonly kind: "confirmed"; readonly providerName: string }
+  | { readonly kind: "error"; readonly detail: string; readonly title: string }
+  | { readonly kind: "verifying" };
 
 const recordNameForDisplay = (
   trackingDomain: string,
@@ -621,6 +664,7 @@ const useTrackingDomainPolling = ({
 const VerifiedTrackingDomainCard = ({
   actions,
   cnameTarget,
+  domainConnectBanner,
   headingRef,
   hosted,
   lastCheck,
@@ -631,6 +675,7 @@ const VerifiedTrackingDomainCard = ({
 }: {
   readonly actions?: React.ReactNode;
   readonly cnameTarget: string | null;
+  readonly domainConnectBanner?: DomainConnectBannerState | null;
   readonly headingRef?: React.RefObject<HTMLHeadingElement | null>;
   readonly hosted: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
@@ -646,6 +691,7 @@ const VerifiedTrackingDomainCard = ({
 
   return (
     <div className="mt-8 flex flex-col gap-5">
+      <DomainConnectNotice banner={domainConnectBanner ?? null} />
       <div className="flex flex-col gap-4 rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2
@@ -844,6 +890,180 @@ const VerifyStatusBanner = ({
   return null;
 };
 
+const DomainConnectNotice = ({
+  banner,
+}: {
+  readonly banner: DomainConnectBannerState | null;
+}) => {
+  if (banner === null) {
+    return null;
+  }
+
+  if (banner.kind === "verifying") {
+    return (
+      <Banner
+        description="Mailquilt is running a live DNS lookup to check your CNAME record."
+        title="Checking DNS after Domain Connect…"
+        variant="default"
+      />
+    );
+  }
+
+  if (banner.kind === "confirmed") {
+    return (
+      <Banner
+        description="Mailquilt ran a live DNS check. New CNAME records can take a few minutes to propagate; this page checks again every minute."
+        title={`Returned from ${banner.providerName}`}
+        variant="default"
+      />
+    );
+  }
+
+  return (
+    <Banner
+      description={banner.detail}
+      role="alert"
+      title={banner.title}
+      variant="error"
+    />
+  );
+};
+
+const TrackingDnsHelperCard = ({
+  canShorten,
+  cloudflareButtonRef,
+  detectedHost,
+  domainConnectProvider,
+  hosted,
+  isWrongTarget,
+  onOpenCloudflare,
+  onStartDomainConnect,
+  onToggleFullName,
+  showFullName,
+  startingDomainConnect,
+}: {
+  readonly canShorten: boolean;
+  readonly cloudflareButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly detectedHost: Parameters<typeof dnsHostMeta>[0];
+  readonly domainConnectProvider: string | null;
+  readonly hosted: boolean;
+  readonly isWrongTarget: boolean;
+  readonly onOpenCloudflare: () => void;
+  readonly onStartDomainConnect: () => void;
+  readonly onToggleFullName: () => void;
+  readonly showFullName: boolean;
+  readonly startingDomainConnect: boolean;
+}) => {
+  const hostMeta = dnsHostMeta(detectedHost);
+  const isCloudflare = detectedHost === "cloudflare";
+
+  if (domainConnectProvider !== null) {
+    return (
+      <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-medium text-kumo-strong">
+              DNS hosted on {domainConnectProvider}
+            </p>
+            <SquareChip>Domain Connect</SquareChip>
+          </div>
+          <p className="text-sm text-pretty text-kumo-subtle">
+            Review and confirm 1 CNAME record on {domainConnectProvider}. No
+            credentials shared.
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {canShorten ? (
+            <Button
+              onClick={onToggleFullName}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {showFullName
+                ? `Shorten for ${hostMeta.label}`
+                : "Show full host name"}
+            </Button>
+          ) : null}
+          <BusyButton
+            busy={startingDomainConnect}
+            busyLabel="Opening…"
+            onClick={onStartDomainConnect}
+            size="sm"
+            type="button"
+            variant={isWrongTarget ? "secondary" : "primary"}
+          >
+            <span>Connect with {domainConnectProvider}</span>
+            <ArrowSquareOutIcon
+              aria-hidden="true"
+              className="size-3.5 shrink-0"
+            />
+          </BusyButton>
+        </div>
+      </div>
+    );
+  }
+
+  let dnsHostHeading = "Using Cloudflare DNS?";
+
+  let dnsHostDescription = hosted
+    ? "Copy the CNAME record below into your DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token."
+    : "Copy the CNAME below (DNS only), or add it with a one-time Cloudflare token.";
+
+  if (isCloudflare) {
+    dnsHostHeading = "DNS hosted on Cloudflare";
+    dnsHostDescription = hosted
+      ? "Add this record automatically with a one-time token, or copy it below."
+      : "Copy the CNAME below (DNS only), or add it with a one-time Cloudflare token.";
+  } else if (detectedHost !== undefined && detectedHost !== "unknown") {
+    dnsHostHeading = `DNS hosted on ${hostMeta.label}`;
+    dnsHostDescription = hosted
+      ? `Copy the CNAME record below into your ${hostMeta.label} DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token.`
+      : `Copy the CNAME below into your ${hostMeta.label} DNS settings (DNS only), or add it with a one-time Cloudflare token.`;
+  }
+
+  const cloudflareLabel = hosted
+    ? "Add CNAME to Cloudflare"
+    : "Use one-time token";
+
+  const cloudflareVariant =
+    hosted && isCloudflare && !isWrongTarget ? "primary" : "secondary";
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline md:flex-row md:items-center md:justify-between">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="text-sm font-medium text-kumo-strong">{dnsHostHeading}</p>
+        <p className="text-sm text-pretty text-kumo-subtle">
+          {dnsHostDescription}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {canShorten ? (
+          <Button
+            onClick={onToggleFullName}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {showFullName
+              ? `Shorten for ${hostMeta.label}`
+              : "Show full host name"}
+          </Button>
+        ) : null}
+        <Button
+          onClick={onOpenCloudflare}
+          ref={cloudflareButtonRef}
+          size="sm"
+          type="button"
+          variant={cloudflareVariant}
+        >
+          {cloudflareLabel}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 const UnverifiedTrackingDomainSteps = ({
   canManage,
   changeDomainButtonRef,
@@ -852,6 +1072,8 @@ const UnverifiedTrackingDomainSteps = ({
   clearing,
   cloudflareButtonRef,
   cnameTarget,
+  domainConnectBanner,
+  domainConnectProvider,
   firstCheckRunning,
   hosted,
   lastCheck,
@@ -860,6 +1082,8 @@ const UnverifiedTrackingDomainSteps = ({
   onCheckNow,
   onClearDomain,
   onOpenCloudflare,
+  onStartDomainConnect,
+  startingDomainConnect,
   step2HeadingRef,
   trackingDomain,
   updating,
@@ -872,6 +1096,8 @@ const UnverifiedTrackingDomainSteps = ({
   readonly clearing: boolean;
   readonly cloudflareButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly cnameTarget: string | null;
+  readonly domainConnectBanner: DomainConnectBannerState | null;
+  readonly domainConnectProvider: string | null;
   readonly firstCheckRunning: boolean;
   readonly hosted: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
@@ -880,6 +1106,8 @@ const UnverifiedTrackingDomainSteps = ({
   readonly onCheckNow: () => void;
   readonly onClearDomain: () => void;
   readonly onOpenCloudflare: () => void;
+  readonly onStartDomainConnect: () => void;
+  readonly startingDomainConnect: boolean;
   readonly step2HeadingRef: React.RefObject<HTMLHeadingElement | null>;
   readonly trackingDomain: string;
   readonly updating: boolean;
@@ -888,7 +1116,6 @@ const UnverifiedTrackingDomainSteps = ({
   const [showFullName, setShowFullName] = useState(false);
   const detectedHost = lastCheck?.dnsHost;
   const hostMeta = dnsHostMeta(detectedHost);
-  const isCloudflare = detectedHost === "cloudflare";
   const isWrongTarget = lastCheck?.problem === "wrong-target";
 
   const canShorten =
@@ -897,19 +1124,7 @@ const UnverifiedTrackingDomainSteps = ({
     lastCheck?.dnsZoneApex !== undefined &&
     recordNameForDisplay(trackingDomain, lastCheck, false) !== trackingDomain;
 
-  let dnsHostHeading = "Using Cloudflare DNS?";
-
-  let dnsHostDescription =
-    "Copy the CNAME record below into your DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token.";
-
-  if (isCloudflare) {
-    dnsHostHeading = "DNS hosted on Cloudflare";
-    dnsHostDescription =
-      "Add this record automatically with a one-time token, or copy it below.";
-  } else if (detectedHost !== undefined && detectedHost !== "unknown") {
-    dnsHostHeading = `DNS hosted on ${hostMeta.label}`;
-    dnsHostDescription = `Copy the CNAME record below into your ${hostMeta.label} DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token.`;
-  }
+  const checkNowPrimary = !hosted && domainConnectProvider === null;
 
   return (
     <div className="mt-8 flex flex-col gap-6">
@@ -936,7 +1151,7 @@ const UnverifiedTrackingDomainSteps = ({
                 ref={clearButtonRef}
                 size="sm"
                 type="button"
-                variant="ghost"
+                variant="secondary"
               >
                 Clear domain
               </Button>
@@ -963,47 +1178,27 @@ const UnverifiedTrackingDomainSteps = ({
               : "Configure TLS in your reverse proxy for HTTPS after the CNAME record verifies."}
           </p>
 
+          <DomainConnectNotice banner={domainConnectBanner} />
+
           <VerifyStatusBanner
             lastCheck={lastCheck}
             trackingDomain={trackingDomain}
             verifyError={verifyError}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="text-sm font-medium text-kumo-strong">
-                {dnsHostHeading}
-              </p>
-              <p className="text-sm text-pretty text-kumo-subtle">
-                {dnsHostDescription}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {canShorten ? (
-                <Button
-                  onClick={() => setShowFullName((current) => !current)}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  {showFullName
-                    ? `Shorten for ${hostMeta.label}`
-                    : "Show full host name"}
-                </Button>
-              ) : null}
-              <Button
-                onClick={onOpenCloudflare}
-                ref={cloudflareButtonRef}
-                size="sm"
-                type="button"
-                variant={
-                  isCloudflare && !isWrongTarget ? "primary" : "secondary"
-                }
-              >
-                Add CNAME to Cloudflare
-              </Button>
-            </div>
-          </div>
+          <TrackingDnsHelperCard
+            canShorten={canShorten}
+            cloudflareButtonRef={cloudflareButtonRef}
+            detectedHost={detectedHost}
+            domainConnectProvider={domainConnectProvider}
+            hosted={hosted}
+            isWrongTarget={isWrongTarget}
+            onOpenCloudflare={onOpenCloudflare}
+            onStartDomainConnect={onStartDomainConnect}
+            onToggleFullName={() => setShowFullName((current) => !current)}
+            showFullName={showFullName}
+            startingDomainConnect={startingDomainConnect}
+          />
 
           <CnameRecordBlock
             cnameTarget={cnameTarget}
@@ -1030,7 +1225,7 @@ const UnverifiedTrackingDomainSteps = ({
               onClick={onCheckNow}
               size="sm"
               type="button"
-              variant="secondary"
+              variant={checkNowPrimary ? "primary" : "secondary"}
             >
               Check now
             </BusyButton>
@@ -1298,23 +1493,233 @@ const ClearTrackingDomainDialog = ({
   );
 };
 
+const useTrackingDomainConnectFlow = ({
+  canManage,
+  domainConnectEnabled,
+  domainConnectError,
+  domainConnectState,
+  editing,
+  hosted,
+  instanceFailed,
+  onClearDomainConnectSearch,
+  onDomainConnectRedirect,
+  organizationId,
+  toasts,
+  trackingDomain,
+  verified,
+  waitingForInstance,
+}: {
+  readonly canManage: boolean;
+  readonly domainConnectEnabled: boolean;
+  readonly domainConnectError: string | undefined;
+  readonly domainConnectState: string | undefined;
+  readonly editing: boolean;
+  readonly hosted: boolean;
+  readonly instanceFailed: boolean;
+  readonly onClearDomainConnectSearch: (() => void) | undefined;
+  readonly onDomainConnectRedirect: (url: string) => void;
+  readonly organizationId: Organization["id"];
+  readonly toasts: ReturnType<typeof useConfirmationToast>;
+  readonly trackingDomain: string | null;
+  readonly verified: boolean;
+  readonly waitingForInstance: boolean;
+}) => {
+  const startDomainConnect = useStartTrackingDomainConnect(organizationId);
+
+  const completeDomainConnect =
+    useCompleteTrackingDomainConnect(organizationId);
+
+  const handledCallbackRef = useRef<string | null>(null);
+  const [banner, setBanner] = useState<DomainConnectBannerState | null>(null);
+
+  const query = useTrackingDomainConnect(
+    organizationId,
+    trackingDomain,
+    canManage &&
+      !editing &&
+      trackingDomain !== null &&
+      !verified &&
+      domainConnectEnabled
+  );
+
+  const { mutate: runComplete } = completeDomainConnect;
+
+  useEffect(() => {
+    if (domainConnectError !== undefined) {
+      const marker = `error:${domainConnectError}`;
+
+      if (handledCallbackRef.current !== marker) {
+        handledCallbackRef.current = marker;
+        setBanner({
+          detail: domainConnectCallbackErrorMessage(domainConnectError),
+          kind: "error",
+          title: "Domain Connect was not completed",
+        });
+        onClearDomainConnectSearch?.();
+      }
+
+      return;
+    }
+
+    if (
+      domainConnectState === undefined ||
+      !canManage ||
+      trackingDomain === null ||
+      waitingForInstance ||
+      instanceFailed
+    ) {
+      return;
+    }
+
+    const marker = `state:${domainConnectState}`;
+
+    if (handledCallbackRef.current === marker) {
+      return;
+    }
+
+    handledCallbackRef.current = marker;
+    setBanner({ kind: "verifying" });
+    onClearDomainConnectSearch?.();
+
+    runComplete(domainConnectState, {
+      onError: (error) => {
+        setBanner({
+          detail: domainConnectErrorMessage(error),
+          kind: "error",
+          title: "Couldn’t finish Domain Connect check",
+        });
+      },
+      onSuccess: (result) => {
+        if (result.organization.trackingDomainVerifiedAt === null) {
+          setBanner({
+            kind: "confirmed",
+            providerName: result.providerName,
+          });
+        } else {
+          setBanner(null);
+          toasts.add({
+            description: verifiedHttpsCopy(hosted),
+            title: "Tracking domain verified",
+          });
+        }
+      },
+    });
+  }, [
+    canManage,
+    domainConnectError,
+    domainConnectState,
+    hosted,
+    instanceFailed,
+    onClearDomainConnectSearch,
+    runComplete,
+    toasts,
+    trackingDomain,
+    waitingForInstance,
+  ]);
+
+  const handleStart = () => {
+    if (startDomainConnect.isPending) {
+      return;
+    }
+
+    setBanner(null);
+    startDomainConnect.mutate(undefined, {
+      onError: (error) => {
+        setBanner({
+          detail: domainConnectErrorMessage(error),
+          kind: "error",
+          title: "Couldn’t start Domain Connect",
+        });
+      },
+      onSuccess: (result) => {
+        onDomainConnectRedirect(result.url);
+      },
+    });
+  };
+
+  return {
+    banner,
+    clearBanner: () => setBanner(null),
+    handleStart,
+    provider: query.data?.available === true ? query.data.providerName : null,
+    starting: startDomainConnect.isPending,
+  };
+};
+
+const TrackingDomainLoadFailed = ({
+  onRetry,
+  retrying,
+}: {
+  readonly onRetry: () => void;
+  readonly retrying: boolean;
+}) => (
+  <PageFrame>
+    <div className="mq-capped">
+      <PageHeader
+        description="Tracked links and open pixels use this domain instead of the app’s own address."
+        title="Tracking domain"
+      />
+      <div className="mt-6">
+        <TableRegion label="Tracking domain">
+          <LoadFailed
+            onRetry={onRetry}
+            retrying={retrying}
+            title="Tracking domain settings didn’t load"
+          />
+        </TableRegion>
+      </div>
+    </div>
+  </PageFrame>
+);
+
+const headerTitleFor = (trackingDomain: string | null, editing: boolean) =>
+  trackingDomain !== null && !editing ? trackingDomain : "Tracking domain";
+
+const TrackingDomainHeaderActions = ({
+  returnToCampaign,
+  verified,
+}: {
+  readonly returnToCampaign: CampaignId | undefined;
+  readonly verified: boolean;
+}) =>
+  returnToCampaign === undefined ? null : (
+    <LinkButton
+      href={`/campaigns/${returnToCampaign}`}
+      variant={verified ? "primary" : "secondary"}
+    >
+      Back to campaign
+    </LinkButton>
+  );
+
 /**
- * Dedicated `/settings/tracking-domain` guided setup page (Direction A + B
- * Hybrid): two-step `StepBlock` flow for choosing a tracking hostname and
- * pointing its CNAME record, 1-click ephemeral Cloudflare CNAME dialog, live
+ * Dedicated `/settings/tracking-domain` guided setup page: two-step `StepBlock`
+ * flow for choosing a tracking hostname and pointing its CNAME record, Domain
+ * Connect 1-click DNS setup with ephemeral Cloudflare token fallback, live
  * verification with 60-second foreground polling, calm verified card, and
  * explicit verification-reset warning when editing a verified hostname.
  */
 export const TrackingDomainPage = ({
+  domainConnectError,
+  domainConnectState,
+  onClearDomainConnectSearch,
+  onDomainConnectRedirect = openHttpsRedirect,
   organization,
   returnToCampaign,
 }: {
+  readonly domainConnectError?: string;
+  readonly domainConnectState?: string;
+  readonly onClearDomainConnectSearch?: () => void;
+  readonly onDomainConnectRedirect?: (url: string) => void;
   readonly organization: Organization;
   readonly returnToCampaign?: CampaignId;
 }) => {
   const canManage = hasRole(organization.role, "admin");
   const instanceStatus = useInstanceStatus();
   const hosted = instanceStatus.data?.hosted === true;
+
+  const domainConnectEnabled =
+    instanceStatus.data?.domainConnectEnabled === true;
+
   const update = useUpdateTrackingDomain(organization.id);
   const verify = useVerifyTrackingDomain(organization.id);
   const toasts = useConfirmationToast();
@@ -1340,6 +1745,23 @@ export const TrackingDomainPage = ({
 
   const waitingForInstance = loadingFirstTime(instanceStatus);
   const instanceFailed = failedWithoutRealData(instanceStatus);
+
+  const domainConnect = useTrackingDomainConnectFlow({
+    canManage,
+    domainConnectEnabled,
+    domainConnectError,
+    domainConnectState,
+    editing,
+    hosted,
+    instanceFailed,
+    onClearDomainConnectSearch,
+    onDomainConnectRedirect,
+    organizationId: organization.id,
+    toasts,
+    trackingDomain,
+    verified,
+    waitingForInstance,
+  });
 
   const focus = useTrackingDomainFocus({
     cloudflareOpen: cloudflareDialog.open,
@@ -1388,25 +1810,12 @@ export const TrackingDomainPage = ({
 
   if (instanceFailed) {
     return (
-      <PageFrame>
-        <div className="mq-capped">
-          <PageHeader
-            description="Tracked links and open pixels use this domain instead of the app’s own address."
-            title="Tracking domain"
-          />
-          <div className="mt-6">
-            <TableRegion label="Tracking domain">
-              <LoadFailed
-                onRetry={() => {
-                  void instanceStatus.refetch();
-                }}
-                retrying={instanceStatus.isFetching}
-                title="Tracking domain settings didn’t load"
-              />
-            </TableRegion>
-          </div>
-        </div>
-      </PageFrame>
+      <TrackingDomainLoadFailed
+        onRetry={() => {
+          void instanceStatus.refetch();
+        }}
+        retrying={instanceStatus.isFetching}
+      />
     );
   }
 
@@ -1469,6 +1878,7 @@ export const TrackingDomainPage = ({
   const handleStartEditing = () => {
     update.reset();
     verify.reset();
+    domainConnect.clearBanner();
     focus.requestFocus("input");
     setEditing(true);
   };
@@ -1487,8 +1897,7 @@ export const TrackingDomainPage = ({
     verifyError: verify.error,
   });
 
-  const headerTitle =
-    trackingDomain !== null && !editing ? trackingDomain : "Tracking domain";
+  const headerTitle = headerTitleFor(trackingDomain, editing);
 
   const headerDescription = headerDescriptionFor({
     canManage,
@@ -1608,7 +2017,7 @@ export const TrackingDomainPage = ({
                   ref={clearButtonRef}
                   size="sm"
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                 >
                   Clear domain
                 </Button>
@@ -1616,6 +2025,7 @@ export const TrackingDomainPage = ({
             </>
           }
           cnameTarget={cnameTarget}
+          domainConnectBanner={domainConnect.banner}
           headingRef={focus.verifiedHeadingRef}
           hosted={hosted}
           lastCheck={lastCheck}
@@ -1635,6 +2045,8 @@ export const TrackingDomainPage = ({
         clearing={clearing}
         cloudflareButtonRef={cloudflareButtonRef}
         cnameTarget={cnameTarget}
+        domainConnectBanner={domainConnect.banner}
+        domainConnectProvider={domainConnect.provider}
         firstCheckRunning={firstCheckRunning}
         hosted={hosted}
         lastCheck={lastCheck}
@@ -1643,6 +2055,8 @@ export const TrackingDomainPage = ({
         onCheckNow={checkNowWithToast}
         onClearDomain={openClearDialog}
         onOpenCloudflare={() => cloudflareDialog.setOpen(true)}
+        onStartDomainConnect={domainConnect.handleStart}
+        startingDomainConnect={domainConnect.starting}
         step2HeadingRef={focus.step2HeadingRef}
         trackingDomain={trackingDomain}
         updating={update.isPending}
@@ -1656,14 +2070,10 @@ export const TrackingDomainPage = ({
       <div className="mq-capped">
         <PageHeader
           actions={
-            returnToCampaign === undefined ? undefined : (
-              <LinkButton
-                href={`/campaigns/${returnToCampaign}`}
-                variant={verified ? "primary" : "secondary"}
-              >
-                Back to campaign
-              </LinkButton>
-            )
+            <TrackingDomainHeaderActions
+              returnToCampaign={returnToCampaign}
+              verified={verified}
+            />
           }
           description={
             <>

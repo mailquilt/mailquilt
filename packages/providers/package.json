@@ -9,6 +9,7 @@
     "./ses": "./src/ses.ts",
     "./cloudflare-dns": "./src/cloudflare-dns.ts",
     "./creem": "./src/creem.ts",
+    "./domain-connect": "./src/domain-connect.ts",
     "./imap": "./src/imap.ts",
     "./lettermint": "./src/lettermint.ts",
     "./live-contact-importer": "./src/live-contact-importer.ts",

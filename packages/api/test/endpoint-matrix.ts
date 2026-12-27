@@ -2507,6 +2507,62 @@ export const ENDPOINT_MATRIX = {
         },
       }),
   },
+  "GET /api/organizations/:organizationId/tracking-domain/domain-connect": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.getTrackingDomainConnect({
+        params: { organizationId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/tracking-domain/domain-connect/start":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId }) =>
+        client.organizations.startTrackingDomainConnect({
+          params: { organizationId },
+        }),
+    },
+  "POST /api/organizations/:organizationId/tracking-domain/domain-connect/complete":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId }) =>
+        client.organizations.completeTrackingDomainConnect({
+          params: { organizationId },
+          payload: { state: "invalid-matrix-state" },
+        }),
+    },
+  "GET /api/organizations/:organizationId/sending-domains/:sendingDomainId/domain-connect":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.getDomainConnect({
+          params: { organizationId, sendingDomainId },
+        }),
+    },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/domain-connect/start":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.startDomainConnect({
+          params: { organizationId, sendingDomainId },
+          payload: { dmarcPolicy: "none" },
+        }),
+    },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/domain-connect/complete":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.completeDomainConnect({
+          params: { organizationId, sendingDomainId },
+          payload: { state: "invalid-matrix-state" },
+        }),
+    },
   "POST /api/organizations/:organizationId/tracking-domain/verify": {
     access: "session-only",
     role: "admin",

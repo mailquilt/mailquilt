@@ -59,6 +59,7 @@
         "DISABLE_TELEMETRY",
         "DISABLE_UPDATE_CHECK",
         "DNS_SERVERS",
+        "DOMAIN_CONNECT_*",
         "DO_NOT_TRACK",
         "ENCRYPTION_KEYS",
         "EVENT_RETENTION_MONTHS",

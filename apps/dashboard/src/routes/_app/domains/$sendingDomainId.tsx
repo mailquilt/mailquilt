@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { DomainPage } from "../../../domains/domain-page.tsx";
 import {
-  decodeCampaignReturnSearch,
+  decodeDomainConnectReturnSearch,
   DOMAINS_NEED_AN_ORGANIZATION,
 } from "../../../domains/domain-search.ts";
 import { Redirect } from "../../../layout/redirect.tsx";
@@ -14,7 +14,7 @@ import { useOrganizationScopedSearch } from "../../../organizations/use-organiza
 
 const isSendingDomainId = Schema.is(SendingDomainIdSchema);
 
-const EMPTY_SEARCH: ReturnType<typeof decodeCampaignReturnSearch> = {};
+const EMPTY_SEARCH: ReturnType<typeof decodeDomainConnectReturnSearch> = {};
 
 const clearSearch = () => EMPTY_SEARCH;
 
@@ -23,7 +23,11 @@ const Domain = () => {
   const { sendingDomainId } = Route.useParams();
   const navigate = Route.useNavigate();
 
-  const { returnToCampaign } = useOrganizationScopedSearch({
+  const {
+    error: domainConnectError,
+    returnToCampaign,
+    state: domainConnectState,
+  } = useOrganizationScopedSearch({
     navigate,
     organizationId: active?.id,
     sanitize: clearSearch,
@@ -43,9 +47,19 @@ const Domain = () => {
     );
   }
 
+  const handleClearDomainConnectSearch = () => {
+    void navigate({
+      replace: true,
+      search: returnToCampaign === undefined ? {} : { returnToCampaign },
+    });
+  };
+
   return (
     <DomainPage
+      domainConnectError={domainConnectError}
+      domainConnectState={domainConnectState}
       key={active.id}
+      onClearDomainConnectSearch={handleClearDomainConnectSearch}
       organization={active}
       returnToCampaign={returnToCampaign}
       sendingDomainId={sendingDomainId}
@@ -55,7 +69,7 @@ const Domain = () => {
 
 export const Route = createFileRoute("/_app/domains/$sendingDomainId")({
   beforeLoad: ({ params, search }) => {
-    const cleaned = decodeCampaignReturnSearch(search);
+    const cleaned = decodeDomainConnectReturnSearch(search);
 
     if (!deepEqual(cleaned, search)) {
       throw redirect({
@@ -67,5 +81,5 @@ export const Route = createFileRoute("/_app/domains/$sendingDomainId")({
   },
   component: Domain,
   head: () => ({ meta: [{ title: "Domain – Mailquilt" }] }),
-  validateSearch: decodeCampaignReturnSearch,
+  validateSearch: decodeDomainConnectReturnSearch,
 });

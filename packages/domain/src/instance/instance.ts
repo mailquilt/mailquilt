@@ -177,6 +177,11 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
   telemetryEnvDisabled: Schema.Boolean.pipe(
     Schema.withConstructorDefault(Effect.succeed(false))
   ),
+  /** Whether signed Domain Connect 1-click DNS setup is configured on this deployment. */
+  domainConnectEnabled: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false)),
+    Schema.withDecodingDefaultKey(Effect.succeed(false))
+  ),
 }) {}
 
 /**

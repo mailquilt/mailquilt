@@ -254,6 +254,7 @@ describe("EmailLinksFromEnv validation", () => {
 const ALL_PURPOSE_MAP = {
   "altcha-challenge": true,
   confirmation: true,
+  "domain-connect": true,
   "incoming-webhook": true,
   invitation: true,
   "lettermint-notifications": true,
@@ -281,13 +282,13 @@ const PAYLOAD = "org_01h455vb4pex5vsknk084sn02q.cnt_01h455vb4pex5vsknk084sn02q";
 
 describe(nodeSignedTokensLayer, () => {
   it.effect(
-    "enforces the exhaustive 17x17 cross-purpose refusal matrix and matches WebCrypto signedTokensLayer wire format",
+    "enforces the exhaustive 18x18 cross-purpose refusal matrix and matches WebCrypto signedTokensLayer wire format",
     () =>
       Effect.gen(function* verifyNodeMatrixAndWireCompat() {
         const nodeLayer = nodeSignedTokensLayer(Redacted.make(KEY_1));
         const webCryptoLayer = signedTokensLayer(Redacted.make(KEY_1));
 
-        assert.strictEqual(ALL_PURPOSES.length, 17);
+        assert.strictEqual(ALL_PURPOSES.length, 18);
 
         for (const signPurpose of ALL_PURPOSES) {
           const nodeToken = yield* Effect.gen(function* signWithNode() {
