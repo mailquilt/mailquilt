@@ -1,6 +1,5 @@
 import { MailquiltApi } from "@repo/contract";
 import { getGrowthAnalytics } from "@repo/core";
-import { parseGrowthAnalyticsWindow } from "@repo/domain";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { authorizeOrganization, requireListScopes } from "./auth/authorize.ts";
@@ -12,8 +11,11 @@ export const AnalyticsHandlers = HttpApiBuilder.group(
   (handlers) =>
     handlers.handle("growth", ({ params, query }) =>
       getGrowthAnalytics({
-        days: parseGrowthAnalyticsWindow(query.days),
+        days: query.days,
+        from: query.from,
         listId: query.listId,
+        to: query.to,
+        tz: query.tz,
       }).pipe(
         authorizeOrganization(params.organizationId, {
           extraScopes: [

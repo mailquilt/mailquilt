@@ -76,6 +76,7 @@ const SAMPLE_ANALYTICS = {
       sent: 450,
     },
   ],
+  from: "2026-03-03",
   growthSeries: [
     {
       bounced: 1,
@@ -112,6 +113,8 @@ const SAMPLE_ANALYTICS = {
     unsubscribed: 5,
     verifiedHumanCtr: 0.1118,
   },
+  timeZone: "UTC",
+  to: "2026-04-01",
   topCampaigns: [
     {
       humanClickRate: 0.142,
@@ -128,16 +131,22 @@ const SAMPLE_ANALYTICS = {
 describe(GrowthAnalyticsPage, () => {
   afterEach(cleanup);
 
-  it("renders KPI summary, lazy Kumo/ECharts chart regions, header 2-select filters, and updates URL search", async () => {
+  it("renders KPI summary, lazy Kumo/ECharts chart regions, DateRangePicker + list filter, passes tz, and updates URL search", async () => {
     const searches: GrowthAnalyticsSearch[] = [];
+    const seenUrls: URL[] = [];
 
     server.use(
       organizationsHandler(),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json(SAMPLE_LISTS)
       ),
-      http.get("*/api/organizations/:organizationId/analytics/growth", () =>
-        HttpResponse.json(SAMPLE_ANALYTICS)
+      http.get(
+        "*/api/organizations/:organizationId/analytics/growth",
+        ({ request }) => {
+          seenUrls.push(new URL(request.url));
+
+          return HttpResponse.json(SAMPLE_ANALYTICS);
+        }
       )
     );
 
@@ -152,6 +161,8 @@ describe(GrowthAnalyticsPage, () => {
     await screen.findByText("Spring single-origin harvest");
     await screen.findByTestId("subscriber-growth-canvas-fallback");
     await screen.findByTestId("engagement-trends-canvas-fallback");
+
+    expect(seenUrls[0]?.searchParams.get("tz")).toBeTruthy();
 
     expect({
       active: screen.queryByText("1,240") !== null,
@@ -183,26 +194,15 @@ describe(GrowthAnalyticsPage, () => {
       opensLegend: true,
     });
 
-    fireEvent.click(screen.getByRole("combobox", { name: "Time window" }));
+    fireEvent.click(screen.getByRole("button", { name: /Date range/u }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Last 90 days" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
-    const ninetyDaysOption = await screen.findByRole("option", {
-      name: "Last 90 days",
-    });
-
-    // WARNING: Base UI's Select picks an option on pointer release, which happy-dom only sends when asked.
-    fireEvent.pointerDown(ninetyDaysOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(ninetyDaysOption, { pointerType: "mouse" });
-    fireEvent.click(ninetyDaysOption);
-
-    fireEvent.click(screen.getByRole("combobox", { name: "Time window" }));
-
-    const sevenDaysOption = await screen.findByRole("option", {
-      name: "Last 7 days",
-    });
-
-    fireEvent.pointerDown(sevenDaysOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(sevenDaysOption, { pointerType: "mouse" });
-    fireEvent.click(sevenDaysOption);
+    fireEvent.click(screen.getByRole("button", { name: /Date range/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "Last 7 days" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     fireEvent.click(screen.getByRole("button", { name: /Filter by list/u }));
     fireEvent.click(
@@ -212,8 +212,73 @@ describe(GrowthAnalyticsPage, () => {
       { days: "90" },
       { days: "7" },
       {
-        days: "30",
         listId: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q"),
+      },
+    ]);
+  });
+
+  it("renders custom from/to date ranges with span title detail and preserves custom range when changing list filter", async () => {
+    const searches: GrowthAnalyticsSearch[] = [];
+    const seenUrls: URL[] = [];
+
+    server.use(
+      organizationsHandler(),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json(SAMPLE_LISTS)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/analytics/growth",
+        ({ request }) => {
+          seenUrls.push(new URL(request.url));
+
+          return HttpResponse.json({
+            ...SAMPLE_ANALYTICS,
+            from: "2026-03-04",
+            timeZone: "Asia/Kolkata",
+            to: "2026-03-26",
+            windowDays: 23,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <GrowthAnalyticsPage
+        onSearch={(next) => searches.push(next)}
+        organization={ORG}
+        search={{ from: "2026-03-04", to: "2026-03-26" }}
+      />
+    );
+
+    await screen.findByText("Spring single-origin harvest");
+
+    expect({
+      fromParam: seenUrls[0]?.searchParams.get("from"),
+      hasDaysParam: seenUrls[0]?.searchParams.has("days"),
+      spanDetail: screen.queryByText("23d") !== null,
+      toParam: seenUrls[0]?.searchParams.get("to"),
+      triggerHasFormattedRange:
+        screen.queryByRole("button", {
+          name: /Mar 4 \u2013 Mar 26, 2026/u,
+        }) !== null,
+    }).toStrictEqual({
+      fromParam: "2026-03-04",
+      hasDaysParam: false,
+      spanDetail: true,
+      toParam: "2026-03-26",
+      triggerHasFormattedRange: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Filter by list/u }));
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Weekly Dispatch/u })
+    );
+
+    expect(searches).toStrictEqual([
+      {
+        from: "2026-03-04",
+        listId: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q"),
+        to: "2026-03-26",
       },
     ]);
   });
@@ -294,6 +359,7 @@ describe(GrowthAnalyticsPage, () => {
               sent: 0,
             },
           ],
+          from: "2026-03-03",
           growthSeries: [
             {
               bounced: 0,
@@ -321,6 +387,8 @@ describe(GrowthAnalyticsPage, () => {
             unsubscribed: 0,
             verifiedHumanCtr: 0,
           },
+          timeZone: "UTC",
+          to: "2026-04-01",
           topCampaigns: [],
           windowDays: 30,
         })
@@ -337,13 +405,13 @@ describe(GrowthAnalyticsPage, () => {
       botZeroLegend: screen.queryByText("Bot/NHI clicks (0)") !== null,
       churnZeroLegend: screen.queryByText("Churn (0)") !== null,
       engagementBreakdown:
-        screen.queryByText("Daily engagement breakdown (1 days)") !== null,
+        screen.queryByText("Daily engagement breakdown (1 day)") !== null,
       engagementEmpty:
         screen.queryByText(
-          "No opens, clicks, or bounces recorded in the last 30 days."
+          "No opens, clicks, or bounces recorded over the last 30 days."
         ) !== null,
       growthBreakdown:
-        screen.queryByText("Daily growth breakdown (1 days)") !== null,
+        screen.queryByText("Daily growth breakdown (1 day)") !== null,
       humanZeroLegend: screen.queryByText("Verified human clicks (0)") !== null,
       newZeroLegend: screen.queryByText("New (0)") !== null,
       opensZeroLegend: screen.queryByText("Opens (0)") !== null,

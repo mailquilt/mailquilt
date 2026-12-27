@@ -50,6 +50,7 @@ import {
   InvalidContactFieldValue,
   InvalidContactImportMapping,
   InvalidCsvFile,
+  InvalidGrowthAnalyticsRange,
   InvalidImageFile,
   InvalidIntegrationApiKey,
   InvalidPassword,
@@ -505,6 +506,10 @@ export const ContentBlockLimitReachedError = ContentBlockLimitReached.pipe(
 export const TemplateVariablesInvalidError = TemplateVariablesInvalid.pipe(
   HttpApiSchema.status(422)
 );
+
+/** The requested growth analytics date range is incomplete, inverted, longer than 365 days, or ends in the future. */
+export const InvalidGrowthAnalyticsRangeError =
+  InvalidGrowthAnalyticsRange.pipe(HttpApiSchema.status(400));
 
 /** No Segment with this ID exists in the Organization. */
 export const SegmentNotFoundError = SegmentNotFound.pipe(

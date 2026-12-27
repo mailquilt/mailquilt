@@ -31,7 +31,7 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     operationId: "analytics.growth",
     path: "/api/organizations/{organizationId}/analytics/growth",
     pathParamNames: ["organizationId"],
-    queryParamNames: ["days", "listId"],
+    queryParamNames: ["days", "from", "listId", "to", "tz"],
     requestContentTypes: [],
     requestKind: "none",
     responseKind: "json",

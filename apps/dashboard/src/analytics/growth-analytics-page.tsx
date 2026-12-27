@@ -1,4 +1,5 @@
 import { Banner, LayerCard, Link } from "@cloudflare/kumo";
+import { calendarDaysBetweenInclusive } from "@repo/domain";
 import type {
   EngagementDailyBucket,
   GrowthAnalytics,
@@ -7,16 +8,29 @@ import type {
   List,
   ListId,
   Organization,
+  UtcDateString,
 } from "@repo/domain";
-import { DateTime, Predicate } from "effect";
-import { lazy, Suspense } from "react";
+import { DateTime } from "effect";
+import { lazy, Suspense, useMemo } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { formatCount } from "../audience/format.ts";
-import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import {
+  currentCalendarDayInTimeZone,
+  DateRangePicker,
+  detectViewerTimeZone,
+  formatCalendarDateRange,
+  formatTimeZoneShort,
+  matchDateRangePreset,
+  resolvePresetRange,
+} from "../layout/date-range-picker.tsx";
+import type {
+  DateRangePresetId,
+  DateRangeSelection,
+} from "../layout/date-range-picker.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -30,7 +44,9 @@ import { formatShortUtcDay, formatSignedCount } from "./growth-format.ts";
 
 export interface GrowthAnalyticsSearch {
   readonly days?: GrowthAnalyticsWindowParam | undefined;
+  readonly from?: UtcDateString | undefined;
   readonly listId?: ListId | undefined;
+  readonly to?: UtcDateString | undefined;
 }
 
 const LazySubscriberGrowthCanvas = lazy(() =>
@@ -47,16 +63,20 @@ const LazyEngagementTrendsCanvas = lazy(() =>
 
 const ALL_LISTS_VALUE = "__all__";
 
-const WINDOW_OPTIONS: Record<GrowthAnalyticsWindowParam, string> = {
-  "30": "Last 30 days",
-  "7": "Last 7 days",
-  "90": "Last 90 days",
+const presetForDays = (days: GrowthAnalyticsWindowParam) => {
+  if (days === "7") {
+    return "last-7d" as const;
+  }
+
+  if (days === "90") {
+    return "last-90d" as const;
+  }
+
+  return "last-30d" as const;
 };
 
-const WINDOW_VALUES: readonly GrowthAnalyticsWindowParam[] = ["7", "30", "90"];
-
-const isWindowParam = (value: string): value is GrowthAnalyticsWindowParam =>
-  value === "7" || value === "30" || value === "90";
+const isRollingDaysPreset = (preset: DateRangePresetId | undefined) =>
+  preset === "last-7d" || preset === "last-30d" || preset === "last-90d";
 
 const formatPercent = (ratio: number) =>
   `${(Math.max(0, ratio) * 100).toFixed(1)}%`;
@@ -67,11 +87,12 @@ const formatSignedPercent = (ratio: number) => {
   return ratio > 0 ? `+${pct}%` : `${pct}%`;
 };
 
-const formatSentDate = (sentAt: DateTime.Utc | null) =>
+const formatSentDate = (sentAt: DateTime.Utc | null, timeZone: string) =>
   sentAt === null
     ? "Not sent"
     : new Intl.DateTimeFormat(undefined, {
         dateStyle: "medium",
+        timeZone,
       }).format(DateTime.toDateUtc(sentAt));
 
 const ChartCanvasSkeleton = () => (
@@ -200,10 +221,14 @@ const KpiStrip = ({ analytics }: { readonly analytics: GrowthAnalytics }) => {
 };
 
 const SubscriberGrowthChart = ({
+  rangePhrase,
   series,
+  timeZoneShort,
   windowDays,
 }: {
+  readonly rangePhrase: string;
   readonly series: readonly GrowthDailyBucket[];
+  readonly timeZoneShort: string;
   readonly windowDays: number;
 }) => {
   const totalNew = series.reduce((sum, item) => sum + item.newContacts, 0);
@@ -220,7 +245,7 @@ const SubscriberGrowthChart = ({
 
   return (
     <figure
-      aria-label={`Daily subscriber growth and churn over the last ${windowDays} days`}
+      aria-label={`Daily subscriber growth and churn ${rangePhrase}`}
       className="flex flex-col gap-3 border-b border-kumo-hairline pb-7"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -264,9 +289,9 @@ const SubscriberGrowthChart = ({
             No subscriber activity in this window
           </p>
           <p className="max-w-sm text-xs text-kumo-subtle">
-            {windowDays === 90
+            {windowDays >= 90
               ? "Import contacts to start tracking daily growth and churn."
-              : "Try expanding to 90 days or import contacts to start tracking daily growth and churn."}
+              : "Try expanding the date range or import contacts to start tracking daily growth and churn."}
           </p>
         </div>
       )}
@@ -282,13 +307,14 @@ const SubscriberGrowthChart = ({
         {series.length > 0 ? (
           <details className="text-xs text-kumo-subtle">
             <summary className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong hover:underline">
-              Daily growth breakdown ({series.length} days)
+              Daily growth breakdown ({series.length}{" "}
+              {series.length === 1 ? "day" : "days"})
             </summary>
             <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline">
               <Table>
                 <Table.Header>
                   <Table.Row>
-                    <Table.Head>Date (UTC)</Table.Head>
+                    <Table.Head>Date ({timeZoneShort})</Table.Head>
                     <Table.Head className="text-right">New</Table.Head>
                     <Table.Head className="text-right">Unsub</Table.Head>
                     <Table.Head className="text-right">Opt-out</Table.Head>
@@ -330,11 +356,13 @@ const SubscriberGrowthChart = ({
 };
 
 const EngagementTrendsChart = ({
+  rangePhrase,
   series,
-  windowDays,
+  timeZoneShort,
 }: {
+  readonly rangePhrase: string;
   readonly series: readonly EngagementDailyBucket[];
-  readonly windowDays: number;
+  readonly timeZoneShort: string;
 }) => {
   const totalOpened = series.reduce((sum, item) => sum + item.opened, 0);
   const totalHuman = series.reduce((sum, item) => sum + item.humanClicked, 0);
@@ -346,7 +374,7 @@ const EngagementTrendsChart = ({
 
   return (
     <figure
-      aria-label={`Daily email opens, verified human clicks, and filtered bot clicks over the last ${windowDays} days`}
+      aria-label={`Daily email opens, verified human clicks, and filtered bot clicks ${rangePhrase}`}
       className="flex flex-col gap-3 border-b border-kumo-hairline pb-7"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -423,7 +451,7 @@ const EngagementTrendsChart = ({
         </Suspense>
       ) : (
         <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-kumo-line bg-kumo-recessed px-4 text-center text-sm text-kumo-subtle">
-          No opens, clicks, or bounces recorded in the last {windowDays} days.
+          No opens, clicks, or bounces recorded {rangePhrase}.
         </div>
       )}
 
@@ -434,13 +462,14 @@ const EngagementTrendsChart = ({
         {series.length > 0 ? (
           <details className="text-xs text-kumo-subtle">
             <summary className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong hover:underline">
-              Daily engagement breakdown ({series.length} days)
+              Daily engagement breakdown ({series.length}{" "}
+              {series.length === 1 ? "day" : "days"})
             </summary>
             <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline">
               <Table>
                 <Table.Header>
                   <Table.Row>
-                    <Table.Head>Date (UTC)</Table.Head>
+                    <Table.Head>Date ({timeZoneShort})</Table.Head>
                     <Table.Head className="text-right">Sent</Table.Head>
                     <Table.Head className="text-right">Opens</Table.Head>
                     <Table.Head className="text-right">Human clicks</Table.Head>
@@ -483,8 +512,10 @@ const EngagementTrendsChart = ({
 
 const TopCampaignsSection = ({
   analytics,
+  rangePhrase,
 }: {
   readonly analytics: GrowthAnalytics;
+  readonly rangePhrase: string;
 }) => (
   <section
     aria-label="Top recent sent campaigns"
@@ -495,15 +526,14 @@ const TopCampaignsSection = ({
         Top campaigns
       </h2>
       <p className="text-sm text-kumo-subtle">
-        Recent sent campaigns in the last {analytics.windowDays} days ranked by
-        verified human click rate.
+        Sent campaigns {rangePhrase} ranked by verified human click rate.
       </p>
     </div>
 
     {analytics.topCampaigns.length === 0 ? (
       <TableRegion label="Top campaigns">
         <EmptyState
-          description={`No campaigns finished sending in the last ${analytics.windowDays} days for this view.`}
+          description={`No campaigns finished sending ${rangePhrase} for this view.`}
           title="No sent campaigns yet"
         />
       </TableRegion>
@@ -540,7 +570,7 @@ const TopCampaignsSection = ({
                   {formatPercent(campaign.humanClickRate)}
                 </Table.Cell>
                 <Table.Cell className="text-right whitespace-nowrap text-kumo-subtle tabular-nums">
-                  {formatSentDate(campaign.sentAt)}
+                  {formatSentDate(campaign.sentAt, analytics.timeZone)}
                 </Table.Cell>
               </Table.Row>
             ))}
@@ -561,10 +591,116 @@ const listOptionsFor = (lists: readonly List[]) =>
     })),
   ] satisfies readonly SearchablePickerOption[];
 
+const buildSearchForRange = (
+  selection: DateRangeSelection,
+  listId: ListId | undefined
+) => {
+  if (selection.preset === "last-30d") {
+    return listId === undefined ? {} : { listId };
+  }
+
+  if (selection.preset === "last-7d") {
+    return listId === undefined
+      ? ({ days: "7" } satisfies GrowthAnalyticsSearch)
+      : ({ days: "7", listId } satisfies GrowthAnalyticsSearch);
+  }
+
+  if (selection.preset === "last-90d") {
+    return listId === undefined
+      ? ({ days: "90" } satisfies GrowthAnalyticsSearch)
+      : ({ days: "90", listId } satisfies GrowthAnalyticsSearch);
+  }
+
+  return listId === undefined
+    ? ({
+        from: selection.from,
+        to: selection.to,
+      } satisfies GrowthAnalyticsSearch)
+    : ({
+        from: selection.from,
+        listId,
+        to: selection.to,
+      } satisfies GrowthAnalyticsSearch);
+};
+
+const buildSearchForList = (
+  search: GrowthAnalyticsSearch,
+  listId: ListId | undefined
+) => {
+  if (search.from !== undefined && search.to !== undefined) {
+    return listId === undefined
+      ? ({ from: search.from, to: search.to } satisfies GrowthAnalyticsSearch)
+      : ({
+          from: search.from,
+          listId,
+          to: search.to,
+        } satisfies GrowthAnalyticsSearch);
+  }
+
+  if (search.days !== undefined && search.days !== "30") {
+    return listId === undefined
+      ? ({ days: search.days } satisfies GrowthAnalyticsSearch)
+      : ({ days: search.days, listId } satisfies GrowthAnalyticsSearch);
+  }
+
+  return listId === undefined
+    ? ({} satisfies GrowthAnalyticsSearch)
+    : ({ listId } satisfies GrowthAnalyticsSearch);
+};
+
+const resolveActiveRangeState = (
+  search: GrowthAnalyticsSearch,
+  todayInTz: UtcDateString
+) => {
+  const days: GrowthAnalyticsWindowParam = search.days ?? "30";
+
+  if (search.from !== undefined && search.to !== undefined) {
+    return {
+      activeFrom: search.from,
+      activePreset: matchDateRangePreset(search.from, search.to, todayInTz),
+      activeTo: search.to,
+      days: undefined,
+      expectedSpanDays: calendarDaysBetweenInclusive(search.from, search.to),
+    };
+  }
+
+  const activePreset = presetForDays(days);
+  const fallbackRange = resolvePresetRange(activePreset, todayInTz);
+
+  return {
+    activeFrom: fallbackRange.from,
+    activePreset,
+    activeTo: fallbackRange.to,
+    days,
+    expectedSpanDays: calendarDaysBetweenInclusive(
+      fallbackRange.from,
+      fallbackRange.to
+    ),
+  };
+};
+
+const resolveSelectedListLabel = (
+  listId: ListId | undefined,
+  lists: readonly List[],
+  listsLoaded: boolean
+) => {
+  if (listId === undefined) {
+    return "All lists";
+  }
+
+  const matched = lists.find((list) => list.id === listId);
+
+  if (matched !== undefined) {
+    return matched.name;
+  }
+
+  return listsLoaded ? "Unavailable list" : "Selected list";
+};
+
 /**
- * Organization-scoped Growth & engagement dashboard showing rolling 7d/30d/90d
- * subscriber growth, unsubscribes/opt-outs/suppressions, opens, verified human
- * clicks vs. bot/NHI clicks, and top-performing recent sent Campaigns.
+ * Organization-scoped Growth & engagement dashboard showing subscriber growth,
+ * unsubscribes/opt-outs/suppressions, opens, verified human clicks vs. bot/NHI
+ * clicks, and top sent Campaigns over a custom or preset local-timezone range.
  */
 export const GrowthAnalyticsPage = ({
   onSearch,
@@ -575,12 +711,24 @@ export const GrowthAnalyticsPage = ({
   readonly organization: Organization;
   readonly search: GrowthAnalyticsSearch;
 }) => {
-  const days: GrowthAnalyticsWindowParam = search.days ?? "30";
+  const viewerTimeZone = useMemo(() => detectViewerTimeZone(), []);
+
+  const todayInTz = useMemo(
+    () => currentCalendarDayInTimeZone(viewerTimeZone),
+    [viewerTimeZone]
+  );
+
+  const { activeFrom, activePreset, activeTo, days, expectedSpanDays } =
+    resolveActiveRangeState(search, todayInTz);
+
   const listsQuery = useLists(organization.id);
 
   const analyticsQuery = useGrowthAnalytics(organization.id, {
     days,
+    from: search.from,
     listId: search.listId,
+    to: search.to,
+    tz: viewerTimeZone,
   });
 
   const lists = listsQuery.data ?? [];
@@ -601,7 +749,7 @@ export const GrowthAnalyticsPage = ({
         <PageHeader
           description="Subscriber growth, churn, verified human clicks, and campaign trends."
           title="Growth & engagement"
-          titleDetail={`${days}d`}
+          titleDetail={`${expectedSpanDays}d`}
         />
         <div className="mt-6">
           <TableRegion label="Growth and engagement analytics">
@@ -619,22 +767,21 @@ export const GrowthAnalyticsPage = ({
   }
 
   const analytics = analyticsQuery.data;
+  const timeZoneShort = formatTimeZoneShort(analytics.timeZone);
 
-  const selectedList =
-    search.listId === undefined
-      ? undefined
-      : lists.find((list) => list.id === search.listId);
+  const rangePhrase = isRollingDaysPreset(activePreset)
+    ? `in the last ${analytics.windowDays} days`
+    : `for ${formatCalendarDateRange(analytics.from, analytics.to)}`;
 
-  let selectedListLabel = "All lists";
+  const figureRangePhrase = isRollingDaysPreset(activePreset)
+    ? `over the last ${analytics.windowDays} days`
+    : `for ${formatCalendarDateRange(analytics.from, analytics.to)}`;
 
-  if (search.listId !== undefined) {
-    if (selectedList === undefined) {
-      selectedListLabel =
-        listsQuery.data === undefined ? "Selected list" : "Unavailable list";
-    } else {
-      selectedListLabel = selectedList.name;
-    }
-  }
+  const selectedListLabel = resolveSelectedListLabel(
+    search.listId,
+    lists,
+    listsQuery.data !== undefined
+  );
 
   const listsLoadFailed =
     search.listId !== undefined && failedWithoutRealData(listsQuery);
@@ -644,28 +791,19 @@ export const GrowthAnalyticsPage = ({
       <PageHeader
         actions={
           <div className="grid w-full min-w-0 grid-cols-2 gap-2 max-sm:!h-auto max-sm:!min-w-0 sm:flex sm:w-auto sm:items-center">
-            <div className="min-w-0 sm:w-36">
-              <LabeledSelect
-                aria-label="Time window"
-                className="h-9 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-                items={WINDOW_OPTIONS}
-                onValueChange={(value) => {
-                  if (Predicate.isString(value) && isWindowParam(value)) {
-                    onSearch(
-                      search.listId === undefined
-                        ? { days: value }
-                        : { days: value, listId: search.listId }
-                    );
-                  }
+            <div className="min-w-0 sm:min-w-44">
+              <DateRangePicker
+                align="end"
+                from={activeFrom}
+                label="Date range"
+                onApply={(selection) => {
+                  onSearch(buildSearchForRange(selection, search.listId));
                 }}
-                value={days}
-              >
-                {WINDOW_VALUES.map((windowValue) => (
-                  <LabeledSelect.Option key={windowValue} value={windowValue}>
-                    {WINDOW_OPTIONS[windowValue]}
-                  </LabeledSelect.Option>
-                ))}
-              </LabeledSelect>
+                preset={activePreset}
+                timeZone={viewerTimeZone}
+                to={activeTo}
+                today={todayInTz}
+              />
             </div>
 
             <div className="min-w-0 sm:w-44">
@@ -675,7 +813,7 @@ export const GrowthAnalyticsPage = ({
                 mode="single"
                 onSelect={(id) => {
                   if (id === ALL_LISTS_VALUE) {
-                    onSearch(days === "30" ? {} : { days });
+                    onSearch(buildSearchForList(search, undefined));
 
                     return;
                   }
@@ -683,7 +821,7 @@ export const GrowthAnalyticsPage = ({
                   const matched = lists.find((list) => list.id === id);
 
                   if (matched !== undefined) {
-                    onSearch({ days, listId: matched.id });
+                    onSearch(buildSearchForList(search, matched.id));
                   }
                 }}
                 options={listOptionsFor(lists)}
@@ -729,14 +867,17 @@ export const GrowthAnalyticsPage = ({
 
       <div className="mt-7 flex flex-col gap-7">
         <SubscriberGrowthChart
+          rangePhrase={figureRangePhrase}
           series={analytics.growthSeries}
+          timeZoneShort={timeZoneShort}
           windowDays={analytics.windowDays}
         />
         <EngagementTrendsChart
+          rangePhrase={figureRangePhrase}
           series={analytics.engagementSeries}
-          windowDays={analytics.windowDays}
+          timeZoneShort={timeZoneShort}
         />
-        <TopCampaignsSection analytics={analytics} />
+        <TopCampaignsSection analytics={analytics} rangePhrase={rangePhrase} />
       </div>
     </PageFrame>
   );
