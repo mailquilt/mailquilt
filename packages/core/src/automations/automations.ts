@@ -1,5 +1,6 @@
 import { loadBlocksDocument } from "@mailquilt/core";
 import type {
+  Automation,
   AutomationDraft,
   AutomationId,
   AutomationRunId,
@@ -60,6 +61,7 @@ import {
   SendConfirmationEmail,
 } from "../lists/list-jobs.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
+import type { ApprovalCommitGuard } from "../mcp/mcp-ports.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
@@ -311,17 +313,25 @@ const MAX_PUBLISH_ATTEMPTS = 3;
  * domain requirements when Send Steps exist, freezes a new immutable
  * `automation_versions` row, and sets `status = 'active'`.
  */
-export const publishAutomation = (id: AutomationId) =>
+export const publishAutomation = <E = never>(
+  id: AutomationId,
+  approval?: ApprovalCommitGuard<Automation, E>
+) =>
   Effect.gen(function* publishOrgAutomation() {
     const automations = yield* Automations;
     const organizations = yield* Organizations;
     const { hosted } = yield* DeploymentMode;
+    const maxAttempts = approval === undefined ? MAX_PUBLISH_ATTEMPTS : 1;
 
-    for (let attempt = 0; attempt < MAX_PUBLISH_ATTEMPTS; attempt += 1) {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const existing = yield* automations.get(id);
 
       if (existing.status === "archived") {
         return yield* new AutomationArchived();
+      }
+
+      if (approval !== undefined) {
+        yield* approval.verifyDigest(existing);
       }
 
       yield* requireValidPublishDefinition(existing.draftDefinition);
@@ -359,6 +369,7 @@ export const publishAutomation = (id: AutomationId) =>
       }
 
       const published = yield* automations.publish(id, {
+        approval,
         checkedDraftUpdatedAt: existing.updatedAt,
         checkedFromDomains: [...checkedDomains],
         hosted,
@@ -378,6 +389,10 @@ export const publishAutomation = (id: AutomationId) =>
         }
 
         return published.automation;
+      }
+
+      if (approval !== undefined) {
+        return yield* approval.onTargetChanged;
       }
     }
 

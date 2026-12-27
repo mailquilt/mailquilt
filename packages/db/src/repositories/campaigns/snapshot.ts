@@ -1,4 +1,4 @@
-import type { Campaigns } from "@repo/core";
+import type { ApprovalCommitGuard, Campaigns } from "@repo/core";
 import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
   CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
@@ -13,6 +13,8 @@ import type {
 } from "@repo/domain";
 import {
   buildWarmupDayBatchPlan,
+  CampaignNotDraft,
+  CampaignNotFound,
   computeSampleSize,
   effectiveWarmupSampleSize,
   NoSubscribedContacts,
@@ -1130,6 +1132,48 @@ const transitionToAsyncPreparing = (options: {
     return yield* lookups.one(organization, campaignId).pipe(Effect.orDie);
   });
 
+const lockAndVerifyCampaignApproval = <E>(
+  db: EffectPgDatabase,
+  lookups: CampaignLookups,
+  organization: OrganizationId,
+  id: CampaignId,
+  scheduledAt: DateTime.Utc | undefined,
+  approval: Pick<ApprovalCommitGuard<Campaign, E>, "verifyDigest">
+) =>
+  Effect.gen(function* verifyLockedCampaignApproval() {
+    const sendNow = scheduledAt === undefined;
+
+    const [lockedRow] = yield* db
+      .select({
+        scheduledAt: campaigns.scheduledAt,
+        status: campaigns.status,
+      })
+      .from(campaigns)
+      .where(inOrganization(organization, id))
+      .for("update")
+      .pipe(Effect.orDie);
+
+    if (lockedRow === undefined) {
+      return yield* new CampaignNotFound();
+    }
+
+    const matchesState = sendNow
+      ? lockedRow.status === "draft"
+      : lockedRow.status === "scheduled" &&
+        lockedRow.scheduledAt !== null &&
+        lockedRow.scheduledAt.getTime() === DateTime.toEpochMillis(scheduledAt);
+
+    if (!matchesState) {
+      return yield* new CampaignNotDraft();
+    }
+
+    const lockedCampaign = yield* lookups
+      .one(organization, id)
+      .pipe(Effect.orDie);
+
+    yield* approval.verifyDigest(lockedCampaign);
+  });
+
 export const makeCampaignSnapshotMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly lookups: CampaignLookups;
@@ -1145,7 +1189,8 @@ export const makeCampaignSnapshotMethods = (deps: {
       enqueue,
       scheduledAt,
       dispatchWindowSize,
-      enqueuePrepare
+      enqueuePrepare,
+      approval
     ) =>
       Effect.gen(function* runStartSending() {
         const chunkSize = yield* resolveSnapshotChunkSize;
@@ -1165,6 +1210,17 @@ export const makeCampaignSnapshotMethods = (deps: {
 
               yield* lockCampaignListsForSend(db, organization, id);
               yield* lockCampaignSegmentsForSend(db, organization, id);
+
+              if (approval !== undefined) {
+                yield* lockAndVerifyCampaignApproval(
+                  db,
+                  lookups,
+                  organization,
+                  id,
+                  scheduledAt,
+                  approval
+                );
+              }
 
               const sending = {
                 sendingStartedAt: sql`now()`,
@@ -1283,6 +1339,10 @@ export const makeCampaignSnapshotMethods = (deps: {
 
               if (probeCount === 0) {
                 return yield* new NoSubscribedContacts();
+              }
+
+              if (approval !== undefined) {
+                yield* approval.claim;
               }
 
               if (probeCount > chunkSize) {

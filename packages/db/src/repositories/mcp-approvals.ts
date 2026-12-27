@@ -282,28 +282,6 @@ export const McpApprovalsLive = Layer.effect(
 
           return yield* toApprovalRequest(rejected, now);
         }),
-
-      releaseClaim: (id) =>
-        Effect.gen(function* releaseApprovalClaim() {
-          const organizationId = yield* currentOrganizationId;
-
-          yield* db
-            .update(mcpApprovalRequests)
-            .set({
-              decidedAt: null,
-              decidedByUserId: null,
-              decisionNote: null,
-              status: "pending",
-            })
-            .where(
-              and(
-                eq(mcpApprovalRequests.organizationId, organizationId),
-                eq(mcpApprovalRequests.id, id),
-                eq(mcpApprovalRequests.status, "approved")
-              )
-            )
-            .pipe(Effect.asVoid, Effect.orDie);
-        }),
     };
   })
 );

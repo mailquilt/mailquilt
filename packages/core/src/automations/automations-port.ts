@@ -48,6 +48,7 @@ import type {
 import { Context } from "effect";
 import type { DateTime, Effect, Option } from "effect";
 
+import type { ApprovalCommitGuard } from "../mcp/mcp-ports.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { SyncBounceKind } from "../providers/send-errors.ts";
 
@@ -271,9 +272,10 @@ export class Automations extends Context.Service<
       AutomationNotFound | AutomationNotDraft,
       CurrentOrganization
     >;
-    readonly publish: (
+    readonly publish: <E = never>(
       id: AutomationId,
       options: {
+        readonly approval?: ApprovalCommitGuard<Automation, E> | undefined;
         readonly checkedDraftUpdatedAt: DateTime.Utc;
         readonly checkedFromDomains: readonly string[];
         readonly hosted: boolean;
@@ -290,7 +292,8 @@ export class Automations extends Context.Service<
       | ListNotFound
       | TagNotFound
       | ContactFieldNotFound
-      | ProviderConnectionNotFound,
+      | ProviderConnectionNotFound
+      | E,
       CurrentOrganization
     >;
     readonly pause: (

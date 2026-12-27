@@ -461,6 +461,17 @@ export const makeCrudMethods = (deps: {
               } satisfies PublishAutomationResult;
             }
 
+            if (options.approval !== undefined) {
+              const lockedAutomation = yield* loadAutomationById(
+                db,
+                organization,
+                id
+              ).pipe(Effect.orDie);
+
+              yield* options.approval.verifyDigest(lockedAutomation);
+              yield* options.approval.claim;
+            }
+
             const versionId = yield* withRandom(newAutomationVersionId);
 
             yield* persistPublishedVersion(db, {

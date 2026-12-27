@@ -21,6 +21,7 @@ import type {
 } from "@repo/domain";
 import {
   campaignHtmlBytes,
+  CampaignSubject,
   importTemplateSource,
   InvalidTemplateContent,
   MAX_CAMPAIGN_HTML_BYTES,
@@ -30,6 +31,7 @@ import {
   renderMarkdownEmailHtml,
   TemplateDocument,
   TemplateImportResult,
+  TemplateName,
   templateContentBytes,
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
@@ -182,6 +184,11 @@ export class Templates extends Context.Service<
 >()("@repo/core/Templates") {}
 
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+const decodeTemplateName = Schema.decodeUnknownOption(TemplateName);
+
+const decodeTemplateSubject = Schema.decodeUnknownOption(
+  Schema.NullOr(CampaignSubject)
+);
 
 const loadOptionalBrandKit = Effect.gen(function* readOptionalBrandKit() {
   const organizations = yield* Effect.serviceOption(Organizations);
@@ -264,6 +271,23 @@ const normalizeTemplateDraft = (
   draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type
 ) =>
   Effect.gen(function* validateAndNormalizeTemplate() {
+    const validatedName = decodeTemplateName(draft.name);
+
+    if (Option.isNone(validatedName)) {
+      return yield* new InvalidTemplateContent({
+        detail: "Template name must be 1 to 100 characters without NUL bytes.",
+      });
+    }
+
+    const validatedSubject = decodeTemplateSubject(draft.subject ?? null);
+
+    if (Option.isNone(validatedSubject)) {
+      return yield* new InvalidTemplateContent({
+        detail:
+          "Template subject must be 1 to 200 characters without NUL bytes.",
+      });
+    }
+
     const { document, html, markdown, mjml } =
       yield* resolveTemplateSourceFields(draft);
 
@@ -295,9 +319,9 @@ const normalizeTemplateDraft = (
       html,
       markdown,
       mjml,
-      name: draft.name,
+      name: validatedName.value,
       requiredVariables: normalizeTemplateVariables(draft.requiredVariables),
-      subject: draft.subject ?? null,
+      subject: validatedSubject.value,
       text,
     } satisfies NormalizedTemplateInput;
 

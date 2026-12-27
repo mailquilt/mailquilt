@@ -95,6 +95,8 @@ export {
   McpOAuthStore,
 } from "./mcp/mcp-ports.ts";
 
+export type { ApprovalCommitGuard } from "./mcp/mcp-ports.ts";
+
 export {
   approveMcpAuthorization,
   authenticateMcpBearerToken,

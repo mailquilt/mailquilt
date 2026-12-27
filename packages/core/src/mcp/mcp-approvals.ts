@@ -1,25 +1,27 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-import type { Automation, Campaign, McpApprovalRequestId } from "@repo/domain";
+import type {
+  Automation,
+  Campaign,
+  McpApprovalRequest,
+  McpApprovalRequestId,
+  McpApprovalNotFound,
+} from "@repo/domain";
 import {
   AutomationIdSchema,
   CampaignIdSchema,
+  McpApprovalAlreadyDecided,
+  McpApprovalExpired,
   McpApprovalTargetModified,
 } from "@repo/domain";
 import { DateTime, Effect } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
-import {
-  getAutomation,
-  publishAutomation,
-} from "../automations/automations.ts";
-import {
-  getCampaign,
-  scheduleCampaign,
-  sendCampaign,
-} from "../campaigns/campaigns.ts";
+import { publishAutomation } from "../automations/automations.ts";
+import { scheduleCampaign, sendCampaign } from "../campaigns/campaigns.ts";
 import { recordSecurityEvent } from "../organizations/security-events.ts";
 import { McpApprovals } from "./mcp-ports.ts";
+import type { ApprovalCommitGuard } from "./mcp-ports.ts";
 
 const sha256Hex = (value: string) =>
   createHash("sha256").update(value, "utf-8").digest("hex");
@@ -108,10 +110,9 @@ export const listMcpApprovals = Effect.gen(function* listOrgMcpApprovals() {
 /**
  * Approves a pending MCP approval request as a signed-in human admin/owner and
  * executes the underlying Campaign start/schedule or Automation activation.
- * Atomically claims the row first to prevent concurrent double-execution,
- * verifies the live target digest matches the approved snapshot (preventing
- * bait-and-switch edits), and releases the claim back to `pending` if any
- * check or domain execution fails.
+ * Keeps the request in `pending` during DNS checks and commits the `approved`
+ * transition atomically inside the target's Postgres transaction after
+ * verifying the locked row's full SHA-256 snapshot digest.
  */
 export const approveMcpApproval = (
   id: McpApprovalRequestId,
@@ -121,81 +122,111 @@ export const approveMcpApproval = (
     const user = yield* CurrentUser;
     const approvals = yield* McpApprovals;
     const now = yield* DateTime.now;
+    const approval = yield* approvals.get(id, now);
 
-    const claimed = yield* approvals.claimForApproval({
-      decidedByUserId: user.id,
-      id,
-      note,
-      now,
-    });
+    if (approval.status === "expired") {
+      return yield* new McpApprovalExpired();
+    }
 
-    const releaseOnFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(Effect.tapError(() => approvals.releaseClaim(id)));
+    if (approval.status !== "pending") {
+      return yield* new McpApprovalAlreadyDecided({
+        status: approval.status,
+      });
+    }
 
-    if (claimed.payload.kind === "campaign_start") {
-      const campaignId = CampaignIdSchema.make(claimed.targetId);
-      const liveCampaign = yield* releaseOnFailure(getCampaign(campaignId));
-      const liveDigest = computeCampaignApprovalDigest(liveCampaign);
+    let decided: McpApprovalRequest | null = null;
 
-      if (
-        !constantTimeEqualDigest(liveDigest, claimed.payload.snapshotDigest)
-      ) {
-        yield* approvals.releaseClaim(id);
+    const makeGuard = <Target>(
+      computeDigest: (target: Target) => string,
+      expectedDigest: string
+    ) => {
+      const guard: ApprovalCommitGuard<
+        Target,
+        | McpApprovalTargetModified
+        | McpApprovalNotFound
+        | McpApprovalAlreadyDecided
+        | McpApprovalExpired
+      > = {
+        claim: approvals
+          .claimForApproval({
+            decidedByUserId: user.id,
+            id,
+            note,
+            now,
+          })
+          .pipe(
+            Effect.tap((row) =>
+              Effect.sync(() => {
+                decided = row;
+              })
+            ),
+            Effect.asVoid
+          ),
+        onTargetChanged: Effect.fail(new McpApprovalTargetModified()),
+        verifyDigest: (target) =>
+          constantTimeEqualDigest(computeDigest(target), expectedDigest)
+            ? Effect.void
+            : Effect.fail(new McpApprovalTargetModified()),
+      };
 
-        return yield* new McpApprovalTargetModified();
-      }
+      return guard;
+    };
 
-      yield* releaseOnFailure(sendCampaign(campaignId));
-    } else if (claimed.payload.kind === "campaign_schedule") {
-      const campaignId = CampaignIdSchema.make(claimed.targetId);
-      const liveCampaign = yield* releaseOnFailure(getCampaign(campaignId));
-      const liveDigest = computeCampaignApprovalDigest(liveCampaign);
+    if (approval.payload.kind === "campaign_start") {
+      const campaignId = CampaignIdSchema.make(approval.targetId);
 
-      if (
-        !constantTimeEqualDigest(liveDigest, claimed.payload.snapshotDigest)
-      ) {
-        yield* approvals.releaseClaim(id);
-
-        return yield* new McpApprovalTargetModified();
-      }
+      yield* sendCampaign(
+        campaignId,
+        makeGuard(
+          computeCampaignApprovalDigest,
+          approval.payload.snapshotDigest
+        )
+      );
+    } else if (approval.payload.kind === "campaign_schedule") {
+      const campaignId = CampaignIdSchema.make(approval.targetId);
 
       const localDateTime = formatLocalDateTimeInZone(
-        claimed.payload.sendAt,
-        claimed.payload.timeZone
+        approval.payload.sendAt,
+        approval.payload.timeZone
       );
 
-      yield* releaseOnFailure(
-        scheduleCampaign(campaignId, {
+      yield* scheduleCampaign(
+        campaignId,
+        {
           localDateTime,
-          timeZone: claimed.payload.timeZone,
-        })
+          timeZone: approval.payload.timeZone,
+        },
+        makeGuard(
+          computeCampaignApprovalDigest,
+          approval.payload.snapshotDigest
+        )
       );
     } else {
-      const automationId = AutomationIdSchema.make(claimed.targetId);
+      const automationId = AutomationIdSchema.make(approval.targetId);
 
-      const liveAutomation = yield* releaseOnFailure(
-        getAutomation(automationId)
+      yield* publishAutomation(
+        automationId,
+        makeGuard(
+          computeAutomationApprovalDigest,
+          approval.payload.snapshotDigest
+        )
       );
-
-      const liveDigest = computeAutomationApprovalDigest(liveAutomation);
-
-      if (
-        !constantTimeEqualDigest(liveDigest, claimed.payload.snapshotDigest)
-      ) {
-        yield* approvals.releaseClaim(id);
-
-        return yield* new McpApprovalTargetModified();
-      }
-
-      yield* releaseOnFailure(publishAutomation(automationId));
     }
+
+    if (decided === null) {
+      return yield* Effect.die(
+        new Error("MCP approval claim did not execute before commit")
+      );
+    }
+
+    const approved: McpApprovalRequest = decided;
 
     yield* recordSecurityEvent(
       "mcp_approval_approved",
-      `Approved MCP ${claimed.actionType} request ${claimed.id} from "${claimed.clientName}" for ${claimed.targetId}.`
+      `Approved MCP ${approved.actionType} request ${approved.id} from "${approved.clientName}" for ${approved.targetId}.`
     );
 
-    return claimed;
+    return approved;
   });
 
 /**

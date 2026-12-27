@@ -89,6 +89,7 @@ import { processProviderFeedback } from "../delivery/provider-feedback-job.ts";
 import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
 import { sendConfirmationEmail } from "../lists/confirmations.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
+import type { ApprovalCommitGuard } from "../mcp/mcp-ports.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import {
   bucketCount,
@@ -380,14 +381,15 @@ export class Campaigns extends Context.Service<
      * changed but never removed, so it's still there when the batches go out.
      * A draft sent now loses any schedule it missed.
      */
-    readonly startSending: (
+    readonly startSending: <E = never>(
       id: CampaignId,
       batchSize: number,
       checked: CheckedCampaignSend,
       enqueue: (batches: readonly number[]) => Effect.Effect<void>,
       scheduledAt?: DateTime.Utc,
       dispatchWindowSize?: number,
-      enqueuePrepare?: Effect.Effect<void>
+      enqueuePrepare?: Effect.Effect<void>,
+      approval?: ApprovalCommitGuard<Campaign, E>
     ) => Effect.Effect<
       Campaign,
       | CampaignChanged
@@ -396,7 +398,8 @@ export class Campaigns extends Context.Service<
       | OrganizationSuspended
       | ProviderConnectionNotFound
       | PostalAddressRequired
-      | NoSubscribedContacts,
+      | NoSubscribedContacts
+      | E,
       CurrentOrganization
     >;
     /**
@@ -424,12 +427,13 @@ export class Campaigns extends Context.Service<
      * with `CampaignChanged` if the Campaign is still a draft or scheduled but
      * one of its `checked` fields changed concurrently.
      */
-    readonly schedule: (
+    readonly schedule: <E = never>(
       id: CampaignId,
       at: DateTime.Utc,
       timeZone: string,
       checked: CheckedCampaignSend,
-      schedule: Effect.Effect<void>
+      schedule: Effect.Effect<void>,
+      approval?: ApprovalCommitGuard<Campaign, E>
     ) => Effect.Effect<
       Campaign,
       | CampaignChanged
@@ -438,7 +442,8 @@ export class Campaigns extends Context.Service<
       | OrganizationSuspended
       | ProviderConnectionNotFound
       | PostalAddressRequired
-      | NoSubscribedContacts,
+      | NoSubscribedContacts
+      | E,
       CurrentOrganization
     >;
     /** Makes a draft or scheduled Campaign a draft with no schedule. */
@@ -1249,9 +1254,10 @@ const batchMessages = (
  * passed. It's checked as sending it now would be, its Sending Domain's DNS
  * included, so a member learns now what would stop it.
  */
-export const scheduleCampaign = (
+export const scheduleCampaign = <E = never>(
   id: CampaignId,
-  request: typeof ScheduleRequest.Type
+  request: typeof ScheduleRequest.Type,
+  approval?: ApprovalCommitGuard<Campaign, E>
 ) =>
   Effect.gen(function* scheduleOrganizationCampaign() {
     const campaigns = yield* Campaigns;
@@ -1268,11 +1274,17 @@ export const scheduleCampaign = (
       return yield* new ScheduleInPast();
     }
 
-    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+    const maxAttempts = approval === undefined ? MAX_SEND_CHECK_ATTEMPTS : 1;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const campaign = yield* campaigns.get(id);
 
       if (campaign.status !== "draft" && campaign.status !== "scheduled") {
         return yield* new CampaignNotDraft();
+      }
+
+      if (approval !== undefined) {
+        yield* approval.verifyDigest(campaign);
       }
 
       yield* requireCampaignVolumeAvailable;
@@ -1291,12 +1303,15 @@ export const scheduleCampaign = (
               organizationId: organization.id,
             }),
             at
-          )
+          ),
+          approval
         )
         .pipe(
           Effect.map(Option.some),
           Effect.catchTag("CampaignChanged", () =>
-            Effect.succeed(Option.none())
+            approval === undefined
+              ? Effect.succeed(Option.none())
+              : approval.onTargetChanged
           )
         );
 
@@ -1342,19 +1357,27 @@ export const scheduleCampaign = (
  * who it goes to and queues one message per batch of them, so the request
  * answers at once and the emails go out in the background.
  */
-export const sendCampaign = (id: CampaignId) =>
+export const sendCampaign = <E = never>(
+  id: CampaignId,
+  approval?: ApprovalCommitGuard<Campaign, E>
+) =>
   Effect.gen(function* sendOrganizationCampaign() {
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
     const organization = yield* CurrentOrganization;
     const lane = yield* resolveCampaignDispatchLane(organization.id);
     const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+    const maxAttempts = approval === undefined ? MAX_SEND_CHECK_ATTEMPTS : 1;
 
-    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const campaign = yield* campaigns.get(id);
 
       if (campaign.status !== "draft") {
         return yield* new CampaignNotDraft();
+      }
+
+      if (approval !== undefined) {
+        yield* approval.verifyDigest(campaign);
       }
 
       yield* requireCampaignVolumeAvailable;
@@ -1377,12 +1400,15 @@ export const sendCampaign = (id: CampaignId) =>
                 organizationId: organization.id,
               }),
             ])
-          )
+          ),
+          approval
         )
         .pipe(
           Effect.map(Option.some),
           Effect.catchTag("CampaignChanged", () =>
-            Effect.succeed(Option.none())
+            approval === undefined
+              ? Effect.succeed(Option.none())
+              : approval.onTargetChanged
           )
         );
 
