@@ -136,6 +136,7 @@ const copyToClipboard = async (
     toasts.add({
       description: "Your browser blocked clipboard access.",
       title: `Couldn’t copy ${label}`,
+      tone: "warning",
     });
   }
 };
@@ -357,6 +358,7 @@ const HostedSignupUrlCard = ({
         toasts.add({
           description: "Your browser blocked clipboard access.",
           title: "Couldn’t copy signup URL",
+          tone: "warning",
         })
       }
       openHref={isLive ? hostedUrl : undefined}

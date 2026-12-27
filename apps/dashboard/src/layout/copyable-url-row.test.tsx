@@ -63,6 +63,7 @@ describe(CopyableUrlRow, () => {
           />
         );
 
+        const group = screen.getByRole("group", { name: "Public issue URL" });
         const urlCode = screen.getByText(SAMPLE_URL).closest("code");
         const label = screen.getByText("Public issue URL");
 
@@ -70,25 +71,35 @@ describe(CopyableUrlRow, () => {
           name: "Open hosted page (opens in a new tab)",
         });
 
-        fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
+        const copyButton = screen.getByRole("button", { name: "Copy URL" });
+
+        fireEvent.click(copyButton);
 
         const didCopy = await copied.promise;
 
         expect({
+          codeLabelledBy: urlCode?.getAttribute("aria-labelledby"),
+          containsCode: group.contains(urlCode),
+          containsCopy: group.contains(copyButton),
+          containsLink: group.contains(link),
           didCopy,
           failed: copyFailed,
+          groupLabelledBy: group.getAttribute("aria-labelledby"),
           href: link.getAttribute("href"),
-          labelledBy: urlCode?.getAttribute("aria-labelledby"),
           labelId: label.id,
           rel: link.getAttribute("rel"),
           target: link.getAttribute("target"),
           title: urlCode?.getAttribute("title"),
           written,
         }).toStrictEqual({
+          codeLabelledBy: null,
+          containsCode: true,
+          containsCopy: true,
+          containsLink: true,
           didCopy: true,
           failed: false,
+          groupLabelledBy: label.id,
           href: SAMPLE_URL,
-          labelledBy: label.id,
           labelId: label.id,
           rel: "noopener noreferrer",
           target: "_blank",
@@ -113,15 +124,20 @@ describe(CopyableUrlRow, () => {
       </div>
     );
 
+    const group = screen.getByRole("group", { name: "Endpoint URL" });
     const code = document.querySelector("code");
 
     expect({
-      labelledBy: code?.getAttribute("aria-labelledby"),
+      codeLabelledBy: code?.getAttribute("aria-labelledby"),
+      containsCode: group.contains(code),
+      groupLabelledBy: group.getAttribute("aria-labelledby"),
       link: screen.queryByRole("link"),
       textContent: code?.textContent,
       title: code?.getAttribute("title"),
     }).toStrictEqual({
-      labelledBy: "endpoint-label",
+      codeLabelledBy: null,
+      containsCode: true,
+      groupLabelledBy: "endpoint-label",
       link: null,
       textContent: SAMPLE_URL,
       title: null,
@@ -145,6 +161,7 @@ describe(CopyableUrlRow, () => {
         />
       );
 
+      expect(screen.queryByRole("group")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Copy" }));
 
       await expect(unavailableFailed.promise).resolves.toBeTruthy();
@@ -171,6 +188,7 @@ describe(CopyableUrlRow, () => {
           />
         );
 
+        expect(screen.queryByRole("group")).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: "Copy" }));
 
         await expect(rejectedFailed.promise).resolves.toBeTruthy();

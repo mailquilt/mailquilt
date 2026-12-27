@@ -2208,6 +2208,7 @@ const WebhookEditorForm = ({
             toasts.add({
               description: "Copy the endpoint URL by hand instead.",
               title: "Couldn’t reach the clipboard",
+              tone: "warning",
             });
           }}
           rotateButtonRef={rotateButtonRef}

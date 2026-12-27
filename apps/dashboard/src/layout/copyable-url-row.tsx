@@ -5,7 +5,7 @@ import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { Breakable } from "./breakable.tsx";
 
 const ACTION_BUTTON_CLASS =
-  "shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base";
+  "shrink-0 whitespace-nowrap max-sm:h-11 max-sm:flex-1 max-sm:justify-center pointer-coarse:h-11";
 
 /**
  * Read-only row for public or non-secret URLs with height-matched Copy and
@@ -55,8 +55,8 @@ export const CopyableUrlRow = ({
   };
 
   const urlBoxClass = breakable
-    ? "mq-inline-mono flex min-h-9 min-w-0 items-center rounded-lg bg-kumo-recessed px-3 py-2 text-kumo-strong ring ring-kumo-hairline sm:flex-1"
-    : "mq-inline-mono flex h-9 min-w-0 items-center rounded-lg bg-kumo-recessed px-3 text-kumo-strong ring ring-kumo-hairline sm:flex-1";
+    ? "mq-inline-mono flex min-h-9 min-w-0 items-center rounded-lg bg-kumo-recessed px-3 py-1.5 text-kumo-strong ring ring-kumo-hairline sm:flex-1 pointer-coarse:min-h-11"
+    : "mq-inline-mono flex h-9 min-w-0 items-center rounded-lg bg-kumo-recessed px-3 text-kumo-strong ring ring-kumo-hairline sm:flex-1 pointer-coarse:h-11";
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -65,12 +65,12 @@ export const CopyableUrlRow = ({
           {label}
         </span>
       )}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <code
-          aria-labelledby={urlLabelledBy}
-          className={urlBoxClass}
-          title={breakable ? undefined : url}
-        >
+      <div
+        aria-labelledby={urlLabelledBy}
+        className="flex flex-col gap-2 sm:flex-row sm:items-center"
+        role={urlLabelledBy === undefined ? undefined : "group"}
+      >
+        <code className={urlBoxClass} title={breakable ? undefined : url}>
           {breakable ? (
             <span className="min-w-0">
               <Breakable value={url} />

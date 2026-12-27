@@ -272,6 +272,7 @@ export const CampaignArchiveSection = ({
                 toasts.add({
                   description: "Your browser blocked clipboard access.",
                   title: "Couldn’t copy public issue URL",
+                  tone: "warning",
                 })
               }
               openHref={liveIssueUrl}
