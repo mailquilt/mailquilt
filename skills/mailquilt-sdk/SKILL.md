@@ -57,7 +57,10 @@ const message = await mailquilt.transactional.send(
 );
 ```
 
-- `transactional.send`, `transactional.sendBatch`, `events.track`, and every mutating operation accept `{ idempotencyKey }` in per-request options. `POST`/`PUT`/`PATCH`/`DELETE` are **never** retried unless an explicit `idempotencyKey` (or `Idempotency-Key` header) is present.
+- **Idempotency & retry gating:** Mutating `POST`/`PUT`/`PATCH`/`DELETE` calls are **never** retried unless the operation carries its server-enforced deduplication key:
+  - Header `{ idempotencyKey }` (`Idempotency-Key`) enables retries **only** on `transactional.send` (the only endpoint whose contract reads that header).
+  - Body-level deduplication enables retries on `transactional.sendBatch` (only when every item in `body.messages` sets a non-empty `idempotencyKey`), `events.track` (`body.messageId`), and `events.create` (`body.idempotencyKey`).
+  - Passing `{ idempotencyKey }` to other mutating endpoints or `rawRequest` does **not** enable retries.
 - Templates with `requiredVariables` validate synchronously against the published version (`422 TemplateVariablesInvalid`). Pass `sandbox: true` to run full preflight validation without calling a Provider.
 - **0-day redaction warning:** `bodyRetentionDays: 0` immediately wipes `html`, `text`, and `attachments` upon terminal delivery, **but `subject` is retained in delivery metadata — never put OTPs, password-reset tokens, magic links, or PHI/PII in `subject`!**
 - Use Segment-compatible `mailquilt.contacts.identify(...)` (`/identify`) and `mailquilt.events.track(...)` (`/track`) for product analytics and Automation triggers.

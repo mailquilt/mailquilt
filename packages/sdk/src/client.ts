@@ -77,8 +77,12 @@ export interface RequestOptions {
   /** Extra headers merged onto this request. */
   readonly headers?: Readonly<Record<string, string | undefined>> | undefined;
   /**
-   * Explicit `Idempotency-Key` header value. Setting this also enables safe
-   * transient retries on non-idempotent methods (`POST`, `PUT`, `PATCH`, `DELETE`).
+   * Explicit `Idempotency-Key` header value. Enables safe transient retries
+   * only on operations whose OpenAPI contract reads the `Idempotency-Key`
+   * header (`transactional.send`). Endpoints that deduplicate via request-body
+   * fields (`transactional.sendBatch` via per-item `messages[].idempotencyKey`,
+   * `events.track` via `messageId`, and `events.create` via `idempotencyKey`)
+   * retry only when those body keys are populated.
    */
   readonly idempotencyKey?: string | undefined;
   /** Override `maxRetries` for this single call. */
@@ -133,6 +137,7 @@ interface OperationCallInput {
 interface HttpExecutionInput {
   readonly body: RawRequestBody;
   readonly contentType: string | undefined;
+  readonly descriptor: OperationDescriptor | undefined;
   readonly headers: Readonly<Record<string, string | undefined>> | undefined;
   readonly idempotencyKey: string | undefined;
   readonly method:
@@ -935,6 +940,71 @@ type DynamicMethod = (
   options?: RequestOptions
 ) => Promise<DecodedResponse>;
 
+const hasNonEmptyString = (value: JsonValue | undefined) =>
+  isStringValue(value) && value.trim() !== "";
+
+const hasAllBatchItemIdempotencyKeys = (body: RawRequestBody) => {
+  if (!isJsonObject(body) || !Array.isArray(body.messages)) {
+    return false;
+  }
+
+  return (
+    body.messages.length > 0 &&
+    body.messages.every(
+      (item) => isJsonObject(item) && hasNonEmptyString(item.idempotencyKey)
+    )
+  );
+};
+
+const isDescriptorRetrySafe = (
+  descriptor: OperationDescriptor,
+  body: RawRequestBody,
+  hasIdempotencyKeyHeader: boolean
+) => {
+  if (IDEMPOTENT_METHODS.has(descriptor.method)) {
+    return true;
+  }
+
+  if (
+    hasIdempotencyKeyHeader &&
+    descriptor.headerParamNames.includes("idempotency-key")
+  ) {
+    return true;
+  }
+
+  switch (descriptor.operationId) {
+    case "transactional.sendBatch": {
+      return hasAllBatchItemIdempotencyKeys(body);
+    }
+
+    case "events.track": {
+      return isJsonObject(body) && hasNonEmptyString(body.messageId);
+    }
+
+    case "events.create": {
+      return isJsonObject(body) && hasNonEmptyString(body.idempotencyKey);
+    }
+
+    default: {
+      return false;
+    }
+  }
+};
+
+const resolveFetchImpl = (customFetch: FetchLike | undefined) => {
+  if (customFetch === undefined) {
+    return (input: RequestInfo | URL, init?: RequestInit) =>
+      globalThis.fetch(input, init);
+  }
+
+  if (customFetch === globalThis.fetch) {
+    return (input: RequestInfo | URL, init?: RequestInit) =>
+      customFetch.call(globalThis, input, init);
+  }
+
+  return customFetch;
+};
+
 const bindNamespaces = (
   target: MailquiltClient,
   execute: (
@@ -1010,7 +1080,7 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
 
     validateHeadersRecord(options.defaultHeaders);
 
-    this.#fetchImpl = options.fetch ?? globalThis.fetch;
+    this.#fetchImpl = resolveFetchImpl(options.fetch);
     this.#timeoutMs = normalizeTimeoutMs(options.timeoutMs, DEFAULT_TIMEOUT_MS);
     this.#maxRetries = normalizeRetries(
       options.maxRetries,
@@ -1064,7 +1134,9 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
   /**
    * Low-level escape hatch for calling arbitrary Mailquilt endpoints (such as
    * `/health` or future routes) with the client's authentication, timeout,
-   * error decoding, and safe retry policy.
+   * and error decoding. Only idempotent methods (`GET`, `HEAD`, `OPTIONS`)
+   * are retried automatically because arbitrary paths are not guaranteed to
+   * enforce the `Idempotency-Key` header.
    */
   async rawRequest<TResponse = JsonValue>(options: RawRequestOptions) {
     const path = normalizeRawPath(options.path);
@@ -1087,6 +1159,7 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
     return (await this.#executeHttp({
       body: options.body,
       contentType: options.contentType,
+      descriptor: undefined,
       headers: options.headers,
       idempotencyKey: options.idempotencyKey,
       method: options.method,
@@ -1140,6 +1213,7 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
     return await this.#executeHttp({
       body,
       contentType: explicitContentType,
+      descriptor,
       headers: mergedHeaders,
       idempotencyKey: options?.idempotencyKey,
       method: descriptor.method,
@@ -1183,7 +1257,14 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
     const hasIdempotencyKey =
       (headers.get("idempotency-key")?.trim() ?? "") !== "";
 
-    const canRetry = IDEMPOTENT_METHODS.has(input.method) || hasIdempotencyKey;
+    const canRetry =
+      input.descriptor === undefined
+        ? IDEMPOTENT_METHODS.has(input.method)
+        : isDescriptorRetrySafe(
+            input.descriptor,
+            input.body,
+            hasIdempotencyKey
+          );
 
     const attemptRequest: (
       attempt: number
@@ -1215,7 +1296,8 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
       let retryTransportDelayMs: number | null = null;
 
       try {
-        const response = await this.#fetchImpl(url, requestInit);
+        const fetchImpl = this.#fetchImpl;
+        const response = await fetchImpl(url, requestInit);
 
         if (response.ok) {
           return await decodeSuccessResponse(response, input.responseType);

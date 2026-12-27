@@ -64,7 +64,7 @@ curl -X POST "$MAILQUILT_URL/api/organizations/$MAILQUILT_ORG_ID/transactional/s
 ## Segment-Compatible `/identify` & `/track` and Events
 
 - `POST /api/organizations/{organizationId}/identify` — Segment-compatible Contact upsert and trait sync (`contacts:write`).
-- `POST /api/organizations/{organizationId}/track` — Segment-compatible Event ingestion (`events:write`).
+- `POST /api/organizations/{organizationId}/track` — Segment-compatible Event ingestion with 24-hour `messageId` deduplication (`events:write`).
 - `POST /api/organizations/{organizationId}/events` — native Mailquilt Event ingestion with 24-hour `idempotencyKey` deduplication (`events:write`).
 
 ## Binary Upload Routes (Non-JSON Bodies)
@@ -85,7 +85,7 @@ Two bearer-authenticated endpoints accept raw binary request bodies (never `JSON
 
 - List endpoints accept `?after=<cursor>` and return `{ ..., next: string | null }` (or `nextCursor: string | null` on delivery logs and Contact timelines). Never assume offset pagination.
 - Errors return structured JSON with `_tag` (machine code) and optional `detail` / `retryAfterSeconds`. `429 RateLimited` includes `Retry-After` and `RateLimit-*` headers.
-- Retry only on `408`, `429`, `502`, `503`, `504`, or transient network errors, and only on `GET`/`HEAD`/`OPTIONS` or requests carrying an explicit `Idempotency-Key`.
+- Retry only on `408`, `429`, `502`, `503`, `504`, or transient network errors, and only on `GET`/`HEAD`/`OPTIONS` or mutating calls carrying their server-enforced deduplication key (`Idempotency-Key` header on `POST .../transactional/send`, per-item `messages[].idempotencyKey` on every message of `POST .../transactional/send-batch`, `body.messageId` on `POST .../track`, or `body.idempotencyKey` on `POST .../events`).
 
 ## Outbound Webhook Verification
 
