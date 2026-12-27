@@ -54,11 +54,16 @@ Check `ROADMAP.md` and `apps/docs/src/facts.ts` before quoting capabilities. Nev
   - Transactional Messages API (attachments/CID, CC/BCC, custom headers, batch, scheduling/rescheduling, replay, sandbox, configurable `0–365 day` body retention including immediate redact-on-delivery) and drop-in SMTP relay.
   - Remote OAuth 2.1 CIMD MCP server (`/mcp`) with mandatory human approval gates, single-binary `mailquilt` CLI, `@mailquilt/sdk`, Agent Skills, 9-platform Contact importers (plus live API pull for Mailchimp, Kit, and listmonk), and HTML/MJML template migration importer.
   - Data policy: 13-month raw event retention on Cloud (configurable on self-hosted), 30-day read-only export window after cancellation.
-- **Upcoming (`v0.11.0`, `v1.0.0`, Phase 3, Phase 4):**
+- **Upcoming (`v0.11.0` – `v1.4.0`):**
   - `v0.11.0`: Writing-first visual Campaign Studio (`simple` writing sheet + autosave + Settings drawer), full `@mailquilt/editor` wiring (`brand`, `savedRows`, Check Mode, BYO-key AI writing), create-first onboarding, Command Palette, native 1-click Stripe sync, Campaign A/B testing.
-  - `v1.0.0` (Cloud GA): AWS SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat canvas client proofing and live report links, cross-org cloning with locked brand regions, multilingual variants, 1-click Org transfer, Quebec/CNIL default-off tracking, CASL expiry, India DPDPA Rule 3/4/6 readiness (`>= 1 year` log retention), Preference Snooze, automated sunset, trial anti-abuse, and 100% EU Cloud cutover (Hetzner Object Storage + self-hosted ALTCHA).
-  - Phase 3 (`v1.1.0`): Visual forms/popups/slide-ins, WooCommerce-first Commerce (then Shopify), Google Postmaster Tools v2, BIMI/Apple Branded Mail, BYO Inbound (`exit_on_reply`), B2B Account Objects.
-  - Phase 4 (`v1.2.0`): Commercial `ee/` governance, SSO/SAML/SCIM, white-label, SIEM audit logs, offline keys.
+  - `v0.12.0`: Agency Multi-Org Suite (AWS SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat canvas client proofing and live report links, cross-org cloning with locked brand regions, multilingual variants, 1-click Org transfer).
+  - `v0.13.0`: Global Privacy & Statutory Compliance (Quebec/CNIL default-off tracking, CASL expiry, India DPDPA Rule 3/4/6 readiness with `>= 1 year` log retention, keyed-hash opt-outs + downstream provider sync, Org 2FA, hCaptcha).
+  - `v0.14.0`: Preference Center Snooze and topic/frequency controls, 1-click Link Triggers and Lead Magnet delivery, automated sunset, custom domains for public pages, and dashboard UI i18n.
+  - `v1.0.0` (Cloud GA): Cloud-first marketing/SEO/comparison/free-tools relaunch, IndexNow, trial anti-abuse guardrails, and 100% EU Cloud cutover (Hetzner Object Storage + self-hosted ALTCHA).
+  - `v1.1.0`: Visual forms/popups/slide-ins, landing pages, in-email polls, and native CMS/Auth/Payment/CRM/Analytics connectors.
+  - `v1.2.0`: WooCommerce (HPOS-first) and Shopify Commerce with dynamic coupon pools, product blocks, click-only + holdout attribution, and BYO-SMS webhooks.
+  - `v1.3.0`: Google Postmaster Tools v2, Microsoft JMRP headers, BIMI/Apple Branded Mail, opt-in failover/timezone/frequency caps, BYO Inbound (`exit_on_reply`), and B2B Account Objects.
+  - `v1.4.0`: Commercial `ee/` governance, SSO/SAML/SCIM, white-label, SIEM audit logs, offline keys.
 
 ## Voice, tone, and writing sample
 

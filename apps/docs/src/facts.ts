@@ -798,13 +798,13 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
       {
-        heading: "Wave 3 · Agency & Cloud GA",
+        heading: "Wave 3 · v0.12 – v1.0 GA",
         items: [
-          "AWS SES Tenant Isolation & Multi-Org Health Dashboard",
-          "Zero-seat canvas client proofing/approval & live report links",
-          "Cross-org cloning, locked brand regions & multilingual variants",
-          "Quebec/CNIL default-off tracking, CASL expiry & DPDPA readiness",
-          "EU Cloud sovereignty, trial anti-abuse, SEO/tools & GA launch",
+          "v0.12 Agency: SES Tenants, Multi-Org Health, proofing & cloning",
+          "v0.13 Privacy: Quebec/CNIL, CASL, DPDPA, keyed-hash & Org 2FA",
+          "v0.14 Retention: Snooze, Link Triggers, sunset, domains & i18n",
+          "v1.0 Cloud GA: EU cutover, trial anti-abuse, SEO & free tools",
+          "1–2 week v1.0.0-rc.1 Hetzner soak before broad Cloud GA",
         ],
       },
     ],
@@ -814,14 +814,23 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     state: "next",
     statusLabel: "Phase 2b · Building next (v0.10 – v1.0)",
     summary:
-      "Wave 1 shipped in v0.9.0; three focused pre-Cloud milestones follow — Wave 2 (EU providers, MCP/CLI, transactional parity), Studio & SaaS UX (writing-first Campaign studio, full editor wiring, billing sync, A/B tests), and Wave 3 (Agency multi-org, global privacy, and EU Cloud GA).",
+      "Wave 1 shipped in v0.9.0; smaller milestones follow — v0.10 (EU providers, MCP/CLI, transactional parity), v0.11 (Studio & SaaS UX), v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
     tabLabel: "Phase 2b · Next",
     title: "Studio UX, integrations, transactional parity & Agency readiness",
   },
   {
     columns: [
       {
-        heading: "Commerce (Woo first)",
+        heading: "Forms & Connectors · v1.1",
+        items: [
+          "Visual Form, Popup, Slide-In & Landing Page designer",
+          "In-email polls & feedback buttons saved to Contact fields",
+          "Webflow, Framer, WordPress, Ghost, Clerk & Supabase sync",
+          "Creem, Paddle, Polar, HubSpot, Attio & PostHog connectors",
+        ],
+      },
+      {
+        heading: "Commerce · v1.2",
         items: [
           "HPOS-native WooCommerce plugin first, followed by Shopify",
           "Browse, cart, checkout & post-purchase Automations",
@@ -830,34 +839,25 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
       {
-        heading: "Deliverability v2",
+        heading: "Deliverability & B2B · v1.3",
         items: [
           "Google Postmaster Tools v2 API & Microsoft JMRP attribution",
           "BIMI (VMC/CMC) validator & free Apple Branded Mail guide",
-          "Opt-in Provider failover & blocklist monitoring",
-          "Recipient time-zone sending & cross-stream frequency caps",
-        ],
-      },
-      {
-        heading: "Forms, Inbound & B2B",
-        items: [
-          "Visual Form, Popup, Slide-In & Landing Page designer",
-          "BYO Inbound Email webhooks & exit_on_reply Automations",
-          "First-class B2B Accounts / Company Objects & in-email polls",
-          "Webflow, Framer, WordPress, Ghost, Clerk, Supabase & Paddle sync",
+          "Opt-in Provider failover, timezone sends & frequency caps",
+          "BYO Inbound exit_on_reply & B2B Accounts / Company Objects",
         ],
       },
     ],
     exitBar:
-      "Exit bar: Store revenue attribution, visual forms & reputation tools",
+      "Exit bar: Visual forms, store revenue attribution & Deliverability v2",
     id: "p3",
     number: "3",
     state: "planned",
-    statusLabel: "Phase 3 · Planned",
+    statusLabel: "Phase 3 · Planned (v1.1 – v1.3)",
     summary:
-      "Connect WooCommerce (first) or Shopify for abandoned-cart and post-purchase Automations with unique coupons and honest click-only + holdout attribution — plus visual forms/popups, Deliverability v2, BYO inbound replies, and B2B Account objects.",
-    tabLabel: "Phase 3 · Commerce",
-    title: "Commerce, forms, deliverability & inbound",
+      "Visual forms, popups, and native connectors (v1.1), WooCommerce-first and Shopify Commerce with unique coupons and honest holdout attribution (v1.2), plus Deliverability v2, BYO inbound replies, and B2B Account objects (v1.3).",
+    tabLabel: "Phase 3 · v1.1–v1.3",
+    title: "Forms, commerce, deliverability & inbound",
   },
   {
     columns: [
@@ -882,7 +882,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     id: "p4",
     number: "4",
     state: "planned",
-    statusLabel: "Phase 4 · Planned",
+    statusLabel: "Phase 4 · Planned (v1.4)",
     summary:
       "Commercial governance and multi-client enterprise capabilities — hosted or self-hosted on Docker with offline signed license keys that never halt core sending.",
     tabLabel: "Phase 4 · Business",
