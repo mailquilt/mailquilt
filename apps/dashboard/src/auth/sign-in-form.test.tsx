@@ -534,7 +534,7 @@ describe("sign-in form", () => {
       fireEvent.click(resendButton);
 
       await screen.findByText(
-        "The link couldn’t be sent. Wait a minute, then try again."
+        "Complete the verification challenge and try again."
       );
 
       const firstResetState = {

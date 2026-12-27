@@ -9,9 +9,9 @@ import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
-  LINK_NOT_SENT_MESSAGE,
   SEND_LINK_LABEL,
   useSendVerificationLink,
+  verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
 import {
   TURNSTILE_REQUIRED_MESSAGE,
@@ -108,7 +108,7 @@ export const SendLinkForm = ({
         <Banner
           icon={<WarningCircleIcon />}
           role="alert"
-          title={LINK_NOT_SENT_MESSAGE}
+          title={verificationLinkErrorMessage(send.error)}
           variant="error"
         />
       ) : null}

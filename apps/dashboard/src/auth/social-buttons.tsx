@@ -1,5 +1,6 @@
 import { Banner } from "@cloudflare/kumo";
 import { useMutation } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -55,6 +56,7 @@ const GitHubMark = () => (
 const SocialProviderButton = ({
   activeProvider,
   compact,
+  disabled = false,
   label,
   mark,
   onSelect,
@@ -62,13 +64,16 @@ const SocialProviderButton = ({
 }: {
   readonly activeProvider: "github" | "google" | null;
   readonly compact: boolean;
+  readonly disabled?: boolean;
   readonly label: string;
   readonly mark: React.ReactNode;
   readonly onSelect: (provider: "github" | "google") => void;
   readonly provider: "github" | "google";
 }) => (
   <BusyButton
-    aria-disabled={activeProvider !== null && activeProvider !== provider}
+    aria-disabled={
+      disabled || (activeProvider !== null && activeProvider !== provider)
+    }
     aria-label={compact ? `Continue with ${label}` : undefined}
     busy={activeProvider === provider}
     busyLabel="Continuing…"
@@ -89,8 +94,10 @@ const SocialProviderButton = ({
 export const SocialButtons = ({
   callbackURL = "/",
   compact = false,
+  disabled = false,
   dividerLabel = "or with email",
   errorCallbackURL = "/sign-in",
+  onPendingChange,
   onRequireTurnstile,
   onResetTurnstile,
   onStart,
@@ -100,8 +107,10 @@ export const SocialButtons = ({
 }: {
   readonly callbackURL?: string;
   readonly compact?: boolean;
+  readonly disabled?: boolean;
   readonly dividerLabel?: string;
   readonly errorCallbackURL?: string;
+  readonly onPendingChange?: ((pending: boolean) => void) | undefined;
   readonly onRequireTurnstile: () => void;
   readonly onResetTurnstile: () => void;
   readonly onStart: () => void;
@@ -132,8 +141,12 @@ export const SocialButtons = ({
     },
   });
 
+  useEffect(() => {
+    onPendingChange?.(social.isPending);
+  }, [onPendingChange, social.isPending]);
+
   const startSocial = (provider: "github" | "google") => {
-    if (social.isPending) {
+    if (social.isPending || disabled) {
       return;
     }
 
@@ -143,8 +156,9 @@ export const SocialButtons = ({
       return;
     }
 
+    const token = turnstileToken;
     onStart();
-    social.mutate({ provider, token: turnstileToken });
+    social.mutate({ provider, token });
   };
 
   const activeProvider = social.isPending ? social.variables.provider : null;
@@ -177,6 +191,7 @@ export const SocialButtons = ({
           <SocialProviderButton
             activeProvider={activeProvider}
             compact={compact}
+            disabled={disabled}
             label="Google"
             mark={<GoogleMark />}
             onSelect={startSocial}
@@ -187,6 +202,7 @@ export const SocialButtons = ({
           <SocialProviderButton
             activeProvider={activeProvider}
             compact={compact}
+            disabled={disabled}
             label="GitHub"
             mark={<GitHubMark />}
             onSelect={startSocial}

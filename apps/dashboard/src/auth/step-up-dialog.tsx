@@ -23,6 +23,7 @@ import { notifySignInRequired } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
 import {
   signOutAndReturnErrorMessage,
+  STEP_UP_SESSION_REFRESH_MESSAGE,
   useConfirmStepUp,
   useSignOutAndReturn,
   useStepUpStatus,
@@ -94,6 +95,10 @@ const resolveConfirmErrorMessage = (error: Error) => {
 
   if (isApiErrorTag(error, "SignInRequired")) {
     return "Your session has ended. Sign in again to continue.";
+  }
+
+  if (error.message === STEP_UP_SESSION_REFRESH_MESSAGE) {
+    return error.message;
   }
 
   return "Couldn’t confirm your password. Check your connection, then try again.";
@@ -240,7 +245,6 @@ const PasswordContent = ({
   isBusy,
   onConfirm,
   onSignOut,
-  open,
   passwordRef,
   signOutError,
 }: {
@@ -250,16 +254,9 @@ const PasswordContent = ({
   readonly isBusy: boolean;
   readonly onConfirm: (password: string) => void;
   readonly onSignOut: () => void;
-  readonly open: boolean;
   readonly passwordRef: React.RefObject<HTMLInputElement | null>;
   readonly signOutError: Error | null;
 }) => {
-  useEffect(() => {
-    if (open) {
-      passwordRef.current?.focus();
-    }
-  }, [open, passwordRef]);
-
   const form = useForm({
     defaultValues: { password: "" },
     onSubmit: ({ value }) => {
@@ -392,7 +389,6 @@ const renderDialogBody = ({
         isBusy={isBusy}
         onConfirm={onConfirm}
         onSignOut={onSignOut}
-        open={open}
         passwordRef={passwordRef}
         signOutError={signOutError}
       />

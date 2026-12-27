@@ -35,6 +35,10 @@ export const useStepUpStatus = (enabled: boolean) =>
     staleTime: STEP_UP_STATUS_STALE_MS,
   });
 
+/** Message shown when step-up succeeded on the server but session refresh failed. */
+export const STEP_UP_SESSION_REFRESH_MESSAGE =
+  "Your password was confirmed, but Mailquilt couldn’t refresh your session. Refresh the page or try again.";
+
 /**
  * Confirms the signed-in person's current password against
  * `POST /api/account/step-up` without trimming whitespace, then refreshes the
@@ -54,7 +58,11 @@ export const useConfirmStepUp = (options?: {
         })
       );
 
-      await refreshSession();
+      const refreshed = await refreshSession();
+
+      if (!refreshed.ok || !refreshed.hasSession) {
+        throw new Error(STEP_UP_SESSION_REFRESH_MESSAGE);
+      }
 
       return confirmed;
     },
@@ -139,13 +147,26 @@ export const useSignOutAndReturn = () => {
         );
       }
 
-      await refreshSession();
+      const refreshed = await refreshSession();
+
+      return { refreshed };
     },
-    onSuccess: () => {
+    onSuccess: ({ refreshed }) => {
       clearRemembered();
       clearVerificationEmail();
       clearSignInReturnPath();
       queryClient.clear();
+
+      if (!refreshed.ok || refreshed.hasSession) {
+        const target =
+          returnPath === "/"
+            ? "/sign-in"
+            : `/sign-in?next=${encodeURIComponent(returnPath)}`;
+
+        window.location.replace(target);
+
+        return;
+      }
 
       void navigate({
         replace: true,

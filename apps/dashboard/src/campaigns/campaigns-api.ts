@@ -5,6 +5,7 @@ import type {
   CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignId,
+  CampaignPage,
   CampaignPreviewRequest,
   CampaignSummary,
   CampaignTestSendRequest,
@@ -91,7 +92,11 @@ export const useCampaignPage = (
 
   return useQuery({
     enabled,
-    placeholderData: keepPreviousData,
+    placeholderData: (
+      previousData: typeof CampaignPage.Type | undefined,
+      previousQuery
+    ) =>
+      previousQuery?.queryKey[1] === organizationId ? previousData : undefined,
     queryFn: ({ signal }) =>
       callApi(
         (client) =>

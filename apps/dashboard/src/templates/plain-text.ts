@@ -251,12 +251,37 @@ const findClosingRawTagEnd = (html: string, start: number, tagName: string) => {
   return -1;
 };
 
+const readCommentEnd = (html: string, start: number) => {
+  if (html.startsWith("<!-->", start)) {
+    return start + 4;
+  }
+
+  if (html.startsWith("<!--->", start)) {
+    return start + 5;
+  }
+
+  const standardEnd = html.indexOf("-->", start + 4);
+  const bangEnd = html.indexOf("--!>", start + 4);
+
+  if (standardEnd === -1 && bangEnd === -1) {
+    return html.length - 1;
+  }
+
+  if (standardEnd === -1) {
+    return bangEnd + 3;
+  }
+
+  if (bangEnd === -1) {
+    return standardEnd + 2;
+  }
+
+  return standardEnd < bangEnd ? standardEnd + 2 : bangEnd + 3;
+};
+
 const readTagInfo = (html: string, start: number) => {
   if (html.startsWith("<!--", start)) {
-    const commentEnd = html.indexOf("-->", start + 4);
-
     return {
-      close: commentEnd === -1 ? html.length - 1 : commentEnd + 2,
+      close: readCommentEnd(html, start),
       hidden: false,
       isClosing: false,
       isComment: true,

@@ -538,7 +538,10 @@ const audienceFacts = (
   } else if (campaign.status === "sending" || campaign.status === "paused") {
     rows.push(["Sending to", contacts(campaign.recipients.total)]);
   } else if (campaign.status === "cancelled") {
-    rows.push(["Sent to", sentSoFar(campaign)]);
+    rows.push([
+      "Sent to",
+      campaign.recipients.total === 0 ? "None" : sentSoFar(campaign),
+    ]);
   } else {
     rows.push(["Sent to", sentTo(campaign)]);
   }
@@ -2793,6 +2796,45 @@ const hasCampaignTargets = (campaign: Campaign | null | undefined) =>
   campaign !== null &&
   campaign.listIds.length + campaign.segmentIds.length > 0;
 
+const campaignNeedsArchiveOrigin = (
+  campaign: Campaign | null | undefined,
+  organization: Organization
+) =>
+  campaign !== undefined &&
+  campaign !== null &&
+  campaign.publishedToArchive &&
+  organization.publicArchiveEnabled;
+
+const isMissingInstanceStatus = (
+  campaign: Campaign | null | undefined,
+  organization: Organization,
+  hasInstanceStatus: boolean
+) =>
+  (isTrackedUnsent(campaign) ||
+    campaignNeedsArchiveOrigin(campaign, organization)) &&
+  !hasInstanceStatus;
+
+const campaignPageQueries = ({
+  campaign,
+  connections,
+  domains,
+  instanceStatus,
+  lists,
+  needInstanceStatus,
+  segments,
+}: {
+  readonly campaign: UseQueryResult<Campaign | null>;
+  readonly connections: UseQueryResult<unknown>;
+  readonly domains: UseQueryResult<unknown>;
+  readonly instanceStatus: UseQueryResult<unknown>;
+  readonly lists: UseQueryResult<unknown>;
+  readonly needInstanceStatus: boolean;
+  readonly segments: UseQueryResult<unknown>;
+}) =>
+  needInstanceStatus
+    ? [campaign, connections, domains, lists, segments, instanceStatus]
+    : [campaign, connections, domains, lists, segments];
+
 const isCampaignPageWaiting = ({
   billing,
   count,
@@ -2964,12 +3006,21 @@ export const CampaignPage = ({
     toasts,
   ]);
 
-  const trackedUnsent = isTrackedUnsent(campaign.data);
+  const needsArchiveOrigin = campaignNeedsArchiveOrigin(
+    campaign.data,
+    organization
+  );
 
-  // WARNING: a draft's or scheduled Campaign's page waits for its recipient count, instance hosted mode (and billing on hosted installs) so readiness and Send now / Schedule never flip after the page draws.
-  const queries = unsent
-    ? [campaign, connections, domains, lists, segments, instanceStatus]
-    : [campaign, connections, domains, lists, segments];
+  // WARNING: a draft's or scheduled Campaign's page waits for its recipient count, instance hosted mode (and billing on hosted installs) so readiness and Send now / Schedule never flip after the page draws; archive-published campaigns also wait for instanceStatus so publicPagesOrigin is known before showing or copying /archive/* links.
+  const queries = campaignPageQueries({
+    campaign,
+    connections,
+    domains,
+    instanceStatus,
+    lists,
+    needInstanceStatus: unsent || needsArchiveOrigin,
+    segments,
+  });
 
   const waiting = isCampaignPageWaiting({
     billing,
@@ -3015,7 +3066,11 @@ export const CampaignPage = ({
     domains.data === undefined ||
     lists.data === undefined ||
     segments.data === undefined ||
-    (trackedUnsent && instanceStatus.data === undefined)
+    isMissingInstanceStatus(
+      campaign.data,
+      organization,
+      instanceStatus.data !== undefined
+    )
   ) {
     return (
       <CampaignLoadError

@@ -759,6 +759,62 @@ const FormatSwitcher = ({
   );
 };
 
+const MJML_TAG_PREFIX = /^\s*<mj-[a-z-]+/iu;
+
+const isInsideMjmlContentTag = (source: string, cursor: number) => {
+  const before = source.slice(0, cursor).toLowerCase();
+
+  for (const tag of ["mj-text", "mj-raw"] as const) {
+    const openIdx = before.lastIndexOf(`<${tag}`);
+    const closeIdx = before.lastIndexOf(`</${tag}>`);
+
+    if (openIdx === -1 || openIdx < closeIdx) {
+      continue;
+    }
+
+    const charAfter = before[openIdx + tag.length + 1];
+
+    if (
+      charAfter !== ">" &&
+      charAfter !== " " &&
+      charAfter !== "\n" &&
+      charAfter !== "\r" &&
+      charAfter !== "\t"
+    ) {
+      continue;
+    }
+
+    const tagClose = before.indexOf(">", openIdx);
+
+    if (tagClose !== -1 && before[tagClose - 1] !== "/") {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const prepareBlockSnippetForFormat = (
+  snippet: string,
+  format: TemplateFormat,
+  source: string,
+  element: HTMLTextAreaElement | null,
+  hasFocused: boolean
+) => {
+  if (format !== "mjml" || MJML_TAG_PREFIX.test(snippet)) {
+    return snippet;
+  }
+
+  const cursor =
+    hasFocused && element !== null && element.selectionStart !== null
+      ? element.selectionStart
+      : source.length;
+
+  return isInsideMjmlContentTag(source, cursor)
+    ? snippet
+    : `<mj-text>\n${snippet}\n</mj-text>`;
+};
+
 const SAMPLE_PREVIEW_EMAIL = "preview@example.com";
 const PREVIEW_DEBOUNCE_MS = 200;
 
@@ -1039,9 +1095,17 @@ const CodeTemplatePane = ({
   const handleInsertBlockSnippet = (snippet: string) => {
     const element = codeTextareaRef.current;
 
+    const prepared = prepareBlockSnippetForFormat(
+      snippet,
+      format,
+      activeSourceRef.current,
+      element,
+      hasTextareaFocusedRef.current
+    );
+
     const { nextCursor, value } = insertTokenAtCursor(
       activeSourceRef.current,
-      `\n${snippet}\n`,
+      `\n${prepared}\n`,
       element,
       hasTextareaFocusedRef.current
     );
@@ -1884,6 +1948,7 @@ const useTemplateBudgetBytes = ({
   format,
   htmlSource,
   initial,
+  isDirty,
   markdownSource,
   mjmlError,
   mjmlHtml,
@@ -1896,16 +1961,44 @@ const useTemplateBudgetBytes = ({
   readonly format: TemplateFormat;
   readonly htmlSource: string;
   readonly initial: Template | null;
+  readonly isDirty: boolean;
   readonly markdownSource: string;
   readonly mjmlError: string | null;
   readonly mjmlHtml: string;
   readonly mjmlSource: string;
   readonly organizationName: string;
 }) => {
-  const [visualRendered, setVisualRendered] = useState({
-    html: initial?.format === "visual" ? initial.html : "",
-    text: initial?.format === "visual" ? initial.text : "",
-  });
+  const initialVisual =
+    initial?.format === "visual"
+      ? { html: initial.html, text: initial.text }
+      : null;
+
+  const [visualRendered, setVisualRendered] = useState(
+    () => initialVisual ?? { html: "", text: "" }
+  );
+
+  const [prevInitialVisual, setPrevInitialVisual] = useState(initialVisual);
+
+  if (
+    !isDirty &&
+    initialVisual !== null &&
+    (prevInitialVisual === null ||
+      prevInitialVisual.html !== initialVisual.html ||
+      prevInitialVisual.text !== initialVisual.text)
+  ) {
+    setPrevInitialVisual(initialVisual);
+    setVisualRendered(initialVisual);
+  }
+
+  const debouncedHtmlSource = useDebouncedValue(
+    htmlSource,
+    PREVIEW_DEBOUNCE_MS
+  );
+
+  const debouncedMarkdownSource = useDebouncedValue(
+    markdownSource,
+    PREVIEW_DEBOUNCE_MS
+  );
 
   const measureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const measureSeqRef = useRef(0);
@@ -1985,10 +2078,10 @@ const useTemplateBudgetBytes = ({
 
   const budgetMetrics = useMemo(() => {
     if (format === "html") {
-      const text = estimatePlainText(htmlSource);
-      const htmlBytes = campaignHtmlBytes(htmlSource);
+      const text = estimatePlainText(debouncedHtmlSource);
+      const htmlBytes = campaignHtmlBytes(debouncedHtmlSource);
       const textBytes = campaignHtmlBytes(text);
-      const total = templateContentBytes({ html: htmlSource, text });
+      const total = templateContentBytes({ html: debouncedHtmlSource, text });
 
       return {
         bytes: total,
@@ -2023,19 +2116,19 @@ const useTemplateBudgetBytes = ({
     }
 
     if (format === "markdown") {
-      const renderedHtml = renderMarkdownEmailHtml(markdownSource, {
+      const renderedHtml = renderMarkdownEmailHtml(debouncedMarkdownSource, {
         brandKit,
         organizationName,
       });
 
       const text = estimatePlainText(renderedHtml);
-      const mdBytes = campaignHtmlBytes(markdownSource);
+      const mdBytes = campaignHtmlBytes(debouncedMarkdownSource);
       const htmlBytes = campaignHtmlBytes(renderedHtml);
       const textBytes = campaignHtmlBytes(text);
 
       const total = templateContentBytes({
         html: renderedHtml,
-        markdown: markdownSource,
+        markdown: debouncedMarkdownSource,
         text,
       });
 
@@ -2077,10 +2170,10 @@ const useTemplateBudgetBytes = ({
     };
   }, [
     brandKit,
+    debouncedHtmlSource,
+    debouncedMarkdownSource,
     documentValue,
     format,
-    htmlSource,
-    markdownSource,
     mjmlError,
     mjmlHtml,
     mjmlSource,
@@ -2517,6 +2610,7 @@ const TemplateStudio = ({
     format,
     htmlSource,
     initial,
+    isDirty: synced.isDirty,
     markdownSource,
     mjmlError: mjml.error,
     mjmlHtml: mjml.compiledHtml,
@@ -2568,6 +2662,16 @@ const TemplateStudio = ({
     }
   };
 
+  const syncRenderedState = (target: Template) => {
+    if (target.format === "mjml") {
+      mjml.setCompiledHtml(target.html);
+      mjml.setWarnings([]);
+      mjml.setError(null);
+    } else if (target.format === "visual") {
+      budget.setVisualRendered({ html: target.html, text: target.text });
+    }
+  };
+
   const handleReloadTemplate = async () => {
     if (onReload === undefined || reloading) {
       return;
@@ -2585,14 +2689,7 @@ const TemplateStudio = ({
         const freshDraft = studioDraftFromTemplate(fresh);
         synced.markSaved(freshDraft);
         setPinnedRevision({ id: fresh.id, revision: fresh.revision });
-
-        if (fresh.format === "mjml") {
-          mjml.setCompiledHtml(fresh.html);
-          mjml.setWarnings([]);
-          mjml.setError(null);
-        } else if (fresh.format === "visual") {
-          budget.setVisualRendered({ html: fresh.html, text: fresh.text });
-        }
+        syncRenderedState(fresh);
 
         clearErrors();
         toast.add({
@@ -2921,6 +3018,7 @@ const TemplateStudio = ({
           setDraft(restoredDraft);
           synced.markSaved(restoredDraft);
           setPinnedRevision({ id: updated.id, revision: updated.revision });
+          syncRenderedState(updated);
           clearErrors();
           toast.add({
             title: published

@@ -227,11 +227,11 @@ export const TemplateVariablesPanel = ({
             const detail = rowDetails.get(row.id);
             const keyError = detail?.keyError;
             const descriptionError = detail?.descriptionError;
-            const rowError = keyError ?? descriptionError;
             const rowLabel = row.key.trim() || `variable ${index + 1}`;
             const keyInputId = `${headingId}-key-${row.id}`;
             const descInputId = `${headingId}-desc-${row.id}`;
-            const errorId = `${headingId}-err-${row.id}`;
+            const keyErrorId = `${headingId}-key-err-${row.id}`;
+            const descErrorId = `${headingId}-desc-err-${row.id}`;
 
             return (
               <div className="flex flex-col gap-2 p-3" key={row.id}>
@@ -242,7 +242,7 @@ export const TemplateVariablesPanel = ({
                     </label>
                     <Input
                       aria-describedby={
-                        keyError === undefined ? undefined : errorId
+                        keyError === undefined ? undefined : keyErrorId
                       }
                       aria-invalid={keyError === undefined ? undefined : true}
                       aria-label={`Variable ${index + 1} key`}
@@ -297,7 +297,7 @@ export const TemplateVariablesPanel = ({
                     </label>
                     <Input
                       aria-describedby={
-                        descriptionError === undefined ? undefined : errorId
+                        descriptionError === undefined ? undefined : descErrorId
                       }
                       aria-invalid={
                         descriptionError === undefined ? undefined : true
@@ -326,13 +326,22 @@ export const TemplateVariablesPanel = ({
                     </Button>
                   </div>
                 </div>
-                {rowError === undefined ? null : (
+                {keyError === undefined ? null : (
                   <p
                     className="text-xs text-kumo-danger"
-                    id={errorId}
+                    id={keyErrorId}
                     role="alert"
                   >
-                    {rowError}
+                    {keyError}
+                  </p>
+                )}
+                {descriptionError === undefined ? null : (
+                  <p
+                    className="text-xs text-kumo-danger"
+                    id={descErrorId}
+                    role="alert"
+                  >
+                    {descriptionError}
                   </p>
                 )}
               </div>

@@ -79,6 +79,12 @@ export const EmailPreflightCard = ({
     defaultExpanded ? true : null
   );
 
+  const trackingDomain =
+    organization.trackingDomain !== null &&
+    organization.trackingDomainVerifiedAt !== null
+      ? organization.trackingDomain
+      : null;
+
   const report = useMemo(
     () =>
       analyzeEmailPreflight({
@@ -90,18 +96,18 @@ export const EmailPreflightCard = ({
         publicPagesOrigin,
         subject,
         trackClicks,
-        trackingDomain: organization.trackingDomain,
+        trackingDomain,
         trackOpens,
       }),
     [
       html,
       organization.legalFooter,
       organization.recipientLocale,
-      organization.trackingDomain,
       preheader,
       publicPagesOrigin,
       subject,
       trackClicks,
+      trackingDomain,
       trackOpens,
     ]
   );
