@@ -1,9 +1,17 @@
 import {
   Organization,
+  OrganizationIdSchema,
   TemplateIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -14,11 +22,14 @@ import {
   organizationsHandler,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
+import { useTransactionalPage } from "./transactional-api.ts";
 import { TransactionalLookupPage } from "./transactional-lookup-page.tsx";
 import type { TransactionalSearch } from "./transactional-search.ts";
 
 const ORG = Schema.decodeUnknownSync(Organization)(ACME);
+const ORG_B_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02z");
 const PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02q";
 const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
 
@@ -74,6 +85,22 @@ const baseMessage = {
 };
 
 const EMPTY_SEARCH: TransactionalSearch = {};
+
+const TransactionalPageProbe = ({
+  orgId,
+  search,
+}: {
+  readonly orgId: typeof ORG.id;
+  readonly search: TransactionalSearch;
+}) => {
+  const query = useTransactionalPage(orgId, search);
+
+  return (
+    <div data-testid="total">
+      {query.data === undefined ? "none" : String(query.data.total)}
+    </div>
+  );
+};
 
 const StatefulPage = ({
   initialSearch = EMPTY_SEARCH,
@@ -419,5 +446,95 @@ describe("Transactional parity inspector & feed UI", () => {
     await expect(
       screen.findByRole("button", { name: MSG_FAILED })
     ).resolves.toBeDefined();
+  });
+
+  it("keeps placeholder data across search changes in the same org and clears it when switching organizations", async () => {
+    const deferredFiltered = Promise.withResolvers<Response>();
+    const deferredOrgB = Promise.withResolvers<Response>();
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, ({ request }) => {
+        const url = new URL(request.url);
+
+        if (url.searchParams.get("search") === "invoice") {
+          return deferredFiltered.promise;
+        }
+
+        return HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 42,
+        });
+      }),
+      http.get(
+        `*/api/organizations/${ORG_B_ID}/transactional`,
+        () => deferredOrgB.promise
+      )
+    );
+
+    const client = createTestQueryClient();
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <TransactionalPageProbe orgId={ORG.id} search={EMPTY_SEARCH} />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(within(view.container).getByTestId("total").textContent).toBe(
+        "42"
+      );
+    });
+
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <TransactionalPageProbe orgId={ORG.id} search={{ search: "invoice" }} />
+      </QueryClientProvider>
+    );
+
+    expect(within(view.container).getByTestId("total").textContent).toBe("42");
+
+    deferredFiltered.resolve(
+      HttpResponse.json({
+        messages: [],
+        next: null,
+        previous: null,
+        start: 0,
+        total: 7,
+      })
+    );
+
+    await waitFor(() => {
+      expect(within(view.container).getByTestId("total").textContent).toBe("7");
+    });
+
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <TransactionalPageProbe
+          orgId={ORG_B_ID}
+          search={{ search: "invoice" }}
+        />
+      </QueryClientProvider>
+    );
+
+    expect(within(view.container).getByTestId("total").textContent).toBe(
+      "none"
+    );
+
+    deferredOrgB.resolve(
+      HttpResponse.json({
+        messages: [],
+        next: null,
+        previous: null,
+        start: 0,
+        total: 3,
+      })
+    );
+
+    await waitFor(() => {
+      expect(within(view.container).getByTestId("total").textContent).toBe("3");
+    });
   });
 });

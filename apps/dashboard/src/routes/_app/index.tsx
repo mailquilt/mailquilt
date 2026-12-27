@@ -65,7 +65,7 @@ const Home = () => {
   }
 
   if ((progress.doneCount >= 5 || progress.isMature) && active !== null) {
-    return <HomeOverview organization={active} />;
+    return <HomeOverview key={active.id} organization={active} />;
   }
 
   return (
