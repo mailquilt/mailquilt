@@ -1,15 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ContactImportIdSchema, OrganizationIdSchema } from "@repo/domain";
-import { Effect, Exit, Layer, Option, Ref } from "effect";
+import {
+  ContactImportIdSchema,
+  ContactImportNotFound,
+  OrganizationIdSchema,
+} from "@repo/domain";
+import { Effect, Exit, Layer, Option, Ref, Stream } from "effect";
 
 import { AddressVerifier } from "../address-checks/address-verifier.ts";
 import { Integrations } from "../address-checks/integrations.ts";
+import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import type { QueueMessage } from "../queue/queue.ts";
 import { ScriptedDnsLive } from "../sending-domains/scripted-dns.ts";
 import {
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
+  exportContactImportSkippedRows,
   MAX_IMPORT_BATCHES_PER_DELIVERY,
   processContactImport,
 } from "./contact-imports.ts";
@@ -139,6 +145,118 @@ describe("Contact CSV import lifecycle", () => {
           (yield* Ref.get(enqueued))[0]?._tag,
           "ProcessContactImport"
         );
+      })
+  );
+
+  it.effect(
+    "streams skipped-rows CSV lazily via Stream.paginate with a sanitized filename",
+    () =>
+      Effect.gen(function* lazySkippedExport() {
+        const requestedCursors = yield* Ref.make<
+          readonly (number | undefined)[]
+        >([]);
+
+        const pages = new Map<
+          number | undefined,
+          {
+            readonly filename: string | null;
+            readonly nextCursor: number | null;
+            readonly rows: readonly {
+              readonly email: string | null;
+              readonly reason: string;
+              readonly rowNumber: number;
+            }[];
+          }
+        >([
+          [
+            undefined,
+            {
+              filename: "audience export.csv",
+              nextCursor: 2,
+              rows: [
+                {
+                  email: "=cmd@example.com",
+                  reason: "Invalid email.",
+                  rowNumber: 2,
+                },
+              ],
+            },
+          ],
+          [
+            2,
+            {
+              filename: "audience export.csv",
+              nextCursor: null,
+              rows: [
+                {
+                  email: null,
+                  reason: "Missing email.",
+                  rowNumber: 5,
+                },
+              ],
+            },
+          ],
+        ]);
+
+        const importsLayer = Layer.mock(ContactImports, {
+          skippedRowsBatch: (_id, after) =>
+            Ref.update(requestedCursors, (list) => [...list, after]).pipe(
+              Effect.as(
+                pages.get(after) ?? {
+                  filename: null,
+                  nextCursor: null,
+                  rows: [],
+                }
+              )
+            ),
+        });
+
+        const { body, filename } = yield* exportContactImportSkippedRows(
+          IMPORT_ID
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              importsLayer,
+              Layer.succeed(CurrentOrganization, { id: ORG_ID })
+            )
+          )
+        );
+
+        assert.strictEqual(filename, "skipped-audience-export.csv");
+        assert.deepStrictEqual(yield* Ref.get(requestedCursors), [undefined]);
+
+        const csv = yield* body.pipe(Stream.decodeText(), Stream.mkString);
+
+        assert.deepStrictEqual(yield* Ref.get(requestedCursors), [
+          undefined,
+          2,
+        ]);
+        assert.strictEqual(
+          csv,
+          "row_number,email,reason\r\n2,'=cmd@example.com,Invalid email.\r\n5,,Missing email.\r\n"
+        );
+      })
+  );
+
+  it.effect(
+    "fails skipped-rows CSV export with ContactImportNotFound before streaming",
+    () =>
+      Effect.gen(function* missingImportExport() {
+        const importsLayer = Layer.mock(ContactImports, {
+          skippedRowsBatch: () => Effect.fail(new ContactImportNotFound()),
+        });
+
+        const exit = yield* exportContactImportSkippedRows(IMPORT_ID).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              importsLayer,
+              Layer.succeed(CurrentOrganization, { id: ORG_ID })
+            )
+          ),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
       })
   );
 });

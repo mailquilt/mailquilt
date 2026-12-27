@@ -1,9 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { Contact, ContactCsvRow, ContactId } from "@repo/domain";
+import type {
+  Contact,
+  ContactCsvRow,
+  ContactId,
+  SuppressionId,
+} from "@repo/domain";
 import {
   ContactIdSchema,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
   OrganizationIdSchema,
+  SuppressionIdSchema,
   UserIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Ref, Stream } from "effect";
@@ -21,6 +27,7 @@ import type { NewSecurityEvent } from "../organizations/security-events.ts";
 import { ContactFields } from "./contact-fields.ts";
 import { Contacts, exportContacts, updateContact } from "./contacts.ts";
 import type { ContactChanges } from "./contacts.ts";
+import { exportSuppressions, Suppressions } from "./suppressions.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
@@ -149,6 +156,92 @@ describe("exportContacts streaming", () => {
         const emails = yield* Ref.get(sentEmails);
         assert.strictEqual(emails.length, 1);
         assert.strictEqual(emails[0]?.to, "owner@example.com");
+      })
+  );
+});
+
+const SUPPRESSION_1 = SuppressionIdSchema.make(
+  "sup_01h455vb4pex5vsknk084sn02r"
+);
+
+describe("exportSuppressions streaming", () => {
+  it.effect(
+    "streams Suppression pages lazily via Stream.paginate with formula escaping",
+    () =>
+      Effect.gen(function* lazySuppressionExport() {
+        const requestedCursors = yield* Ref.make<
+          readonly (SuppressionId | undefined)[]
+        >([]);
+
+        const pages = new Map<
+          SuppressionId | undefined,
+          {
+            readonly nextCursor: SuppressionId | null;
+            readonly rows: readonly {
+              readonly createdAt: DateTime.Utc;
+              readonly email: string;
+              readonly reason: "manual" | "hard-bounce";
+            }[];
+          }
+        >([
+          [
+            undefined,
+            {
+              nextCursor: SUPPRESSION_1,
+              rows: [
+                {
+                  createdAt: NOW,
+                  email: "=evil@example.com",
+                  reason: "manual",
+                },
+              ],
+            },
+          ],
+          [
+            SUPPRESSION_1,
+            {
+              nextCursor: null,
+              rows: [
+                {
+                  createdAt: NOW,
+                  email: "bounced@example.com",
+                  reason: "hard-bounce",
+                },
+              ],
+            },
+          ],
+        ]);
+
+        const suppressionsLayer = Layer.mock(Suppressions, {
+          exportBatch: (_filter, after) =>
+            Ref.update(requestedCursors, (list) => [...list, after]).pipe(
+              Effect.as(pages.get(after) ?? { nextCursor: null, rows: [] })
+            ),
+        });
+
+        const stream = yield* exportSuppressions({ reason: "manual" }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              suppressionsLayer,
+              Layer.succeed(CurrentOrganization, { id: ORG_ID })
+            )
+          )
+        );
+
+        assert.deepStrictEqual(yield* Ref.get(requestedCursors), [undefined]);
+
+        const csv = yield* stream.pipe(Stream.decodeText(), Stream.mkString);
+
+        assert.deepStrictEqual(yield* Ref.get(requestedCursors), [
+          undefined,
+          SUPPRESSION_1,
+        ]);
+        assert.strictEqual(
+          csv,
+          "email,reason,created_at\r\n" +
+            `'=evil@example.com,manual,${DateTime.formatIso(NOW)}\r\n` +
+            `bounced@example.com,hard-bounce,${DateTime.formatIso(NOW)}\r\n`
+        );
       })
   );
 });

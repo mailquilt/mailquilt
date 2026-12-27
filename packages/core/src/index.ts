@@ -340,6 +340,7 @@ export {
   countActiveContactImports,
   discardContactImport,
   estimateContactImportVerification,
+  exportContactImportSkippedRows,
   getContactImport,
   listContactImports,
   listContactImportSkippedRows,
@@ -403,6 +404,7 @@ export { dnsWithDevRecords } from "./sending-domains/dev-dns-records.ts";
 
 export {
   addSuppressions,
+  exportSuppressions,
   listSuppressions,
   removeSuppression,
   Suppressions,

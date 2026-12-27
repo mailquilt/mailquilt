@@ -3,7 +3,6 @@ import type {
   Organization,
   OrganizationId,
   Suppression,
-  SuppressionId,
   SuppressionReason,
 } from "@repo/domain";
 import {
@@ -11,12 +10,10 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { DateTime } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
-import { callApi, failedWithoutRealData, loadingFirstTime } from "../../api.ts";
-import { notifySignInRequired } from "../../auth/auth-client.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import {
   DownloadSimpleIcon,
   FileArrowUpIcon,
@@ -33,11 +30,11 @@ import { TablePage } from "../../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../../layout/toast.tsx";
 import { useSuppressionPage } from "../audience-api.ts";
-import { downloadCsvFile } from "../csv-download.ts";
+import { fetchCsvExport, triggerDownload } from "../csv-download.ts";
 import { DataTable } from "../data-table.tsx";
 import type { StackedArea } from "../data-table.tsx";
 import { EmailSearchInput } from "../email-search-input.tsx";
-import { formatCappedCount, formatCount, formatDay } from "../format.ts";
+import { formatCappedCount, formatDay } from "../format.ts";
 import { LabeledSelect } from "../labeled-select.tsx";
 import { SUPPRESSION_REASON_LABELS } from "../subscription-status.tsx";
 import { ImportSuppressionsDialog } from "./import-suppressions-dialog.tsx";
@@ -70,82 +67,27 @@ const exportSuppressionsFailureMessage = (error: Error) =>
     },
   });
 
-interface SuppressionsPageQuery {
-  after?: SuppressionId;
-  reason?: SuppressionReason;
-  search?: string;
-}
-
-const buildSuppressionsPageQuery = (
-  after: SuppressionId | undefined,
-  filters: {
-    readonly reason?: SuppressionReason;
-    readonly search?: string;
-  }
-) => {
-  const query: SuppressionsPageQuery = {};
-
-  if (after !== undefined) {
-    query.after = after;
-  }
-
-  if (filters.reason !== undefined) {
-    query.reason = filters.reason;
-  }
-
-  if (filters.search !== undefined) {
-    query.search = filters.search;
-  }
-
-  return query;
-};
-
-const fetchAllSuppressions = async (
+const buildSuppressionsExportUrl = (
   organizationId: OrganizationId,
   filters: {
     readonly reason?: SuppressionReason;
     readonly search?: string;
-  },
-  signal: AbortSignal
+  }
 ) => {
-  const collected: Suppression[] = [];
-  const seenCursors = new Set<SuppressionId>();
-  let after: SuppressionId | undefined;
+  const params = new URLSearchParams();
 
-  while (true) {
-    if (signal.aborted) {
-      throw new DOMException("Export aborted", "AbortError");
-    }
-
-    const query = buildSuppressionsPageQuery(after, filters);
-
-    // oxlint-disable-next-line no-await-in-loop -- cursor pagination requires each page's next cursor before requesting the following page.
-    const page = await callApi(
-      (client) =>
-        client.suppressions.list({
-          params: { organizationId },
-          query,
-        }),
-      signal
-    );
-
-    for (const item of page.suppressions) {
-      collected.push(item);
-    }
-
-    if (
-      page.next === null ||
-      page.suppressions.length === 0 ||
-      seenCursors.has(page.next)
-    ) {
-      break;
-    }
-
-    seenCursors.add(page.next);
-    after = page.next;
+  if (filters.reason !== undefined) {
+    params.set("reason", filters.reason);
   }
 
-  return collected;
+  if (filters.search !== undefined) {
+    params.set("search", filters.search);
+  }
+
+  const query = params.toString();
+  const base = `/api/organizations/${encodeURIComponent(organizationId)}/suppressions/export`;
+
+  return query === "" ? base : `${base}?${query}`;
 };
 
 const exportSuppressionsCsv = async ({
@@ -160,15 +102,18 @@ const exportSuppressionsCsv = async ({
   readonly controller: AbortController;
   readonly onError: (message: string) => void;
   readonly onFinished: (controller: AbortController) => void;
-  readonly onSuccess: (count: number) => void;
+  readonly onSuccess: () => void;
   readonly organizationId: OrganizationId;
   readonly reason?: SuppressionReason;
   readonly search?: string;
 }) => {
   try {
-    const items = await fetchAllSuppressions(
-      organizationId,
-      { reason, search },
+    const fallbackFilename =
+      reason === undefined ? "suppressions.csv" : `suppressions-${reason}.csv`;
+
+    const { blob, filename } = await fetchCsvExport(
+      buildSuppressionsExportUrl(organizationId, { reason, search }),
+      fallbackFilename,
       controller.signal
     );
 
@@ -176,20 +121,8 @@ const exportSuppressionsCsv = async ({
       return;
     }
 
-    const filename =
-      reason === undefined ? "suppressions.csv" : `suppressions-${reason}.csv`;
-
-    downloadCsvFile(
-      filename,
-      ["email", "reason", "created_at"],
-      items.map((item) => [
-        item.email,
-        item.reason,
-        DateTime.formatIso(item.createdAt),
-      ])
-    );
-
-    onSuccess(items.length);
+    triggerDownload(blob, filename);
+    onSuccess();
   } catch (error) {
     if (
       controller.signal.aborted ||
@@ -199,8 +132,6 @@ const exportSuppressionsCsv = async ({
     }
 
     if (error instanceof Error && isApiErrorTag(error, "SignInRequired")) {
-      notifySignInRequired();
-
       return;
     }
 
@@ -377,15 +308,19 @@ const SuppressionsTable = ({ rows }: { rows: readonly SuppressionRow[] }) => {
 };
 
 const SuppressionsExportButton = ({
+  count,
   disabled,
   organizationId,
   reason,
   search,
+  totalCapped,
 }: {
+  readonly count: number;
   readonly disabled: boolean;
   readonly organizationId: OrganizationId;
   readonly reason?: SuppressionReason;
   readonly search?: string;
+  readonly totalCapped: boolean;
 }) => {
   const exportAbortRef = useRef<AbortController | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -434,13 +369,15 @@ const SuppressionsExportButton = ({
           setExporting(false);
         }
       },
-      onSuccess: (count) => {
+      onSuccess: () => {
         if (exportAbortRef.current !== controller) {
           return;
         }
 
+        const formattedCount = formatCappedCount(count, totalCapped);
+
         confirmToast.add({
-          title: `Exported ${formatCount(count)} suppressed ${count === 1 ? "address" : "addresses"}`,
+          title: `Exported ${formattedCount} suppressed ${count === 1 && !totalCapped ? "address" : "addresses"}`,
         });
       },
       organizationId,
@@ -561,11 +498,13 @@ export const SuppressionsPage = ({
 
   const exportCsv = (
     <SuppressionsExportButton
+      count={total}
       disabled={total === 0 || page.isPlaceholderData}
       key={organization.id}
       organizationId={organization.id}
       reason={search.reason}
       search={search.search}
+      totalCapped={totalCapped}
     />
   );
 

@@ -2,6 +2,7 @@ import { DateTime, Schema } from "effect";
 
 import type { ListId } from "../ids.ts";
 import type { SubscriptionStatus } from "../lists/subscription.ts";
+import type { SuppressionReason } from "../suppressions/suppression-reason.ts";
 import type { ContactFieldValue } from "./contact-field.ts";
 
 const FORMULA_INJECTION_PREFIX = /^[=+\-@\t\r]/u;
@@ -121,4 +122,81 @@ export const formatContactCsvRows = (
   }
 
   return output;
+};
+
+/** One Suppression row to serialize into a Suppression CSV export. */
+export interface SuppressionCsvRow {
+  readonly email: string;
+  readonly reason: SuppressionReason;
+  readonly createdAt: DateTime.Utc;
+}
+
+/** Formats the header row for a Suppression CSV export. */
+export const formatSuppressionCsvHeader = () =>
+  formatCsvRow(["email", "reason", "created_at"]);
+
+const formatSuppressionCsvRow = (row: SuppressionCsvRow) =>
+  formatCsvRow([row.email, row.reason, DateTime.formatIso(row.createdAt)]);
+
+/** Formats a batch of Suppression rows into one CSV chunk. */
+export const formatSuppressionCsvRows = (
+  rows: readonly SuppressionCsvRow[]
+) => {
+  let output = "";
+
+  for (const row of rows) {
+    output += formatSuppressionCsvRow(row);
+  }
+
+  return output;
+};
+
+/** One Contact Import skipped row to serialize into a CSV export. */
+export interface ContactImportSkippedRowCsvRow {
+  readonly rowNumber: number;
+  readonly email: string | null;
+  readonly reason: string;
+}
+
+/** Formats the header row for a Contact Import skipped-rows CSV export. */
+export const formatContactImportSkippedRowCsvHeader = () =>
+  formatCsvRow(["row_number", "email", "reason"]);
+
+const formatContactImportSkippedRowCsvRow = (
+  row: ContactImportSkippedRowCsvRow
+) => formatCsvRow([String(row.rowNumber), row.email ?? "", row.reason]);
+
+/** Formats a batch of Contact Import skipped rows into one CSV chunk. */
+export const formatContactImportSkippedRowCsvRows = (
+  rows: readonly ContactImportSkippedRowCsvRow[]
+) => {
+  let output = "";
+
+  for (const row of rows) {
+    output += formatContactImportSkippedRowCsvRow(row);
+  }
+
+  return output;
+};
+
+const UNSAFE_FILENAME_CHARS = /[^a-zA-Z0-9._-]+/gu;
+const CSV_EXTENSION = /\.csv$/iu;
+const LEADING_DOTS_OR_DASHES = /^[.-]+/u;
+const MAX_SKIPPED_EXPORT_BASENAME_LENGTH = 120;
+
+/**
+ * Builds a header-safe download filename for a Contact Import skipped-rows
+ * CSV export, stripping unsafe characters and any trailing `.csv` extension.
+ */
+export const formatSkippedRowsCsvFilename = (
+  filename: string | null,
+  importId: string
+) => {
+  const safeBase = (filename ?? importId)
+    .replaceAll(UNSAFE_FILENAME_CHARS, "-")
+    .replace(CSV_EXTENSION, "")
+    .replace(LEADING_DOTS_OR_DASHES, "")
+    .slice(0, MAX_SKIPPED_EXPORT_BASENAME_LENGTH);
+
+  return `skipped-${safeBase === "" ? importId : safeBase}.csv`;
 };

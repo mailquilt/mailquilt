@@ -635,11 +635,15 @@ describe("suppressions page", () => {
     );
   });
 
-  it("exports filtered suppressions across multiple cursor pages with formula-safe CSV output", async () => {
-    const requestedSearches: string[] = [];
+  it("exports filtered suppressions from the streaming CSV endpoint in a single request", async () => {
+    const requestedListSearches: string[] = [];
+    const requestedExportSearches: string[] = [];
     let capturedFilename: string | undefined;
 
-    const formulaEmail = suppression("2k", "=cmd@example.com", "manual");
+    const streamedCsv =
+      "email,reason,created_at\r\n" +
+      "ada@example.com,manual,2026-11-21T09:00:00.000Z\r\n" +
+      "'=cmd@example.com,manual,2026-11-21T09:00:00.000Z\r\n";
 
     const preventAndCaptureDownload = (event: MouseEvent) => {
       if (event.target instanceof HTMLAnchorElement && event.target.download) {
@@ -651,26 +655,26 @@ describe("suppressions page", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(SUPPRESSIONS, ({ request }) => {
-        const url = new URL(request.url);
-        requestedSearches.push(url.search);
-        const after = url.searchParams.get("after");
-
-        if (after === null) {
-          return HttpResponse.json({
-            next: ADA.id,
-            previous: null,
-            start: 0,
-            suppressions: [ADA],
-            total: 2,
-          });
-        }
+        requestedListSearches.push(new URL(request.url).search);
 
         return HttpResponse.json({
-          next: null,
-          previous: formulaEmail.id,
-          start: 1,
-          suppressions: [formulaEmail],
+          next: ADA.id,
+          previous: null,
+          start: 0,
+          suppressions: [ADA],
           total: 2,
+        });
+      }),
+      http.get(`${SUPPRESSIONS}/export`, ({ request }) => {
+        requestedExportSearches.push(new URL(request.url).search);
+
+        return new HttpResponse(streamedCsv, {
+          headers: {
+            "content-disposition":
+              'attachment; filename="suppressions-manual.csv"',
+            "content-type": "text/csv; charset=utf-8",
+          },
+          status: 200,
         });
       })
     );
@@ -706,19 +710,14 @@ describe("suppressions page", () => {
       expect({
         csvText,
         filename: capturedFilename,
-        requestedSearches,
+        requestedExportSearches,
+        requestedListSearches,
         revoked: revokeObjectUrl.mock.calls,
       }).toStrictEqual({
-        csvText:
-          "email,reason,created_at\r\n" +
-          "ada@example.com,manual,2026-11-21T09:00:00.000Z\r\n" +
-          "'=cmd@example.com,manual,2026-11-21T09:00:00.000Z\r\n",
+        csvText: streamedCsv,
         filename: "suppressions-manual.csv",
-        requestedSearches: [
-          "?reason=manual&search=example.com",
-          "?reason=manual&search=example.com",
-          `?after=${ADA.id}&reason=manual&search=example.com`,
-        ],
+        requestedExportSearches: ["?reason=manual&search=example.com"],
+        requestedListSearches: ["?reason=manual&search=example.com"],
         revoked: [[createdUrl]],
       });
     } finally {
@@ -728,26 +727,24 @@ describe("suppressions page", () => {
     }
   });
 
-  it("shows a problem toast without downloading when a page fetch fails mid-export", async () => {
+  it("shows a problem toast without downloading when the streaming export fails", async () => {
     const createObjectUrl = vi.spyOn(URL, "createObjectURL");
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(SUPPRESSIONS, ({ request }) => {
-        const after = new URL(request.url).searchParams.get("after");
-
-        if (after === null) {
-          return HttpResponse.json({
-            next: ADA.id,
-            previous: null,
-            start: 0,
-            suppressions: [ADA],
-            total: 2,
-          });
-        }
-
-        return new HttpResponse(null, { status: 500 });
-      })
+      http.get(SUPPRESSIONS, () =>
+        HttpResponse.json({
+          next: ADA.id,
+          previous: null,
+          start: 0,
+          suppressions: [ADA],
+          total: 2,
+        })
+      ),
+      http.get(
+        `${SUPPRESSIONS}/export`,
+        () => new HttpResponse(null, { status: 500 })
+      )
     );
 
     try {
@@ -769,24 +766,17 @@ describe("suppressions page", () => {
     }
   });
 
-  it("calls notifySignInRequired when direct-API CSV export receives 401 SignInRequired", async () => {
+  it("calls notifySignInRequired when streaming CSV export receives 401 SignInRequired", async () => {
     const authClient = await import("../../auth/auth-client.ts");
     const spy = vi.spyOn(authClient, "notifySignInRequired");
-
-    let firstList = true;
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
-      http.get(SUPPRESSIONS, () => {
-        if (firstList) {
-          firstList = false;
-
-          return HttpResponse.json(page([ADA]));
-        }
-
-        return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
-      })
+      http.get(SUPPRESSIONS, () => HttpResponse.json(page([ADA]))),
+      http.get(`${SUPPRESSIONS}/export`, () =>
+        HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
+      )
     );
 
     try {

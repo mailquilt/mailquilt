@@ -240,4 +240,29 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         success: ContactImportSkippedRowPage,
       }
     )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "exportSkippedRows",
+      "/organizations/:organizationId/contact-imports/:importId/skipped-rows/export",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactImportNotFoundError,
+        ],
+        params: importParams,
+        success: HttpApiSchema.WithHeaders(
+          HttpApiSchema.StreamUint8Array({
+            contentType: "text/csv; charset=utf-8",
+          }),
+          {
+            "cache-control": Schema.String,
+            "content-disposition": Schema.String,
+          }
+        ),
+      }
+    )
   ) {}

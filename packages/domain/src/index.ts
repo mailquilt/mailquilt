@@ -442,7 +442,6 @@ export {
   ContactImportPage,
   ContactImportRowDispositionSchema,
   ContactImportRowNumber,
-  ContactImportSkippedRow,
   ContactImportSkippedRowPage,
   ContactImportSourcePlatformSchema,
   ContactImportStartInput,
@@ -481,10 +480,19 @@ export {
 export {
   formatContactCsvHeader,
   formatContactCsvRows,
+  formatContactImportSkippedRowCsvHeader,
+  formatContactImportSkippedRowCsvRows,
   formatCsvRow,
+  formatSkippedRowsCsvFilename,
+  formatSuppressionCsvHeader,
+  formatSuppressionCsvRows,
 } from "./contacts/csv-export.ts";
 
-export type { ContactCsvRow } from "./contacts/csv-export.ts";
+export type {
+  ContactCsvRow,
+  ContactImportSkippedRowCsvRow,
+  SuppressionCsvRow,
+} from "./contacts/csv-export.ts";
 
 export { createCsvStreamParser } from "./imports/csv-parser.ts";
 

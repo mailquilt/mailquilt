@@ -1,9 +1,4 @@
-import {
-  ContactEmail,
-  ContactTimelinePage,
-  MAX_CSV_IMPORT_ROWS,
-  PAGE_SIZE,
-} from "@repo/domain";
+import { ContactEmail, ContactTimelinePage } from "@repo/domain";
 import type {
   ConfirmationEmailInput,
   Contact,
@@ -14,7 +9,6 @@ import type {
   ContactId,
   ContactImportId,
   ContactImportMappingInput,
-  ContactImportSkippedRow,
   ContactImportSourcePlatform,
   ContactPage,
   ContactTimelineCategory,
@@ -1010,72 +1004,6 @@ export const contactImportSkippedRowsKey = (
   organizationId: OrganizationId,
   importId: ContactImportId
 ) => [...contactImportsKey(organizationId), importId, "skipped-rows"] as const;
-
-const MAX_SKIPPED_ROW_PAGES = Math.ceil(MAX_CSV_IMPORT_ROWS / PAGE_SIZE) + 1;
-
-const fetchSkippedRowsPage = (
-  organizationId: OrganizationId,
-  importId: ContactImportId,
-  after: number | undefined,
-  signal: AbortSignal | undefined
-) =>
-  callApi(
-    (client) =>
-      client.contactImports.skippedRows({
-        params: { importId, organizationId },
-        query: after === undefined ? {} : { after },
-      }),
-    signal
-  );
-
-const collectSkippedRowPages = async (
-  organizationId: OrganizationId,
-  importId: ContactImportId,
-  signal: AbortSignal | undefined
-) => {
-  const rows: ContactImportSkippedRow[] = [];
-  let after: number | undefined;
-  let pages = 0;
-
-  while (pages < MAX_SKIPPED_ROW_PAGES) {
-    if (signal?.aborted) {
-      throw new DOMException("Export aborted", "AbortError");
-    }
-
-    pages += 1;
-
-    // oxlint-disable-next-line no-await-in-loop -- cursor pagination requires each page's next cursor before requesting the following page.
-    const page = await fetchSkippedRowsPage(
-      organizationId,
-      importId,
-      after,
-      signal
-    );
-
-    for (const row of page.rows) {
-      rows.push(row);
-    }
-
-    if (
-      page.next === null ||
-      page.rows.length === 0 ||
-      (after !== undefined && page.next <= after)
-    ) {
-      break;
-    }
-
-    after = page.next;
-  }
-
-  return rows;
-};
-
-/** Fetches every skipped row across all pages for client-side CSV export. */
-export const fetchAllContactImportSkippedRows = (
-  organizationId: OrganizationId,
-  importId: ContactImportId,
-  signal?: AbortSignal
-) => collectSkippedRowPages(organizationId, importId, signal);
 
 /** One page of skipped rows for a Contact CSV import job. */
 export const useContactImportSkippedRows = (

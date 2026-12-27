@@ -3739,6 +3739,16 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/contact-imports/{importId}";
     readonly response: void;
   };
+  readonly "contactImports.exportSkippedRows": {
+    readonly hasRequiredParams: true;
+    readonly method: "GET";
+    readonly params: {
+    readonly importId: string;
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/contact-imports/{importId}/skipped-rows/export";
+    readonly response: string;
+  };
   readonly "contactImports.get": {
     readonly hasRequiredParams: true;
     readonly method: "GET";
@@ -4465,6 +4475,19 @@ export interface MailquiltOperations {
   };
     readonly path: "/api/organizations/{organizationId}/suppressions";
     readonly response: SuppressionsAddedEncoded;
+  };
+  readonly "suppressions.export": {
+    readonly hasRequiredParams: false;
+    readonly method: "GET";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly query?: {
+      readonly reason?: "hard-bounce" | "soft-bounce" | "complaint" | "unsubscribed" | "manual" | undefined;
+      readonly search?: string | undefined;
+    } | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/suppressions/export";
+    readonly response: string;
   };
   readonly "suppressions.list": {
     readonly hasRequiredParams: false;

@@ -6,12 +6,14 @@ import type {
 } from "@repo/domain";
 import {
   newSuppressionId,
+  SuppressionIdSchema,
   SuppressionNotFound,
   SuppressionNotRemovable,
   SuppressionPage,
+  SuppressionReasonSchema,
   SuppressionsAdded,
 } from "@repo/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -26,6 +28,8 @@ import { suppressions } from "../schema.ts";
 const decodePage = Schema.decodeUnknownEffect(SuppressionPage);
 
 const decodeAdded = Schema.decodeUnknownEffect(SuppressionsAdded);
+
+const decodeReason = Schema.decodeUnknownSync(SuppressionReasonSchema);
 
 const suppressionColumns = {
   createdAt: suppressions.createdAt,
@@ -102,6 +106,46 @@ export const SuppressionsLive = Layer.effect(
             alreadySuppressed: addresses.length - added.length,
           });
         }).pipe(Effect.orDie),
+
+      exportBatch: (filter, after, limit) =>
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* suppressionExportBatch() {
+            const organization = yield* currentOrganizationId;
+
+            const fetched = yield* db
+              .select(suppressionColumns)
+              .from(suppressions)
+              .where(
+                and(
+                  eq(suppressions.organizationId, organization),
+                  searchPredicate(filter.search),
+                  reasonPredicate(filter.reason),
+                  after === undefined ? undefined : lt(suppressions.id, after)
+                )
+              )
+              .orderBy(desc(suppressions.id))
+              .limit(limit + 1)
+              .pipe(Effect.orDie);
+
+            const hasMore = fetched.length > limit;
+            const items = hasMore ? fetched.slice(0, limit) : fetched;
+            const lastItem = items.at(-1);
+
+            const nextCursor =
+              hasMore && lastItem !== undefined
+                ? SuppressionIdSchema.make(lastItem.id)
+                : null;
+
+            return {
+              nextCursor,
+              rows: items.map((row) => ({
+                createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                email: row.email,
+                reason: decodeReason(row.reason),
+              })),
+            };
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       page: (filter) =>
         withRepeatableReadReadOnly(db, () =>

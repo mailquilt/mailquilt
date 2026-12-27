@@ -4,6 +4,7 @@ import {
   countActiveContactImports,
   discardContactImport,
   estimateContactImportVerification,
+  exportContactImportSkippedRows,
   getContactImport,
   listContactImports,
   listContactImportSkippedRows,
@@ -15,7 +16,7 @@ import {
 import { LIVE_IMPORT_LISTS_LIMIT, RateLimited } from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { Duration, Effect, Option, Semaphore, Stream } from "effect";
-import { HttpApiBuilder } from "effect/http-api";
+import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
 import {
   asWritableMemberOf,
@@ -210,6 +211,23 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
       )
       .handle("skippedRows", ({ params, query }) =>
         listContactImportSkippedRows(params.importId, query).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
+        )
+      )
+      .handle("exportSkippedRows", ({ params }) =>
+        exportContactImportSkippedRows(params.importId).pipe(
+          Effect.map(({ body, filename }) =>
+            HttpApiSchema.withHeaders({
+              body,
+              headers: {
+                "cache-control": "no-store",
+                "content-disposition": `attachment; filename="${filename}"`,
+              },
+            })
+          ),
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "contacts:read",
