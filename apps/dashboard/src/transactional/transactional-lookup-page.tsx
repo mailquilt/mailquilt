@@ -13,7 +13,7 @@ import type {
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { Predicate } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCappedCount, formatDay } from "../audience/format.ts";
@@ -35,8 +35,10 @@ import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion, Toolbar } from "../layout/table-region.tsx";
+import { UnderlineTabs } from "../layout/tabs.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useAllTemplates } from "../templates/templates-api.ts";
+import { TransactionalAnalyticsView } from "./transactional-analytics-view.tsx";
 import {
   useTransactionalMessage,
   useTransactionalPage,
@@ -804,11 +806,103 @@ const TransactionalHeaderActions = ({
   );
 };
 
+const isTransactionalTab = (value: string): value is "recent" | "analytics" =>
+  value === "recent" || value === "analytics";
+
+const buildTransactionalTabs = (
+  tabsId: string,
+  activeTab: "recent" | "analytics"
+) => [
+  {
+    label: "Recent sends",
+    render: (props: React.ComponentPropsWithoutRef<"button">) => (
+      <button
+        {...props}
+        aria-controls={
+          activeTab === "recent" ? `${tabsId}-panel-recent` : undefined
+        }
+        id={`${tabsId}-tab-recent`}
+        type="button"
+      />
+    ),
+    value: "recent",
+  },
+  {
+    label: "Analytics",
+    render: (props: React.ComponentPropsWithoutRef<"button">) => (
+      <button
+        {...props}
+        aria-controls={
+          activeTab === "analytics" ? `${tabsId}-panel-analytics` : undefined
+        }
+        id={`${tabsId}-tab-analytics`}
+        type="button"
+      />
+    ),
+    value: "analytics",
+  },
+];
+
+const focusMain = () => {
+  requestAnimationFrame(() => {
+    document
+      .querySelector<HTMLElement>("#main")
+      ?.focus({ preventScroll: true });
+  });
+};
+
+const shouldSyncShownSearch = (
+  isRecentTab: boolean,
+  page: ReturnType<typeof useTransactionalPage>,
+  shownSearch: TransactionalSearch,
+  search: TransactionalSearch
+) =>
+  isRecentTab &&
+  page.data !== undefined &&
+  !page.isPlaceholderData &&
+  searchFilterKey(shownSearch) !== searchFilterKey(search);
+
+const resolveLookupState = ({
+  isAnalytics,
+  missingDefaultProvider,
+  page,
+  quickstartHold,
+  shownSearch,
+}: {
+  readonly isAnalytics: boolean;
+  readonly missingDefaultProvider: boolean;
+  readonly page: ReturnType<typeof useTransactionalPage>;
+  readonly quickstartHold: boolean;
+  readonly shownSearch: TransactionalSearch;
+}) => {
+  const failed = failedWithoutRealData(page);
+  const total = failed ? 0 : (page.data?.total ?? 0);
+
+  const { showQuickstart, titleDetail } = computeTransactionalView({
+    data: page.data,
+    failed,
+    filtered: hasActiveFilters(shownSearch),
+    quickstartHold,
+    total,
+    totalCapped: !failed && page.data?.totalCapped === true,
+  });
+
+  return {
+    failed,
+    headerTitleDetail: isAnalytics ? undefined : titleDetail,
+    showMissingProviderBanner:
+      !isAnalytics && missingDefaultProvider && !showQuickstart,
+    showQuickstart,
+    showRecentQuickstart: !isAnalytics && showQuickstart,
+    total,
+  };
+};
+
 /**
- * Activity feed and inspector for `/transactional`: search, filter, and page
- * through one-to-one API emails, inspect delivery details and failure
- * remediation in a docked right-hand pane (or phone sheet), and copy the
- * organization-scoped cURL quickstart.
+ * Activity feed, delivery analytics, and inspector for `/transactional`:
+ * switch between `Recent sends` (default) and `Analytics`, search/filter/page
+ * through one-to-one API emails, inspect delivery details in a docked pane,
+ * and copy the organization-scoped cURL quickstart.
  */
 export const TransactionalLookupPage = ({
   onSearch,
@@ -819,17 +913,24 @@ export const TransactionalLookupPage = ({
   readonly organization: Organization;
   readonly search: TransactionalSearch;
 }) => {
+  const tabsId = useId();
+  const isAnalytics = search.tab === "analytics";
+  const activeTab = isAnalytics ? "analytics" : "recent";
   const quickstart = useDialog();
   const quickstartButtonRef = useRef<HTMLButtonElement>(null);
   const selectedRowRef = useRef<HTMLElement | null>(null);
   const [sentTest, setSentTest] = useState<SentTransactionalTest | null>(null);
   const [quickstartHold, setQuickstartHold] = useState(false);
 
-  const page = useTransactionalPage(organization.id, search);
+  const page = useTransactionalPage(organization.id, search, {
+    enabled: !isAnalytics,
+  });
+
+  const selectedMessageId = isAnalytics ? undefined : search.messageId;
 
   const selectedMessageQuery = useTransactionalMessage(
     organization.id,
-    search.messageId
+    selectedMessageId
   );
 
   const refs = useTransactionalReferenceMaps(
@@ -839,18 +940,10 @@ export const TransactionalLookupPage = ({
 
   const [shownSearch, setShownSearch] = useState(search);
 
-  if (
-    page.data !== undefined &&
-    !page.isPlaceholderData &&
-    searchFilterKey(shownSearch) !== searchFilterKey(search)
-  ) {
+  if (shouldSyncShownSearch(!isAnalytics, page, shownSearch, search)) {
     setShownSearch(search);
   }
 
-  const failed = failedWithoutRealData(page);
-  const total = failed ? 0 : (page.data?.total ?? 0);
-  const filtered = hasActiveFilters(shownSearch);
-  const selectedMessageId = search.messageId;
   const freshSelected = selectedMessageQuery.data ?? null;
 
   const displayedMessages = useMemo(
@@ -864,18 +957,27 @@ export const TransactionalLookupPage = ({
     onSearch(nextId === undefined ? rest : { ...rest, messageId: nextId });
   };
 
-  if (loadingFirstTime(page)) {
-    return <PageAreaLoading label="Loading transactional messages" />;
-  }
+  const recentLoading = !isAnalytics && loadingFirstTime(page);
 
-  const { showQuickstart, titleDetail } = computeTransactionalView({
-    data: page.data,
+  const {
     failed,
-    filtered,
-    quickstartHold,
+    headerTitleDetail,
+    showMissingProviderBanner,
+    showQuickstart,
+    showRecentQuickstart,
     total,
-    totalCapped: !failed && page.data?.totalCapped === true,
+  } = resolveLookupState({
+    isAnalytics,
+    missingDefaultProvider: refs.missingDefaultProvider,
+    page,
+    quickstartHold,
+    shownSearch,
   });
+
+  const clearQuickstartHold = () => {
+    setQuickstartHold(false);
+    setSentTest(null);
+  };
 
   const handleSentTest = (sent: SentTransactionalTest) => {
     setQuickstartHold(true);
@@ -883,25 +985,95 @@ export const TransactionalLookupPage = ({
   };
 
   const handleViewSentTestInLog = (messageId: TransactionalMessageId) => {
-    setQuickstartHold(false);
-    setSentTest(null);
+    clearQuickstartHold();
     selectMessage(messageId);
-    requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLElement>("#main")
-        ?.focus({ preventScroll: true });
-    });
+    focusMain();
   };
 
   const handleReturnToLog = () => {
-    setQuickstartHold(false);
-    setSentTest(null);
-    requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLElement>("#main")
-        ?.focus({ preventScroll: true });
-    });
+    clearQuickstartHold();
+    focusMain();
   };
+
+  const handleSearch = (next: TransactionalSearch) => {
+    clearQuickstartHold();
+    onSearch(next);
+  };
+
+  const handleInspectFailed = () => {
+    clearQuickstartHold();
+    onSearch({ status: "failed" });
+  };
+
+  const handleInspectTemplate = (templateId: TemplateId) => {
+    clearQuickstartHold();
+    onSearch({ templateId });
+  };
+
+  const handleTabChange = (value: string) => {
+    if (!isTransactionalTab(value)) {
+      return;
+    }
+
+    clearQuickstartHold();
+    onSearch(value === "analytics" ? { tab: "analytics" } : {});
+  };
+
+  const tabs = buildTransactionalTabs(tabsId, activeTab);
+
+  let tabPanelContent: React.ReactNode;
+
+  if (isAnalytics) {
+    tabPanelContent = (
+      <TransactionalAnalyticsView
+        onInspectFailed={handleInspectFailed}
+        onInspectTemplate={handleInspectTemplate}
+        onSearch={handleSearch}
+        organization={organization}
+        search={search}
+      />
+    );
+  } else if (recentLoading) {
+    tabPanelContent = (
+      <PageAreaLoading label="Loading transactional messages" />
+    );
+  } else {
+    tabPanelContent = (
+      <>
+        {showMissingProviderBanner ? <NoDefaultProviderBanner /> : null}
+
+        <TransactionalPageBody
+          defaultTransactionalProvider={refs.defaultTransactionalProvider}
+          displayedMessages={displayedMessages}
+          domains={refs.domains}
+          domainsFailed={refs.domainsFailed}
+          domainsLoaded={refs.domainsLoaded}
+          domainsPending={refs.domainsPending}
+          failed={failed}
+          onClearSentTest={() => setSentTest(null)}
+          onRetryPrerequisites={() => refs.retryPrerequisites()}
+          onSearch={handleSearch}
+          onSelectMessage={(id) => selectMessage(id)}
+          onSentTest={handleSentTest}
+          onViewSentTestInLog={handleViewSentTestInLog}
+          organizationId={organization.id}
+          page={page}
+          providersFailed={refs.providersFailed}
+          providersPending={refs.providersPending}
+          retryingPrerequisites={refs.retryingPrerequisites}
+          search={search}
+          selectedMessageId={selectedMessageId}
+          selectedRowRef={selectedRowRef}
+          sentTest={sentTest}
+          showQuickstart={showQuickstart}
+          templateItems={refs.templateItems}
+          templateOptions={refs.templateOptions}
+          templatesById={refs.templatesById}
+          total={total}
+        />
+      </>
+    );
+  }
 
   return (
     <div
@@ -918,48 +1090,29 @@ export const TransactionalLookupPage = ({
                 quickstartButtonRef={quickstartButtonRef}
                 quickstartHold={quickstartHold}
                 sentTest={sentTest}
-                showQuickstart={showQuickstart}
+                showQuickstart={showRecentQuickstart}
                 total={total}
               />
             }
             description="Inspect one-to-one API emails, delivery status, and provider responses."
             title="Transactional"
-            titleDetail={titleDetail}
+            titleDetail={headerTitleDetail}
           />
 
-          {refs.missingDefaultProvider && !showQuickstart ? (
-            <NoDefaultProviderBanner />
-          ) : null}
-
-          <TransactionalPageBody
-            defaultTransactionalProvider={refs.defaultTransactionalProvider}
-            displayedMessages={displayedMessages}
-            domains={refs.domains}
-            domainsFailed={refs.domainsFailed}
-            domainsLoaded={refs.domainsLoaded}
-            domainsPending={refs.domainsPending}
-            failed={failed}
-            onClearSentTest={() => setSentTest(null)}
-            onRetryPrerequisites={() => refs.retryPrerequisites()}
-            onSearch={onSearch}
-            onSelectMessage={(id) => selectMessage(id)}
-            onSentTest={handleSentTest}
-            onViewSentTestInLog={handleViewSentTestInLog}
-            organizationId={organization.id}
-            page={page}
-            providersFailed={refs.providersFailed}
-            providersPending={refs.providersPending}
-            retryingPrerequisites={refs.retryingPrerequisites}
-            search={search}
-            selectedMessageId={selectedMessageId}
-            selectedRowRef={selectedRowRef}
-            sentTest={sentTest}
-            showQuickstart={showQuickstart}
-            templateItems={refs.templateItems}
-            templateOptions={refs.templateOptions}
-            templatesById={refs.templatesById}
-            total={total}
+          <UnderlineTabs
+            onValueChange={handleTabChange}
+            tabs={tabs}
+            value={activeTab}
           />
+
+          <div
+            aria-labelledby={`${tabsId}-tab-${activeTab}`}
+            className="mt-6"
+            id={`${tabsId}-panel-${activeTab}`}
+            role="tabpanel"
+          >
+            {tabPanelContent}
+          </div>
         </PageFrame>
       </div>
 

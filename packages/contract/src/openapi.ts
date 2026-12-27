@@ -49,6 +49,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
       conditional: [{ scope: "lists:read", when: "`listId` is provided" }],
     },
   ],
+  ["analytics.transactional", requireScope("transactional:read")],
   ["automations.archive", requireScope("automations:write")],
   ["automations.create", requireScope("automations:write")],
   ["automations.get", requireScope("automations:read")],
@@ -2019,6 +2020,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "analytics.transactional",
+    {
+      description:
+        "Returns Organization-scoped daily live transactional send volume (excluding sandbox dry-runs and unsent scheduled/cancelled messages), 7-day rolling averages, delivery rate, failures, hard bounces, zero-issue day count, and top templates by volume over either a custom `[from, to]` date range (up to 365 days) or a rolling 7-, 30-, or 90-day window bucketed in the requested IANA time zone (`tz`, defaulting to `UTC`).",
+      summary: "Get live transactional delivery analytics",
+    },
+  ],
+  [
     "campaigns.countRecipients",
     {
       description:
@@ -3067,6 +3076,38 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
     },
   ],
   [
+    "analytics.transactional:query:days",
+    {
+      description:
+        "Rolling window in days for live transactional delivery aggregation (`7`, `30`, or `90`; defaults to `30` when `from` and `to` are omitted).",
+      example: "30",
+    },
+  ],
+  [
+    "analytics.transactional:query:from",
+    {
+      description:
+        "Inclusive start calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `to`, on or before `to`, with an inclusive span of at most 365 days.",
+      example: "2026-03-01",
+    },
+  ],
+  [
+    "analytics.transactional:query:to",
+    {
+      description:
+        "Inclusive end calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `from` and cannot be in the future.",
+      example: "2026-03-31",
+    },
+  ],
+  [
+    "analytics.transactional:query:tz",
+    {
+      description:
+        "IANA time zone identifier used for calendar day boundaries and daily bucketing (for example `UTC`, `Asia/Kolkata`, or `America/New_York`; defaults to `UTC`).",
+      example: "America/New_York",
+    },
+  ],
+  [
     "contactImports.upload:query:filename",
     {
       description:
@@ -3468,6 +3509,22 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
   [
     "TemplateEncoded",
     "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies.",
+  ],
+  [
+    "TransactionalAnalyticsEncoded",
+    "Organization-scoped live transactional delivery analytics payload with summary KPIs, daily volume/issue buckets, and top templates.",
+  ],
+  [
+    "TransactionalAnalyticsSummaryEncoded",
+    "Aggregate live transactional KPIs (`sent`, `delivered`, `deliveryRate`, `failed`, `hardBounced`, `averagePerDay`, `zeroIssueDays`) over the requested window.",
+  ],
+  [
+    "TransactionalDailyBucketEncoded",
+    "One calendar day of live transactional send volume, accepted deliveries, failures, hard bounces, and 7-day rolling average.",
+  ],
+  [
+    "TransactionalTemplateBreakdownEncoded",
+    "Live transactional volume and delivery outcomes grouped by Template (`templateId: null` for inline sends).",
   ],
   [
     "TransactionalMessageAcceptedEncoded",

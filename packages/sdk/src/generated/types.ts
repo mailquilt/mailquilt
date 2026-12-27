@@ -2915,6 +2915,34 @@ export type TrackingDomainRequiredEncoded = {
 };
 
 /**
+ * Organization-scoped live transactional delivery analytics payload with summary KPIs, daily volume/issue buckets, and top templates.
+ * @public
+ */
+export type TransactionalAnalyticsEncoded = {
+  readonly daily: readonly (TransactionalDailyBucketEncoded)[];
+  readonly from: string;
+  readonly summary: TransactionalAnalyticsSummaryEncoded;
+  readonly timeZone: string;
+  readonly to: string;
+  readonly topTemplates: readonly (TransactionalTemplateBreakdownEncoded)[];
+  readonly windowDays: number;
+};
+
+/**
+ * Aggregate live transactional KPIs (`sent`, `delivered`, `deliveryRate`, `failed`, `hardBounced`, `averagePerDay`, `zeroIssueDays`) over the requested window.
+ * @public
+ */
+export type TransactionalAnalyticsSummaryEncoded = {
+  readonly averagePerDay: number;
+  readonly delivered: number;
+  readonly deliveryRate: number;
+  readonly failed: number;
+  readonly hardBounced: number;
+  readonly sent: number;
+  readonly zeroIssueDays: number;
+};
+
+/**
  * Transactional Batch Accepted schema.
  * @public
  */
@@ -2928,6 +2956,19 @@ export type TransactionalBatchAcceptedEncoded = {
  */
 export type TransactionalBodyRedactedEncoded = {
   readonly _tag: "TransactionalBodyRedacted";
+};
+
+/**
+ * One calendar day of live transactional send volume, accepted deliveries, failures, hard bounces, and 7-day rolling average.
+ * @public
+ */
+export type TransactionalDailyBucketEncoded = {
+  readonly date: string;
+  readonly delivered: number;
+  readonly failed: number;
+  readonly hardBounced: number;
+  readonly rollingAverage7d: number;
+  readonly sent: number;
 };
 
 /**
@@ -3029,6 +3070,19 @@ export type TransactionalMessagePageEncoded = {
 export type TransactionalScheduleTooFarEncoded = {
   readonly _tag: "TransactionalScheduleTooFar";
   readonly maxDays: number | "Infinity" | "-Infinity" | "NaN";
+};
+
+/**
+ * Live transactional volume and delivery outcomes grouped by Template (`templateId: null` for inline sends).
+ * @public
+ */
+export type TransactionalTemplateBreakdownEncoded = {
+  readonly delivered: number;
+  readonly failed: number;
+  readonly hardBounced: number;
+  readonly sent: number;
+  readonly templateId: string | null;
+  readonly templateName: string | null;
 };
 
 /**
@@ -3224,6 +3278,21 @@ export interface MailquiltOperations {
   };
     readonly path: "/api/organizations/{organizationId}/analytics/growth";
     readonly response: GrowthAnalyticsEncoded;
+  };
+  readonly "analytics.transactional": {
+    readonly hasRequiredParams: false;
+    readonly method: "GET";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly query?: {
+      readonly days?: "7" | "30" | "90" | undefined;
+      readonly from?: string | undefined;
+      readonly to?: string | undefined;
+      readonly tz?: string | undefined;
+    } | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/analytics/transactional";
+    readonly response: TransactionalAnalyticsEncoded;
   };
   readonly "automations.archive": {
     readonly hasRequiredParams: true;

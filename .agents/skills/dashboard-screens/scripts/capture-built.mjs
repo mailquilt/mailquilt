@@ -1233,6 +1233,117 @@ export const createDefaultCaptureFixtures = ({
     windowDays: 30,
   };
 
+  const transactionalDailyCounts = [
+    [54, 0, 0],
+    [62, 1, 0],
+    [58, 0, 0],
+    [67, 0, 1],
+    [71, 2, 0],
+    [43, 0, 0],
+    [39, 0, 0],
+    [64, 0, 0],
+    [69, 3, 1],
+    [61, 0, 0],
+    [66, 0, 0],
+    [74, 1, 1],
+    [46, 0, 0],
+    [42, 0, 0],
+    [63, 0, 0],
+    [68, 2, 0],
+    [65, 0, 0],
+    [72, 0, 1],
+    [76, 3, 1],
+    [45, 0, 0],
+    [41, 0, 0],
+    [66, 0, 0],
+    [70, 0, 0],
+    [64, 0, 0],
+    [73, 2, 1],
+    [78, 0, 0],
+    [47, 0, 0],
+    [44, 0, 0],
+    [69, 0, 0],
+    [65, 0, 0],
+  ];
+
+  const transactionalDaily = transactionalDailyCounts.map(
+    ([sent, failed, hardBounced], index) => {
+      const dateObj = new Date(Date.UTC(2026, 2, 3 + index));
+      const isoDate = dateObj.toISOString().slice(0, 10);
+      const sliceStart = Math.max(0, index - 6);
+      const windowSlice = transactionalDailyCounts.slice(sliceStart, index + 1);
+      const rollingSum = windowSlice.reduce((sum, [count]) => sum + count, 0);
+
+      return {
+        date: isoDate,
+        delivered: sent - failed - hardBounced,
+        failed,
+        hardBounced,
+        rollingAverage7d: Math.round((rollingSum / windowSlice.length) * 10) / 10,
+        sent,
+      };
+    }
+  );
+
+  const txSentTotal = transactionalDaily.reduce((sum, d) => sum + d.sent, 0);
+  const txDeliveredTotal = transactionalDaily.reduce((sum, d) => sum + d.delivered, 0);
+  const txFailedTotal = transactionalDaily.reduce((sum, d) => sum + d.failed, 0);
+  const txHardBouncedTotal = transactionalDaily.reduce((sum, d) => sum + d.hardBounced, 0);
+  const txZeroIssueDays = transactionalDaily.filter(
+    (d) => d.failed === 0 && d.hardBounced === 0
+  ).length;
+
+  const transactionalAnalytics = {
+    daily: transactionalDaily,
+    from: "2026-03-03",
+    summary: {
+      averagePerDay: Math.round((txSentTotal / 30) * 10) / 10,
+      delivered: txDeliveredTotal,
+      deliveryRate: Math.round((txDeliveredTotal / txSentTotal) * 10_000) / 10_000,
+      failed: txFailedTotal,
+      hardBounced: txHardBouncedTotal,
+      sent: txSentTotal,
+      zeroIssueDays: txZeroIssueDays,
+    },
+    timeZone: "UTC",
+    to: "2026-04-01",
+    topTemplates: [
+      {
+        delivered: 912,
+        failed: 6,
+        hardBounced: 3,
+        sent: 921,
+        templateId: templateId1,
+        templateName: "Password reset",
+      },
+      {
+        delivered: 540,
+        failed: 5,
+        hardBounced: 2,
+        sent: 547,
+        templateId: templateId2,
+        templateName: "Order receipt",
+      },
+      {
+        delivered: 220,
+        failed: 3,
+        hardBounced: 0,
+        sent: 223,
+        templateId: templateId3,
+        templateName: "Team invitation",
+      },
+      {
+        delivered: txDeliveredTotal - 912 - 540 - 220,
+        failed: 0,
+        hardBounced: txHardBouncedTotal - 3 - 2,
+        sent: txSentTotal - 921 - 547 - 223,
+        templateId: null,
+        templateName: null,
+      },
+    ],
+    windowDays: 30,
+  };
+
   const mcpApprovals = [
     {
       actionType: "campaign_start",
@@ -1396,6 +1507,7 @@ export const createDefaultCaptureFixtures = ({
     template,
     templateVersions,
     templates,
+    transactionalAnalytics,
     transactional: {
       messages: [
         {
@@ -1971,6 +2083,39 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
         ...fixtures.growthAnalytics,
         from,
         listId,
+        timeZone: tzParam,
+        to,
+        windowDays,
+      });
+    }
+
+    if (p.endsWith("/analytics/transactional")) {
+      const daysParam = url.searchParams.get("days");
+      const fromParam = url.searchParams.get("from");
+      const toParam = url.searchParams.get("to");
+      const tzParam = url.searchParams.get("tz") || "UTC";
+
+      let windowDays = daysParam === "7" ? 7 : daysParam === "90" ? 90 : 30;
+      let from = fixtures.transactionalAnalytics.from;
+      let to = fixtures.transactionalAnalytics.to;
+
+      if (fromParam && toParam) {
+        const startMs = Date.parse(`${fromParam}T00:00:00Z`);
+        const endMs = Date.parse(`${toParam}T00:00:00Z`);
+
+        if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs >= startMs) {
+          from = fromParam;
+          to = toParam;
+          windowDays = Math.min(
+            365,
+            Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1)
+          );
+        }
+      }
+
+      return json(route, {
+        ...fixtures.transactionalAnalytics,
+        from,
         timeZone: tzParam,
         to,
         windowDays,

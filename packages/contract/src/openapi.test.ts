@@ -22,6 +22,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   readonly ApiKeyScope[]
 > = new Map([
   ["analytics.growth", ["campaigns:read", "contacts:read", "lists:read"]],
+  ["analytics.transactional", ["transactional:read"]],
   ["automations.archive", ["automations:write"]],
   ["automations.create", ["automations:write"]],
   ["automations.get", ["automations:read"]],

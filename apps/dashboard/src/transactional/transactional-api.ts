@@ -1,16 +1,20 @@
 import { PlanVolumeLimitReached } from "@repo/domain";
 import type {
+  GrowthAnalyticsWindowParam,
+  IanaTimeZone,
   OrganizationId,
   SendTransactionalMessagePayload,
+  TransactionalAnalytics,
   TransactionalMessage,
   TransactionalMessageAccepted,
   TransactionalMessageId,
   TransactionalMessagePage,
+  UtcDateString,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
-import type { DateTime } from "effect";
+import type { DateTime, Types } from "effect";
 
 import {
   callApi,
@@ -26,8 +30,43 @@ const TRANSACTIONAL_POLL_MS = 3000;
 const transactionalKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "transactional"] as const;
 
+const transactionalAnalyticsPrefix = (organizationId: OrganizationId) =>
+  ["organizations", organizationId, "analytics", "transactional"] as const;
+
+/** Query options for Organization-scoped live transactional analytics. */
+export interface TransactionalAnalyticsQueryParams {
+  readonly days?: GrowthAnalyticsWindowParam | undefined;
+  readonly from?: UtcDateString | undefined;
+  readonly to?: UtcDateString | undefined;
+  readonly tz?: IanaTimeZone | undefined;
+}
+
+const buildAnalyticsQuery = (params: TransactionalAnalyticsQueryParams) => {
+  const query: Types.Mutable<TransactionalAnalyticsQueryParams> = {};
+
+  if (params.from !== undefined && params.to !== undefined) {
+    query.from = params.from;
+    query.to = params.to;
+  } else {
+    query.days = params.days ?? "30";
+  }
+
+  if (params.tz !== undefined) {
+    query.tz = params.tz;
+  }
+
+  return query;
+};
+
 const listQueryFromSearch = (search: TransactionalSearch) => {
-  const { messageId: _selected, ...filters } = search;
+  const {
+    days: _days,
+    from: _from,
+    messageId: _selected,
+    tab: _tab,
+    to: _to,
+    ...filters
+  } = search;
 
   return filters;
 };
@@ -179,6 +218,9 @@ export const useSendTransactionalTest = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: [...transactionalKey(organizationId), "pages"],
       });
+      void queryClient.invalidateQueries({
+        queryKey: transactionalAnalyticsPrefix(organizationId),
+      });
     },
   });
 };
@@ -298,6 +340,41 @@ export const useReplayTransactionalMessage = (
       void queryClient.invalidateQueries({
         queryKey: [...transactionalKey(organizationId), "pages"],
       });
+      void queryClient.invalidateQueries({
+        queryKey: transactionalAnalyticsPrefix(organizationId),
+      });
     },
+  });
+};
+
+/**
+ * Loads Organization-scoped live transactional send volume, 7-day rolling
+ * averages, delivery issues, and top templates over a custom `[from, to]`
+ * range or rolling 7-, 30-, or 90-day window in `tz`.
+ */
+export const useTransactionalAnalytics = (
+  organizationId: OrganizationId,
+  params: TransactionalAnalyticsQueryParams,
+  enabled = true
+) => {
+  const query = buildAnalyticsQuery(params);
+
+  return useQuery({
+    enabled,
+    placeholderData: (
+      previousData: TransactionalAnalytics | undefined,
+      previousQuery
+    ) =>
+      previousQuery?.queryKey[1] === organizationId ? previousData : undefined,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.analytics.transactional({
+            params: { organizationId },
+            query,
+          }),
+        signal
+      ),
+    queryKey: [...transactionalAnalyticsPrefix(organizationId), query],
   });
 };

@@ -45,6 +45,7 @@ import { TagsLive } from "./repositories/tags.ts";
 import { TelemetrySnapshotLive } from "./repositories/telemetry.ts";
 import { TemplatesLive } from "./repositories/templates.ts";
 import { TrackingEventsLive } from "./repositories/tracking.ts";
+import { TransactionalAnalyticsLive } from "./repositories/transactional-analytics.ts";
 import { TransactionalMessagesLive } from "./repositories/transactional-messages.ts";
 import { UnsubscribesLive } from "./repositories/unsubscribes.ts";
 
@@ -114,6 +115,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   TemplatesLive,
   TelemetrySnapshotLive,
   TrackingEventsLive,
+  TransactionalAnalyticsLive,
   TransactionalMessagesLive,
   UnsubscribesLive
 ).pipe(Layer.provide(DatabaseLive), Layer.provide(SecureRandom.layerWebCrypto));
