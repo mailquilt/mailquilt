@@ -142,6 +142,18 @@ export class McpOAuthStore extends Context.Service<
   }
 >()("@repo/core/McpOAuthStore") {}
 
+/**
+ * Transactional guard passed by human-approval execution into `startSending`,
+ * `schedule`, or `publish` so the target's SHA-256 snapshot digest is verified
+ * under row lock and the approval row flips to `approved` inside the same
+ * Postgres transaction as the target transition.
+ */
+export interface ApprovalCommitGuard<Target, E = never> {
+  readonly claim: Effect.Effect<void, E, CurrentOrganization>;
+  readonly onTargetChanged: Effect.Effect<never, E>;
+  readonly verifyDigest: (target: Target) => Effect.Effect<void, E>;
+}
+
 /** Port: persistence for human-gated MCP approval requests (`mpa_…`). */
 export class McpApprovals extends Context.Service<
   McpApprovals,
@@ -180,9 +192,6 @@ export class McpApprovals extends Context.Service<
       McpApprovalNotFound | McpApprovalAlreadyDecided | McpApprovalExpired,
       CurrentOrganization
     >;
-    readonly releaseClaim: (
-      id: McpApprovalRequestId
-    ) => Effect.Effect<void, never, CurrentOrganization>;
     readonly reject: (input: {
       readonly decidedByUserId: UserId;
       readonly id: McpApprovalRequestId;

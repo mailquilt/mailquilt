@@ -183,35 +183,43 @@ export const TemplatesLive = Layer.effect(
             Effect.provideService(SecureRandom.SecureRandom, random)
           );
 
-          const [inserted] = yield* db
-            .insert(templates)
-            .values({
-              document: input.document,
-              format: input.format,
-              hasUnpublishedChanges: false,
-              html: input.html,
-              id,
-              markdown: input.markdown,
-              mjml: input.mjml,
-              name: input.name,
-              organizationId,
-              publishedVersionId: null,
-              publishedVersionNumber: null,
-              requiredVariables: input.requiredVariables,
-              revision: 1,
-              subject: input.subject,
-              text: input.text,
-            })
-            .returning(templateColumns)
-            .pipe(Effect.orDie);
+          return yield* db
+            .transaction((tx) =>
+              Effect.gen(function* createInsideTx() {
+                const [inserted] = yield* tx
+                  .insert(templates)
+                  .values({
+                    document: input.document,
+                    format: input.format,
+                    hasUnpublishedChanges: false,
+                    html: input.html,
+                    id,
+                    markdown: input.markdown,
+                    mjml: input.mjml,
+                    name: input.name,
+                    organizationId,
+                    publishedVersionId: null,
+                    publishedVersionNumber: null,
+                    requiredVariables: input.requiredVariables,
+                    revision: 1,
+                    subject: input.subject,
+                    text: input.text,
+                  })
+                  .returning(templateColumns)
+                  .pipe(Effect.orDie);
 
-          if (inserted === undefined) {
-            return yield* Effect.die(
-              new Error("Inserting a template returned no row")
-            );
-          }
+                if (inserted === undefined) {
+                  return yield* Effect.die(
+                    new Error("Inserting a template returned no row")
+                  );
+                }
 
-          return yield* decodeTemplate(toTemplate(inserted)).pipe(Effect.orDie);
+                return yield* decodeTemplate(toTemplate(inserted)).pipe(
+                  Effect.orDie
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       get: (id) =>
@@ -715,52 +723,60 @@ export const TemplatesLive = Layer.effect(
                   eq(templates.revision, expectedRevision)
                 );
 
-          const [updated] = yield* db
-            .update(templates)
-            .set({
-              document: input.document,
-              format: input.format,
-              hasUnpublishedChanges: sql`${templates.publishedVersionId} is not null`,
-              html: input.html,
-              markdown: input.markdown,
-              mjml: input.mjml,
-              name: input.name,
-              requiredVariables: input.requiredVariables,
-              revision: sql`${templates.revision} + 1`,
-              subject: input.subject,
-              text: input.text,
-              updatedAt: sql`now()`,
-            })
-            .where(whereClause)
-            .returning(templateColumns)
-            .pipe(Effect.orDie);
+          return yield* db
+            .transaction((tx) =>
+              Effect.gen(function* updateInsideTx() {
+                const [updated] = yield* tx
+                  .update(templates)
+                  .set({
+                    document: input.document,
+                    format: input.format,
+                    hasUnpublishedChanges: sql`${templates.publishedVersionId} is not null`,
+                    html: input.html,
+                    markdown: input.markdown,
+                    mjml: input.mjml,
+                    name: input.name,
+                    requiredVariables: input.requiredVariables,
+                    revision: sql`${templates.revision} + 1`,
+                    subject: input.subject,
+                    text: input.text,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(whereClause)
+                  .returning(templateColumns)
+                  .pipe(Effect.orDie);
 
-          if (updated === undefined) {
-            if (expectedRevision !== undefined) {
-              const [existing] = yield* db
-                .select({ revision: templates.revision })
-                .from(templates)
-                .where(
-                  and(
-                    eq(templates.organizationId, organizationId),
-                    eq(templates.id, id)
-                  )
-                )
-                .limit(1)
-                .pipe(Effect.orDie);
+                if (updated === undefined) {
+                  if (expectedRevision !== undefined) {
+                    const [existing] = yield* tx
+                      .select({ revision: templates.revision })
+                      .from(templates)
+                      .where(
+                        and(
+                          eq(templates.organizationId, organizationId),
+                          eq(templates.id, id)
+                        )
+                      )
+                      .limit(1)
+                      .pipe(Effect.orDie);
 
-              if (existing !== undefined) {
-                return yield* new TemplateRevisionConflict({
-                  currentRevision: existing.revision,
-                  expectedRevision,
-                });
-              }
-            }
+                    if (existing !== undefined) {
+                      return yield* new TemplateRevisionConflict({
+                        currentRevision: existing.revision,
+                        expectedRevision,
+                      });
+                    }
+                  }
 
-            return yield* new TemplateNotFound();
-          }
+                  return yield* new TemplateNotFound();
+                }
 
-          return yield* decodeTemplate(toTemplate(updated)).pipe(Effect.orDie);
+                return yield* decodeTemplate(toTemplate(updated)).pipe(
+                  Effect.orDie
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
     };
   })

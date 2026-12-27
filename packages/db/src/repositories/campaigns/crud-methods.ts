@@ -18,6 +18,7 @@ import type {
 import {
   ArchiveSlugTaken,
   CampaignDeliveryIssuePage,
+  CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
   CampaignOverview,
@@ -1915,7 +1916,7 @@ export const makeCampaignCrudMethods = (deps: {
         return outcome.campaign;
       }),
 
-    schedule: (id, at, timeZone, checked, schedule) =>
+    schedule: (id, at, timeZone, checked, schedule, approval) =>
       db
         .transaction(() =>
           Effect.gen(function* scheduleCampaign() {
@@ -1924,6 +1925,32 @@ export const makeCampaignCrudMethods = (deps: {
 
             yield* lockCampaignListsForSend(db, organization, id);
             yield* lockCampaignSegmentsForSend(db, organization, id);
+
+            if (approval !== undefined) {
+              const [lockedRow] = yield* db
+                .select({ status: campaigns.status })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (lockedRow === undefined) {
+                return yield* new CampaignNotFound();
+              }
+
+              if (
+                lockedRow.status !== "draft" &&
+                lockedRow.status !== "scheduled"
+              ) {
+                return yield* new CampaignNotDraft();
+              }
+
+              const lockedCampaign = yield* lookups
+                .one(organization, id)
+                .pipe(Effect.orDie);
+
+              yield* approval.verifyDigest(lockedCampaign);
+            }
 
             const [scheduled] = yield* db
               .update(campaigns)
@@ -1981,6 +2008,10 @@ export const makeCampaignCrudMethods = (deps: {
 
             if (rows[0]?.anyone !== true) {
               return yield* new NoSubscribedContacts();
+            }
+
+            if (approval !== undefined) {
+              yield* approval.claim;
             }
 
             yield* schedule;

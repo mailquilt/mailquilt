@@ -12,6 +12,7 @@ import type {
 import {
   AutomationIdSchema,
   AutomationRunIdSchema,
+  CampaignDraft,
   CampaignIdSchema,
   estimateDeliveredEmailSize,
   GMAIL_CLIP_LIMIT_BYTES,
@@ -22,11 +23,13 @@ import {
   McpApprovalRequestIdSchema,
   ProviderConnectionIdSchema,
   SegmentIdSchema,
+  TemplateDraft,
   TemplateIdSchema,
+  TemplateUpdateDraft,
   TransactionalMessageIdSchema,
   validateLiquidSyntax,
 } from "@repo/domain";
-import { DateTime, Effect, Option, Predicate, Schema } from "effect";
+import { Cause, DateTime, Effect, Option, Predicate, Schema } from "effect";
 
 import {
   getAutomation,
@@ -1064,7 +1067,95 @@ const diagnoseTransactionalId = (rawTxId: string, findings: string[]) =>
     };
   });
 
-const diagnoseCampaignId = (rawCampaignId: string, findings: string[]) =>
+const decodeTemplateDraft = Schema.decodeUnknownEffect(TemplateDraft);
+
+const decodeTemplateUpdateDraft =
+  Schema.decodeUnknownEffect(TemplateUpdateDraft);
+
+const decodeCampaignDraft = Schema.decodeUnknownEffect(CampaignDraft);
+
+const hasExplicitArg = (obj: Schema.JsonObject, key: string) =>
+  Object.hasOwn(obj, key) && obj[key] !== undefined;
+
+const optionalRawString = (obj: Schema.JsonObject, key: string) => {
+  const val = obj[key];
+
+  return Predicate.isString(val) ? val : undefined;
+};
+
+const draftValidationDetail = (error: Schema.SchemaError) =>
+  Cause.pretty(Cause.fail(error)).split("\n")[0]?.slice(0, 300) ??
+  "Invalid draft fields.";
+
+const formatRecentRun = (run: {
+  readonly contactEmail: string;
+  readonly currentStepId: string | null;
+  readonly exitDetail?: string | null | undefined;
+  readonly exitReason?: string | null | undefined;
+  readonly id: string;
+  readonly startedAt: DateTime.Utc;
+  readonly status: string;
+  readonly wakeAt: DateTime.Utc | null;
+}) => ({
+  contactEmail: run.contactEmail,
+  currentStepId: run.currentStepId,
+  exitDetail: run.exitDetail ?? null,
+  exitReason: run.exitReason ?? null,
+  id: run.id,
+  startedAt: DateTime.formatIso(run.startedAt),
+  status: run.status,
+  wakeAt: run.wakeAt === null ? null : DateTime.formatIso(run.wakeAt),
+});
+
+const buildCampaignUpdateCandidate = (
+  candidateFields: AllCampaignDraftFields
+) => {
+  const base = {
+    excludedListIds: candidateFields.excludedListIds,
+    excludedSegmentIds: candidateFields.excludedSegmentIds,
+    format: candidateFields.format,
+    from: candidateFields.from,
+    html: candidateFields.html,
+    listIds: candidateFields.listIds,
+    markdown: candidateFields.markdown,
+    preheader: candidateFields.preheader,
+    providerConnectionId: candidateFields.providerConnectionId,
+    sampleFirst: candidateFields.sampleFirst,
+    segmentIds: candidateFields.segmentIds,
+    subject: candidateFields.subject,
+    trackClicks: candidateFields.trackClicks,
+    trackOpens: candidateFields.trackOpens,
+    utmConfig: candidateFields.utmConfig,
+    warmupRamp: candidateFields.warmupRamp,
+  };
+
+  if (candidateFields.replyTo === undefined) {
+    return base;
+  }
+
+  return {
+    ...base,
+    replyTo: candidateFields.replyTo,
+  };
+};
+
+type AllTemplateUpdateFields = {
+  readonly [K in keyof typeof TemplateUpdateDraft.Type]-?:
+    | (typeof TemplateUpdateDraft.Type)[K]
+    | undefined;
+};
+
+type AllCampaignDraftFields = {
+  readonly [K in keyof typeof CampaignDraft.Type]-?:
+    | (typeof CampaignDraft.Type)[K]
+    | undefined;
+};
+
+const diagnoseCampaignId = (
+  caller: AuthenticatedMcpCaller,
+  rawCampaignId: string,
+  findings: string[]
+) =>
   Effect.gen(function* diagnoseCmp() {
     const parsedCampaignId = decodeId(CampaignIdSchema, rawCampaignId);
 
@@ -1072,11 +1163,17 @@ const diagnoseCampaignId = (rawCampaignId: string, findings: string[]) =>
       return { error: "campaignId must be a valid cmp_… ID." };
     }
 
+    const canReadContacts = hasAllApiKeyScopes(caller, ["contacts:read"]);
+
     const reportOutcome = yield* Effect.result(
       Effect.all([
         getCampaign(parsedCampaignId.value),
         getCampaignReport(parsedCampaignId.value),
-        getCampaignDeliveryIssues(parsedCampaignId.value, { type: "failed" }),
+        canReadContacts
+          ? getCampaignDeliveryIssues(parsedCampaignId.value, {
+              type: "failed",
+            })
+          : Effect.succeed(null),
       ])
     );
 
@@ -1096,7 +1193,11 @@ const diagnoseCampaignId = (rawCampaignId: string, findings: string[]) =>
       );
     }
 
-    if (issues.total > 0) {
+    if (issues === null) {
+      findings.push(
+        `Campaign '${campaign.id}' delivery issue recipient addresses were omitted because this API key lacks contacts:read.`
+      );
+    } else if (issues.total > 0) {
       findings.push(
         `Campaign '${campaign.id}' has ${issues.total} recorded delivery issue(s).`
       );
@@ -1105,12 +1206,19 @@ const diagnoseCampaignId = (rawCampaignId: string, findings: string[]) =>
     return {
       value: {
         id: campaign.id,
-        issuesSample: issues.issues.slice(0, 10).map((issue) => ({
-          email: issue.email,
-          reason: issue.reason,
-          type: issue.type,
-        })),
-        issuesTotal: issues.total,
+        issuesOmittedReason:
+          issues === null
+            ? "API key lacks contacts:read scope; recipient delivery issue emails were omitted."
+            : null,
+        issuesSample:
+          issues === null
+            ? []
+            : issues.issues.slice(0, 10).map((issue) => ({
+                email: issue.email,
+                reason: issue.reason,
+                type: issue.type,
+              })),
+        issuesTotal: issues === null ? null : issues.total,
         pauseReason: campaign.pauseReason,
         report: {
           complained: report.complained,
@@ -1238,7 +1346,11 @@ const runDiagnoseDelivery = (
     let campaign: Schema.Json = null;
 
     if (rawCampaignId !== undefined) {
-      const cmpDiag = yield* diagnoseCampaignId(rawCampaignId, findings);
+      const cmpDiag = yield* diagnoseCampaignId(
+        caller,
+        rawCampaignId,
+        findings
+      );
 
       if ("error" in cmpDiag) {
         return errorToolResult("invalid_arguments", cmpDiag.error);
@@ -1264,6 +1376,32 @@ const runDiagnoseDelivery = (
       suppression: emailDiag?.suppression ?? null,
       transactionalMessage,
     });
+  });
+
+const loadContactEligibility = (contactEmail: string) =>
+  Effect.gen(function* checkEligibility() {
+    const [contactsPage, suppressionsPage] = yield* Effect.all([
+      listContacts({ search: contactEmail }),
+      listSuppressions({ search: contactEmail }),
+    ]);
+
+    const exactContact =
+      contactsPage.contacts.find(
+        (c) => c.email.toLowerCase() === contactEmail
+      ) ?? null;
+
+    const exactSuppression =
+      suppressionsPage.suppressions.find(
+        (s) => s.email.toLowerCase() === contactEmail
+      ) ?? null;
+
+    return {
+      email: contactEmail,
+      exists: exactContact !== null,
+      optedOut: exactContact !== null && exactContact.optedOutAt !== null,
+      suppressed: exactSuppression !== null,
+      suppressionReason: exactSuppression?.reason ?? null,
+    };
   });
 
 const runInspectAutomation = (
@@ -1316,7 +1454,11 @@ const runInspectAutomation = (
     }
 
     const automation = automationOutcome.success;
-    const runsPage = yield* listAutomationRuns(automation.id, {});
+    const canReadContacts = hasAllApiKeyScopes(caller, ["contacts:read"]);
+
+    const runsPage = canReadContacts
+      ? yield* listAutomationRuns(automation.id, {})
+      : null;
 
     let runSteps: Schema.Json = null;
     const rawRunId = optionalString(args, "runId");
@@ -1346,32 +1488,10 @@ const runInspectAutomation = (
           : null;
     }
 
-    let contactEligibility: Schema.Json = null;
-
-    if (contactEmail !== undefined) {
-      const [contactsPage, suppressionsPage] = yield* Effect.all([
-        listContacts({ search: contactEmail }),
-        listSuppressions({ search: contactEmail }),
-      ]);
-
-      const exactContact =
-        contactsPage.contacts.find(
-          (c) => c.email.toLowerCase() === contactEmail
-        ) ?? null;
-
-      const exactSuppression =
-        suppressionsPage.suppressions.find(
-          (s) => s.email.toLowerCase() === contactEmail
-        ) ?? null;
-
-      contactEligibility = {
-        email: contactEmail,
-        exists: exactContact !== null,
-        optedOut: exactContact !== null && exactContact.optedOutAt !== null,
-        suppressed: exactSuppression !== null,
-        suppressionReason: exactSuppression?.reason ?? null,
-      };
-    }
+    const contactEligibility: Schema.Json =
+      contactEmail === undefined
+        ? null
+        : yield* loadContactEligibility(contactEmail);
 
     return okToolResult({
       automation: {
@@ -1383,18 +1503,114 @@ const runInspectAutomation = (
         status: automation.status,
       },
       contactEligibility,
-      recentRuns: runsPage.runs.slice(0, 15).map((run) => ({
-        contactEmail: run.contactEmail,
-        currentStepId: run.currentStepId,
-        exitDetail: run.exitDetail ?? null,
-        exitReason: run.exitReason ?? null,
-        id: run.id,
-        startedAt: DateTime.formatIso(run.startedAt),
-        status: run.status,
-        wakeAt: run.wakeAt === null ? null : DateTime.formatIso(run.wakeAt),
-      })),
+      recentRuns:
+        runsPage === null
+          ? []
+          : runsPage.runs.slice(0, 15).map(formatRecentRun),
+      runsOmittedReason:
+        runsPage === null
+          ? "API key lacks contacts:read scope; recent run recipient emails were omitted."
+          : null,
       runSteps,
-      runsTotal: runsPage.total,
+      runsTotal: runsPage === null ? null : runsPage.total,
+    });
+  });
+
+const updateExistingDraftTemplate = (
+  rawTemplateId: string,
+  edits: {
+    readonly hasHtmlArg: boolean;
+    readonly hasNameArg: boolean;
+    readonly hasSubjectArg: boolean;
+    readonly html: string | undefined;
+    readonly name: string | undefined;
+    readonly subject: string | undefined;
+  }
+) =>
+  Effect.gen(function* updateDraftTemplate() {
+    const parsedId = decodeId(TemplateIdSchema, rawTemplateId);
+
+    if (Option.isNone(parsedId)) {
+      return errorToolResult(
+        "invalid_arguments",
+        "templateId must be a valid tpl_… ID."
+      );
+    }
+
+    const existingOutcome = yield* Effect.result(getTemplate(parsedId.value));
+
+    if (existingOutcome._tag === "Failure") {
+      return errorToolResult(
+        "not_found",
+        `Template '${rawTemplateId}' not found.`
+      );
+    }
+
+    const existing = existingOutcome.success;
+
+    if (edits.hasHtmlArg && existing.format !== "html") {
+      return errorToolResult(
+        "invalid_arguments",
+        `Cannot apply 'html' edits to a '${existing.format}' template. Only 'html'-format templates accept raw HTML updates; edit '${existing.format}' source in the Mailquilt dashboard.`
+      );
+    }
+
+    const candidateFields = {
+      document: existing.document,
+      expectedRevision: undefined,
+      format: existing.format,
+      fromStarter: undefined,
+      html: edits.hasHtmlArg ? edits.html : existing.html,
+      markdown: existing.markdown,
+      mjml: existing.mjml,
+      name: edits.hasNameArg ? (edits.name ?? "") : existing.name,
+      requiredVariables: existing.requiredVariables,
+      subject: edits.hasSubjectArg
+        ? (edits.subject ?? null)
+        : (existing.subject ?? null),
+      text: existing.text,
+    } satisfies AllTemplateUpdateFields;
+
+    const decodedUpdate = yield* Effect.result(
+      decodeTemplateUpdateDraft({
+        document: candidateFields.document,
+        format: candidateFields.format,
+        html: candidateFields.html,
+        markdown: candidateFields.markdown,
+        mjml: candidateFields.mjml,
+        name: candidateFields.name,
+        requiredVariables: candidateFields.requiredVariables,
+        subject: candidateFields.subject,
+        text: candidateFields.text,
+      })
+    );
+
+    if (decodedUpdate._tag === "Failure") {
+      return errorToolResult(
+        "invalid_arguments",
+        `Invalid template draft: ${draftValidationDetail(decodedUpdate.failure)}`
+      );
+    }
+
+    const updatedOutcome = yield* Effect.result(
+      updateTemplate(parsedId.value, decodedUpdate.success)
+    );
+
+    if (updatedOutcome._tag === "Failure") {
+      return errorToolResult(
+        updatedOutcome.failure._tag,
+        "Failed to update draft template."
+      );
+    }
+
+    const saved = updatedOutcome.success;
+
+    return okToolResult({
+      action: "updated_draft_template",
+      id: saved.id,
+      name: saved.name,
+      revision: saved.revision,
+      subject: saved.subject,
     });
   });
 
@@ -1411,59 +1627,32 @@ const draftTemplateResource = (
     }
 
     const rawTemplateId = optionalString(args, "templateId");
-    const name = optionalString(args, "name");
-    const subject = optionalString(args, "subject");
-    const html = optionalString(args, "html");
+    const hasNameArg = hasExplicitArg(args, "name");
+    const hasSubjectArg = hasExplicitArg(args, "subject");
+    const hasHtmlArg = hasExplicitArg(args, "html");
+    const name = optionalRawString(args, "name");
+    const subject = optionalRawString(args, "subject");
+    const html = optionalRawString(args, "html");
+
+    if (
+      (hasNameArg && name === undefined) ||
+      (hasSubjectArg && subject === undefined) ||
+      (hasHtmlArg && html === undefined)
+    ) {
+      return errorToolResult(
+        "invalid_arguments",
+        "Template 'name', 'subject', and 'html' must be strings when provided."
+      );
+    }
 
     if (rawTemplateId !== undefined) {
-      const parsedId = decodeId(TemplateIdSchema, rawTemplateId);
-
-      if (Option.isNone(parsedId)) {
-        return errorToolResult(
-          "invalid_arguments",
-          "templateId must be a valid tpl_… ID."
-        );
-      }
-
-      const existingOutcome = yield* Effect.result(getTemplate(parsedId.value));
-
-      if (existingOutcome._tag === "Failure") {
-        return errorToolResult(
-          "not_found",
-          `Template '${rawTemplateId}' not found.`
-        );
-      }
-
-      const existing = existingOutcome.success;
-
-      const updatedOutcome = yield* Effect.result(
-        updateTemplate(parsedId.value, {
-          document: existing.document,
-          format: existing.format,
-          html: html ?? existing.html,
-          markdown: existing.markdown,
-          mjml: existing.mjml,
-          name: name ?? existing.name,
-          requiredVariables: existing.requiredVariables,
-          subject: subject ?? existing.subject ?? null,
-        })
-      );
-
-      if (updatedOutcome._tag === "Failure") {
-        return errorToolResult(
-          updatedOutcome.failure._tag,
-          "Failed to update draft template."
-        );
-      }
-
-      const saved = updatedOutcome.success;
-
-      return okToolResult({
-        action: "updated_draft_template",
-        id: saved.id,
-        name: saved.name,
-        revision: saved.revision,
-        subject: saved.subject,
+      return yield* updateExistingDraftTemplate(rawTemplateId, {
+        hasHtmlArg,
+        hasNameArg,
+        hasSubjectArg,
+        html,
+        name,
+        subject,
       });
     }
 
@@ -1474,13 +1663,24 @@ const draftTemplateResource = (
       );
     }
 
-    const createdOutcome = yield* Effect.result(
-      createTemplate({
+    const decodedCreate = yield* Effect.result(
+      decodeTemplateDraft({
         format: "html",
         html,
         name,
-        subject: subject ?? null,
+        subject: hasSubjectArg ? (subject ?? null) : null,
       })
+    );
+
+    if (decodedCreate._tag === "Failure") {
+      return errorToolResult(
+        "invalid_arguments",
+        `Invalid template draft: ${draftValidationDetail(decodedCreate.failure)}`
+      );
+    }
+
+    const createdOutcome = yield* Effect.result(
+      createTemplate(decodedCreate.success)
     );
 
     if (createdOutcome._tag === "Failure") {
@@ -1565,6 +1765,35 @@ type ParsedCampaignTargets = Extract<
   { readonly ok: true }
 >;
 
+const resolveDraftCampaignHtml = (
+  args: Schema.JsonObject,
+  existing: Campaign
+) => {
+  const hasHtmlArg = hasExplicitArg(args, "html");
+
+  if (!hasHtmlArg) {
+    return { html: existing.html, ok: true } as const;
+  }
+
+  const rawHtml = optionalRawString(args, "html");
+
+  if (rawHtml === undefined) {
+    return {
+      message: "Campaign 'html' must be a string when provided.",
+      ok: false,
+    } as const;
+  }
+
+  if (existing.format !== "html") {
+    return {
+      message: `Cannot apply 'html' edits to a '${existing.format}' campaign. Only 'html'-format draft campaigns accept raw HTML updates; edit '${existing.format}' source in the Mailquilt dashboard.`,
+      ok: false,
+    } as const;
+  }
+
+  return { html: rawHtml, ok: true } as const;
+};
+
 const updateExistingDraftCampaign = (
   rawCampaignId: string,
   parsedTargets: ParsedCampaignTargets,
@@ -1598,37 +1827,56 @@ const updateExistingDraftCampaign = (
       );
     }
 
+    const htmlUpdate = resolveDraftCampaignHtml(args, existing);
+
+    if (!htmlUpdate.ok) {
+      return errorToolResult("invalid_arguments", htmlUpdate.message);
+    }
+
     const fromEmail = optionalString(args, "fromEmail") ?? existing.from.email;
 
     const resolvedFromName =
       optionalString(args, "fromName") ?? existing.from.name;
 
+    const candidateFields = {
+      excludedListIds:
+        parsedTargets.excludedListIds ?? existing.excludedListIds,
+      excludedSegmentIds:
+        parsedTargets.excludedSegmentIds ?? existing.excludedSegmentIds,
+      format: existing.format,
+      from:
+        resolvedFromName === null
+          ? { email: fromEmail }
+          : { email: fromEmail, name: resolvedFromName },
+      html: htmlUpdate.html,
+      listIds: parsedTargets.listIds ?? existing.listIds,
+      markdown: existing.markdown,
+      preheader: optionalString(args, "preheader") ?? existing.preheader,
+      providerConnectionId:
+        parsedTargets.providerConnectionId ?? existing.providerConnectionId,
+      replyTo: existing.replyTo ?? undefined,
+      sampleFirst: optionalBoolean(args, "sampleFirst") ?? existing.sampleFirst,
+      segmentIds: parsedTargets.segmentIds ?? existing.segmentIds,
+      subject: optionalRawString(args, "subject") ?? existing.subject,
+      trackClicks: existing.trackClicks,
+      trackOpens: existing.trackOpens,
+      utmConfig: existing.utmConfig,
+      warmupRamp: existing.warmupRamp,
+    } satisfies AllCampaignDraftFields;
+
+    const decodedDraft = yield* Effect.result(
+      decodeCampaignDraft(buildCampaignUpdateCandidate(candidateFields))
+    );
+
+    if (decodedDraft._tag === "Failure") {
+      return errorToolResult(
+        "invalid_arguments",
+        `Invalid campaign draft: ${draftValidationDetail(decodedDraft.failure)}`
+      );
+    }
+
     const updatedOutcome = yield* Effect.result(
-      updateCampaign(parsedId.value, {
-        excludedListIds:
-          parsedTargets.excludedListIds ?? existing.excludedListIds,
-        excludedSegmentIds:
-          parsedTargets.excludedSegmentIds ?? existing.excludedSegmentIds,
-        format: existing.format,
-        from:
-          resolvedFromName === null
-            ? { email: fromEmail }
-            : { email: fromEmail, name: resolvedFromName },
-        html: optionalString(args, "html") ?? existing.html,
-        listIds: parsedTargets.listIds ?? existing.listIds,
-        markdown: existing.markdown,
-        preheader: optionalString(args, "preheader") ?? existing.preheader,
-        providerConnectionId:
-          parsedTargets.providerConnectionId ?? existing.providerConnectionId,
-        sampleFirst:
-          optionalBoolean(args, "sampleFirst") ?? existing.sampleFirst,
-        segmentIds: parsedTargets.segmentIds ?? existing.segmentIds,
-        subject: optionalString(args, "subject") ?? existing.subject,
-        trackClicks: existing.trackClicks,
-        trackOpens: existing.trackOpens,
-        utmConfig: existing.utmConfig,
-        warmupRamp: existing.warmupRamp,
-      })
+      updateCampaign(parsedId.value, decodedDraft.success)
     );
 
     if (updatedOutcome._tag === "Failure") {
@@ -1653,8 +1901,8 @@ const createNewDraftCampaign = (
   args: Schema.JsonObject
 ) =>
   Effect.gen(function* createDraftCampaign() {
-    const subject = optionalString(args, "subject");
-    const html = optionalString(args, "html");
+    const subject = optionalRawString(args, "subject");
+    const html = optionalRawString(args, "html");
     const fromEmail = optionalString(args, "fromEmail");
     const fromName = optionalString(args, "fromName");
 
@@ -1674,8 +1922,8 @@ const createNewDraftCampaign = (
       );
     }
 
-    const createdOutcome = yield* Effect.result(
-      createCampaign({
+    const decodedDraft = yield* Effect.result(
+      decodeCampaignDraft({
         excludedListIds: parsedTargets.excludedListIds ?? [],
         excludedSegmentIds: parsedTargets.excludedSegmentIds ?? [],
         from:
@@ -1690,6 +1938,17 @@ const createNewDraftCampaign = (
         segmentIds: parsedTargets.segmentIds ?? [],
         subject,
       })
+    );
+
+    if (decodedDraft._tag === "Failure") {
+      return errorToolResult(
+        "invalid_arguments",
+        `Invalid campaign draft: ${draftValidationDetail(decodedDraft.failure)}`
+      );
+    }
+
+    const createdOutcome = yield* Effect.result(
+      createCampaign(decodedDraft.success)
     );
 
     if (createdOutcome._tag === "Failure") {
