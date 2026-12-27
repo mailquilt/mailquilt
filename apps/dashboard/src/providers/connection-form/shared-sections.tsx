@@ -147,7 +147,7 @@ export const RegionField = ({
 
   return (
     <LabeledSelect
-      className={`${FIELD} min-w-0`}
+      className={FIELD}
       description={
         error === undefined ? regionDescription(disabled) : undefined
       }
