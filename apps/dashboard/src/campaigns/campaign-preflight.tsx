@@ -594,7 +594,6 @@ const buildTransactionalOnlyProviderCheck = ({
   connection,
   editHref,
 }: {
-  readonly canManage: boolean;
   readonly connection: ProviderConnection | undefined;
   readonly editHref: string;
 }) => {
@@ -989,7 +988,6 @@ const buildPreflightChecks = ({
   }
 
   const transactionalOnlyCheck = buildTransactionalOnlyProviderCheck({
-    canManage,
     connection,
     editHref,
   });

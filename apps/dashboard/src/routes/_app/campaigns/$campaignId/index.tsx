@@ -36,18 +36,20 @@ const OneCampaign = () => {
     );
   }
 
+  const openTest = search.sendTest === 1 || search.sendTest === "1";
+
   return (
     <CampaignPage
       campaignId={campaignId}
       key={`${active.id}/${campaignId}`}
       onTestOpened={
-        search.sendTest === 1
+        openTest
           ? () => {
               void navigate({ replace: true, search: {} });
             }
           : undefined
       }
-      openTestOnMount={search.sendTest === 1}
+      openTestOnMount={openTest}
       organization={active}
     />
   );

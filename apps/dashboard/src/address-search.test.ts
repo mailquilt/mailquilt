@@ -2,6 +2,7 @@ import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
 
 import { routeTree } from "./routeTree.gen.ts";
+import { parseRawSearch, stringifyRawSearch } from "./search-in-url.ts";
 
 const NEWS = "lst_01h455vb4pex5vsknk084sn02q";
 const ADA = "cnt_01h455vb4pex5vsknk084sn02q";
@@ -32,7 +33,9 @@ const stripTrailingSlashes = (value: string) => {
 const searchRoutePaths = () => {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
+    parseSearch: parseRawSearch,
     routeTree,
+    stringifySearch: stringifyRawSearch,
   });
 
   return new Set(
@@ -244,10 +247,16 @@ const SEARCH_CASES = [
     { after: OLDER_TEMPLATE },
   ],
   [
-    "an error that isn't text",
+    "a valid template starters flag",
+    "/templates?starters=1",
+    "/templates?starters=1",
+    { starters: "1" },
+  ],
+  [
+    "a numeric email-verified error code preserved as raw text",
     "/email-verified?error=1",
-    "/email-verified",
-    {},
+    "/email-verified?error=1",
+    { error: "1" },
   ],
   [
     "a valid email-verified search",
@@ -303,7 +312,7 @@ const SEARCH_CASES = [
     "a valid twoFactorRedirect flag",
     "/sign-in?twoFactorRedirect=true",
     "/sign-in?twoFactorRedirect=true",
-    { twoFactorRedirect: true },
+    { twoFactorRedirect: "true" },
   ],
   [
     "an untrusted sign-in next redirect",
@@ -339,7 +348,7 @@ const SEARCH_CASES = [
     "a valid sign-in verified flag",
     "/sign-in?verified=1",
     "/sign-in?verified=1",
-    { verified: 1 },
+    { verified: "1" },
   ],
   [
     "an empty invitation token",
@@ -348,10 +357,10 @@ const SEARCH_CASES = [
     {},
   ],
   [
-    "a non-text invitation token",
+    "a numeric invitation token preserved as raw text",
     "/invitations/accept?token=1",
-    "/invitations/accept",
-    {},
+    "/invitations/accept?token=1",
+    { token: "1" },
   ],
   [
     "a valid invitation token",
@@ -447,7 +456,7 @@ const SEARCH_CASES = [
     "a valid campaign sendTest flag",
     `/campaigns/${NEWER}?sendTest=1`,
     `/campaigns/${NEWER}?sendTest=1`,
-    { sendTest: 1 },
+    { sendTest: "1" },
   ],
   [
     "a default or invalid growth window and list filter",
@@ -475,6 +484,20 @@ const SEARCH_CASES = [
       state: "st-1",
     },
   ],
+  [
+    "MCP OAuth authorize with numeric/bigint state and an extra key",
+    "/oauth/authorize?client_id=https%3A%2F%2Fagent.example%2Fclient.json&redirect_uri=https%3A%2F%2Fagent.example%2Fcb&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&response_type=code&scope=mcp%3Aread&state=12345678901234567890&extra=drop",
+    "/oauth/authorize?client_id=https%3A%2F%2Fagent.example%2Fclient.json&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fagent.example%2Fcb&response_type=code&scope=mcp%3Aread&state=12345678901234567890",
+    {
+      client_id: "https://agent.example/client.json",
+      code_challenge: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      code_challenge_method: "S256",
+      redirect_uri: "https://agent.example/cb",
+      response_type: "code",
+      scope: "mcp:read",
+      state: "12345678901234567890",
+    },
+  ],
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {
@@ -483,7 +506,9 @@ describe("the address of a page that keeps its search in it", () => {
       SEARCH_CASES.map(async ([, address]) => {
         const router = createRouter({
           history: createMemoryHistory({ initialEntries: [address] }),
+          parseSearch: parseRawSearch,
           routeTree,
+          stringifySearch: stringifyRawSearch,
         });
 
         await router.load();
@@ -508,7 +533,9 @@ describe("the address of a page that keeps its search in it", () => {
     async (_, address, shownAddress, search) => {
       const router = createRouter({
         history: createMemoryHistory({ initialEntries: [address] }),
+        parseSearch: parseRawSearch,
         routeTree,
+        stringifySearch: stringifyRawSearch,
       });
 
       await router.load();
