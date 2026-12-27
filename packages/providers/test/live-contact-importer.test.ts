@@ -1150,6 +1150,36 @@ describe(LiveContactImporter, () => {
 
         assert.strictEqual(failure._tag, "InvalidCsvFile");
         assert.include(failure.detail, "same pagination cursor twice");
+
+        yield* fake.enqueue({
+          body: JSON.stringify({
+            pagination: { end_cursor: null, has_next_page: true },
+            subscribers: [
+              {
+                email_address: "three@example.com",
+                fields: {},
+                first_name: "Three",
+                state: "active",
+              },
+            ],
+          }),
+          status: 200,
+        });
+
+        const missingFailure = yield* importer
+          .pullContacts({
+            apiKey: Redacted.make("kit-00000000"),
+            platform: "kit",
+            sourceId: "all",
+            sourceName: "All subscribers",
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingFailure._tag, "InvalidCsvFile");
+        assert.include(
+          missingFailure.detail,
+          "without providing a pagination cursor"
+        );
       }).pipe(Effect.provide(layer));
     }
   );

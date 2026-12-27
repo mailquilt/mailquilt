@@ -663,7 +663,7 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
       Effect.gen(function* mailFromFourXx() {
         const mailPort = yield* scriptedServer(
           (command) =>
-            command.startsWith("MAIL FROM:")
+            command === "MAIL"
               ? "451 4.7.0 Sender throttled, try again later"
               : everythingOk(command),
           (socket) => socket.write("250 OK\r\n")

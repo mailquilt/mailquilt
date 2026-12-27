@@ -484,14 +484,14 @@ const nextKitCursorOf = (
     | undefined,
   seenCursors: Set<string>
 ) => {
-  const nextCursor = pagination?.end_cursor ?? null;
-
-  if (
-    pagination?.has_next_page !== true ||
-    nextCursor === null ||
-    nextCursor === ""
-  ) {
+  if (pagination?.has_next_page !== true) {
     return { kind: "end" as const };
+  }
+
+  const nextCursor = pagination.end_cursor?.trim() ?? "";
+
+  if (nextCursor === "") {
+    return { kind: "missing" as const };
   }
 
   if (seenCursors.has(nextCursor)) {
@@ -780,6 +780,13 @@ const listKitCollection = (
 
       const next = nextKitCursorOf(parsed.value.pagination, seenCursors);
 
+      if (next.kind === "missing") {
+        return yield* new LiveImportFailed({
+          detail: `Kit indicated more ${kind}s pages without providing an end_cursor.`,
+          reason: "failed",
+        });
+      }
+
       if (next.kind === "repeated") {
         return yield* new LiveImportFailed({
           detail: `Kit returned the same ${kind}s pagination cursor twice.`,
@@ -983,6 +990,13 @@ const pullKitContacts = (
       }
 
       const next = nextKitCursorOf(pagination, seenCursors);
+
+      if (next.kind === "missing") {
+        return yield* new InvalidCsvFile({
+          detail:
+            "Kit indicated more pages without providing a pagination cursor. Retry the import or upload a CSV export instead.",
+        });
+      }
 
       if (next.kind === "repeated") {
         return yield* new InvalidCsvFile({
