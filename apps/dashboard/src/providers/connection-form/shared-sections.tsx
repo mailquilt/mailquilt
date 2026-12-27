@@ -1,9 +1,10 @@
-import { Banner, Checkbox, LinkButton, Select } from "@cloudflare/kumo";
+import { Banner, Checkbox, LinkButton } from "@cloudflare/kumo";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Schema } from "effect";
 import { useEffect, useId, useRef } from "react";
 
 import { isApiErrorTag } from "../../api-errors.ts";
+import { LabeledSelect } from "../../audience/labeled-select.tsx";
 import { RecentSignInErrorBanner } from "../../auth/recent-sign-in-notice.tsx";
 import { SquareChip } from "../../brand/quilt-block.tsx";
 import { useFieldError } from "../../forms/field-error.tsx";
@@ -145,7 +146,7 @@ export const RegionField = ({
   const region = String(field.state.value);
 
   return (
-    <Select
+    <LabeledSelect
       className={`${FIELD} min-w-0`}
       description={
         error === undefined ? regionDescription(disabled) : undefined
@@ -166,11 +167,11 @@ export const RegionField = ({
       value={region === "" ? null : region}
     >
       {SES_REGIONS.map((option) => (
-        <Select.Option key={option.code} value={option.code}>
+        <LabeledSelect.Option key={option.code} value={option.code}>
           {option.name}, {option.code}
-        </Select.Option>
+        </LabeledSelect.Option>
       ))}
-    </Select>
+    </LabeledSelect>
   );
 };
 

@@ -1,4 +1,4 @@
-import { Button, Checkbox, Input, Select } from "@cloudflare/kumo";
+import { Button, Checkbox, Input } from "@cloudflare/kumo";
 import {
   MAX_TEMPLATE_REQUIRED_VARIABLES,
   TEMPLATE_VARIABLE_TYPES,
@@ -9,7 +9,16 @@ import type { TemplateVariableType, TemplateVariableValue } from "@repo/domain";
 import { Result, Schema } from "effect";
 import { useEffect, useId, useRef } from "react";
 
+import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
+
+const TEMPLATE_VARIABLE_TYPE_LABELS: Record<TemplateVariableType, string> = {
+  array: "array",
+  boolean: "boolean",
+  number: "number",
+  object: "object",
+  string: "string",
+};
 
 /** Editable draft row for one declared Template variable. */
 export interface EditableTemplateVariable {
@@ -264,22 +273,30 @@ export const TemplateVariablesPanel = ({
                     />
                   </div>
                   <div className="min-w-0">
-                    <Select
+                    <LabeledSelect
                       aria-label={`Type for ${rowLabel}`}
                       className="h-8 w-full max-sm:h-11 pointer-coarse:h-11"
+                      items={TEMPLATE_VARIABLE_TYPE_LABELS}
                       onValueChange={(value) => {
-                        if (value !== null) {
-                          updateRow(row.id, { type: value });
+                        const matched = TEMPLATE_VARIABLE_TYPES.find(
+                          (option) => option === value
+                        );
+
+                        if (matched !== undefined) {
+                          updateRow(row.id, { type: matched });
                         }
                       }}
                       value={row.type}
                     >
                       {TEMPLATE_VARIABLE_TYPES.map((typeOption) => (
-                        <Select.Option key={typeOption} value={typeOption}>
+                        <LabeledSelect.Option
+                          key={typeOption}
+                          value={typeOption}
+                        >
                           {typeOption}
-                        </Select.Option>
+                        </LabeledSelect.Option>
                       ))}
-                    </Select>
+                    </LabeledSelect>
                   </div>
                   <div className="flex min-h-8 items-center max-sm:min-h-11">
                     <Checkbox

@@ -150,7 +150,10 @@ const BlockedAuthorizeView = ({
       {message}
     </Banner>
     <div className="mt-6">
-      <LinkButton className="max-sm:h-11 max-sm:w-full" href="/">
+      <LinkButton
+        className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        href="/"
+      >
         Back to Mailquilt
       </LinkButton>
     </div>
@@ -190,7 +193,7 @@ const AuthorizeOrganizationsFailed = ({
       <BusyButton
         busy={busy}
         busyLabel="Retrying…"
-        className="max-sm:h-11 max-sm:w-full"
+        className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
         onClick={onRetry}
         type="button"
         variant="primary"
@@ -198,7 +201,7 @@ const AuthorizeOrganizationsFailed = ({
         Try again
       </BusyButton>
       <LinkButton
-        className="max-sm:h-11 max-sm:w-full"
+        className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
         href="/"
         variant="secondary"
       >
@@ -444,7 +447,7 @@ export const McpOAuthAuthorizePage = ({
 
         <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-end">
           <Button
-            className="max-sm:h-11 max-sm:w-full"
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
             disabled={decision.isPending}
             onClick={() => {
               handleDecision("deny");
@@ -457,7 +460,7 @@ export const McpOAuthAuthorizePage = ({
           <BusyButton
             busy={decision.isPending}
             busyLabel="Authorizing…"
-            className="max-sm:h-11 max-sm:w-full"
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
             disabled={orgList.length === 0 || selectedOrgId === ""}
             onClick={() => {
               handleDecision("approve");
