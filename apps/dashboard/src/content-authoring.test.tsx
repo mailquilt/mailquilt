@@ -1,6 +1,12 @@
 import { BrandKitSchema, Organization } from "@repo/domain";
 import type { ContentBlock } from "@repo/domain";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -157,6 +163,92 @@ describe("Content authoring UI", () => {
     expect(onInsert.mock.calls[0]?.[1]).toMatch(
       /href="[^"]*acme\.example\/upgrade"/u
     );
+  });
+
+  it("resets content block edit state when the dialog closes and reopens", async () => {
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+        HttpResponse.json([
+          {
+            category: "cta",
+            content: "[[Upgrade now]](https://acme.example/upgrade)",
+            createdAt: "2026-12-01T09:00:00.000Z",
+            format: "markdown",
+            id: "blk_01h455vb4pex5vsknk084sn02q",
+            name: "Upgrade CTA",
+            updatedAt: "2026-12-01T09:00:00.000Z",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <InsertContentBlockButton
+        defaultFormat="markdown"
+        onInsert={vi.fn<(block: ContentBlock, snippet: string) => void>()}
+        organizationId={ORG.id}
+        targetFormat="html"
+      />
+    );
+
+    const trigger = await screen.findByRole("button", { name: "Insert block" });
+    fireEvent.click(trigger);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Saved content blocks",
+    });
+
+    await within(dialog).findByText("Upgrade CTA");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit" }));
+
+    expect(
+      within(dialog).getByRole("tab", { name: "Edit block" })
+    ).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Saved content blocks" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(trigger);
+
+    const reopened = await screen.findByRole("dialog", {
+      name: "Saved content blocks",
+    });
+
+    const newBlockTab = within(reopened).queryByRole("tab", {
+      name: "New block",
+    });
+
+    const staleEditTab = within(reopened).queryByRole("tab", {
+      name: "Edit block",
+    });
+
+    if (newBlockTab !== null) {
+      fireEvent.click(newBlockTab);
+    }
+
+    const nameInput =
+      within(reopened).queryByLabelText<HTMLInputElement>("Block name");
+
+    const contentInput =
+      within(reopened).queryByLabelText<HTMLTextAreaElement>("Block content");
+
+    expect({
+      contentValue: contentInput?.value ?? null,
+      hasNewBlockTab: newBlockTab !== null,
+      hasStaleEditTab: staleEditTab !== null,
+      nameValue: nameInput?.value ?? null,
+    }).toStrictEqual({
+      contentValue: "",
+      hasNewBlockTab: true,
+      hasStaleEditTab: false,
+      nameValue: "",
+    });
   });
 
   it("surfaces live size, link, image, and spam warnings in EmailPreflightCard and allows collapsing", () => {

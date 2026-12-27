@@ -551,6 +551,11 @@ describe(OutboundWebhooksTab, () => {
     });
 
     const initialExpanded = errorToggles[0]?.getAttribute("aria-expanded");
+    const controlledId = errorToggles[0]?.getAttribute("aria-controls");
+
+    const controlledText = controlledId
+      ? document.querySelector(`#${CSS.escape(controlledId)}`)?.textContent
+      : null;
 
     if (errorToggles[0] !== undefined) {
       fireEvent.click(errorToggles[0]);
@@ -575,6 +580,7 @@ describe(OutboundWebhooksTab, () => {
     });
 
     expect({
+      controlledMatchesLongError: controlledText === longError,
       deliveryHasErrorToggle: errorToggles.length >= 1,
       deliveryHasResponseToggle: responseToggles.length >= 1,
       expandedAfterClick,
@@ -583,6 +589,7 @@ describe(OutboundWebhooksTab, () => {
       initialExpanded,
       providerHasToggle: providerToggles.length >= 1,
     }).toStrictEqual({
+      controlledMatchesLongError: true,
       deliveryHasErrorToggle: true,
       deliveryHasResponseToggle: true,
       expandedAfterClick: "true",

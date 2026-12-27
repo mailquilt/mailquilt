@@ -207,6 +207,7 @@ const ClampedLogText = ({
   readonly tone?: "danger" | "subtle";
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
   const isLong = text.length > LONG_LOG_THRESHOLD || text.includes("\n");
 
   const colorClass =
@@ -226,11 +227,13 @@ const ClampedLogText = ({
             ? "max-h-40 overflow-y-auto overscroll-contain rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1.5 whitespace-pre-wrap"
             : "line-clamp-2"
         }`}
+        id={contentId}
         title={expanded ? undefined : text}
       >
         {text}
       </p>
       <button
+        aria-controls={contentId}
         aria-expanded={expanded}
         className="inline-flex min-h-6 cursor-pointer items-center text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
         onClick={() => setExpanded((current) => !current)}

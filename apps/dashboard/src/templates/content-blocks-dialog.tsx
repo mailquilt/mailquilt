@@ -62,9 +62,6 @@ const decodeContentBlockInput = Schema.decodeUnknownResult(ContentBlockInput);
 const FIELD_CLASS =
   "h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
-const SELECT_CLASS =
-  "h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
-
 const blockErrorMessage = (error: Error, action: "delete" | "save" = "save") =>
   matchApiError(error, {
     fallback:
@@ -295,7 +292,7 @@ const BlockEditorSection = ({
           </span>
           <LabeledSelect
             aria-labelledby={categoryLabelId}
-            className={SELECT_CLASS}
+            className={FIELD_CLASS}
             items={CATEGORY_LABELS}
             onValueChange={(value) => {
               const matched = CONTENT_BLOCK_CATEGORIES.find(
@@ -325,7 +322,7 @@ const BlockEditorSection = ({
           </span>
           <LabeledSelect
             aria-labelledby={formatLabelId}
-            className={SELECT_CLASS}
+            className={FIELD_CLASS}
             items={FORMAT_LABELS}
             onValueChange={(value) => {
               const matched = CONTENT_BLOCK_FORMATS.find(
@@ -548,7 +545,7 @@ export const InsertContentBlockButton = ({
           createBlock.reset();
           updateBlock.reset();
           deleteBlock.reset();
-          setValidationError(null);
+          resetForm();
           setMode("insert");
           dialog.setOpen(true);
         }}
@@ -567,7 +564,10 @@ export const InsertContentBlockButton = ({
         dismissLabel="Close"
         finalFocus={triggerRef}
         key={dialog.key}
-        onExited={dialog.handleExited}
+        onExited={() => {
+          resetForm();
+          dialog.handleExited();
+        }}
         onOpenChange={dialog.handleOpenChange}
         open={dialog.open}
         title="Saved content blocks"
@@ -638,7 +638,7 @@ export const InsertContentBlockButton = ({
                   </span>
                   <LabeledSelect
                     aria-labelledby={categoryFilterLabelId}
-                    className={SELECT_CLASS}
+                    className={FIELD_CLASS}
                     items={CATEGORY_FILTER_ITEMS}
                     onValueChange={(value) => {
                       const matched = CATEGORY_FILTER_KEYS.find(
