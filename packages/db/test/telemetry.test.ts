@@ -97,12 +97,13 @@ layer(TelemetryDbTestLive, { timeout: "2 minutes" })(
           `;
 
           yield* sql`
-            insert into templates (id, organization_id, name, format, html, text)
+            insert into templates (id, organization_id, name, format, markdown, html, text)
             values (
               'tpl_01h455vb4pex5vsknk084sn02q',
               'org_01h455vb4pex5vsknk084sn02q',
               'Welcome',
               'html',
+              null,
               '<p>Hi</p>',
               'Hi'
             ), (
@@ -110,6 +111,7 @@ layer(TelemetryDbTestLive, { timeout: "2 minutes" })(
               'org_01h455vb4pex5vsknk084sn02q',
               'Release Notes',
               'markdown',
+              '# Release',
               '<p>Release</p>',
               'Release'
             )
