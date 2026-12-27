@@ -20,7 +20,7 @@ import {
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
-import { HomeOverview } from "./home-overview.tsx";
+import { HomeOverview, transactionalStatusMeta } from "./home-overview.tsx";
 import {
   HOME_POSTMARK as POSTMARK,
   homeInstanceHandler,
@@ -1253,5 +1253,39 @@ describe(HomeOverview, () => {
       screen.findByText("1 domain not checked yet")
     ).resolves.toBeDefined();
     expect(screen.queryByText("All domains passing")).toBeNull();
+  });
+
+  it("maps scheduled, cancelled, and sandbox transactional messages to distinct non-Delivered statuses", () => {
+    const statuses = [
+      "cancelled",
+      "sent",
+      "failed",
+      "queued",
+      "sandbox",
+      "scheduled",
+      "sending",
+    ] as const;
+
+    const mapped = Object.fromEntries(
+      statuses.map((status) => [
+        status,
+        transactionalStatusMeta({ hardBouncedAt: null, status }),
+      ])
+    );
+
+    expect(mapped).toMatchObject({
+      cancelled: { isError: false, label: "Cancelled", tone: "grey" },
+      failed: { isError: true, label: "Failed", tone: "danger" },
+      queued: { isError: false, label: "Queued", tone: "slot" },
+      sandbox: { isError: false, label: "Sandbox", tone: "grey" },
+      scheduled: { isError: false, label: "Scheduled", tone: "slot-warn" },
+      sending: {
+        isError: false,
+        label: "Sending",
+        pulse: true,
+        tone: "accent",
+      },
+      sent: { isError: false, label: "Delivered", tone: "ink" },
+    });
   });
 });

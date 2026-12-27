@@ -6,6 +6,7 @@ import {
   extraOrganizationsSchema,
   extraVolumeBlocksSchema,
   resolveChangePlanState,
+  resolveDefaultChangePlan,
 } from "./billing-dialogs.tsx";
 import { buildBillingAccount, buildBillingUsage } from "./test-billing.ts";
 
@@ -281,6 +282,54 @@ describe("billing add-on validation schemas", () => {
       negative: false,
       overMax: false,
       zero: true,
+    });
+  });
+
+  it("keeps the current plan selected when extra organizations cover organizationCount", () => {
+    const proWithExtra = buildBillingAccount({
+      extraOrganizations: 1,
+      organizationCount: 3,
+      organizationLimit: 3,
+      plan: "pro",
+      status: "active",
+    });
+
+    const scaleWithExtra = buildBillingAccount({
+      extraOrganizations: 1,
+      organizationCount: 4,
+      organizationLimit: 4,
+      plan: "scale",
+      status: "active",
+    });
+
+    const proWithoutExtra = buildBillingAccount({
+      extraOrganizations: 0,
+      organizationCount: 3,
+      organizationLimit: 2,
+      plan: "pro",
+      status: "active",
+    });
+
+    expect({
+      checkoutPro: resolveDefaultChangePlan(proWithExtra, undefined, true),
+      explicitAgency: resolveDefaultChangePlan(proWithExtra, "agency", false),
+      proWithExtra: resolveDefaultChangePlan(proWithExtra, undefined, false),
+      proWithoutExtra: resolveDefaultChangePlan(
+        proWithoutExtra,
+        undefined,
+        false
+      ),
+      scaleWithExtra: resolveDefaultChangePlan(
+        scaleWithExtra,
+        undefined,
+        false
+      ),
+    }).toStrictEqual({
+      checkoutPro: "agency",
+      explicitAgency: "agency",
+      proWithExtra: "pro",
+      proWithoutExtra: "agency",
+      scaleWithExtra: "scale",
     });
   });
 });

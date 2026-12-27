@@ -807,6 +807,12 @@ const exceedsTrialCap = (
   count !== undefined &&
   count > trialCap.remaining;
 
+const isMissingLettermintBroadcastRoute = (
+  connection: ProviderConnection | undefined
+) =>
+  connection?.provider === "lettermint" &&
+  connection.lettermint.broadcastRoute === null;
+
 const problemOf = (
   campaign: Campaign,
   connection: ProviderConnection | undefined,
@@ -846,6 +852,10 @@ const problemOf = (
 
   if (connection === undefined || refusal === "connection") {
     return "connection" satisfies Problem;
+  }
+
+  if (isMissingLettermintBroadcastRoute(connection)) {
+    return "lettermint-broadcast-route" satisfies Problem;
   }
 
   if (organization.postalAddress === null || refusal === "address") {
@@ -1084,6 +1094,7 @@ const MissedBanner = ({
 
 const ScheduledProblemBanner = ({
   campaign,
+  connection,
   lists,
   organization,
   problem,
@@ -1092,6 +1103,7 @@ const ScheduledProblemBanner = ({
   trialCap,
 }: {
   campaign: Campaign;
+  connection: ProviderConnection | undefined;
   lists: readonly List[];
   organization: Organization;
   problem: Exclude<Problem, "already">;
@@ -1159,6 +1171,12 @@ const ScheduledProblemBanner = ({
     },
     "domain-held": {
       description: `${domainOf(campaign.from.email)} didn’t pass its DKIM or DMARC check when it was last checked. Fix its DNS records, or it goes back to being a draft at its time.`,
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
+    },
+    "lettermint-broadcast-route": {
+      description: canManage
+        ? `${connection?.name ?? "Its Lettermint connection"} has no Broadcast route configured. Configure a Broadcast route in Providers or cancel the schedule and choose another connection, or it goes back to being a draft at its time.`
+        : `${connection?.name ?? "Its Lettermint connection"} has no Broadcast route configured. Ask an organization admin or owner to configure a Broadcast route or cancel the schedule and choose another connection, or it goes back to being a draft at its time.`,
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     nobody: {
@@ -1279,6 +1297,7 @@ const PageBanner = ({
     return (
       <ScheduledProblemBanner
         campaign={campaign}
+        connection={connection}
         lists={lists}
         organization={organization}
         problem={scheduledProblem}
@@ -1386,6 +1405,10 @@ const testSendBlockerOf = ({
 
   if (connection === undefined || refusal === "connection") {
     return "connection" as const;
+  }
+
+  if (isMissingLettermintBroadcastRoute(connection)) {
+    return "lettermint-broadcast-route" as const;
   }
 
   if (domain === undefined || refusal === "domain") {
@@ -1895,7 +1918,13 @@ const CampaignHeaderActions = ({
 
 const sendTestBlockedReason = (
   campaign: Campaign,
-  blocker: "connection" | "domain" | "domain-held" | "suspended" | null
+  blocker:
+    | "connection"
+    | "domain"
+    | "domain-held"
+    | "lettermint-broadcast-route"
+    | "suspended"
+    | null
 ) => {
   if (campaign.status !== "draft") {
     return "Only draft campaigns can send a test email.";
@@ -1907,6 +1936,10 @@ const sendTestBlockedReason = (
 
   if (blocker === "connection") {
     return "Choose a provider connection before sending a test email.";
+  }
+
+  if (blocker === "lettermint-broadcast-route") {
+    return "Configure a Broadcast route on this Lettermint connection before sending a test email.";
   }
 
   if (blocker === "domain") {

@@ -375,4 +375,33 @@ describe("Signup Form v2 dashboard configuration", () => {
       putCount: 0,
     });
   });
+
+  it("links Manage custom fields to /contacts/fields when no custom fields exist", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () => HttpResponse.json(SIGNUP_FORM)
+      )
+    );
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    const manageLink = await screen.findByRole("link", {
+      name: "Manage custom fields",
+    });
+
+    expect(manageLink.getAttribute("href")).toBe("/contacts/fields");
+  });
 });

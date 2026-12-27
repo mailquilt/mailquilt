@@ -11,6 +11,7 @@ import { retryUnlessSignedOut } from "./api.ts";
 import { notifySignInRequired } from "./auth/auth-client.ts";
 import { Crash } from "./layout/crash.tsx";
 import { routeTree } from "./routeTree.gen";
+import { parseRawSearch, stringifyRawSearch } from "./search-in-url.ts";
 
 const sessionEnded = (error: Error) => isApiErrorTag(error, "SignInRequired");
 
@@ -50,6 +51,8 @@ export const getRouter = () => {
     defaultErrorComponent: Crash,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
+    parseSearch: parseRawSearch,
+    stringifySearch: stringifyRawSearch,
     Wrap: ({ children }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),

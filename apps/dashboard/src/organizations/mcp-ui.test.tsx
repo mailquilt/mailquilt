@@ -17,6 +17,7 @@ import { DateTime } from "effect";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import { parseRawSearch, stringifyRawSearch } from "../search-in-url.ts";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { McpSettingsTab } from "./mcp-settings-tab.tsx";
@@ -244,4 +245,26 @@ describe("McpOAuthAuthorizePreview type parity", () => {
     expect(preview.scopes).toStrictEqual(["mcp:read"]);
     expect(onRedirect).not.toHaveBeenCalled();
   });
+
+  it.each([
+    "123456",
+    "true",
+    "false",
+    "null",
+    '{"csrf":1}',
+    "12345678901234567890",
+  ])(
+    "preserves OAuth state %s verbatim through raw URL search serialization",
+    (rawState) => {
+      const query = stringifyRawSearch({
+        client_id: "https://client.example/oauth.json",
+        state: rawState,
+      });
+
+      const parsed = parseRawSearch(query);
+
+      expect(parsed.state).toBe(rawState);
+      expect(parsed.client_id).toBe("https://client.example/oauth.json");
+    }
+  );
 });

@@ -15,6 +15,7 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditTemplatePage } from "./template-editor-page.tsx";
 import { validateEditableVariables } from "./template-variables-panel.tsx";
@@ -771,5 +772,85 @@ describe("template draft vs. published versioning UI", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Add variable" })
     );
+  });
+
+  it("pins expectedRevision across background refetches while draft is dirty until reload", async () => {
+    const queryClient = createTestQueryClient();
+    const savedRevisions: (number | undefined)[] = [];
+    let currentTemplate = BASE_TEMPLATE;
+
+    server.use(
+      instanceStatusHandler,
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json(currentTemplate)
+      ),
+      http.put(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async ({ request }) => {
+        const body = decodeUpdateDraft(await request.json());
+        savedRevisions.push(body.expectedRevision);
+
+        if (body.expectedRevision !== currentTemplate.revision) {
+          return HttpResponse.json(
+            {
+              _tag: "TemplateRevisionConflict",
+              currentRevision: currentTemplate.revision,
+              expectedRevision: body.expectedRevision ?? 0,
+            },
+            { status: 409 }
+          );
+        }
+
+        currentTemplate = {
+          ...currentTemplate,
+          html: body.html ?? currentTemplate.html,
+          name: body.name,
+          revision: currentTemplate.revision + 1,
+          subject: body.subject ?? null,
+          text: body.text ?? currentTemplate.text,
+        };
+
+        return HttpResponse.json(currentTemplate);
+      })
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />,
+      { queryClient }
+    );
+
+    const nameInput =
+      await screen.findByLabelText<HTMLInputElement>("Template name");
+
+    fireEvent.change(nameInput, { target: { value: "Password Reset Draft" } });
+
+    currentTemplate = {
+      ...BASE_TEMPLATE,
+      html: "<p>Concurrent edit from tab B</p>",
+      name: "Password Reset B",
+      revision: 2,
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "templates", TEMPLATE_ID],
+    });
+
+    await screen.findByDisplayValue("Password Reset Draft");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    const reloadButton = await screen.findByRole("button", {
+      name: "Reload template",
+    });
+
+    expect(savedRevisions).toStrictEqual([1]);
+
+    fireEvent.click(reloadButton);
+
+    await screen.findByDisplayValue("Password Reset B");
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>("Template name"), {
+      target: { value: "Password Reset Merged" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    await expect.poll(() => savedRevisions).toStrictEqual([1, 2]);
   });
 });

@@ -591,6 +591,37 @@ export const resolveChangePlanState = (
   };
 };
 
+const planFitsExistingAccount = (plan: Plan, account: BillingAccount) =>
+  account.organizationCount <=
+  organizationLimitFor(
+    plan,
+    planSupportsExtraOrganizations(plan) ? account.extraOrganizations : 0
+  );
+
+/** Picks the initial plan shown in `ChangePlanDialog`, keeping the current plan when extra organizations cover its org count. */
+export const resolveDefaultChangePlan = (
+  account: BillingAccount,
+  defaultPlan: Plan | undefined,
+  isCheckoutAccount: boolean
+) => {
+  if (defaultPlan !== undefined) {
+    const fits = isCheckoutAccount
+      ? isPlanSelectableForCheckout(defaultPlan, account.organizationCount)
+      : planFitsExistingAccount(defaultPlan, account);
+
+    if (fits) {
+      return defaultPlan;
+    }
+  } else if (
+    !isCheckoutAccount &&
+    planFitsExistingAccount(account.plan, account)
+  ) {
+    return account.plan;
+  }
+
+  return initialEligiblePlan(account);
+};
+
 /**
  * Dialog for changing an active/past-due subscription's Plan or interval, or
  * starting checkout from a comped Beta account.
@@ -630,21 +661,11 @@ export const ChangePlanDialog = ({
     !account.hasProviderSubscription ||
     (account.status !== "active" && account.status !== "past_due");
 
-  const defaultPlanFitsAccount =
-    defaultPlan !== undefined &&
-    (isCheckoutAccount
-      ? isPlanSelectableForCheckout(defaultPlan, account.organizationCount)
-      : account.organizationCount <=
-        organizationLimitFor(
-          defaultPlan,
-          planSupportsExtraOrganizations(defaultPlan)
-            ? account.extraOrganizations
-            : 0
-        ));
-
-  const defaultEligiblePlan = defaultPlanFitsAccount
-    ? defaultPlan
-    : initialEligiblePlan(account);
+  const defaultEligiblePlan = resolveDefaultChangePlan(
+    account,
+    defaultPlan,
+    isCheckoutAccount
+  );
 
   const selectedPlan = pickedPlan ?? defaultEligiblePlan;
   const selectedInterval = pickedInterval ?? defaultInterval;

@@ -2189,6 +2189,7 @@ const studioDraftFromTemplate = (template: Template) => {
 };
 
 const StudioVersioningDialogs = ({
+  expectedRevision,
   initial,
   isDirty,
   onPublish,
@@ -2203,6 +2204,7 @@ const StudioVersioningDialogs = ({
   versionsButtonRef,
   versionsDialog,
 }: {
+  readonly expectedRevision?: number;
   readonly initial: Template | null;
   readonly isDirty: boolean;
   readonly onPublish: (note: string | null) => Promise<PublishTemplateResult>;
@@ -2260,6 +2262,7 @@ const StudioVersioningDialogs = ({
         template={initial}
       />
       <RollbackTemplateDialog
+        expectedRevision={expectedRevision}
         finalFocus={versionsButtonRef}
         hasUnsavedDraftChanges={isDirty}
         key={rollbackDialog.key}
@@ -2342,6 +2345,34 @@ const fallbackWarningFor = (
   );
 };
 
+const usePinnedRevision = (initial: Template | null, isDirty: boolean) => {
+  const [pinnedRevision, setPinnedRevision] = useState<{
+    readonly id: string | null;
+    readonly revision: number | null;
+  }>(() => ({
+    id: initial?.id ?? null,
+    revision: initial?.revision ?? null,
+  }));
+
+  const serverId = initial?.id ?? null;
+  const serverRevision = initial?.revision ?? null;
+
+  let baseRevision = pinnedRevision.revision;
+
+  if (pinnedRevision.id !== serverId) {
+    baseRevision = serverRevision;
+    setPinnedRevision({ id: serverId, revision: serverRevision });
+  } else if (!isDirty && pinnedRevision.revision !== serverRevision) {
+    baseRevision = serverRevision;
+    setPinnedRevision({ id: serverId, revision: serverRevision });
+  }
+
+  const expectedRevision =
+    initial === null ? undefined : (baseRevision ?? initial.revision);
+
+  return { expectedRevision, setPinnedRevision };
+};
+
 const TemplateStudio = ({
   initial,
   onDirtyChange,
@@ -2418,6 +2449,11 @@ const TemplateStudio = ({
     isEqual: sameTemplateStudioDraft,
     resetKey: initialValues.id ?? "new",
   });
+
+  const { expectedRevision, setPinnedRevision } = usePinnedRevision(
+    initial,
+    synced.isDirty
+  );
 
   const latestDraftRef = useRef(synced.draft);
 
@@ -2548,6 +2584,7 @@ const TemplateStudio = ({
       } else {
         const freshDraft = studioDraftFromTemplate(fresh);
         synced.markSaved(freshDraft);
+        setPinnedRevision({ id: fresh.id, revision: fresh.revision });
 
         if (fresh.format === "mjml") {
           mjml.setCompiledHtml(fresh.html);
@@ -2648,8 +2685,10 @@ const TemplateStudio = ({
       } else {
         const updated = await updateTemplate.mutateAsync({
           ...built.payload,
-          expectedRevision: initial.revision,
+          expectedRevision: expectedRevision ?? initial.revision,
         });
+
+        setPinnedRevision({ id: updated.id, revision: updated.revision });
 
         if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
           synced.markSaved(submittedDraft);
@@ -2669,7 +2708,7 @@ const TemplateStudio = ({
       return { ok: true } satisfies PublishTemplateResult;
     }
 
-    let publishRevision = initial.revision;
+    let publishRevision = expectedRevision ?? initial.revision;
 
     if (synced.isDirty) {
       const submittedDraft = synced.draft;
@@ -2710,8 +2749,10 @@ const TemplateStudio = ({
 
       const saved = await updateTemplate.mutateAsync({
         ...built.payload,
-        expectedRevision: initial.revision,
+        expectedRevision: publishRevision,
       });
+
+      setPinnedRevision({ id: saved.id, revision: saved.revision });
 
       if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
         synced.markSaved(submittedDraft);
@@ -2724,6 +2765,8 @@ const TemplateStudio = ({
       expectedRevision: publishRevision,
       note,
     });
+
+    setPinnedRevision({ id: published.id, revision: published.revision });
 
     toast.add({
       title: `Published v${published.publishedVersionNumber ?? 1} of “${published.name}”.`,
@@ -2862,6 +2905,7 @@ const TemplateStudio = ({
       )}
       <UnsavedChangesDialog guard={guard} />
       <StudioVersioningDialogs
+        expectedRevision={expectedRevision}
         initial={initial}
         isDirty={synced.isDirty}
         onPublish={handlePublish}
@@ -2876,6 +2920,7 @@ const TemplateStudio = ({
           const restoredDraft = studioDraftFromTemplate(updated);
           setDraft(restoredDraft);
           synced.markSaved(restoredDraft);
+          setPinnedRevision({ id: updated.id, revision: updated.revision });
           clearErrors();
           toast.add({
             title: published

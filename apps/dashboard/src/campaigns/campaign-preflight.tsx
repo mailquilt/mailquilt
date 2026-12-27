@@ -53,6 +53,7 @@ import type { SendRefusal } from "./send-campaign-dialog.tsx";
 
 export type Problem =
   | "connection"
+  | "lettermint-broadcast-route"
   | "nobody"
   | "address"
   | "domain"
@@ -371,6 +372,27 @@ const buildConnectionCheck = ({
     } satisfies PreflightCheck;
   }
 
+  if (
+    connection.provider === "lettermint" &&
+    connection.lettermint.broadcastRoute === null
+  ) {
+    return {
+      action: canManage
+        ? {
+            href: `/providers/${connection.id}/edit`,
+            label: "Configure Broadcast route",
+          }
+        : {
+            href: editHref,
+            label: "Choose another provider",
+          },
+      description: `${connection.name} has no Broadcast route configured. Lettermint marketing Campaigns require a dedicated Broadcast route separate from your Transactional route.`,
+      id: "lettermint-broadcast-route",
+      mark: "fail",
+      title: "Lettermint Broadcast route missing",
+    } satisfies PreflightCheck;
+  }
+
   const feedbackNote = isFeedbackCapableConnection(connection)
     ? ", bounce & complaint feedback ready"
     : "";
@@ -569,7 +591,6 @@ const buildSpfBulkCheck = ({
 };
 
 const buildTransactionalOnlyProviderCheck = ({
-  canManage,
   connection,
   editHref,
 }: {
@@ -577,28 +598,6 @@ const buildTransactionalOnlyProviderCheck = ({
   readonly connection: ProviderConnection | undefined;
   readonly editHref: string;
 }) => {
-  if (connection?.provider === "lettermint") {
-    if (connection.lettermint.broadcastRoute !== null) {
-      return;
-    }
-
-    return {
-      action: canManage
-        ? {
-            href: `/providers/${connection.id}/edit`,
-            label: "Configure Broadcast route",
-          }
-        : {
-            href: editHref,
-            label: "Choose another provider",
-          },
-      description: `${connection.name} has no Broadcast route configured. Lettermint marketing Campaigns require a dedicated Broadcast route separate from your Transactional route.`,
-      id: "lettermint-broadcast-route",
-      mark: "fail",
-      title: "Lettermint Broadcast route missing",
-    } satisfies PreflightCheck;
-  }
-
   if (connection?.provider !== "smtp") {
     return;
   }

@@ -629,4 +629,36 @@ describe("Automations v2 dashboard UI", () => {
       expect(screen.getByText(/300 days/u)).toBeTruthy();
     });
   });
+
+  it("closes the step picker on Escape without closing StepInspector", async () => {
+    setupV2Handlers();
+    renderWithOrganizations(<DetailHarness />);
+
+    await screen.findByRole("heading", { name: "Checkout recovery v2" });
+    fireEvent.click(screen.getByRole("button", { name: /^Wait for event/u }));
+    await screen.findByLabelText("Timeout after");
+
+    const addButtons = screen.getAllByRole("button", {
+      name: /^Add step/u,
+    });
+
+    const addButton = addButtons.at(0);
+
+    expect(addButton).toBeDefined();
+
+    if (addButton !== undefined) {
+      fireEvent.click(addButton);
+    }
+
+    const menu = await screen.findByRole("menu", { name: "Add step" });
+
+    expect(menu.closest("[data-popup-open]")).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("menu", { name: "Add step" })).toBeNull();
+    });
+    expect(screen.getByLabelText("Timeout after")).toBeTruthy();
+  });
 });
