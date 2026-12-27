@@ -804,7 +804,11 @@ const SesSandboxBanner = ({
   readonly organization: Organization;
 }) => {
   const toasts = useConfirmationToast();
-  const [copied, setCopied] = useState(false);
+  const [copiedId, setCopiedId] = useState<ProviderConnectionId | null>(null);
+
+  const [selectedId, setSelectedId] = useState<ProviderConnectionId | null>(
+    null
+  );
 
   const [primary] = connections;
 
@@ -813,35 +817,35 @@ const SesSandboxBanner = ({
   }
 
   const isMultiple = connections.length > 1;
-  const domain = domainOf(primary.from.email);
-  const snsConfigured = primary.ses.snsConfirmedAt !== null;
 
-  const bouncePreflightVerified =
-    primary.ses.bouncePreflight?.status === "passed";
+  const selectedConnection =
+    connections.find((connection) => connection.id === selectedId) ?? primary;
 
-  const template = buildSesProductionAccessTemplate({
-    bouncePreflightVerified,
-    domain,
+  const templateFor = (connection: SesConnection) => ({
+    bouncePreflightVerified:
+      connection.ses.bouncePreflight?.status === "passed",
+    domain: domainOf(connection.from.email),
     organizationName: organization.name,
     postalAddress: organization.postalAddress,
-    region: primary.ses.region,
-    snsConfigured,
+    region: connection.ses.region,
+    snsConfigured: connection.ses.snsConfirmedAt !== null,
   });
 
-  const handleCopy = async () => {
+  const template = buildSesProductionAccessTemplate(
+    templateFor(selectedConnection)
+  );
+
+  const handleCopy = async (connection: SesConnection) => {
     const ok = await copySesRequestTemplate({
-      bouncePreflightVerified,
-      domain,
-      organizationName: organization.name,
-      postalAddress: organization.postalAddress,
-      region: primary.ses.region,
-      snsConfigured,
+      ...templateFor(connection),
       toasts,
     });
 
     if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setCopiedId(connection.id);
+      window.setTimeout(() => {
+        setCopiedId((current) => (current === connection.id ? null : current));
+      }, 2000);
     }
   };
 
@@ -873,51 +877,75 @@ const SesSandboxBanner = ({
             </p>
             {isMultiple ? (
               <ul className="mt-2.5 space-y-2 max-sm:space-y-0 max-sm:divide-y max-sm:divide-(--mq-warning-border)">
-                {connections.map((connection) => (
-                  <li
-                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-(--mq-warning-text) max-sm:flex-col max-sm:items-start max-sm:py-2 max-sm:first:pt-0 max-sm:last:pb-0"
-                    key={connection.id}
-                  >
-                    <span className="min-w-0 wrap-anywhere">
-                      <strong className="font-medium">{connection.name}</strong>{" "}
-                      ({connection.ses.region})
-                    </span>
-                    <a
-                      className="inline-flex shrink-0 items-center gap-1 rounded-sm font-medium underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-                      href={sesAccountConsoleUrl(connection.ses.region)}
-                      rel="noopener noreferrer"
-                      target="_blank"
+                {connections.map((connection) => {
+                  const rowCopied = copiedId === connection.id;
+
+                  return (
+                    <li
+                      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-sm text-(--mq-warning-text) max-sm:flex-col max-sm:items-start max-sm:py-2 max-sm:first:pt-0 max-sm:last:pb-0"
+                      key={connection.id}
                     >
-                      Open AWS console
-                      <ArrowSquareOutIcon
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0"
-                      />
-                      <span className="sr-only">
-                        {" "}
-                        for {connection.name} (opens in a new tab)
+                      <span className="min-w-0 wrap-anywhere">
+                        <strong className="font-medium">
+                          {connection.name}
+                        </strong>{" "}
+                        ({connection.ses.region})
                       </span>
-                    </a>
-                  </li>
-                ))}
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button
+                          className="h-8 max-sm:h-11"
+                          icon={rowCopied ? CheckIcon : CopyIcon}
+                          onClick={() => {
+                            void handleCopy(connection);
+                          }}
+                          size="sm"
+                          type="button"
+                          variant="secondary"
+                        >
+                          {rowCopied ? "Copied" : "Copy brief"}
+                          <span className="sr-only">
+                            {" "}
+                            for {connection.name}
+                          </span>
+                        </Button>
+                        <a
+                          className="inline-flex shrink-0 items-center gap-1 rounded-sm font-medium underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                          href={sesAccountConsoleUrl(connection.ses.region)}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                        >
+                          Open AWS console
+                          <ArrowSquareOutIcon
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0"
+                          />
+                          <span className="sr-only">
+                            {" "}
+                            for {connection.name} (opens in a new tab)
+                          </span>
+                        </a>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : null}
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-          <Button
-            className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
-            icon={copied ? CheckIcon : CopyIcon}
-            onClick={() => {
-              void handleCopy();
-            }}
-            size="base"
-            type="button"
-            variant="secondary"
-          >
-            {copied ? "Copied" : "Copy 5-part AWS brief"}
-          </Button>
-          {isMultiple ? null : (
+        {isMultiple ? null : (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+            <Button
+              className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+              icon={copiedId === primary.id ? CheckIcon : CopyIcon}
+              onClick={() => {
+                void handleCopy(primary);
+              }}
+              size="base"
+              type="button"
+              variant="secondary"
+            >
+              {copiedId === primary.id ? "Copied" : "Copy 5-part AWS brief"}
+            </Button>
             <LinkButton
               className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
               href={sesAccountConsoleUrl(primary.ses.region)}
@@ -933,13 +961,37 @@ const SesSandboxBanner = ({
               />
               <span className="sr-only"> (opens in a new tab)</span>
             </LinkButton>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       <details className="mt-3 pl-6.5 max-sm:pl-0">
         <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-(--mq-warning-text) underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
           Preview 5-part AWS brief
         </summary>
+        {isMultiple ? (
+          <fieldset className="mt-3 flex flex-wrap gap-2 border-0 p-0">
+            <legend className="sr-only">
+              Choose connection brief to preview
+            </legend>
+            {connections.map((connection) => {
+              const selected = connection.id === selectedConnection.id;
+
+              return (
+                <Button
+                  aria-pressed={selected}
+                  className="max-sm:h-11"
+                  key={connection.id}
+                  onClick={() => setSelectedId(connection.id)}
+                  size="sm"
+                  type="button"
+                  variant={selected ? "primary" : "secondary"}
+                >
+                  {connection.name} ({connection.ses.region})
+                </Button>
+              );
+            })}
+          </fieldset>
+        ) : null}
         <pre className="mt-3 overflow-x-auto rounded-lg border border-(--mq-warning-border) bg-kumo-base p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
           {template}
         </pre>

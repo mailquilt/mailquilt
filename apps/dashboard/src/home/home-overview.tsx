@@ -1696,10 +1696,9 @@ const overviewQueryDefaults = ({
 });
 
 const shouldTrackTransactional = (
-  isGoalTx: boolean,
   campaignTotalKnown: number | undefined,
   isTransactionalMode: boolean
-) => isGoalTx || campaignTotalKnown === 0 || isTransactionalMode;
+) => campaignTotalKnown === 0 || isTransactionalMode;
 
 const isOverviewLoading = ({
   apiKeysWaiting,
@@ -1747,7 +1746,9 @@ const useHomeOverviewData = (organization: Organization) => {
     organization.id,
     EMPTY_TRANSACTIONAL_SEARCH,
     {
-      enabled: isGoalTx || campaignTotalKnown === 0,
+      enabled:
+        (isGoalTx && campaignTotalKnown === undefined) ||
+        campaignTotalKnown === 0,
       retryWhenFailed: false,
     }
   );
@@ -1796,7 +1797,6 @@ const useHomeOverviewData = (organization: Organization) => {
   ] as const;
 
   const queries = shouldTrackTransactional(
-    isGoalTx,
     campaignTotalKnown,
     isTransactionalMode
   )

@@ -337,4 +337,61 @@ describe("Lettermint EU provider UI", () => {
 
     expect(row.textContent).toContain("Transactional only");
   });
+
+  it("confirms before removing a configured Lettermint webhook signing secret", async () => {
+    let deleteCalled = false;
+
+    const configured = makeLettermintConnection({
+      lettermint: {
+        broadcastRoute: "broadcast",
+        sandboxRoute: null,
+        transactionalRoute: "default",
+        webhookConfigured: true,
+      },
+      name: "Lettermint EU",
+    });
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(CONNECTIONS_API, () => HttpResponse.json([configured])),
+      http.get(
+        `${CONNECTIONS_API}/${configured.id}/lettermint-notifications-url`,
+        () =>
+          HttpResponse.json({
+            notificationsUrl: "https://mail.example/api/webhooks/lettermint",
+          })
+      ),
+      http.delete(
+        `${CONNECTIONS_API}/${configured.id}/lettermint-webhooks/secret`,
+        () => {
+          deleteCalled = true;
+
+          return HttpResponse.json({
+            ...configured,
+            lettermint: { ...configured.lettermint, webhookConfigured: false },
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <BouncesPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(configured.id)}
+      />
+    );
+
+    await screen.findByText(/HMAC-SHA256 webhook signing secret saved/iu);
+    fireEvent.click(screen.getByText("Webhook URL and signing secret"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove signing secret" })
+    );
+
+    expect(deleteCalled).toBeFalsy();
+    await screen.findByRole("alertdialog", {
+      name: "Remove webhook signing secret?",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(deleteCalled).toBeFalsy();
+  });
 });

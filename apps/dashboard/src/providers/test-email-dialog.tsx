@@ -20,6 +20,7 @@ import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { useSendTestEmail } from "./providers-api.ts";
 
 const TestEmail = Schema.Struct({ to: MailAddress });
@@ -342,13 +343,23 @@ const sendFailure = (
     return { ...sendGridByReason[reason], detail } satisfies Failure;
   }
 
+  const isSesIamRole =
+    connection.provider === "ses" && connection.ses.authMode === "iam-role";
+
   const sesByReason: typeof byReason = {
     ...byReason,
-    auth: {
-      ...byReason.auth,
-      fix: "Check the access key ID and secret access key in AWS IAM, that the key may send email through SES, and that sending isn’t paused in the SES console.",
-      title: "SES refused to send for this account",
-    },
+    auth: isSesIamRole
+      ? {
+          canEdit: false,
+          detailLabel: SERVER_SAID,
+          fix: "Check that the IAM role trust policy and permissions allow sending through SES, and that sending isn’t paused in the SES console.",
+          title: "SES refused to send for this IAM role",
+        }
+      : {
+          ...byReason.auth,
+          fix: "Check the access key ID and secret access key in AWS IAM, that the key may send email through SES, and that sending isn’t paused in the SES console.",
+          title: "SES refused to send for this account",
+        },
     blocked: {
       ...byReason.blocked,
       fix: `Mailquilt doesn’t connect to internal addresses. Check the connection’s Region and your server’s DNS resolver for ${host}.`,
@@ -504,8 +515,8 @@ const Sent = ({
           {connection.name} accepted the email
         </strong>
         <span className="text-pretty text-kumo-subtle">
-          It should reach {to} within a minute, titled “{TEST_EMAIL_SUBJECT}”.
-          If it doesn’t, check the spam folder.
+          It should reach <Breakable value={to} /> within a minute, titled “
+          {TEST_EMAIL_SUBJECT}”. If it doesn’t, check the spam folder.
         </span>
       </output>
       <Collapsible className="mt-1">

@@ -224,10 +224,12 @@ export const Navigation = ({
   capped = EMPTY_CAPPED_COUNTS,
   counts,
   hasOrganization = true,
+  showEmptyOrganizationHint = true,
 }: {
   capped?: NavCappedCounts;
   counts: NavCounts;
   hasOrganization?: boolean;
+  showEmptyOrganizationHint?: boolean;
 }) => {
   const { pathname } = useLocation();
   const { isMobile, state } = useSidebar();
@@ -377,7 +379,7 @@ export const Navigation = ({
           </Sidebar.Menu>
         </Sidebar.Group>
       ))}
-      {!hasOrganization && !collapsed ? (
+      {!hasOrganization && !collapsed && showEmptyOrganizationHint ? (
         <p className="px-3 pt-2 text-xs leading-relaxed text-pretty text-kumo-subtle">
           Name your organization to open Audience, Send, and Deliverability.
         </p>

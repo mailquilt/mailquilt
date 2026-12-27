@@ -1,6 +1,7 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: verifies VirtualList presentation wrappers inside ARIA table and rowgroup roles. */
 import { useForm } from "@tanstack/react-form";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { submitForm } from "../forms/submit-form.ts";
@@ -413,5 +414,35 @@ describe("SearchablePickerList and SearchablePicker", () => {
       rowCount: 2,
       rowWrapperRole: "presentation",
     });
+  });
+
+  it("focuses an external inputRef when autoFocusSearch is enabled and deduplicates repeated non-contiguous group headers", async () => {
+    const externalInputRef = createRef<HTMLInputElement>();
+
+    render(
+      <SearchablePickerList
+        autoFocusSearch
+        inputRef={externalInputRef}
+        label="Grouped options"
+        mode="single"
+        onSelect={() => {
+          // WARNING: intentionally empty for focus and key rendering test.
+        }}
+        options={[
+          { group: "Alpha", id: "a1", label: "First Alpha" },
+          { group: "Beta", id: "b1", label: "Only Beta" },
+          { group: "Alpha", id: "a2", label: "Second Alpha" },
+        ]}
+      />
+    );
+
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(externalInputRef.current);
+    });
+
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent)
+    ).toStrictEqual(["First Alpha", "Only Beta", "Second Alpha"]);
+    expect(screen.getAllByText("Alpha")).toHaveLength(2);
   });
 });

@@ -194,6 +194,10 @@ export const credentialIssue = (
     return issue(missing);
   }
 
+  if (checked.includes("\0")) {
+    return issue("Text cannot contain NUL characters.");
+  }
+
   return checked.length > MAX_CREDENTIAL_LENGTH
     ? issue(`Use at most ${MAX_CREDENTIAL_LENGTH} characters.`)
     : undefined;

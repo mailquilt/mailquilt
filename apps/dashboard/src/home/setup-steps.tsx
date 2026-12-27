@@ -60,7 +60,7 @@ const SHARED_STEPS: readonly [SetupStep, SetupStep, SetupStep] = [
     id: "provider",
     title: "Connect your sending provider",
     youllNeed:
-      "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP).",
+      "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP).",
   },
   {
     about:
@@ -1550,10 +1550,14 @@ const resolveTransactionalSetupState = ({
       return { doneCount: 1, isMature: true } satisfies SetupProgress;
     }
 
-    const failedQueries =
-      campaignOverviewFailed && campaignOverview !== undefined
-        ? [...setupQueries, campaignOverview]
-        : setupQueries;
+    const failedQueries = [
+      ...setupQueries,
+      transactional,
+      ...(canManage ? [apiKeys] : []),
+      ...(campaignOverviewFailed && campaignOverview !== undefined
+        ? [campaignOverview]
+        : []),
+    ];
 
     return {
       doneCount: 1,
@@ -1718,6 +1722,7 @@ const setupFailureProgress = ({
 
     const failedQueries = [
       ...setupQueries,
+      ...audienceQueries,
       ...(listsFailed ? [lists] : []),
       ...(transactionalFailed && transactional !== undefined
         ? [transactional]
@@ -2012,7 +2017,9 @@ export const useSetupProgress = (options?: {
   );
 
   const checkDefaultGoalTransactional =
-    isCampaignGoal && campaignOverview.data?.total === 0;
+    isCampaignGoal &&
+    campaignOverview.data !== undefined &&
+    !campaignOverview.data.hasActiveCampaign;
 
   const defaultGoalTransactional = useTransactionalPage(
     organizationId,
@@ -2334,7 +2341,11 @@ export const SetupSteps = ({
         })}
       </ol>
       {active !== null && canManage ? (
-        <TrackSwitchFooter organization={active} track={track} />
+        <TrackSwitchFooter
+          key={active.id}
+          organization={active}
+          track={track}
+        />
       ) : null}
       <SetupPostalDialogHost
         key={postalDialog.key}

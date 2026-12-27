@@ -247,7 +247,7 @@ describe("setup steps", () => {
     expect(connect.getAttribute("href")).toBe("/providers/new");
     expect(
       screen.getByText(
-        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP)."
+        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP)."
       )
     ).toBeDefined();
     cleanup();
@@ -946,7 +946,7 @@ describe("setup steps", () => {
         "the DKIM selectors your provider gave you, and access to your domain’s DNS."
       ),
       providerHint: screen.queryByText(
-        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP)."
+        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP)."
       ),
     }).toStrictEqual({
       domainHint: expect.anything(),
@@ -976,7 +976,7 @@ describe("setup steps", () => {
         "the DKIM selectors your provider gave you, and access to your domain’s DNS."
       ),
       providerHint: screen.queryByText(
-        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP)."
+        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP)."
       ),
     }).toStrictEqual({
       domainHint: null,

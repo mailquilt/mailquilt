@@ -273,7 +273,11 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
         active ? (
           <OrganizationNavigation key={active.id} organizationId={active.id} />
         ) : (
-          <Navigation counts={{}} hasOrganization={false} />
+          <Navigation
+            counts={{}}
+            hasOrganization={false}
+            showEmptyOrganizationHint={status !== "failed"}
+          />
         )
       }
       notice={account.instanceAdmin ? <UpdateAvailableBanner /> : null}

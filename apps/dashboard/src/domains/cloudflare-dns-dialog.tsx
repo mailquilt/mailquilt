@@ -47,6 +47,7 @@ export const CloudflareDnsDialog = ({
   domain,
   finalFocus,
   isSes = true,
+  onApplied,
   onDmarcPolicyChange,
   onExited,
   onOpenChange,
@@ -57,6 +58,7 @@ export const CloudflareDnsDialog = ({
   domain: SendingDomain;
   finalFocus: React.RefObject<HTMLElement | null>;
   isSes?: boolean;
+  onApplied?: () => void;
   onDmarcPolicyChange?: (policy: DmarcPolicy) => void;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
@@ -140,6 +142,7 @@ export const CloudflareDnsDialog = ({
             setToken("");
             setTokenVisible(false);
             setPreview(undefined);
+            onApplied?.();
             onOpenChange(false);
             toasts.add(
               result.appliedCount === 0

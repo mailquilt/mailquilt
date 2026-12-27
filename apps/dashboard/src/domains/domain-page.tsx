@@ -1014,6 +1014,7 @@ const DomainView = ({
         finalFocus={showDnsHelperBar ? cloudflareButton : menuButton}
         isSes={ses !== undefined}
         key={cloudflareDns.key}
+        onApplied={() => check.reset()}
         onDmarcPolicyChange={setDmarcPolicy}
         onExited={cloudflareDns.handleExited}
         onOpenChange={cloudflareDns.handleOpenChange}

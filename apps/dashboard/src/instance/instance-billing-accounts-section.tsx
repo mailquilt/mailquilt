@@ -793,7 +793,13 @@ export const InstanceBillingAccountsSection = () => {
 
     if (restoreFocus) {
       requestAnimationFrame(() => {
-        manageButtonRefs.current.get(accountId)?.focus();
+        const manageButton = manageButtonRefs.current.get(accountId);
+
+        if (manageButton) {
+          manageButton.focus();
+        } else {
+          searchInputRef.current?.focus();
+        }
       });
     }
   };

@@ -1,4 +1,4 @@
-import { Banner } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import { ContactEmail } from "@repo/domain";
 import type { List, ListId, Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
@@ -85,8 +85,10 @@ export const TestContactDialog = ({
     null
   );
 
+  const listsLoading = listsQuery.isPending;
+  const listsFailed = listsQuery.isError && listsQuery.data === undefined;
   const lists = useMemo(() => listsQuery.data ?? [], [listsQuery.data]);
-  const showListPicker = lists.length > 0;
+  const showListPicker = !listsLoading && !listsFailed && lists.length > 0;
   const includeCreateOption = !hasTestRecipientsList(lists);
 
   const effectiveChoice =
@@ -126,7 +128,7 @@ export const TestContactDialog = ({
   const form = useForm({
     defaultValues: { email: account.email },
     onSubmit: ({ value }) => {
-      if (addTestContact.isPending) {
+      if (addTestContact.isPending || listsLoading || listsFailed) {
         return;
       }
 
@@ -156,12 +158,20 @@ export const TestContactDialog = ({
     validators: { onSubmit: Schema.toStandardSchemaV1(TestContactForm) },
   });
 
-  const description = showListPicker
-    ? "Subscribe this address to an existing list or create a single-opt-in “Test recipients” list so you can send a test campaign right away."
-    : "Mailquilt will create or reuse a single-opt-in “Test recipients” list and subscribe this address immediately so you can send a test campaign right away.";
+  let description =
+    "Choose which list receives this address so you can send a test campaign right away.";
+
+  if (showListPicker) {
+    description =
+      "Subscribe this address to an existing list or create a single-opt-in “Test recipients” list so you can send a test campaign right away.";
+  } else if (!listsLoading && !listsFailed) {
+    description =
+      "Mailquilt will create or reuse a single-opt-in “Test recipients” list and subscribe this address immediately so you can send a test campaign right away.";
+  }
 
   return (
     <ActionDialog
+      actionDisabled={listsLoading || listsFailed}
       actionLabel="Add test contact"
       busy={addTestContact.isPending}
       description={description}
@@ -199,6 +209,34 @@ export const TestContactDialog = ({
             />
           )}
         </form.Field>
+        {listsLoading ? (
+          <output className="text-sm text-kumo-subtle">Loading lists…</output>
+        ) : null}
+        {listsFailed ? (
+          <Banner
+            description={
+              <div className="flex flex-col items-start gap-2">
+                <span>Check your connection, then try again.</span>
+                <Button
+                  aria-disabled={listsQuery.isFetching || undefined}
+                  onClick={() => {
+                    if (!listsQuery.isFetching) {
+                      void listsQuery.refetch();
+                    }
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  {listsQuery.isFetching ? "Trying again…" : "Try again"}
+                </Button>
+              </div>
+            }
+            role="alert"
+            title="Your lists didn’t load"
+            variant="error"
+          />
+        ) : null}
         {showListPicker ? (
           <div className="flex flex-col gap-1.5">
             <label

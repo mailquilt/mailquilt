@@ -4,13 +4,13 @@ import {
   MailAddress,
   MAX_CREDENTIAL_LENGTH,
   SendFailed,
+  SmtpBounceMailboxInput,
   SmtpHost,
 } from "@repo/domain";
 import type {
   ImapSecurity,
   Organization,
   SmtpBounceMailbox,
-  SmtpBounceMailboxInput,
   SmtpBounceMailboxVerifyInput,
   SmtpBouncePollResult,
   SmtpConnection,
@@ -39,6 +39,7 @@ import { Breakable } from "../layout/breakable.tsx";
 import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { credentialIssue } from "./connection-form/types-and-validation.ts";
 import { DoneLine } from "./provider-assistants.tsx";
 import {
   usePollSmtpBounceMailbox,
@@ -192,18 +193,6 @@ const portIssue = (value: string) => {
   return parsed >= 1 && parsed <= MAX_PORT
     ? undefined
     : { message: `Enter a port from 1 to ${MAX_PORT}.` };
-};
-
-const credentialIssue = (value: string, missing: string, trim: boolean) => {
-  const checked = trim ? value.trim() : value;
-
-  if (checked.trim() === "") {
-    return { message: missing };
-  }
-
-  return checked.length > MAX_CREDENTIAL_LENGTH
-    ? { message: `Use at most ${MAX_CREDENTIAL_LENGTH} characters.` }
-    : undefined;
 };
 
 const smtpWebhookSecretIssue = (value: string) => {
@@ -375,16 +364,16 @@ const buildSavePayload = (
   };
 
   if (needsCredentials) {
-    return {
+    return Schema.decodeUnknownSync(SmtpBounceMailboxInput)({
       ...base,
       credentials: {
-        password: Redacted.make(values.password),
-        username: Redacted.make(values.username.trim()),
+        password: values.password,
+        username: values.username.trim(),
       },
-    } satisfies typeof SmtpBounceMailboxInput.Type;
+    });
   }
 
-  return base satisfies typeof SmtpBounceMailboxInput.Type;
+  return Schema.decodeUnknownSync(SmtpBounceMailboxInput)(base);
 };
 
 const DashedSlot = ({ danger = false }: { danger?: boolean }) => (

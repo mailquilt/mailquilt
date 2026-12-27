@@ -857,4 +857,23 @@ describe("app shell", () => {
       screen.getByRole("button", { name: "Open navigation" })
     ).toBeDefined();
   });
+
+  it("hides the Name your organization sidebar hint when organizations fail to load", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get(
+        "*/api/organizations",
+        () => new HttpResponse(null, { status: 500 })
+      )
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    await screen.findByText("Your organizations didn’t load");
+    expect(
+      screen.queryByText(
+        "Name your organization to open Audience, Send, and Deliverability."
+      )
+    ).toBeNull();
+  });
 });

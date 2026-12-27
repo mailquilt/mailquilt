@@ -147,11 +147,18 @@ const buildDomainReadinessCheck = ({
     (entry) => entry.domain.toLowerCase() === fromDomain
   );
 
-  const domainReady = matchedDomain?.check?.status === "ready";
+  const domainReady =
+    matchedDomain?.check !== null &&
+    matchedDomain?.check !== undefined &&
+    matchedDomain.check.status !== "blocked";
 
   if (matchedDomain !== undefined && domainReady) {
+    const hasWarning = matchedDomain.check?.status === "warning";
+
     return {
-      detail: `${matchedDomain.domain} passes DKIM and DMARC checks.`,
+      detail: hasWarning
+        ? `${matchedDomain.domain} passes DKIM and DMARC checks, with a non-blocking DNS warning.`
+        : `${matchedDomain.domain} passes DKIM and DMARC checks.`,
       id: "domain",
       label: "Sending domain DKIM and DMARC ready",
       passed: true,
@@ -284,6 +291,7 @@ export const buildSesReadinessChecks = ({
 export const buildSesProductionAccessTemplate = ({
   bouncePreflightVerified = false,
   domain,
+  domainReady,
   organizationName,
   postalAddress,
   region,
@@ -291,6 +299,7 @@ export const buildSesProductionAccessTemplate = ({
 }: {
   readonly bouncePreflightVerified?: boolean;
   readonly domain: string;
+  readonly domainReady?: boolean;
   readonly organizationName: string;
   readonly postalAddress?: string | null;
   readonly region: string;
@@ -314,10 +323,18 @@ export const buildSesProductionAccessTemplate = ({
       ? `Organization: ${organizationName}`
       : `Organization: ${organizationName} (${trimmedAddress.replaceAll(/\r?\n/gu, ", ")})`;
 
+  let domainLine = `Sending domain: ${domain}`;
+
+  if (domainReady === true) {
+    domainLine = `Sending domain: ${domain} (authenticated with DKIM and DMARC)`;
+  } else if (domainReady === false) {
+    domainLine = `Sending domain: ${domain} (DKIM and DMARC verification pending)`;
+  }
+
   return [
     `1. Mail type & sender details`,
     `Mail type: Transactional and marketing email for ${organizationName}`,
-    `Sending domain: ${domain} (authenticated with DKIM and DMARC)`,
+    domainLine,
     `AWS region: ${sesRegionLabel(region)}`,
     "",
     "2. How we collect recipient consent",
@@ -341,6 +358,7 @@ export const buildSesProductionAccessTemplate = ({
 export const copySesRequestTemplate = async ({
   bouncePreflightVerified = false,
   domain,
+  domainReady,
   hasPreview = true,
   organizationName,
   postalAddress,
@@ -350,6 +368,7 @@ export const copySesRequestTemplate = async ({
 }: {
   readonly bouncePreflightVerified?: boolean;
   readonly domain: string;
+  readonly domainReady?: boolean;
   readonly hasPreview?: boolean;
   readonly organizationName: string;
   readonly postalAddress?: string | null;
@@ -360,6 +379,7 @@ export const copySesRequestTemplate = async ({
   const text = buildSesProductionAccessTemplate({
     bouncePreflightVerified,
     domain,
+    domainReady,
     organizationName,
     postalAddress,
     region,

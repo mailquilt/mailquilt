@@ -54,17 +54,27 @@ export const useSesBouncePreflightTimedOut = (
       return;
     }
 
-    const remaining = Math.max(
-      0,
-      startedAtMs + SES_BOUNCE_PREFLIGHT_TIMEOUT_MS - Date.now()
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const timer = setTimeout(() => {
-      setNowMs(Date.now());
-    }, remaining);
+    const schedule = () => {
+      const now = Date.now();
+      const remaining = startedAtMs + SES_BOUNCE_PREFLIGHT_TIMEOUT_MS - now;
+
+      if (remaining <= 0) {
+        setNowMs(now);
+
+        return;
+      }
+
+      timer = setTimeout(schedule, remaining);
+    };
+
+    schedule();
 
     return () => {
-      clearTimeout(timer);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     };
   }, [startedAtMs, timedOut]);
 
@@ -490,9 +500,15 @@ export const SesProductionReadinessCard = ({
   const bouncePreflightVerified =
     connection.ses.bouncePreflight?.status === "passed";
 
+  const domainReady =
+    domainsState === "ready"
+      ? checks.find((item) => item.id === "domain")?.passed === true
+      : undefined;
+
   const template = buildSesProductionAccessTemplate({
     bouncePreflightVerified,
     domain,
+    domainReady,
     organizationName: organization.name,
     postalAddress: organization.postalAddress,
     region: connection.ses.region,
@@ -503,6 +519,7 @@ export const SesProductionReadinessCard = ({
     const ok = await copySesRequestTemplate({
       bouncePreflightVerified,
       domain,
+      domainReady,
       organizationName: organization.name,
       postalAddress: organization.postalAddress,
       region: connection.ses.region,
