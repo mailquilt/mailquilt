@@ -6,8 +6,8 @@ import type {
   MailgunTarget,
   SendFailed,
 } from "@repo/domain";
-import { Context, Data } from "effect";
-import type { DateTime, Effect, Option, Redacted } from "effect";
+import { Context, Data, Effect, Option, Schema } from "effect";
+import type { DateTime, Redacted } from "effect";
 
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
@@ -66,6 +66,104 @@ export interface VerifiedMailgunWebhook {
   readonly timestamp: DateTime.Utc;
   readonly token?: string;
 }
+
+const MailgunWebhookPayloadSchema = Schema.fromJsonString(
+  Schema.Struct({
+    "event-data": Schema.Struct({
+      event: Schema.String,
+      id: Schema.String,
+      message: Schema.optionalKey(
+        Schema.Struct({
+          headers: Schema.optionalKey(
+            Schema.Struct({
+              "message-id": Schema.optionalKey(Schema.String),
+            })
+          ),
+        })
+      ),
+      recipient: Schema.optionalKey(Schema.String),
+      severity: Schema.optionalKey(Schema.String),
+    }),
+    signature: Schema.Struct({
+      signature: Schema.String,
+      timestamp: Schema.Union([Schema.String, Schema.Number]),
+      token: Schema.String,
+    }),
+  })
+);
+
+const decodeMailgunWebhookPayload = Schema.decodeUnknownOption(
+  MailgunWebhookPayloadSchema
+);
+
+const stripAngleBrackets = (value: string) =>
+  value.trim().replaceAll(/^<|>$/gu, "");
+
+const mapMailgunFeedback = (
+  event: string,
+  severity: string | undefined,
+  rawMessageId: string | undefined,
+  rawRecipient: string | undefined
+) => {
+  const providerMessageId =
+    rawMessageId === undefined ? "" : stripAngleBrackets(rawMessageId);
+
+  if (providerMessageId === "") {
+    return Option.none<ProviderFeedback>();
+  }
+
+  const trimmedRecipient = rawRecipient?.trim() ?? "";
+
+  const withRecipient = (kind: ProviderFeedback["kind"]) =>
+    Option.some<ProviderFeedback>(
+      trimmedRecipient === ""
+        ? { kind, providerMessageId }
+        : { expectedRecipient: trimmedRecipient, kind, providerMessageId }
+    );
+
+  if (event === "failed" && severity === "permanent") {
+    return withRecipient("hard-bounce");
+  }
+
+  if (event === "failed" && severity === "temporary") {
+    return withRecipient("soft-bounce");
+  }
+
+  if (event === "complained") {
+    return withRecipient("complaint");
+  }
+
+  return Option.none<ProviderFeedback>();
+};
+
+/**
+ * Decodes a Mailgun webhook JSON payload into its signature fields and mapped
+ * delivery feedback event (including `expectedRecipient` when present).
+ */
+export const parseMailgunWebhookPayload = (rawBody: string) => {
+  const decoded = decodeMailgunWebhookPayload(rawBody);
+
+  if (Option.isNone(decoded)) {
+    return Effect.fail(
+      new InvalidMailgunWebhook({
+        detail: "Mailgun webhook payload could not be decoded.",
+      })
+    );
+  }
+
+  const { "event-data": eventData, signature } = decoded.value;
+
+  return Effect.succeed({
+    eventId: eventData.id.trim(),
+    feedback: mapMailgunFeedback(
+      eventData.event,
+      eventData.severity,
+      eventData.message?.headers?.["message-id"],
+      eventData.recipient
+    ),
+    signature,
+  });
+};
 
 /**
  * Port: sends through Mailgun's fixed regional REST API, inspects account

@@ -78,13 +78,12 @@ const parseCreditsBody = (text: string) => {
   }
 
   const body = decoded.value;
-  const errorText = body.Error ?? body.error;
+  const primaryError = body.Error?.trim() ?? "";
 
-  if (
-    errorText !== undefined &&
-    errorText !== null &&
-    errorText.trim().length > 0
-  ) {
+  const errorText =
+    primaryError.length > 0 ? primaryError : (body.error?.trim() ?? "");
+
+  if (errorText.length > 0) {
     if (INVALID_KEY_PATTERN.test(errorText)) {
       return Effect.fail(
         new InvalidIntegrationApiKey({

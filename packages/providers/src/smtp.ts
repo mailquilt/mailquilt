@@ -350,7 +350,15 @@ const toSendFailure = (
   const failed = toSendFailed(error, secrets);
 
   if (showsNotTaken(error)) {
-    return error.responseCode === SERVICE_NOT_AVAILABLE
+    const everyEmail =
+      error.responseCode === SERVICE_NOT_AVAILABLE ||
+      (error.responseCode !== undefined &&
+        error.responseCode >= TRY_LATER_REPLY.min &&
+        error.responseCode <= TRY_LATER_REPLY.max &&
+        error.command !== undefined &&
+        NON_BOUNCE_COMMANDS.has(error.command));
+
+    return everyEmail
       ? new SendDeferred({ everyEmail: true, failed })
       : new SendDeferred({ failed });
   }
@@ -641,17 +649,6 @@ const verifyWithConnection = (
 
           succeed();
         });
-
-        return;
-      }
-
-      if (!auth && connection.allowsAuth && transportOptions.forceAuth) {
-        const missingAuthError = Object.assign(
-          new Error("Authentication info was not provided"),
-          { code: "ENOAUTH" }
-        );
-
-        fail(missingAuthError);
 
         return;
       }

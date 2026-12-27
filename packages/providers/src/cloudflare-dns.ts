@@ -227,9 +227,14 @@ export const cloudflareDnsLayer = Layer.effect(
                 )
             );
 
-            const first = Option.isSome(parsed)
-              ? parsed.value.result[0]
-              : undefined;
+            if (Option.isNone(parsed)) {
+              return yield* new SendFailed({
+                detail: "Cloudflare DNS returned an unexpected zone list.",
+                reason: "failed",
+              });
+            }
+
+            const [first] = parsed.value.result;
 
             if (first !== undefined) {
               return {

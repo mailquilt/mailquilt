@@ -147,9 +147,14 @@ const decodeSignedWebhookResponse = Schema.decodeUnknownOption(
   SignedWebhookResponseSchema
 );
 
+const SENDGRID_DOMAINS_PAGE_SIZE = 50;
+
+const MAX_SENDGRID_DOMAIN_PAGES = 20;
+
 const SendGridWebhookItemSchema = Schema.Struct({
   email: Schema.optionalKey(Schema.String),
   event: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
   sg_event_id: Schema.optionalKey(Schema.String),
   sg_message_id: Schema.optionalKey(Schema.String),
   status: Schema.optionalKey(Schema.String),
@@ -205,6 +210,24 @@ const extractDkimSelectors = (dns: typeof WhitelabelDomainSchema.Type.dns) => {
   return selectors;
 };
 
+const classifySendGridDroppedKind = (reason: string | undefined) => {
+  const normalized = reason?.trim().toLowerCase() ?? "";
+
+  if (normalized.includes("spam report")) {
+    return "complaint" as const satisfies ProviderFeedback["kind"];
+  }
+
+  if (
+    normalized.includes("unsubscrib") ||
+    normalized.includes("maximum credits") ||
+    normalized.includes("credits exceeded")
+  ) {
+    return;
+  }
+
+  return "hard-bounce" as const satisfies ProviderFeedback["kind"];
+};
+
 const mapSendGridEventItem = (item: typeof SendGridWebhookItemSchema.Type) => {
   const eventId = item.sg_event_id?.trim() ?? "";
   const rawMessageId = item.sg_message_id ?? "";
@@ -221,7 +244,7 @@ const mapSendGridEventItem = (item: typeof SendGridWebhookItemSchema.Type) => {
   if (event === "spamreport") {
     kind = "complaint";
   } else if (event === "dropped") {
-    kind = "hard-bounce";
+    kind = classifySendGridDroppedKind(item.reason);
   } else if (event === "bounce") {
     const bounceType = item.type?.trim().toLowerCase();
     const status = item.status?.trim() ?? "";
@@ -600,44 +623,52 @@ export const sendGridProviderLayer = Layer.effect(
 
     const discoverAuthenticatedDomains = (apiKey: Redacted.Redacted<string>) =>
       Effect.gen(function* listDomains() {
-        const empty: readonly (typeof SendGridDiscoveredDomain.Type)[] = [];
-
-        const response = yield* executeInspectRequest(apiKey, (baseUrl) =>
-          HttpClientRequest.get(`${baseUrl}/v3/whitelabel/domains?limit=50`)
-        );
-
-        if (response.status < 200 || response.status >= 300) {
-          return empty;
-        }
-
-        const decoded = decodeWhitelabelDomainsResponse(response.text);
-
-        if (Option.isNone(decoded)) {
-          return empty;
-        }
-
         const discovered: (typeof SendGridDiscoveredDomain.Type)[] = [];
         const seen = new Set<string>();
 
-        for (const item of decoded.value) {
-          const rawDomain = item.domain?.trim();
+        for (let page = 0; page < MAX_SENDGRID_DOMAIN_PAGES; page += 1) {
+          const offset = page * SENDGRID_DOMAINS_PAGE_SIZE;
 
-          if (rawDomain === undefined || rawDomain.length === 0) {
-            continue;
+          const response = yield* executeInspectRequest(apiKey, (baseUrl) =>
+            HttpClientRequest.get(
+              `${baseUrl}/v3/whitelabel/domains?limit=${SENDGRID_DOMAINS_PAGE_SIZE}&offset=${offset}`
+            )
+          );
+
+          if (response.status < 200 || response.status >= 300) {
+            break;
           }
 
-          const domain = decodeDomainName(rawDomain);
+          const decoded = decodeWhitelabelDomainsResponse(response.text);
 
-          if (Option.isNone(domain) || seen.has(domain.value)) {
-            continue;
+          if (Option.isNone(decoded)) {
+            break;
           }
 
-          seen.add(domain.value);
-          discovered.push({
-            dkimSelectors: extractDkimSelectors(item.dns),
-            domain: domain.value,
-            verified: item.valid === true,
-          });
+          for (const item of decoded.value) {
+            const rawDomain = item.domain?.trim();
+
+            if (rawDomain === undefined || rawDomain.length === 0) {
+              continue;
+            }
+
+            const domain = decodeDomainName(rawDomain);
+
+            if (Option.isNone(domain) || seen.has(domain.value)) {
+              continue;
+            }
+
+            seen.add(domain.value);
+            discovered.push({
+              dkimSelectors: extractDkimSelectors(item.dns),
+              domain: domain.value,
+              verified: item.valid === true,
+            });
+          }
+
+          if (decoded.value.length < SENDGRID_DOMAINS_PAGE_SIZE) {
+            break;
+          }
         }
 
         return discovered;

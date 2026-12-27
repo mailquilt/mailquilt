@@ -29,6 +29,7 @@ import { MailAddress } from "@repo/domain";
 import { Cause, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import type { Dns } from "effect/net";
 
+import { isRateLimitBackendFailure } from "../rate-limiter-redis.ts";
 import type { SmtpRelaySettings } from "./config.ts";
 import { SmtpRelayConfig } from "./config.ts";
 import { MAX_SMTP_RELAY_RECIPIENTS, parseSmtpMessage } from "./mime-parser.ts";
@@ -474,6 +475,12 @@ export const startSmtpRelayServer = (options: {
               authFailLimit
             );
 
+            if (isRateLimitBackendFailure(decision)) {
+              return yield* Effect.fail(
+                new Error("Rate limiter backend unavailable")
+              );
+            }
+
             return !decision.allowed;
           })
         )
@@ -498,10 +505,18 @@ export const startSmtpRelayServer = (options: {
           Effect.gen(function* consumeAttempt() {
             const limiter = yield* RateLimiter;
 
-            return yield* limiter.consume(
+            const decision = yield* limiter.consume(
               `smtp-relay-auth-attempt:${ip}`,
               authAttemptLimit
             );
+
+            if (isRateLimitBackendFailure(decision)) {
+              return yield* Effect.fail(
+                new Error("Rate limiter backend unavailable")
+              );
+            }
+
+            return decision;
           })
         )
       );

@@ -484,20 +484,23 @@ const nextKitCursorOf = (
     | undefined,
   seenCursors: Set<string>
 ) => {
-  const nextCursor = pagination?.end_cursor ?? null;
+  if (pagination?.has_next_page !== true) {
+    return { kind: "end" as const };
+  }
 
-  if (
-    pagination?.has_next_page !== true ||
-    nextCursor === null ||
-    nextCursor === "" ||
-    seenCursors.has(nextCursor)
-  ) {
-    return null;
+  const nextCursor = pagination.end_cursor?.trim() ?? "";
+
+  if (nextCursor === "") {
+    return { kind: "missing" as const };
+  }
+
+  if (seenCursors.has(nextCursor)) {
+    return { kind: "repeated" as const };
   }
 
   seenCursors.add(nextCursor);
 
-  return nextCursor;
+  return { cursor: nextCursor, kind: "next" as const };
 };
 
 const listMailchimpSources = (
@@ -775,11 +778,27 @@ const listKitCollection = (
         );
       }
 
-      after = nextKitCursorOf(parsed.value.pagination, seenCursors);
+      const next = nextKitCursorOf(parsed.value.pagination, seenCursors);
 
-      if (after === null) {
+      if (next.kind === "missing") {
+        return yield* new LiveImportFailed({
+          detail: `Kit indicated more ${kind}s pages without providing an end_cursor.`,
+          reason: "failed",
+        });
+      }
+
+      if (next.kind === "repeated") {
+        return yield* new LiveImportFailed({
+          detail: `Kit returned the same ${kind}s pagination cursor twice.`,
+          reason: "failed",
+        });
+      }
+
+      if (next.kind === "end") {
         break;
       }
+
+      after = next.cursor;
     }
 
     return sources;
@@ -965,15 +984,33 @@ const pullKitContacts = (
         yield* checkPullRowAndByteCap(extractedRows.length, estimatedBytes);
       }
 
-      after =
-        subscribers.length === 0
-          ? null
-          : nextKitCursorOf(pagination, seenCursors);
-
-      if (after === null) {
+      if (subscribers.length === 0) {
         reachedEnd = true;
         break;
       }
+
+      const next = nextKitCursorOf(pagination, seenCursors);
+
+      if (next.kind === "missing") {
+        return yield* new InvalidCsvFile({
+          detail:
+            "Kit indicated more pages without providing a pagination cursor. Retry the import or upload a CSV export instead.",
+        });
+      }
+
+      if (next.kind === "repeated") {
+        return yield* new InvalidCsvFile({
+          detail:
+            "Kit returned the same pagination cursor twice. Retry the import or upload a CSV export instead.",
+        });
+      }
+
+      if (next.kind === "end") {
+        reachedEnd = true;
+        break;
+      }
+
+      after = next.cursor;
     }
 
     if (!reachedEnd) {

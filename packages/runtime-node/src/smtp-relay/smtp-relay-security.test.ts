@@ -36,6 +36,7 @@ import type { OrganizationId, ProviderConnection } from "@repo/domain";
 import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { Dns } from "effect/net";
 
+import { makeRateLimiterRedis } from "../rate-limiter-redis.ts";
 import type { SmtpRelaySettings } from "./config.ts";
 import { startSmtpRelayServer } from "./smtp-relay-server.ts";
 
@@ -825,6 +826,40 @@ describe("SMTP relay security regressions", () => {
             thirdAuthBlocked,
             "421 4.7.0 Too many authentication attempts"
           );
+        })
+      )
+  );
+
+  it.effect(
+    "answers 451 instead of 421 lockout when Redis rate limiter peek fails transiently",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* testRedisPeekFailureReturns451() {
+          const failingRedisLimiter = makeRateLimiterRedis({
+            eval: () => Promise.reject(new Error("redis connection lost")),
+            evalSha: () => Promise.reject(new Error("redis connection lost")),
+            openSubscriber: () => Effect.fail(new Error("unused")),
+            publish: () => Promise.reject(new Error("unused")),
+          });
+
+          const harness = yield* makeSecurityHarness({
+            rateLimiter: failingRedisLimiter,
+          });
+
+          const server = yield* startSmtpRelayServer({
+            config: defaultRelaySettings(),
+          }).pipe(Effect.provide(harness.servicesLayer));
+
+          const transcript = yield* Effect.promise(() =>
+            rawSmtpExchange(server.port, [
+              "EHLO outage.test\r\n",
+              authPlainLine(KEY_ORG_A),
+              "QUIT\r\n",
+            ])
+          );
+
+          assert.include(transcript, "451 4.3.0 Temporary local processing");
+          assert.notInclude(transcript, "421 4.7.0");
         })
       )
   );

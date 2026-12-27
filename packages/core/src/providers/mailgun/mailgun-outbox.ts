@@ -8,16 +8,18 @@ import {
   Redacted,
   Ref,
   Result,
-  Schema,
 } from "effect";
 import { Mac, SecureRandom } from "effect/crypto";
 import { Hex } from "effect/encoding";
 
-import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
 import type { OutgoingEmail } from "../provider-port.ts";
 import type { SendDeferred } from "../send-errors.ts";
-import { InvalidMailgunWebhook, MailgunProvider } from "./mailgun-provider.ts";
+import {
+  InvalidMailgunWebhook,
+  MailgunProvider,
+  parseMailgunWebhookPayload,
+} from "./mailgun-provider.ts";
 import type {
   MailgunConfiguredWebhooks,
   MailgunConfigureWebhooksInput,
@@ -67,87 +69,13 @@ const MAX_WEBHOOK_SKEW_SECONDS = 900;
 
 const MS_PER_SECOND = 1000;
 
-const MailgunWebhookBodySchema = Schema.fromJsonString(
-  Schema.Struct({
-    "event-data": Schema.Struct({
-      event: Schema.String,
-      id: Schema.String,
-      message: Schema.optionalKey(
-        Schema.Struct({
-          headers: Schema.optionalKey(
-            Schema.Struct({
-              "message-id": Schema.optionalKey(Schema.String),
-            })
-          ),
-        })
-      ),
-      severity: Schema.optionalKey(Schema.String),
-    }),
-    signature: Schema.Struct({
-      signature: Schema.String,
-      timestamp: Schema.Union([Schema.String, Schema.Number]),
-      token: Schema.String,
-    }),
-  })
-);
-
-const decodeMailgunWebhookBody = Schema.decodeUnknownOption(
-  MailgunWebhookBodySchema
-);
-
-const stripAngleBrackets = (value: string) =>
-  value.trim().replaceAll(/^<|>$/gu, "");
-
-const mapFeedbackEvent = (
-  event: string,
-  severity: string | undefined,
-  rawMessageId: string | undefined
-) => {
-  const providerMessageId =
-    rawMessageId === undefined ? "" : stripAngleBrackets(rawMessageId);
-
-  if (providerMessageId === "") {
-    return Option.none<ProviderFeedback>();
-  }
-
-  if (event === "failed" && severity === "permanent") {
-    return Option.some<ProviderFeedback>({
-      kind: "hard-bounce",
-      providerMessageId,
-    });
-  }
-
-  if (event === "failed" && severity === "temporary") {
-    return Option.some<ProviderFeedback>({
-      kind: "soft-bounce",
-      providerMessageId,
-    });
-  }
-
-  if (event === "complained") {
-    return Option.some<ProviderFeedback>({
-      kind: "complaint",
-      providerMessageId,
-    });
-  }
-
-  return Option.none<ProviderFeedback>();
-};
-
 const verifyWebhookWithWebCrypto = (
   mac: Mac.Mac["Service"],
   input: MailgunVerifyWebhookInput
 ) =>
   Effect.gen(function* verifyMailgunBody() {
-    const decoded = decodeMailgunWebhookBody(input.body);
-
-    if (Option.isNone(decoded)) {
-      return yield* new InvalidMailgunWebhook({
-        detail: "Mailgun webhook payload could not be decoded.",
-      });
-    }
-
-    const { "event-data": eventData, signature } = decoded.value;
+    const parsed = yield* parseMailgunWebhookPayload(input.body);
+    const { signature } = parsed;
     const timestampText = String(signature.timestamp).trim();
 
     if (!TIMESTAMP_PATTERN.test(timestampText)) {
@@ -210,21 +138,15 @@ const verifyWebhookWithWebCrypto = (
       });
     }
 
-    const eventId = eventData.id.trim();
-
-    if (eventId.length === 0) {
+    if (parsed.eventId.length === 0) {
       return yield* new InvalidMailgunWebhook({
         detail: "Mailgun webhook event-data.id is missing.",
       });
     }
 
     return {
-      eventId,
-      feedback: mapFeedbackEvent(
-        eventData.event,
-        eventData.severity,
-        eventData.message?.headers?.["message-id"]
-      ),
+      eventId: parsed.eventId,
+      feedback: parsed.feedback,
       timestamp: DateTime.makeUnsafe(timestampSeconds * MS_PER_SECOND),
       token: signature.token,
     } satisfies VerifiedMailgunWebhook;

@@ -40,14 +40,25 @@ end
 return {tonumber(raw), ttl}
 `;
 
-const failClosedDecision = (rule: RateLimitRule) =>
-  ({
+const backendFailureDecisions = new WeakSet<RateLimitDecision>();
+
+/** Returns true when a `RateLimitDecision` came from a Redis error or timeout rather than an actual limit hit. */
+export const isRateLimitBackendFailure = (decision: RateLimitDecision) =>
+  backendFailureDecisions.has(decision);
+
+const failClosedDecision = (rule: RateLimitRule) => {
+  const decision: RateLimitDecision = {
     allowed: false,
     limit: rule.max,
     remaining: 0,
     resetSeconds: 1,
     retryAfter: Duration.seconds(1),
-  }) satisfies RateLimitDecision;
+  };
+
+  backendFailureDecisions.add(decision);
+
+  return decision;
+};
 
 const parseFiniteReplyNumber = (value: string | number | null | undefined) => {
   if (Predicate.isNumber(value)) {

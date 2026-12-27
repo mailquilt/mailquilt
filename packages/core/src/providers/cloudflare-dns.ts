@@ -135,12 +135,26 @@ export const planCloudflareDnsChanges = (
 ) => {
   const normalizedDomain = normalizeName(sendingDomain);
   const actions: (typeof PlannedDnsAction.Type)[] = [];
+  const plannedByName = new Map<string, ExistingCloudflareDnsRecord[]>();
+
+  const recordsForName = (name: string) => {
+    const cached = plannedByName.get(name);
+
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const copied = [...(existingByName.get(name) ?? [])];
+    plannedByName.set(name, copied);
+
+    return copied;
+  };
 
   for (const record of desiredRecords) {
     const name = normalizeName(record.name);
     const priority = record.type === "MX" ? (record.priority ?? 10) : null;
     const normalizedDesired = normalizeContent(record.type, record.content);
-    const existing = existingByName.get(name) ?? [];
+    const existing = recordsForName(name);
 
     if (record.type === "MX" && name === normalizedDomain) {
       actions.push({
@@ -263,6 +277,14 @@ export const planCloudflareDnsChanges = (
       name,
       priority,
       reason: "Will create as DNS only (not proxied).",
+      type: record.type,
+    });
+
+    existing.push({
+      content: record.content,
+      id: `planned-${actions.length}`,
+      name,
+      priority: priority ?? undefined,
       type: record.type,
     });
   }
