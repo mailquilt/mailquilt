@@ -1,5 +1,5 @@
 import { Organization, RetryFailedJobInput } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,24 @@ const WEBHOOKS_URL = `*/api/organizations/${ADMIN_ORG.id}/outbound-webhooks`;
 const FAILED_JOBS_URL = `*/api/organizations/${ADMIN_ORG.id}/operations/failed-jobs`;
 
 const RETRY_JOB_URL = `*/api/organizations/${ADMIN_ORG.id}/operations/failed-jobs/retry`;
+
+const makeTestOutboundDelivery = (index: number) => ({
+  attemptCount: 1,
+  createdAt: NOW_ISO,
+  deliveredAt: NOW_ISO,
+  errorMessage: null,
+  eventType: "contact.created",
+  failedAt: null,
+  httpStatus: 200,
+  id: `owd_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+  maxAttempts: 5,
+  nextRetryAt: null,
+  responseSnippet: "OK",
+  status: "delivered",
+  updatedAt: NOW_ISO,
+  webhookId: "owh_01h455vb4pex5vsknk084sn02q",
+  webhookUrl: "https://hooks.fernhill.example/mailquilt",
+});
 
 describe(OutboundWebhooksTab, () => {
   it("lists endpoints, creates a new endpoint, and reveals the one-time whsec_ signing secret", async () => {
@@ -320,5 +338,118 @@ describe(OutboundWebhooksTab, () => {
         "Only an organization owner or admin can manage outbound webhooks and failed jobs."
       )
     ).resolves.toBeTruthy();
+  });
+
+  it("keeps CursorPager mounted while fetching and subtracts PAGE_SIZE when paging backward from a partial final page", async () => {
+    const page2Gate = Promise.withResolvers<undefined>();
+
+    const page1Deliveries = Array.from({ length: 50 }, (_, idx) =>
+      makeTestOutboundDelivery(idx + 1)
+    );
+
+    const page2Deliveries = Array.from({ length: 3 }, (_, idx) =>
+      makeTestOutboundDelivery(idx + 51)
+    );
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(WEBHOOKS_URL, () => HttpResponse.json([])),
+      http.get(FAILED_JOBS_URL, () => HttpResponse.json({ jobs: [] })),
+      http.get(`${WEBHOOKS_URL}/deliveries`, async ({ request }) => {
+        const url = new URL(request.url);
+
+        if (url.searchParams.get("after") !== null) {
+          await page2Gate.promise;
+
+          return HttpResponse.json({
+            deliveries: page2Deliveries,
+            nextCursor: null,
+            prevCursor: page2Deliveries[0]?.id ?? null,
+            total: 53,
+            totalCapped: false,
+          });
+        }
+
+        return HttpResponse.json({
+          deliveries: page1Deliveries,
+          nextCursor: page1Deliveries.at(-1)?.id ?? null,
+          prevCursor: null,
+          total: 53,
+          totalCapped: false,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <OutboundWebhooksTab initialView="deliveries" organization={ADMIN_ORG} />
+    );
+
+    await expect(screen.findByText(/1–50 of 53/u)).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    expect(
+      screen.getByRole("navigation", {
+        name: "Pages of outbound webhook deliveries",
+      })
+    ).toBeDefined();
+
+    page2Gate.resolve(undefined);
+
+    await expect(screen.findByText(/51–53 of 53/u)).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+
+    await expect(screen.findByText(/1–50 of 53/u)).resolves.toBeDefined();
+  });
+
+  it("returns focus to the row Delete button when cancelling DeleteOutboundWebhookDialog", async () => {
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(WEBHOOKS_URL, () =>
+        HttpResponse.json([
+          {
+            createdAt: NOW_ISO,
+            description: "CRM sync",
+            enabled: true,
+            events: ["contact.created"],
+            id: "owh_01h455vb4pex5vsknk084sn02q",
+            lastDeliveredAt: NOW_ISO,
+            lastDeliveryStatus: "delivered",
+            updatedAt: NOW_ISO,
+            url: "https://hooks.fernhill.example/mailquilt",
+          },
+        ])
+      ),
+      http.get(FAILED_JOBS_URL, () => HttpResponse.json({ jobs: [] }))
+    );
+
+    renderWithOrganizations(<OutboundWebhooksTab organization={ADMIN_ORG} />);
+
+    const menuButton = await screen.findByRole("button", {
+      name: "More actions for https://hooks.fernhill.example/mailquilt",
+    });
+
+    menuButton.focus();
+    fireEvent.click(menuButton);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete endpoint" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete outbound webhook",
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Delete outbound webhook" })
+      ).toBeNull();
+    });
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(menuButton);
+    });
   });
 });

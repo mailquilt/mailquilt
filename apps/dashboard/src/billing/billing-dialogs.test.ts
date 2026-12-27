@@ -332,4 +332,19 @@ describe("billing add-on validation schemas", () => {
       scaleWithExtra: "scale",
     });
   });
+
+  it("clears legacy extra volume blocks when high-volume verification has been revoked", () => {
+    const account = buildBillingAccount({
+      billingInterval: "monthly",
+      extraVolumeBlocks: 2,
+      highVolumeVerifiedAt: null,
+      monthlySendLimit: 30_000_000,
+      plan: "scale",
+      status: "active",
+    });
+
+    const state = resolveChangePlanState(account, "scale", "annual", null);
+
+    expect(state.nextExtraVolumeBlocks).toBe(0);
+  });
 });

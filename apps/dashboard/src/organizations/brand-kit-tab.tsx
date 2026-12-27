@@ -10,7 +10,7 @@ import {
   resolveBrandKitStyles,
 } from "@repo/domain";
 import type { BrandKit, Organization } from "@repo/domain";
-import { Result, Schema } from "effect";
+import { Predicate, Result, Schema } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
@@ -23,6 +23,201 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { useUpdateBrandKit } from "./organizations.tsx";
 
 const decodeBrandKit = Schema.decodeUnknownResult(BrandKitSchema);
+const standardBrandKit = Schema.toStandardSchemaV1(BrandKitSchema);
+
+const BRAND_KIT_FIELD_LABEL_MAP = new Map<string, string>([
+  ["accentColor", "Accent color"],
+  ["backgroundColor", "Background color"],
+  ["fontFamily", "Email font stack"],
+  ["footerAddress", "Brand footer line"],
+  ["logoUrl", "Logo URL"],
+  ["primaryColor", "Primary color"],
+  ["socialLinks", "Social links"],
+  ["textColor", "Body text color"],
+]);
+
+type BrandKitFieldKey =
+  | "accentColor"
+  | "backgroundColor"
+  | "footerAddress"
+  | "logoUrl"
+  | "primaryColor"
+  | "textColor"
+  | `socialLinks.${number}.label`
+  | `socialLinks.${number}.url`;
+
+interface BrandKitValidationError {
+  readonly field: BrandKitFieldKey | null;
+  readonly message: string;
+}
+
+interface BrandKitCandidate {
+  readonly accentColor: string;
+  readonly backgroundColor: string;
+  readonly fontFamily: BrandKit["fontFamily"];
+  readonly footerAddress: string | null;
+  readonly logoUrl: string | null;
+  readonly primaryColor: string;
+  readonly socialLinks: readonly {
+    readonly label: string;
+    readonly url: string;
+  }[];
+  readonly textColor: string;
+}
+
+const readIssueSegment = (
+  segment: PropertyKey | { readonly key: PropertyKey } | undefined
+) => {
+  if (Predicate.isObject(segment) && "key" in segment) {
+    return segment.key;
+  }
+
+  return segment;
+};
+
+const formatIssueFieldAndLabel = (
+  path: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined
+) => {
+  if (path === undefined || path.length === 0) {
+    return { field: null, label: null } satisfies {
+      readonly field: BrandKitFieldKey | null;
+      readonly label: string | null;
+    };
+  }
+
+  const first = readIssueSegment(path[0]);
+
+  if (
+    first === "logoUrl" ||
+    first === "primaryColor" ||
+    first === "accentColor" ||
+    first === "backgroundColor" ||
+    first === "textColor" ||
+    first === "footerAddress"
+  ) {
+    return {
+      field: first,
+      label: BRAND_KIT_FIELD_LABEL_MAP.get(first) ?? null,
+    } satisfies {
+      readonly field: BrandKitFieldKey | null;
+      readonly label: string | null;
+    };
+  }
+
+  if (first === "socialLinks" && path.length >= 3) {
+    const index = readIssueSegment(path[1]);
+    const leaf = readIssueSegment(path[2]);
+
+    if (Predicate.isNumber(index) && (leaf === "label" || leaf === "url")) {
+      return {
+        field: `socialLinks.${index}.${leaf}`,
+        label: `Social link ${index + 1} ${leaf === "url" ? "URL" : "label"}`,
+      } satisfies {
+        readonly field: BrandKitFieldKey | null;
+        readonly label: string | null;
+      };
+    }
+  }
+
+  if (Predicate.isString(first)) {
+    const knownLabel = BRAND_KIT_FIELD_LABEL_MAP.get(first) ?? null;
+
+    if (knownLabel !== null) {
+      return {
+        field: null,
+        label: knownLabel,
+      } satisfies {
+        readonly field: BrandKitFieldKey | null;
+        readonly label: string | null;
+      };
+    }
+  }
+
+  return { field: null, label: null } satisfies {
+    readonly field: BrandKitFieldKey | null;
+    readonly label: string | null;
+  };
+};
+
+const validateBrandKitDraft = (input: BrandKitCandidate) => {
+  const result = standardBrandKit["~standard"].validate(input);
+
+  if (result instanceof Promise || !("issues" in result) || !result.issues) {
+    return null;
+  }
+
+  const [firstIssue] = result.issues;
+
+  if (firstIssue === undefined) {
+    return {
+      field: null,
+      message: "Check your Brand Kit colors, logo URL, and social links.",
+    } satisfies BrandKitValidationError;
+  }
+
+  const { field, label } = formatIssueFieldAndLabel(firstIssue.path);
+
+  return {
+    field,
+    message:
+      label === null ? firstIssue.message : `${label}: ${firstIssue.message}`,
+  } satisfies BrandKitValidationError;
+};
+
+const focusBrandKitField = (
+  field: BrandKitFieldKey | null,
+  refs: {
+    readonly accent: React.RefObject<HTMLInputElement | null>;
+    readonly address: React.RefObject<HTMLInputElement | null>;
+    readonly bg: React.RefObject<HTMLInputElement | null>;
+    readonly logo: React.RefObject<HTMLInputElement | null>;
+    readonly primary: React.RefObject<HTMLInputElement | null>;
+    readonly social: React.RefObject<Map<string, HTMLInputElement>>;
+    readonly text: React.RefObject<HTMLInputElement | null>;
+  }
+) => {
+  if (field === null) {
+    return;
+  }
+
+  if (field === "logoUrl") {
+    refs.logo.current?.focus();
+
+    return;
+  }
+
+  if (field === "primaryColor") {
+    refs.primary.current?.focus();
+
+    return;
+  }
+
+  if (field === "accentColor") {
+    refs.accent.current?.focus();
+
+    return;
+  }
+
+  if (field === "backgroundColor") {
+    refs.bg.current?.focus();
+
+    return;
+  }
+
+  if (field === "textColor") {
+    refs.text.current?.focus();
+
+    return;
+  }
+
+  if (field === "footerAddress") {
+    refs.address.current?.focus();
+
+    return;
+  }
+
+  refs.social.current.get(field)?.focus();
+};
 
 const FIELD_CLASS =
   "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
@@ -84,13 +279,19 @@ const brandKitDraftEquals = (left: BrandKitDraft, right: BrandKitDraft) =>
 
 const ColorSwatchField = ({
   disabled,
+  errorId,
   id,
+  inputRef,
+  invalid,
   label,
   onChange,
   value,
 }: {
   readonly disabled: boolean;
+  readonly errorId: string;
   readonly id: string;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly invalid: boolean;
   readonly label: string;
   readonly onChange: (next: string) => void;
   readonly value: string;
@@ -112,15 +313,78 @@ const ColorSwatchField = ({
           value={safeSwatch}
         />
         <Input
+          aria-describedby={invalid ? errorId : undefined}
+          aria-invalid={invalid ? true : undefined}
           aria-label={label}
           className="h-9 w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
           disabled={disabled}
           id={id}
           onValueChange={onChange}
           placeholder="#111113"
+          ref={inputRef}
           value={value}
         />
       </div>
+    </div>
+  );
+};
+
+const buildBrandKitCandidate = (draft: BrandKitDraft) =>
+  ({
+    accentColor: draft.accentColor.trim(),
+    backgroundColor: draft.backgroundColor.trim(),
+    fontFamily: draft.fontFamily,
+    footerAddress:
+      draft.footerAddress.trim() === "" ? null : draft.footerAddress.trim(),
+    logoUrl: draft.logoUrl.trim() === "" ? null : draft.logoUrl.trim(),
+    primaryColor: draft.primaryColor.trim(),
+    socialLinks: draft.socialLinks
+      .filter((link) => link.label.trim() !== "" || link.url.trim() !== "")
+      .map((link) => ({
+        label: link.label.trim(),
+        url: link.url.trim(),
+      })),
+    textColor: draft.textColor.trim(),
+  }) satisfies BrandKitCandidate;
+
+const BrandKitFormFooter = ({
+  busy,
+  canManage,
+  formId,
+  hasBrandKit,
+  onReset,
+}: {
+  readonly busy: boolean;
+  readonly canManage: boolean;
+  readonly formId: string;
+  readonly hasBrandKit: boolean;
+  readonly onReset: () => void;
+}) => {
+  if (!canManage) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {hasBrandKit ? (
+        <Button
+          disabled={busy}
+          onClick={onReset}
+          type="button"
+          variant="secondary"
+        >
+          Reset defaults
+        </Button>
+      ) : null}
+      <BusyButton
+        busy={busy}
+        busyLabel="Saving…"
+        form={formId}
+        type="submit"
+        variant="primary"
+      >
+        Save brand kit
+      </BusyButton>
     </div>
   );
 };
@@ -145,6 +409,14 @@ export const BrandKitTab = ({
   const textId = useId();
   const logoId = useId();
   const addressId = useId();
+  const validationErrorId = useId();
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const primaryInputRef = useRef<HTMLInputElement>(null);
+  const accentInputRef = useRef<HTMLInputElement>(null);
+  const bgInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
+  const addressInputRef = useRef<HTMLInputElement>(null);
+  const socialInputRefs = useRef(new Map<string, HTMLInputElement>());
 
   const sourceDraft = useMemo(
     () => initialDraftFrom(organization.brandKit),
@@ -157,7 +429,30 @@ export const BrandKitTab = ({
   });
 
   const nextLinkKeyRef = useRef(0);
-  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const [validationError, setValidationError] =
+    useState<BrandKitValidationError | null>(null);
+
+  const updateDraft = (updater: (prev: BrandKitDraft) => BrandKitDraft) => {
+    setDraft(updater);
+    setValidationError(null);
+
+    if (update.isError && !update.isPending) {
+      update.reset();
+    }
+  };
+
+  const focusInvalidField = (field: BrandKitFieldKey | null) => {
+    focusBrandKitField(field, {
+      accent: accentInputRef,
+      address: addressInputRef,
+      bg: bgInputRef,
+      logo: logoInputRef,
+      primary: primaryInputRef,
+      social: socialInputRefs,
+      text: textInputRef,
+    });
+  };
 
   const previewBrandKit = useMemo<BrandKit>(() => {
     const validColor = (value: string, fallback: string) =>
@@ -236,28 +531,18 @@ export const BrandKitTab = ({
 
     setValidationError(null);
 
-    const parsed = decodeBrandKit({
-      accentColor: draft.accentColor.trim(),
-      backgroundColor: draft.backgroundColor.trim(),
-      fontFamily: draft.fontFamily,
-      footerAddress:
-        draft.footerAddress.trim() === "" ? null : draft.footerAddress.trim(),
-      logoUrl: draft.logoUrl.trim() === "" ? null : draft.logoUrl.trim(),
-      primaryColor: draft.primaryColor.trim(),
-      socialLinks: draft.socialLinks
-        .filter((link) => link.label.trim() !== "" || link.url.trim() !== "")
-        .map((link) => ({
-          label: link.label.trim(),
-          url: link.url.trim(),
-        })),
-      textColor: draft.textColor.trim(),
-    });
+    const candidate = buildBrandKitCandidate(draft);
+
+    const parsed = decodeBrandKit(candidate);
 
     if (Result.isFailure(parsed)) {
-      setValidationError(
-        parsed.failure.message.split("\n")[0] ??
-          "Check your Brand Kit colors, logo URL, and social links."
-      );
+      const nextError = validateBrandKitDraft(candidate) ?? {
+        field: null,
+        message: "Check your Brand Kit colors, logo URL, and social links.",
+      };
+
+      setValidationError(nextError);
+      focusInvalidField(nextError.field);
 
       return;
     }
@@ -288,7 +573,7 @@ export const BrandKitTab = ({
     index: number,
     patch: Partial<EditableSocialLink>
   ) => {
-    setDraft((prev) => ({
+    updateDraft((prev) => ({
       ...prev,
       socialLinks: prev.socialLinks.map((item, idx) =>
         idx === index ? { ...item, ...patch } : item
@@ -301,29 +586,13 @@ export const BrandKitTab = ({
       <SettingsSection
         about="Applied automatically as defaults in Markdown emails and visual starters. Every color must be a 6-digit hex value and links must use https://."
         footer={
-          canManage ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {organization.brandKit === null ? null : (
-                <Button
-                  disabled={update.isPending}
-                  onClick={handleReset}
-                  type="button"
-                  variant="secondary"
-                >
-                  Reset defaults
-                </Button>
-              )}
-              <BusyButton
-                busy={update.isPending}
-                busyLabel="Saving…"
-                form={formId}
-                type="submit"
-                variant="primary"
-              >
-                Save brand kit
-              </BusyButton>
-            </div>
-          ) : undefined
+          <BrandKitFormFooter
+            busy={update.isPending}
+            canManage={canManage}
+            formId={formId}
+            hasBrandKit={organization.brandKit !== null}
+            onReset={handleReset}
+          />
         }
         title="Brand identity"
       >
@@ -341,14 +610,23 @@ export const BrandKitTab = ({
               Logo URL (optional)
             </label>
             <Input
+              aria-describedby={
+                validationError?.field === "logoUrl"
+                  ? validationErrorId
+                  : undefined
+              }
+              aria-invalid={
+                validationError?.field === "logoUrl" ? true : undefined
+              }
               aria-label="Logo URL (optional)"
               className={FIELD_CLASS}
               disabled={!canManage}
               id={logoId}
               onValueChange={(logoUrl) =>
-                setDraft((prev) => ({ ...prev, logoUrl }))
+                updateDraft((prev) => ({ ...prev, logoUrl }))
               }
               placeholder="https://cdn.example.com/logo.png"
+              ref={logoInputRef}
               value={draft.logoUrl}
             />
             <p className="text-xs text-kumo-subtle">
@@ -360,37 +638,49 @@ export const BrandKitTab = ({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ColorSwatchField
               disabled={!canManage}
+              errorId={validationErrorId}
               id={primaryId}
+              inputRef={primaryInputRef}
+              invalid={validationError?.field === "primaryColor"}
               label="Primary color"
               onChange={(primaryColor) =>
-                setDraft((prev) => ({ ...prev, primaryColor }))
+                updateDraft((prev) => ({ ...prev, primaryColor }))
               }
               value={draft.primaryColor}
             />
             <ColorSwatchField
               disabled={!canManage}
+              errorId={validationErrorId}
               id={accentId}
+              inputRef={accentInputRef}
+              invalid={validationError?.field === "accentColor"}
               label="Accent color"
               onChange={(accentColor) =>
-                setDraft((prev) => ({ ...prev, accentColor }))
+                updateDraft((prev) => ({ ...prev, accentColor }))
               }
               value={draft.accentColor}
             />
             <ColorSwatchField
               disabled={!canManage}
+              errorId={validationErrorId}
               id={bgId}
+              inputRef={bgInputRef}
+              invalid={validationError?.field === "backgroundColor"}
               label="Background color"
               onChange={(backgroundColor) =>
-                setDraft((prev) => ({ ...prev, backgroundColor }))
+                updateDraft((prev) => ({ ...prev, backgroundColor }))
               }
               value={draft.backgroundColor}
             />
             <ColorSwatchField
               disabled={!canManage}
+              errorId={validationErrorId}
               id={textId}
+              inputRef={textInputRef}
+              invalid={validationError?.field === "textColor"}
               label="Body text color"
               onChange={(textColor) =>
-                setDraft((prev) => ({ ...prev, textColor }))
+                updateDraft((prev) => ({ ...prev, textColor }))
               }
               value={draft.textColor}
             />
@@ -406,7 +696,7 @@ export const BrandKitTab = ({
               );
 
               if (matched !== undefined) {
-                setDraft((prev) => ({
+                updateDraft((prev) => ({
                   ...prev,
                   fontFamily: matched,
                 }));
@@ -429,14 +719,23 @@ export const BrandKitTab = ({
               Brand footer line (optional)
             </label>
             <Input
+              aria-describedby={
+                validationError?.field === "footerAddress"
+                  ? validationErrorId
+                  : undefined
+              }
+              aria-invalid={
+                validationError?.field === "footerAddress" ? true : undefined
+              }
               aria-label="Brand footer line (optional)"
               className={FIELD_CLASS}
               disabled={!canManage}
               id={addressId}
               onValueChange={(footerAddress) =>
-                setDraft((prev) => ({ ...prev, footerAddress }))
+                updateDraft((prev) => ({ ...prev, footerAddress }))
               }
               placeholder="Acme Inc., 123 Main St, Austin, TX"
+              ref={addressInputRef}
               value={draft.footerAddress}
             />
           </div>
@@ -455,7 +754,7 @@ export const BrandKitTab = ({
                     nextLinkKeyRef.current += 1;
                     const newKey = `new-${nextLinkKeyRef.current}`;
 
-                    setDraft((prev) => ({
+                    updateDraft((prev) => ({
                       ...prev,
                       socialLinks: [
                         ...prev.socialLinks,
@@ -480,62 +779,99 @@ export const BrandKitTab = ({
               </p>
             ) : (
               <div className="flex flex-col gap-2">
-                {draft.socialLinks.map((link, index) => (
-                  <div
-                    className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_1fr_auto]"
-                    key={link.key}
-                  >
-                    <Input
-                      aria-label={`Social link ${index + 1} label`}
-                      className={FIELD_CLASS}
-                      disabled={!canManage}
-                      onValueChange={(label) =>
-                        updateSocialLink(index, { label })
-                      }
-                      placeholder="Website"
-                      value={link.label}
-                    />
-                    <Input
-                      aria-label={`Social link ${index + 1} URL`}
-                      className={FIELD_CLASS}
-                      disabled={!canManage}
-                      onValueChange={(url) => updateSocialLink(index, { url })}
-                      placeholder="https://example.com"
-                      value={link.url}
-                    />
-                    {canManage ? (
-                      <Button
-                        aria-label={`Remove social link ${index + 1}`}
-                        className="h-[38px] w-[38px] justify-center px-0 max-sm:h-11 max-sm:w-full max-sm:px-3 max-sm:text-base pointer-coarse:h-11 pointer-coarse:min-w-11"
-                        onClick={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            socialLinks: prev.socialLinks.filter(
-                              (_, idx) => idx !== index
-                            ),
-                          }))
+                {draft.socialLinks.map((link, index) => {
+                  const labelKey: BrandKitFieldKey = `socialLinks.${index}.label`;
+                  const urlKey: BrandKitFieldKey = `socialLinks.${index}.url`;
+                  const labelInvalid = validationError?.field === labelKey;
+                  const urlInvalid = validationError?.field === urlKey;
+
+                  return (
+                    <div
+                      className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_1fr_auto]"
+                      key={link.key}
+                    >
+                      <Input
+                        aria-describedby={
+                          labelInvalid ? validationErrorId : undefined
                         }
-                        size="sm"
-                        type="button"
-                        variant="ghost"
-                      >
-                        <TrashIcon
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-kumo-danger"
-                        />
-                        <span className="text-kumo-danger sm:hidden">
-                          Remove link
-                        </span>
-                      </Button>
-                    ) : null}
-                  </div>
-                ))}
+                        aria-invalid={labelInvalid ? true : undefined}
+                        aria-label={`Social link ${index + 1} label`}
+                        className={FIELD_CLASS}
+                        disabled={!canManage}
+                        onValueChange={(label) =>
+                          updateSocialLink(index, { label })
+                        }
+                        placeholder="Website"
+                        ref={(node) => {
+                          if (node === null) {
+                            socialInputRefs.current.delete(labelKey);
+                          } else {
+                            socialInputRefs.current.set(labelKey, node);
+                          }
+                        }}
+                        value={link.label}
+                      />
+                      <Input
+                        aria-describedby={
+                          urlInvalid ? validationErrorId : undefined
+                        }
+                        aria-invalid={urlInvalid ? true : undefined}
+                        aria-label={`Social link ${index + 1} URL`}
+                        className={FIELD_CLASS}
+                        disabled={!canManage}
+                        onValueChange={(url) =>
+                          updateSocialLink(index, { url })
+                        }
+                        placeholder="https://example.com"
+                        ref={(node) => {
+                          if (node === null) {
+                            socialInputRefs.current.delete(urlKey);
+                          } else {
+                            socialInputRefs.current.set(urlKey, node);
+                          }
+                        }}
+                        value={link.url}
+                      />
+                      {canManage ? (
+                        <Button
+                          aria-label={`Remove social link ${index + 1}`}
+                          className="h-[38px] w-[38px] justify-center px-0 max-sm:h-11 max-sm:w-full max-sm:px-3 max-sm:text-base pointer-coarse:h-11 pointer-coarse:min-w-11"
+                          onClick={() =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              socialLinks: prev.socialLinks.filter(
+                                (_, idx) => idx !== index
+                              ),
+                            }))
+                          }
+                          size="sm"
+                          type="button"
+                          variant="ghost"
+                        >
+                          <TrashIcon
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-kumo-danger"
+                          />
+                          <span className="text-kumo-danger sm:hidden">
+                            Remove link
+                          </span>
+                        </Button>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
 
           {validationError === null ? null : (
-            <Banner role="alert" title={validationError} variant="error" />
+            <div id={validationErrorId}>
+              <Banner
+                role="alert"
+                title={validationError.message}
+                variant="error"
+              />
+            </div>
           )}
 
           {update.isError ? (

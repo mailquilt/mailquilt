@@ -7,14 +7,14 @@ import {
 } from "@repo/domain";
 import type { Organization } from "@repo/domain";
 import { Option, Schema } from "effect";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { useUpdatePublicArchiveSettings } from "./organizations.tsx";
 
 const decodeSlug = Schema.decodeUnknownOption(PublicArchiveSlug);
@@ -68,22 +68,30 @@ const normalizePublicOrigin = (
 const CopyableUrlRow = ({
   label,
   onCopied,
+  onCopyFailed,
   openHref,
   url,
 }: {
   readonly label: string;
   readonly onCopied: () => void;
+  readonly onCopyFailed: () => void;
   readonly openHref?: string | undefined;
   readonly url: string;
 }) => {
   const handleCopy = () => {
     void (async () => {
       if (navigator.clipboard === undefined) {
+        onCopyFailed();
+
         return;
       }
 
-      await navigator.clipboard.writeText(url);
-      onCopied();
+      try {
+        await navigator.clipboard.writeText(url);
+        onCopied();
+      } catch {
+        onCopyFailed();
+      }
     })();
   };
 
@@ -148,6 +156,203 @@ const draftFromOrganization = (organization: Organization) =>
     title: organization.publicArchiveTitle ?? "",
   }) satisfies PublicArchiveDraft;
 
+const validatePublicArchiveDraft = (draft: PublicArchiveDraft) => {
+  const trimmedSlug = draft.slug.trim().toLowerCase();
+  const trimmedTitle = draft.title.trim();
+  const trimmedDescription = draft.description.trim();
+
+  if (draft.enabled && trimmedSlug.length === 0) {
+    return {
+      error: {
+        field: "slug" as const,
+        message: "Enter a URL slug before enabling the public archive.",
+      },
+      value: null,
+    };
+  }
+
+  let validatedSlug: string | null = null;
+
+  if (trimmedSlug.length > 0) {
+    const slugResult = decodeSlug(trimmedSlug);
+
+    if (Option.isNone(slugResult)) {
+      return {
+        error: {
+          field: "slug" as const,
+          message:
+            "Use 3 to 63 lowercase letters, numbers, or hyphens (not a reserved route name).",
+        },
+        value: null,
+      };
+    }
+
+    validatedSlug = slugResult.value;
+  }
+
+  let validatedTitle: string | null = null;
+
+  if (trimmedTitle.length > 0) {
+    const titleResult = decodeTitle(trimmedTitle);
+
+    if (Option.isNone(titleResult)) {
+      return {
+        error: {
+          field: "title" as const,
+          message: "Archive title must be at most 120 characters.",
+        },
+        value: null,
+      };
+    }
+
+    validatedTitle = titleResult.value;
+  }
+
+  let validatedDescription: string | null = null;
+
+  if (trimmedDescription.length > 0) {
+    const descResult = decodeDescription(trimmedDescription);
+
+    if (Option.isNone(descResult)) {
+      return {
+        error: {
+          field: "description" as const,
+          message: "Archive description must be at most 300 characters.",
+        },
+        value: null,
+      };
+    }
+
+    validatedDescription = descResult.value;
+  }
+
+  return {
+    error: null,
+    value: {
+      description: validatedDescription,
+      enabled: draft.enabled,
+      slug: validatedSlug,
+      title: validatedTitle,
+    },
+  };
+};
+
+const ArchiveMemberSummary = ({
+  onCopied,
+  onCopyFailed,
+  organization,
+  origin,
+}: {
+  readonly onCopied: (title: string) => void;
+  readonly onCopyFailed: () => void;
+  readonly organization: Organization;
+  readonly origin: string;
+}) => (
+  <SettingsSection
+    about="Publish selected sent campaigns to a server-rendered web archive with an RSS feed. Off by default."
+    title="Public web archive"
+  >
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-kumo-strong">
+        {organization.publicArchiveEnabled
+          ? `Enabled at /archive/${organization.publicArchiveSlug ?? ""}`
+          : "Public web archive is turned off."}
+      </p>
+      {organization.publicArchiveEnabled &&
+      organization.publicArchiveSlug !== null ? (
+        <div className="flex flex-col gap-3">
+          <CopyableUrlRow
+            label="Public archive URL"
+            onCopied={() => onCopied("Copied public archive URL")}
+            onCopyFailed={onCopyFailed}
+            openHref={`${origin}/archive/${organization.publicArchiveSlug}`}
+            url={`${origin}/archive/${organization.publicArchiveSlug}`}
+          />
+          <CopyableUrlRow
+            label="RSS 2.0 feed URL"
+            onCopied={() => onCopied("Copied RSS feed URL")}
+            onCopyFailed={onCopyFailed}
+            url={`${origin}/archive/${organization.publicArchiveSlug}/rss.xml`}
+          />
+        </div>
+      ) : null}
+      <p className="text-sm text-kumo-subtle">
+        Only an organization owner or admin can change public archive settings.
+      </p>
+    </div>
+  </SettingsSection>
+);
+
+const ArchiveSlugPreviewCard = ({
+  archiveUrl,
+  onCopied,
+  onCopyFailed,
+  openHref,
+  rssUrl,
+}: {
+  readonly archiveUrl: string | null;
+  readonly onCopied: (title: string) => void;
+  readonly onCopyFailed: () => void;
+  readonly openHref: string | undefined;
+  readonly rssUrl: string | null;
+}) => {
+  if (archiveUrl === null || rssUrl === null) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated p-4">
+      <CopyableUrlRow
+        label="Public archive URL"
+        onCopied={() => onCopied("Copied public archive URL")}
+        onCopyFailed={onCopyFailed}
+        openHref={openHref}
+        url={archiveUrl}
+      />
+      <CopyableUrlRow
+        label="RSS 2.0 feed URL"
+        onCopied={() => onCopied("Copied RSS feed URL")}
+        onCopyFailed={onCopyFailed}
+        url={rssUrl}
+      />
+    </div>
+  );
+};
+
+const ArchiveFieldNote = ({
+  error,
+  errorId,
+  helperId,
+  helperText,
+}: {
+  readonly error: string | null;
+  readonly errorId: string;
+  readonly helperId?: string;
+  readonly helperText?: React.ReactNode;
+}) => {
+  if (error !== null) {
+    return (
+      <p
+        className="text-xs font-medium text-kumo-danger"
+        id={errorId}
+        role="alert"
+      >
+        {error}
+      </p>
+    );
+  }
+
+  if (helperText === undefined || helperId === undefined) {
+    return null;
+  }
+
+  return (
+    <p className="text-xs text-kumo-subtle" id={helperId}>
+      {helperText}
+    </p>
+  );
+};
+
 /**
  * Organization Settings section configuring the opt-in server-rendered public
  * web archive (`/archive/:orgSlug`) and RSS 2.0 feed (`/archive/:orgSlug/rss.xml`).
@@ -162,14 +367,30 @@ export const PublicArchiveSection = ({
   const canManage = hasRole(organization.role, "admin");
   const update = useUpdatePublicArchiveSettings(organization.id);
   const toasts = useConfirmationToast();
+  const problemToast = useProblemToast("public-archive-copy");
   const formId = useId();
   const enableSwitchId = useId();
   const enableSwitchLabelId = useId();
   const slugInputId = useId();
   const slugLabelId = useId();
+  const slugHelperId = useId();
+  const slugErrorId = useId();
   const titleInputId = useId();
   const titleLabelId = useId();
+  const titleErrorId = useId();
   const descriptionInputId = useId();
+  const descriptionHelperId = useId();
+  const descriptionErrorId = useId();
+  const slugInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const descriptionInputRef = useRef<HTMLTextAreaElement>(null);
+
+  const reportCopyFailure = () => {
+    problemToast.show({
+      description: "Copy the URL from the box instead.",
+      title: "Couldn’t copy URL",
+    });
+  };
 
   const synced = useSyncedDraft(draftFromOrganization(organization), {
     isEqual: isSameArchiveDraft,
@@ -198,42 +419,30 @@ export const PublicArchiveSection = ({
 
   if (!canManage) {
     return (
-      <SettingsSection
-        about="Publish selected sent campaigns to a server-rendered web archive with an RSS feed. Off by default."
-        title="Public web archive"
-      >
-        <div className="flex flex-col gap-3">
-          <p className="text-sm text-kumo-strong">
-            {organization.publicArchiveEnabled
-              ? `Enabled at /archive/${organization.publicArchiveSlug ?? ""}`
-              : "Public web archive is turned off."}
-          </p>
-          {organization.publicArchiveEnabled &&
-          organization.publicArchiveSlug !== null ? (
-            <div className="flex flex-col gap-3">
-              <CopyableUrlRow
-                label="Public archive URL"
-                onCopied={() =>
-                  toasts.add({ title: "Copied public archive URL" })
-                }
-                openHref={`${origin}/archive/${organization.publicArchiveSlug}`}
-                url={`${origin}/archive/${organization.publicArchiveSlug}`}
-              />
-              <CopyableUrlRow
-                label="RSS 2.0 feed URL"
-                onCopied={() => toasts.add({ title: "Copied RSS feed URL" })}
-                url={`${origin}/archive/${organization.publicArchiveSlug}/rss.xml`}
-              />
-            </div>
-          ) : null}
-          <p className="text-sm text-kumo-subtle">
-            Only an organization owner or admin can change public archive
-            settings.
-          </p>
-        </div>
-      </SettingsSection>
+      <ArchiveMemberSummary
+        onCopied={(label) => toasts.add({ title: label })}
+        onCopyFailed={reportCopyFailure}
+        organization={organization}
+        origin={origin}
+      />
     );
   }
+
+  const focusValidationField = (field: "slug" | "title" | "description") => {
+    if (field === "slug") {
+      slugInputRef.current?.focus();
+
+      return;
+    }
+
+    if (field === "title") {
+      titleInputRef.current?.focus();
+
+      return;
+    }
+
+    descriptionInputRef.current?.focus();
+  };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -245,90 +454,42 @@ export const PublicArchiveSection = ({
     setValidationError(null);
     update.reset();
 
-    const trimmedSlug = slug.trim().toLowerCase();
-    const trimmedTitle = title.trim();
-    const trimmedDescription = description.trim();
+    const validated = validatePublicArchiveDraft(synced.draft);
 
-    if (enabled && trimmedSlug.length === 0) {
-      setValidationError({
-        field: "slug",
-        message: "Enter a URL slug before enabling the public archive.",
-      });
+    if (validated.error !== null) {
+      setValidationError(validated.error);
+      focusValidationField(validated.error.field);
 
       return;
     }
 
-    let validatedSlug: string | null = null;
-
-    if (trimmedSlug.length > 0) {
-      const slugResult = decodeSlug(trimmedSlug);
-
-      if (Option.isNone(slugResult)) {
-        setValidationError({
-          field: "slug",
-          message:
-            "Use 3 to 63 lowercase letters, numbers, or hyphens (not a reserved route name).",
+    update.mutate(validated.value, {
+      onSuccess: (saved) => {
+        synced.markSaved(draftFromOrganization(saved));
+        toasts.add({
+          title: saved.publicArchiveEnabled
+            ? "Saved public archive settings"
+            : "Disabled public web archive",
         });
-
-        return;
-      }
-
-      validatedSlug = slugResult.value;
-    }
-
-    let validatedTitle: string | null = null;
-
-    if (trimmedTitle.length > 0) {
-      const titleResult = decodeTitle(trimmedTitle);
-
-      if (Option.isNone(titleResult)) {
-        setValidationError({
-          field: "title",
-          message: "Archive title must be at most 120 characters.",
-        });
-
-        return;
-      }
-
-      validatedTitle = titleResult.value;
-    }
-
-    let validatedDescription: string | null = null;
-
-    if (trimmedDescription.length > 0) {
-      const descResult = decodeDescription(trimmedDescription);
-
-      if (Option.isNone(descResult)) {
-        setValidationError({
-          field: "description",
-          message: "Archive description must be at most 300 characters.",
-        });
-
-        return;
-      }
-
-      validatedDescription = descResult.value;
-    }
-
-    update.mutate(
-      {
-        description: validatedDescription,
-        enabled,
-        slug: validatedSlug,
-        title: validatedTitle,
       },
-      {
-        onSuccess: (saved) => {
-          synced.markSaved(draftFromOrganization(saved));
-          toasts.add({
-            title: saved.publicArchiveEnabled
-              ? "Saved public archive settings"
-              : "Disabled public web archive",
-          });
-        },
-      }
-    );
+    });
   };
+
+  const slugError =
+    validationError?.field === "slug" ? validationError.message : null;
+
+  const titleError =
+    validationError?.field === "title" ? validationError.message : null;
+
+  const descriptionError =
+    validationError?.field === "description" ? validationError.message : null;
+
+  const openHref =
+    archiveUrl !== null &&
+    organization.publicArchiveEnabled &&
+    organization.publicArchiveSlug === normalizedPreviewSlug
+      ? archiveUrl
+      : undefined;
 
   return (
     <SettingsSection
@@ -390,7 +551,8 @@ export const PublicArchiveSection = ({
             Archive slug
           </label>
           <Input
-            aria-invalid={validationError?.field === "slug" ? true : undefined}
+            aria-describedby={slugError === null ? slugHelperId : slugErrorId}
+            aria-invalid={slugError === null ? undefined : true}
             aria-labelledby={slugLabelId}
             autoCapitalize="none"
             autoComplete="off"
@@ -407,37 +569,30 @@ export const PublicArchiveSection = ({
               setValidationError(null);
             }}
             placeholder="acme-dispatch"
+            ref={slugInputRef}
             spellCheck={false}
             value={slug}
           />
-          <p className="text-xs text-kumo-subtle">
-            3 to 63 lowercase letters, numbers, and hyphens. Published at{" "}
-            <span className="mq-inline-mono">/archive/&lt;slug&gt;</span>.
-          </p>
+          <ArchiveFieldNote
+            error={slugError}
+            errorId={slugErrorId}
+            helperId={slugHelperId}
+            helperText={
+              <>
+                3 to 63 lowercase letters, numbers, and hyphens. Published at{" "}
+                <span className="mq-inline-mono">/archive/&lt;slug&gt;</span>.
+              </>
+            }
+          />
         </div>
 
-        {archiveUrl !== null && rssUrl !== null ? (
-          <div className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated p-4">
-            <CopyableUrlRow
-              label="Public archive URL"
-              onCopied={() =>
-                toasts.add({ title: "Copied public archive URL" })
-              }
-              openHref={
-                organization.publicArchiveEnabled &&
-                organization.publicArchiveSlug === normalizedPreviewSlug
-                  ? archiveUrl
-                  : undefined
-              }
-              url={archiveUrl}
-            />
-            <CopyableUrlRow
-              label="RSS 2.0 feed URL"
-              onCopied={() => toasts.add({ title: "Copied RSS feed URL" })}
-              url={rssUrl}
-            />
-          </div>
-        ) : null}
+        <ArchiveSlugPreviewCard
+          archiveUrl={archiveUrl}
+          onCopied={(label) => toasts.add({ title: label })}
+          onCopyFailed={reportCopyFailure}
+          openHref={openHref}
+          rssUrl={rssUrl}
+        />
 
         <div className="flex flex-col gap-1.5">
           <label
@@ -448,7 +603,8 @@ export const PublicArchiveSection = ({
             Archive title (optional)
           </label>
           <Input
-            aria-invalid={validationError?.field === "title" ? true : undefined}
+            aria-describedby={titleError === null ? undefined : titleErrorId}
+            aria-invalid={titleError === null ? undefined : true}
             aria-labelledby={titleLabelId}
             className="max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
             id={titleInputId}
@@ -463,8 +619,10 @@ export const PublicArchiveSection = ({
               setValidationError(null);
             }}
             placeholder={organization.name}
+            ref={titleInputRef}
             value={title}
           />
+          <ArchiveFieldNote error={titleError} errorId={titleErrorId} />
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -475,9 +633,12 @@ export const PublicArchiveSection = ({
             Archive description (optional)
           </label>
           <textarea
-            aria-invalid={
-              validationError?.field === "description" ? true : undefined
+            aria-describedby={
+              descriptionError === null
+                ? descriptionHelperId
+                : descriptionErrorId
             }
+            aria-invalid={descriptionError === null ? undefined : true}
             className="min-h-20 w-full rounded-lg border-0 bg-kumo-control px-3 py-2 text-base text-kumo-strong ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-kumo-focus max-sm:text-lg pointer-coarse:text-lg"
             id={descriptionInputId}
             maxLength={300}
@@ -491,21 +652,16 @@ export const PublicArchiveSection = ({
               setValidationError(null);
             }}
             placeholder="Weekly product updates and release notes."
+            ref={descriptionInputRef}
             value={description}
           />
-          <p className="text-xs text-kumo-subtle">
-            Shown on the archive index page and in your RSS 2.0 channel
-            description (up to 300 characters).
-          </p>
-        </div>
-
-        {validationError === null ? null : (
-          <Banner
-            role="alert"
-            title={validationError.message}
-            variant="error"
+          <ArchiveFieldNote
+            error={descriptionError}
+            errorId={descriptionErrorId}
+            helperId={descriptionHelperId}
+            helperText="Shown on the archive index page and in your RSS 2.0 channel description (up to 300 characters)."
           />
-        )}
+        </div>
 
         {update.isError ? (
           <Banner

@@ -822,6 +822,25 @@ export const useUpdateOnboardingGoal = (organizationId: OrganizationId) => {
   });
 };
 
+const invalidateCampaignPreviews = (
+  queryClient: QueryClient,
+  organizationId: OrganizationId
+) => {
+  void queryClient.invalidateQueries({
+    predicate: (query) => {
+      const [root, orgId, area, scope, , kind] = query.queryKey;
+
+      return (
+        root === "organizations" &&
+        orgId === organizationId &&
+        area === "campaigns" &&
+        scope === "one" &&
+        kind === "preview"
+      );
+    },
+  });
+};
+
 /**
  * Renames the Organization and writes the saved Organization into the cached
  * list immediately so the sidebar switcher and page headers reflect the new
@@ -842,6 +861,7 @@ export const useUpdateOrganizationName = (organizationId: OrganizationId) => {
     onSuccess: async (saved) => {
       await keep(saved);
       void invalidateAllBillingQueries(queryClient);
+      invalidateCampaignPreviews(queryClient, organizationId);
     },
   });
 };
@@ -865,19 +885,7 @@ export const useUpdatePostalAddress = (organizationId: OrganizationId) => {
       ),
     onSuccess: async (saved) => {
       await keep(saved);
-      void queryClient.invalidateQueries({
-        predicate: (query) => {
-          const [root, orgId, area, scope, , kind] = query.queryKey;
-
-          return (
-            root === "organizations" &&
-            orgId === organizationId &&
-            area === "campaigns" &&
-            scope === "one" &&
-            kind === "preview"
-          );
-        },
-      });
+      invalidateCampaignPreviews(queryClient, organizationId);
     },
   });
 };
@@ -904,19 +912,7 @@ export const useUpdateRecipientSettings = (organizationId: OrganizationId) => {
       ),
     onSuccess: async (saved) => {
       await keep(saved);
-      void queryClient.invalidateQueries({
-        predicate: (query) => {
-          const [root, orgId, area, scope, , kind] = query.queryKey;
-
-          return (
-            root === "organizations" &&
-            orgId === organizationId &&
-            area === "campaigns" &&
-            scope === "one" &&
-            kind === "preview"
-          );
-        },
-      });
+      invalidateCampaignPreviews(queryClient, organizationId);
     },
   });
 };
@@ -947,6 +943,7 @@ export const useUpdateTransactionalSettings = (
  * Organization immediately.
  */
 export const useUpdateBrandKit = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
   const keep = useKeepOrganization();
 
   return useMutation({
@@ -957,7 +954,10 @@ export const useUpdateBrandKit = (organizationId: OrganizationId) => {
           payload: { brandKit },
         })
       ),
-    onSuccess: (saved) => keep(saved),
+    onSuccess: async (saved) => {
+      await keep(saved);
+      invalidateCampaignPreviews(queryClient, organizationId);
+    },
   });
 };
 

@@ -182,4 +182,78 @@ describe(PublicArchiveSection, () => {
       "unsaved-edit"
     );
   });
+
+  it("links inline validation errors with aria-describedby and focuses the invalid field on submit", async () => {
+    server.use(organizationsHandler());
+
+    renderWithOrganizations(
+      <PublicArchiveSection
+        organization={ADMIN_ORG}
+        publicPagesOrigin="https://pages.mailquilt.test"
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("switch", {
+        name: "Enable public web archive and RSS feed",
+      })
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save archive settings" })
+    );
+
+    const slugInput = screen.getByLabelText("Archive slug");
+    const errorId = slugInput.getAttribute("aria-describedby");
+
+    expect(slugInput.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(slugInput);
+    expect(errorId).toBeTruthy();
+    expect(
+      errorId
+        ? document.querySelector(`#${CSS.escape(errorId)}`)?.textContent
+        : null
+    ).toBe("Enter a URL slug before enabling the public archive.");
+  });
+
+  it("shows a problem toast when clipboard copying is rejected", async () => {
+    server.use(organizationsHandler());
+
+    const originalClipboard = navigator.clipboard;
+
+    // oxlint-disable-next-line landmines-testing/no-test-doubles -- happy-dom has no API to force clipboard rejection.
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () => Promise.reject(new Error("Permission denied")),
+      },
+    });
+
+    try {
+      renderWithOrganizations(
+        <PublicArchiveSection
+          organization={MEMBER_ORG}
+          publicPagesOrigin="https://pages.mailquilt.test"
+        />
+      );
+
+      const copyButtons = await screen.findAllByRole("button", {
+        name: "Copy",
+      });
+
+      if (copyButtons[0] !== undefined) {
+        fireEvent.click(copyButtons[0]);
+      }
+
+      await expect(
+        screen.findByText("Couldn’t copy URL")
+      ).resolves.toBeDefined();
+    } finally {
+      // oxlint-disable-next-line landmines-testing/no-test-doubles -- restores navigator.clipboard after simulating denial.
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
+  });
 });

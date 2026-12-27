@@ -446,4 +446,65 @@ describe("Organization settings: Incoming webhooks tab", () => {
       ).toBeNull();
     });
   });
+
+  it("clears a webhook's toggle error banner when that webhook is deleted", async () => {
+    let deleted = false;
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(WEBHOOKS_URL, () =>
+        HttpResponse.json(deleted ? [] : [TYPEFORM_HOOK])
+      ),
+      http.put(`${WEBHOOKS_URL}/${TYPEFORM_HOOK.id}`, () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.delete(`${WEBHOOKS_URL}/${TYPEFORM_HOOK.id}`, () => {
+        deleted = true;
+
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="incoming-webhooks"
+        organization={ADMIN_ORG}
+      />
+    );
+
+    const toggle = await screen.findByRole("switch", {
+      name: "Enable Typeform waitlist signup",
+    });
+
+    fireEvent.click(toggle);
+
+    await expect(
+      screen.findByText("Mailquilt couldn’t update that webhook. Try again.")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "More actions for Typeform waitlist signup",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete webhook" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete incoming webhook",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete webhook" })
+    );
+
+    await expect(
+      screen.findByText("No incoming webhooks yet")
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText("Mailquilt couldn’t update that webhook. Try again.")
+    ).toBeNull();
+  });
 });

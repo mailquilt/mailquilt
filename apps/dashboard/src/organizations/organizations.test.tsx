@@ -21,6 +21,7 @@ import {
   useDeleteOrganization,
   useOrganizations,
   usePublishTrackingDomainCloudflareDns,
+  useUpdateBrandKit,
   useUpdateOrganizationName,
   useUpdatePostalAddress,
   useUpdateTrackingDomain,
@@ -455,5 +456,62 @@ describe("organizations", () => {
     await screen.findByText("Verify: success");
 
     expect(screen.getByText("Status: verified")).toBeDefined();
+  });
+
+  it("invalidates campaign preview queries after renaming the organization or updating its brand kit", async () => {
+    const queryClient = createTestQueryClient();
+
+    const previewKey = [
+      "organizations",
+      ACME_ID,
+      "campaigns",
+      "one",
+      "cmp_1",
+      "preview",
+    ] as const;
+
+    const PreviewHarness = () => {
+      const rename = useUpdateOrganizationName(ACME_ID);
+      const saveBrand = useUpdateBrandKit(ACME_ID);
+
+      return (
+        <div>
+          <button onClick={() => rename.mutate("Acme Updated")} type="button">
+            Rename org
+          </button>
+          <button onClick={() => saveBrand.mutate(null)} type="button">
+            Reset brand
+          </button>
+          <span>
+            {rename.isSuccess ? "renamed" : ""}
+            {saveBrand.isSuccess ? "branded" : ""}
+          </span>
+        </div>
+      );
+    };
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.put(`*/api/organizations/${ACME.id}/name`, () =>
+        HttpResponse.json({ ...ACME, name: "Acme Updated" })
+      ),
+      http.patch(`*/api/organizations/${ACME.id}/brand-kit`, () =>
+        HttpResponse.json({ ...ACME, brandKit: null })
+      )
+    );
+
+    queryClient.setQueryData(previewKey, { html: "<p>cached</p>" });
+    renderSignedIn(<PreviewHarness />, queryClient);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Rename org" }));
+    await screen.findByText(/renamed/u);
+
+    expect(queryClient.getQueryState(previewKey)?.isInvalidated).toBeTruthy();
+
+    queryClient.setQueryData(previewKey, { html: "<p>cached 2</p>" });
+    fireEvent.click(screen.getByRole("button", { name: "Reset brand" }));
+    await screen.findByText(/branded/u);
+
+    expect(queryClient.getQueryState(previewKey)?.isInvalidated).toBeTruthy();
   });
 });

@@ -689,4 +689,115 @@ describe(GlobalBillingBanner, () => {
       screen.queryByRole("link", { name: /Add extra|Review billing|Choose/u })
     ).toBeNull();
   });
+
+  it("shows primary Add 10M block link on usage_100 for verified Scale owners", async () => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              highVolumeVerifiedAt: "2026-12-01T00:00:00.000Z",
+              monthlySendLimit: 10_000_000,
+              plan: "scale",
+              status: "active",
+            },
+            {
+              usage: {
+                ...BASE_BILLING_USAGE_JSON,
+                alert100SentAt: "2026-12-20T00:00:00.000Z",
+                monthlyAllowance: 10_000_000,
+                sentCount: 10_000_000,
+                softBufferLimit: 11_000_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    const link = await screen.findByRole("link", { name: "Add 10M block" });
+
+    expect(link.getAttribute("href")).toBe("/billing");
+    expect(screen.queryByRole("link", { name: "Review billing" })).toBeNull();
+  });
+
+  it("surfaces organization_read_only instead of claiming sending continues on past_due excess organizations", async () => {
+    const account = buildBillingAccount({
+      graceEndsAt: DateTime.makeUnsafe("2026-12-30T00:00:00.000Z"),
+      isBillingAccountOwner: false,
+      organizationReadOnly: true,
+      ownerUserId: null,
+      plan: "agency",
+      status: "past_due",
+    });
+
+    expect(resolveGlobalBillingNotice(account, null)?.kind).toBe(
+      "organization_read_only"
+    );
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            graceEndsAt: "2026-12-30T00:00:00.000Z",
+            isBillingAccountOwner: false,
+            organizationReadOnly: true,
+            ownerUserId: null,
+            plan: "agency",
+            status: "past_due",
+          })
+        )
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("This organization is read-only")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(/Sending continues/u)).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Export contacts" }).getAttribute("href")
+    ).toBe("/contacts");
+    expect(screen.queryByRole("link", { name: "Update payment" })).toBeNull();
+  });
+
+  it("keeps Update payment beside Export contacts for owners on past_due excess organizations", async () => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            graceEndsAt: "2026-12-30T00:00:00.000Z",
+            isBillingAccountOwner: true,
+            organizationReadOnly: true,
+            plan: "agency",
+            status: "past_due",
+          })
+        )
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("This organization is read-only")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Export contacts" }).getAttribute("href")
+    ).toBe("/contacts");
+    expect(
+      screen.getByRole("link", { name: "Update payment" }).getAttribute("href")
+    ).toBe("/billing");
+  });
 });

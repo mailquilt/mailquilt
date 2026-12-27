@@ -20,6 +20,7 @@ import { SignedOutOnly } from "../layout/session-gates.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AcceptInvitationPage } from "./accept-invitation-page.tsx";
+import { organizationsQueryKey } from "./organizations.tsx";
 import {
   readPendingInvitationToken,
   savePendingInvitationToken,
@@ -48,7 +49,10 @@ const SignInStandIn = () => {
   );
 };
 
-const renderInvite = (token: string | undefined) => {
+const renderInvite = (
+  token: string | undefined,
+  queryClient = createTestQueryClient()
+) => {
   const root = createRootRoute({ component: Outlet });
 
   const router = createRouter({
@@ -73,7 +77,7 @@ const renderInvite = (token: string | undefined) => {
   });
 
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <LinkProvider component={RouterLink}>
         <Toasty>
           <RouterProvider router={router} />
@@ -665,5 +669,80 @@ describe("Accept invitation page", () => {
 
     releaseOrgs(undefined);
     await screen.findByText("Home landed");
+  });
+
+  it("inserts the joined organization into the cached organizations list immediately even when the query is inactive", async () => {
+    const joinedOrg = {
+      brandKit: null,
+      id: "org_01h455vb4pex5vsknk084sn02q",
+      legalFooter: null,
+      name: "Fernhill Coffee",
+      onboardingGoal: null,
+      ownBillingAccount: false,
+      postalAddress: null,
+      publicArchiveDescription: null,
+      publicArchiveEnabled: false,
+      publicArchiveSlug: null,
+      publicArchiveTitle: null,
+      recipientLocale: "en",
+      role: "admin",
+      suspendedAt: null,
+      suspendedReason: null,
+      trackingDomain: null,
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+      transactionalBodyRetentionDays: 30,
+    } as const;
+
+    const queryClient = createTestQueryClient();
+
+    queryClient.setQueryData(organizationsQueryKey("u1"), [
+      {
+        ...joinedOrg,
+        id: "org_01h455vb4pex5vsknk084sn000",
+        name: "Existing Org",
+      },
+    ]);
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s1", userId: "u1" },
+          user: {
+            email: "maya@fernhillcoffee.com",
+            id: "u1",
+            instanceAdmin: false,
+            name: "Maya",
+          },
+        })
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      ),
+      http.post("*/api/invitations/accept", () => HttpResponse.json(joinedOrg))
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-in-token", queryClient);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept invitation" })
+    );
+
+    await screen.findByText("Home landed");
+
+    const cached = queryClient.getQueryData<readonly { readonly id: string }[]>(
+      organizationsQueryKey("u1")
+    );
+
+    expect(cached?.map((org) => org.id)).toStrictEqual([
+      "org_01h455vb4pex5vsknk084sn000",
+      joinedOrg.id,
+    ]);
   });
 });

@@ -429,9 +429,11 @@ const resolveNextPlanAddOns = (
     ? account.extraOrganizations
     : 0;
 
-  const nextExtraVolumeBlocks = planSupportsExtraVolumeBlocks(selectedPlan)
-    ? account.extraVolumeBlocks
-    : 0;
+  const nextExtraVolumeBlocks =
+    planSupportsExtraVolumeBlocks(selectedPlan) &&
+    account.highVolumeVerifiedAt !== null
+      ? account.extraVolumeBlocks
+      : 0;
 
   let nextExtraBurstBlocks = planSupportsExtraBurstBlocks(selectedPlan)
     ? account.extraBurstBlocks
@@ -1355,6 +1357,29 @@ export const extraVolumeBlocksSchema = Schema.Struct({
   ),
 });
 
+const extraVolumeBlocksSchemaFor = (maxBlocks: number) =>
+  Schema.Struct({
+    blocks: Schema.String.check(
+      Schema.makeFilter(
+        (raw) => {
+          const parsed = parseNonNegativeInt(raw);
+
+          if (parsed === null || parsed > maxBlocks) {
+            return false;
+          }
+
+          return Schema.is(ExtraVolumeBlocks)(parsed);
+        },
+        {
+          message:
+            maxBlocks === 0
+              ? "High-volume verification is required for +10M blocks. Enter 0 to remove existing blocks."
+              : "Enter a whole number between 0 and 100.",
+        }
+      )
+    ),
+  });
+
 /** Dialog for adjusting extra 10M/month send-volume blocks on verified Scale/Agency accounts. */
 export const AdjustVolumeBlocksDialog = ({
   account,
@@ -1377,6 +1402,8 @@ export const AdjustVolumeBlocksDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const isVerified = account.highVolumeVerifiedAt !== null;
+  const maxVolumeBlocks = isVerified ? MAX_EXTRA_VOLUME_BLOCKS : 0;
 
   const baseSendsWithoutVolumeBlocks = monthlySendLimitFor({
     betaMonthlyLimit: null,
@@ -1395,7 +1422,7 @@ export const AdjustVolumeBlocksDialog = ({
 
       const parsed = parseNonNegativeInt(value.blocks);
 
-      if (parsed === null) {
+      if (parsed === null || parsed > maxVolumeBlocks) {
         return;
       }
 
@@ -1427,7 +1454,9 @@ export const AdjustVolumeBlocksDialog = ({
       );
     },
     validators: {
-      onSubmit: Schema.toStandardSchemaV1(extraVolumeBlocksSchema),
+      onSubmit: Schema.toStandardSchemaV1(
+        extraVolumeBlocksSchemaFor(maxVolumeBlocks)
+      ),
     },
   });
 
@@ -1522,11 +1551,15 @@ export const AdjustVolumeBlocksDialog = ({
           {(field) => (
             <QuantityStepperField
               busy={update.isPending}
-              description={`Number of additional 10M/month blocks above your ${formatCount(baseSendsWithoutVolumeBlocks)} allowance.`}
+              description={
+                isVerified
+                  ? `Number of additional 10M/month blocks above your ${formatCount(baseSendsWithoutVolumeBlocks)} allowance.`
+                  : "High-volume verification is required to keep or add +10M blocks. Set this to 0 to remove existing blocks."
+              }
               error={firstFieldErrorMessage(field.state.meta.errors)}
               inputRef={inputRef}
               label="Extra 10M blocks"
-              max={MAX_EXTRA_VOLUME_BLOCKS}
+              max={maxVolumeBlocks}
               min={0}
               name={field.name}
               onBlur={field.handleBlur}

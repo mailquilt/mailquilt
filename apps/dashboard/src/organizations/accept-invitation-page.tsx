@@ -5,6 +5,7 @@ import {
   NewPassword,
   PersonName,
 } from "@repo/domain";
+import type { Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -12,7 +13,11 @@ import { DateTime, Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
-import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import {
+  failedWithoutRealData,
+  loadingFirstTime,
+  updateQueryData,
+} from "../api.ts";
 import {
   authClient,
   PASSWORD_COMPROMISED_MESSAGE,
@@ -45,6 +50,7 @@ import {
 import {
   clearOrganizationForReauth,
   clearRemembered,
+  organizationsQueryKey,
   rememberOrganization,
 } from "./organizations.tsx";
 import {
@@ -622,10 +628,25 @@ export const AcceptInvitationPage = ({
 
           if (userId !== null) {
             rememberOrganization(userId, organization.id);
+            await updateQueryData<readonly Organization[]>(
+              queryClient,
+              organizationsQueryKey(userId),
+              (organizations = []) =>
+                organizations.some((org) => org.id === organization.id)
+                  ? organizations.map((org) =>
+                      org.id === organization.id ? organization : org
+                    )
+                  : [...organizations, organization]
+            );
           }
 
           await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ["organizations"] }),
+            queryClient.invalidateQueries({
+              queryKey:
+                userId === null
+                  ? ["organizations"]
+                  : organizationsQueryKey(userId),
+            }),
             queryClient.invalidateQueries({
               queryKey: ["invitations", "pending"],
             }),
@@ -677,11 +698,24 @@ export const AcceptInvitationPage = ({
 
                 if (currentUserId !== null) {
                   rememberOrganization(currentUserId, joined.id);
+                  await updateQueryData<readonly Organization[]>(
+                    queryClient,
+                    organizationsQueryKey(currentUserId),
+                    (organizations = []) =>
+                      organizations.some((org) => org.id === joined.id)
+                        ? organizations.map((org) =>
+                            org.id === joined.id ? joined : org
+                          )
+                        : [...organizations, joined]
+                  );
                 }
 
                 await Promise.all([
                   queryClient.invalidateQueries({
-                    queryKey: ["organizations"],
+                    queryKey:
+                      currentUserId === null
+                        ? ["organizations"]
+                        : organizationsQueryKey(currentUserId),
                   }),
                   queryClient.invalidateQueries({
                     queryKey: ["invitations", "pending"],

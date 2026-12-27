@@ -9,7 +9,12 @@ import type {
   ProviderWebhookDeliveryStatus,
   ProviderWebhookProvider,
 } from "@repo/domain";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { callApi } from "../api.ts";
 
@@ -201,6 +206,7 @@ export const useOutboundWebhookDeliveries = (
 ) =>
   useQuery({
     enabled,
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) => {
       const query: OutboundDeliveriesRequestQuery = {};
 
@@ -262,6 +268,7 @@ export const useProviderWebhookDeliveries = (
 ) =>
   useQuery({
     enabled,
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) => {
       const query: ProviderDeliveriesRequestQuery = {};
 

@@ -42,6 +42,7 @@ const errorDetailOf = (error: Error) => {
 export const TrackingDomainCloudflareDialog = ({
   finalFocus,
   hosted = false,
+  onApplied,
   onExited,
   onOpenChange,
   open,
@@ -50,6 +51,7 @@ export const TrackingDomainCloudflareDialog = ({
 }: {
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly hosted?: boolean;
+  readonly onApplied?: () => void;
   readonly onExited?: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
@@ -119,6 +121,7 @@ export const TrackingDomainCloudflareDialog = ({
             setToken("");
             setTokenVisible(false);
             setPreview(undefined);
+            onApplied?.();
             onOpenChange(false);
 
             if (result.organization.trackingDomainVerifiedAt !== null) {

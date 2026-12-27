@@ -40,12 +40,12 @@ const globalUsage100ActionLabel = (kind: UsageCtaKind) => {
     return "Upgrade to Pro";
   }
 
-  if (kind === "upgrade-to-scale") {
-    return "Upgrade to Scale";
-  }
-
   if (kind === "add-burst-block") {
     return "Add +1M burst";
+  }
+
+  if (kind === "add-volume-block") {
+    return "Add 10M block";
   }
 
   if (kind === "choose-trial-plan") {
@@ -134,6 +134,12 @@ export const resolveGlobalBillingNotice = (
   }
 
   if (account.status === "past_due") {
+    if (account.organizationReadOnly) {
+      return {
+        kind: "organization_read_only",
+      } satisfies GlobalBillingNotice;
+    }
+
     return {
       graceDaysLeft:
         account.graceEndsAt === null
@@ -451,17 +457,35 @@ const OverOrgLimitBanner = ({
   />
 );
 
-const OrganizationReadOnlyBanner = () => (
+const OrganizationReadOnlyBanner = ({
+  showUpdatePayment,
+}: {
+  readonly showUpdatePayment: boolean;
+}) => (
   <ShellBanner
     actions={
-      <LinkButton
-        className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
-        href="/contacts"
-        size="sm"
-        variant="secondary"
-      >
-        Export contacts
-      </LinkButton>
+      <>
+        <LinkButton
+          className={`text-kumo-strong ${
+            showUpdatePayment ? BANNER_ACTION_CLASS : BANNER_SINGLE_ACTION_CLASS
+          }`}
+          href="/contacts"
+          size="sm"
+          variant="secondary"
+        >
+          Export contacts
+        </LinkButton>
+        {showUpdatePayment ? (
+          <LinkButton
+            className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
+            href="/billing"
+            size="sm"
+            variant="secondary"
+          >
+            Update payment
+          </LinkButton>
+        ) : null}
+      </>
     }
     description="This organization exceeds the billing account’s plan limit. Sending and writes stay paused until the billing account owner updates the plan or removes excess organizations."
     role="alert"
@@ -473,6 +497,7 @@ const OrganizationReadOnlyBanner = () => (
 const OrganizationLimitBanner = ({
   canAddExtraOrgs,
   notice,
+  showUpdatePayment,
 }: {
   readonly canAddExtraOrgs: boolean;
   readonly notice:
@@ -484,9 +509,10 @@ const OrganizationLimitBanner = ({
     | {
         readonly kind: "organization_read_only";
       };
+  readonly showUpdatePayment: boolean;
 }) =>
   notice.kind === "organization_read_only" ? (
-    <OrganizationReadOnlyBanner />
+    <OrganizationReadOnlyBanner showUpdatePayment={showUpdatePayment} />
   ) : (
     <OverOrgLimitBanner
       canAddExtraOrgs={canAddExtraOrgs}
@@ -562,6 +588,19 @@ const AccountReadOnlyBanner = ({
     />
   );
 };
+
+const isOrganizationLimitNotice = (
+  notice: GlobalBillingNotice
+): notice is
+  | {
+      readonly excessCount: number;
+      readonly kind: "over_org_limit";
+      readonly limit: number;
+    }
+  | {
+      readonly kind: "organization_read_only";
+    } =>
+  notice.kind === "over_org_limit" || notice.kind === "organization_read_only";
 
 const HostedOrganizationBillingBanner = ({
   organization,
@@ -657,16 +696,14 @@ const HostedOrganizationBillingBanner = ({
     );
   }
 
-  if (
-    notice.kind === "over_org_limit" ||
-    notice.kind === "organization_read_only"
-  ) {
+  if (isOrganizationLimitNotice(notice)) {
     return (
       <OrganizationLimitBanner
         canAddExtraOrgs={
           isOwner && planSupportsExtraOrganizations(account.plan)
         }
         notice={notice}
+        showUpdatePayment={isOwner && account.status === "past_due"}
       />
     );
   }

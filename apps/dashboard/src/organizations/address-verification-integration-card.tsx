@@ -1115,7 +1115,11 @@ export const AddressVerificationIntegrationCard = ({
             onOpenDisconnect={() => openVendorDialog(disconnectDialog)}
             onOpenRotate={() => openVendorDialog(rotateDialog)}
             onSettingsChange={(patch) => {
-              if (update.isError) {
+              if (toggle.isError && !toggle.isPending) {
+                toggle.reset();
+              }
+
+              if (update.isError && !update.isPending) {
                 update.reset();
               }
 
