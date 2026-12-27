@@ -22,7 +22,8 @@ Mailquilt reads the `status` / `state` column on every row:
 
 | Kit status value | Disposition in Mailquilt | Result |
 | --- | --- | --- |
-| `active` / `subscribed` (or blank) | `subscribed` | Imported and subscribed to your selected target Lists. |
+| `active` / `subscribed` | `subscribed` | Imported and subscribed to your selected target Lists. |
+| Blank or unrecognized status | `non_subscribed` | Imported as a Contact with mapped custom fields and Tags, without subscribing to target Lists (fail-closed consent). |
 | `cancelled`, `canceled`, `unsubscribed`, `inactive` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (and Organization-wide **Opt-out** if **Also mark unsubscribed rows as organization-wide opt-out** is enabled). |
 | `bounced`, `hard_bounced`, `hard-bounce`, `hard bounce` | `hard_bounce` | Recorded as a non-removable `hard-bounce` **Suppression**. |
 | `complained`, `complaint`, `spam` | `complaint` | Recorded as a non-removable `complaint` **Suppression**. |

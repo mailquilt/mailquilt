@@ -483,6 +483,8 @@ describe(analyzeEmailPreflight, () => {
     const report = analyzeEmailPreflight({
       hasSystemUnsubscribeFooter: true,
       html: [
+        '<p><a href="{{ url }}">Dynamic</a></p>',
+        "<p><a href=\"{{ cta_url | default: 'https://example.com' }}\">Fallback</a></p>",
         '<p><a href="{% if vip %}https://vip.example{% else %}https://std.example{% endif %}">Portal</a></p>',
         '<p><a href="http://example.com/{% if vip %}vip{% endif %}">Legacy</a></p>',
       ].join("\n"),
@@ -492,6 +494,7 @@ describe(analyzeEmailPreflight, () => {
 
     const codes = new Set(report.issues.map((item) => item.code));
     assert.isFalse(codes.has("malformed_url"));
+    assert.isFalse(codes.has("unsafe_link_protocol"));
     assert.isTrue(codes.has("insecure_http_link"));
   });
 

@@ -30,7 +30,6 @@ import {
   GMAIL_CLIP_LIMIT_BYTES,
   GMAIL_CLIP_WARNING_BYTES,
 } from "./email-clip-meter.ts";
-import { isSafeUrlAttributeValue } from "./liquid-ast.ts";
 import { validateLiquidSyntax } from "./liquid-parser.ts";
 
 const PREFLIGHT_CATEGORIES = [
@@ -349,6 +348,20 @@ const inspectParsedLinkUrl = (
   }
 };
 
+const stripAsciiControlsAndSpace = (value: string) => {
+  let out = "";
+
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.codePointAt(index) ?? 0;
+
+    if (code > 0x20 && code !== 0x7f) {
+      out += value[index] ?? "";
+    }
+  }
+
+  return out;
+};
+
 const inspectLinkHref = (rawHref: string, acc: LinkAuditAccumulator) => {
   if (rawHref === "" || rawHref === "#") {
     acc.emptyHrefCount += 1;
@@ -361,15 +374,10 @@ const inspectLinkHref = (rawHref: string, acc: LinkAuditAccumulator) => {
   }
 
   const lowerHref = rawHref.toLowerCase();
-
-  if (!isSafeUrlAttributeValue(rawHref)) {
-    acc.unsafeProtocolSample ??= rawHref;
-
-    return;
-  }
+  const normalizedProtocolCheck = stripAsciiControlsAndSpace(lowerHref);
 
   for (const dangerous of DANGEROUS_PROTOCOLS) {
-    if (lowerHref.startsWith(dangerous)) {
+    if (normalizedProtocolCheck.startsWith(dangerous)) {
       acc.unsafeProtocolSample ??= rawHref;
 
       return;

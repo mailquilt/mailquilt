@@ -18,7 +18,8 @@ Mailquilt inspects the `status` / `state` column on every row:
 
 | listmonk status | Disposition in Mailquilt | Result |
 | --- | --- | --- |
-| `enabled` (or blank) | `subscribed` | Imported and subscribed to your selected target Lists. |
+| `enabled` | `subscribed` | Imported and subscribed to your selected target Lists. |
+| Blank or unrecognized status | `non_subscribed` | Imported as a Contact with mapped custom fields and Tags, without subscribing to target Lists (fail-closed consent). |
 | `blocklisted`, `blocked`, `blacklisted` | `opted_out` | Imported with an Organization-wide **Opt-out** (`opted_out_at`), blocking all future marketing Campaigns and Automations. |
 | `disabled`, `unsubscribed` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (and Organization-wide **Opt-out** if **Also mark unsubscribed rows as organization-wide opt-out** is enabled). |
 
