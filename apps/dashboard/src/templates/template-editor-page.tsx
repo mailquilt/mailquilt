@@ -125,6 +125,7 @@ import { estimatePlainText } from "./plain-text.ts";
 import { TemplateStatusLabel } from "./template-status.tsx";
 import {
   TemplateVariablesPanel,
+  TemplateVariablesSheet,
   toEditableVariables,
   validateEditableVariables,
 } from "./template-variables-panel.tsx";
@@ -517,7 +518,7 @@ type BuildPayloadResult =
   | {
       readonly ok: false;
       readonly error: string;
-      readonly kind: "mjml" | "validation";
+      readonly kind: "mjml" | "validation" | "variables";
     };
 
 const buildTemplatePayload = async ({
@@ -590,7 +591,7 @@ const buildTemplatePayload = async ({
 
     return {
       error: firstError,
-      kind: "validation",
+      kind: "variables",
       ok: false,
     } satisfies BuildPayloadResult;
   }
@@ -741,7 +742,7 @@ const FormatSwitcher = ({
         aria-pressed={format === option}
         className={`mq-press h-full cursor-pointer rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus pointer-coarse:text-base ${
           format === option
-            ? "bg-kumo-base text-kumo-strong shadow-xs ring-1 ring-kumo-line"
+            ? "bg-kumo-base text-kumo-strong shadow-xs ring-1 ring-kumo-line ring-inset"
             : "text-kumo-subtle hover:text-kumo-default"
         }`}
         key={option}
@@ -1282,8 +1283,10 @@ const CodeTemplatePane = ({
   overCap,
   publicPagesOrigin,
   requiredVariables,
+  showVariableValidation,
   subject,
   uploadImage,
+  variableValidationEpoch,
 }: {
   readonly compiledMjmlHtml: string;
   readonly contentBytes: number;
@@ -1305,6 +1308,7 @@ const CodeTemplatePane = ({
   readonly overCap: boolean;
   readonly publicPagesOrigin?: string | null;
   readonly requiredVariables: readonly EditableTemplateVariable[];
+  readonly showVariableValidation: boolean;
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -1312,6 +1316,7 @@ const CodeTemplatePane = ({
         options: { readonly signal: AbortSignal }
       ) => Promise<{ readonly url: string }>)
     | undefined;
+  readonly variableValidationEpoch: number;
 }) => {
   const isStacked = useMediaQuery(MAX_BELOW_LG_QUERY, false);
   const [rightTab, setRightTab] = useState<CodeWorkspaceRightTab>("preview");
@@ -1705,6 +1710,8 @@ const CodeTemplatePane = ({
     <TemplateVariablesPanel
       embedded
       onChange={onChangeVariables}
+      showAllValidation={showVariableValidation}
+      validationRevealEpoch={variableValidationEpoch}
       variables={requiredVariables}
     />
   );
@@ -2756,13 +2763,15 @@ const VisualTemplateWorkspace = ({
   onClearError,
   onError,
   onMountMeasure,
-  onToggleVariables,
+  onVariablesOpenChange,
   organizationName,
   overCap,
   requiredVariables,
+  showVariableValidation,
   subject,
   uploadImage,
   variablesOpen,
+  variableValidationEpoch,
 }: {
   readonly contentBytes: number;
   readonly documentValue: BlocksDocument;
@@ -2779,10 +2788,11 @@ const VisualTemplateWorkspace = ({
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
-  readonly onToggleVariables: () => void;
+  readonly onVariablesOpenChange: (open: boolean) => void;
   readonly organizationName: string;
   readonly overCap: boolean;
   readonly requiredVariables: readonly EditableTemplateVariable[];
+  readonly showVariableValidation: boolean;
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -2791,58 +2801,68 @@ const VisualTemplateWorkspace = ({
       ) => Promise<{ readonly url: string }>)
     | undefined;
   readonly variablesOpen: boolean;
-}) => (
-  <>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4 max-sm:py-3">
-      <SubjectFieldRow
-        className="sm:max-w-xl"
+  readonly variableValidationEpoch: number;
+}) => {
+  const variablesButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4 max-sm:py-3">
+        <SubjectFieldRow
+          className="sm:max-w-xl"
+          mergeTags={mergeTags}
+          onChangeSubject={onChangeSubject}
+          subject={subject}
+        />
+        <Button
+          aria-expanded={variablesOpen}
+          aria-haspopup="dialog"
+          className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          onClick={() => onVariablesOpenChange(!variablesOpen)}
+          ref={variablesButtonRef}
+          type="button"
+          variant="secondary"
+        >
+          {requiredVariables.length > 0
+            ? `Variables (${requiredVariables.length})`
+            : "Variables"}
+        </Button>
+      </div>
+      <VisualTemplatePane
+        documentValue={documentValue}
+        editorRef={editorRef}
+        instanceLoading={instanceLoading}
+        media={media}
         mergeTags={mergeTags}
-        onChangeSubject={onChangeSubject}
+        mode={mode}
+        onChangeDocument={onChangeDocument}
+        onClearError={onClearError}
+        onError={onError}
+        onMountMeasure={onMountMeasure}
+        organizationName={organizationName}
         subject={subject}
+        uploadImage={uploadImage}
       />
-      <Button
-        aria-expanded={variablesOpen}
-        className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-        onClick={onToggleVariables}
-        type="button"
-        variant="secondary"
-      >
-        {requiredVariables.length > 0
-          ? `Variables (${requiredVariables.length})`
-          : "Variables"}
-      </Button>
-    </div>
-    {variablesOpen ? (
-      <TemplateVariablesPanel
+      <div className="border-t border-kumo-hairline bg-kumo-base px-6 py-2 max-sm:px-4">
+        <TemplateBudgetIndicator
+          bytes={contentBytes}
+          format="visual"
+          mjmlHasError={false}
+          overCap={overCap}
+        />
+      </div>
+      <TemplateVariablesSheet
         onChange={onChangeVariables}
+        onOpenChange={onVariablesOpenChange}
+        open={variablesOpen}
+        showAllValidation={showVariableValidation}
+        triggerRef={variablesButtonRef}
+        validationRevealEpoch={variableValidationEpoch}
         variables={requiredVariables}
       />
-    ) : null}
-    <VisualTemplatePane
-      documentValue={documentValue}
-      editorRef={editorRef}
-      instanceLoading={instanceLoading}
-      media={media}
-      mergeTags={mergeTags}
-      mode={mode}
-      onChangeDocument={onChangeDocument}
-      onClearError={onClearError}
-      onError={onError}
-      onMountMeasure={onMountMeasure}
-      organizationName={organizationName}
-      subject={subject}
-      uploadImage={uploadImage}
-    />
-    <div className="border-t border-kumo-hairline bg-kumo-base px-6 py-2 max-sm:px-4">
-      <TemplateBudgetIndicator
-        bytes={contentBytes}
-        format="visual"
-        mjmlHasError={false}
-        overCap={overCap}
-      />
-    </div>
-  </>
-);
+    </>
+  );
+};
 
 const TemplateStudio = ({
   initial,
@@ -2882,6 +2902,8 @@ const TemplateStudio = ({
   const versionsDialog = useDialog();
   const rollbackDialog = useDialog();
   const [variablesOpen, setVariablesOpen] = useState(false);
+  const [showVariableValidation, setShowVariableValidation] = useState(false);
+  const [variableValidationEpoch, setVariableValidationEpoch] = useState(0);
 
   const [rollbackTarget, setRollbackTarget] =
     useState<TemplateVersionSummary | null>(null);
@@ -3062,10 +3084,12 @@ const TemplateStudio = ({
 
       if (fresh === null) {
         synced.reset();
+        setShowVariableValidation(false);
         clearErrors();
       } else {
         const freshDraft = studioDraftFromTemplate(fresh);
         synced.markSaved(freshDraft);
+        setShowVariableValidation(false);
         setPinnedRevision({ id: fresh.id, revision: fresh.revision });
         syncRenderedState(fresh);
 
@@ -3103,6 +3127,15 @@ const TemplateStudio = ({
     );
   }
 
+  const revealVariableValidation = () => {
+    setShowVariableValidation(true);
+    setVariableValidationEpoch((current) => current + 1);
+
+    if (format === "visual") {
+      setVariablesOpen(true);
+    }
+  };
+
   const handleSave = async () => {
     if (saving) {
       return;
@@ -3134,6 +3167,16 @@ const TemplateStudio = ({
           mjml.setWarnings([]);
         }
 
+        if (built.kind === "variables") {
+          revealVariableValidation();
+
+          if (format === "visual") {
+            setExporting(false);
+
+            return;
+          }
+        }
+
         setLocalError(built.error);
         setExporting(false);
 
@@ -3150,6 +3193,7 @@ const TemplateStudio = ({
 
       if (initial === null) {
         const created = await createTemplate.mutateAsync(built.payload);
+        setShowVariableValidation(false);
         guard.allowNextNavigation();
         setExporting(false);
         toast.add({ title: `Saved “${created.name}”.` });
@@ -3164,6 +3208,7 @@ const TemplateStudio = ({
         });
 
         setPinnedRevision({ id: updated.id, revision: updated.revision });
+        setShowVariableValidation(false);
 
         if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
           synced.markSaved(submittedDraft);
@@ -3208,6 +3253,14 @@ const TemplateStudio = ({
           mjml.setWarnings([]);
         }
 
+        if (built.kind === "variables") {
+          revealVariableValidation();
+
+          if (format === "visual") {
+            publishDialog.setOpen(false);
+          }
+        }
+
         return {
           message: built.error,
           ok: false,
@@ -3228,6 +3281,7 @@ const TemplateStudio = ({
       });
 
       setPinnedRevision({ id: saved.id, revision: saved.revision });
+      setShowVariableValidation(false);
 
       if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
         synced.markSaved(submittedDraft);
@@ -3242,6 +3296,7 @@ const TemplateStudio = ({
     });
 
     setPinnedRevision({ id: published.id, revision: published.revision });
+    setShowVariableValidation(false);
 
     toast.add({
       title: `Published v${published.publishedVersionNumber ?? 1} of “${published.name}”.`,
@@ -3277,6 +3332,16 @@ const TemplateStudio = ({
         onCopyId={handleCopyId}
         onOpenPublish={() => {
           clearErrors();
+
+          if (
+            format === "visual" &&
+            validateEditableVariables(requiredVariables).size > 0
+          ) {
+            revealVariableValidation();
+
+            return;
+          }
+
           publishDialog.setOpen(true);
         }}
         onOpenVersions={() => {
@@ -3297,6 +3362,11 @@ const TemplateStudio = ({
             format={format}
             onChange={(next) => {
               setFormat(next);
+
+              if (next !== "visual") {
+                setVariablesOpen(false);
+              }
+
               clearErrors();
             }}
           />
@@ -3350,13 +3420,15 @@ const TemplateStudio = ({
           onClearError={clearErrors}
           onError={(reason) => setLocalError(reason)}
           onMountMeasure={initial === null ? budget.measureNow : undefined}
-          onToggleVariables={() => setVariablesOpen((current) => !current)}
+          onVariablesOpenChange={setVariablesOpen}
           organizationName={organization.name}
           overCap={budget.overCap}
           requiredVariables={requiredVariables}
+          showVariableValidation={showVariableValidation}
           subject={subject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
           variablesOpen={variablesOpen}
+          variableValidationEpoch={variableValidationEpoch}
         />
       ) : (
         <CodeTemplatePane
@@ -3393,8 +3465,10 @@ const TemplateStudio = ({
           overCap={budget.overCap}
           publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
           requiredVariables={requiredVariables}
+          showVariableValidation={showVariableValidation}
           subject={subject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
+          variableValidationEpoch={variableValidationEpoch}
         />
       )}
       <UnsavedChangesDialog guard={guard} />
@@ -3414,6 +3488,7 @@ const TemplateStudio = ({
           const restoredDraft = studioDraftFromTemplate(updated);
           setDraft(restoredDraft);
           synced.markSaved(restoredDraft);
+          setShowVariableValidation(false);
           setPinnedRevision({ id: updated.id, revision: updated.revision });
           syncRenderedState(updated);
           clearErrors();
