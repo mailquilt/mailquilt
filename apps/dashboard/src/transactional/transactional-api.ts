@@ -7,12 +7,7 @@ import type {
   TransactionalMessageId,
   TransactionalMessagePage,
 } from "@repo/domain";
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
 import type { DateTime } from "effect";
@@ -84,7 +79,11 @@ export const useTransactionalPage = (
 
   return useQuery({
     enabled: options?.enabled ?? true,
-    placeholderData: keepPreviousData,
+    placeholderData: (
+      previousData: TransactionalMessagePage | undefined,
+      previousQuery
+    ) =>
+      previousQuery?.queryKey[1] === organizationId ? previousData : undefined,
     queryFn: ({ signal }) =>
       callApi(
         (client) =>

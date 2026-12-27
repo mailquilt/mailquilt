@@ -89,6 +89,7 @@ export const SetupPage = () => {
         <Checkbox
           aria-describedby={telemetryDescId}
           checked={telemetryEnabled}
+          disabled={setUp.isPending}
           label="Send anonymous usage telemetry"
           onCheckedChange={setTelemetryEnabled}
         />

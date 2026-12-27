@@ -10,11 +10,17 @@ import { DateTime, Effect, Layer, Option } from "effect";
 
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { Telemetry } from "../observability/telemetry-port.ts";
+import { CurrentMembership } from "../organizations/current-membership.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
 import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../queue/queue.ts";
-import { Campaigns, createCampaign, pauseCampaign } from "./campaigns.ts";
+import {
+  Campaigns,
+  createCampaign,
+  pauseCampaign,
+  preflightCampaign,
+} from "./campaigns.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
@@ -189,6 +195,60 @@ describe("campaign pause transitions and branded Markdown size guard", () => {
         );
 
         assert.strictEqual(err._tag, "InvalidTemplateContent");
+      })
+  );
+
+  it.effect(
+    "excludes unverified trackingDomain and includes verified trackingDomain in preflightCampaign",
+    () =>
+      Effect.gen(function* testPreflightTrackingDomain() {
+        const customDomain = "very-long-custom-tracking-domain.acme.example";
+
+        const campaign = {
+          ...makeCampaign("draft"),
+          html: '<p>Read more at <a href="https://acme.example/offer">our offer</a>.</p>',
+          trackClicks: true,
+          trackOpens: true,
+        };
+
+        const runPreflight = (organization: Organization) =>
+          preflightCampaign(CAMPAIGN_ID, {}).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(CurrentMembership, {
+                  actor: "member",
+                  role: "owner",
+                }),
+                Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+                Layer.mock(Campaigns, {
+                  get: () => Effect.succeed(campaign),
+                }),
+                Layer.mock(Organizations, {
+                  current: Effect.succeed(organization),
+                })
+              )
+            )
+          );
+
+        const withoutDomain = yield* runPreflight(ORG_WITH_BRAND_KIT);
+
+        const withUnverifiedDomain = yield* runPreflight({
+          ...ORG_WITH_BRAND_KIT,
+          trackingDomain: customDomain,
+          trackingDomainVerifiedAt: null,
+        });
+
+        const withVerifiedDomain = yield* runPreflight({
+          ...ORG_WITH_BRAND_KIT,
+          trackingDomain: customDomain,
+          trackingDomainVerifiedAt: NOW,
+        });
+
+        assert.deepStrictEqual(withUnverifiedDomain.size, withoutDomain.size);
+        assert.isAbove(
+          withVerifiedDomain.size.estimatedDeliveredBytes,
+          withoutDomain.size.estimatedDeliveredBytes
+        );
       })
   );
 });

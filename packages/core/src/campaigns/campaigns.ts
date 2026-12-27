@@ -1155,7 +1155,10 @@ export const preflightCampaign = (
         : null,
       subject: request.subject ?? campaign.subject,
       trackClicks: request.trackClicks ?? campaign.trackClicks,
-      trackingDomain: organization.trackingDomain,
+      trackingDomain:
+        organization.trackingDomainVerifiedAt === null
+          ? null
+          : organization.trackingDomain,
       trackOpens: request.trackOpens ?? campaign.trackOpens,
     });
   });
