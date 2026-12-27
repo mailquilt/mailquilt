@@ -224,6 +224,8 @@ export const MAX_QUEUE_POOL_MAX = 50;
 
 export const DEFAULT_QUEUE_LISTEN_NOTIFY = true;
 
+export const BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS = 30;
+
 const MARGIN_SECONDS = 300;
 
 const MINUTE_SECONDS = 60;
@@ -958,18 +960,20 @@ const toUpdateQueueOptions = (
     | (typeof CAMPAIGN_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof WEBHOOK_FEEDBACK_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof OUTBOUND_WEBHOOKS_QUEUE_OPTIONS & { readonly notify: boolean })
-    | typeof CAMPAIGN_QUEUE_OPTIONS
-    | typeof MAINTENANCE_QUEUE_OPTIONS
-    | typeof POLL_SES_HEALTH_QUEUE_OPTIONS
-    | typeof SES_HEALTH_SCHEDULER_QUEUE_OPTIONS
-    | typeof POLL_SMTP_BOUNCES_QUEUE_OPTIONS
-    | typeof SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS
-    | typeof PRUNE_SNS_MESSAGES_QUEUE_OPTIONS
+    | (typeof POLL_SES_HEALTH_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof SES_HEALTH_SCHEDULER_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof POLL_SMTP_BOUNCES_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS & {
+        readonly notify: boolean;
+      })
+    | (typeof PRUNE_SNS_MESSAGES_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof MAINTENANCE_QUEUE_OPTIONS & { readonly notify: boolean })
 ) =>
   "policy" in options
     ? {
         deleteAfterSeconds: options.deleteAfterSeconds,
         heartbeatSeconds: options.heartbeatSeconds,
+        notify: options.notify,
         retryBackoff: options.retryBackoff,
         retryDelay: options.retryDelay,
         retryDelayMax: options.retryDelayMax,
@@ -1045,13 +1049,34 @@ export const acquireBoss = <T extends BossLifecycle>(
           OUTBOUND_WEBHOOKS_QUEUE,
           { ...OUTBOUND_WEBHOOKS_QUEUE_OPTIONS, notify: listenNotify },
         ],
-        [POLL_SES_HEALTH_QUEUE, POLL_SES_HEALTH_QUEUE_OPTIONS],
-        [SES_HEALTH_SCHEDULER_QUEUE, SES_HEALTH_SCHEDULER_QUEUE_OPTIONS],
-        [POLL_SMTP_BOUNCES_QUEUE, POLL_SMTP_BOUNCES_QUEUE_OPTIONS],
-        [SMTP_BOUNCE_SCHEDULER_QUEUE, SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS],
-        [PRUNE_SNS_MESSAGES_QUEUE, PRUNE_SNS_MESSAGES_QUEUE_OPTIONS],
-        [LEGACY_MESSAGES_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
-        [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
+        [
+          POLL_SES_HEALTH_QUEUE,
+          { ...POLL_SES_HEALTH_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          SES_HEALTH_SCHEDULER_QUEUE,
+          { ...SES_HEALTH_SCHEDULER_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          POLL_SMTP_BOUNCES_QUEUE,
+          { ...POLL_SMTP_BOUNCES_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          SMTP_BOUNCE_SCHEDULER_QUEUE,
+          { ...SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          PRUNE_SNS_MESSAGES_QUEUE,
+          { ...PRUNE_SNS_MESSAGES_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          LEGACY_MESSAGES_QUEUE,
+          { ...CAMPAIGN_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          MAINTENANCE_QUEUE,
+          { ...MAINTENANCE_QUEUE_OPTIONS, notify: listenNotify },
+        ],
       ] as const,
       ([name, queueOptions]) => {
         const createQueue = Effect.promise(() =>
@@ -2359,12 +2384,17 @@ export const makeQueueWorkersLive = (options?: {
         }).pipe(Effect.ignore)
       );
 
+      const backgroundPollingIntervalSeconds =
+        options?.pollingIntervalSeconds ??
+        BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS;
+
       const registerMessageWorker = (
         queueName: string,
         workerOptions: {
           readonly burstWhenBatchFull?: boolean;
           readonly localConcurrency: number;
           readonly localGroupConcurrency?: number;
+          readonly pollingIntervalSeconds?: number | undefined;
         }
       ) =>
         Effect.promise(() =>
@@ -2372,7 +2402,9 @@ export const makeQueueWorkersLive = (options?: {
             queueName,
             workOptionsFor({
               ...workerOptions,
-              pollingIntervalSeconds: options?.pollingIntervalSeconds,
+              pollingIntervalSeconds:
+                workerOptions.pollingIntervalSeconds ??
+                options?.pollingIntervalSeconds,
             }),
             async (jobs) => {
               await Promise.all(
@@ -2449,6 +2481,7 @@ export const makeQueueWorkersLive = (options?: {
           POLL_SES_HEALTH_QUEUE_GROUP_CONCURRENCY,
           POLL_SES_HEALTH_QUEUE_CONCURRENCY
         ),
+        pollingIntervalSeconds: backgroundPollingIntervalSeconds,
       });
       yield* registerMessageWorker(POLL_SMTP_BOUNCES_QUEUE, {
         burstWhenBatchFull: true,
@@ -2457,9 +2490,11 @@ export const makeQueueWorkersLive = (options?: {
           POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
           POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY
         ),
+        pollingIntervalSeconds: backgroundPollingIntervalSeconds,
       });
       yield* registerMessageWorker(LEGACY_MESSAGES_QUEUE, {
         localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
+        pollingIntervalSeconds: backgroundPollingIntervalSeconds,
       });
 
       const sesHealthSchedulerId = yield* Effect.promise(() =>
@@ -2468,7 +2503,7 @@ export const makeQueueWorkersLive = (options?: {
           workOptionsFor({
             burstWhenBatchFull: true,
             localConcurrency: SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY,
-            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            pollingIntervalSeconds: backgroundPollingIntervalSeconds,
           }),
           async (jobs) => {
             await Promise.all(
@@ -2510,7 +2545,7 @@ export const makeQueueWorkersLive = (options?: {
           workOptionsFor({
             burstWhenBatchFull: true,
             localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
-            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            pollingIntervalSeconds: backgroundPollingIntervalSeconds,
           }),
           async (jobs) => {
             await Promise.all(
@@ -2552,7 +2587,7 @@ export const makeQueueWorkersLive = (options?: {
           workOptionsFor({
             burstWhenBatchFull: true,
             localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
-            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            pollingIntervalSeconds: backgroundPollingIntervalSeconds,
           }),
           async (jobs) => {
             await Promise.all(
@@ -2594,7 +2629,7 @@ export const makeQueueWorkersLive = (options?: {
           workOptionsFor({
             burstWhenBatchFull: true,
             localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
-            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            pollingIntervalSeconds: backgroundPollingIntervalSeconds,
           }),
           async (jobs) => {
             await Promise.all(

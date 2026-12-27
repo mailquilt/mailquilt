@@ -40,7 +40,7 @@ To enable hosted/operator variables—or advanced overrides (`STORAGE_LOCAL_DIR`
 | `DATABASE_POOL_MAX` | No | `25` | Maximum connections in the application PostgreSQL pool (`2`–`200`). |
 | `DATABASE_POOL_MIN` | No | `2` | Minimum warm connections in the application PostgreSQL pool (`0`–`50`, must be `<= DATABASE_POOL_MAX`). |
 | `QUEUE_POOL_MAX` | No | `5` (`10` on `compose.cloud.yaml` `worker`) | Maximum connections in the `pg-boss` SQL pool (`2`–`50`; unused on `MAILQUILT_RUNTIME_MODE=api`, which shares the pooled application client). |
-| `QUEUE_LISTEN_NOTIFY` | No | `true` | Enables PostgreSQL `LISTEN`/`NOTIFY` wakeups for active delivery queues. When `DATABASE_DIRECT_URL` is configured, `pg-boss` routes directly to PostgreSQL so `QUEUE_LISTEN_NOTIFY` can stay `true`; set `false` only to force polling instead of `LISTEN`/`NOTIFY` (it does not remove the `DATABASE_DIRECT_URL` requirement when `DATABASE_PREPARE=false`). |
+| `QUEUE_LISTEN_NOTIFY` | No | `true` | Enables PostgreSQL `LISTEN`/`NOTIFY` wakeups for all `pg-boss` queues. When `DATABASE_DIRECT_URL` is configured, `pg-boss` routes directly to PostgreSQL so `QUEUE_LISTEN_NOTIFY` can stay `true`; set `false` only to force polling instead of `LISTEN`/`NOTIFY` (it does not remove the `DATABASE_DIRECT_URL` requirement when `DATABASE_PREPARE=false`). |
 | `QUEUE_CONCURRENCY_TRANSACTIONAL` | No | `8` | Worker concurrency for `send-transactional` (`1`–`64`). |
 | `QUEUE_CONCURRENCY_AUTOMATION` | No | `8` | Worker concurrency for `send-automation` (`1`–`64`). |
 | `QUEUE_CONCURRENCY_CAMPAIGN_SCALE` | No | `8` | Worker concurrency for `send-campaign-scale` (`1`–`64`). |

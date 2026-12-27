@@ -112,6 +112,7 @@ import {
   AUTOMATION_QUEUE_GROUP_CONCURRENCY,
   AUTOMATION_QUEUE_OPTIONS,
   Boss,
+  BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
   BOSS_STOP_TIMEOUT_MS,
   BULK_CONFIRMATION_PRIORITY,
   CAMPAIGN_QUEUE,
@@ -149,6 +150,7 @@ import {
   POLL_SES_HEALTH_QUEUE,
   POLL_SES_HEALTH_QUEUE_CONCURRENCY,
   POLL_SES_HEALTH_QUEUE_GROUP_CONCURRENCY,
+  POLL_SES_HEALTH_QUEUE_OPTIONS,
   POLL_SMTP_BOUNCES_QUEUE,
   POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
@@ -164,6 +166,7 @@ import {
   runPgBossMigration,
   SES_HEALTH_SCHEDULER_QUEUE,
   SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY,
+  SES_HEALTH_SCHEDULER_QUEUE_OPTIONS,
   SMTP_BOUNCE_SCHEDULER_QUEUE,
   SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
   SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS,
@@ -906,7 +909,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
   );
 
   it.effect(
-    "persists notify=true on the four active delivery queues by default and turns it off when QUEUE_LISTEN_NOTIFY=false",
+    "persists notify=true on all pg-boss queues by default and turns it off when QUEUE_LISTEN_NOTIFY=false",
     () =>
       Effect.gen(function* togglesQueueNotifyFlag() {
         const url = yield* emptyDatabase;
@@ -935,14 +938,14 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [AUTOMATION_QUEUE]: true,
           [CAMPAIGN_QUEUE]: true,
           [CAMPAIGN_SCALE_QUEUE]: true,
-          [LEGACY_MESSAGES_QUEUE]: false,
-          [MAINTENANCE_QUEUE]: false,
+          [LEGACY_MESSAGES_QUEUE]: true,
+          [MAINTENANCE_QUEUE]: true,
           [OUTBOUND_WEBHOOKS_QUEUE]: true,
-          [POLL_SES_HEALTH_QUEUE]: false,
-          [POLL_SMTP_BOUNCES_QUEUE]: false,
-          [PRUNE_SNS_MESSAGES_QUEUE]: false,
-          [SES_HEALTH_SCHEDULER_QUEUE]: false,
-          [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
+          [POLL_SES_HEALTH_QUEUE]: true,
+          [POLL_SMTP_BOUNCES_QUEUE]: true,
+          [PRUNE_SNS_MESSAGES_QUEUE]: true,
+          [SES_HEALTH_SCHEDULER_QUEUE]: true,
+          [SMTP_BOUNCE_SCHEDULER_QUEUE]: true,
           [TRANSACTIONAL_QUEUE]: true,
           [WEBHOOK_FEEDBACK_QUEUE]: true,
         });
@@ -2141,10 +2144,12 @@ describe("QueueWorkersLive and maintenance", () => {
           },
           [LEGACY_MESSAGES_QUEUE]: {
             localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [MAINTENANCE_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [OUTBOUND_WEBHOOKS_QUEUE]: {
             burstWhenBatchFull: true,
@@ -2155,23 +2160,28 @@ describe("QueueWorkersLive and maintenance", () => {
             burstWhenBatchFull: true,
             localConcurrency: POLL_SES_HEALTH_QUEUE_CONCURRENCY,
             localGroupConcurrency: POLL_SES_HEALTH_QUEUE_GROUP_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [POLL_SMTP_BOUNCES_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
             localGroupConcurrency: POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [PRUNE_SNS_MESSAGES_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [SES_HEALTH_SCHEDULER_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [TRANSACTIONAL_QUEUE]: {
             burstWhenBatchFull: true,
@@ -2542,28 +2552,38 @@ describe("QueueWorkersLive and maintenance", () => {
           { ...CAMPAIGN_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
+          created.find((entry) => entry.name === POLL_SES_HEALTH_QUEUE)
+            ?.options,
+          { ...POLL_SES_HEALTH_QUEUE_OPTIONS, notify: true }
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === SES_HEALTH_SCHEDULER_QUEUE)
+            ?.options,
+          { ...SES_HEALTH_SCHEDULER_QUEUE_OPTIONS, notify: true }
+        );
+        assert.deepStrictEqual(
           created.find((entry) => entry.name === POLL_SMTP_BOUNCES_QUEUE)
             ?.options,
-          POLL_SMTP_BOUNCES_QUEUE_OPTIONS
+          { ...POLL_SMTP_BOUNCES_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === SMTP_BOUNCE_SCHEDULER_QUEUE)
             ?.options,
-          SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS
+          { ...SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === PRUNE_SNS_MESSAGES_QUEUE)
             ?.options,
-          PRUNE_SNS_MESSAGES_QUEUE_OPTIONS
+          { ...PRUNE_SNS_MESSAGES_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === LEGACY_MESSAGES_QUEUE)
             ?.options,
-          CAMPAIGN_QUEUE_OPTIONS
+          { ...CAMPAIGN_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
-          MAINTENANCE_QUEUE_OPTIONS
+          { ...MAINTENANCE_QUEUE_OPTIONS, notify: true }
         );
 
         const enqueueOnlyCreated: {

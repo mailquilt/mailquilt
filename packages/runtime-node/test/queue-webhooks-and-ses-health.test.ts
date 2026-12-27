@@ -52,14 +52,30 @@ import {
 import { DateTime, Effect, Function as Fn, Layer, Option } from "effect";
 import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
-import type { Job, JobInsert, PgBoss, WorkHandler, WorkOptions } from "pg-boss";
+import type {
+  Job,
+  JobInsert,
+  PgBoss,
+  UpdateQueueOptions,
+  WorkHandler,
+  WorkOptions,
+} from "pg-boss";
 
 import {
+  acquireBoss,
   Boss,
+  LEGACY_MESSAGES_QUEUE,
+  makeQueueWorkersLive,
   PgBossQueueLive,
   POLL_SES_HEALTH_QUEUE,
+  POLL_SES_HEALTH_QUEUE_OPTIONS,
+  POLL_SMTP_BOUNCES_QUEUE,
+  POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
+  PRUNE_SNS_MESSAGES_QUEUE,
   QueueWorkersLive,
   SES_HEALTH_SCHEDULER_QUEUE,
+  SMTP_BOUNCE_SCHEDULER_QUEUE,
+  TRANSACTIONAL_QUEUE,
   WEBHOOK_FEEDBACK_QUEUE,
 } from "../src/queue.ts";
 
@@ -440,6 +456,100 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
         assert.include(evicted, `image:${purgedOrgId}`);
         assert.include(evicted, `signup:${purgedOrgId}`);
         assert.include(evicted, `tracking:${purgedOrgId}`);
+      })
+  );
+
+  vitestIt.effect(
+    "acquireBoss updates stately poll queues with notify preserved and policy omitted",
+    () =>
+      Effect.gen(function* verifiesStatelyQueueUpdates() {
+        for (const listenNotify of [true, false] as const) {
+          const updated = new Map<string, UpdateQueueOptions | undefined>();
+
+          yield* acquireBoss(
+            () => ({
+              createQueue: () => Promise.resolve(),
+              on: () => {},
+              start: () => Promise.resolve(),
+              stop: () => Promise.resolve(),
+              updateQueue: (name: string, options?: UpdateQueueOptions) => {
+                updated.set(name, options);
+
+                return Promise.resolve();
+              },
+            }),
+            { listenNotify }
+          ).pipe(Effect.scoped);
+
+          assert.deepStrictEqual(updated.get(POLL_SES_HEALTH_QUEUE), {
+            deleteAfterSeconds:
+              POLL_SES_HEALTH_QUEUE_OPTIONS.deleteAfterSeconds,
+            heartbeatSeconds: POLL_SES_HEALTH_QUEUE_OPTIONS.heartbeatSeconds,
+            notify: listenNotify,
+            retryBackoff: POLL_SES_HEALTH_QUEUE_OPTIONS.retryBackoff,
+            retryDelay: POLL_SES_HEALTH_QUEUE_OPTIONS.retryDelay,
+            retryDelayMax: POLL_SES_HEALTH_QUEUE_OPTIONS.retryDelayMax,
+            retryLimit: POLL_SES_HEALTH_QUEUE_OPTIONS.retryLimit,
+          });
+          assert.deepStrictEqual(updated.get(POLL_SMTP_BOUNCES_QUEUE), {
+            deleteAfterSeconds:
+              POLL_SMTP_BOUNCES_QUEUE_OPTIONS.deleteAfterSeconds,
+            heartbeatSeconds: POLL_SMTP_BOUNCES_QUEUE_OPTIONS.heartbeatSeconds,
+            notify: listenNotify,
+            retryBackoff: POLL_SMTP_BOUNCES_QUEUE_OPTIONS.retryBackoff,
+            retryDelay: POLL_SMTP_BOUNCES_QUEUE_OPTIONS.retryDelay,
+            retryDelayMax: POLL_SMTP_BOUNCES_QUEUE_OPTIONS.retryDelayMax,
+            retryLimit: POLL_SMTP_BOUNCES_QUEUE_OPTIONS.retryLimit,
+          });
+        }
+      })
+  );
+
+  vitestIt.effect(
+    "makeQueueWorkersLive applies an explicit pollingIntervalSeconds override across background and active queues",
+    () =>
+      Effect.gen(function* verifiesPollingOverride() {
+        const workOptions = new Map<string, WorkOptions>();
+
+        const fakeBoss = Layer.succeed(Boss, {
+          insert: () => Promise.resolve(null),
+          offWork: () => Promise.resolve(),
+          schedule: () => Promise.resolve(),
+          // SAFETY: makeQueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+          work: ((
+            name: string,
+            options: WorkOptions,
+            _handler: WorkHandler<unknown>
+          ) => {
+            workOptions.set(name, options);
+
+            return Promise.resolve(`worker-${name}`);
+          }) as PgBoss["work"],
+        });
+
+        yield* Layer.build(
+          makeQueueWorkersLive({ pollingIntervalSeconds: 0.5 })
+        ).pipe(
+          Effect.scoped,
+          Effect.provide(Layer.mergeAll(fakeBoss, minimalWorkerPorts()))
+        );
+
+        for (const queueName of [
+          TRANSACTIONAL_QUEUE,
+          WEBHOOK_FEEDBACK_QUEUE,
+          POLL_SES_HEALTH_QUEUE,
+          POLL_SMTP_BOUNCES_QUEUE,
+          LEGACY_MESSAGES_QUEUE,
+          SES_HEALTH_SCHEDULER_QUEUE,
+          SMTP_BOUNCE_SCHEDULER_QUEUE,
+          PRUNE_SNS_MESSAGES_QUEUE,
+          MAINTENANCE_QUEUE,
+        ]) {
+          assert.strictEqual(
+            workOptions.get(queueName)?.pollingIntervalSeconds,
+            0.5
+          );
+        }
       })
   );
 });
