@@ -4,7 +4,11 @@ import type {
   SendStepClaimResult,
   SendStepPreflightResult,
 } from "@repo/core";
-import { newAutomationDeliveryId, resolveRecipientLocale } from "@repo/domain";
+import {
+  BrandKitSchema,
+  newAutomationDeliveryId,
+  resolveRecipientLocale,
+} from "@repo/domain";
 import type {
   AutomationId,
   AutomationTrigger,
@@ -14,7 +18,7 @@ import type {
 } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
@@ -30,6 +34,8 @@ import { advanceRunCursor } from "./step-counts.ts";
 
 const STALE_SEND_CLAIM_MS = 120_000;
 
+const decodeBrandKit = Schema.decodeUnknownEffect(BrandKitSchema);
+
 interface ClaimSendSnapshot {
   readonly automation_status: string | null;
   readonly contact_email: string | null;
@@ -39,6 +45,7 @@ interface ClaimSendSnapshot {
   readonly existing_step_status: string | null;
   readonly has_trigger_list_sub: boolean;
   readonly is_suppressed: boolean;
+  readonly org_brand_kit: unknown;
   readonly org_legal_footer: string | null;
   readonly org_name: string;
   readonly org_postal_address: string | null;
@@ -206,6 +213,7 @@ export const makeSendMethods = (deps: {
           with org as materialized (
             select
               id,
+              brand_kit_json,
               legal_footer,
               name,
               postal_address,
@@ -232,6 +240,7 @@ export const makeSendMethods = (deps: {
             for update of ar
           )
           select
+            o.brand_kit_json as org_brand_kit,
             o.legal_footer as org_legal_footer,
             o.name as org_name,
             o.postal_address as org_postal_address,
@@ -508,8 +517,17 @@ export const makeSendMethods = (deps: {
                         .pipe(Effect.orDie)
                     );
 
+              const brandKit =
+                readySnapshot.org_brand_kit === null ||
+                readySnapshot.org_brand_kit === undefined
+                  ? null
+                  : yield* decodeBrandKit(readySnapshot.org_brand_kit).pipe(
+                      Effect.orDie
+                    );
+
               return {
                 _tag: "claimed",
+                brandKit,
                 contactEmail,
                 contactFields: contactFieldsMap.get(input.contactId) ?? {},
                 legalFooter: readySnapshot.org_legal_footer,

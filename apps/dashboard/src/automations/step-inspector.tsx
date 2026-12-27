@@ -1121,8 +1121,13 @@ export const StepInspector = ({
           onSaveEditor={(next) => {
             onUpdateStep({
               ...selectedStep,
-              document: encodeStepDocument(next.document),
+              document:
+                next.format === "markdown"
+                  ? null
+                  : encodeStepDocument(next.document),
+              format: next.format,
               html: CampaignHtml.make(next.html),
+              markdown: next.format === "markdown" ? next.markdown : null,
               text: next.text,
             });
           }}
@@ -1134,8 +1139,13 @@ export const StepInspector = ({
 
             onUpdateStep({
               ...selectedStep,
-              document: encodeStepDocument(copied.document),
+              document:
+                copied.format === "markdown"
+                  ? null
+                  : encodeStepDocument(copied.document),
+              format: copied.format,
               html: CampaignHtml.make(copied.html),
+              markdown: copied.format === "markdown" ? copied.markdown : null,
               subject: nextSubject,
               text: copied.text,
             });

@@ -27,6 +27,7 @@ import {
   AutomationTriggerContextSchema,
   AutomationTriggerSchema,
   AutomationVersion,
+  CampaignHtml,
   collectAutomationReferences,
   ContactFieldNotFound,
   ContactFieldTypeSchema,
@@ -35,6 +36,7 @@ import {
   normalizeUtmConfig,
   PostalAddressRequired,
   ProviderConnectionNotFound,
+  renderMarkdownEmailHtml,
   TagNotFound,
   TrackingDomainRequired,
   validateAutomationDefinition,
@@ -152,9 +154,34 @@ export const normalizeDraftSteps = (
 ) =>
   steps.map((step) => {
     if (step.kind === "send") {
+      const format = step.format ?? "html";
+
+      if (format === "markdown") {
+        const markdown = step.markdown ?? null;
+
+        const html =
+          step.html ??
+          CampaignHtml.make(
+            markdown === null ? "" : renderMarkdownEmailHtml(markdown)
+          );
+
+        return {
+          ...step,
+          document: null,
+          format: "markdown" as const,
+          html,
+          markdown,
+          preheader: step.preheader ?? null,
+          utmConfig: normalizeUtmConfig(step.utmConfig),
+        };
+      }
+
       return {
         ...step,
         document: step.document ?? null,
+        format: "html" as const,
+        html: step.html ?? CampaignHtml.make(""),
+        markdown: null,
         preheader: step.preheader ?? null,
         utmConfig: normalizeUtmConfig(step.utmConfig),
       };

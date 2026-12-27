@@ -25,6 +25,7 @@ import type {
   AutomationTriggerContext,
   AutomationVersionId,
   AutomationVersionNotFound,
+  BrandKit,
   ClickClassification,
   ContactFieldNotFound,
   ContactFields,
@@ -198,6 +199,7 @@ export type SendStepPreflightResult =
 export type SendStepClaimResult =
   | {
       readonly _tag: "claimed";
+      readonly brandKit?: BrandKit | null | undefined;
       readonly contactEmail: string;
       readonly contactFields: ContactFields;
       readonly legalFooter?: string | null | undefined;

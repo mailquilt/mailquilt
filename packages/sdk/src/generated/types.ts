@@ -360,16 +360,24 @@ export type AutomationRunStepEncoded = {
 export type AutomationRunStepStatus = "completed" | "waiting" | "skipped" | "failed";
 
 /**
+ * Automation Send Format schema.
+ * @public
+ */
+export type AutomationSendFormat = "html" | "markdown";
+
+/**
  * Automation Send Step schema.
  * @public
  */
 export type AutomationSendStep = {
   readonly document: Readonly<Record<string, never>> | null;
+  readonly format?: AutomationSendFormat | undefined;
   readonly fromEmail: string;
   readonly fromName: string | null | null;
   readonly html: string;
   readonly id: StepId;
   readonly kind: "send";
+  readonly markdown?: string | null | undefined;
   readonly nextStepId: StepId | null;
   readonly preheader: string | null;
   readonly providerConnectionId: string | null;
@@ -395,11 +403,13 @@ export type AutomationSendStep = {
  */
 export type AutomationSendStepDraft = {
   readonly document?: Readonly<Record<string, never>> | null | undefined;
+  readonly format?: AutomationSendFormat | undefined;
   readonly fromEmail: string;
   readonly fromName: string | null | null;
-  readonly html: string;
+  readonly html?: string | undefined;
   readonly id: StepId;
   readonly kind: "send";
+  readonly markdown?: string | null | undefined;
   readonly nextStepId: StepId | null;
   readonly preheader?: string | null | undefined;
   readonly providerConnectionId: string | null;
@@ -3339,9 +3349,11 @@ export interface MailquiltOperations {
     readonly organizationId?: string | undefined;
     readonly body: {
       readonly eventProperties?: Readonly<Record<string, string | number | boolean | null>> | undefined;
+      readonly format?: AutomationSendFormat | undefined;
       readonly fromEmail?: string | undefined;
       readonly fromName?: string | null | null | undefined;
       readonly html?: string | undefined;
+      readonly markdown?: string | null | undefined;
       readonly preheader?: string | null | undefined;
       readonly providerConnectionId?: string | null | undefined;
       readonly replyTo?: string | null | undefined;

@@ -136,6 +136,7 @@ export const EmailClipMeter = ({
   organization,
   preheader,
   publicPagesOrigin,
+  showBanner = true,
   targetKind = "campaign",
   trackClicks,
   trackOpens,
@@ -145,6 +146,7 @@ export const EmailClipMeter = ({
   readonly organization: Organization;
   readonly preheader?: string | null;
   readonly publicPagesOrigin?: string | null;
+  readonly showBanner?: boolean;
   readonly targetKind?: "automation" | "campaign";
   readonly trackClicks: boolean;
   readonly trackOpens: boolean;
@@ -246,13 +248,13 @@ export const EmailClipMeter = ({
         </div>
       </div>
 
-      {alertCopy === null ? null : (
+      {showBanner && alertCopy !== null ? (
         <Banner
           description={alertCopy.description}
           title={alertCopy.title}
           variant="alert"
         />
-      )}
+      ) : null}
     </div>
   );
 };

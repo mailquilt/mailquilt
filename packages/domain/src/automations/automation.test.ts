@@ -8,6 +8,7 @@ import {
   AutomationDefinitionSchema,
   AutomationDraftSchema,
   MAX_AUTOMATION_SEND_HTML_BYTES,
+  MAX_AUTOMATION_SEND_MARKDOWN_BYTES,
   MAX_AUTOMATION_STEPS,
   StepIdSchema,
   validateAutomationDefinition,
@@ -16,6 +17,7 @@ import type {
   AutomationDefinition,
   AutomationStep,
 } from "./automation-definition.ts";
+import { AutomationTestSendRequest } from "./automation.ts";
 
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const TAG_ID = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
@@ -483,6 +485,217 @@ describe("Automation DAG validation", () => {
     );
     assert.throws(() => decodeDef(withWaitDuration(365 * 24 + 1, "hours")));
     assert.throws(() => decodeDef(withWaitDuration(366, "days")));
+  });
+
+  it("decodes Markdown send steps, enforces 256 KB / NUL / mutual-exclusion rules, and keeps legacy steps backwards-compatible", () => {
+    const decodeDraft = Schema.decodeUnknownSync(AutomationDraftSchema);
+    const decodeDef = Schema.decodeUnknownSync(AutomationDefinitionSchema);
+    const decodeTestReq = Schema.decodeUnknownSync(AutomationTestSendRequest);
+
+    const legacyDecoded = decodeDef({
+      entryStepId: "s1",
+      steps: [sendStep("s1", null)],
+      trigger: baseTrigger,
+    });
+
+    assert.strictEqual(legacyDecoded.steps[0]?.kind, "send");
+
+    if (legacyDecoded.steps[0]?.kind === "send") {
+      assert.isUndefined(legacyDecoded.steps[0].format);
+      assert.isUndefined(legacyDecoded.steps[0].markdown);
+    }
+
+    const mdDraft = decodeDraft({
+      definition: {
+        entryStepId: "s1",
+        steps: [
+          {
+            document: null,
+            format: "markdown",
+            fromEmail: "hello@acme.example",
+            fromName: "Acme",
+            id: "s1",
+            kind: "send",
+            markdown:
+              "# Welcome {{ email }}\n\n[[Get started]](https://acme.example)",
+            nextStepId: null,
+            preheader: null,
+            providerConnectionId: null,
+            replyTo: null,
+            subject: "Welcome",
+            text: null,
+            trackClicks: true,
+            trackOpens: true,
+          },
+        ],
+        trigger: baseTrigger,
+      },
+      name: "Markdown welcome",
+    });
+
+    assert.strictEqual(mdDraft.definition.steps[0]?.kind, "send");
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                format: "markdown",
+                markdown: null,
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Missing markdown source",
+        }),
+      /Markdown send steps require Markdown source/u
+    );
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                document: { rows: [], settings: {}, version: 1 },
+                format: "markdown",
+                markdown: "# Hello",
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Markdown with visual document",
+        }),
+      /without a visual document/u
+    );
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                format: "html",
+                markdown: "# Conflicting markdown",
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "HTML with markdown source",
+        }),
+      /HTML send steps require HTML without Markdown source/u
+    );
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                format: "markdown",
+                markdown: "Hello\0world",
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Markdown with NUL",
+        }),
+      /NUL|null/iu
+    );
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                format: "markdown",
+                markdown: "   \n\t  ",
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Whitespace markdown",
+        }),
+      /Enter the email’s Markdown/u
+    );
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                format: "markdown",
+                markdown: "a".repeat(MAX_AUTOMATION_SEND_MARKDOWN_BYTES + 1),
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Oversized markdown",
+        }),
+      /256 KB/u
+    );
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                format: "markdown",
+                markdown: "<".repeat(70_000),
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Markdown expanding past 256 KB HTML",
+        }),
+      /rendered Markdown HTML is too large/iu
+    );
+
+    assert.doesNotThrow(() =>
+      decodeTestReq({
+        format: "markdown",
+        markdown: "# Test\n\n[[Open]](https://acme.example)",
+        stepId: "s1",
+      })
+    );
+
+    assert.throws(
+      () =>
+        decodeTestReq({
+          format: "markdown",
+          markdown: "   \n  ",
+          stepId: "s1",
+        }),
+      /Enter the email’s Markdown/u
+    );
+
+    assert.throws(
+      () =>
+        decodeTestReq({
+          format: "html",
+          markdown: "# Not allowed with html format",
+          stepId: "s1",
+        }),
+      /cannot include Markdown source/u
+    );
   });
 });
 
