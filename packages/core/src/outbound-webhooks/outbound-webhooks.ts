@@ -29,12 +29,13 @@ import {
   OutboundWebhookUrlBlocked,
   parseOutboundWebhookUrl,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
+import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 import type { Redacted } from "effect";
 
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import { Organizations } from "../organizations/organizations.ts";
 import { asQueuedFor, Queue, queueRetryDelaySeconds } from "../queue/queue.ts";
 import { signHmacSha256Hex } from "../security/hmac-sha256.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
@@ -277,7 +278,6 @@ export class OutboundWebhooks extends Context.Service<
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 const MIN_HTTP_STATUS = 100;
 const MAX_HTTP_STATUS = 599;
-const WEBHOOK_SECRET_PATTERN = /\bwhsec_[A-Za-z0-9_-]+/gu;
 
 const SENSITIVE_HEADER_NAMES = [
   "authorization",
@@ -325,6 +325,10 @@ const redactSensitiveHeadersInLine = (line: string) => {
       const afterName = idx + name.length;
       const beforeCode = idx > 0 ? lower.codePointAt(idx - 1) : undefined;
       let colonPos = afterName;
+
+      if (lower[colonPos] === '"' || lower[colonPos] === "'") {
+        colonPos += 1;
+      }
 
       while (colonPos < lower.length && lower[colonPos] === " ") {
         colonPos += 1;
@@ -393,14 +397,9 @@ export const sanitizeOutboundWebhookText = (raw: string) => {
     .replaceAll("\r", "\n")
     .split("\n");
 
-  const scrubbedLines = lines.map((line) => {
-    const base = scrubLogText(line).replaceAll(
-      WEBHOOK_SECRET_PATTERN,
-      "[redacted]"
-    );
-
-    return stripControlChars(redactSensitiveHeadersInLine(base));
-  });
+  const scrubbedLines = lines.map((line) =>
+    stripControlChars(redactSensitiveHeadersInLine(scrubLogText(line)))
+  );
 
   return scrubbedLines.join(" ").trim();
 };
@@ -682,152 +681,224 @@ export const deliverOutboundWebhook = (
   message: DeliverOutboundWebhook,
   attempt = 1
 ) =>
-  Effect.gen(function* runOutboundWebhookDelivery() {
-    const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
-    const senderOpt = yield* Effect.serviceOption(OutboundWebhookSender);
+  Effect.suspend(() => {
+    let activeWebhooks: OutboundWebhooks["Service"] | undefined;
+    let activeRecord: OutboundWebhookDeliveryDispatchRecord | undefined;
+    let resolvedMaxAttempts = MAX_OUTBOUND_WEBHOOK_ATTEMPTS;
+    let recordedTerminal = false;
 
-    if (Option.isNone(webhooksOpt) || Option.isNone(senderOpt)) {
-      return;
-    }
+    return Effect.gen(function* runOutboundWebhookDelivery() {
+      const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
+      const senderOpt = yield* Effect.serviceOption(OutboundWebhookSender);
 
-    const webhooks = webhooksOpt.value;
-    const sender = senderOpt.value;
+      if (Option.isNone(webhooksOpt) || Option.isNone(senderOpt)) {
+        return;
+      }
 
-    const recordOpt = yield* webhooks.getDeliveryForDispatch(
-      message.deliveryId
-    );
+      const webhooks = webhooksOpt.value;
+      const sender = senderOpt.value;
 
-    if (Option.isNone(recordOpt)) {
-      return;
-    }
+      activeWebhooks = webhooks;
 
-    const record = recordOpt.value;
+      const recordOpt = yield* webhooks.getDeliveryForDispatch(
+        message.deliveryId
+      );
 
-    if (record.status === "delivered") {
-      return;
-    }
+      if (Option.isNone(recordOpt)) {
+        return;
+      }
 
-    const now = yield* DateTime.now;
+      const record = recordOpt.value;
 
-    const maxAttempts = Math.max(
-      1,
-      Math.min(record.maxAttempts, MAX_OUTBOUND_WEBHOOK_ATTEMPTS)
-    );
+      if (record.status === "delivered") {
+        return;
+      }
 
-    if (!record.enabled) {
-      yield* webhooks.recordDeliveryAttempt({
-        attemptCount: attempt,
-        deliveredAt: null,
+      const now = yield* DateTime.now;
+
+      const maxAttempts = Math.max(
+        1,
+        Math.min(record.maxAttempts, MAX_OUTBOUND_WEBHOOK_ATTEMPTS)
+      );
+
+      activeRecord = record;
+      resolvedMaxAttempts = maxAttempts;
+
+      const organizationsOpt = yield* Effect.serviceOption(Organizations);
+
+      if (
+        Option.isSome(organizationsOpt) &&
+        (yield* organizationsOpt.value.isSuspended)
+      ) {
+        yield* webhooks.recordDeliveryAttempt({
+          attemptCount: attempt,
+          deliveredAt: null,
+          deliveryId: record.deliveryId,
+          errorMessage: "Organization is suspended.",
+          failedAt: now,
+          httpStatus: null,
+          nextRetryAt: null,
+          responseSnippet: null,
+          status: "failed",
+          webhookId: record.webhookId,
+        });
+        recordedTerminal = true;
+
+        return;
+      }
+
+      if (!record.enabled) {
+        yield* webhooks.recordDeliveryAttempt({
+          attemptCount: attempt,
+          deliveredAt: null,
+          deliveryId: record.deliveryId,
+          errorMessage: "Endpoint was disabled before delivery.",
+          failedAt: now,
+          httpStatus: null,
+          nextRetryAt: null,
+          responseSnippet: null,
+          status: "failed",
+          webhookId: record.webhookId,
+        });
+        recordedTerminal = true;
+
+        return;
+      }
+
+      if (Option.isNone(record.secret)) {
+        yield* webhooks.recordDeliveryAttempt({
+          attemptCount: attempt,
+          deliveredAt: null,
+          deliveryId: record.deliveryId,
+          errorMessage: "Signing secret could not be unsealed.",
+          failedAt: now,
+          httpStatus: null,
+          nextRetryAt: null,
+          responseSnippet: null,
+          status: "failed",
+          webhookId: record.webhookId,
+        });
+        recordedTerminal = true;
+
+        return;
+      }
+
+      const bodyObject = {
+        ...record.payload,
+        id: record.deliveryId,
+      };
+
+      const rawBody = JSON.stringify(bodyObject);
+      const timestampSeconds = Math.floor(DateTime.toEpochMillis(now) / 1000);
+
+      const signatureHeader = yield* signOutboundWebhookPayload(
+        record.secret.value,
+        rawBody,
+        timestampSeconds
+      );
+
+      const outcome = yield* sender.send({
+        body: rawBody,
         deliveryId: record.deliveryId,
-        errorMessage: "Endpoint was disabled before delivery.",
-        failedAt: now,
-        httpStatus: null,
-        nextRetryAt: null,
-        responseSnippet: null,
-        status: "failed",
-        webhookId: record.webhookId,
+        eventType: record.eventType,
+        signatureHeader,
+        url: record.url,
       });
 
-      return;
-    }
+      const normalizedHttpStatus = normalizeHttpStatus(outcome.httpStatus);
 
-    if (Option.isNone(record.secret)) {
-      yield* webhooks.recordDeliveryAttempt({
-        attemptCount: attempt,
-        deliveredAt: null,
-        deliveryId: record.deliveryId,
-        errorMessage: "Signing secret could not be unsealed.",
-        failedAt: now,
-        httpStatus: null,
-        nextRetryAt: null,
-        responseSnippet: null,
-        status: "failed",
-        webhookId: record.webhookId,
-      });
+      if (outcome.ok) {
+        yield* webhooks.recordDeliveryAttempt({
+          attemptCount: attempt,
+          deliveredAt: now,
+          deliveryId: record.deliveryId,
+          errorMessage: null,
+          failedAt: null,
+          httpStatus: normalizedHttpStatus,
+          nextRetryAt: null,
+          responseSnippet: scrubSnippet(outcome.responseSnippet),
+          status: "delivered",
+          webhookId: record.webhookId,
+        });
+        recordedTerminal = true;
 
-      return;
-    }
+        return;
+      }
 
-    const bodyObject = {
-      ...record.payload,
-      id: record.deliveryId,
-    };
+      const scrubbedError = scrubError(outcome.errorMessage);
+      const scrubbedSnippet = scrubSnippet(outcome.responseSnippet);
+      const hasRetriesLeft = attempt < maxAttempts;
 
-    const rawBody = JSON.stringify(bodyObject);
-    const timestampSeconds = Math.floor(DateTime.toEpochMillis(now) / 1000);
+      if (hasRetriesLeft) {
+        const delaySeconds = queueRetryDelaySeconds(attempt);
+        const nextRetryAt = DateTime.add(now, { seconds: delaySeconds });
 
-    const signatureHeader = yield* signOutboundWebhookPayload(
-      record.secret.value,
-      rawBody,
-      timestampSeconds
-    );
+        yield* webhooks.recordDeliveryAttempt({
+          attemptCount: attempt,
+          deliveredAt: null,
+          deliveryId: record.deliveryId,
+          errorMessage: scrubbedError,
+          failedAt: null,
+          httpStatus: normalizedHttpStatus,
+          nextRetryAt,
+          responseSnippet: scrubbedSnippet,
+          status: "retrying",
+          webhookId: record.webhookId,
+        });
 
-    const outcome = yield* sender.send({
-      body: rawBody,
-      deliveryId: record.deliveryId,
-      eventType: record.eventType,
-      signatureHeader,
-      url: record.url,
-    });
-
-    const normalizedHttpStatus = normalizeHttpStatus(outcome.httpStatus);
-
-    if (outcome.ok) {
-      yield* webhooks.recordDeliveryAttempt({
-        attemptCount: attempt,
-        deliveredAt: now,
-        deliveryId: record.deliveryId,
-        errorMessage: null,
-        failedAt: null,
-        httpStatus: normalizedHttpStatus,
-        nextRetryAt: null,
-        responseSnippet: scrubSnippet(outcome.responseSnippet),
-        status: "delivered",
-        webhookId: record.webhookId,
-      });
-
-      return;
-    }
-
-    const scrubbedError = scrubError(outcome.errorMessage);
-    const scrubbedSnippet = scrubSnippet(outcome.responseSnippet);
-    const hasRetriesLeft = attempt < maxAttempts;
-
-    if (hasRetriesLeft) {
-      const delaySeconds = queueRetryDelaySeconds(attempt);
-      const nextRetryAt = DateTime.add(now, { seconds: delaySeconds });
+        return yield* new OutboundWebhookDeliveryDeferred({
+          deliveryId: record.deliveryId,
+          detail: scrubbedError,
+        });
+      }
 
       yield* webhooks.recordDeliveryAttempt({
         attemptCount: attempt,
         deliveredAt: null,
         deliveryId: record.deliveryId,
         errorMessage: scrubbedError,
-        failedAt: null,
+        failedAt: now,
         httpStatus: normalizedHttpStatus,
-        nextRetryAt,
+        nextRetryAt: null,
         responseSnippet: scrubbedSnippet,
-        status: "retrying",
+        status: "failed",
         webhookId: record.webhookId,
       });
+      recordedTerminal = true;
+    }).pipe(
+      Effect.tapCause((cause) => {
+        if (
+          recordedTerminal ||
+          activeWebhooks === undefined ||
+          activeRecord === undefined ||
+          attempt < resolvedMaxAttempts ||
+          Cause.hasInterruptsOnly(cause)
+        ) {
+          return Effect.void;
+        }
 
-      return yield* new OutboundWebhookDeliveryDeferred({
-        deliveryId: record.deliveryId,
-        detail: scrubbedError,
-      });
-    }
+        const webhooks = activeWebhooks;
+        const record = activeRecord;
 
-    yield* webhooks.recordDeliveryAttempt({
-      attemptCount: attempt,
-      deliveredAt: null,
-      deliveryId: record.deliveryId,
-      errorMessage: scrubbedError,
-      failedAt: now,
-      httpStatus: normalizedHttpStatus,
-      nextRetryAt: null,
-      responseSnippet: scrubbedSnippet,
-      status: "failed",
-      webhookId: record.webhookId,
-    });
+        return DateTime.now.pipe(
+          Effect.flatMap((failedAt) =>
+            webhooks.recordDeliveryAttempt({
+              attemptCount: attempt,
+              deliveredAt: null,
+              deliveryId: record.deliveryId,
+              errorMessage: scrubError(Cause.pretty(cause)),
+              failedAt,
+              httpStatus: null,
+              nextRetryAt: null,
+              responseSnippet: null,
+              status: "failed",
+              webhookId: record.webhookId,
+            })
+          ),
+          catchNonInterruptCause(() => Effect.void)
+        );
+      })
+    );
   }).pipe(asQueuedFor(message));
 
 /** Best-effort helper to record an incoming Provider webhook delivery log entry. */

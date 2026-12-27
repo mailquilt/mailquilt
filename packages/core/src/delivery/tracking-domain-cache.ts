@@ -2,6 +2,8 @@ import type { OrganizationId } from "@repo/domain";
 import { Cause, Clock, Context, Deferred, Effect, Exit, Layer } from "effect";
 import type { DateTime, Option } from "effect";
 
+import { normalizeDnsHostname } from "./tracking-domain-config.ts";
+
 const DEFAULT_ORG_CACHE_MAX_ENTRIES = 10_000;
 const DEFAULT_ORG_CACHE_TTL_MS = 15_000;
 const DEFAULT_TLS_ALLOW_CACHE_MAX_ENTRIES = 4096;
@@ -248,7 +250,7 @@ export const makeTrackingDomainCache = (
     getOrLoadTlsAllowedSnapshot: (load) =>
       tlsAllowSnapshotCache.getOrLoad("snapshot", load),
     invalidateHost: (hostname) => {
-      tlsAllowCache.evict(hostname);
+      tlsAllowCache.evict(normalizeDnsHostname(hostname));
       tlsAllowSnapshotCache.clear();
     },
     invalidateOrganization: (organizationId) => {

@@ -1284,7 +1284,7 @@ export const makeTrackingRecorderBatchedLayer = (
 
           yield* Effect.logWarning(
             "Tracking automation trigger queue reached capacity; dropped oldest trigger batches",
-            { dropped, maxTriggerQueueSize: DEFAULT_TRIGGER_QUEUE_MAX }
+            { dropped, maxOrgTriggerQueueSize, maxTriggerQueueSize }
           );
         }
       );

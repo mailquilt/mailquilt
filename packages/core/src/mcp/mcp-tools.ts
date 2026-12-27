@@ -499,6 +499,151 @@ const hasWriteScope = (
   return true;
 };
 
+const MAX_MCP_SCAN_PAGES = 20;
+
+const collectActiveAndPausedCampaigns = Effect.gen(
+  function* scanCampaignStatuses() {
+    const active: {
+      readonly id: CampaignId;
+      readonly status: "sending" | "preparing";
+      readonly subject: string;
+    }[] = [];
+
+    const paused: {
+      readonly id: CampaignId;
+      readonly pauseReason: Campaign["pauseReason"];
+      readonly status: "paused";
+      readonly subject: string;
+    }[] = [];
+
+    let after: CampaignId | undefined;
+
+    for (let pageIndex = 0; pageIndex < MAX_MCP_SCAN_PAGES; pageIndex += 1) {
+      const page = yield* listCampaigns(after === undefined ? {} : { after });
+
+      for (const c of page.campaigns) {
+        if (c.status === "sending" || c.status === "preparing") {
+          active.push({ id: c.id, status: c.status, subject: c.subject });
+        } else if (c.status === "paused") {
+          paused.push({
+            id: c.id,
+            pauseReason: c.pauseReason,
+            status: c.status,
+            subject: c.subject,
+          });
+        }
+      }
+
+      if (page.next === null || page.next === after) {
+        break;
+      }
+
+      after = page.next;
+    }
+
+    return { active, paused };
+  }
+);
+
+const findExactContactByEmail = (email: string) =>
+  Effect.gen(function* scanContactsForExactEmail() {
+    let after: Parameters<typeof listContacts>[0]["after"];
+
+    for (let pageIndex = 0; pageIndex < MAX_MCP_SCAN_PAGES; pageIndex += 1) {
+      const page = yield* listContacts(
+        after === undefined ? { search: email } : { after, search: email }
+      );
+
+      const match = page.contacts.find((c) => c.email.toLowerCase() === email);
+
+      if (match !== undefined) {
+        return match;
+      }
+
+      if (page.next === null || page.next === after) {
+        break;
+      }
+
+      after = page.next;
+    }
+
+    return null;
+  });
+
+const findExactSuppressionByEmail = (email: string) =>
+  Effect.gen(function* scanSuppressionsForExactEmail() {
+    let after: Parameters<typeof listSuppressions>[0]["after"];
+
+    for (let pageIndex = 0; pageIndex < MAX_MCP_SCAN_PAGES; pageIndex += 1) {
+      const page = yield* listSuppressions(
+        after === undefined ? { search: email } : { after, search: email }
+      );
+
+      const match = page.suppressions.find(
+        (s) => s.email.toLowerCase() === email
+      );
+
+      if (match !== undefined) {
+        return match;
+      }
+
+      if (page.next === null || page.next === after) {
+        break;
+      }
+
+      after = page.next;
+    }
+
+    return null;
+  });
+
+const findExactTransactionalByEmail = (email: string) =>
+  Effect.gen(function* scanTransactionalForExactEmail() {
+    let after: Parameters<typeof listTransactionalMessages>[0]["after"];
+
+    const results: {
+      readonly createdAt: string;
+      readonly failureDetail: string | null;
+      readonly failureReason: string | null;
+      readonly id: string;
+      readonly status: string;
+      readonly subject: string;
+      readonly to: string;
+    }[] = [];
+
+    for (let pageIndex = 0; pageIndex < MAX_MCP_SCAN_PAGES; pageIndex += 1) {
+      const page = yield* listTransactionalMessages(
+        after === undefined ? { search: email } : { after, search: email }
+      );
+
+      for (const m of page.messages) {
+        if (m.to.toLowerCase() === email) {
+          results.push({
+            createdAt: DateTime.formatIso(m.createdAt),
+            failureDetail: m.failureDetail,
+            failureReason: m.failureReason,
+            id: m.id,
+            status: m.status,
+            subject: m.subject,
+            to: m.to,
+          });
+
+          if (results.length >= 10) {
+            return results;
+          }
+        }
+      }
+
+      if (page.next === null || page.next === after) {
+        break;
+      }
+
+      after = page.next;
+    }
+
+    return results;
+  });
+
 const isToolAvailableForCaller = (
   caller: AuthenticatedMcpCaller,
   tool: McpToolDescriptor
@@ -513,7 +658,7 @@ const isToolAvailableForCaller = (
 
   switch (tool.name) {
     case "preflight_campaign": {
-      return hasAnyApiKeyScope(caller, ["campaigns:read", "campaigns:write"]);
+      return hasAnyApiKeyScope(caller, ["campaigns:read"]);
     }
 
     case "inspect_automation_run": {
@@ -804,12 +949,17 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
 const runDiscoverCapabilities = (caller: AuthenticatedMcpCaller) =>
   Effect.gen(function* discoverWorkspaceCapabilities() {
     const orgs = yield* Organizations;
+    const isApiKey = caller.authKind === "api_key";
     const canReadLists = hasAllApiKeyScopes(caller, ["lists:read"]);
+
+    const canReadInfra =
+      !isApiKey ||
+      hasAnyApiKeyScope(caller, ["campaigns:read", "transactional:read"]);
 
     const [org, domains, providers, lists, publicUrl] = yield* Effect.all([
       orgs.current,
-      listSendingDomains,
-      listProviderConnections,
+      canReadInfra ? listSendingDomains : Effect.succeed([]),
+      canReadInfra ? listProviderConnections : Effect.succeed([]),
       canReadLists ? listLists : Effect.succeed(null),
       PublicUrl,
     ]);
@@ -830,14 +980,19 @@ const runDiscoverCapabilities = (caller: AuthenticatedMcpCaller) =>
         openApiUrl: `${publicUrl.origin}/api/openapi.json`,
         restBaseUrl: `${publicUrl.origin}/api/organizations/${org.id}`,
       },
-      organization: {
-        id: org.id,
-        listCount: lists === null ? null : lists.length,
-        name: org.name,
-        postalAddressConfigured:
-          org.postalAddress !== null && org.postalAddress.trim() !== "",
-        recipientLocale: org.recipientLocale,
-      },
+      organization: isApiKey
+        ? {
+            id: org.id,
+            listCount: lists === null ? null : lists.length,
+          }
+        : {
+            id: org.id,
+            listCount: lists === null ? null : lists.length,
+            name: org.name,
+            postalAddressConfigured:
+              org.postalAddress !== null && org.postalAddress.trim() !== "",
+            recipientLocale: org.recipientLocale,
+          },
       providers: providers.map((p) => ({
         defaultForCampaigns: p.defaultForCampaigns,
         defaultForTransactional: p.defaultForTransactional,
@@ -866,27 +1021,21 @@ const runInspectWorkspaceHealth = Effect.gen(
       domains,
       providers,
       overview,
-      recentCampaigns,
+      scannedCampaigns,
       failedTransactional,
       suppressions,
     ] = yield* Effect.all([
       listSendingDomains,
       listProviderConnections,
       getCampaignOverview(),
-      listCampaigns({}),
+      collectActiveAndPausedCampaigns,
       listTransactionalMessages({ status: "failed" }),
       listSuppressions({}),
     ]);
 
     return toJsonObject({
       campaigns: {
-        active: recentCampaigns.campaigns
-          .filter((c) => c.status === "sending" || c.status === "preparing")
-          .map((c) => ({
-            id: c.id,
-            status: c.status,
-            subject: c.subject,
-          })),
+        active: scannedCampaigns.active,
         overview: {
           deliveredCampaigns: overview.delivered.campaigns,
           deliveredRecipientsSent: overview.delivered.sent,
@@ -896,14 +1045,7 @@ const runInspectWorkspaceHealth = Effect.gen(
           nextScheduledId: overview.nextScheduled?.id ?? null,
           total: overview.total,
         },
-        paused: recentCampaigns.campaigns
-          .filter((c) => c.status === "paused")
-          .map((c) => ({
-            id: c.id,
-            pauseReason: c.pauseReason,
-            status: c.status,
-            subject: c.subject,
-          })),
+        paused: scannedCampaigns.paused,
       },
       providers: providers.map((p) => ({
         defaultForCampaigns: p.defaultForCampaigns,
@@ -952,22 +1094,14 @@ const diagnoseEmailAddress = (
       "transactional:read",
     ]);
 
-    const [contactsPage, suppressionsPage, txPage] = yield* Effect.all([
-      listContacts({ search: email }),
-      listSuppressions({ search: email }),
-      canReadTransactional
-        ? listTransactionalMessages({ search: email })
-        : Effect.succeed({ messages: [] }),
-    ]);
-
-    const exactContact =
-      contactsPage.contacts.find((c) => c.email.toLowerCase() === email) ??
-      null;
-
-    const exactSuppression =
-      suppressionsPage.suppressions.find(
-        (s) => s.email.toLowerCase() === email
-      ) ?? null;
+    const [exactContact, exactSuppression, recentTransactional] =
+      yield* Effect.all([
+        findExactContactByEmail(email),
+        findExactSuppressionByEmail(email),
+        canReadTransactional
+          ? findExactTransactionalByEmail(email)
+          : Effect.succeed([]),
+      ]);
 
     if (exactSuppression !== null) {
       findings.push(
@@ -1003,15 +1137,7 @@ const diagnoseEmailAddress = (
                 status: sub.status,
               })),
             },
-      recentTransactional: txPage.messages.slice(0, 10).map((m) => ({
-        createdAt: DateTime.formatIso(m.createdAt),
-        failureDetail: m.failureDetail,
-        failureReason: m.failureReason,
-        id: m.id,
-        status: m.status,
-        subject: m.subject,
-        to: m.to,
-      })),
+      recentTransactional,
       suppression:
         exactSuppression === null
           ? null
@@ -1170,9 +1296,25 @@ const diagnoseCampaignId = (
         getCampaign(parsedCampaignId.value),
         getCampaignReport(parsedCampaignId.value),
         canReadContacts
-          ? getCampaignDeliveryIssues(parsedCampaignId.value, {
-              type: "failed",
-            })
+          ? Effect.all([
+              getCampaignDeliveryIssues(parsedCampaignId.value, {
+                type: "failed",
+              }),
+              getCampaignDeliveryIssues(parsedCampaignId.value, {
+                type: "hard-bounce",
+              }),
+              getCampaignDeliveryIssues(parsedCampaignId.value, {
+                type: "soft-bounce",
+              }),
+              getCampaignDeliveryIssues(parsedCampaignId.value, {
+                type: "complaint",
+              }),
+            ]).pipe(
+              Effect.map((pages) => ({
+                issues: pages.flatMap((page) => page.issues),
+                total: pages.reduce((sum, page) => sum + page.total, 0),
+              }))
+            )
           : Effect.succeed(null),
       ])
     );
@@ -1262,7 +1404,7 @@ const checkDiagnoseDeliveryScopes = (
 
   if (
     rawCampaignId !== undefined &&
-    !hasAnyApiKeyScope(caller, ["campaigns:read", "campaigns:write"])
+    !hasAnyApiKeyScope(caller, ["campaigns:read"])
   ) {
     return errorToolResult(
       "insufficient_scope",
@@ -1272,6 +1414,43 @@ const checkDiagnoseDeliveryScopes = (
 
   return null;
 };
+
+const loadDiagnoseInfrastructure = (caller: AuthenticatedMcpCaller) =>
+  Effect.gen(function* loadInfra() {
+    const canReadInfra =
+      caller.authKind !== "api_key" ||
+      hasAnyApiKeyScope(caller, ["campaigns:read", "transactional:read"]);
+
+    if (!canReadInfra) {
+      return {
+        domains: [],
+        infrastructure: { providers: [], sendingDomains: [] },
+      };
+    }
+
+    const [domains, providers] = yield* Effect.all([
+      listSendingDomains,
+      listProviderConnections,
+    ]);
+
+    return {
+      domains,
+      infrastructure: {
+        providers: providers.map((p) => ({
+          defaultForCampaigns: p.defaultForCampaigns,
+          defaultForTransactional: p.defaultForTransactional,
+          feedbackCapable: isFeedbackCapableConnection(p),
+          id: p.id,
+          name: p.name,
+          provider: p.provider,
+        })),
+        sendingDomains: domains.map((d) => ({
+          domain: d.domain,
+          status: d.check?.status ?? "unchecked",
+        })),
+      },
+    };
+  });
 
 const runDiagnoseDelivery = (
   caller: AuthenticatedMcpCaller,
@@ -1306,25 +1485,8 @@ const runDiagnoseDelivery = (
 
     const findings: string[] = [];
 
-    const [domains, providers] = yield* Effect.all([
-      listSendingDomains,
-      listProviderConnections,
-    ]);
-
-    const infrastructure = {
-      providers: providers.map((p) => ({
-        defaultForCampaigns: p.defaultForCampaigns,
-        defaultForTransactional: p.defaultForTransactional,
-        feedbackCapable: isFeedbackCapableConnection(p),
-        id: p.id,
-        name: p.name,
-        provider: p.provider,
-      })),
-      sendingDomains: domains.map((d) => ({
-        domain: d.domain,
-        status: d.check?.status ?? "unchecked",
-      })),
-    };
+    const { domains, infrastructure } =
+      yield* loadDiagnoseInfrastructure(caller);
 
     const emailDiag =
       email === undefined
@@ -1380,20 +1542,10 @@ const runDiagnoseDelivery = (
 
 const loadContactEligibility = (contactEmail: string) =>
   Effect.gen(function* checkEligibility() {
-    const [contactsPage, suppressionsPage] = yield* Effect.all([
-      listContacts({ search: contactEmail }),
-      listSuppressions({ search: contactEmail }),
+    const [exactContact, exactSuppression] = yield* Effect.all([
+      findExactContactByEmail(contactEmail),
+      findExactSuppressionByEmail(contactEmail),
     ]);
-
-    const exactContact =
-      contactsPage.contacts.find(
-        (c) => c.email.toLowerCase() === contactEmail
-      ) ?? null;
-
-    const exactSuppression =
-      suppressionsPage.suppressions.find(
-        (s) => s.email.toLowerCase() === contactEmail
-      ) ?? null;
 
     return {
       email: contactEmail,
@@ -1555,6 +1707,15 @@ const updateExistingDraftTemplate = (
       );
     }
 
+    let resolvedSubject = existing.subject ?? null;
+
+    if (edits.hasSubjectArg) {
+      resolvedSubject =
+        edits.subject === undefined || edits.subject.trim() === ""
+          ? null
+          : edits.subject;
+    }
+
     const candidateFields = {
       document: existing.document,
       expectedRevision: undefined,
@@ -1565,9 +1726,7 @@ const updateExistingDraftTemplate = (
       mjml: existing.mjml,
       name: edits.hasNameArg ? (edits.name ?? "") : existing.name,
       requiredVariables: existing.requiredVariables,
-      subject: edits.hasSubjectArg
-        ? (edits.subject ?? null)
-        : (existing.subject ?? null),
+      subject: resolvedSubject,
       text: existing.text,
     } satisfies AllTemplateUpdateFields;
 
@@ -1794,6 +1953,20 @@ const resolveDraftCampaignHtml = (
   return { html: rawHtml, ok: true } as const;
 };
 
+const resolveOptionalClearedString = (
+  args: Schema.JsonObject,
+  key: string,
+  fallback: string | null
+) => {
+  if (!hasExplicitArg(args, key)) {
+    return fallback;
+  }
+
+  const raw = optionalRawString(args, key);
+
+  return raw === undefined || raw.trim() === "" ? null : raw.trim();
+};
+
 const updateExistingDraftCampaign = (
   rawCampaignId: string,
   parsedTargets: ParsedCampaignTargets,
@@ -1835,8 +2008,17 @@ const updateExistingDraftCampaign = (
 
     const fromEmail = optionalString(args, "fromEmail") ?? existing.from.email;
 
-    const resolvedFromName =
-      optionalString(args, "fromName") ?? existing.from.name;
+    const resolvedFromName = resolveOptionalClearedString(
+      args,
+      "fromName",
+      existing.from.name
+    );
+
+    const resolvedPreheader = resolveOptionalClearedString(
+      args,
+      "preheader",
+      existing.preheader
+    );
 
     const candidateFields = {
       excludedListIds:
@@ -1851,7 +2033,7 @@ const updateExistingDraftCampaign = (
       html: htmlUpdate.html,
       listIds: parsedTargets.listIds ?? existing.listIds,
       markdown: existing.markdown,
-      preheader: optionalString(args, "preheader") ?? existing.preheader,
+      preheader: resolvedPreheader,
       providerConnectionId:
         parsedTargets.providerConnectionId ?? existing.providerConnectionId,
       replyTo: existing.replyTo ?? undefined,
@@ -2366,7 +2548,7 @@ const runPreflightCampaign = (
   args: Schema.JsonObject
 ) =>
   Effect.gen(function* preflightCampaignTool() {
-    if (!hasAnyApiKeyScope(caller, ["campaigns:read", "campaigns:write"])) {
+    if (!hasAnyApiKeyScope(caller, ["campaigns:read"])) {
       return errorToolResult(
         "insufficient_scope",
         "preflight_campaign with an API key requires the campaigns:read scope."

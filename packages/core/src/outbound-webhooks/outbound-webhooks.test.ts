@@ -170,6 +170,14 @@ describe("outbound webhook diagnostics scrubbing and status clamping", () => {
     assert.isTrue(
       authAndSigs.includes("X-Twilio-Email-Event-Webhook-Signature: [redacted]")
     );
+
+    const jsonBody = sanitizeOutboundWebhookText(
+      '{"x-api-key":"secret123","set-cookie":"sid=abc"}'
+    );
+
+    assert.isFalse(jsonBody.includes("secret123"));
+    assert.isFalse(jsonBody.includes("sid=abc"));
+    assert.isTrue(jsonBody.includes("[redacted]"));
   });
 
   it.effect(
@@ -486,6 +494,57 @@ describe("incoming provider webhook rejection logging", () => {
         }
 
         assert.strictEqual(recorded.length, 20);
+      })
+  );
+
+  it.effect(
+    "marks final-attempt outbound webhook delivery failed when an unexpected failure occurs before recording",
+    () =>
+      Effect.gen(function* verifyFinalAttemptTapCause() {
+        const recorded: OutboundWebhookAttemptUpdate[] = [];
+
+        const webhooksLayer = Layer.mock(OutboundWebhooks, {
+          getDeliveryForDispatch: () =>
+            Effect.succeed(
+              Option.some({
+                attemptCount: 4,
+                deliveryId: DELIVERY_ID,
+                enabled: true,
+                eventType: "webhook.test" as const,
+                maxAttempts: 5,
+                payload: { event: "webhook.test" },
+                secret: Option.some(Redacted.make("whsec_aaaa_aaaa_aaaa_0000")),
+                status: "retrying" as const,
+                url: "https://hooks.example.com/events",
+                webhookId: WEBHOOK_ID,
+              })
+            ),
+          recordDeliveryAttempt: (update) =>
+            Effect.sync(() => {
+              recorded.push(update);
+            }),
+        });
+
+        const senderLayer = Layer.mock(OutboundWebhookSender, {
+          send: () => Effect.die(new Error("boom during final attempt")),
+        });
+
+        const exit = yield* deliverOutboundWebhook(
+          new DeliverOutboundWebhook({
+            deliveryId: DELIVERY_ID,
+            organizationId: ORG_ID,
+            webhookId: WEBHOOK_ID,
+          }),
+          5
+        ).pipe(
+          Effect.provide(Layer.mergeAll(webhooksLayer, senderLayer)),
+          Effect.exit
+        );
+
+        assert.strictEqual(exit._tag, "Failure");
+        assert.strictEqual(recorded.length, 1);
+        assert.strictEqual(recorded[0]?.status, "failed");
+        assert.strictEqual(recorded[0]?.attemptCount, 5);
       })
   );
 });

@@ -355,14 +355,10 @@ const sendConfirmationWithClaim = (params: {
           )
       ),
       Effect.catchTag("SendFailed", (failed) =>
-        releaseClaimIfSet().pipe(
-          Effect.andThen(
-            Effect.logWarning(
-              `Confirmation email couldn't be sent (${failed.reason})`
-            )
-          ),
-          Effect.as(Option.none())
-        )
+        // WARNING: never log the recipient's email address or message content (docs/security.md); keep the delivery claim row because SendFailed includes unanswered requests that may already have been sent.
+        Effect.logWarning(
+          `Confirmation email couldn't be sent (${failed.reason})`
+        ).pipe(Effect.as(Option.none()))
       )
     );
   });

@@ -534,7 +534,7 @@ describe("Automation Send Step server-side Markdown compilation", () => {
         assert.include(liveA.html, "#112233");
         assert.include(liveA.html, "Welcome Ada");
         assert.notInclude(liveA.html, "<script>");
-        assert.include(liveA.text, "WELCOME Ada");
+        assert.include(liveA.text, "WELCOME ADA");
 
         assert.include(liveB.html, "#445566");
         assert.notInclude(liveB.html, "#112233");

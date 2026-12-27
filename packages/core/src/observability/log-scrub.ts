@@ -3,7 +3,9 @@ const URL_CREDENTIALS_PATTERN =
 
 const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
 
-const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
+const API_KEY_PATTERN = /\bmq[atr]?_[A-Za-z0-9_-]+/gu;
+
+const WEBHOOK_SECRET_PATTERN = /\bwhsec_[A-Za-z0-9_-]+/gu;
 
 const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
 
@@ -68,12 +70,19 @@ const containsAsciiIgnoreCase = (haystack: string, lowerNeedle: string) => {
   return false;
 };
 
+const hasMailquiltTokenPrefix = (text: string) =>
+  text.includes("mq_") ||
+  text.includes("mqa_") ||
+  text.includes("mqt_") ||
+  text.includes("mqr_");
+
 /**
- * Redacts credentials, bearer tokens, Mailquilt API keys, AWS credential
- * scopes, signed token query parameters, password-reset and incoming-webhook
- * path tokens, and email addresses from text before writing it to logs or
- * trace spans. Cheap literal prechecks skip regex evaluation on clean strings
- * while preserving exact scrubbing semantics.
+ * Redacts credentials, bearer tokens, Mailquilt API keys, MCP OAuth tokens,
+ * webhook signing secrets, AWS credential scopes, signed token query
+ * parameters, password-reset and incoming-webhook path tokens, and email
+ * addresses from text before writing it to logs or trace spans. Cheap literal
+ * prechecks skip regex evaluation on clean strings while preserving exact
+ * scrubbing semantics.
  */
 export const scrubLogText = (text: string) => {
   if (text.length === 0) {
@@ -94,8 +103,12 @@ export const scrubLogText = (text: string) => {
     output = output.replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]");
   }
 
-  if (output.includes("mq_")) {
+  if (hasMailquiltTokenPrefix(output)) {
     output = output.replaceAll(API_KEY_PATTERN, "[redacted]");
+  }
+
+  if (output.includes("whsec_")) {
+    output = output.replaceAll(WEBHOOK_SECRET_PATTERN, "[redacted]");
   }
 
   const hasEquals = output.includes("=");

@@ -416,7 +416,7 @@ describe(sendConfirmationEmail, () => {
   );
 
   it.effect(
-    "releases the confirmation claim on permanent SendFailed and skips claiming when claimId is absent",
+    "keeps the confirmation claim on permanent SendFailed and skips claiming when claimId is absent",
     () =>
       Effect.gen(function* releasesOnFailedAndHandlesLegacy() {
         let released = 0;
@@ -456,7 +456,7 @@ describe(sendConfirmationEmail, () => {
           Effect.provide(failedLayer)
         );
 
-        assert.strictEqual(released, 1);
+        assert.strictEqual(released, 0);
 
         let sentLegacy = 0;
 

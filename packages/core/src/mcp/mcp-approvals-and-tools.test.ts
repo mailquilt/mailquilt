@@ -648,9 +648,20 @@ describe("MCP contacts:read scope enforcement", () => {
             all: Effect.succeed([]),
           }),
           Layer.mock(Campaigns, {
-            deliveryIssues: () =>
+            deliveryIssues: (_id, filter) =>
               Effect.sync(() => {
                 issuesCalled += 1;
+
+                if (filter.type !== "failed") {
+                  return {
+                    issues: [],
+                    next: null,
+                    previous: null,
+                    start: 0,
+                    total: 0,
+                    totalCapped: false,
+                  };
+                }
 
                 return {
                   issues: [
@@ -719,7 +730,7 @@ describe("MCP contacts:read scope enforcement", () => {
           { campaignId: CAMPAIGN_ID }
         ).pipe(Effect.provide(layer));
 
-        assert.strictEqual(issuesCalled, 1);
+        assert.strictEqual(issuesCalled, 4);
 
         const fullCampaign = decodeDiagnoseCampaign(
           parseToolJson(withContacts)
@@ -1021,6 +1032,83 @@ describe("MCP draft validation and field preservation", () => {
         assert.strictEqual(parseToolJson(tplRes).error, "invalid_arguments");
         assert.strictEqual(campaignUpdates, 0);
         assert.strictEqual(templateUpdates, 0);
+      })
+  );
+
+  it.effect(
+    "rejects write-only campaigns:write API keys on preflight_campaign and diagnose_delivery and clears blank fields on draft updates",
+    () =>
+      Effect.gen(function* testWriteOnlyScopeAndClearFields() {
+        let updatedFromName: string | null | undefined = "sentinel";
+        let updatedPreheader: string | null | undefined = "sentinel";
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Campaigns, {
+            get: () =>
+              Effect.succeed(
+                makeCampaign({
+                  from: { email: "sender@alpha.example", name: "Alpha" },
+                  preheader: "Old preheader",
+                  status: "draft",
+                })
+              ),
+            update: (_id, draft) =>
+              Effect.sync(() => {
+                updatedFromName = draft.from.name;
+                updatedPreheader = draft.preheader ?? null;
+
+                return makeCampaign({
+                  from: {
+                    email: draft.from.email,
+                    name: draft.from.name ?? null,
+                  },
+                  preheader: draft.preheader ?? null,
+                  status: "draft",
+                });
+              }),
+          }),
+          Layer.mock(SendingDomains, { list: () => Effect.succeed([]) }),
+          Layer.mock(ProviderConnections, { all: Effect.succeed([]) })
+        ).pipe(Layer.provideMerge(emptyMcpToolDeps));
+
+        const preflightRes = yield* callMcpTool(
+          makeApiKeyCaller(["campaigns:write"]),
+          "preflight_campaign",
+          { campaignId: CAMPAIGN_ID }
+        ).pipe(Effect.provide(layer));
+
+        assert.strictEqual(isErrorResult(preflightRes), true);
+        assert.strictEqual(
+          parseToolJson(preflightRes).error,
+          "insufficient_scope"
+        );
+
+        const diagnoseRes = yield* callMcpTool(
+          makeApiKeyCaller(["campaigns:write"]),
+          "diagnose_delivery",
+          { campaignId: CAMPAIGN_ID }
+        ).pipe(Effect.provide(layer));
+
+        assert.strictEqual(isErrorResult(diagnoseRes), true);
+        assert.strictEqual(
+          parseToolJson(diagnoseRes).error,
+          "insufficient_scope"
+        );
+
+        const clearRes = yield* callMcpTool(
+          makeApiKeyCaller(["campaigns:write"]),
+          "draft_campaign_or_template",
+          {
+            campaignId: CAMPAIGN_ID,
+            fromName: "",
+            preheader: "   ",
+            resourceType: "campaign",
+          }
+        ).pipe(Effect.provide(layer));
+
+        assert.strictEqual(isErrorResult(clearRes), false);
+        assert.isUndefined(updatedFromName);
+        assert.isNull(updatedPreheader);
       })
   );
 });
