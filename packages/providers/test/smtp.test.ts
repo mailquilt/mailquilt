@@ -658,28 +658,6 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
   );
 
   test.effect(
-    "defers every email when the server returns a 4xx reply to MAIL FROM",
-    () =>
-      Effect.gen(function* mailFromFourXx() {
-        const mailPort = yield* scriptedServer(
-          (command) =>
-            command === "MAIL"
-              ? "451 4.7.0 Sender throttled, try again later"
-              : everythingOk(command),
-          (socket) => socket.write("250 OK\r\n")
-        );
-
-        const error = yield* deferredFor(
-          toLocal(mailPort),
-          emailTo("mail-451@example.com")
-        );
-
-        assert.strictEqual(error.everyEmail, true);
-        assert.include(error.failed.detail, "451 4.7.0 Sender throttled");
-      })
-  );
-
-  test.effect(
     "defers the email when the STARTTLS handshake times out before sending",
     () =>
       Effect.gen(function* starttlsUpgradeTimeout() {

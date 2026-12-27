@@ -4,7 +4,12 @@ import type { AddressInfo, Socket } from "node:net";
 
 import { assert, describe, it } from "@effect/vitest";
 import type { OutgoingEmail, SmtpSettings } from "@repo/core";
-import { outboundGuardLayer, SendBounced, SmtpProvider } from "@repo/core";
+import {
+  outboundGuardLayer,
+  SendBounced,
+  SendDeferred,
+  SmtpProvider,
+} from "@repo/core";
 import { Effect, Layer, Option } from "effect";
 import { AddressResolver, Dns } from "effect/net";
 
@@ -25,7 +30,10 @@ const everythingOk = (command: string) => {
   return "250 OK";
 };
 
-const rcptServer = (replies: Readonly<Record<string, string>>) =>
+const rcptServer = (
+  replies: Readonly<Record<string, string>>,
+  mailFromReply?: string
+) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const server = createServer((socket: Socket) => {
@@ -49,7 +57,9 @@ const rcptServer = (replies: Readonly<Record<string, string>>) =>
           for (const line of text.split("\r\n").filter(Boolean)) {
             const command = line.split(" ")[0]?.toUpperCase() ?? "";
 
-            if (command === "RCPT") {
+            if (command === "MAIL" && mailFromReply !== undefined) {
+              socket.write(`${mailFromReply}\r\n`);
+            } else if (command === "RCPT") {
               const match = /<(?<addr>[^>]+)>/u.exec(line);
               const addr = match?.groups?.addr?.toLowerCase() ?? "";
               socket.write(`${replies[addr] ?? "250 OK"}\r\n`);
@@ -224,6 +234,25 @@ describe("SMTP multi-recipient partial rejections", () => {
             { bounceKind: null, email: "cc-policy@example.com" },
           ]
         );
+      })
+  );
+
+  it.effect(
+    "defers every email when the server returns a 4xx reply to MAIL FROM",
+    () =>
+      Effect.gen(function* mailFromFourXx() {
+        const port = yield* rcptServer(
+          {},
+          "451 4.7.0 Sender throttled, try again later"
+        );
+
+        const error = yield* Effect.flip(
+          sendLocal(port, emailTo("mail-451@example.com"))
+        );
+
+        assert.instanceOf(error, SendDeferred);
+        assert.strictEqual(error.everyEmail, true);
+        assert.include(error.failed.detail, "451 4.7.0 Sender throttled");
       })
   );
 });
