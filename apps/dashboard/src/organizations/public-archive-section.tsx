@@ -267,7 +267,7 @@ export const PublicArchiveSection = ({
         setValidationError({
           field: "slug",
           message:
-            "Use 3 to 64 lowercase letters, numbers, or hyphens (not a reserved route name).",
+            "Use 3 to 63 lowercase letters, numbers, or hyphens (not a reserved route name).",
         });
 
         return;
@@ -411,7 +411,7 @@ export const PublicArchiveSection = ({
             value={slug}
           />
           <p className="text-xs text-kumo-subtle">
-            3 to 64 lowercase letters, numbers, and hyphens. Published at{" "}
+            3 to 63 lowercase letters, numbers, and hyphens. Published at{" "}
             <span className="mq-inline-mono">/archive/&lt;slug&gt;</span>.
           </p>
         </div>

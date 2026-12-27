@@ -988,10 +988,10 @@ const skipBogusComment = (html: string, start: number) => {
   return close === -1 ? html.length : close + 1;
 };
 
-const scanTagNameEnd = (html: string, start: number) => {
+const scanTagNameEnd = (html: string, start: number, limit = html.length) => {
   let pos = start;
 
-  while (pos < html.length) {
+  while (pos < limit) {
     const ch = html[pos] ?? "";
 
     if (isHtmlWhitespace(ch) || ch === "/" || ch === ">") {
@@ -1004,20 +1004,20 @@ const scanTagNameEnd = (html: string, start: number) => {
   return pos;
 };
 
-const skipWhitespace = (html: string, start: number) => {
+const skipWhitespace = (html: string, start: number, limit = html.length) => {
   let pos = start;
 
-  while (pos < html.length && isHtmlWhitespace(html[pos] ?? "")) {
+  while (pos < limit && isHtmlWhitespace(html[pos] ?? "")) {
     pos += 1;
   }
 
   return pos;
 };
 
-const skipTagSpace = (html: string, start: number) => {
+const skipTagSpace = (html: string, start: number, limit = html.length) => {
   let pos = start;
 
-  while (pos < html.length) {
+  while (pos < limit) {
     const ch = html[pos] ?? "";
 
     if (!isHtmlWhitespace(ch) && ch !== "/") {
@@ -1030,10 +1030,10 @@ const skipTagSpace = (html: string, start: number) => {
   return pos;
 };
 
-const scanAttrNameEnd = (html: string, start: number) => {
+const scanAttrNameEnd = (html: string, start: number, limit = html.length) => {
   let pos = start + 1;
 
-  while (pos < html.length) {
+  while (pos < limit) {
     const ch = html[pos] ?? "";
 
     if (isHtmlWhitespace(ch) || ch === "=" || ch === "/" || ch === ">") {
@@ -1046,13 +1046,13 @@ const scanAttrNameEnd = (html: string, start: number) => {
   return pos;
 };
 
-const scanAttrValue = (html: string, start: number) => {
+const scanAttrValue = (html: string, start: number, limit = html.length) => {
   const first = html[start] ?? "";
 
   if (first === '"' || first === "'") {
     const closeQuote = html.indexOf(first, start + 1);
 
-    if (closeQuote === -1) {
+    if (closeQuote === -1 || closeQuote >= limit) {
       return null;
     }
 
@@ -1064,7 +1064,7 @@ const scanAttrValue = (html: string, start: number) => {
 
   let pos = start;
 
-  while (pos < html.length) {
+  while (pos < limit) {
     const ch = html[pos] ?? "";
 
     if (isHtmlWhitespace(ch) || ch === ">") {
@@ -1080,14 +1080,19 @@ const scanAttrValue = (html: string, start: number) => {
   };
 };
 
-const scanTagAttributes = (html: string, start: number, collect: boolean) => {
+const scanTagAttributes = (
+  html: string,
+  start: number,
+  collect: boolean,
+  limit = html.length
+) => {
   const attributes: HtmlAttribute[] = [];
   let pos = start;
 
-  while (pos < html.length) {
-    pos = skipTagSpace(html, pos);
+  while (pos < limit) {
+    pos = skipTagSpace(html, pos, limit);
 
-    if (pos >= html.length) {
+    if (pos >= limit) {
       return null;
     }
 
@@ -1096,10 +1101,10 @@ const scanTagAttributes = (html: string, start: number, collect: boolean) => {
     }
 
     const nameStart = pos;
-    const nameEnd = scanAttrNameEnd(html, nameStart);
-    const afterName = skipWhitespace(html, nameEnd);
+    const nameEnd = scanAttrNameEnd(html, nameStart, limit);
+    const afterName = skipWhitespace(html, nameEnd, limit);
 
-    if (afterName >= html.length) {
+    if (afterName >= limit) {
       return null;
     }
 
@@ -1117,9 +1122,9 @@ const scanTagAttributes = (html: string, start: number, collect: boolean) => {
       continue;
     }
 
-    const valueStart = skipWhitespace(html, afterName + 1);
+    const valueStart = skipWhitespace(html, afterName + 1, limit);
 
-    if (valueStart >= html.length) {
+    if (valueStart >= limit) {
       return null;
     }
 
@@ -1136,7 +1141,7 @@ const scanTagAttributes = (html: string, start: number, collect: boolean) => {
       return { attributes, end: valueStart + 1 };
     }
 
-    const scannedValue = scanAttrValue(html, valueStart);
+    const scannedValue = scanAttrValue(html, valueStart, limit);
 
     if (scannedValue === null) {
       return null;
@@ -1299,6 +1304,56 @@ const visitHtmlTags = (html: string, visitor: HtmlTagVisitor) => {
 
     cursor = pos + 1;
   }
+};
+
+/**
+ * Finds the end index immediately after the matching closing tag for an HTML5
+ * RAWTEXT, RCDATA, or SCRIPT element starting at `contentStart`, ignoring
+ * comment markers inside the element content. Returns `html.length` when no
+ * matching closing tag is found.
+ */
+export const findRawTextElementEnd = (
+  html: string,
+  contentStart: number,
+  tagName: string
+) => skipRawTextElement(html, contentStart, tagName.toLowerCase(), {});
+
+/**
+ * Parses a single HTML5 opening tag starting at `start` directly from `html`
+ * without truncating the input string. Returns `null` when `start` does not
+ * begin an opening tag or when the tag is unclosed before EOF.
+ */
+export const scanHtmlOpenTagAt = (
+  html: string,
+  start: number,
+  limit = html.length,
+  collect = true
+) => {
+  const endLimit = Math.min(limit, html.length);
+
+  if (
+    start < 0 ||
+    start + 1 >= endLimit ||
+    html[start] !== "<" ||
+    !isAsciiLetterChar(html[start + 1] ?? "")
+  ) {
+    return null;
+  }
+
+  const nameEnd = scanTagNameEnd(html, start + 1, endLimit);
+  const name = html.slice(start + 1, nameEnd).toLowerCase();
+  const scanned = scanTagAttributes(html, nameEnd, collect, endLimit);
+
+  if (scanned === null) {
+    return null;
+  }
+
+  return {
+    attributes: scanned.attributes,
+    end: scanned.end,
+    name,
+    start,
+  } satisfies HtmlOpenTag;
 };
 
 /**

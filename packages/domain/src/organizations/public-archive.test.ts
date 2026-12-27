@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Option, Schema } from "effect";
+import { Exit, Option, Schema } from "effect";
 
 import {
   buildArchiveRssXml,
@@ -70,6 +70,39 @@ describe("public web archive domain helpers", () => {
     );
 
     assert.isTrue(Option.isSome(decodeCampaignSlug(symbolsOnly)));
+
+    const longSubject =
+      "quarterly product roundup and engineering deep dive notes for subscribers";
+
+    const longDerived = deriveCampaignArchiveSlug(
+      longSubject,
+      "cmp_01h455vb4pex5vsknk084sn02q"
+    );
+
+    assert.strictEqual(longDerived.length, 63);
+    assert.isTrue(Option.isSome(decodeCampaignSlug(longDerived)));
+    assert.match(longDerived, /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/u);
+
+    const sixtyThree = "a".repeat(63);
+    const sixtyFour = "a".repeat(64);
+
+    assert.isTrue(Option.isSome(decodeOrgSlug(sixtyThree)));
+    assert.isTrue(Option.isSome(decodeCampaignSlug(sixtyThree)));
+
+    const orgTooLong = Schema.decodeUnknownExit(PublicArchiveSlug)(sixtyFour);
+    const cmpTooLong = Schema.decodeUnknownExit(CampaignArchiveSlug)(sixtyFour);
+
+    if (Exit.isFailure(orgTooLong)) {
+      assert.include(String(orgTooLong.cause), "at most 63");
+    } else {
+      assert.fail("Expected 64-character organization archive slug to fail");
+    }
+
+    if (Exit.isFailure(cmpTooLong)) {
+      assert.include(String(cmpTooLong.cause), "at most 63");
+    } else {
+      assert.fail("Expected 64-character campaign archive slug to fail");
+    }
   });
 
   it("strips scripts, event handlers, dangerous URLs, and tracking/recipient links while keeping safe content", () => {
@@ -161,6 +194,76 @@ describe("public web archive domain helpers", () => {
     );
   });
 
+  it("blocks HTML5 RAWTEXT/RCDATA comment smuggling and strips textarea, title, xmp, noembed, noframes, and noscript", () => {
+    const rawtextSmuggling = [
+      '<style>/* <!-- */</style><meta http-equiv="refresh" content="0;url=https://evil.example"> --></style>',
+      '<style/>/* <!-- */</style><script>alert("style-selfclose")</script></style>',
+      '<style><!-- </STYLE ><img src="/t/o?token=style_open" alt="">--></style>',
+      '<style><!-- </style><a href="/unsubscribe?token=style_unsub">Unsub</a>--></style>',
+      '<style><!-- </style><p onmouseover="alert(1)">Hover</p>--></style>',
+      '<textarea><!--</textarea><script>alert("ta")</script>--></textarea>',
+      '<title><!--</title><script>alert("ti")</script>--></title>',
+      '<xmp><!--</xmp><script>alert("xmp")</script>--></xmp>',
+      '<noembed><!--</noembed><img src="x" onerror="alert(1)">--></noembed>',
+      '<noframes><!--</noframes><script>alert("nf")</script>--></noframes>',
+      '<noscript><p title="</noscript><img src=x onerror=alert(1)>"></noscript>',
+      "<p>Safe body</p>",
+    ].join("");
+
+    const scrubbed = scrubArchivedEmailHtml(rawtextSmuggling);
+    const lower = scrubbed.toLowerCase();
+
+    assert.notInclude(lower, "<textarea");
+    assert.notInclude(lower, "<title");
+    assert.notInclude(lower, "<xmp");
+    assert.notInclude(lower, "<noembed");
+    assert.notInclude(lower, "<noframes");
+    assert.notInclude(lower, "<noscript");
+    assert.notInclude(lower, "<script");
+    assert.notInclude(lower, "http-equiv");
+    assert.notInclude(lower, "onerror");
+    assert.notInclude(lower, "onmouseover");
+    assert.notInclude(scrubbed, "style_open");
+    assert.notInclude(scrubbed, "style_unsub");
+    assert.include(scrubbed, "<p>Safe body</p>");
+  });
+
+  it("sanitizes opening tags longer than 16 KiB and fails closed on unclosed opening tags", () => {
+    const pad = "x".repeat(17_000);
+
+    const oversized = [
+      `<meta data-pad="${pad}" http-equiv="refresh" content="0;url=https://evil.example">`,
+      `<script data-pad="${pad}">alert("big-script")</script>`,
+      `<a data-pad="${pad}" href="/unsubscribe?token=big_unsub">Unsub</a>`,
+      `<img data-pad="${pad}" src="/t/o?token=big_open" alt="px">`,
+      "<p>After oversized</p>",
+    ].join("");
+
+    const scrubbed = scrubArchivedEmailHtml(oversized);
+    const lower = scrubbed.toLowerCase();
+
+    assert.notInclude(lower, "http-equiv");
+    assert.notInclude(lower, "<script");
+    assert.notInclude(lower, "big-script");
+    assert.notInclude(scrubbed, "big_unsub");
+    assert.notInclude(scrubbed, "big_open");
+    assert.include(scrubbed, "<p>After oversized</p>");
+
+    const unclosed = scrubArchivedEmailHtml(
+      '<meta http-equiv="refresh" content="0;url=https://evil.example'
+    );
+
+    assert.notInclude(unclosed.toLowerCase(), "<meta");
+    assert.include(unclosed, "&lt;meta");
+
+    const unclosedBeforeScript = scrubArchivedEmailHtml(
+      '<a title="unclosed><script>alert(1)</script>'
+    );
+
+    assert.notInclude(unclosedBeforeScript.toLowerCase(), "<script");
+    assert.include(unclosedBeforeScript, "&lt;a");
+  });
+
   it("escapes XML entities and strips illegal XML 1.0 control characters in RSS 2.0", () => {
     assert.strictEqual(
       escapeXml(
@@ -194,5 +297,33 @@ describe("public web archive domain helpers", () => {
     assert.include(xml, "<title>Issue #1: Coffee &amp; &lt;Tea&gt;</title>");
     assert.notInclude(xml, "<script>");
     assert.notInclude(xml, "\u0007");
+  });
+
+  it("blocks backtick attribute hiding and stays linear on repeated malformed tags", () => {
+    const backtickHtml = [
+      '<a title=`foo href="javascript:alert(1)"`>click</a>',
+      '<img alt=`x src="/t/o?token=secret" onerror="alert(1)"`>',
+      '<meta name=`x http-equiv="refresh" content="0;url=https://evil.example"`>',
+      "<p>Safe</p>",
+    ].join("");
+
+    const scrubbedBackticks = scrubArchivedEmailHtml(backtickHtml);
+
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "alert(1)");
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "onerror");
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "/t/o");
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "http-equiv");
+    assert.include(scrubbedBackticks, "<p>Safe</p>");
+
+    const repeatedQuotes = '<a b="'.repeat(20_000);
+    const repeatedOpens = `${"<a ".repeat(20_000)}>`;
+    const scrubbedQuotes = scrubArchivedEmailHtml(repeatedQuotes);
+    const scrubbedOpens = scrubArchivedEmailHtml(repeatedOpens);
+
+    assert.isFalse(scrubbedQuotes.includes("<a"));
+    assert.isTrue(scrubbedQuotes.startsWith("&lt;a"));
+    assert.isTrue(scrubbedOpens.endsWith("<a >"));
+    assert.isFalse(scrubbedOpens.slice(0, -4).includes("<a"));
+    assert.isTrue(scrubbedOpens.startsWith("&lt;a"));
   });
 });

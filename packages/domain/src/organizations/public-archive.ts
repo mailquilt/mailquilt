@@ -7,13 +7,14 @@ import {
 } from "../campaigns/merge-tags.ts";
 import {
   decodeHtmlCharRefs,
+  findRawTextElementEnd,
   isHtmlWhitespace,
-  scanHtmlOpenTags,
+  scanHtmlOpenTagAt,
 } from "../shared/html-scan.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 
 const MIN_ARCHIVE_SLUG_LENGTH = 3;
-const MAX_ARCHIVE_SLUG_LENGTH = 64;
+const MAX_ARCHIVE_SLUG_LENGTH = 63;
 const MAX_ARCHIVE_TITLE_LENGTH = 120;
 const MAX_ARCHIVE_DESCRIPTION_LENGTH = 300;
 const MAX_ARCHIVE_EXCERPT_LENGTH = 220;
@@ -61,7 +62,7 @@ const ARCHIVE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/u;
 
 /**
  * Organization public web archive URL slug (`/archive/:orgSlug`). Lowercase
- * ASCII letters, numbers, and hyphens, 3 to 64 characters, excluding reserved
+ * ASCII letters, numbers, and hyphens, 3 to 63 characters, excluding reserved
  * application route names.
  */
 export const PublicArchiveSlug = Schema.Trim.check(
@@ -82,7 +83,7 @@ export const PublicArchiveSlug = Schema.Trim.check(
 
 /**
  * Campaign public web archive issue slug (`/archive/:orgSlug/:issueSlug`).
- * Lowercase ASCII letters, numbers, and hyphens, 3 to 64 characters.
+ * Lowercase ASCII letters, numbers, and hyphens, 3 to 63 characters.
  */
 export const CampaignArchiveSlug = Schema.Trim.check(
   Schema.isMinLength(MIN_ARCHIVE_SLUG_LENGTH, {
@@ -156,7 +157,7 @@ const trimEdgeHyphens = (value: string) => {
 };
 
 /**
- * Generates a deterministic, URL-safe issue slug (`3..64` chars) from a
+ * Generates a deterministic, URL-safe issue slug (`3..63` chars) from a
  * Campaign's subject and ID, guaranteed to satisfy `ARCHIVE_SLUG_PATTERN`.
  */
 export const deriveCampaignArchiveSlug = (
@@ -195,12 +196,28 @@ const STRIPPED_ARCHIVE_BLOCK_TAGS = new Set([
   "iframe",
   "link",
   "math",
+  "noembed",
   "noframes",
   "noscript",
   "object",
   "script",
   "set",
   "svg",
+  "textarea",
+  "title",
+  "xmp",
+]);
+
+const RAW_TEXT_ARCHIVE_TAGS = new Set([
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
 ]);
 
 const NESTABLE_STRIPPED_ARCHIVE_TAGS = new Set([
@@ -386,7 +403,7 @@ const readQuotedOrBareValue = (tagInner: string, start: number) => {
   let cursor = skipHtmlSpaces(tagInner, start);
   const quote = tagInner[cursor];
 
-  if (quote === '"' || quote === "'" || quote === "`") {
+  if (quote === '"' || quote === "'") {
     cursor += 1;
     const valueStart = cursor;
 
@@ -645,6 +662,10 @@ const skipStrippedBlock = (
     return tagEnd;
   }
 
+  if (RAW_TEXT_ARCHIVE_TAGS.has(tagName)) {
+    return findRawTextElementEnd(html, tagEnd, tagName);
+  }
+
   const closeNeedle = `</${tagName}`;
   const openNeedle = `<${tagName}`;
   const trackNesting = NESTABLE_STRIPPED_ARCHIVE_TAGS.has(tagName);
@@ -724,14 +745,22 @@ const consumeCommentOrDecl = (html: string, open: number) => {
   return closeDecl === -1 ? html.length : closeDecl + 1;
 };
 
-const sanitizeNonOpenTag = (html: string, open: number) => {
-  const close = html.indexOf(">", open + 1);
-  const nextOpen = html.indexOf("<", open + 1);
+const findCloseWithin = (html: string, start: number, limit: number) => {
+  for (let i = start; i < limit; i += 1) {
+    if (html[i] === ">") {
+      return i;
+    }
+  }
 
-  if (close === -1 || (nextOpen !== -1 && nextOpen < close)) {
-    const end = nextOpen === -1 ? html.length : nextOpen;
+  return -1;
+};
 
-    return { end, output: html.slice(open, end) };
+const sanitizeNonOpenTag = (html: string, open: number, nextOpen: number) => {
+  const limit = nextOpen === -1 ? html.length : nextOpen;
+  const close = findCloseWithin(html, open + 1, limit);
+
+  if (close === -1) {
+    return { end: limit, output: html.slice(open, limit) };
   }
 
   const rawTag = html.slice(open, close + 1);
@@ -743,6 +772,12 @@ const sanitizeNonOpenTag = (html: string, open: number) => {
   }
 
   return { end: close + 1, output: rawTag };
+};
+
+const isAsciiLetterAt = (text: string, index: number) => {
+  const code = text.codePointAt(index) ?? 0;
+
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 };
 
 const sanitizeSingleArchivePass = (html: string) => {
@@ -769,14 +804,10 @@ const sanitizeSingleArchivePass = (html: string) => {
       continue;
     }
 
-    const tags = scanHtmlOpenTags(
-      html.slice(open, Math.min(html.length, open + 16_384))
-    );
+    const nextLt = html.indexOf("<", open + 1);
 
-    const [firstTag] = tags;
-
-    if (firstTag === undefined || firstTag.start !== 0) {
-      const step = sanitizeNonOpenTag(html, open);
+    if (!isAsciiLetterAt(html, open + 1)) {
+      const step = sanitizeNonOpenTag(html, open, nextLt);
 
       if (step.output.length > 0) {
         parts.push(step.output);
@@ -786,15 +817,16 @@ const sanitizeSingleArchivePass = (html: string) => {
       continue;
     }
 
-    const tagEnd = open + firstTag.end;
-    const nestedOpen = html.indexOf("<", open + 1);
+    const limit = nextLt === -1 ? html.length : nextLt;
+    const firstTag = scanHtmlOpenTagAt(html, open, limit, false);
 
-    if (nestedOpen !== -1 && nestedOpen < tagEnd) {
-      parts.push(`&lt;${html.slice(open + 1, nestedOpen)}`);
-      cursor = nestedOpen;
+    if (firstTag === null) {
+      parts.push(`&lt;${html.slice(open + 1, limit)}`);
+      cursor = limit;
       continue;
     }
 
+    const tagEnd = firstTag.end;
     const tagName = firstTag.name;
 
     if (STRIPPED_ARCHIVE_BLOCK_TAGS.has(tagName)) {
@@ -819,6 +851,13 @@ const sanitizeSingleArchivePass = (html: string) => {
       parts.push(`<${tagName}${attrString}${closeSuffix}`);
     } else {
       parts.push(rawTag);
+    }
+
+    if (tagName === "style") {
+      const styleEnd = findRawTextElementEnd(html, tagEnd, "style");
+      parts.push(html.slice(tagEnd, styleEnd));
+      cursor = styleEnd;
+      continue;
     }
 
     cursor = tagEnd;
