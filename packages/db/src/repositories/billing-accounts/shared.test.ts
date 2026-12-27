@@ -325,6 +325,7 @@ describe(betaUpdateFor, () => {
   it("restores trialing when disabling beta with a future trial and no subscription, and read_only when expired", () => {
     const activeTrial = makeRow({
       betaMonthlyLimit: 50_000,
+      providerCustomerId: null,
       providerSubscriptionId: null,
       status: "beta",
       trialEndsAt: FUTURE_DATE,
@@ -341,6 +342,7 @@ describe(betaUpdateFor, () => {
 
     const expiredTrial = makeRow({
       betaMonthlyLimit: 50_000,
+      providerCustomerId: null,
       providerSubscriptionId: null,
       status: "beta",
       trialEndsAt: PAST_DATE,
@@ -355,5 +357,51 @@ describe(betaUpdateFor, () => {
     assert.strictEqual(expiredUpdate.status, "read_only");
     assert.deepStrictEqual(expiredUpdate.readOnlySince, NOW_DATE);
     assert.isNotNull(expiredUpdate.deleteAfter);
+  });
+
+  it("clamps future trialEndsAt and never reactivates canceled/past_due paid customers into trialing", () => {
+    const canceledDuringTrial = makeRow({
+      deleteAfter: DELETE_AFTER_DATE,
+      providerCustomerId: "cust_paid_1",
+      providerSubscriptionId: "sub_canceled_1",
+      readOnlyLastReminderDay: 1,
+      readOnlySince: PAST_DATE,
+      status: "read_only",
+      trialEndsAt: FUTURE_DATE,
+    });
+
+    const enabled = betaUpdateFor(
+      canceledDuringTrial,
+      { betaMonthlyLimit: 50_000, enabled: true },
+      STAMP
+    );
+
+    assert.strictEqual(enabled.status, "beta");
+    assert.isNull(enabled.providerSubscriptionId);
+    assert.deepStrictEqual(enabled.trialEndsAt, NOW_DATE);
+
+    const disabled = betaUpdateFor(
+      { ...canceledDuringTrial, ...enabled },
+      { betaMonthlyLimit: null, enabled: false },
+      STAMP
+    );
+
+    assert.strictEqual(disabled.status, "read_only");
+
+    const paidBetaWithFutureTrial = makeRow({
+      betaMonthlyLimit: 50_000,
+      providerCustomerId: "cust_paid_1",
+      providerSubscriptionId: null,
+      status: "beta",
+      trialEndsAt: FUTURE_DATE,
+    });
+
+    const disabledPaid = betaUpdateFor(
+      paidBetaWithFutureTrial,
+      { betaMonthlyLimit: null, enabled: false },
+      STAMP
+    );
+
+    assert.strictEqual(disabledPaid.status, "read_only");
   });
 });

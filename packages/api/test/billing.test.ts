@@ -1674,7 +1674,7 @@ layer(
         }
 
         const proRes = yield* postCreemWebhook({
-          eventType: "subscription.update",
+          eventType: "subscription.paid",
           id: "evt_lane_pro_active",
           object: {
             customer: "cust_lane_1",

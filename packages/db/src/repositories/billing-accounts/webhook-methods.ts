@@ -278,16 +278,25 @@ export const makeBillingWebhookMethods = (deps: {
 
       if (target.status === "beta") {
         if (target.providerSubscriptionId !== null) {
+          const clampedTrialEndsAt =
+            target.trialEndsAt !== null &&
+            target.trialEndsAt.getTime() > nowDate.getTime()
+              ? nowDate
+              : target.trialEndsAt;
+
           yield* db
             .update(billingAccounts)
             .set({
               providerCustomerId:
                 event.providerCustomerId ?? target.providerCustomerId,
               providerSubscriptionId: null,
+              trialEndsAt: clampedTrialEndsAt,
               updatedAt: nowDate,
             })
             .where(eq(billingAccounts.id, target.id))
             .pipe(Effect.orDie);
+
+          invalidateAccountCache(target.id);
         }
 
         return {
@@ -366,16 +375,25 @@ export const makeBillingWebhookMethods = (deps: {
 
       if (target.status === "beta") {
         if (target.providerSubscriptionId !== null) {
+          const clampedTrialEndsAt =
+            target.trialEndsAt !== null &&
+            target.trialEndsAt.getTime() > nowDate.getTime()
+              ? nowDate
+              : target.trialEndsAt;
+
           yield* db
             .update(billingAccounts)
             .set({
               providerCustomerId:
                 event.providerCustomerId ?? target.providerCustomerId,
               providerSubscriptionId: null,
+              trialEndsAt: clampedTrialEndsAt,
               updatedAt: nowDate,
             })
             .where(eq(billingAccounts.id, target.id))
             .pipe(Effect.orDie);
+
+          invalidateAccountCache(target.id);
         }
 
         return {

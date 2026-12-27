@@ -291,6 +291,13 @@ export const betaUpdateFor = (
     const clearSubscription =
       existing.status === "read_only" || existing.status === "past_due";
 
+    const clampedTrialEndsAt =
+      clearSubscription &&
+      existing.trialEndsAt !== null &&
+      existing.trialEndsAt.getTime() > nowDate.getTime()
+        ? nowDate
+        : existing.trialEndsAt;
+
     return {
       betaMonthlyLimit: input.betaMonthlyLimit,
       deleteAfter: null,
@@ -301,6 +308,7 @@ export const betaUpdateFor = (
       readOnlyLastReminderDay: null,
       readOnlySince: null,
       status: "beta" as const,
+      trialEndsAt: clampedTrialEndsAt,
       updatedAt: nowDate,
     };
   }
@@ -352,6 +360,7 @@ export const betaUpdateFor = (
   }
 
   if (
+    existing.providerCustomerId === null &&
     existing.trialEndsAt !== null &&
     existing.trialEndsAt.getTime() > nowDate.getTime()
   ) {

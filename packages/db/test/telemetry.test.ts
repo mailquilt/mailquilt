@@ -105,6 +105,13 @@ layer(TelemetryDbTestLive, { timeout: "2 minutes" })(
               'html',
               '<p>Hi</p>',
               'Hi'
+            ), (
+              'tpl_01h455vb4pex5vsknk084sn02r',
+              'org_01h455vb4pex5vsknk084sn02q',
+              'Release Notes',
+              'markdown',
+              '<p>Release</p>',
+              'Release'
             )
           `;
 
@@ -117,10 +124,13 @@ layer(TelemetryDbTestLive, { timeout: "2 minutes" })(
             assert.strictEqual(read.value.orgCount, 1);
             assert.strictEqual(read.value.contactCount, 1);
             assert.strictEqual(read.value.listCount, 1);
-            assert.strictEqual(read.value.templateCount, 1);
+            assert.strictEqual(read.value.templateCount, 2);
             assert.strictEqual(read.value.campaignSentTotal, 0);
             assert.deepStrictEqual(read.value.activeProviders, ["smtp"]);
-            assert.deepStrictEqual(read.value.templateFormatsUsed, ["html"]);
+            assert.deepStrictEqual(read.value.templateFormatsUsed, [
+              "html",
+              "markdown",
+            ]);
             assert.isTrue(read.value.hasVerifiedSendingDomain);
             assert.isTrue(read.value.hasEnabledSignupForm);
             assert.isTrue(read.value.hasDoubleOptInList);
