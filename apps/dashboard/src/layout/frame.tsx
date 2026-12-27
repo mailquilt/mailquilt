@@ -580,7 +580,6 @@ export const Frame = ({
   loading = false,
   mobileSwitcher = null,
   navigation,
-  notice = null,
   organization = null,
   switcher = null,
 }: {
@@ -590,7 +589,6 @@ export const Frame = ({
   loading?: boolean;
   mobileSwitcher?: React.ReactNode;
   navigation: React.ReactNode;
-  notice?: React.ReactNode;
   organization?: Organization | null;
   switcher?: React.ReactNode;
 }) => {
@@ -617,7 +615,6 @@ export const Frame = ({
         </Sidebar.Content>
         <Sidebar.Footer className="mq-frame-foot">
           {footerNav}
-          {notice}
           {account}
         </Sidebar.Footer>
       </Sidebar>

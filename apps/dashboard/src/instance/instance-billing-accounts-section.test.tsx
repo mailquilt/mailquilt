@@ -221,6 +221,14 @@ describe("Instance Settings Billing accounts", () => {
         HttpResponse.json(SETTINGS_RESPONSE)
       ),
       http.get("*/api/instance/organizations", () => HttpResponse.json([])),
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: null,
+          releaseUrl: null,
+          updateAvailable: false,
+        })
+      ),
       http.get("*/api/instance/billing-accounts", () => {
         billingAccountRequests += 1;
 

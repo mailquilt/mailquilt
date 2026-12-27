@@ -8,9 +8,13 @@ import { AccountMenu } from "../auth/account-menu.tsx";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { daysRemainingUntil } from "../billing/billing-plans.ts";
 import { GlobalBillingBanner } from "../billing/global-billing-banner.tsx";
-import { CreditCardIcon, GearSixIcon } from "../icons/icons.tsx";
+import {
+  CreditCardIcon,
+  GearSixIcon,
+  HardDrivesIcon,
+} from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
-import { UpdateAvailableBanner } from "../instance/update-available-banner.tsx";
+import { useAvailableUpdate } from "../instance/update-available-banner.tsx";
 import { OrganizationSwitcher } from "../organizations/organization-switcher.tsx";
 import { OrganizationsUnavailable } from "../organizations/organizations-unavailable.tsx";
 import {
@@ -144,40 +148,100 @@ const BillingSidebarItem = ({
   );
 };
 
-const OrganizationFooterNav = ({
+const isInstancePath = (pathname: string) =>
+  pathname === "/instance" || pathname.startsWith("/instance/");
+
+const InstanceSidebarItem = ({ active }: { readonly active: boolean }) => {
+  const { available } = useAvailableUpdate(true);
+  const latestVersion = available?.latestVersion ?? null;
+
+  const label =
+    latestVersion === null
+      ? "Instance"
+      : `Instance, version ${latestVersion} available`;
+
+  const icon = (
+    <span className="relative inline-flex shrink-0">
+      <HardDrivesIcon className="mq-nav-icon" />
+      {latestVersion === null ? null : (
+        <span
+          aria-hidden="true"
+          className="absolute -top-0.5 -right-0.5 hidden size-1.5 rounded-xs bg-(--mq-accent) ring-2 ring-(--mq-frame) group-data-[active]/menu-button:ring-(--mq-frame-active) group-data-[mobile=true]/sidebar:hidden group-data-[state=collapsed]/sidebar:block"
+        />
+      )}
+    </span>
+  );
+
+  return (
+    <Sidebar.MenuButton
+      active={active}
+      aria-label={label}
+      href="/instance"
+      icon={icon}
+      tooltip={label}
+    >
+      {latestVersion === null ? (
+        "Instance"
+      ) : (
+        <span className="flex flex-1 items-center justify-between gap-2">
+          <span>Instance</span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-kumo-strong tabular-nums">
+            <span
+              aria-hidden="true"
+              className="size-1.5 shrink-0 rounded-xs bg-(--mq-accent)"
+            />
+            {latestVersion}
+          </span>
+        </span>
+      )}
+    </Sidebar.MenuButton>
+  );
+};
+
+const SidebarFooterNav = ({
+  instanceAdmin,
   organizationId,
 }: {
-  readonly organizationId: OrganizationId;
+  readonly instanceAdmin: boolean;
+  readonly organizationId: OrganizationId | null;
 }) => {
   const { pathname } = useLocation();
   const instanceStatus = useInstanceStatus();
-  const showBilling = instanceStatus.data?.hosted === true;
+
+  const showBilling =
+    organizationId !== null && instanceStatus.data?.hosted === true;
 
   const billingActive =
     showBilling && (pathname === "/billing" || pathname === "/billing/");
 
-  const settingsActive = isOrganizationSettingsPath(pathname);
+  const settingsActive =
+    organizationId !== null && isOrganizationSettingsPath(pathname);
+
+  const instanceActive = instanceAdmin && isInstancePath(pathname);
 
   return (
     <nav
-      aria-label="Organization"
+      aria-label={organizationId === null ? "Instance" : "Organization"}
       className="group-data-[state=collapsed]/sidebar:px-0.75"
     >
       <Sidebar.Menu>
-        <Sidebar.MenuButton
-          active={settingsActive}
-          href="/settings"
-          icon={<GearSixIcon className="mq-nav-icon" />}
-          tooltip="Settings"
-        >
-          Settings
-        </Sidebar.MenuButton>
+        {organizationId === null ? null : (
+          <Sidebar.MenuButton
+            active={settingsActive}
+            href="/settings"
+            icon={<GearSixIcon className="mq-nav-icon" />}
+            tooltip="Settings"
+          >
+            Settings
+          </Sidebar.MenuButton>
+        )}
         {showBilling ? (
           <BillingSidebarItem
             active={billingActive}
             organizationId={organizationId}
           />
         ) : null}
+        {instanceAdmin ? <InstanceSidebarItem active={instanceActive} /> : null}
       </Sidebar.Menu>
     </nav>
   );
@@ -266,7 +330,12 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
     <Frame
       account={<AccountMenu account={account} />}
       footerNav={
-        active ? <OrganizationFooterNav organizationId={active.id} /> : null
+        active !== null || account.instanceAdmin ? (
+          <SidebarFooterNav
+            instanceAdmin={account.instanceAdmin}
+            organizationId={active?.id ?? null}
+          />
+        ) : null
       }
       mobileSwitcher={active ? <OrganizationSwitcher variant="topbar" /> : null}
       navigation={
@@ -280,7 +349,6 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
           />
         )
       }
-      notice={account.instanceAdmin ? <UpdateAvailableBanner /> : null}
       organization={active}
       switcher={<OrganizationSwitcher />}
     >

@@ -4,8 +4,21 @@ import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { AppShell } from "../layout/app-shell.tsx";
+import {
+  EMPTY_SIDEBAR_COUNTS,
+  instanceStatusHandler,
+} from "../layout/app.fixture.ts";
+import { AccountContext } from "../layout/session-gates.tsx";
+import {
+  ACME,
+  organizationsHandler,
+  renderInAppRouter,
+  TestOrganizationsProvider,
+} from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
+import { InstanceSettingsPage } from "./instance-settings-page.tsx";
 import { UpdateAvailableBanner } from "./update-available-banner.tsx";
 
 const renderBanner = () =>
@@ -17,31 +30,78 @@ const renderBanner = () =>
     </QueryClientProvider>
   );
 
-const selfHostedInstance = () =>
-  http.get("*/api/instance", () =>
-    HttpResponse.json({
-      hosted: false,
-      imageUploadsEnabled: false,
-      magicLinkEnabled: false,
-      setUp: true,
-      signUp: "invite-only",
-      socialProviders: { github: false, google: false },
-      publicPagesOrigin: null,
-      telemetryEnvDisabled: false,
-      trackingCnameTarget: null,
-      turnstileSiteKey: null,
-    })
-  );
+const ADMIN_ACCOUNT = {
+  email: "ada@example.com",
+  id: "u1",
+  instanceAdmin: true,
+  name: "Ada",
+} as const;
+
+const selfHostedInstance = () => instanceStatusHandler();
 
 describe("Update available banner", () => {
-  it("shows the update notice with release link and moves focus to #main on dismiss", async () => {
+  it("shows the unified notice banner with full patch version, release link, and moves focus to #main on dismiss", async () => {
     server.use(
       selfHostedInstance(),
       http.get("*/api/instance/update", () =>
         HttpResponse.json({
-          currentVersion: "v0.13.2",
-          latestVersion: "v0.14.0",
-          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.14.0",
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        })
+      )
+    );
+
+    renderBanner();
+
+    await screen.findByText("Version 0.10.0 is available");
+
+    const link = screen.getByRole("link", {
+      name: "Release notes (opens in a new tab)",
+    });
+
+    const dismissButton = screen.getByRole("button", {
+      name: "Dismiss update notice for 0.10.0",
+    });
+
+    const beforeDismiss = {
+      hasDescription:
+        screen.queryByText(
+          "Running 0.9.0. Review breaking changes and container notes before upgrading."
+        ) !== null,
+      href: link.getAttribute("href"),
+      rel: link.getAttribute("rel"),
+      target: link.getAttribute("target"),
+    };
+
+    dismissButton.focus();
+    fireEvent.click(dismissButton);
+
+    expect({
+      activeElementId: document.activeElement?.id,
+      beforeDismiss,
+      dismissedTitle: screen.queryByText("Version 0.10.0 is available"),
+    }).toStrictEqual({
+      activeElementId: "main",
+      beforeDismiss: {
+        hasDescription: true,
+        href: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+        rel: "noopener noreferrer",
+        target: "_blank",
+      },
+      dismissedTitle: null,
+    });
+  });
+
+  it("omits the running version prefix when currentVersion is null", async () => {
+    server.use(
+      selfHostedInstance(),
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: null,
+          latestVersion: "0.10.0",
+          releaseUrl: null,
           updateAvailable: true,
         })
       )
@@ -50,87 +110,28 @@ describe("Update available banner", () => {
     renderBanner();
 
     await expect(
-      screen.findByText("Update available, v0.14.0")
+      screen.findByText("Version 0.10.0 is available")
     ).resolves.toBeDefined();
-
-    const link = screen.getByRole("link", {
-      name: "Release notes (opens in a new tab)",
-    });
-
-    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(link.getAttribute("href")).toBe(
-      "https://github.com/mailquilt/mailquilt/releases/v0.14.0"
-    );
-
-    const dismissButton = screen.getByRole("button", {
-      name: "Dismiss update notice for v0.14.0",
-    });
-
-    dismissButton.focus();
-    fireEvent.click(dismissButton);
-
-    expect(screen.queryByText("Update available, v0.14.0")).toBeNull();
-    expect(document.activeElement?.id).toBe("main");
-  });
-
-  it("moves focus to the mobile drawer close button when dismissed inside the open mobile nav drawer", async () => {
-    server.use(
-      selfHostedInstance(),
-      http.get("*/api/instance/update", () =>
-        HttpResponse.json({
-          currentVersion: "v0.13.2",
-          latestVersion: "v0.14.0",
-          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.14.0",
-          updateAvailable: true,
-        })
+    expect(
+      screen.getByText(
+        "Review breaking changes and container notes before upgrading."
       )
-    );
-
-    render(
-      <QueryClientProvider client={createTestQueryClient()}>
-        <nav data-mobile="" data-sidebar="sidebar">
-          <button data-sidebar="close" type="button">
-            Close navigation
-          </button>
-          <UpdateAvailableBanner />
-        </nav>
-        <main id="main" tabIndex={-1} />
-      </QueryClientProvider>
-    );
-
-    const dismissButton = await screen.findByRole("button", {
-      name: "Dismiss update notice for v0.14.0",
-    });
-
-    dismissButton.focus();
-    fireEvent.click(dismissButton);
-
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Close navigation" })
-    );
+    ).toBeDefined();
+    expect(screen.queryByRole("link", { name: /Release notes/u })).toBeNull();
   });
 
   it("hides the update notice on hosted installs", async () => {
     server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: true,
-          setUp: true,
-          signUp: "open",
-          socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
-      ),
+      instanceStatusHandler({
+        hosted: true,
+        magicLinkEnabled: true,
+        signUp: "open",
+      }),
       http.get("*/api/instance/update", () =>
         HttpResponse.json({
-          currentVersion: "v0.13.2",
-          latestVersion: "v0.14.0",
-          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.14.0",
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
           updateAvailable: true,
         })
       )
@@ -139,7 +140,7 @@ describe("Update available banner", () => {
     renderBanner();
 
     await expect
-      .poll(() => screen.queryByText("Update available, v0.14.0"))
+      .poll(() => screen.queryByText("Version 0.10.0 is available"))
       .toBeNull();
   });
 
@@ -157,10 +158,10 @@ describe("Update available banner", () => {
           hosted: true,
           imageUploadsEnabled: false,
           magicLinkEnabled: true,
+          publicPagesOrigin: null,
           setUp: true,
           signUp: "open",
           socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
           telemetryEnvDisabled: false,
           trackingCnameTarget: null,
           turnstileSiteKey: null,
@@ -170,9 +171,9 @@ describe("Update available banner", () => {
         updateRequested = true;
 
         return HttpResponse.json({
-          currentVersion: "v0.13.2",
-          latestVersion: "v0.14.0",
-          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.14.0",
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
           updateAvailable: true,
         });
       })
@@ -185,21 +186,21 @@ describe("Update available banner", () => {
     Effect.runSync(Deferred.succeed(releaseStatus, undefined));
 
     await expect
-      .poll(() => screen.queryByText("Update available, v0.14.0"))
+      .poll(() => screen.queryByText("Version 0.10.0 is available"))
       .toBeNull();
     expect(updateRequested).toBeFalsy();
   });
 
   it("keeps a dismissed version hidden across remounts and reappears for a newer version", async () => {
-    let latestVersion = "v0.14.0";
+    let latestVersion = "0.10.0";
 
     server.use(
       selfHostedInstance(),
       http.get("*/api/instance/update", () =>
         HttpResponse.json({
-          currentVersion: "v0.13.2",
+          currentVersion: "0.9.0",
           latestVersion,
-          releaseUrl: `https://github.com/mailquilt/mailquilt/releases/${latestVersion}`,
+          releaseUrl: `https://github.com/mailquilt/mailquilt/releases/v${latestVersion}`,
           updateAvailable: true,
         })
       )
@@ -208,27 +209,93 @@ describe("Update available banner", () => {
     renderBanner();
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Dismiss update notice for v0.14.0",
+        name: "Dismiss update notice for 0.10.0",
       })
     );
 
     expect(localStorage.getItem("mailquilt.dismissedUpdateVersion")).toBe(
-      "v0.14.0"
+      "0.10.0"
     );
 
     cleanup();
     renderBanner();
     await expect
-      .poll(() => screen.queryByText("Update available, v0.14.0"))
+      .poll(() => screen.queryByText("Version 0.10.0 is available"))
       .toBeNull();
 
-    latestVersion = "v0.15.0";
+    latestVersion = "0.11.0";
     cleanup();
     renderBanner();
     await expect(
       screen.findByRole("button", {
-        name: "Dismiss update notice for v0.15.0",
+        name: "Dismiss update notice for 0.11.0",
       })
     ).resolves.toBeDefined();
+  });
+
+  it("dismissing the /instance banner hides both the page banner and the sidebar Instance badge", async () => {
+    server.use(
+      selfHostedInstance(),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      organizationsHandler([ACME]),
+      http.get("*/api/organizations/:organizationId/sidebar-counts", () =>
+        HttpResponse.json(EMPTY_SIDEBAR_COUNTS)
+      ),
+      http.get("*/api/instance/settings", () =>
+        HttpResponse.json({
+          imageStorage: "none",
+          pendingLocalStorageSync: false,
+          signUp: "invite-only",
+          systemMailer: null,
+          telemetry: { enabled: true, source: "settings" },
+        })
+      ),
+      http.get("*/api/instance/organizations", () => HttpResponse.json([])),
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        })
+      )
+    );
+
+    renderInAppRouter(
+      <AccountContext value={ADMIN_ACCOUNT}>
+        <TestOrganizationsProvider>
+          <AppShell>
+            <InstanceSettingsPage />
+          </AppShell>
+        </TestOrganizationsProvider>
+      </AccountContext>,
+      {
+        initialEntries: ["/instance"],
+        queryClient: createTestQueryClient({ retry: false }),
+      }
+    );
+
+    const instanceLink = await screen.findByRole("link", {
+      name: "Instance, version 0.10.0 available",
+    });
+
+    expect(instanceLink.textContent).toContain("0.10.0");
+    await expect(
+      screen.findByText("Version 0.10.0 is available")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Dismiss update notice for 0.10.0",
+      })
+    );
+
+    expect(screen.queryByText("Version 0.10.0 is available")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Instance" }).textContent
+    ).not.toContain("0.10.0");
+    expect(localStorage.getItem("mailquilt.dismissedUpdateVersion")).toBe(
+      "0.10.0"
+    );
   });
 });
