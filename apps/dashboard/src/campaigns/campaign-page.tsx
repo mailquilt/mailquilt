@@ -749,7 +749,7 @@ const warmupRampFact = (campaign: Campaign, counted: number | undefined) => {
     isUnsent(campaign) ? counted : undefined
   );
 
-  return `${presetLabel} (${schedule})`;
+  return `${presetLabel} (${schedule}; ${campaign.warmupRamp.intervalHours} hours between slices)`;
 };
 
 const deliveryAndTrackingFacts = (

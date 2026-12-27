@@ -1,4 +1,4 @@
-import { Switch } from "@cloudflare/kumo";
+import { Button, Input, Switch } from "@cloudflare/kumo";
 import {
   formatWarmupRampSchedule,
   parseCustomWarmupLimits,
@@ -9,11 +9,48 @@ import type { AnyFieldApi } from "@tanstack/react-form";
 import { useId } from "react";
 
 import { formatCount } from "../audience/format.ts";
+import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { Radio } from "../layout/radio.tsx";
 
 const FIELD =
   "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+
+const WHOLE_NUMBER_PATTERN = /^\d+$/u;
+const WARMUP_INTERVAL_MIN_HOURS = 12;
+const WARMUP_INTERVAL_MAX_HOURS = 48;
+const WARMUP_INTERVAL_PRESETS = [12, 24, 36, 48] as const;
+
+/** Default number of hours between progressive warm-up ramp slices. */
+export const WARMUP_INTERVAL_DEFAULT_HOURS = 24;
+
+/** Inline validation message when `warmupIntervalHours` is not a whole integer between 12 and 48. */
+export const WARMUP_INTERVAL_ERROR =
+  "Enter a whole number between 12 and 48 hours.";
+
+/**
+ * Parses a warm-up interval hours string into a whole integer between 12 and
+ * 48 inclusive, or `null` when empty, non-integer, or out of range.
+ */
+export const parseWarmupIntervalHours = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (!WHOLE_NUMBER_PATTERN.test(trimmed)) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+
+  if (
+    !Number.isSafeInteger(parsed) ||
+    parsed < WARMUP_INTERVAL_MIN_HOURS ||
+    parsed > WARMUP_INTERVAL_MAX_HOURS
+  ) {
+    return null;
+  }
+
+  return parsed;
+};
 
 const PRESET_OPTIONS: readonly {
   readonly description: string;
@@ -57,12 +94,13 @@ const resolvePreviewLimits = (
 
 /**
  * Progressive multi-day warm-up ramp toggle, preset selector, custom daily
- * limits input, and plain-English schedule preview inside `CampaignForm`.
+ * limits input, slice interval control, and plain-English schedule preview
+ * inside `CampaignForm`.
  */
 export const WarmupRampFields = ({
   customLimitsField,
   enabled,
-  intervalHours = 24,
+  intervalHoursField,
   onEnabledChange,
   onPresetChange,
   preset,
@@ -71,7 +109,7 @@ export const WarmupRampFields = ({
 }: {
   readonly customLimitsField: AnyFieldApi;
   readonly enabled: boolean;
-  readonly intervalHours?: number;
+  readonly intervalHoursField: AnyFieldApi;
   readonly onEnabledChange: (checked: boolean) => void;
   readonly onPresetChange: (preset: WarmupRampPreset) => void;
   readonly preset: WarmupRampPreset;
@@ -82,9 +120,20 @@ export const WarmupRampFields = ({
   const labelId = useId();
   const descId = useId();
   const presetLegendId = useId();
+  const intervalInputId = useId();
+  const intervalLabelId = useId();
+  const intervalHintId = useId();
 
   const customLimitsRaw = String(customLimitsField.state.value ?? "");
   const previewLimits = resolvePreviewLimits(preset, customLimitsRaw);
+
+  const intervalHoursRaw = String(intervalHoursField.state.value ?? "");
+  const parsedIntervalHours = parseWarmupIntervalHours(intervalHoursRaw);
+
+  const { message: intervalErrorMessage, submissions: intervalSubmissions } =
+    useFieldError(intervalHoursField);
+
+  const intervalInvalid = intervalErrorMessage !== undefined;
 
   const day1Cap = previewLimits?.[0];
 
@@ -173,10 +222,84 @@ export const WarmupRampFields = ({
             />
           ) : null}
 
+          <div className="flex flex-col gap-2">
+            <label
+              className="text-base font-medium text-kumo-default"
+              htmlFor={intervalInputId}
+              id={intervalLabelId}
+            >
+              Hours between slices
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+              <Input
+                aria-describedby={intervalHintId}
+                aria-invalid={intervalInvalid}
+                aria-labelledby={intervalLabelId}
+                autoComplete="off"
+                className={`${FIELD} tabular-nums sm:w-28 sm:shrink-0${intervalInvalid ? " !ring-kumo-danger" : ""}`}
+                id={intervalInputId}
+                inputMode="numeric"
+                name={intervalHoursField.name}
+                onBlur={intervalHoursField.handleBlur}
+                onChange={(event) =>
+                  intervalHoursField.handleChange(event.target.value)
+                }
+                placeholder="24"
+                size="base"
+                type="text"
+                value={intervalHoursRaw}
+              />
+              <fieldset className="m-0 w-full min-w-0 border-0 p-0 sm:w-auto">
+                <legend className="sr-only">Quick interval presets</legend>
+                <div className="flex w-full items-center gap-2 sm:w-auto">
+                  {WARMUP_INTERVAL_PRESETS.map((hours) => {
+                    const active = parsedIntervalHours === hours;
+
+                    return (
+                      <Button
+                        aria-pressed={active}
+                        className="w-auto min-w-0 flex-1 justify-center tabular-nums max-sm:h-11 sm:flex-none pointer-coarse:h-11"
+                        key={hours}
+                        onClick={() =>
+                          intervalHoursField.handleChange(String(hours))
+                        }
+                        size="base"
+                        type="button"
+                        variant={active ? "primary" : "secondary"}
+                      >
+                        {hours}h
+                      </Button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </div>
+            {intervalInvalid ? (
+              <p
+                className="text-sm leading-snug text-kumo-danger"
+                id={intervalHintId}
+                key={intervalSubmissions}
+                role="alert"
+              >
+                {intervalErrorMessage}
+              </p>
+            ) : (
+              <p
+                className="text-sm leading-snug text-kumo-subtle"
+                id={intervalHintId}
+              >
+                Time to wait before sending the next warm-up slice (12 to 48
+                hours; default 24).
+              </p>
+            )}
+          </div>
+
           {previewLimits === null ? null : (
             <div className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5">
               <div className="text-xs font-medium text-kumo-subtle">
-                Schedule preview ({intervalHours} hours between slices)
+                {parsedIntervalHours === null
+                  ? "Schedule preview"
+                  : `Schedule preview (${parsedIntervalHours} hours between slices)`}
               </div>
               <p className="mt-1 text-sm text-kumo-strong tabular-nums">
                 {formatWarmupRampSchedule(previewLimits, recipientCount)}

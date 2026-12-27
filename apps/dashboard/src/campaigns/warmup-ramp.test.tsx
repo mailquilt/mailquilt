@@ -8,6 +8,7 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditCampaignPage, NewCampaignPage } from "./campaign-form-pages.tsx";
 import { CampaignPage } from "./campaign-page.tsx";
@@ -20,6 +21,7 @@ import {
   ready,
   SENDING,
 } from "./test-campaigns.ts";
+import { parseWarmupIntervalHours } from "./warmup-ramp-fields.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const decodeDraft = Schema.decodeUnknownSync(CampaignDraft);
@@ -124,6 +126,7 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
     expect(submitted?.warmupRamp).toStrictEqual({
       dailyLimits: [500, 1500, 5000],
+      intervalHours: 24,
       preset: "custom",
     });
   });
@@ -260,19 +263,33 @@ describe("Campaign progressive warm-up ramp UI", () => {
     expect(within(dialog).queryByText(/finishes Day 1/u)).toBeNull();
   });
 
-  it("reflects non-24h intervalHours in the warm-up schedule preview when editing a draft", async () => {
+  it("hydrates existing draft intervalHours into input and quick-pick state and saves updated intervalHours", async () => {
+    let submitted: typeof CampaignDraft.Type | undefined;
+
     const customIntervalDraft = {
       ...DRAFT,
       warmupRamp: {
         dailyLimits: [500, 2000, 10_000],
-        intervalHours: 12,
+        intervalHours: 36,
         preset: "standard",
       },
     };
 
     server.use(
       ...ready({ recipients: 6000 }),
-      http.get(CAMPAIGN, () => HttpResponse.json(customIntervalDraft))
+      http.get(CAMPAIGN, () => HttpResponse.json(customIntervalDraft)),
+      http.put(CAMPAIGN, async ({ request }) => {
+        submitted = decodeDraft(await request.json());
+
+        return HttpResponse.json({
+          ...customIntervalDraft,
+          warmupRamp: {
+            dailyLimits: [500, 2000, 10_000],
+            intervalHours: 24,
+            preset: "standard",
+          },
+        });
+      })
     );
 
     renderWithOrganizations(
@@ -283,7 +300,439 @@ describe("Campaign progressive warm-up ramp UI", () => {
     );
 
     await expect(
-      screen.findByText("Schedule preview (12 hours between slices)")
+      screen.findByText("Schedule preview (36 hours between slices)")
+    ).resolves.toBeDefined();
+
+    const intervalInput = screen.getByLabelText("Hours between slices");
+
+    expect({
+      pressed24: screen
+        .getByRole("button", { name: "24h" })
+        .getAttribute("aria-pressed"),
+      pressed36: screen
+        .getByRole("button", { name: "36h" })
+        .getAttribute("aria-pressed"),
+      value: intervalInput.getAttribute("value"),
+    }).toStrictEqual({
+      pressed24: "false",
+      pressed36: "true",
+      value: "36",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "24h" }));
+    expect({
+      preview: screen.getByText("Schedule preview (24 hours between slices)")
+        .textContent,
+      value: intervalInput.getAttribute("value"),
+    }).toStrictEqual({
+      preview: "Schedule preview (24 hours between slices)",
+      value: "24",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(submitted).toBeDefined();
+    });
+
+    expect(submitted?.warmupRamp).toStrictEqual({
+      intervalHours: 24,
+      preset: "standard",
+    });
+  });
+
+  it("updates intervalHours via quick-pick buttons and submits selected intervalHours", async () => {
+    let submitted: typeof CampaignDraft.Type | undefined;
+
+    server.use(
+      ...ready({ recipients: 6000 }),
+      http.post(CAMPAIGNS, async ({ request }) => {
+        submitted = decodeDraft(await request.json());
+
+        return HttpResponse.json(
+          {
+            ...DRAFT,
+            warmupRamp: {
+              dailyLimits: [500, 2000, 10_000],
+              intervalHours: 36,
+              preset: "standard",
+            },
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("switch", {
+        name: "Progressive warm-up ramp",
+      })
+    );
+
+    const intervalInput = screen.getByLabelText("Hours between slices");
+
+    const readIntervalState = () => ({
+      pressed12: screen
+        .getByRole("button", { name: "12h" })
+        .getAttribute("aria-pressed"),
+      pressed24: screen
+        .getByRole("button", { name: "24h" })
+        .getAttribute("aria-pressed"),
+      pressed36: screen
+        .getByRole("button", { name: "36h" })
+        .getAttribute("aria-pressed"),
+      pressed48: screen
+        .getByRole("button", { name: "48h" })
+        .getAttribute("aria-pressed"),
+      value: intervalInput.getAttribute("value"),
+    });
+
+    expect({
+      ...readIntervalState(),
+      inputMode: intervalInput.getAttribute("inputmode"),
+      type: intervalInput.getAttribute("type"),
+    }).toStrictEqual({
+      inputMode: "numeric",
+      pressed12: "false",
+      pressed24: "true",
+      pressed36: "false",
+      pressed48: "false",
+      type: "text",
+      value: "24",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "12h" }));
+
+    const after12 = {
+      ...readIntervalState(),
+      preview: screen.getByText("Schedule preview (12 hours between slices)")
+        .textContent,
+    };
+
+    fireEvent.click(screen.getByRole("button", { name: "48h" }));
+
+    const after48 = {
+      ...readIntervalState(),
+      preview: screen.getByText("Schedule preview (48 hours between slices)")
+        .textContent,
+    };
+
+    fireEvent.click(screen.getByRole("button", { name: "36h" }));
+
+    const after36 = {
+      ...readIntervalState(),
+      preview: screen.getByText("Schedule preview (36 hours between slices)")
+        .textContent,
+    };
+
+    expect({ after12, after36, after48 }).toStrictEqual({
+      after12: {
+        pressed12: "true",
+        pressed24: "false",
+        pressed36: "false",
+        pressed48: "false",
+        preview: "Schedule preview (12 hours between slices)",
+        value: "12",
+      },
+      after36: {
+        pressed12: "false",
+        pressed24: "false",
+        pressed36: "true",
+        pressed48: "false",
+        preview: "Schedule preview (36 hours between slices)",
+        value: "36",
+      },
+      after48: {
+        pressed12: "false",
+        pressed24: "false",
+        pressed36: "false",
+        pressed48: "true",
+        preview: "Schedule preview (48 hours between slices)",
+        value: "48",
+      },
+    });
+
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Warm-up 36h launch" },
+    });
+    fireEvent.change(screen.getByLabelText("Content"), {
+      target: { value: "<p>Hello!</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(submitted).toBeDefined();
+    });
+
+    expect(submitted?.warmupRamp).toStrictEqual({
+      intervalHours: 36,
+      preset: "standard",
+    });
+  });
+
+  it("supports typing a custom valid intervalHours integer and clears quick-pick pressed state", async () => {
+    let submitted: typeof CampaignDraft.Type | undefined;
+
+    server.use(
+      ...ready({ recipients: 6000 }),
+      http.post(CAMPAIGNS, async ({ request }) => {
+        submitted = decodeDraft(await request.json());
+
+        return HttpResponse.json(
+          {
+            ...DRAFT,
+            warmupRamp: {
+              dailyLimits: [500, 2000, 10_000],
+              intervalHours: 18,
+              preset: "standard",
+            },
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("switch", {
+        name: "Progressive warm-up ramp",
+      })
+    );
+
+    fireEvent.change(screen.getByLabelText("Hours between slices"), {
+      target: { value: "18" },
+    });
+
+    for (const label of ["12h", "24h", "36h", "48h"]) {
+      expect(
+        screen.getByRole("button", { name: label }).getAttribute("aria-pressed")
+      ).toBe("false");
+    }
+
+    expect(
+      screen.getByText("Schedule preview (18 hours between slices)")
+    ).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Warm-up custom 18h" },
+    });
+    fireEvent.change(screen.getByLabelText("Content"), {
+      target: { value: "<p>Hello!</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(submitted).toBeDefined();
+    });
+
+    expect(submitted?.warmupRamp).toStrictEqual({
+      intervalHours: 18,
+      preset: "standard",
+    });
+  });
+
+  it.each(["6", "72", "24.5", "", "abc"])(
+    "shows inline validation error and blocks submission for invalid intervalHours %j",
+    async (invalidValue) => {
+      let submittedCount = 0;
+
+      server.use(
+        ...ready({ recipients: 6000 }),
+        http.post(CAMPAIGNS, () => {
+          submittedCount += 1;
+
+          return HttpResponse.json(DRAFT, { status: 201 });
+        })
+      );
+
+      renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+      fireEvent.click(
+        await screen.findByRole("switch", {
+          name: "Progressive warm-up ramp",
+        })
+      );
+      fireEvent.change(screen.getByLabelText("Hours between slices"), {
+        target: { value: invalidValue },
+      });
+      fireEvent.change(screen.getByLabelText("Subject"), {
+        target: { value: "Warm-up invalid interval" },
+      });
+      fireEvent.change(screen.getByLabelText("Content"), {
+        target: { value: "<p>Hello!</p>" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+      await expect(
+        screen.findByText("Enter a whole number between 12 and 48 hours.")
+      ).resolves.toBeDefined();
+      expect(
+        screen
+          .getByLabelText("Hours between slices")
+          .getAttribute("aria-invalid")
+      ).toBe("true");
+      expect(screen.getByText("Schedule preview")).toBeDefined();
+      expect(screen.queryByText(/hours between slices\)/u)).toBeNull();
+      expect(submittedCount).toBe(0);
+    }
+  );
+
+  it.each([
+    [" 24 ", 24],
+    ["024", 24],
+    ["12", 12],
+    ["48", 48],
+    ["11", null],
+    ["49", null],
+    ["+24", null],
+    ["24e0", null],
+    ["NaN", null],
+    ["٢٤", null],
+  ] as const)(
+    "parses warmup intervalHours edge input %j as %j",
+    (raw, expected) => {
+      expect(parseWarmupIntervalHours(raw)).toBe(expected);
+    }
+  );
+
+  it("allows saving cleanly when progressive warm-up ramp is toggled off after an invalid interval", async () => {
+    let submitted: typeof CampaignDraft.Type | undefined;
+
+    server.use(
+      ...ready({ recipients: 6000 }),
+      http.post(CAMPAIGNS, async ({ request }) => {
+        submitted = decodeDraft(await request.json());
+
+        return HttpResponse.json(DRAFT, { status: 201 });
+      })
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    const toggle = await screen.findByRole("switch", {
+      name: "Progressive warm-up ramp",
+    });
+
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText("Hours between slices"), {
+      target: { value: "6" },
+    });
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Disable warmup after invalid interval" },
+    });
+    fireEvent.change(screen.getByLabelText("Content"), {
+      target: { value: "<p>Hello!</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await expect(
+      screen.findByText("Enter a whole number between 12 and 48 hours.")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(submitted).toBeDefined();
+    });
+
+    expect(submitted?.warmupRamp).toBeUndefined();
+  });
+
+  it("tracks dirty state across intervalHours edits and reconciles clean drafts on background refetch", async () => {
+    const queryClient = createTestQueryClient();
+
+    let currentDraft = {
+      ...DRAFT,
+      warmupRamp: {
+        dailyLimits: [500, 2000, 10_000],
+        intervalHours: 36,
+        preset: "standard" as const,
+      },
+    };
+
+    server.use(
+      ...ready({ recipients: 6000 }),
+      http.get(CAMPAIGN, () => HttpResponse.json(currentDraft))
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByText("Schedule preview (36 hours between slices)");
+
+    const intervalInput = screen.getByLabelText<HTMLInputElement>(
+      "Hours between slices"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "24h" }));
+    expect(intervalInput.value).toBe("24");
+
+    currentDraft = {
+      ...currentDraft,
+      warmupRamp: {
+        ...currentDraft.warmupRamp,
+        intervalHours: 48,
+      },
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: [
+        "organizations",
+        organization.id,
+        "campaigns",
+        "one",
+        DRAFT.id,
+      ],
+    });
+
+    await waitFor(() => {
+      expect(intervalInput.value).toBe("24");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "36h" }));
+
+    await expect(
+      screen.findByText("Schedule preview (48 hours between slices)")
+    ).resolves.toBeDefined();
+    expect(intervalInput.value).toBe("48");
+  });
+
+  it("shows configured warm-up slice interval in CampaignPage Delivery & tracking summary", async () => {
+    const customIntervalDraft = {
+      ...DRAFT,
+      warmupRamp: {
+        dailyLimits: [500, 2000, 10_000],
+        intervalHours: 36,
+        preset: "standard" as const,
+      },
+    };
+
+    server.use(
+      ...ready({ recipients: 6000 }),
+      ...campaignPageDefaults,
+      http.get(CAMPAIGN, () => HttpResponse.json(customIntervalDraft))
+    );
+
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(customIntervalDraft.id)}
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByText(
+        "Standard (Day 1: 500, Day 2: 2,000, Day 3: 3,500; 36 hours between slices)"
+      )
     ).resolves.toBeDefined();
   });
 
