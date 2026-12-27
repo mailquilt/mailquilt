@@ -9,7 +9,12 @@ import {
   formatContactCsvRow,
   formatContactCsvRows,
   formatContactFieldCsvValue,
+  formatContactImportSkippedRowCsvHeader,
+  formatContactImportSkippedRowCsvRows,
   formatCsvRow,
+  formatSkippedRowsCsvFilename,
+  formatSuppressionCsvHeader,
+  formatSuppressionCsvRows,
 } from "./csv-export.ts";
 
 const parseCsvText = (text: string) => {
@@ -219,4 +224,70 @@ describe("CSV export escaping and serialization", () => {
       "proto@example.com,2026-06-01T12:00:00.000Z,,,\r\n"
     );
   });
+
+  it("serializes Suppression rows with formula-injection escaping and RFC 4180 quoting", () => {
+    const createdAt = DateTime.makeUnsafe("2026-11-21T09:00:00.000Z");
+
+    const csv =
+      formatSuppressionCsvHeader() +
+      formatSuppressionCsvRows([
+        { createdAt, email: "ada@example.com", reason: "manual" },
+        { createdAt, email: "=cmd@example.com", reason: "hard-bounce" },
+        { createdAt, email: '+1,quoted"name@example.com', reason: "complaint" },
+      ]);
+
+    const parsed = parseCsvText(csv);
+    assert.isTrue(parsed.ok);
+
+    if (!parsed.ok) {
+      return;
+    }
+
+    assert.deepStrictEqual(parsed.rows, [
+      ["email", "reason", "created_at"],
+      ["ada@example.com", "manual", "2026-11-21T09:00:00.000Z"],
+      ["'=cmd@example.com", "hard-bounce", "2026-11-21T09:00:00.000Z"],
+      ["'+1,quoted\"name@example.com", "complaint", "2026-11-21T09:00:00.000Z"],
+    ]);
+  });
+
+  it("serializes Contact Import skipped rows with null emails, formula escaping, and RFC 4180 quoting", () => {
+    const csv =
+      formatContactImportSkippedRowCsvHeader() +
+      formatContactImportSkippedRowCsvRows([
+        { email: "=HYPERLINK(1)", reason: 'Bad, "quoted"', rowNumber: 1 },
+        { email: null, reason: "Missing email.", rowNumber: 2 },
+        { email: "+bad@example.com", reason: "Duplicate email.", rowNumber: 3 },
+      ]);
+
+    const parsed = parseCsvText(csv);
+    assert.isTrue(parsed.ok);
+
+    if (!parsed.ok) {
+      return;
+    }
+
+    assert.deepStrictEqual(parsed.rows, [
+      ["row_number", "email", "reason"],
+      ["1", "'=HYPERLINK(1)", 'Bad, "quoted"'],
+      ["2", "", "Missing email."],
+      ["3", "'+bad@example.com", "Duplicate email."],
+    ]);
+  });
+
+  it.each([
+    ["contacts.csv", "imp_1", "skipped-contacts.csv"],
+    ["EXPORT.CSV", "imp_1", "skipped-EXPORT.csv"],
+    [null, "imp_1", "skipped-imp_1.csv"],
+    ['../evil"\r\nfile.csv', "imp_1", "skipped-evil-file.csv"],
+    ["...", "imp_1", "skipped-imp_1.csv"],
+  ])(
+    "sanitizes skipped-rows export filename for %j",
+    (filename, importId, expected) => {
+      assert.strictEqual(
+        formatSkippedRowsCsvFilename(filename, importId),
+        expected
+      );
+    }
+  );
 });

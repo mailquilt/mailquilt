@@ -1,10 +1,12 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   addSuppressions,
+  exportSuppressions,
   listSuppressions,
   removeSuppression,
 } from "@repo/core";
-import { HttpApiBuilder } from "effect/http-api";
+import { Effect } from "effect";
+import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
 import {
   authorizeOrganization,
@@ -19,6 +21,28 @@ export const SuppressionsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listSuppressions(query).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "suppressions:read",
+          })
+        )
+      )
+      .handle("export", ({ params, query }) =>
+        exportSuppressions(query).pipe(
+          Effect.map((body) => {
+            const filename =
+              query.reason === undefined
+                ? "suppressions.csv"
+                : `suppressions-${query.reason}.csv`;
+
+            return HttpApiSchema.withHeaders({
+              body,
+              headers: {
+                "cache-control": "no-store",
+                "content-disposition": `attachment; filename="${filename}"`,
+              },
+            });
+          }),
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "suppressions:read",

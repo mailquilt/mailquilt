@@ -583,6 +583,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "void",
     tag: "contactImports",
   },
+  "contactImports.exportSkippedRows": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "GET",
+    methodName: "exportSkippedRows",
+    operationId: "contactImports.exportSkippedRows",
+    path: "/api/organizations/{organizationId}/contact-imports/{importId}/skipped-rows/export",
+    pathParamNames: ["importId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "text",
+    tag: "contactImports",
+  },
   "contactImports.get": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -1395,6 +1409,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "suppressions",
   },
+  "suppressions.export": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "GET",
+    methodName: "export",
+    operationId: "suppressions.export",
+    path: "/api/organizations/{organizationId}/suppressions/export",
+    pathParamNames: ["organizationId"],
+    queryParamNames: ["reason", "search"],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "text",
+    tag: "suppressions",
+  },
   "suppressions.list": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -1798,6 +1826,7 @@ export const TAG_OPERATIONS = {
   },
   contactImports: {
     discard: "contactImports.discard",
+    exportSkippedRows: "contactImports.exportSkippedRows",
     get: "contactImports.get",
     list: "contactImports.list",
     skippedRows: "contactImports.skippedRows",
@@ -1872,6 +1901,7 @@ export const TAG_OPERATIONS = {
   },
   suppressions: {
     add: "suppressions.add",
+    export: "suppressions.export",
     list: "suppressions.list",
     remove: "suppressions.remove",
   },
@@ -2003,6 +2033,8 @@ export interface MailquiltResources<TOptions> {
   readonly contactImports: {
     /** Discard a pending Contact import */
     readonly discard: OperationMethod<"contactImports.discard", TOptions>;
+    /** Export skipped import rows as CSV */
+    readonly exportSkippedRows: OperationMethod<"contactImports.exportSkippedRows", TOptions>;
     /** Get a Contact import */
     readonly get: OperationMethod<"contactImports.get", TOptions>;
     /** List Contact imports */
@@ -2135,6 +2167,8 @@ export interface MailquiltResources<TOptions> {
   readonly suppressions: {
     /** Add manual Suppressions */
     readonly add: OperationMethod<"suppressions.add", TOptions>;
+    /** Export Suppressions as CSV */
+    readonly export: OperationMethod<"suppressions.export", TOptions>;
     /** List Suppressions */
     readonly list: OperationMethod<"suppressions.list", TOptions>;
     /** Remove a manual Suppression */

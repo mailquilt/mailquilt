@@ -109,7 +109,7 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
     expect(checkedInOperations).toBe(regenerated.operationsSource);
   });
 
-  it("covers all 123 bearerAuth operations across 16 tags with zero cookie-only routes leaked", () => {
+  it("covers all 125 bearerAuth operations across 16 tags with zero cookie-only routes leaked", () => {
     const spec = loadOpenApiSpec();
     const regenerated = generateSdkFromSpec(spec);
     const specBearerIds = new Set<string>();
@@ -154,10 +154,10 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       tagCount: regenerated.tagNames.length,
       tagNames: regenerated.tagNames,
     }).toStrictEqual({
-      descriptorCount: 123,
+      descriptorCount: 125,
       leakedCookieIds: [],
       missingBearerIds: [],
-      operationCount: 123,
+      operationCount: 125,
       schemaCount: 257,
       tagCount: 16,
       tagNames: [...EXPECTED_BEARER_TAGS],
@@ -227,7 +227,7 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       leakedCookieNamespaces: [],
       mismatchedDescriptors: [],
       missingMethods: [],
-      uniqueMethodCount: 123,
+      uniqueMethodCount: 125,
     });
   });
 

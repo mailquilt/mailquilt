@@ -188,12 +188,6 @@ const DISABLED_ESTIMATE = {
   vendor: null,
 };
 
-const preventAnchorNav = (event: MouseEvent) => {
-  if (event.target instanceof HTMLAnchorElement) {
-    event.preventDefault();
-  }
-};
-
 describe("Contact import page", () => {
   beforeEach(() => {
     server.use(
@@ -1668,10 +1662,23 @@ describe("Contact import page", () => {
     expect(screen.queryByText(/Imported \d+ contact/u)).toBeNull();
   });
 
-  it("downloads formula-safe skipped rows CSV across pages", async () => {
+  it("downloads skipped rows CSV from the streaming endpoint in a single request", async () => {
     const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL");
+    let skippedPageCalls = 0;
+    let exportCalls = 0;
+    let capturedFilename: string | undefined;
 
-    document.addEventListener("click", preventAnchorNav, true);
+    const streamedCsv =
+      'row_number,email,reason\r\n1,\'=HYPERLINK(1),"Bad, ""quoted"""\r\n2,\'+bad@example.com,Duplicate email.\r\n';
+
+    const captureDownload = (event: MouseEvent) => {
+      if (event.target instanceof HTMLAnchorElement && event.target.download) {
+        capturedFilename = event.target.download;
+        event.preventDefault();
+      }
+    };
+
+    document.addEventListener("click", captureDownload, true);
 
     server.use(
       http.get("*/api/organizations/:organizationId/lists", () =>
@@ -1686,37 +1693,36 @@ describe("Contact import page", () => {
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
-        ({ request }) => {
-          const after = new URL(request.url).searchParams.get("after");
-
-          if (after === null) {
-            return HttpResponse.json({
-              next: 1,
-              previous: null,
-              rows: [
-                {
-                  email: "=HYPERLINK(1)",
-                  reason: 'Bad, "quoted"',
-                  rowNumber: 1,
-                },
-              ],
-              start: 0,
-              total: 2,
-            });
-          }
+        () => {
+          skippedPageCalls += 1;
 
           return HttpResponse.json({
-            next: null,
-            previous: 1,
+            next: 1,
+            previous: null,
             rows: [
               {
-                email: "+bad@example.com",
-                reason: "Duplicate email.",
-                rowNumber: 2,
+                email: "=HYPERLINK(1)",
+                reason: 'Bad, "quoted"',
+                rowNumber: 1,
               },
             ],
-            start: 1,
+            start: 0,
             total: 2,
+          });
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows/export",
+        () => {
+          exportCalls += 1;
+
+          return new HttpResponse(streamedCsv, {
+            headers: {
+              "content-disposition":
+                'attachment; filename="skipped-contacts.csv"',
+              "content-type": "text/csv; charset=utf-8",
+            },
+            status: 200,
           });
         }
       )
@@ -1742,19 +1748,24 @@ describe("Contact import page", () => {
     const blob = createObjectUrlSpy.mock.calls[0]?.[0];
     const csvText = blob instanceof Blob ? await blob.text() : undefined;
 
-    document.removeEventListener("click", preventAnchorNav, true);
+    document.removeEventListener("click", captureDownload, true);
     createObjectUrlSpy.mockRestore();
 
-    expect(csvText).toBe(
-      'row_number,email,reason\r\n1,\'=HYPERLINK(1),"Bad, ""quoted"""\r\n2,\'+bad@example.com,Duplicate email.\r\n'
-    );
+    expect({
+      capturedFilename,
+      csvText,
+      exportCalls,
+      skippedPageCalls,
+    }).toStrictEqual({
+      capturedFilename: "skipped-contacts.csv",
+      csvText: streamedCsv,
+      exportCalls: 1,
+      skippedPageCalls: 1,
+    });
   });
 
-  it("stops skipped-rows CSV export on non-monotonic cursors and notifies sign-in on SignInRequired", async () => {
+  it("shows an alert and notifies sign-in when streaming skipped-rows export fails", async () => {
     const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL");
-    let skippedCalls = 0;
-
-    document.addEventListener("click", preventAnchorNav, true);
 
     server.use(
       http.get("*/api/organizations/:organizationId/lists", () =>
@@ -1769,40 +1780,24 @@ describe("Contact import page", () => {
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
-        ({ request }) => {
-          skippedCalls += 1;
-          const after = new URL(request.url).searchParams.get("after");
-
-          if (after === null) {
-            return HttpResponse.json({
-              next: 5,
-              previous: null,
-              rows: [
-                {
-                  email: "first@example.com",
-                  reason: "Invalid email.",
-                  rowNumber: 5,
-                },
-              ],
-              start: 0,
-              total: 2,
-            });
-          }
-
-          return HttpResponse.json({
+        () =>
+          HttpResponse.json({
             next: 5,
-            previous: 5,
+            previous: null,
             rows: [
               {
-                email: "second@example.com",
-                reason: "Duplicate email.",
-                rowNumber: 6,
+                email: "first@example.com",
+                reason: "Invalid email.",
+                rowNumber: 5,
               },
             ],
-            start: 1,
+            start: 0,
             total: 2,
-          });
-        }
+          })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows/export",
+        () => HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
       )
     );
 
@@ -1817,29 +1812,11 @@ describe("Contact import page", () => {
       name: "Download skipped rows CSV",
     });
 
-    fireEvent.click(downloadButton);
-
-    await waitFor(() => {
-      expect(createObjectUrlSpy).toHaveBeenCalledOnce();
-    });
-
-    document.removeEventListener("click", preventAnchorNav, true);
-    createObjectUrlSpy.mockRestore();
-
-    expect(skippedCalls).toBe(3);
-
     let sessionSignals = 0;
 
     const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
       sessionSignals += 1;
     });
-
-    server.use(
-      http.get(
-        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
-        () => HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
-      )
-    );
 
     try {
       fireEvent.click(downloadButton);
@@ -1849,8 +1826,10 @@ describe("Contact import page", () => {
         "You’ve been signed out. Sign in again, then try again."
       );
       expect(sessionSignals).toBeGreaterThan(0);
+      expect(createObjectUrlSpy).not.toHaveBeenCalled();
     } finally {
       unsubscribe?.();
+      createObjectUrlSpy.mockRestore();
     }
   });
 

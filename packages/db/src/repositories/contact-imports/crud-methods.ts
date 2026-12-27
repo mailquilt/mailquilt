@@ -844,6 +844,67 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
         })
       ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
+    skippedRowsBatch: (
+      id: ContactImportId,
+      after: number | undefined,
+      limit: number
+    ) =>
+      withRepeatableReadReadOnly(db, () =>
+        Effect.gen(function* skippedRowsBatch() {
+          const organization = yield* currentOrganizationId;
+
+          const [foundImport] = yield* db
+            .select({
+              filename: contactImports.filename,
+              id: contactImports.id,
+            })
+            .from(contactImports)
+            .where(
+              and(
+                eq(contactImports.organizationId, organization),
+                eq(contactImports.id, id),
+                isNotNull(contactImports.stagedAt)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (foundImport === undefined) {
+            return yield* new ContactImportNotFound();
+          }
+
+          const fetched = yield* db
+            .select({
+              email: contactImportSkippedRows.email,
+              reason: contactImportSkippedRows.reason,
+              rowNumber: contactImportSkippedRows.rowNumber,
+            })
+            .from(contactImportSkippedRows)
+            .where(
+              and(
+                eq(contactImportSkippedRows.organizationId, organization),
+                eq(contactImportSkippedRows.importId, id),
+                after === undefined
+                  ? undefined
+                  : gt(contactImportSkippedRows.rowNumber, after)
+              )
+            )
+            .orderBy(asc(contactImportSkippedRows.rowNumber))
+            .limit(limit + 1)
+            .pipe(Effect.orDie);
+
+          const hasMore = fetched.length > limit;
+          const items = hasMore ? fetched.slice(0, limit) : fetched;
+          const lastItem = items.at(-1);
+
+          return {
+            filename: foundImport.filename,
+            nextCursor:
+              hasMore && lastItem !== undefined ? lastItem.rowNumber : null,
+            rows: items,
+          };
+        })
+      ).pipe(Effect.catchTag("SqlError", Effect.die)),
+
     start: (
       id: ContactImportId,
       listIds: readonly ListId[],
@@ -999,6 +1060,7 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
     | "page"
     | "pruneAbandonedPendingMapping"
     | "skippedRows"
+    | "skippedRowsBatch"
     | "start"
   >;
 };

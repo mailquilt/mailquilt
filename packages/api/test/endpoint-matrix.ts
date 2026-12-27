@@ -664,6 +664,16 @@ export const ENDPOINT_MATRIX = {
         }),
       scopes: ["contacts:read"],
     },
+  "GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows/export":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { contactImportId, organizationId }) =>
+        client.contactImports.exportSkippedRows({
+          params: { importId: contactImportId, organizationId },
+        }),
+      scopes: ["contacts:read"],
+    },
   "GET /api/organizations/:organizationId/contact-imports/:importId/verification-estimate":
     {
       access: "api-key",
@@ -1021,6 +1031,13 @@ export const ENDPOINT_MATRIX = {
     role: "member",
     call: (client, { organizationId }) =>
       client.suppressions.list({ params: { organizationId }, query: {} }),
+    scopes: ["suppressions:read"],
+  },
+  "GET /api/organizations/:organizationId/suppressions/export": {
+    access: "api-key",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.suppressions.export({ params: { organizationId }, query: {} }),
     scopes: ["suppressions:read"],
   },
   "GET /api/organizations/:organizationId/tags": {

@@ -1,3 +1,8 @@
+import {
+  formatContactImportSkippedRowCsvHeader,
+  formatContactImportSkippedRowCsvRows,
+  formatSkippedRowsCsvFilename,
+} from "@repo/domain";
 import type {
   AddressCheckSettings,
   AddressFlag,
@@ -9,6 +14,7 @@ import type {
   ContactImportNotFound,
   ContactImportNotStartable,
   ContactImportPage,
+  ContactImportSkippedRowCsvRow,
   ContactImportSkippedRowPage,
   ContactImportSourcePlatform,
   ContactImportVerificationEstimate,
@@ -17,8 +23,7 @@ import type {
   ListId,
   ListNotFound,
 } from "@repo/domain";
-import { Cause, Context, DateTime, Effect, Option } from "effect";
-import type { Stream } from "effect";
+import { Cause, Context, DateTime, Effect, Option, Stream } from "effect";
 import { Dns } from "effect/net";
 
 import { evaluateEmailAddressBatch } from "../address-checks/address-checks.ts";
@@ -43,8 +48,10 @@ import {
   captureTelemetry,
   whenTelemetryEnabled,
 } from "../observability/telemetry-port.ts";
-import { currentOrganizationId } from "../organizations/current-organization.ts";
-import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "../organizations/current-organization.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import type { PendingSubscription } from "./contacts.ts";
@@ -70,6 +77,8 @@ export type ImportEmailEvaluationOutcome =
 /** Number of CSV data rows staged or imported per set-based database batch. */
 export const CONTACT_IMPORT_BATCH_SIZE = 2000;
 
+const CONTACT_IMPORT_SKIPPED_ROW_EXPORT_BATCH_SIZE = 2000;
+
 /**
  * Maximum number of batches processed in one queue delivery before
  * re-enqueueing to continue, keeping each worker invocation bounded.
@@ -92,6 +101,13 @@ export interface ContactImportFilter {
 export interface ContactImportSkippedRowFilter {
   readonly after?: number;
   readonly before?: number;
+}
+
+/** One cursor batch of skipped rows for streaming CSV export. */
+export interface ContactImportSkippedRowExportBatch {
+  readonly filename: string | null;
+  readonly nextCursor: number | null;
+  readonly rows: readonly ContactImportSkippedRowCsvRow[];
 }
 
 /** Outcome of processing one batch of a started Contact CSV import. */
@@ -185,6 +201,16 @@ export class ContactImports extends Context.Service<
       filter: ContactImportSkippedRowFilter
     ) => Effect.Effect<
       ContactImportSkippedRowPage,
+      ContactImportNotFound,
+      CurrentOrganization
+    >;
+    /** One cursor batch of skipped rows for an import, ordered by `rowNumber` ascending, for CSV export. */
+    readonly skippedRowsBatch: (
+      id: ContactImportId,
+      after: number | undefined,
+      limit: number
+    ) => Effect.Effect<
+      ContactImportSkippedRowExportBatch,
       ContactImportNotFound,
       CurrentOrganization
     >;
@@ -339,6 +365,73 @@ export const listContactImportSkippedRows = (
     const contactImports = yield* ContactImports;
 
     return yield* contactImports.skippedRows(id, filter);
+  });
+
+/**
+ * Exports all skipped rows of a Contact CSV import as an RFC 4180 CSV byte
+ * stream with spreadsheet formula-injection escaping. Validates import
+ * existence on the first batch before returning the stream, then lazily
+ * streams remaining cursor pages via `Stream.paginate`.
+ */
+export const exportContactImportSkippedRows = (id: ContactImportId) =>
+  Effect.gen(function* exportSkippedRows() {
+    const contactImports = yield* ContactImports;
+    const organization = yield* CurrentOrganization;
+
+    const firstBatch = yield* contactImports.skippedRowsBatch(
+      id,
+      undefined,
+      CONTACT_IMPORT_SKIPPED_ROW_EXPORT_BATCH_SIZE
+    );
+
+    const filename = formatSkippedRowsCsvFilename(firstBatch.filename, id);
+
+    const body = Stream.suspend(() => {
+      const initialChunks: string[] = [
+        formatContactImportSkippedRowCsvHeader(),
+      ];
+
+      if (firstBatch.rows.length > 0) {
+        initialChunks.push(
+          formatContactImportSkippedRowCsvRows(firstBatch.rows)
+        );
+      }
+
+      const tailPages =
+        firstBatch.rows.length === 0 || firstBatch.nextCursor === null
+          ? Stream.empty
+          : Stream.paginate(firstBatch.nextCursor, (cursor) =>
+              contactImports
+                .skippedRowsBatch(
+                  id,
+                  cursor,
+                  CONTACT_IMPORT_SKIPPED_ROW_EXPORT_BATCH_SIZE
+                )
+                .pipe(
+                  Effect.provideService(CurrentOrganization, organization),
+                  Effect.orDie,
+                  Effect.map((batch) => {
+                    if (batch.rows.length === 0) {
+                      return [[], Option.none<number>()] as const;
+                    }
+
+                    return [
+                      [formatContactImportSkippedRowCsvRows(batch.rows)],
+                      batch.nextCursor === null
+                        ? Option.none<number>()
+                        : Option.some(batch.nextCursor),
+                    ] as const;
+                  })
+                )
+            );
+
+      return Stream.fromIterable(initialChunks).pipe(
+        Stream.concat(tailPages),
+        Stream.encodeText
+      );
+    });
+
+    return { body, filename };
   });
 
 /**

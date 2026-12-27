@@ -1,5 +1,6 @@
 import { assert, layer } from "@effect/vitest";
 import {
+  createCsvStreamParser,
   MAX_SUPPRESSIONS_ADDED_AT_ONCE,
   SuppressionIdSchema,
 } from "@repo/domain";
@@ -11,6 +12,8 @@ import {
   ownOrganization,
   send,
   signedInPerson,
+  signUpAndSignIn,
+  uniqueEmail,
 } from "./accounts.ts";
 import { TestApp } from "./harness.ts";
 
@@ -289,6 +292,97 @@ layer(TestApp, { timeout: "2 minutes" })("Suppressions", (test) => {
           otherOrg.suppressions.map(({ email }) => email),
           ["ada.other@example.com"]
         );
+      })
+  );
+
+  test.effect(
+    "streams filtered Suppressions as formula-safe CSV with security headers and Organization isolation",
+    () =>
+      Effect.gen(function* exportSuppressionsCsv() {
+        const own = yield* signUpAndSignIn(uniqueEmail());
+        const other = yield* ownOrganization;
+        const sql = yield* SqlClient.SqlClient;
+
+        const ownOrg = yield* own.client.organizations.create({
+          payload: { name: "Acme" },
+        });
+
+        const ownParams = { organizationId: ownOrg.id };
+
+        yield* own.client.suppressions.add({
+          params: ownParams,
+          payload: {
+            emails: ["manual.ada@example.com", "keep@example.com"],
+          },
+        });
+
+        yield* other.client.suppressions.add({
+          params: other.params,
+          payload: { emails: ["foreign.ada@example.com"] },
+        });
+
+        yield* sql`
+          insert into suppressions (id, organization_id, email, reason)
+          values ('sup_01h455vb4pex5vsknk084sn001', ${ownOrg.id}, '=cmd@example.com', 'hard-bounce')
+        `;
+
+        const response = yield* send(
+          "GET",
+          `/api/organizations/${ownOrg.id}/suppressions/export?reason=hard-bounce`,
+          { headers: { cookie: own.cookie } }
+        );
+
+        assert.strictEqual(response.status, 200);
+        assert.strictEqual(
+          response.headers.get("content-type"),
+          "text/csv; charset=utf-8"
+        );
+        assert.strictEqual(
+          response.headers.get("content-disposition"),
+          'attachment; filename="suppressions-hard-bounce.csv"'
+        );
+        assert.strictEqual(response.headers.get("cache-control"), "no-store");
+        assert.strictEqual(
+          response.headers.get("x-content-type-options"),
+          "nosniff"
+        );
+
+        const body = yield* Effect.promise(() => response.text());
+        const parser = createCsvStreamParser();
+        const pushed = parser.push(body);
+        const finished = parser.finish();
+        assert.isTrue(pushed.ok);
+        assert.isTrue(finished.ok);
+
+        if (!pushed.ok || !finished.ok) {
+          return;
+        }
+
+        const rows = [...pushed.rows, ...finished.rows];
+        assert.deepStrictEqual(rows[0], ["email", "reason", "created_at"]);
+        assert.strictEqual(rows.length, 2);
+        assert.strictEqual(rows[1]?.[0], "'=cmd@example.com");
+        assert.strictEqual(rows[1]?.[1], "hard-bounce");
+
+        const filteredResponse = yield* send(
+          "GET",
+          `/api/organizations/${ownOrg.id}/suppressions/export?search=ada`,
+          { headers: { cookie: own.cookie } }
+        );
+
+        assert.strictEqual(filteredResponse.status, 200);
+        assert.strictEqual(
+          filteredResponse.headers.get("content-disposition"),
+          'attachment; filename="suppressions.csv"'
+        );
+
+        const filteredBody = yield* Effect.promise(() =>
+          filteredResponse.text()
+        );
+
+        assert.include(filteredBody, "manual.ada@example.com");
+        assert.notInclude(filteredBody, "foreign.ada@example.com");
+        assert.notInclude(filteredBody, "keep@example.com");
       })
   );
 });

@@ -28,6 +28,11 @@ const SuppressionQuery = Schema.Struct({
   search: Schema.optionalKey(ContactSearch),
 }).check(singleCursorFilter);
 
+const SuppressionExportQuery = Schema.Struct({
+  reason: Schema.optionalKey(SuppressionReasonSchema),
+  search: Schema.optionalKey(ContactSearch),
+});
+
 /**
  * An Organization's Suppressions. `add` Suppresses addresses by hand, up to
  * 250 at a time, so a longer CSV file goes in several requests; an address
@@ -47,6 +52,31 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
       query: SuppressionQuery,
       success: SuppressionPage,
     })
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "export",
+      "/organizations/:organizationId/suppressions/export",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        query: SuppressionExportQuery,
+        success: HttpApiSchema.WithHeaders(
+          HttpApiSchema.StreamUint8Array({
+            contentType: "text/csv; charset=utf-8",
+          }),
+          {
+            "cache-control": Schema.String,
+            "content-disposition": Schema.String,
+          }
+        ),
+      }
+    )
   )
   .add(
     HttpApiEndpoint.post("add", "/organizations/:organizationId/suppressions", {

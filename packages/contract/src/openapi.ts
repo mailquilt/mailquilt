@@ -99,6 +99,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contactFields.remove", requireScope("contacts:write")],
   ["contactFields.update", requireScope("contacts:write")],
   ["contactImports.discard", requireScope("contacts:write")],
+  ["contactImports.exportSkippedRows", requireScope("contacts:read")],
   ["contactImports.get", requireScope("contacts:read")],
   ["contactImports.list", requireScope("contacts:read")],
   ["contactImports.skippedRows", requireScope("contacts:read")],
@@ -181,6 +182,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["segments.remove", requireScope("segments:write")],
   ["segments.update", requireScope("segments:write")],
   ["suppressions.add", requireScope("suppressions:write")],
+  ["suppressions.export", requireScope("suppressions:read")],
   ["suppressions.list", requireScope("suppressions:read")],
   ["suppressions.remove", requireScope("suppressions:write")],
   ["tags.create", requireScope("tags:write")],
@@ -1081,6 +1083,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "contactImports.exportSkippedRows",
+    {
+      description:
+        "Streams a formula-escaped CSV export of every skipped row for a Contact import, ordered by row number ascending.",
+      summary: "Export skipped import rows as CSV",
+    },
+  ],
+  [
     "contactImports.verificationEstimate",
     {
       description:
@@ -1390,6 +1400,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns a cursor-paged list of Suppressed email addresses in the Organization, newest first.",
       summary: "List Suppressions",
+    },
+  ],
+  [
+    "suppressions.export",
+    {
+      description:
+        "Streams a formula-escaped CSV export of Suppressed email addresses matching the supplied `reason` and `search` filters, newest first.",
+      summary: "Export Suppressions as CSV",
     },
   ],
   [
@@ -2982,6 +3000,14 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
   ],
   [
     "suppressions.list:query:search",
+    {
+      description:
+        "Case-insensitive substring filter matched against suppressed email addresses.",
+      example: "bounced@example.com",
+    },
+  ],
+  [
+    "suppressions.export:query:search",
     {
       description:
         "Case-insensitive substring filter matched against suppressed email addresses.",

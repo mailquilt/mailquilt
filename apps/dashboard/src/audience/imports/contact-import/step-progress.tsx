@@ -1,4 +1,5 @@
 import { Banner, LayerCard } from "@cloudflare/kumo";
+import { formatSkippedRowsCsvFilename } from "@repo/domain";
 import type {
   ContactImport,
   ContactImportId,
@@ -7,9 +8,7 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { isApiErrorTag } from "../../../api-errors.ts";
 import { failedWithoutRealData } from "../../../api.ts";
-import { notifySignInRequired } from "../../../auth/auth-client.ts";
 import { QuiltStatusBlock } from "../../../brand/quilt-block.tsx";
 import { DownloadSimpleIcon } from "../../../icons/icons.tsx";
 import { BusyButton } from "../../../layout/busy-button.tsx";
@@ -19,11 +18,10 @@ import { useConfirmationToast } from "../../../layout/toast.tsx";
 import { invalidateSidebarCounts } from "../../../organizations/sidebar-counts-api.ts";
 import {
   contactImportSkippedRowsKey,
-  fetchAllContactImportSkippedRows,
   useContactImport,
   useContactImportSkippedRows,
 } from "../../audience-api.ts";
-import { downloadCsvFile } from "../../csv-download.ts";
+import { fetchCsvExport, triggerDownload } from "../../csv-download.ts";
 import { formatCount } from "../../format.ts";
 import {
   PROGRESS_SEGMENTS,
@@ -137,39 +135,24 @@ const SkippedRowsCard = ({
     setExportError(undefined);
 
     try {
-      const current = skippedQuery.data;
+      const exportUrl = `/api/organizations/${encodeURIComponent(organizationId)}/contact-imports/${encodeURIComponent(job.id)}/skipped-rows/export`;
 
-      const allRows =
-        !skippedQuery.isFetching &&
-        current !== undefined &&
-        current.previous === null &&
-        current.next === null &&
-        current.total === job.skippedCount
-          ? current.rows
-          : await fetchAllContactImportSkippedRows(
-              organizationId,
-              job.id,
-              controller.signal
-            );
+      const fallbackFilename = formatSkippedRowsCsvFilename(
+        job.filename,
+        job.id
+      );
+
+      const { blob, filename } = await fetchCsvExport(
+        exportUrl,
+        fallbackFilename,
+        controller.signal
+      );
 
       if (controller.signal.aborted) {
         return;
       }
 
-      const safeBase = (job.filename ?? job.id).replaceAll(
-        /[^a-zA-Z0-9._-]+/gu,
-        "-"
-      );
-
-      downloadCsvFile(
-        `skipped-${safeBase.replace(/\.csv$/iu, "")}.csv`,
-        ["row_number", "email", "reason"],
-        allRows.map((item) => [
-          String(item.rowNumber),
-          item.email ?? "",
-          item.reason,
-        ])
-      );
+      triggerDownload(blob, filename);
 
       if (exportAbortRef.current === controller) {
         exportAbortRef.current = null;
@@ -188,10 +171,6 @@ const SkippedRowsCard = ({
       }
 
       const failure = error instanceof Error ? error : new Error(String(error));
-
-      if (isApiErrorTag(failure, "SignInRequired")) {
-        notifySignInRequired();
-      }
 
       setExportError(skippedRowsErrorMessage(failure));
 

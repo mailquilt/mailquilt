@@ -18,8 +18,11 @@ import { TestClock } from "effect/testing";
 
 import {
   clientWithCookie,
+  send,
   signedInClient,
   signedInPerson,
+  signUpAndSignIn,
+  uniqueEmail,
 } from "./accounts.ts";
 import { APP_URL, AppFetch, QueueWorker, TestApp } from "./harness.ts";
 
@@ -465,7 +468,15 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
     "processes multi-batch imports in set-based chunks, merges duplicates across batch boundaries, and pages skipped rows",
     () =>
       Effect.gen(function* multiBatchImport() {
-        const { client, params } = yield* organizationFor;
+        const { client, cookie } = yield* signUpAndSignIn(uniqueEmail());
+
+        const organization = yield* client.organizations.create({
+          payload: { name: "Acme Imports" },
+        });
+
+        const organizationId = organization.id;
+        const params = { organizationId };
+
         const worker = yield* QueueWorker;
 
         yield* client.contactFields.create({
@@ -545,6 +556,35 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
         assert.strictEqual(secondSkippedPage.rows.length, 10);
         assert.isNotNull(secondSkippedPage.previous);
         assert.isNull(secondSkippedPage.next);
+
+        const exportResponse = yield* send(
+          "GET",
+          `/api/organizations/${organizationId}/contact-imports/${uploaded.id}/skipped-rows/export`,
+          { headers: { cookie } }
+        );
+
+        assert.strictEqual(exportResponse.status, 200);
+        assert.strictEqual(
+          exportResponse.headers.get("content-type"),
+          "text/csv; charset=utf-8"
+        );
+        assert.strictEqual(
+          exportResponse.headers.get("content-disposition"),
+          'attachment; filename="skipped-large.csv"'
+        );
+        assert.strictEqual(
+          exportResponse.headers.get("cache-control"),
+          "no-store"
+        );
+        assert.strictEqual(
+          exportResponse.headers.get("x-content-type-options"),
+          "nosniff"
+        );
+
+        const exportedCsv = yield* Effect.promise(() => exportResponse.text());
+        const exportedLines = exportedCsv.trimEnd().split("\r\n");
+        assert.strictEqual(exportedLines[0], "row_number,email,reason");
+        assert.strictEqual(exportedLines.length, 61);
       })
   );
 
