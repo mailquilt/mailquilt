@@ -432,7 +432,7 @@ const scrubSpanAttributeValue: SpanAttributeScrubber = <T>(
       SAFE_SPAN_ATTRIBUTE_KEYS.has(entryKey)
         ? ([entryKey, entryVal] as const)
         : ([
-            entryKey,
+            scrubLogText(entryKey),
             scrubSpanAttributeValue(entryKey, entryVal, seen),
           ] as const)
     );

@@ -273,18 +273,6 @@ export const processProviderFeedback = (
       return;
     }
 
-    if (additionalClaims.length > 0) {
-      for (const claim of additionalClaims) {
-        const fresh = yield* feedback.claimMessage(claim);
-
-        if (!fresh) {
-          yield* Effect.logWarning(
-            "Provider webhook signature replay claim was already used; ignoring replay"
-          );
-        }
-      }
-    }
-
     const { autoPaused: autoPausedCampaigns, outcomes } =
       yield* recordBatchItems(feedback, message.items);
 

@@ -154,16 +154,12 @@ const validateAuthorizeParameters = (input: {
     }
 
     if (document.scope !== undefined && document.scope.trim() !== "") {
-      const allowedByDocument = parseRequestedMcpScopes(document.scope);
-
-      if (!allowedByDocument.ok) {
-        return yield* new McpOAuthInvalidScope({
-          detail: "Client metadata document declares an invalid scope string.",
-        });
-      }
+      const allowedByDocument = new Set(
+        document.scope.trim().split(/\s+/u).filter(Boolean)
+      );
 
       const disallowed = parsedScopes.scopes.filter(
-        (scope) => !allowedByDocument.scopes.includes(scope)
+        (scope) => !allowedByDocument.has(scope)
       );
 
       if (disallowed.length > 0) {
