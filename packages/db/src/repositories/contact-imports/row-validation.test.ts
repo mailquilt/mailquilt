@@ -6,6 +6,7 @@ import {
   mergeBuiltInWithExistingVendorFlags,
   validateBatchRows,
 } from "./row-validation.ts";
+import type { FieldDefinition } from "./shared.ts";
 
 const MAPPING: ContactImportMapping = {
   attributesColumn: null,
@@ -13,6 +14,21 @@ const MAPPING: ContactImportMapping = {
   fields: {},
   tagsColumn: null,
 };
+
+const FIELD_MAPPING: ContactImportMapping = {
+  attributesColumn: 3,
+  emailColumn: 0,
+  fields: {
+    plan: 1,
+    seats: 2,
+  },
+  tagsColumn: null,
+};
+
+const FIELD_DEFS = new Map<string, FieldDefinition>([
+  ["plan", { id: "fld_plan", key: "plan", type: "text" }],
+  ["seats", { id: "fld_seats", key: "seats", type: "number" }],
+]);
 
 describe("contact import row validation precedence and hygiene flags", () => {
   it("enforces monotonic consent precedence and preserves hasAddressCheck across merged duplicate rows", () => {
@@ -166,5 +182,125 @@ describe("contact import row validation precedence and hygiene flags", () => {
 
     assert.isDefined(merged);
     assert.isFalse(merged?.hasAddressCheck);
+  });
+
+  it("never drops opted_out or unsubscribed rows when mapped custom fields or listmonk attributes fail validation", () => {
+    const result = validateBatchRows(
+      [
+        {
+          disposition: "opted_out",
+          rowNumber: 1,
+          values: ["optout@example.com", "enterprise", "not-a-number", ""],
+        },
+        {
+          disposition: "unsubscribed",
+          rowNumber: 2,
+          values: ["unsub-json@example.com", "pro", "", "{not-json"],
+        },
+        {
+          disposition: "opted_out",
+          rowNumber: 3,
+          values: [
+            "optout-attr@example.com",
+            "starter",
+            "",
+            '{"seats":"many"}',
+          ],
+        },
+        {
+          disposition: "subscribed",
+          rowNumber: 4,
+          values: ["sub-bad@example.com", "pro", "not-a-number", ""],
+        },
+      ],
+      FIELD_MAPPING,
+      "listmonk",
+      FIELD_DEFS,
+      new Map()
+    );
+
+    const optOut = result.mergedByLowerEmail.get("optout@example.com");
+    const unsubJson = result.mergedByLowerEmail.get("unsub-json@example.com");
+    const optOutAttr = result.mergedByLowerEmail.get("optout-attr@example.com");
+
+    assert.strictEqual(optOut?.disposition, "opted_out");
+    assert.deepStrictEqual(optOut?.fields.get("plan"), {
+      type: "text",
+      value: "enterprise",
+    });
+    assert.isFalse(optOut?.fields.has("seats"));
+
+    assert.strictEqual(unsubJson?.disposition, "unsubscribed");
+    assert.deepStrictEqual(unsubJson?.fields.get("plan"), {
+      type: "text",
+      value: "pro",
+    });
+
+    assert.strictEqual(optOutAttr?.disposition, "opted_out");
+    assert.deepStrictEqual(optOutAttr?.fields.get("plan"), {
+      type: "text",
+      value: "starter",
+    });
+    assert.isFalse(optOutAttr?.fields.has("seats"));
+
+    assert.isUndefined(result.mergedByLowerEmail.get("sub-bad@example.com"));
+    assert.strictEqual(result.skipped.length, 1);
+    assert.strictEqual(result.skipped[0]?.email, "sub-bad@example.com");
+  });
+
+  it("lets an opted_out or unsubscribed row with invalid fields override a duplicate subscribed row in either order", () => {
+    const result = validateBatchRows(
+      [
+        {
+          disposition: "subscribed",
+          rowNumber: 1,
+          values: ["first-sub@example.com", "pro", "10", ""],
+        },
+        {
+          disposition: "opted_out",
+          rowNumber: 2,
+          values: ["FIRST-SUB@example.com", "", "invalid", "{broken"],
+        },
+        {
+          disposition: "unsubscribed",
+          rowNumber: 3,
+          values: ["first-unsub@example.com", "", "invalid", "{broken"],
+        },
+        {
+          disposition: "subscribed",
+          rowNumber: 4,
+          values: ["FIRST-UNSUB@example.com", "team", "25", ""],
+        },
+      ],
+      FIELD_MAPPING,
+      "listmonk",
+      FIELD_DEFS,
+      new Map()
+    );
+
+    const firstSub = result.mergedByLowerEmail.get("first-sub@example.com");
+    const firstUnsub = result.mergedByLowerEmail.get("first-unsub@example.com");
+
+    assert.strictEqual(result.skipped.length, 0);
+
+    assert.strictEqual(firstSub?.disposition, "opted_out");
+    assert.deepStrictEqual(firstSub?.fields.get("plan"), {
+      type: "text",
+      value: "pro",
+    });
+    assert.deepStrictEqual(firstSub?.fields.get("seats"), {
+      type: "number",
+      value: 10,
+    });
+
+    assert.strictEqual(firstUnsub?.disposition, "unsubscribed");
+    assert.deepStrictEqual(firstUnsub?.fields.get("plan"), {
+      type: "text",
+      value: "team",
+    });
+    assert.deepStrictEqual(firstUnsub?.fields.get("seats"), {
+      type: "number",
+      value: 25,
+    });
   });
 });

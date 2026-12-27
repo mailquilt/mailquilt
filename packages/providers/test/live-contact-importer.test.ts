@@ -768,8 +768,25 @@ describe(LiveContactImporter, () => {
                     name: "Null Global",
                     status: null,
                   },
+                  {
+                    email: "all-empty-lists@example.com",
+                    lists: [],
+                    name: "Empty Lists",
+                    status: "enabled",
+                  },
+                  {
+                    email: "all-null-lists@example.com",
+                    lists: null,
+                    name: "Null Lists",
+                    status: "enabled",
+                  },
+                  {
+                    email: "all-omitted-lists@example.com",
+                    name: "Omitted Lists",
+                    status: "enabled",
+                  },
                 ],
-                total: 4,
+                total: 7,
               },
             }),
             status: 200,
@@ -853,7 +870,15 @@ describe(LiveContactImporter, () => {
               allPull.filename
             )
           ),
-          ["subscribed", "non_subscribed", "unsubscribed", "non_subscribed"]
+          [
+            "subscribed",
+            "non_subscribed",
+            "unsubscribed",
+            "non_subscribed",
+            "non_subscribed",
+            "non_subscribed",
+            "non_subscribed",
+          ]
         );
       }).pipe(Effect.provide(layer));
     }
