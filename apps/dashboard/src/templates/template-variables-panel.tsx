@@ -12,7 +12,9 @@ import { useEffect, useId, useRef } from "react";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
 
-const TEMPLATE_VARIABLE_TYPE_LABELS: Record<TemplateVariableType, string> = {
+const TEMPLATE_VARIABLE_TYPE_LABELS: Readonly<
+  Record<TemplateVariableType, string>
+> = {
   array: "array",
   boolean: "boolean",
   number: "number",
@@ -135,13 +137,16 @@ export const validateEditableVariables = (
 };
 
 /**
- * Inline collapsible editor for a Template's `requiredVariables` schema,
- * validated synchronously on Transactional Message sends.
+ * Editor for a Template's `requiredVariables` schema, validated synchronously
+ * on Transactional Message sends. Pass `embedded` when rendered inside the
+ * code workspace's `Variables` tab to avoid repeating the visible heading.
  */
 export const TemplateVariablesPanel = ({
+  embedded = false,
   onChange,
   variables,
 }: {
+  readonly embedded?: boolean;
   readonly onChange: (next: readonly EditableTemplateVariable[]) => void;
   readonly variables: readonly EditableTemplateVariable[];
 }) => {
@@ -194,44 +199,64 @@ export const TemplateVariablesPanel = ({
     onChange(nextRows);
   };
 
+  const addButton = (
+    <Button
+      className={
+        embedded
+          ? "h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          : "h-9 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+      }
+      disabled={!canAddMore}
+      icon={PlusIcon}
+      onClick={() => onChange([...variables, createBlankEditableVariable()])}
+      ref={addButtonRef}
+      type="button"
+      variant="secondary"
+    >
+      Add variable
+    </Button>
+  );
+
   return (
     <section
       aria-labelledby={headingId}
-      className="border-b border-kumo-line bg-kumo-base px-4 py-3.5"
+      className={
+        embedded
+          ? "flex flex-1 flex-col gap-4 bg-kumo-base px-6 py-4 max-sm:px-4 max-sm:py-3.5"
+          : "border-b border-kumo-hairline bg-kumo-base px-6 py-4 max-sm:px-4 max-sm:py-3.5"
+      }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-kumo-strong" id={headingId}>
+          <h2
+            className={
+              embedded ? "sr-only" : "text-sm font-semibold text-kumo-strong"
+            }
+            id={headingId}
+          >
             Required variables
           </h2>
-          <p className="mt-0.5 text-xs text-kumo-subtle">
-            Transactional sends check these keys and value types synchronously
-            before queueing. Changes apply to live sends once you publish.
+          <p className="text-xs leading-snug text-kumo-subtle">
+            Checked on transactional sends before queueing. Changes apply on
+            publish.
           </p>
         </div>
-        <Button
-          className="h-8 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-          disabled={!canAddMore}
-          icon={PlusIcon}
-          onClick={() =>
-            onChange([...variables, createBlankEditableVariable()])
-          }
-          ref={addButtonRef}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          Add variable
-        </Button>
+        {embedded ? null : addButton}
       </div>
 
       {variables.length === 0 ? (
-        <p className="mt-3 text-xs text-kumo-subtle">
+        <p className="text-xs text-kumo-subtle">
           No variables declared yet. Add a variable to require keys or enforce
           JSON types on transactional sends.
         </p>
       ) : (
-        <div className="mt-3 divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base">
+        <div
+          className={
+            embedded
+              ? "divide-y divide-kumo-hairline border-y border-kumo-hairline"
+              : "mt-3 divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base"
+          }
+        >
           {variables.map((row, index) => {
             const detail = rowDetails.get(row.id);
             const keyError = detail?.keyError;
@@ -243,8 +268,15 @@ export const TemplateVariablesPanel = ({
             const descErrorId = `${headingId}-desc-err-${row.id}`;
 
             return (
-              <div className="flex flex-col gap-2 p-3" key={row.id}>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(10rem,1.2fr)_8.5rem_auto_minmax(10rem,1.5fr)_auto] sm:items-center">
+              <div
+                className={
+                  embedded
+                    ? "flex flex-col gap-2.5 py-3.5"
+                    : "flex flex-col gap-2.5 p-3.5"
+                }
+                key={row.id}
+              >
+                <div className="grid grid-cols-[minmax(0,1fr)_7.5rem_auto] items-center gap-2">
                   <div className="min-w-0">
                     <label className="sr-only" htmlFor={keyInputId}>
                       {`Variable ${index + 1} key`}
@@ -255,7 +287,7 @@ export const TemplateVariablesPanel = ({
                       }
                       aria-invalid={keyError === undefined ? undefined : true}
                       aria-label={`Variable ${index + 1} key`}
-                      className={`h-8 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg${keyError === undefined ? "" : " !ring-kumo-danger"}`}
+                      className={`h-9 w-full min-w-0 font-mono text-sm max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg${keyError === undefined ? "" : " !ring-kumo-danger"}`}
                       id={keyInputId}
                       onValueChange={(value) =>
                         updateRow(row.id, { key: value })
@@ -268,14 +300,13 @@ export const TemplateVariablesPanel = ({
                           keyInputRefs.current.set(row.id, node);
                         }
                       }}
-                      size="sm"
                       value={row.key}
                     />
                   </div>
                   <div className="min-w-0">
                     <LabeledSelect
                       aria-label={`Type for ${rowLabel}`}
-                      className="h-8 w-full max-sm:h-11 pointer-coarse:h-11"
+                      className="h-9 w-full"
                       items={TEMPLATE_VARIABLE_TYPE_LABELS}
                       onValueChange={(value) => {
                         const matched = TEMPLATE_VARIABLE_TYPES.find(
@@ -286,6 +317,7 @@ export const TemplateVariablesPanel = ({
                           updateRow(row.id, { type: matched });
                         }
                       }}
+                      touchTall
                       value={row.type}
                     >
                       {TEMPLATE_VARIABLE_TYPES.map((typeOption) => (
@@ -293,55 +325,53 @@ export const TemplateVariablesPanel = ({
                           key={typeOption}
                           value={typeOption}
                         >
-                          {typeOption}
+                          {TEMPLATE_VARIABLE_TYPE_LABELS[typeOption]}
                         </LabeledSelect.Option>
                       ))}
                     </LabeledSelect>
                   </div>
-                  <div className="flex min-h-8 items-center max-sm:min-h-11">
-                    <Checkbox
-                      aria-label={`Required for ${rowLabel}`}
-                      checked={row.required}
-                      label="Required"
-                      onCheckedChange={(checked) =>
-                        updateRow(row.id, { required: checked === true })
-                      }
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="sr-only" htmlFor={descInputId}>
-                      {`Description for ${rowLabel}`}
-                    </label>
-                    <Input
-                      aria-describedby={
-                        descriptionError === undefined ? undefined : descErrorId
-                      }
-                      aria-invalid={
-                        descriptionError === undefined ? undefined : true
-                      }
-                      aria-label={`Description for ${rowLabel}`}
-                      className={`h-8 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg${descriptionError === undefined ? "" : " !ring-kumo-danger"}`}
-                      id={descInputId}
-                      onValueChange={(value) =>
-                        updateRow(row.id, { description: value })
-                      }
-                      placeholder="Description (optional)"
-                      size="sm"
-                      value={row.description}
-                    />
-                  </div>
                   <div className="flex justify-end">
                     <Button
                       aria-label={`Remove ${rowLabel}`}
-                      className="size-8 shrink-0 justify-center px-0 max-sm:size-11 pointer-coarse:size-11"
+                      className="size-9 shrink-0 justify-center px-0 max-sm:size-11 pointer-coarse:size-11"
                       onClick={() => removeRow(row.id)}
-                      size="sm"
                       type="button"
                       variant="ghost"
                     >
                       <TrashIcon aria-hidden="true" className="size-4" />
                     </Button>
                   </div>
+                </div>
+                <div className="min-w-0">
+                  <label className="sr-only" htmlFor={descInputId}>
+                    {`Description for ${rowLabel}`}
+                  </label>
+                  <Input
+                    aria-describedby={
+                      descriptionError === undefined ? undefined : descErrorId
+                    }
+                    aria-invalid={
+                      descriptionError === undefined ? undefined : true
+                    }
+                    aria-label={`Description for ${rowLabel}`}
+                    className={`h-9 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg${descriptionError === undefined ? "" : " !ring-kumo-danger"}`}
+                    id={descInputId}
+                    onValueChange={(value) =>
+                      updateRow(row.id, { description: value })
+                    }
+                    placeholder="Description (optional)"
+                    value={row.description}
+                  />
+                </div>
+                <div className="flex min-h-6 items-center">
+                  <Checkbox
+                    aria-label={`Required on API send for ${rowLabel}`}
+                    checked={row.required}
+                    label="Required on API send"
+                    onCheckedChange={(checked) =>
+                      updateRow(row.id, { required: checked === true })
+                    }
+                  />
                 </div>
                 {keyError === undefined ? null : (
                   <p
@@ -366,6 +396,8 @@ export const TemplateVariablesPanel = ({
           })}
         </div>
       )}
+
+      {embedded ? <div className="flex">{addButton}</div> : null}
     </section>
   );
 };

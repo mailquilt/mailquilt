@@ -187,29 +187,42 @@ const firstFieldHint = (contact: Contact | undefined) => {
 const SEGMENT_GROUP =
   "inline-flex h-8 items-center rounded-lg border border-kumo-hairline bg-kumo-recessed p-0.5";
 
+const COMPACT_SEGMENT_GROUP =
+  "inline-flex h-8 items-center rounded-lg bg-kumo-recessed p-0.5 ring-1 ring-kumo-line max-sm:h-9";
+
 const SEGMENT_BASE =
   "mq-press h-full cursor-pointer rounded-md px-2.5 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:px-1.5";
 
-const segmentClass = (active: boolean) =>
-  active
-    ? `${SEGMENT_BASE} bg-kumo-base text-kumo-strong shadow-xs ring-1 ring-kumo-line`
-    : `${SEGMENT_BASE} text-kumo-subtle hover:text-kumo-strong`;
+const COMPACT_SEGMENT_BASE =
+  "mq-press h-full cursor-pointer rounded-md px-2 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:px-2";
+
+const segmentClass = (active: boolean, compact = false) => {
+  const base = compact ? COMPACT_SEGMENT_BASE : SEGMENT_BASE;
+
+  return active
+    ? `${base} bg-kumo-base text-kumo-strong shadow-xs ring-1 ring-inset ring-kumo-line`
+    : `${base} text-kumo-subtle hover:text-kumo-strong`;
+};
 
 export const PreviewToolbar = ({
+  compact = false,
   format,
   onFormat,
   onTheme,
   onViewport,
   picker,
   theme,
+  trailingAction,
   viewport,
 }: {
+  compact?: boolean;
   format?: PreviewFormat;
   onFormat?: (format: PreviewFormat) => void;
   onTheme: (theme: PreviewTheme) => void;
   onViewport: (viewport: PreviewViewport) => void;
   picker: ReturnType<typeof useContactPicker>;
   theme: PreviewTheme;
+  trailingAction?: React.ReactNode;
   viewport: PreviewViewport;
 }) => {
   const fieldHint = firstFieldHint(picker.selectedContact);
@@ -217,6 +230,93 @@ export const PreviewToolbar = ({
   const mobile = viewport === "mobile";
   const showFormatToggle = format !== undefined && onFormat !== undefined;
   const isText = format === "text";
+
+  if (compact) {
+    return (
+      <div className="flex flex-col gap-1.5 outline-none" tabIndex={-1}>
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {showFormatToggle ? (
+              <fieldset className={COMPACT_SEGMENT_GROUP}>
+                <legend className="sr-only">Preview format</legend>
+                <button
+                  aria-pressed={!isText}
+                  className={segmentClass(!isText, true)}
+                  onClick={() => onFormat("html")}
+                  type="button"
+                >
+                  HTML
+                </button>
+                <button
+                  aria-label="Plain text"
+                  aria-pressed={isText}
+                  className={segmentClass(isText, true)}
+                  onClick={() => onFormat("text")}
+                  type="button"
+                >
+                  Text
+                </button>
+              </fieldset>
+            ) : null}
+
+            {isText ? null : (
+              <fieldset className={COMPACT_SEGMENT_GROUP}>
+                <legend className="sr-only">Preview width</legend>
+                <button
+                  aria-pressed={!mobile}
+                  className={segmentClass(!mobile, true)}
+                  onClick={() => onViewport("desktop")}
+                  type="button"
+                >
+                  Desktop
+                </button>
+                <button
+                  aria-pressed={mobile}
+                  className={segmentClass(mobile, true)}
+                  onClick={() => onViewport("mobile")}
+                  type="button"
+                >
+                  Mobile
+                </button>
+              </fieldset>
+            )}
+
+            <fieldset className={COMPACT_SEGMENT_GROUP}>
+              <legend className="sr-only">Preview theme</legend>
+              <button
+                aria-pressed={!dark}
+                className={segmentClass(!dark, true)}
+                onClick={() => onTheme("light")}
+                type="button"
+              >
+                Light
+              </button>
+              <button
+                aria-pressed={dark}
+                className={segmentClass(dark, true)}
+                onClick={() => onTheme("dark")}
+                type="button"
+              >
+                Dark
+              </button>
+            </fieldset>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full">
+            <ContactPickerSelect
+              ariaLabel="Preview as"
+              className="h-8 max-w-44 min-w-32 text-xs max-sm:h-9 max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1"
+              picker={picker}
+              sampleLabel="Sample values"
+              searchLabel="Filter preview contacts by email"
+            />
+            {trailingAction}
+          </div>
+        </div>
+        <ContactPickerStatus inline picker={picker} />
+      </div>
+    );
+  }
 
   return (
     <div

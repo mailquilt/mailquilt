@@ -114,7 +114,7 @@ const instanceStatusHandler = (imageUploadsEnabled = true) =>
   );
 
 const readEditorValues = () => ({
-  html: screen.getByLabelText<HTMLTextAreaElement>("HTML source").value,
+  html: screen.getByLabelText<HTMLTextAreaElement>("HTML").value,
   name: screen.getByLabelText<HTMLInputElement>("Template name").value,
   subject: screen.getByLabelText<HTMLInputElement>("Default subject (optional)")
     .value,
@@ -162,7 +162,7 @@ const SwitchableEditTemplate = () => {
 };
 
 const readBudgetIndicator = () => {
-  const el = screen.getByText(/^\d+\.\d \/ 900 KB$/u);
+  const el = screen.getByText(/^\d+\.\d \/ 900 KB source$/u);
 
   return {
     kb: Number((el.textContent ?? "").split(" ")[0] ?? "0"),
@@ -315,11 +315,11 @@ describe("templates dashboard UI", () => {
     fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
       target: { value: "Quick note" },
     });
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Hello HTML</p>" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await expect(
       screen.findByText(`Saved “${HTML_TEMPLATE.name}”.`)
@@ -582,7 +582,7 @@ describe("templates dashboard UI", () => {
     await expect(
       screen.findByRole("heading", { name: "Template couldn’t be opened" })
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Save template" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   it("validates template name length on save without showing an MJML compile error banner", async () => {
@@ -600,7 +600,7 @@ describe("templates dashboard UI", () => {
     fireEvent.change(screen.getByLabelText("Template name"), {
       target: { value: "a".repeat(101) },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await expect(
       screen.findByText("Use at most 100 characters.")
@@ -688,7 +688,7 @@ describe("templates dashboard UI", () => {
     fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
       target: { value: "Unsaved subject" },
     });
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Unsaved edits</p>" },
     });
 
@@ -719,7 +719,7 @@ describe("templates dashboard UI", () => {
     ).toBeNull();
     expect(readEditorValues()).toStrictEqual(expectedEdits);
 
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await expect(screen.findByRole("alert")).resolves.toHaveProperty(
       "textContent",
@@ -760,9 +760,9 @@ describe("templates dashboard UI", () => {
     await expect(
       screen.findByDisplayValue(SECOND_HTML_TEMPLATE.name)
     ).resolves.toBeDefined();
-    expect(
-      screen.getByLabelText<HTMLTextAreaElement>("HTML source").value
-    ).toBe(SECOND_HTML_TEMPLATE.html);
+    expect(screen.getByLabelText<HTMLTextAreaElement>("HTML").value).toBe(
+      SECOND_HTML_TEMPLATE.html
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Switch organization" })
@@ -833,7 +833,7 @@ describe("templates dashboard UI", () => {
       await Effect.runPromise(Deferred.await(staleGetStarted));
 
       fireEvent.change(nameInput, { target: { value: "Updated Dispatch" } });
-      fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
       await expect
         .poll(
@@ -1235,7 +1235,7 @@ describe("templates dashboard UI", () => {
     fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
       target: { value: "Launch day" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const submitted = await Effect.runPromise(Deferred.await(saved));
 
@@ -1400,15 +1400,15 @@ describe("templates dashboard UI", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
 
-    expect(screen.getByText(/^\d+\.\d \/ 900 KB$/u)).toBeDefined();
+    expect(screen.getByText(/^\d+\.\d \/ 900 KB source$/u)).toBeDefined();
 
-    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML");
 
     fireEvent.change(htmlInput, {
       target: { value: "x".repeat(257 * 1024) },
     });
 
-    const overHtmlCap = await screen.findByText(/514\.\d \/ 900 KB/u);
+    const overHtmlCap = await screen.findByText(/514\.\d \/ 900 KB source/u);
 
     expect({
       overLimit: overHtmlCap.dataset.overLimit,
@@ -1422,7 +1422,7 @@ describe("templates dashboard UI", () => {
       target: { value: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES + 10) },
     });
 
-    const overBudget = await screen.findByText(/1800\.\d \/ 900 KB/u);
+    const overBudget = await screen.findByText(/1800\.\d \/ 900 KB source/u);
 
     expect(overBudget.dataset.overLimit).toBe("true");
   });
@@ -1549,7 +1549,7 @@ describe("templates dashboard UI", () => {
       "MJML source up to 512 KB, compiled HTML up to 256 KB, combined up to 900 KB."
     );
 
-    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML");
 
     fireEvent.change(mjmlInput, {
       target: { value: "<not-mjml><broken" },
@@ -1568,7 +1568,11 @@ describe("templates dashboard UI", () => {
         "MJML source up to 512 KB (900 KB combined; compiled HTML excluded until MJML compiles).",
     });
 
-    const guideLink = screen.getByRole("link", {
+    fireEvent.click(
+      screen.getByRole("button", { name: "More template actions" })
+    );
+
+    const guideLink = await screen.findByRole("menuitem", {
       name: "Read the guide (opens in a new tab)",
     });
 
@@ -1614,7 +1618,7 @@ describe("templates dashboard UI", () => {
     fireEvent.change(screen.getByLabelText("Template name"), {
       target: { value: "Soft Warning Template" },
     });
-    fireEvent.change(screen.getByLabelText("MJML source"), {
+    fireEvent.change(screen.getByLabelText("MJML"), {
       target: {
         value:
           '<mjml><mj-body><mj-section><mj-column><mj-text bogus="1">Hi</mj-text></mj-column></mj-section></mj-body></mjml>',
@@ -1625,7 +1629,7 @@ describe("templates dashboard UI", () => {
     expect(screen.getByText(/Attribute bogus is illegal/u)).toBeDefined();
     expect(screen.queryByText("MJML didn’t compile")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await expect(
       screen.findByText("Saved “Soft Warning Template”.")
@@ -1686,7 +1690,7 @@ describe("templates dashboard UI", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
 
-    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML");
     fireEvent.change(htmlInput, { target: { value: "<p>Hello</p>" } });
 
     const fileInput =
@@ -1713,7 +1717,7 @@ describe("templates dashboard UI", () => {
       .toContain('<img src="https://cdn.example.com/hero.png" alt="" />');
 
     fireEvent.click(screen.getByRole("button", { name: "MJML" }));
-    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML");
     fireEvent.change(mjmlInput, { target: { value: "<mjml></mjml>" } });
 
     const mjmlFileInput =
@@ -1763,7 +1767,7 @@ describe("templates dashboard UI", () => {
       ).getByRole("button", { name: "HTML" })
     );
 
-    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML");
 
     fireEvent.change(htmlInput, {
       target: { value: "<h1>Welcome</h1><p>Glad you joined.</p>" },
@@ -1815,8 +1819,7 @@ describe("templates dashboard UI", () => {
       const previewIframe = screen.getByTitle("Preview of the email");
       const initialSrcdoc = previewIframe.getAttribute("srcdoc") ?? "";
 
-      const htmlInput =
-        screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+      const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML");
 
       fireEvent.change(htmlInput, {
         target: { value: "<p>First keystroke</p>" },
@@ -1866,7 +1869,7 @@ describe("templates dashboard UI", () => {
         initialRendersImmediately: true,
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
       await expect(
         screen.findByText(`Saved “${HTML_TEMPLATE.name}”.`)
@@ -1958,10 +1961,10 @@ describe("templates dashboard UI", () => {
     fireEvent.change(screen.getByLabelText("Template name"), {
       target: { value: "Bad\0Name" },
     });
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Hello</p>" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const nameAlert = await screen.findByRole("alert");
     expect(nameAlert.textContent).toContain("NUL");
@@ -1970,10 +1973,10 @@ describe("templates dashboard UI", () => {
     fireEvent.change(screen.getByLabelText("Template name"), {
       target: { value: "Valid name" },
     });
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Hello\0world</p>" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const htmlAlert = await screen.findByRole("alert");
     expect(htmlAlert.textContent).toContain("NUL");
@@ -2023,7 +2026,7 @@ describe("templates dashboard UI", () => {
     const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
 
     fireEvent.change(nameInput, { target: { value: "Saved v1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitUntil(() => savedNames.length === 1);
 
@@ -2065,9 +2068,7 @@ describe("templates dashboard UI", () => {
     });
 
     fireEvent.click(within(leaveDialog).getByRole("button", { name: "Stay" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Save template" })
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
 
     await expect(
       screen.findByText("Saved “In-flight edit v2”.")

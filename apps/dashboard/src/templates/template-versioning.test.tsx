@@ -353,7 +353,7 @@ describe("template draft vs. published versioning UI", () => {
 
     await screen.findByDisplayValue("Password Reset");
 
-    fireEvent.click(screen.getByRole("button", { name: "Variables (1)" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Variables (1)" }));
     fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
     fireEvent.change(screen.getByLabelText("Variable 2 key"), {
       target: { value: "reset_code" },
@@ -377,7 +377,10 @@ describe("template draft vs. published versioning UI", () => {
 
     await screen.findByText("Published v1 of “Password Reset”.");
 
-    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More template actions" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Versions" }));
 
     const historyDialog = await screen.findByRole("dialog", {
       name: "Version history",
@@ -406,10 +409,10 @@ describe("template draft vs. published versioning UI", () => {
     await screen.findByText("Restored and published v2 of “Password Reset”.");
 
     forceConflictOnNextPut = true;
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Conflicting local edit</p>" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await screen.findByText(/Someone else updated this template/u);
 
@@ -417,8 +420,7 @@ describe("template draft vs. published versioning UI", () => {
       hasReloadButton:
         screen.queryByRole("button", { name: "Reload template" }) !== null,
       publishPayload,
-      restoredHtml:
-        screen.getByLabelText<HTMLTextAreaElement>("HTML source").value,
+      restoredHtml: screen.getByLabelText<HTMLTextAreaElement>("HTML").value,
       rollbackPayload,
     }).toStrictEqual({
       hasReloadButton: true,
@@ -481,7 +483,7 @@ describe("template draft vs. published versioning UI", () => {
     fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
       target: { value: "Stale local subject" },
     });
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Stale local edit</p>" },
     });
 
@@ -502,7 +504,7 @@ describe("template draft vs. published versioning UI", () => {
       subject: "Teammate server subject",
     };
 
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await screen.findByText(/now at revision 2/u);
     fireEvent.click(screen.getByRole("button", { name: "Reload template" }));
@@ -510,23 +512,22 @@ describe("template draft vs. published versioning UI", () => {
     await screen.findByDisplayValue("Teammate server title");
 
     expect({
-      htmlValue:
-        screen.getByLabelText<HTMLTextAreaElement>("HTML source").value,
+      htmlValue: screen.getByLabelText<HTMLTextAreaElement>("HTML").value,
       subjectValue: screen.getByLabelText<HTMLInputElement>(
         "Default subject (optional)"
       ).value,
-      variablesButton:
-        screen.queryByRole("button", { name: "Variables (2)" }) !== null,
+      variablesTab:
+        screen.queryByRole("tab", { name: "Variables (2)" }) !== null,
     }).toStrictEqual({
       htmlValue: "<p>Teammate server HTML v2</p>",
       subjectValue: "Teammate server subject",
-      variablesButton: true,
+      variablesTab: true,
     });
 
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Edit on top of revision 2</p>" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await screen.findByText("Saved “Teammate server title”.");
 
@@ -564,7 +565,7 @@ describe("template draft vs. published versioning UI", () => {
 
     await screen.findByDisplayValue("Password Reset");
 
-    fireEvent.click(screen.getByRole("button", { name: "Variables (1)" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Variables (1)" }));
     fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
@@ -692,7 +693,7 @@ describe("template draft vs. published versioning UI", () => {
 
     await screen.findByDisplayValue("<p>Fresh from publish conflict</p>");
 
-    fireEvent.change(screen.getByLabelText("HTML source"), {
+    fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Unsaved local edits before rollback</p>" },
     });
 
@@ -702,7 +703,10 @@ describe("template draft vs. published versioning UI", () => {
       revision: 3,
     };
 
-    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More template actions" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Versions" }));
 
     const historyDialog = await screen.findByRole("dialog", {
       name: "Version history",
@@ -748,16 +752,18 @@ describe("template draft vs. published versioning UI", () => {
 
     await screen.findByDisplayValue("Password Reset");
 
-    fireEvent.click(screen.getByRole("button", { name: "Variables (1)" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Variables (1)" }));
     fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
 
     expect({
       firstCheckbox:
-        screen.queryByRole("checkbox", { name: "Required for first_name" }) !==
-        null,
+        screen.queryByRole("checkbox", {
+          name: "Required on API send for first_name",
+        }) !== null,
       secondCheckbox:
-        screen.queryByRole("checkbox", { name: "Required for variable 2" }) !==
-        null,
+        screen.queryByRole("checkbox", {
+          name: "Required on API send for variable 2",
+        }) !== null,
     }).toStrictEqual({
       firstCheckbox: true,
       secondCheckbox: true,
@@ -835,7 +841,7 @@ describe("template draft vs. published versioning UI", () => {
 
     await screen.findByDisplayValue("Password Reset Draft");
 
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const reloadButton = await screen.findByRole("button", {
       name: "Reload template",
@@ -849,7 +855,7 @@ describe("template draft vs. published versioning UI", () => {
     fireEvent.change(screen.getByLabelText<HTMLInputElement>("Template name"), {
       target: { value: "Password Reset Merged" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await expect.poll(() => savedRevisions).toStrictEqual([1, 2]);
   });

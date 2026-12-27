@@ -1,8 +1,7 @@
 import {
   Banner,
-  Breadcrumbs,
   Button,
-  InlineCopyText,
+  DropdownMenu,
   Input,
   LinkButton,
 } from "@cloudflare/kumo";
@@ -48,7 +47,7 @@ import type {
   TemplateId,
   TemplateVersionSummary,
 } from "@repo/domain";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Option, Result, Schema } from "effect";
 import {
   useCallback,
@@ -64,7 +63,6 @@ import {
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
-import { SquareChip } from "../brand/quilt-block.tsx";
 import { AppleLintNotice } from "../campaigns/apple-lint-notice.tsx";
 import { useContactPicker } from "../campaigns/campaign-contact-picker.ts";
 import {
@@ -79,11 +77,19 @@ import type {
 } from "../campaigns/campaign-preview.tsx";
 import {
   EmailClipMeter,
+  estimateForOrganization,
   formatClipKiB,
 } from "../campaigns/email-clip-meter.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
-import { ArrowSquareOutIcon, ClockIcon } from "../icons/icons.tsx";
+import {
+  ArrowSquareOutIcon,
+  CheckIcon,
+  ClockIcon,
+  CopyIcon,
+  DotsThreeIcon,
+  MegaphoneIcon,
+} from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -95,12 +101,13 @@ import {
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { Tabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import { MAX_BELOW_LG_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
 import {
   isEditorElementDefined,
@@ -261,11 +268,11 @@ const TemplateBudgetIndicator = ({
     <span className="shrink-0 whitespace-nowrap">
       <span
         aria-describedby={descriptionId}
-        className={`font-mono text-xs tabular-nums ${toneClass}`}
+        className={`text-xs tabular-nums ${toneClass}`}
         data-over-limit={overLimit ? "true" : undefined}
         title={explanation}
       >
-        {`${formatTemplateBudgetKb(bytes)} / ${MAX_TEMPLATE_KB} KB`}
+        {`${formatTemplateBudgetKb(bytes)} / ${MAX_TEMPLATE_KB} KB source`}
       </span>
       <span className="sr-only" id={descriptionId}>
         {explanation}
@@ -720,44 +727,32 @@ const buildTemplatePayload = async ({
 
 const FormatSwitcher = ({
   format,
-  locked,
   onChange,
 }: {
   readonly format: TemplateFormat;
-  readonly locked: boolean;
   readonly onChange: (next: TemplateFormat) => void;
-}) => {
-  if (locked) {
-    return (
-      <SquareChip className="h-8 px-2.5 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base">
-        {formatLabel(format)}
-      </SquareChip>
-    );
-  }
-
-  return (
-    <fieldset
-      aria-label="Template editor format"
-      className="inline-flex h-8 items-center rounded-md bg-kumo-recessed p-0.5 ring ring-kumo-line max-sm:h-9 pointer-coarse:h-11"
-    >
-      {(["visual", "markdown", "mjml", "html"] as const).map((option) => (
-        <button
-          aria-pressed={format === option}
-          className={`mq-press h-full cursor-pointer rounded px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus pointer-coarse:text-base ${
-            format === option
-              ? "bg-kumo-base text-kumo-strong shadow-xs"
-              : "text-kumo-subtle hover:text-kumo-default"
-          }`}
-          key={option}
-          onClick={() => onChange(option)}
-          type="button"
-        >
-          {formatLabel(option)}
-        </button>
-      ))}
-    </fieldset>
-  );
-};
+}) => (
+  <fieldset
+    aria-label="Template editor format"
+    className="inline-flex h-8 items-center rounded-lg bg-kumo-recessed p-0.5 ring-1 ring-kumo-line max-sm:h-9 pointer-coarse:h-11"
+  >
+    {(["visual", "markdown", "mjml", "html"] as const).map((option) => (
+      <button
+        aria-pressed={format === option}
+        className={`mq-press h-full cursor-pointer rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus pointer-coarse:text-base ${
+          format === option
+            ? "bg-kumo-base text-kumo-strong shadow-xs ring-1 ring-kumo-line"
+            : "text-kumo-subtle hover:text-kumo-default"
+        }`}
+        key={option}
+        onClick={() => onChange(option)}
+        type="button"
+      >
+        {formatLabel(option)}
+      </button>
+    ))}
+  </fieldset>
+);
 
 const MJML_TAG_PREFIX = /^\s*<mj-[a-z-]+/iu;
 
@@ -950,33 +945,49 @@ const MjmlWarningsBanner = ({
   );
 };
 
-const CodeTemplateAdvisoryNotices = ({
-  format,
-  html,
-  mjmlError,
-  organization,
-  publicPagesOrigin,
+const SubjectFieldRow = ({
+  className = "",
+  mergeTags,
+  onChangeSubject,
+  subject,
 }: {
-  readonly format: "html" | "markdown" | "mjml";
-  readonly html: string;
-  readonly mjmlError: string | null;
-  readonly organization: Organization;
-  readonly publicPagesOrigin?: string | null;
+  readonly className?: string;
+  readonly mergeTags: readonly MergeTagOption[];
+  readonly onChangeSubject: (value: string) => void;
+  readonly subject: string;
 }) => {
-  if (format === "mjml" && mjmlError !== null) {
-    return null;
-  }
+  const subjectInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <div className="flex flex-col gap-2">
-      <EmailClipMeter
-        html={html}
-        organization={organization}
-        publicPagesOrigin={publicPagesOrigin}
-        trackClicks
-        trackOpens
-      />
-      <AppleLintNotice html={html} />
+    <div
+      className={`flex min-w-0 flex-1 items-center gap-2.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-1.5 ${className}`.trim()}
+    >
+      <label
+        className="shrink-0 text-sm font-medium text-kumo-subtle max-sm:text-xs"
+        htmlFor="template-subject"
+      >
+        Subject
+      </label>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <Input
+          aria-label="Default subject (optional)"
+          className="h-9 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          id="template-subject"
+          onValueChange={onChangeSubject}
+          placeholder="Default subject (optional)"
+          ref={subjectInputRef}
+          value={subject}
+        />
+        <MergeTagInsertPopover
+          compactLabel
+          currentValue={subject}
+          onInsert={onChangeSubject}
+          tags={mergeTags}
+          targetLabel="subject"
+          targetRef={subjectInputRef}
+          triggerClassName="h-9 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+        />
+      </div>
     </div>
   );
 };
@@ -988,18 +999,273 @@ const resolveCodeSourceMeta = (
   mjmlSource: string
 ) => {
   if (format === "mjml") {
-    return { activeSource: mjmlSource, sourceLabel: "MJML source" };
+    return {
+      activeSource: mjmlSource,
+      sourceLabel: "MJML",
+      targetLabel: "MJML source",
+    };
   }
 
   if (format === "markdown") {
-    return { activeSource: markdownSource, sourceLabel: "Markdown source" };
+    return {
+      activeSource: markdownSource,
+      sourceLabel: "Markdown",
+      targetLabel: "Markdown source",
+    };
   }
 
-  return { activeSource: htmlSource, sourceLabel: "HTML source" };
+  return {
+    activeSource: htmlSource,
+    sourceLabel: "HTML",
+    targetLabel: "HTML source",
+  };
+};
+
+type CodeWorkspaceMobileTab = "preview" | "variables" | "write";
+
+type CodeWorkspaceRightTab = "preview" | "variables";
+
+const CodeWorkspaceBanners = ({
+  hasMjmlCompileError,
+  mjmlError,
+  mjmlWarnings,
+  showMjmlWarnings,
+  uploadError,
+}: {
+  readonly hasMjmlCompileError: boolean;
+  readonly mjmlError: string | null;
+  readonly mjmlWarnings: readonly string[];
+  readonly showMjmlWarnings: boolean;
+  readonly uploadError: string | null;
+}) => (
+  <>
+    {hasMjmlCompileError && mjmlError !== null ? (
+      <Banner
+        description={mjmlError}
+        role="alert"
+        title="MJML didn’t compile"
+        variant="error"
+      />
+    ) : null}
+    {showMjmlWarnings ? <MjmlWarningsBanner warnings={mjmlWarnings} /> : null}
+    {uploadError === null ? null : (
+      <Banner
+        description={uploadError}
+        role="alert"
+        title="Image upload failed"
+        variant="error"
+      />
+    )}
+  </>
+);
+
+const CodePreviewPane = ({
+  onPreviewFormat,
+  onPreviewTheme,
+  onToggleFooter,
+  onViewport,
+  organizationName,
+  picker,
+  plainText,
+  previewFormat,
+  previewHtml,
+  previewSubject,
+  previewTheme,
+  showFooter,
+  viewport,
+}: {
+  readonly onPreviewFormat: (next: PreviewFormat) => void;
+  readonly onPreviewTheme: (next: PreviewTheme) => void;
+  readonly onToggleFooter: () => void;
+  readonly onViewport: (next: PreviewViewport) => void;
+  readonly organizationName: string;
+  readonly picker: ReturnType<typeof useContactPicker>;
+  readonly plainText: string;
+  readonly previewFormat: PreviewFormat;
+  readonly previewHtml: string;
+  readonly previewSubject: string;
+  readonly previewTheme: PreviewTheme;
+  readonly showFooter: boolean;
+  readonly viewport: PreviewViewport;
+}) => {
+  const mobile = previewFormat === "html" && viewport === "mobile";
+
+  const footerToggleButton = (
+    <button
+      aria-label="Show footer"
+      aria-pressed={showFooter}
+      className={`mq-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap ring-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:h-9 ${
+        showFooter
+          ? "bg-kumo-tint text-kumo-strong ring-kumo-brand"
+          : "bg-kumo-base text-kumo-default ring-kumo-line hover:bg-kumo-tint"
+      }`}
+      onClick={onToggleFooter}
+      type="button"
+    >
+      {showFooter ? (
+        <CheckIcon
+          aria-hidden="true"
+          className="size-3.5 shrink-0"
+          weight="bold"
+        />
+      ) : null}
+      Footer
+    </button>
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-3 px-6 py-4 max-sm:px-4 max-sm:py-3.5">
+      <PreviewToolbar
+        compact
+        format={previewFormat}
+        onFormat={onPreviewFormat}
+        onTheme={onPreviewTheme}
+        onViewport={onViewport}
+        picker={picker}
+        theme={previewTheme}
+        trailingAction={footerToggleButton}
+        viewport={viewport}
+      />
+      <div className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-lg border border-kumo-line bg-kumo-base lg:min-h-[480px]">
+        <div
+          className={
+            mobile
+              ? "flex flex-1 flex-col bg-kumo-recessed px-5 py-4"
+              : "flex flex-1 flex-col"
+          }
+        >
+          <div
+            className="mq-preview-card flex w-full flex-1 flex-col"
+            data-preview-flush={mobile ? undefined : "true"}
+            data-preview-theme={previewTheme}
+            data-preview-viewport={
+              previewFormat === "text" ? "desktop" : viewport
+            }
+          >
+            <InboxHeader
+              from={{ email: "news@example.com", name: organizationName }}
+              subject={previewSubject}
+            />
+            {previewFormat === "html" ? (
+              <EmailPreview
+                bare
+                className="min-h-[320px] flex-1 lg:min-h-[480px]"
+                dark={previewTheme === "dark"}
+                html={previewHtml}
+              />
+            ) : (
+              <pre className="min-h-[320px] flex-1 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
+                {plainText === "" ? "No plain-text content." : plainText}
+              </pre>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const CodeWorkspaceLayout = ({
+  isStacked,
+  mobileTab,
+  onSelectMobileTab,
+  onSelectRightTab,
+  previewPane,
+  rightTab,
+  variablesLabel,
+  variablesPane,
+  writePane,
+}: {
+  readonly isStacked: boolean;
+  readonly mobileTab: CodeWorkspaceMobileTab;
+  readonly onSelectMobileTab: (next: CodeWorkspaceMobileTab) => void;
+  readonly onSelectRightTab: (next: CodeWorkspaceRightTab) => void;
+  readonly previewPane: React.ReactNode;
+  readonly rightTab: CodeWorkspaceRightTab;
+  readonly variablesLabel: string;
+  readonly variablesPane: React.ReactNode;
+  readonly writePane: React.ReactNode;
+}) => {
+  if (isStacked) {
+    let activeStackedPane = writePane;
+
+    if (mobileTab === "preview") {
+      activeStackedPane = previewPane;
+    } else if (mobileTab === "variables") {
+      activeStackedPane = variablesPane;
+    }
+
+    return (
+      <div className="flex flex-1 flex-col">
+        <div className="border-b border-kumo-hairline bg-kumo-base px-4 py-2.5 sm:px-6">
+          <div className="-m-px max-w-[calc(100%+2px)] p-px">
+            <Tabs
+              listClassName="grid h-9 w-full grid-cols-3 max-sm:h-11 pointer-coarse:h-11"
+              onValueChange={(next) => {
+                if (
+                  next === "write" ||
+                  next === "preview" ||
+                  next === "variables"
+                ) {
+                  onSelectMobileTab(next);
+                }
+              }}
+              tabs={[
+                {
+                  className: "w-full justify-center",
+                  label: "Write",
+                  value: "write",
+                },
+                {
+                  className: "w-full justify-center",
+                  label: "Preview",
+                  value: "preview",
+                },
+                {
+                  className: "w-full justify-center",
+                  label: variablesLabel,
+                  value: "variables",
+                },
+              ]}
+              value={mobileTab}
+            />
+          </div>
+        </div>
+        {activeStackedPane}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid flex-1 grid-cols-2 divide-x divide-kumo-hairline">
+      {writePane}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center border-b border-kumo-hairline px-6 py-2.5">
+          <div className="-m-px w-fit max-w-[calc(100%+2px)] p-px">
+            <Tabs
+              listClassName="h-9 ring ring-kumo-hairline"
+              onValueChange={(next) => {
+                if (next === "preview" || next === "variables") {
+                  onSelectRightTab(next);
+                }
+              }}
+              tabs={[
+                { label: "Preview", value: "preview" },
+                { label: variablesLabel, value: "variables" },
+              ]}
+              value={rightTab}
+            />
+          </div>
+        </div>
+        {rightTab === "preview" ? previewPane : variablesPane}
+      </div>
+    </div>
+  );
 };
 
 const CodeTemplatePane = ({
   compiledMjmlHtml,
+  contentBytes,
   format,
   htmlSource,
   markdownSource,
@@ -1010,12 +1276,17 @@ const CodeTemplatePane = ({
   onChangeHtml,
   onChangeMarkdown,
   onChangeMjml,
+  onChangeSubject,
+  onChangeVariables,
   organization,
+  overCap,
   publicPagesOrigin,
+  requiredVariables,
   subject,
   uploadImage,
 }: {
   readonly compiledMjmlHtml: string;
+  readonly contentBytes: number;
   readonly format: "html" | "markdown" | "mjml";
   readonly htmlSource: string;
   readonly markdownSource: string;
@@ -1026,8 +1297,14 @@ const CodeTemplatePane = ({
   readonly onChangeHtml: (value: string) => void;
   readonly onChangeMarkdown: (value: string) => void;
   readonly onChangeMjml: (value: string) => void;
+  readonly onChangeSubject: (value: string) => void;
+  readonly onChangeVariables: (
+    next: readonly EditableTemplateVariable[]
+  ) => void;
   readonly organization: Organization;
+  readonly overCap: boolean;
   readonly publicPagesOrigin?: string | null;
+  readonly requiredVariables: readonly EditableTemplateVariable[];
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -1036,6 +1313,9 @@ const CodeTemplatePane = ({
       ) => Promise<{ readonly url: string }>)
     | undefined;
 }) => {
+  const isStacked = useMediaQuery(MAX_BELOW_LG_QUERY, false);
+  const [rightTab, setRightTab] = useState<CodeWorkspaceRightTab>("preview");
+  const [mobileTab, setMobileTab] = useState<CodeWorkspaceMobileTab>("write");
   const [previewFormat, setPreviewFormat] = useState<PreviewFormat>("html");
   const [showFooter, setShowFooter] = useState(false);
   const [viewport, setViewport] = useState<PreviewViewport>("desktop");
@@ -1048,7 +1328,7 @@ const CodeTemplatePane = ({
   const uploadAbortRef = useRef<AbortController | null>(null);
   const selectionRafRef = useRef<number | null>(null);
 
-  const { activeSource, sourceLabel } = resolveCodeSourceMeta(
+  const { activeSource, sourceLabel, targetLabel } = resolveCodeSourceMeta(
     format,
     htmlSource,
     markdownSource,
@@ -1134,6 +1414,32 @@ const CodeTemplatePane = ({
     () => (previewFormat === "text" ? estimatePlainText(previewHtml) : ""),
     [previewFormat, previewHtml]
   );
+
+  const hasMjmlCompileError = format === "mjml" && mjmlError !== null;
+
+  const clipEstimate = useMemo(() => {
+    if (hasMjmlCompileError || rawPreviewHtml.trim() === "") {
+      return null;
+    }
+
+    return estimateForOrganization({
+      html: rawPreviewHtml,
+      organization,
+      publicPagesOrigin,
+      trackClicks: true,
+      trackOpens: true,
+    });
+  }, [hasMjmlCompileError, organization, publicPagesOrigin, rawPreviewHtml]);
+
+  const isClipAlert = clipEstimate !== null && clipEstimate.status !== "ok";
+  const budgetOverLimit = overCap || contentBytes > MAX_TEMPLATE_CONTENT_BYTES;
+  const secondaryLabel = `${formatTemplateBudgetKb(contentBytes)} / ${MAX_TEMPLATE_KB} KB source`;
+  const secondaryTitle = budgetTooltip(format, hasMjmlCompileError);
+
+  const variablesLabel =
+    requiredVariables.length > 0
+      ? `Variables (${requiredVariables.length})`
+      : "Variables";
 
   const handleSourceChange = (nextValue: string) => {
     if (format === "mjml") {
@@ -1252,95 +1558,115 @@ const CodeTemplatePane = ({
     }
   };
 
-  const mobile = previewFormat === "html" && viewport === "mobile";
+  const clipMeter = hasMjmlCompileError ? (
+    <div className="rounded-b-lg border border-kumo-line border-t-kumo-hairline bg-kumo-elevated px-3.5 py-2 dark:bg-kumo-base">
+      <TemplateBudgetIndicator
+        bytes={contentBytes}
+        format={format}
+        mjmlHasError
+        overCap={overCap}
+      />
+    </div>
+  ) : (
+    <EmailClipMeter
+      className={
+        isClipAlert
+          ? "mt-3"
+          : "rounded-b-lg border border-kumo-line border-t-kumo-hairline bg-kumo-elevated px-3.5 py-2 dark:bg-kumo-base"
+      }
+      html={rawPreviewHtml}
+      organization={organization}
+      publicPagesOrigin={publicPagesOrigin}
+      secondaryLabel={secondaryLabel}
+      secondaryOverLimit={budgetOverLimit}
+      secondaryTitle={secondaryTitle}
+      trackClicks
+      trackOpens
+    />
+  );
 
-  return (
-    <div className="flex flex-1 flex-col px-5 py-4">
-      {format === "mjml" && mjmlError !== null ? (
-        <div className="mb-4">
-          <Banner
-            description={mjmlError}
-            role="alert"
-            title="MJML didn’t compile"
-            variant="error"
-          />
-        </div>
-      ) : null}
-      {format === "mjml" && mjmlError === null && mjmlWarnings.length > 0 ? (
-        <MjmlWarningsBanner warnings={mjmlWarnings} />
-      ) : null}
-      {uploadError === null ? null : (
-        <div className="mb-4">
-          <Banner
-            description={uploadError}
-            role="alert"
-            title="Image upload failed"
-            variant="error"
-          />
-        </div>
-      )}
-      <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex min-h-0 flex-col gap-2">
-          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-            <label
-              className="text-sm font-medium text-kumo-strong"
-              htmlFor="template-code-source"
-            >
-              {sourceLabel}
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              {uploadImage === undefined ? null : (
-                <>
-                  <input
-                    accept="image/png,image/jpeg,image/gif,image/webp"
-                    aria-hidden="true"
-                    className="sr-only"
-                    onChange={(event) => {
-                      void handleImageFileSelected(event);
-                    }}
-                    ref={fileInputRef}
-                    tabIndex={-1}
-                    type="file"
-                  />
-                  <BusyButton
-                    aria-label={`Upload image into ${sourceLabel}`}
-                    busy={uploadingImage}
-                    busyLabel="Uploading…"
-                    className="h-8 shrink-0 whitespace-nowrap max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-                    onClick={() => {
-                      fileInputRef.current?.click();
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                  >
-                    Upload image
-                  </BusyButton>
-                </>
-              )}
-              <InsertContentBlockButton
-                brandKit={organization.brandKit}
-                buttonClassName="h-8 shrink-0 whitespace-nowrap max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-                defaultFormat={format === "markdown" ? "markdown" : "html"}
-                onInsert={(_block, snippet) =>
-                  handleInsertBlockSnippet(snippet)
-                }
-                organizationId={organization.id}
-                targetFormat={format}
-              />
-              <MergeTagInsertPopover
-                currentValue={activeSource}
-                key={format}
-                onInsert={handleSourceChange}
-                tags={mergeTags}
-                targetLabel={sourceLabel}
-                targetRef={codeTextareaRef}
-                triggerClassName="max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-              />
-            </div>
+  const writePane = (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex items-center border-b border-kumo-hairline px-6 py-2.5 max-sm:px-4 max-sm:py-3">
+        <SubjectFieldRow
+          mergeTags={mergeTags}
+          onChangeSubject={onChangeSubject}
+          subject={subject}
+        />
+      </div>
+      <div className="flex flex-1 flex-col gap-3 px-6 py-4 max-sm:px-4 max-sm:py-3.5">
+        <CodeWorkspaceBanners
+          hasMjmlCompileError={hasMjmlCompileError}
+          mjmlError={mjmlError}
+          mjmlWarnings={mjmlWarnings}
+          showMjmlWarnings={
+            format === "mjml" && mjmlError === null && mjmlWarnings.length > 0
+          }
+          uploadError={uploadError}
+        />
+        <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+          <label
+            className="text-sm font-semibold text-kumo-strong"
+            htmlFor="template-code-source"
+          >
+            {sourceLabel}
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            {uploadImage === undefined ? null : (
+              <>
+                <input
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  aria-hidden="true"
+                  className="sr-only"
+                  onChange={(event) => {
+                    void handleImageFileSelected(event);
+                  }}
+                  ref={fileInputRef}
+                  tabIndex={-1}
+                  type="file"
+                />
+                <BusyButton
+                  aria-label={`Upload image into ${targetLabel}`}
+                  busy={uploadingImage}
+                  busyLabel="Uploading…"
+                  className="h-8 shrink-0 whitespace-nowrap max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
+                  onClick={() => {
+                    fileInputRef.current?.click();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Upload image
+                </BusyButton>
+              </>
+            )}
+            <InsertContentBlockButton
+              brandKit={organization.brandKit}
+              buttonClassName="h-8 shrink-0 whitespace-nowrap max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
+              compact
+              defaultFormat={format === "markdown" ? "markdown" : "html"}
+              onInsert={(_block, snippet) => handleInsertBlockSnippet(snippet)}
+              organizationId={organization.id}
+              targetFormat={format}
+            />
+            <MergeTagInsertPopover
+              compactLabel
+              currentValue={activeSource}
+              key={format}
+              onInsert={handleSourceChange}
+              tags={mergeTags}
+              targetLabel={targetLabel}
+              targetRef={codeTextareaRef}
+              triggerClassName="max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
+            />
           </div>
+        </div>
+        <div className="flex flex-1 flex-col">
           <textarea
-            className="min-h-[260px] w-full flex-1 resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-sm leading-6 text-kumo-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] pointer-coarse:text-lg"
+            className={`min-h-[260px] w-full flex-1 resize-none border border-kumo-line bg-kumo-base p-3.5 pb-6 font-mono text-sm leading-6 text-kumo-default focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] dark:bg-kumo-recessed pointer-coarse:text-lg ${
+              isClipAlert ? "rounded-lg" : "rounded-t-lg border-b-0"
+            }`}
             id="template-code-source"
             onChange={(event) => handleSourceChange(event.target.value)}
             onFocus={() => {
@@ -1350,81 +1676,63 @@ const CodeTemplatePane = ({
             spellCheck={false}
             value={activeSource}
           />
-          <CodeTemplateAdvisoryNotices
-            format={format}
-            html={rawPreviewHtml}
-            mjmlError={mjmlError}
-            organization={organization}
-            publicPagesOrigin={publicPagesOrigin}
-          />
+          {clipMeter}
         </div>
-        <div className="flex min-h-0 flex-col gap-2">
-          <div className="flex min-h-8 items-center justify-between gap-2">
-            <span className="text-sm font-medium text-kumo-strong">
-              {previewFormat === "html"
-                ? "Live preview (sandboxed)"
-                : "Live plain text (estimated)"}
-            </span>
-            <button
-              aria-pressed={showFooter}
-              className={`mq-press h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base ${
-                showFooter
-                  ? "bg-(--mq-block-ink) text-kumo-inverse ring-(--mq-block-ink)"
-                  : "bg-kumo-control text-kumo-subtle ring-kumo-line hover:text-kumo-strong"
-              }`}
-              onClick={() => setShowFooter((current) => !current)}
-              type="button"
-            >
-              Show footer
-            </button>
-          </div>
-          <div className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-lg border border-kumo-line bg-kumo-base lg:min-h-[480px]">
-            <PreviewToolbar
-              format={previewFormat}
-              onFormat={setPreviewFormat}
-              onTheme={setPreviewTheme}
-              onViewport={setViewport}
-              picker={picker}
-              theme={previewTheme}
-              viewport={viewport}
-            />
-            <div
-              className={
-                mobile
-                  ? "flex flex-1 flex-col bg-kumo-recessed px-5 py-4"
-                  : "flex flex-1 flex-col"
-              }
-            >
-              <div
-                className="mq-preview-card flex w-full flex-1 flex-col"
-                data-preview-flush={mobile ? undefined : "true"}
-                data-preview-theme={previewTheme}
-                data-preview-viewport={
-                  previewFormat === "text" ? "desktop" : viewport
-                }
-              >
-                <InboxHeader
-                  from={{ email: "news@example.com", name: organization.name }}
-                  subject={previewSubject}
-                />
-                {previewFormat === "html" ? (
-                  <EmailPreview
-                    bare
-                    className="min-h-[320px] flex-1 lg:min-h-[480px]"
-                    dark={previewTheme === "dark"}
-                    html={previewHtml}
-                  />
-                ) : (
-                  <pre className="min-h-[320px] flex-1 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
-                    {plainText === "" ? "No plain-text content." : plainText}
-                  </pre>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        {hasMjmlCompileError ? null : <AppleLintNotice html={rawPreviewHtml} />}
       </div>
     </div>
+  );
+
+  const previewPane = (
+    <CodePreviewPane
+      onPreviewFormat={setPreviewFormat}
+      onPreviewTheme={setPreviewTheme}
+      onToggleFooter={() => setShowFooter((current) => !current)}
+      onViewport={setViewport}
+      organizationName={organization.name}
+      picker={picker}
+      plainText={plainText}
+      previewFormat={previewFormat}
+      previewHtml={previewHtml}
+      previewSubject={previewSubject}
+      previewTheme={previewTheme}
+      showFooter={showFooter}
+      viewport={viewport}
+    />
+  );
+
+  const variablesPane = (
+    <TemplateVariablesPanel
+      embedded
+      onChange={onChangeVariables}
+      variables={requiredVariables}
+    />
+  );
+
+  return (
+    <CodeWorkspaceLayout
+      isStacked={isStacked}
+      mobileTab={mobileTab}
+      onSelectMobileTab={(next) => {
+        setMobileTab(next);
+
+        if (next !== "write") {
+          setRightTab(next);
+        }
+      }}
+      onSelectRightTab={(next) => {
+        setRightTab(next);
+
+        if (mobileTab !== "write") {
+          setMobileTab(next);
+        }
+      }}
+      previewPane={previewPane}
+      rightTab={rightTab}
+      variablesLabel={variablesLabel}
+      variablesPane={variablesPane}
+      writePane={writePane}
+    />
   );
 };
 
@@ -1740,241 +2048,139 @@ const initialSourcesFor = (initial: Template | null) => ({
 });
 
 const StudioTopBar = ({
-  contentBytes,
-  format,
   initial,
   isDirty,
-  mergeTags,
-  mjmlHasError,
   name,
-  onChangeFormat,
   onChangeName,
-  onChangeSubject,
+  onCopyId,
   onOpenPublish,
   onOpenVersions,
   onSave,
-  onToggleVariables,
-  overCap,
   publishButtonRef,
   savedId,
   saving,
-  subject,
-  variableCount,
-  variablesOpen,
   versionsButtonRef,
 }: {
-  readonly contentBytes: number;
-  readonly format: TemplateFormat;
   readonly initial: Template | null;
   readonly isDirty: boolean;
-  readonly mergeTags: readonly MergeTagOption[];
-  readonly mjmlHasError: boolean;
   readonly name: string;
-  readonly onChangeFormat: (next: TemplateFormat) => void;
   readonly onChangeName: (value: string) => void;
-  readonly onChangeSubject: (value: string) => void;
+  readonly onCopyId: () => void;
   readonly onOpenPublish: () => void;
   readonly onOpenVersions: () => void;
   readonly onSave: () => void;
-  readonly onToggleVariables: () => void;
-  readonly overCap: boolean;
   readonly publishButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly savedId: TemplateId | null;
   readonly saving: boolean;
-  readonly subject: string;
-  readonly variableCount: number;
-  readonly variablesOpen: boolean;
   readonly versionsButtonRef: React.RefObject<HTMLButtonElement | null>;
-}) => {
-  const subjectInputRef = useRef<HTMLInputElement | null>(null);
-  const isMobile = useMediaQuery(MAX_BELOW_SM_QUERY, false);
-
-  const copyIdButton =
-    savedId === null ? null : (
-      <InlineCopyText
-        className="h-8 shrink-0 rounded-md bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong ring-1 ring-kumo-line hover:bg-kumo-tint max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base [&_svg]:opacity-100 pointer-coarse:[&>span]:text-base"
-        labels={{
-          copied: "Copied",
-          copyAction: `Copy template ID ${savedId}`,
-        }}
-        size="xs"
-        title={savedId}
-        value={savedId}
-        variant="secondary"
+}) => (
+  <div className="border-b border-kumo-hairline bg-kumo-base px-6 pt-4 pb-3 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-3">
+    <h1 className="sr-only">
+      {savedId === null
+        ? "New template"
+        : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
+    </h1>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 lg:flex-nowrap">
+      <nav
+        aria-label="Breadcrumb"
+        className="order-1 inline-flex shrink-0 items-center gap-2 text-sm text-kumo-subtle"
       >
-        Copy ID
-      </InlineCopyText>
-    );
-
-  return (
-    <div className="border-b border-kumo-line bg-kumo-base">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 lg:flex-nowrap">
-        <h1 className="sr-only">
-          {savedId === null
-            ? "New template"
-            : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
-        </h1>
-        <Breadcrumbs
-          className="mq-crumbs order-1 min-w-0 max-sm:flex-1 sm:shrink-0"
-          size="sm"
+        <Link
+          className="inline-flex min-h-6 items-center text-kumo-subtle hover:text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          to="/templates"
         >
-          <Breadcrumbs.Link href="/templates">Templates</Breadcrumbs.Link>
-          <Breadcrumbs.Separator />
-          <Breadcrumbs.Current>
-            {savedId === null ? "New template" : name.trim() || "Template"}
-          </Breadcrumbs.Current>
-        </Breadcrumbs>
-        <div className="order-3 flex w-full min-w-0 items-center sm:order-2 sm:w-auto sm:max-w-sm sm:flex-1">
-          <label className="sr-only" htmlFor="template-name">
-            Name
-          </label>
-          <Input
-            aria-label="Template name"
-            className="h-8 w-full min-w-0 font-medium max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-            id="template-name"
-            onValueChange={onChangeName}
-            placeholder="Template name"
-            size="sm"
-            value={name}
-          />
-        </div>
-        <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3">
-          {isMobile ? null : copyIdButton}
-          <BusyButton
-            busy={saving}
-            busyLabel="Saving…"
-            className="h-8 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-            onClick={onSave}
-            size="sm"
-            type="button"
-            variant={savedId === null || isDirty ? "primary" : "secondary"}
-          >
-            Save template
-          </BusyButton>
-          {savedId === null ? null : (
-            <Button
-              className="h-8 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-              disabled={saving}
-              onClick={onOpenPublish}
-              ref={publishButtonRef}
-              size="sm"
-              type="button"
-              variant={isDirty ? "secondary" : "primary"}
-            >
-              Publish
-            </Button>
-          )}
-        </div>
+          Templates
+        </Link>
+        <span aria-hidden="true" className="text-kumo-subtle">
+          /
+        </span>
+      </nav>
+      <div className="order-3 w-full min-w-0 sm:order-2 sm:w-56 sm:max-w-xs sm:shrink">
+        <label className="sr-only" htmlFor="template-name">
+          Name
+        </label>
+        <Input
+          aria-label="Template name"
+          className="h-9 w-full min-w-0 font-semibold text-kumo-strong max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          id="template-name"
+          onValueChange={onChangeName}
+          placeholder="Template name"
+          value={name}
+        />
       </div>
-      <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-recessed/40 px-4 py-2">
-        <div className="flex flex-col gap-2 xl:flex-row xl:flex-wrap xl:items-center xl:gap-x-3 xl:gap-y-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2 xl:min-w-[20rem]">
-            <label
-              className="sr-only sm:not-sr-only sm:shrink-0 sm:text-sm sm:font-medium sm:text-kumo-strong"
-              htmlFor="template-subject"
-            >
-              Subject
-            </label>
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-lg sm:min-w-[14rem]">
-              <Input
-                aria-label="Default subject (optional)"
-                className="h-8 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-                id="template-subject"
-                onValueChange={onChangeSubject}
-                placeholder="Default subject (optional)"
-                ref={subjectInputRef}
-                size="sm"
-                value={subject}
-              />
-              <MergeTagInsertPopover
-                currentValue={subject}
-                onInsert={onChangeSubject}
-                tags={mergeTags}
-                targetLabel="subject"
-                targetRef={subjectInputRef}
-                triggerClassName="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start sm:gap-2.5 xl:ml-auto">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {initial === null ? null : (
-                <TemplateStatusLabel compact template={initial} />
-              )}
-              <a
-                className="inline-flex min-h-8 items-center gap-1 py-1 text-xs font-medium whitespace-nowrap text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-9"
-                href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                Read the guide
-                <ArrowSquareOutIcon
-                  aria-hidden="true"
-                  className="size-3.5 shrink-0"
-                />
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-              <TemplateBudgetIndicator
-                bytes={contentBytes}
-                format={format}
-                mjmlHasError={mjmlHasError}
-                overCap={overCap}
-              />
-              <FormatSwitcher
-                format={format}
-                locked={savedId !== null}
-                onChange={onChangeFormat}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                aria-expanded={variablesOpen}
-                className="h-8 shrink-0 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-                onClick={onToggleVariables}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                {variableCount > 0
-                  ? `Variables (${variableCount})`
-                  : "Variables"}
-              </Button>
-              {savedId === null ? null : (
-                <>
-                  <Button
-                    className="h-8 shrink-0 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-                    icon={ClockIcon}
-                    onClick={onOpenVersions}
-                    ref={versionsButtonRef}
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                  >
-                    Versions
-                  </Button>
-                  {isMobile ? copyIdButton : null}
-                  <LinkButton
-                    className="h-8 shrink-0 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-                    href={`/campaigns/new?templateId=${savedId}`}
-                    size="sm"
-                    variant="secondary"
-                  >
-                    Use in campaign
-                  </LinkButton>
-                </>
-              )}
-            </div>
-          </div>
+      {initial === null ? null : (
+        <div className="order-2 ml-auto shrink-0 sm:order-3 sm:ml-0">
+          <TemplateStatusLabel template={initial} unified />
         </div>
-        {savedId === null ? (
-          <p className="text-xs leading-snug text-kumo-subtle">
-            {formatTradeoffNote(format)}
-          </p>
-        ) : null}
+      )}
+      <div className="order-4 flex w-full shrink-0 items-center gap-2 sm:ml-auto sm:w-auto">
+        <BusyButton
+          busy={saving}
+          busyLabel="Saving…"
+          className="h-9 shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          onClick={onSave}
+          type="button"
+          variant={savedId === null || isDirty ? "primary" : "secondary"}
+        >
+          Save
+        </BusyButton>
+        {savedId === null ? null : (
+          <Button
+            className="h-9 shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+            disabled={saving}
+            onClick={onOpenPublish}
+            ref={publishButtonRef}
+            type="button"
+            variant={isDirty ? "secondary" : "primary"}
+          >
+            Publish
+          </Button>
+        )}
+        <DropdownMenu>
+          <DropdownMenu.Trigger
+            className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
+            ref={versionsButtonRef}
+            render={<button aria-label="More template actions" type="button" />}
+          >
+            <DotsThreeIcon
+              aria-hidden="true"
+              className="size-5"
+              weight="bold"
+            />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
+            {savedId === null ? null : (
+              <>
+                <DropdownMenu.Item icon={CopyIcon} onClick={onCopyId}>
+                  Copy template ID
+                </DropdownMenu.Item>
+                <DropdownMenu.Item icon={ClockIcon} onClick={onOpenVersions}>
+                  Versions
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  href={`/campaigns/new?templateId=${savedId}`}
+                  icon={MegaphoneIcon}
+                >
+                  Use in campaign
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator />
+              </>
+            )}
+            <DropdownMenu.LinkItem
+              href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
+              icon={ArrowSquareOutIcon}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Read the guide
+              <span className="sr-only"> (opens in a new tab)</span>
+            </DropdownMenu.LinkItem>
+          </DropdownMenu.Content>
+        </DropdownMenu>
       </div>
     </div>
-  );
-};
+  </div>
+);
 
 const exportVisualSnapshot = async (node: MailquiltEditor) => {
   try {
@@ -2512,6 +2718,132 @@ const usePinnedRevision = (initial: Template | null, isDirty: boolean) => {
   return { expectedRevision, setPinnedRevision };
 };
 
+const copyTemplateIdToClipboard = async (
+  templateId: TemplateId,
+  toast: ReturnType<typeof useConfirmationToast>
+) => {
+  if (navigator.clipboard === undefined) {
+    toast.add({
+      description: "Your browser blocked clipboard access.",
+      title: "Couldn’t copy template ID",
+    });
+
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(templateId);
+    toast.add({ title: "Copied template ID." });
+  } catch {
+    toast.add({
+      description: "Your browser blocked clipboard access.",
+      title: "Couldn’t copy template ID",
+    });
+  }
+};
+
+const VisualTemplateWorkspace = ({
+  contentBytes,
+  documentValue,
+  editorRef,
+  instanceLoading,
+  media,
+  mergeTags,
+  mode,
+  onChangeDocument,
+  onChangeSubject,
+  onChangeVariables,
+  onClearError,
+  onError,
+  onMountMeasure,
+  onToggleVariables,
+  organizationName,
+  overCap,
+  requiredVariables,
+  subject,
+  uploadImage,
+  variablesOpen,
+}: {
+  readonly contentBytes: number;
+  readonly documentValue: BlocksDocument;
+  readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly instanceLoading: boolean;
+  readonly media: MediaLibraryProvider;
+  readonly mergeTags: readonly MergeTagOption[];
+  readonly mode: "light" | "dark";
+  readonly onChangeDocument: (doc: BlocksDocument) => void;
+  readonly onChangeSubject: (value: string) => void;
+  readonly onChangeVariables: (
+    next: readonly EditableTemplateVariable[]
+  ) => void;
+  readonly onClearError: () => void;
+  readonly onError: (reason: string) => void;
+  readonly onMountMeasure: (() => void) | undefined;
+  readonly onToggleVariables: () => void;
+  readonly organizationName: string;
+  readonly overCap: boolean;
+  readonly requiredVariables: readonly EditableTemplateVariable[];
+  readonly subject: string;
+  readonly uploadImage:
+    | ((
+        file: File,
+        options: { readonly signal: AbortSignal }
+      ) => Promise<{ readonly url: string }>)
+    | undefined;
+  readonly variablesOpen: boolean;
+}) => (
+  <>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4 max-sm:py-3">
+      <SubjectFieldRow
+        className="sm:max-w-xl"
+        mergeTags={mergeTags}
+        onChangeSubject={onChangeSubject}
+        subject={subject}
+      />
+      <Button
+        aria-expanded={variablesOpen}
+        className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+        onClick={onToggleVariables}
+        type="button"
+        variant="secondary"
+      >
+        {requiredVariables.length > 0
+          ? `Variables (${requiredVariables.length})`
+          : "Variables"}
+      </Button>
+    </div>
+    {variablesOpen ? (
+      <TemplateVariablesPanel
+        onChange={onChangeVariables}
+        variables={requiredVariables}
+      />
+    ) : null}
+    <VisualTemplatePane
+      documentValue={documentValue}
+      editorRef={editorRef}
+      instanceLoading={instanceLoading}
+      media={media}
+      mergeTags={mergeTags}
+      mode={mode}
+      onChangeDocument={onChangeDocument}
+      onClearError={onClearError}
+      onError={onError}
+      onMountMeasure={onMountMeasure}
+      organizationName={organizationName}
+      subject={subject}
+      uploadImage={uploadImage}
+    />
+    <div className="border-t border-kumo-hairline bg-kumo-base px-6 py-2 max-sm:px-4">
+      <TemplateBudgetIndicator
+        bytes={contentBytes}
+        format="visual"
+        mjmlHasError={false}
+        overCap={overCap}
+      />
+    </div>
+  </>
+);
+
 const TemplateStudio = ({
   initial,
   onDirtyChange,
@@ -2918,6 +3250,12 @@ const TemplateStudio = ({
     return { ok: true } satisfies PublishTemplateResult;
   };
 
+  const handleCopyId = () => {
+    if (initialValues.id !== null) {
+      void copyTemplateIdToClipboard(initialValues.id, toast);
+    }
+  };
+
   const fallbackWarningWhere = fallbackWarningFor(
     format,
     subject,
@@ -2929,25 +3267,14 @@ const TemplateStudio = ({
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] w-full flex-col lg:min-h-[calc(100svh-1rem)]">
       <StudioTopBar
-        contentBytes={budget.contentBytes}
-        format={format}
         initial={initial}
         isDirty={synced.isDirty}
-        mergeTags={mergeTags}
-        mjmlHasError={format === "mjml" && mjml.error !== null}
         name={name}
-        onChangeFormat={(next) => {
-          setFormat(next);
-          clearErrors();
-        }}
         onChangeName={(value) => {
           setName(value);
           clearErrors();
         }}
-        onChangeSubject={(value) => {
-          setSubject(value);
-          clearErrors();
-        }}
+        onCopyId={handleCopyId}
         onOpenPublish={() => {
           clearErrors();
           publishDialog.setOpen(true);
@@ -2958,29 +3285,29 @@ const TemplateStudio = ({
         onSave={() => {
           void handleSave();
         }}
-        onToggleVariables={() => setVariablesOpen((current) => !current)}
-        overCap={budget.overCap}
         publishButtonRef={publishButtonRef}
         savedId={initialValues.id}
         saving={saving}
-        subject={subject}
-        variableCount={requiredVariables.length}
-        variablesOpen={variablesOpen}
         versionsButtonRef={versionsButtonRef}
       />
 
-      {variablesOpen ? (
-        <TemplateVariablesPanel
-          onChange={(next) => {
-            setRequiredVariables(next);
-            clearErrors();
-          }}
-          variables={requiredVariables}
-        />
+      {initialValues.id === null ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-elevated/50 px-6 py-2.5 max-sm:px-4">
+          <FormatSwitcher
+            format={format}
+            onChange={(next) => {
+              setFormat(next);
+              clearErrors();
+            }}
+          />
+          <p className="text-xs leading-snug text-kumo-subtle">
+            {formatTradeoffNote(format)}
+          </p>
+        </div>
       ) : null}
 
       {fallbackWarningWhere === null ? null : (
-        <output className="block border-b border-kumo-line px-4 py-3">
+        <output className="block border-b border-kumo-hairline px-6 py-3 max-sm:px-4">
           <Banner
             description={`Your ${fallbackWarningWhere} still contains default: 'fallback'. Replace 'fallback' with real text so recipients without that field don’t see the placeholder word.`}
             title="Replace placeholder fallback text before sending"
@@ -2999,7 +3326,8 @@ const TemplateStudio = ({
       />
 
       {format === "visual" ? (
-        <VisualTemplatePane
+        <VisualTemplateWorkspace
+          contentBytes={budget.contentBytes}
           documentValue={documentValue}
           editorRef={editorRef}
           instanceLoading={instanceLoading}
@@ -3011,16 +3339,29 @@ const TemplateStudio = ({
             budget.scheduleMeasure();
             clearErrors();
           }}
+          onChangeSubject={(value) => {
+            setSubject(value);
+            clearErrors();
+          }}
+          onChangeVariables={(next) => {
+            setRequiredVariables(next);
+            clearErrors();
+          }}
           onClearError={clearErrors}
           onError={(reason) => setLocalError(reason)}
           onMountMeasure={initial === null ? budget.measureNow : undefined}
+          onToggleVariables={() => setVariablesOpen((current) => !current)}
           organizationName={organization.name}
+          overCap={budget.overCap}
+          requiredVariables={requiredVariables}
           subject={subject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
+          variablesOpen={variablesOpen}
         />
       ) : (
         <CodeTemplatePane
           compiledMjmlHtml={mjml.compiledHtml}
+          contentBytes={budget.contentBytes}
           format={format}
           htmlSource={htmlSource}
           markdownSource={markdownSource}
@@ -3040,8 +3381,18 @@ const TemplateStudio = ({
             setMjmlSource(value);
             clearErrors();
           }}
+          onChangeSubject={(value) => {
+            setSubject(value);
+            clearErrors();
+          }}
+          onChangeVariables={(next) => {
+            setRequiredVariables(next);
+            clearErrors();
+          }}
           organization={organization}
+          overCap={budget.overCap}
           publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
+          requiredVariables={requiredVariables}
           subject={subject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
         />

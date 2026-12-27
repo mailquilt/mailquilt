@@ -129,6 +129,7 @@ const groupMergeTags = (tags: readonly MergeTagOption[]) => {
  * tokens, inserting the selected token at the target input's cursor.
  */
 export const MergeTagInsertPopover = ({
+  compactLabel = false,
   currentValue,
   onInsert,
   tags,
@@ -136,6 +137,7 @@ export const MergeTagInsertPopover = ({
   targetRef,
   triggerClassName,
 }: {
+  readonly compactLabel?: boolean;
   readonly currentValue: string;
   readonly onInsert: (nextValue: string) => void;
   readonly tags: readonly MergeTagOption[];
@@ -243,7 +245,16 @@ export const MergeTagInsertPopover = ({
             size="sm"
             variant="secondary"
           >
-            Insert merge tag
+            {compactLabel ? (
+              <>
+                <span aria-hidden="true" className="font-mono text-kumo-subtle">
+                  {"{ }"}
+                </span>
+                Merge tag
+              </>
+            ) : (
+              "Insert merge tag"
+            )}
           </Button>
         }
       />

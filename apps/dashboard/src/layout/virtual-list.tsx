@@ -27,6 +27,7 @@ export const MIN_SM_QUERY = "(min-width: 40rem)";
 export const MIN_LG_QUERY = "(min-width: 64rem)";
 export const MIN_XL_QUERY = "(min-width: 80rem)";
 export const MAX_BELOW_SM_QUERY = "(max-width: 39.999rem)";
+export const MAX_BELOW_LG_QUERY = "(max-width: 63.999rem)";
 export const MAX_BELOW_XL_QUERY = "(max-width: 79.999rem)";
 
 /** Subscribes to a CSS media query for responsive virtual row sizing. */
