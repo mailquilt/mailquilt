@@ -359,7 +359,7 @@ export const FieldFilterDialog = ({
     onApply({
       fieldKey: selectedField.key,
       fieldOp: operator === "eq" ? undefined : operator,
-      fieldValue: rawValue.trim(),
+      fieldValue: selectedField.type === "text" ? rawValue : rawValue.trim(),
     });
     onOpenChange(false);
   };

@@ -43,6 +43,7 @@ export interface SegmentContextData {
   readonly campaignsIncomplete?: boolean;
   readonly campaignsPager?: SegmentCampaignPickerPagination;
   readonly deletedCampaignIds?: ReadonlySet<string>;
+  readonly failedCampaignIds?: ReadonlySet<string>;
   readonly fields: readonly ContactField[];
   readonly lists: readonly List[];
   readonly tags: readonly Tag[];
@@ -1411,9 +1412,13 @@ const compileCampaignActivityRule = (
     } satisfies CompiledRule;
   }
 
-  const isKnownDeleted = context.deletedCampaignIds?.has(rule.value) === true;
+  const isKnownFailed = context.failedCampaignIds?.has(rule.value) === true;
+
+  const isKnownDeleted =
+    !isKnownFailed && context.deletedCampaignIds?.has(rule.value) === true;
 
   const isMissingFromCompleteList =
+    !isKnownFailed &&
     context.campaignsIncomplete !== true &&
     !context.campaigns.some((campaign) => campaign.id === rule.value);
 
@@ -1719,8 +1724,11 @@ const summarizeCampaignActivityPredicate = (
     (candidate) => candidate.id === predicate.campaignId
   );
 
+  const isKnownFailed =
+    context.failedCampaignIds?.has(predicate.campaignId) === true;
+
   const fallbackLabel =
-    context.campaignsIncomplete === true &&
+    (context.campaignsIncomplete === true || isKnownFailed) &&
     context.deletedCampaignIds?.has(predicate.campaignId) !== true
       ? predicate.campaignId
       : "a deleted campaign";

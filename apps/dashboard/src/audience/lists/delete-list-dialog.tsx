@@ -282,6 +282,7 @@ export const DeleteListDialog = ({
                     </p>
                   </div>
                   <Link
+                    aria-label={`Open ${campaign.subject}`}
                     className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
                     onClick={() => onOpenChange(false)}
                     params={{ campaignId: campaign.id }}
@@ -310,6 +311,7 @@ export const DeleteListDialog = ({
                     <p className="mt-0.5 text-xs text-kumo-subtle">Segment</p>
                   </div>
                   <Link
+                    aria-label={`Open ${segment.name}`}
                     className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
                     onClick={() => onOpenChange(false)}
                     params={{ segmentId: segment.id }}
@@ -340,6 +342,7 @@ export const DeleteListDialog = ({
                     </p>
                   </div>
                   <Link
+                    aria-label={`Open ${automation.name}`}
                     className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
                     onClick={() => onOpenChange(false)}
                     params={{ automationId: automation.id }}
@@ -370,6 +373,7 @@ export const DeleteListDialog = ({
                     </p>
                   </div>
                   <Link
+                    aria-label={`Open ${webhook.name}`}
                     className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
                     onClick={() => onOpenChange(false)}
                     params={{ webhookId: webhook.id }}

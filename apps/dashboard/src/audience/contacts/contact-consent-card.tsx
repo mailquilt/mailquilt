@@ -1,5 +1,5 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid ledger and VirtualList require div elements with explicit table/row/cell roles so phone restacking and virtualization preserve table semantics. */
-import { Button } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import type {
   ConsentEvent,
   ConsentEventAction,
@@ -315,6 +315,9 @@ const formatUtmSummary = (utm: ConsentEvent["utm"]) => {
     utm.source === undefined ? null : `source: ${utm.source}`,
     utm.medium === undefined ? null : `medium: ${utm.medium}`,
     utm.campaign === undefined ? null : `campaign: ${utm.campaign}`,
+    utm.term === undefined ? null : `term: ${utm.term}`,
+    utm.content === undefined ? null : `content: ${utm.content}`,
+    utm.referrer === undefined ? null : `referrer: ${utm.referrer}`,
   ].filter((part): part is string => part !== null);
 
   return parts.length === 0 ? null : parts.join(", ");
@@ -322,9 +325,11 @@ const formatUtmSummary = (utm: ConsentEvent["utm"]) => {
 
 const ConsentEventRow = ({
   event,
+  isLast,
   isPendingList,
 }: {
   event: ConsentEvent;
+  isLast: boolean;
   isPendingList: boolean;
 }) => {
   const action = actionDisplayFor(event, isPendingList);
@@ -339,7 +344,14 @@ const ConsentEventRow = ({
     utmSummary !== null;
 
   return (
-    <div className="mq-consent-row" role="row">
+    <div
+      className={
+        isLast
+          ? "mq-consent-row border-b-0!"
+          : "mq-consent-row border-b! border-kumo-hairline!"
+      }
+      role="row"
+    >
       <div className="mq-consent-action" role="cell">
         <span className="inline-flex items-start gap-2 font-medium text-kumo-strong">
           <span className="flex h-lh shrink-0 items-center">
@@ -407,11 +419,13 @@ const ConsentEventRow = ({
 export const ContactConsentCard = ({
   contact,
   events,
+  exportError,
   exporting,
   onExportJson,
 }: {
   contact: Contact;
   events: readonly ConsentEvent[];
+  exportError?: string;
   exporting: boolean;
   onExportJson: () => void;
 }) => {
@@ -520,8 +534,12 @@ export const ContactConsentCard = ({
         items={filteredEvents}
         maxHeight={VIRTUAL_LIST_MAX_HEIGHT}
         measureRows
-        renderItem={(event) => (
-          <ConsentEventRow event={event} isPendingList={isPendingRow(event)} />
+        renderItem={(event, index) => (
+          <ConsentEventRow
+            event={event}
+            isLast={index === filteredEvents.length - 1}
+            isPendingList={isPendingRow(event)}
+          />
         )}
         role="table"
       />
@@ -533,9 +551,10 @@ export const ContactConsentCard = ({
       >
         {headerRowGroup}
         <div role="rowgroup">
-          {filteredEvents.map((event) => (
+          {filteredEvents.map((event, index) => (
             <ConsentEventRow
               event={event}
+              isLast={index === filteredEvents.length - 1}
               isPendingList={isPendingRow(event)}
               key={event.id}
             />
@@ -581,6 +600,15 @@ export const ContactConsentCard = ({
           Export JSON
         </BusyButton>
       </div>
+
+      {exportError === undefined ? null : (
+        <Banner
+          description={exportError}
+          role="alert"
+          title="Couldn’t export contact data"
+          variant="error"
+        />
+      )}
 
       <div className="overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
         {ledgerContent}

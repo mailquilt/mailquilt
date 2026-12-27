@@ -305,7 +305,7 @@ describe("list detail page", () => {
     ).resolves.toBeTruthy();
 
     const blockers = screen.getByRole("list", { name: "Blocking campaigns" });
-    const links = within(blockers).getAllByRole("link", { name: "Open" });
+    const links = within(blockers).getAllByRole("link", { name: /^Open /u });
 
     expect(blockers.textContent).toContain("December roaster’s letter");
     expect(links.map((link) => link.getAttribute("href"))).toStrictEqual([

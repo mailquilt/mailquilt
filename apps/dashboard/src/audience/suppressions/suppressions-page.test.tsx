@@ -793,4 +793,25 @@ describe("suppressions page", () => {
       spy.mockRestore();
     }
   });
+
+  it("includes retryAfterSeconds in the export RateLimited toast", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(SUPPRESSIONS, () => HttpResponse.json(page([ADA]))),
+      http.get(`${SUPPRESSIONS}/export`, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 42 },
+          { status: 429 }
+        )
+      )
+    );
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
+
+    await expect(
+      screen.findByText("Too many requests. Wait 42 seconds and try again.")
+    ).resolves.toBeTruthy();
+  });
 });

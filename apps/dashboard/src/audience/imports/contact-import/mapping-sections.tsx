@@ -688,12 +688,14 @@ export const VerificationEstimateSection = ({
 
 export const MappingWarnings = ({
   atFieldLimit,
+  disabled = false,
   onCreateField,
   skippedListmonkAttributesColumn,
   tagCapWarning,
   unmappedListmonkKeys,
 }: {
   readonly atFieldLimit: boolean;
+  readonly disabled?: boolean;
   readonly onCreateField: (
     initialName: string,
     triggerElement: HTMLElement | null
@@ -735,6 +737,7 @@ export const MappingWarnings = ({
             </span>
             {atFieldLimit ? null : (
               <Button
+                disabled={disabled}
                 icon={PlusIcon}
                 onClick={(event) =>
                   onCreateField(

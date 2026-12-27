@@ -688,8 +688,6 @@ const resendConfirmationFailureMessage = (error: Error) =>
       ListNotFound:
         "This list no longer exists. Reload the page, then try again.",
       OrganizationNotFound: "This organization is no longer available.",
-      RateLimited:
-        "Too many confirmation requests. Wait a moment and try again.",
       SubscriptionNotPending:
         "This contact is no longer pending confirmation on that list.",
     },
@@ -822,6 +820,10 @@ const SubscriptionsSection = ({
                   <BusyButton
                     busy={resendingListId === subscription.listId}
                     busyLabel="Sending…"
+                    disabled={
+                      resendingListId !== null &&
+                      resendingListId !== subscription.listId
+                    }
                     onClick={() => handleResendConfirmation(subscription)}
                     size="sm"
                     type="button"
@@ -1327,6 +1329,7 @@ const ContactDetailContent = ({
       <ContactConsentCard
         contact={contact}
         events={consentEvents}
+        exportError={contactExport.error}
         exporting={contactExport.busy}
         onExportJson={() => {
           void contactExport.exportJson();
@@ -1427,7 +1430,7 @@ const ContactDetailContent = ({
           </div>
         </header>
 
-        {contactExport.error === undefined ? null : (
+        {contactExport.error === undefined || activeTab === "consent" ? null : (
           <div className="mb-4">
             <Banner
               description={contactExport.error}

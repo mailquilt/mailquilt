@@ -538,4 +538,61 @@ describe("segment-summary campaign activity and contact date predicates", () => 
       ok: false,
     });
   });
+
+  it("keeps failed campaign IDs visible and valid instead of treating them as deleted", () => {
+    const failedCampaignId = CampaignIdSchema.make(
+      "cmp_01h455vb4pex5vsknk084sn02v"
+    );
+
+    const failedContext: SegmentContextData = {
+      ...CONTEXT,
+      failedCampaignIds: new Set([failedCampaignId]),
+    };
+
+    expect(
+      summarizeSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              campaignId: failedCampaignId,
+              kind: "campaign_activity",
+              operator: "opened",
+            },
+          ],
+        },
+        failedContext
+      )
+    ).toBe(`Opened ${failedCampaignId}`);
+
+    expect(
+      compileDraftDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              attribute: "campaign_activity",
+              id: "rule_failed_fetch",
+              kind: "rule",
+              operator: "opened",
+              value: failedCampaignId,
+            },
+          ],
+        },
+        failedContext
+      )
+    ).toStrictEqual({
+      definition: {
+        match: "all",
+        rules: [
+          {
+            campaignId: failedCampaignId,
+            kind: "campaign_activity",
+            operator: "opened",
+          },
+        ],
+      },
+      ok: true,
+    });
+  });
 });

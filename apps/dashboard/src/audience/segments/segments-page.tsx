@@ -1,5 +1,11 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
-import { Button, DropdownMenu, Input, LinkButton } from "@cloudflare/kumo";
+import {
+  Banner,
+  Button,
+  DropdownMenu,
+  Input,
+  LinkButton,
+} from "@cloudflare/kumo";
 import type { Organization, Segment } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
@@ -16,6 +22,7 @@ import {
   XIcon,
 } from "../../icons/icons.tsx";
 import { useDialog } from "../../layout/action-dialog.tsx";
+import { BusyButton } from "../../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../../layout/empty-state.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { TablePage } from "../../layout/table-page.tsx";
@@ -223,6 +230,7 @@ export const SegmentsPage = ({
       campaigns: hydratedCampaigns.campaigns,
       campaignsIncomplete,
       deletedCampaignIds: hydratedCampaigns.deletedCampaignIds,
+      failedCampaignIds: hydratedCampaigns.failedCampaignIds,
       fields: fields.data ?? [],
       lists: lists.data ?? [],
       tags: tags.data ?? [],
@@ -232,6 +240,7 @@ export const SegmentsPage = ({
       fields.data,
       hydratedCampaigns.campaigns,
       hydratedCampaigns.deletedCampaignIds,
+      hydratedCampaigns.failedCampaignIds,
       lists.data,
       tags.data,
     ]
@@ -362,8 +371,34 @@ export const SegmentsPage = ({
       );
     }
 
+    const failedCampaignCount = hydratedCampaigns.failedCampaignIds.size;
+
     return (
       <>
+        {failedCampaignCount === 0 ? null : (
+          <Banner
+            action={
+              <BusyButton
+                busy={hydratedCampaigns.isFetching}
+                busyLabel="Retrying…"
+                onClick={() => hydratedCampaigns.retryFailed()}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Try again
+              </BusyButton>
+            }
+            className="mb-4 [&>div]:flex-wrap"
+            role="alert"
+            title={
+              failedCampaignCount === 1
+                ? "Couldn’t load 1 referenced campaign. Its ID is shown until it loads."
+                : `Couldn’t load ${formatCount(failedCampaignCount)} referenced campaigns. Their IDs are shown until they load.`
+            }
+            variant="alert"
+          />
+        )}
         <Toolbar>
           <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
             <div className="relative w-full">

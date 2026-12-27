@@ -63,7 +63,6 @@ const exportSuppressionsFailureMessage = (error: Error) =>
       InsufficientScope:
         "You don’t have permission to export suppressions in this organization.",
       OrganizationNotFound: "This organization is no longer available.",
-      RateLimited: "Too many requests. Wait a moment and try exporting again.",
     },
   });
 

@@ -195,6 +195,7 @@ export const StepMapping = ({
   const discardDialog = useDialog();
   const createFieldButtonRef = useRef<HTMLButtonElement>(null);
   const discardButtonRef = useRef<HTMLButtonElement>(null);
+  const listSearchInputRef = useRef<HTMLInputElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const columnPickerRefs = useRef(new Map<number, HTMLButtonElement | null>());
 
@@ -581,6 +582,7 @@ export const StepMapping = ({
 
             <MappingWarnings
               atFieldLimit={atFieldLimit}
+              disabled={start.isPending}
               onCreateField={(initialName, triggerElement) =>
                 openCreateField(undefined, initialName, triggerElement)
               }
@@ -727,6 +729,7 @@ export const StepMapping = ({
               <div className="p-3">
                 <SearchablePickerList
                   emptyMessage="No matching lists"
+                  inputRef={listSearchInputRef}
                   itemPlural="lists"
                   itemSingular="list"
                   label="Lists"
@@ -749,6 +752,7 @@ export const StepMapping = ({
                     onClick={() => {
                       clearStartError();
                       setSelectedLists([]);
+                      listSearchInputRef.current?.focus();
                     }}
                     type="button"
                   >

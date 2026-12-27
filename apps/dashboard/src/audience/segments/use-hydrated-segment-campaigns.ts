@@ -56,9 +56,12 @@ export const useHydratedSegmentCampaigns = ({
     (query) => query.isPending && query.data === undefined
   );
 
+  const isFetching = extraCampaignQueries.some((query) => query.isFetching);
+
   const hydrated = useMemo(() => {
     const resolved: CampaignSummary[] = [];
     const deleted = new Set<string>();
+    const failed = new Set<string>();
 
     for (const [index, campaignId] of missingCampaignIds.entries()) {
       const result = extraCampaignQueries[index];
@@ -71,18 +74,32 @@ export const useHydratedSegmentCampaigns = ({
         deleted.add(campaignId);
       } else if (result.data !== undefined) {
         resolved.push(result.data);
+      } else if (result.isError) {
+        failed.add(campaignId);
       }
     }
 
     return {
       campaigns: [...(loadedCampaigns ?? []), ...resolved],
       deletedCampaignIds: deleted,
+      failedCampaignIds: failed,
     };
   }, [extraCampaignQueries, loadedCampaigns, missingCampaignIds]);
+
+  const retryFailed = () => {
+    for (const result of extraCampaignQueries) {
+      if (result.isError && result.data === undefined) {
+        void result.refetch();
+      }
+    }
+  };
 
   return {
     campaigns: hydrated.campaigns,
     deletedCampaignIds: hydrated.deletedCampaignIds,
+    failedCampaignIds: hydrated.failedCampaignIds,
+    isFetching,
     isPending,
+    retryFailed,
   };
 };

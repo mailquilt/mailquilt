@@ -1,6 +1,6 @@
 import { Organization } from "@repo/domain";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -303,4 +303,126 @@ describe("Klaviyo, Beehiiv, and Brevo CSV platform picker and mapping", () => {
       expect(toggle.getAttribute("aria-checked")).toBe("true");
     }
   );
+
+  it("returns focus to the list search input after clearing selected lists and disables warning Add custom field while starting", async () => {
+    const { StepMapping } = await import("./contact-import/step-mapping.tsx");
+    const { ContactImport, List } = await import("@repo/domain");
+
+    const job = Schema.decodeUnknownSync(ContactImport)({
+      completedAt: null,
+      createdAt: DateTime.makeUnsafe("2026-12-01T09:00:00.000Z"),
+      createdCount: 0,
+      errorMessage: null,
+      filename: "listmonk.csv",
+      headers: ["email", "attributes"],
+      id: "imp_01h455vb4pex5vsknk084sn02r",
+      listIds: [],
+      mapping: null,
+      optedOutCount: 0,
+      optOutUnsubscribed: false,
+      pendingCount: 0,
+      previewSummary: {
+        complaint: 0,
+        detectedTagCount: 0,
+        hardBounce: 0,
+        nonSubscribed: 0,
+        optedOut: 0,
+        sampleTags: [],
+        subscribed: 1,
+        unsubscribed: 0,
+      },
+      processedRows: 0,
+      sampleRows: [["ada@example.com", '{"company":"Acme"}']],
+      skippedCount: 0,
+      sourceFiles: [],
+      sourcePlatform: "listmonk",
+      startedAt: null,
+      status: "pending_mapping",
+      suppressedCount: 0,
+      taggedCount: 0,
+      totalRows: 1,
+      unsubscribedCount: 0,
+      updatedCount: 0,
+    });
+
+    const startGate = Promise.withResolvers<undefined>();
+
+    server.use(
+      ...BASE_HANDLERS,
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        async () => {
+          await startGate.promise;
+
+          return HttpResponse.json({
+            ...job,
+            status: "queued",
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <StepMapping
+        customFields={[]}
+        headingRef={{ current: null }}
+        job={job}
+        lists={[
+          Schema.decodeUnknownSync(List)({
+            confirmationEmail: {
+              body: "Confirm",
+              buttonLabel: "Confirm",
+              providerConnectionId: null,
+              subject: "Confirm",
+            },
+            createdAt: DateTime.makeUnsafe("2026-11-01T09:00:00.000Z"),
+            doubleOptIn: false,
+            id: "lst_01h455vb4pex5vsknk084sn02q",
+            lastImportedAt: null,
+            lastSentAt: null,
+            name: "Weekly News",
+            signupFormUrl: null,
+            subscriptions: { pending: 0, subscribed: 5, unsubscribed: 0 },
+          }),
+        ]}
+        onCancel={() => {}}
+        onStarted={() => {}}
+        onStartingChange={() => {}}
+        organization={organization}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Weekly News/u })
+    );
+
+    const clearButton = await screen.findByRole("button", {
+      name: "Clear selection",
+    });
+
+    clearButton.focus();
+    fireEvent.click(clearButton);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByPlaceholderText("Search lists")
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Start import/u }));
+
+    await waitFor(() => {
+      const addButtons = screen.getAllByRole("button", {
+        name: "Add custom field",
+      });
+
+      expect(addButtons.length).toBeGreaterThanOrEqual(2);
+
+      for (const button of addButtons) {
+        expect(button.hasAttribute("disabled")).toBeTruthy();
+      }
+    });
+
+    startGate.resolve(undefined);
+  });
 });
