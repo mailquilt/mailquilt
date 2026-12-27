@@ -1,4 +1,4 @@
-import { Banner, Button, Input, LinkButton, Switch } from "@cloudflare/kumo";
+import { Banner, Input, Switch } from "@cloudflare/kumo";
 import {
   hasRole,
   PublicArchiveDescription,
@@ -11,8 +11,8 @@ import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
-import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { CopyableUrlRow } from "../layout/copyable-url-row.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { useUpdatePublicArchiveSettings } from "./organizations.tsx";
@@ -63,73 +63,6 @@ const normalizePublicOrigin = (
   }
 
   return "";
-};
-
-const CopyableUrlRow = ({
-  label,
-  onCopied,
-  onCopyFailed,
-  openHref,
-  url,
-}: {
-  readonly label: string;
-  readonly onCopied: () => void;
-  readonly onCopyFailed: () => void;
-  readonly openHref?: string | undefined;
-  readonly url: string;
-}) => {
-  const handleCopy = () => {
-    void (async () => {
-      if (navigator.clipboard === undefined) {
-        onCopyFailed();
-
-        return;
-      }
-
-      try {
-        await navigator.clipboard.writeText(url);
-        onCopied();
-      } catch {
-        onCopyFailed();
-      }
-    })();
-  };
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-kumo-subtle">{label}</span>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <code className="mq-inline-mono min-w-0 flex-1 truncate rounded-md border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-xs text-kumo-strong">
-          {url}
-        </code>
-        <div className="flex items-center gap-2">
-          <Button
-            className="max-sm:h-11 max-sm:flex-1 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-            icon={<CopyIcon />}
-            onClick={handleCopy}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Copy
-          </Button>
-          {openHref === undefined ? null : (
-            <LinkButton
-              className="max-sm:h-11 max-sm:flex-1 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-              href={openHref}
-              icon={<ArrowSquareOutIcon />}
-              rel="noopener noreferrer"
-              size="sm"
-              target="_blank"
-              variant="secondary"
-            >
-              Open
-            </LinkButton>
-          )}
-        </div>
-      </div>
-    </div>
-  );
 };
 
 interface PublicArchiveDraft {

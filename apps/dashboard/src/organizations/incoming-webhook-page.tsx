@@ -45,7 +45,6 @@ import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
-  CopyIcon,
   PlusIcon,
   WarningCircleIcon,
   XIcon,
@@ -53,6 +52,7 @@ import {
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { CopyableUrlRow } from "../layout/copyable-url-row.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -754,10 +754,11 @@ const ConnectionSection = ({
   nameRef,
   onAuthHeaderChange,
   onAuthModeChange,
-  onCopyUrl,
   onEnabledChange,
   onNameChange,
   onRotateClick,
+  onUrlCopied,
+  onUrlCopyFailed,
   rotateButtonRef,
 }: {
   readonly authHeader: string;
@@ -772,10 +773,11 @@ const ConnectionSection = ({
   readonly nameRef: React.RefObject<HTMLInputElement | null>;
   readonly onAuthHeaderChange: (value: string) => void;
   readonly onAuthModeChange: (mode: IncomingWebhookAuthMode) => void;
-  readonly onCopyUrl: () => Promise<void>;
   readonly onEnabledChange: (value: boolean) => void;
   readonly onNameChange: (value: string) => void;
   readonly onRotateClick: () => void;
+  readonly onUrlCopied: () => void;
+  readonly onUrlCopyFailed: () => void;
   readonly rotateButtonRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const nameId = useId();
@@ -820,23 +822,14 @@ const ConnectionSection = ({
         <span className="text-sm font-medium text-kumo-strong" id={urlId}>
           Endpoint URL
         </span>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div
-            aria-labelledby={urlId}
-            className="mq-inline-mono min-w-0 flex-1 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-kumo-strong"
-          >
-            <Breakable value={endpointUrl} />
-          </div>
-          <Button
-            className="shrink-0 max-sm:w-full max-sm:justify-center"
-            onClick={onCopyUrl}
-            type="button"
-            variant="secondary"
-          >
-            <CopyIcon aria-hidden="true" className="size-4" />
-            Copy URL
-          </Button>
-        </div>
+        <CopyableUrlRow
+          ariaLabelledBy={urlId}
+          breakable
+          copyLabel="Copy URL"
+          onCopied={onUrlCopied}
+          onCopyFailed={onUrlCopyFailed}
+          url={endpointUrl}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -2197,17 +2190,6 @@ const WebhookEditorForm = ({
               setErrors((prev) => ({ ...prev, authHeader: undefined }));
             }
           }}
-          onCopyUrl={async () => {
-            try {
-              await navigator.clipboard.writeText(webhook.endpointUrl);
-              toasts.add({ title: "Copied endpoint URL" });
-            } catch {
-              toasts.add({
-                description: "Copy the endpoint URL by hand instead.",
-                title: "Couldn’t reach the clipboard",
-              });
-            }
-          }}
           onEnabledChange={(nextEnabled) =>
             updateDraft({ enabled: nextEnabled })
           }
@@ -2219,6 +2201,16 @@ const WebhookEditorForm = ({
             }
           }}
           onRotateClick={() => rotateDialog.setOpen(true)}
+          onUrlCopied={() => {
+            toasts.add({ title: "Copied endpoint URL" });
+          }}
+          onUrlCopyFailed={() => {
+            toasts.add({
+              description: "Copy the endpoint URL by hand instead.",
+              title: "Couldn’t reach the clipboard",
+              tone: "warning",
+            });
+          }}
           rotateButtonRef={rotateButtonRef}
         />
 
