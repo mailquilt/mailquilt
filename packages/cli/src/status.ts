@@ -35,8 +35,10 @@ const probeOrgAccess = async (
     authenticated = true;
     listsCount = listsRes.data.length;
   } else if (isProbeFailureStatus(listsRes.status)) {
-    authenticated = false;
-    authError = listsRes.message;
+    if (authenticated === null) {
+      authenticated = false;
+      authError = listsRes.message;
+    }
   } else if (authenticated === null && listsRes.status === 403) {
     authenticated = true;
   }

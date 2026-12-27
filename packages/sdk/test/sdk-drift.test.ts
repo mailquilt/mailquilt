@@ -275,4 +275,60 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       ].join("\n"),
     });
   });
+
+  it("parenthesizes nested union and intersection composite schemas", () => {
+    const synthetic: OpenApiDocument = {
+      components: {
+        schemas: {
+          AllOfWithAnyOf: {
+            allOf: [
+              { type: "string" },
+              { anyOf: [{ type: "number" }, { type: "boolean" }] },
+            ],
+          },
+          AnyOfWithAllOf: {
+            anyOf: [
+              { allOf: [{ type: "string" }, { type: "number" }] },
+              { type: "boolean" },
+            ],
+          },
+        },
+      },
+      openapi: "3.1.0",
+      paths: {
+        "/api/test": {
+          get: {
+            operationId: "templates.list",
+            responses: {
+              "200": {
+                content: {
+                  "application/json": {
+                    schema: {
+                      properties: {
+                        a: { $ref: "#/components/schemas/AllOfWithAnyOf" },
+                        b: { $ref: "#/components/schemas/AnyOfWithAllOf" },
+                      },
+                      type: "object",
+                    },
+                  },
+                },
+                description: "OK",
+              },
+            },
+            security: [{ bearerAuth: [] }],
+            tags: ["templates"],
+          },
+        },
+      },
+    };
+
+    const generated = generateSdkFromSpec(synthetic);
+
+    expect(generated.typesSource).toContain(
+      "export type AllOfWithAnyOf = string & (number | boolean);"
+    );
+    expect(generated.typesSource).toContain(
+      "export type AnyOfWithAllOf = (string & number) | boolean;"
+    );
+  });
 });

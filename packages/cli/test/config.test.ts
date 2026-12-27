@@ -339,11 +339,32 @@ describe("mailquilt config", () => {
         dirLinkExit: EXIT_CODES.ERROR,
         inodeReplaced: true,
         outsideIntact: "untouched\n",
-        readLinkExit: EXIT_CODES.ERROR,
+        readLinkExit: EXIT_CODES.USAGE,
         replaceExit: EXIT_CODES.OK,
         writeLinkExit: EXIT_CODES.ERROR,
         writeLinkHasNoStack: true,
       });
+    } finally {
+      rmSync(tempHome, { force: true, recursive: true });
+    }
+  });
+
+  it("exits with usage error in config show when auth config cannot be resolved", async () => {
+    const tempHome = mkdtempSync(path.join(tmpdir(), "mq-cli-cfg-usage-"));
+
+    try {
+      const badConfigPath = path.join(tempHome, "bad.json");
+
+      writeFileSync(badConfigPath, "{not-json", "utf-8");
+
+      const showIo = createTestIo({ cwd: tempHome, homeDir: tempHome });
+
+      const showExit = await runCli(
+        ["config", "show", "--config", badConfigPath],
+        showIo.io
+      );
+
+      expect(showExit).toBe(EXIT_CODES.USAGE);
     } finally {
       rmSync(tempHome, { force: true, recursive: true });
     }

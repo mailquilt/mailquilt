@@ -1,6 +1,11 @@
 import { isStringValue } from "./json.ts";
 
-/** Canonical HTTP headers sent by Mailquilt Outbound Webhooks. @public */
+/**
+ * Canonical Mailquilt webhook HTTP header names. Outbound Webhooks send
+ * `deliveryId`, `event`, and `signature`; `timestamp` is used by split-header
+ * inbound SMTP feedback webhooks and CLI verification.
+ * @public
+ */
 export const MAILQUILT_WEBHOOK_HEADERS = {
   deliveryId: "x-mailquilt-delivery-id",
   event: "x-mailquilt-event",
@@ -272,6 +277,12 @@ export const signWebhookPayload = async (input: {
   }
 
   const timestamp = String(timestampSeconds);
+
+  if (!TIMESTAMP_PATTERN.test(timestamp)) {
+    throw new Error(
+      "timestampSeconds must be a Unix timestamp in seconds (at most 12 digits)."
+    );
+  }
 
   const macBytes = await computeHmacBytes(
     input.secret,

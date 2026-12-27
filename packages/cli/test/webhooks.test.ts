@@ -6,15 +6,38 @@ import { describe, expect, it } from "vitest";
 
 import { runCli } from "../src/cli.ts";
 import { EXIT_CODES } from "../src/constants.ts";
-import { isJsonObject, parseJsonText } from "../src/json.ts";
+import { isJsonObject, isJsonString, parseJsonText } from "../src/json.ts";
 import { startWebhookListener } from "../src/webhooks/commands.ts";
 import {
+  MAILQUILT_DELIVERY_ID_HEADER,
   MAILQUILT_SIGNATURE_HEADER,
   MAILQUILT_TIMESTAMP_HEADER,
   signMailquiltWebhook,
   verifyWebhookSignature,
 } from "../src/webhooks/signatures.ts";
 import { createTestIo } from "./helpers.ts";
+
+const TEST_WEBHOOK_URL = "http://127.0.0.1:4040/hooks";
+const ignoreLog = () => null;
+
+const summarizeTriggerCapture = (
+  firstTarget:
+    | {
+        readonly body: string;
+        readonly deliveryId: string | null;
+        readonly signature: string | null;
+        readonly timestamp: string | null;
+      }
+    | undefined,
+  thirdTarget: { readonly body: string } | undefined
+) => ({
+  replayedBodyMatches: thirdTarget?.body === firstTarget?.body,
+  targetBodyHasRecipient:
+    firstTarget?.body.includes("bounced@example.com") ?? false,
+  targetHasDeliveryId: firstTarget?.deliveryId !== null,
+  targetHasSplitV1Sig: /^v1=[0-9a-f]{64}$/u.test(firstTarget?.signature ?? ""),
+  targetHasTimestamp: /^\d{1,12}$/u.test(firstTarget?.timestamp ?? ""),
+});
 
 describe("mailquilt webhooks listen & trigger", () => {
   it("verifies canonical single-header and legacy two-header HMAC-SHA256 webhook signatures", () => {
@@ -91,6 +114,7 @@ describe("mailquilt webhooks listen & trigger", () => {
 
     const receivedByTarget: {
       readonly body: string;
+      readonly deliveryId: string | null;
       readonly signature: string | null;
       readonly timestamp: string | null;
     }[] = [];
@@ -101,6 +125,7 @@ describe("mailquilt webhooks listen & trigger", () => {
 
         receivedByTarget.push({
           body,
+          deliveryId: request.headers.get(MAILQUILT_DELIVERY_ID_HEADER),
           signature: request.headers.get(MAILQUILT_SIGNATURE_HEADER),
           timestamp: request.headers.get(MAILQUILT_TIMESTAMP_HEADER),
         });
@@ -176,6 +201,8 @@ describe("mailquilt webhooks listen & trigger", () => {
         { method: "POST" }
       );
 
+      const [firstTarget, , thirdTarget] = receivedByTarget;
+
       expect({
         authHeaderStatus: authHeaderResponse.status,
         deliveryEventType: firstDelivery?.eventType,
@@ -187,20 +214,13 @@ describe("mailquilt webhooks listen & trigger", () => {
         leakedSecretInListener: listenerStdout.includes(secret),
         leakedSecretInTrigger: triggerIo.getStdout().includes(secret),
         listenerStderr,
-        replayedBodyMatches:
-          receivedByTarget[2]?.body === receivedByTarget[0]?.body,
         replayStatus: replayResponse.status,
-        targetBodyHasRecipient:
-          receivedByTarget[0]?.body.includes("bounced@example.com") ?? false,
         targetCount: receivedByTarget.length,
-        targetHasCanonicalSig: /^t=\d+,v1=[0-9a-f]{64}$/u.test(
-          receivedByTarget[0]?.signature ?? ""
-        ),
-        targetHasTimestamp: receivedByTarget[0]?.timestamp !== null,
         triggerExit,
         triggerOk: triggerSummary?.ok,
         triggerSigned: triggerSummary?.signed,
         triggerStatus: triggerSummary?.status,
+        ...summarizeTriggerCapture(firstTarget, thirdTarget),
       }).toStrictEqual({
         authHeaderStatus: 200,
         deliveryEventType: "hard-bounce",
@@ -215,8 +235,9 @@ describe("mailquilt webhooks listen & trigger", () => {
         replayStatus: 200,
         targetBodyHasRecipient: true,
         targetCount: 3,
-        targetHasCanonicalSig: true,
-        targetHasTimestamp: false,
+        targetHasDeliveryId: false,
+        targetHasSplitV1Sig: true,
+        targetHasTimestamp: true,
         triggerExit: EXIT_CODES.OK,
         triggerOk: true,
         triggerSigned: true,
@@ -329,6 +350,149 @@ describe("mailquilt webhooks listen & trigger", () => {
         remoteReplayExit: EXIT_CODES.USAGE,
         remoteReplayMentionsLoopback: true,
         triggerExit: EXIT_CODES.OK,
+      });
+    } finally {
+      await listener.stop();
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  it("emits production Outbound Webhook envelope and delivery-id header for non-bounce trigger events", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-wh-out-"));
+
+    try {
+      let capturedHeaders = new Headers();
+      let capturedBody = "";
+
+      const spyImpl = async (
+        input: Request | string | URL,
+        init?: RequestInit
+      ) => {
+        const request =
+          input instanceof Request
+            ? new Request(input, init)
+            : new Request(String(input), init);
+
+        capturedHeaders = new Headers(request.headers);
+        capturedBody = await request.text();
+
+        return Response.json({ ok: true }, { status: 200 });
+      };
+
+      // SAFETY: Mock fetch satisfies the fetch signature for outbound webhook trigger tests.
+      const spyFetch = spyImpl as typeof fetch;
+
+      const triggerIo = createTestIo({
+        cwd: tempDir,
+        fetchImpl: spyFetch,
+        homeDir: tempDir,
+      });
+
+      const exitCode = await runCli(
+        [
+          "webhooks",
+          "trigger",
+          "contact.created",
+          "--forward",
+          TEST_WEBHOOK_URL,
+          "--secret",
+          "whsec_cccc_cccc_cccc",
+          "--org",
+          "org_01h455vb4pex5vsknk084sn02q",
+        ],
+        triggerIo.io
+      );
+
+      const parsed = parseJsonText(capturedBody);
+
+      const envelope =
+        parsed.ok && isJsonObject(parsed.value) ? parsed.value : null;
+
+      expect({
+        envelopeEvent: envelope?.event,
+        envelopeHasData: envelope !== null && isJsonObject(envelope.data),
+        envelopeHasOccurredAt: isJsonString(envelope?.occurredAt),
+        envelopeIdMatchesHeader:
+          envelope?.id === capturedHeaders.get(MAILQUILT_DELIVERY_ID_HEADER),
+        envelopeOrgId: envelope?.organizationId,
+        exitCode,
+        hasCombinedSig: /^t=\d+,v1=[0-9a-f]{64}$/u.test(
+          capturedHeaders.get(MAILQUILT_SIGNATURE_HEADER) ?? ""
+        ),
+        hasDeliveryId:
+          capturedHeaders.get(MAILQUILT_DELIVERY_ID_HEADER) !== null,
+        hasSplitTimestamp:
+          capturedHeaders.get(MAILQUILT_TIMESTAMP_HEADER) !== null,
+      }).toStrictEqual({
+        envelopeEvent: "contact.created",
+        envelopeHasData: true,
+        envelopeHasOccurredAt: true,
+        envelopeIdMatchesHeader: true,
+        envelopeOrgId: "org_01h455vb4pex5vsknk084sn02q",
+        exitCode: EXIT_CODES.OK,
+        hasCombinedSig: true,
+        hasDeliveryId: true,
+        hasSplitTimestamp: false,
+      });
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  it("rejects cross-origin replay requests and non-digit --port values", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-wh-replay-sec-"));
+
+    const listener = startWebhookListener({
+      fetchImpl: fetch,
+      forwardUrl: "http://127.0.0.1:1/never",
+      host: "127.0.0.1",
+      json: true,
+      port: 0,
+      replayEnabled: true,
+      stderr: ignoreLog,
+      stdout: ignoreLog,
+    });
+
+    try {
+      const badOriginRes = await fetch(`${listener.url}/__mailquilt/replay`, {
+        headers: { Origin: "https://evil.example" },
+        method: "POST",
+      });
+
+      const badSiteRes = await fetch(`${listener.url}/__mailquilt/replay`, {
+        headers: { "Sec-Fetch-Site": "cross-site" },
+        method: "POST",
+      });
+
+      const badHostRes = await fetch(`${listener.url}/__mailquilt/replay`, {
+        headers: { Host: "evil.example:4040" },
+        method: "POST",
+      });
+
+      const emptyPortIo = createTestIo({ cwd: tempDir, homeDir: tempDir });
+      const hexPortIo = createTestIo({ cwd: tempDir, homeDir: tempDir });
+      const sciPortIo = createTestIo({ cwd: tempDir, homeDir: tempDir });
+
+      const [emptyPortExit, hexPortExit, sciPortExit] = await Promise.all([
+        runCli(["webhooks", "listen", "--port", "   "], emptyPortIo.io),
+        runCli(["webhooks", "listen", "--port", "0x10"], hexPortIo.io),
+        runCli(["webhooks", "listen", "--port", "1e3"], sciPortIo.io),
+      ]);
+
+      expect({
+        badHostStatus: badHostRes.status,
+        badOriginStatus: badOriginRes.status,
+        badSiteStatus: badSiteRes.status,
+        emptyPortExit,
+        hexPortExit,
+        sciPortExit,
+      }).toStrictEqual({
+        badHostStatus: 403,
+        badOriginStatus: 403,
+        badSiteStatus: 403,
+        emptyPortExit: EXIT_CODES.USAGE,
+        hexPortExit: EXIT_CODES.USAGE,
+        sciPortExit: EXIT_CODES.USAGE,
       });
     } finally {
       await listener.stop();

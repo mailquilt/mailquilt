@@ -50,7 +50,7 @@ export interface LocalTemplate {
   readonly dirName: string;
   readonly dirPath: string;
   readonly document: JsonObject | null;
-  readonly html: string;
+  readonly html: string | null;
   readonly markdown: string | null;
   readonly metadata: LocalTemplateMetadata;
   readonly mjml: string | null;
@@ -121,7 +121,7 @@ const normalizeOptionalSubject = (subject: string | null | undefined) => {
 const computeTemplateSha256 = (input: {
   readonly document: JsonObject | null;
   readonly format: TemplateFormat;
-  readonly html: string;
+  readonly html: string | null;
   readonly markdown: string | null;
   readonly mjml: string | null;
   readonly name: string;
@@ -756,15 +756,21 @@ const readBodyFiles = (
 ) => {
   const htmlPath = path.join(dirPath, "body.html");
   const htmlStat = assertNotSymlink(htmlPath);
+  let html: string | null;
 
   if (htmlStat === null) {
-    return {
-      error: `${dirPath}: missing required body.html file.`,
-      ok: false as const,
-    };
+    if (format !== "markdown") {
+      return {
+        error: `${dirPath}: missing required body.html file.`,
+        ok: false as const,
+      };
+    }
+
+    html = null;
+  } else {
+    html = readFileNoFollow(rootDir, htmlPath);
   }
 
-  const html = readFileNoFollow(rootDir, htmlPath);
   const mjmlPath = path.join(dirPath, "body.mjml");
   const mjmlStat = assertNotSymlink(mjmlPath);
   let mjml: string | null = null;

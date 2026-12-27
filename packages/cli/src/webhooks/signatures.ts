@@ -7,14 +7,23 @@ import {
   parseJsonText,
 } from "../json.ts";
 
+/** Request header carrying the unique delivery ID for a Mailquilt Outbound Webhook. */
+export const MAILQUILT_DELIVERY_ID_HEADER = "x-mailquilt-delivery-id";
+
 /** Request header carrying the Unix timestamp (seconds) signed with a Mailquilt webhook body. */
 export const MAILQUILT_TIMESTAMP_HEADER = "x-mailquilt-timestamp";
 
-/** Request header carrying the HMAC-SHA-256 signature (`v1=<64-hex>`). */
+/** Request header carrying the HMAC-SHA-256 signature (`v1=<64-hex>` or `t=<unix>,v1=<64-hex>`). */
 export const MAILQUILT_SIGNATURE_HEADER = "x-mailquilt-signature";
 
 /** Request header naming the webhook event type. */
 export const MAILQUILT_EVENT_HEADER = "x-mailquilt-event";
+
+/** Returns true when `eventType` is an inbound SMTP feedback event verified at `/api/webhooks/smtp`. */
+export const isSmtpFeedbackEvent = (eventType: string) =>
+  eventType === "hard-bounce" ||
+  eventType === "soft-bounce" ||
+  eventType === "complaint";
 
 const DEFAULT_MAX_SKEW_SECONDS = 900;
 const TIMESTAMP_PATTERN = /^\d{1,12}$/u;
@@ -49,7 +58,7 @@ const timingSafeHexEqual = (expectedHex: string, actualHex: string) => {
   return timingSafeEqual(expected, actual);
 };
 
-/** Computes a canonical Mailquilt `t=<unix>,v1=<hex>` HMAC-SHA256 signature over `${timestamp}.${rawBody}`. */
+/** Computes Mailquilt HMAC-SHA-256 signatures over `${timestamp}.${rawBody}` (combined and split `v1=`). */
 export const signMailquiltWebhook = (
   secret: string,
   rawBody: string,
@@ -64,6 +73,7 @@ export const signMailquiltWebhook = (
   return {
     signature: `t=${timestamp},v1=${digest}`,
     timestamp,
+    v1Signature: `v1=${digest}`,
   };
 };
 
@@ -371,17 +381,15 @@ export const inferWebhookEventType = (headers: Headers, rawBody: string) => {
 
 /** Builds a realistic Mailquilt test webhook payload for `mailquilt webhooks trigger`. */
 export const buildSyntheticWebhookPayload = (input: {
+  readonly deliveryId?: string | undefined;
   readonly eventType: string;
+  readonly organizationId?: string | undefined;
   readonly recipient: string;
 }) => {
   const eventId = `evt_test_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
-  const timestamp = new Date().toISOString();
+  const occurredAt = new Date().toISOString();
 
-  if (
-    input.eventType === "hard-bounce" ||
-    input.eventType === "soft-bounce" ||
-    input.eventType === "complaint"
-  ) {
+  if (isSmtpFeedbackEvent(input.eventType)) {
     return {
       events: [
         {
@@ -400,8 +408,9 @@ export const buildSyntheticWebhookPayload = (input: {
       messageId: `<${eventId}@mailquilt.local>`,
       source: "mailquilt-cli-trigger",
     },
-    id: eventId,
-    timestamp,
-    type: input.eventType,
+    event: input.eventType,
+    id: input.deliveryId ?? eventId,
+    occurredAt,
+    organizationId: input.organizationId ?? "org_00000000000000000000000000",
   };
 };

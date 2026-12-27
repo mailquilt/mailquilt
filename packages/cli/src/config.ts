@@ -495,7 +495,7 @@ const runConfigShow = (globalFlags: GlobalFlags, io: CliIo) => {
   if (!resolved.ok) {
     io.stderr(`Error: ${resolved.error}\n`);
 
-    return EXIT_CODES.ERROR;
+    return EXIT_CODES.USAGE;
   }
 
   const { config } = resolved;
