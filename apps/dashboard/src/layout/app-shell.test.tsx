@@ -877,7 +877,7 @@ describe("app shell", () => {
     ).toBeNull();
   });
 
-  it("shows the Instance footer row with full patch version for self-hosted admins, omits it when up-to-date or dismissed, and hides it from non-admins", async () => {
+  it("omits a permanent Instance link from the sidebar footer and surfaces self-hosted updates on AccountMenu", async () => {
     const adminSession = {
       ...SESSION,
       user: { ...SESSION.user, instanceAdmin: true },
@@ -923,36 +923,24 @@ describe("app shell", () => {
       )
     );
 
-    renderShell({ initialEntries: ["/instance"] });
+    renderShell({ initialEntries: ["/"] });
 
-    const instanceLink = await screen.findByRole("link", {
-      name: "Instance, version 0.10.0 available",
+    const accountTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
     });
 
     expect({
-      active: Object.hasOwn(instanceLink.dataset, "active"),
       hasOldSidebarNotice: screen.queryByLabelText("Update available") !== null,
-      href: instanceLink.getAttribute("href"),
-      text: instanceLink.textContent,
+      hasPermanentInstanceLink:
+        screen.queryByRole("link", { name: /^Instance/u }) !== null,
+      hasUpdatePip: accountTrigger.querySelector("[data-update-pip]") !== null,
     }).toStrictEqual({
-      active: true,
       hasOldSidebarNotice: false,
-      href: "/instance",
-      text: "Instance0.10.0",
+      hasPermanentInstanceLink: false,
+      hasUpdatePip: true,
     });
 
     cleanup();
-    localStorage.setItem("mailquilt.dismissedUpdateVersion", "0.10.0");
-    renderShell({ initialEntries: ["/"] });
-
-    const dismissedInstanceLink = await screen.findByRole("link", {
-      name: "Instance",
-    });
-
-    expect(dismissedInstanceLink.textContent).toBe("Instance");
-
-    cleanup();
-    localStorage.clear();
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(adminSession)),
       instanceStatusHandler(),
@@ -971,12 +959,56 @@ describe("app shell", () => {
 
     renderShell({ initialEntries: ["/"] });
 
-    const upToDateLink = await screen.findByRole("link", { name: "Instance" });
-
-    expect(upToDateLink.textContent).toBe("Instance");
+    await screen.findByRole("link", { name: "Settings" });
+    expect(screen.queryByRole("link", { name: /^Instance/u })).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Account: Ada, ada@example.com" })
+        .querySelector("[data-update-pip]")
+    ).toBeNull();
   });
 
-  it("keeps the Instance update accessible in the collapsed desktop sidebar and mobile navigation drawer", async () => {
+  it("omits footerNav when an instance admin has no organization and still opens /instance from AccountMenu", async () => {
+    const adminSession = {
+      ...SESSION,
+      user: { ...SESSION.user, instanceAdmin: true },
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(adminSession)),
+      instanceStatusHandler(),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      organizationsHandler([]),
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        })
+      )
+    );
+
+    const router = renderShell({ initialEntries: ["/"] });
+
+    const accountTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
+    });
+
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Instance/u })).toBeNull();
+
+    fireEvent.click(accountTrigger);
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Instance settings (update 0.10.0 available)",
+      })
+    );
+
+    await expect.poll(() => router.state.location.pathname).toBe("/instance");
+  });
+
+  it("keeps the AccountMenu update indicator accessible in the collapsed desktop sidebar and mobile navigation drawer", async () => {
     const adminSession = {
       ...SESSION,
       user: { ...SESSION.user, instanceAdmin: true },
@@ -1002,17 +1034,17 @@ describe("app shell", () => {
     server.use(...adminUpdateHandlers);
     renderShell({ initialEntries: ["/"] });
 
-    await screen.findByRole("link", {
-      name: "Instance, version 0.10.0 available",
+    await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
 
-    const collapsedLink = screen.getByRole("link", {
-      name: "Instance, version 0.10.0 available",
+    const collapsedTrigger = screen.getByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
     });
 
-    expect(collapsedLink.getAttribute("href")).toBe("/instance");
+    expect(collapsedTrigger.querySelector("[data-update-pip]")).not.toBeNull();
 
     cleanup();
     window.happyDOM?.setViewport({ height: 844, width: 390 });
@@ -1023,12 +1055,21 @@ describe("app shell", () => {
 
     fireEvent.click(menu);
 
-    const mobileInstanceLink = await screen.findByRole("link", {
-      name: "Instance, version 0.10.0 available",
+    const mobileAccountTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
     });
 
-    expect(mobileInstanceLink.textContent).toContain("0.10.0");
-    fireEvent.click(mobileInstanceLink);
+    expect(
+      mobileAccountTrigger.querySelector("[data-update-pip]")
+    ).not.toBeNull();
+    fireEvent.click(mobileAccountTrigger);
+
+    const mobileInstanceItem = await screen.findByRole("menuitem", {
+      name: "Instance settings (update 0.10.0 available)",
+    });
+
+    expect(mobileInstanceItem.textContent).toContain("0.10.0");
+    fireEvent.click(mobileInstanceItem);
 
     await expect.poll(() => router.state.location.pathname).toBe("/instance");
     await expect.poll(() => menu.getAttribute("aria-expanded")).toBe("false");

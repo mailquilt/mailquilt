@@ -17,6 +17,10 @@ import {
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import {
+  instanceStatusHandler,
+  instanceUpdateHandler,
+} from "../layout/app.fixture.ts";
 import { RouterLink } from "../layout/router-link.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
@@ -72,6 +76,7 @@ describe("account menu", () => {
     ).toBeNull();
 
     cleanup();
+    server.use(instanceStatusHandler(), instanceUpdateHandler());
     const router = renderAccountMenu({ instanceAdmin: true });
     fireEvent.click(
       await screen.findByRole("button", {
@@ -178,5 +183,199 @@ describe("account menu", () => {
     );
 
     expect(menu.contains(errorNode)).toBeFalsy();
+  });
+
+  it("shows the avatar update pip and menu version badge for self-hosted admins with an undismissed update", async () => {
+    server.use(
+      instanceStatusHandler(),
+      instanceUpdateHandler({
+        currentVersion: "0.9.0",
+        latestVersion: "0.10.0",
+        releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+        updateAvailable: true,
+      })
+    );
+
+    renderAccountMenu({ instanceAdmin: true });
+
+    const adminTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
+    });
+
+    const pip = adminTrigger.querySelector("[data-update-pip]");
+
+    fireEvent.click(adminTrigger);
+
+    const menu = await screen.findByRole("menu");
+
+    const instanceItem = within(menu).getByRole("menuitem", {
+      name: "Instance settings (update 0.10.0 available)",
+    });
+
+    expect({
+      href: instanceItem.getAttribute("href"),
+      pipAriaHidden: pip?.getAttribute("aria-hidden"),
+      text: instanceItem.textContent,
+    }).toStrictEqual({
+      href: "/instance",
+      pipAriaHidden: "true",
+      text: "Instance settings0.10.0",
+    });
+
+    cleanup();
+    renderAccountMenu({ instanceAdmin: true, sidebarOpen: false });
+
+    const collapsedTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
+    });
+
+    fireEvent.click(collapsedTrigger);
+
+    const collapsedMenu = await screen.findByRole("menu");
+
+    const collapsedInstanceItem = within(collapsedMenu).getByRole("menuitem", {
+      name: "Instance settings (update 0.10.0 available)",
+    });
+
+    expect({
+      collapsedHasTriggerPip:
+        collapsedTrigger.querySelector("[data-update-pip]") !== null,
+      collapsedMenuHasPip:
+        collapsedMenu.querySelector("[data-update-pip]") !== null,
+      collapsedText: collapsedInstanceItem.textContent,
+    }).toStrictEqual({
+      collapsedHasTriggerPip: true,
+      collapsedMenuHasPip: false,
+      collapsedText: "Instance settings0.10.0",
+    });
+  });
+
+  it("hides the update indicator for non-admins, hosted admins, dismissed versions, and up-to-date installs", async () => {
+    let updateRequested = false;
+
+    server.use(
+      instanceStatusHandler(),
+      http.get("*/api/instance/update", () => {
+        updateRequested = true;
+
+        return HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        });
+      })
+    );
+
+    renderAccountMenu({ instanceAdmin: false });
+
+    const nonAdminTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com",
+    });
+
+    expect({
+      hasPip: nonAdminTrigger.querySelector("[data-update-pip]") !== null,
+      updateRequested,
+    }).toStrictEqual({
+      hasPip: false,
+      updateRequested: false,
+    });
+
+    cleanup();
+    server.use(
+      instanceStatusHandler({ hosted: true }),
+      http.get("*/api/instance/update", () => {
+        updateRequested = true;
+
+        return HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        });
+      })
+    );
+
+    renderAccountMenu({ instanceAdmin: true });
+
+    const hostedTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com",
+    });
+
+    await expect
+      .poll(() => ({
+        hasPip: hostedTrigger.querySelector("[data-update-pip]") !== null,
+        updateRequested,
+      }))
+      .toStrictEqual({
+        hasPip: false,
+        updateRequested: false,
+      });
+
+    cleanup();
+    localStorage.setItem("mailquilt.dismissedUpdateVersion", "0.10.0");
+    server.use(
+      instanceStatusHandler(),
+      instanceUpdateHandler({
+        currentVersion: "0.9.0",
+        latestVersion: "0.10.0",
+        releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+        updateAvailable: true,
+      })
+    );
+
+    renderAccountMenu({ instanceAdmin: true });
+
+    const dismissedTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com",
+    });
+
+    fireEvent.click(dismissedTrigger);
+
+    const dismissedItem = within(await screen.findByRole("menu")).getByRole(
+      "menuitem",
+      { name: "Instance settings" }
+    );
+
+    expect({
+      hasPip: dismissedTrigger.querySelector("[data-update-pip]") !== null,
+      text: dismissedItem.textContent,
+    }).toStrictEqual({
+      hasPip: false,
+      text: "Instance settings",
+    });
+
+    cleanup();
+    localStorage.clear();
+    server.use(
+      instanceStatusHandler(),
+      instanceUpdateHandler({
+        currentVersion: "0.10.0",
+        latestVersion: "0.10.0",
+        releaseUrl: null,
+        updateAvailable: false,
+      })
+    );
+
+    renderAccountMenu({ instanceAdmin: true });
+
+    const upToDateTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com",
+    });
+
+    fireEvent.click(upToDateTrigger);
+
+    const upToDateItem = within(await screen.findByRole("menu")).getByRole(
+      "menuitem",
+      { name: "Instance settings" }
+    );
+
+    expect({
+      hasPip: upToDateTrigger.querySelector("[data-update-pip]") !== null,
+      text: upToDateItem.textContent,
+    }).toStrictEqual({
+      hasPip: false,
+      text: "Instance settings",
+    });
   });
 });

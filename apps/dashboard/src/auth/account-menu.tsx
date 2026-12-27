@@ -7,6 +7,7 @@ import {
   LockSimpleIcon,
   SignOutIcon,
 } from "../icons/icons.tsx";
+import { useAvailableUpdate } from "../instance/update-available-banner.tsx";
 import type { Account } from "../layout/session-gates.tsx";
 import { useProblemToast } from "../layout/toast.tsx";
 import { clearOrganizationForReauth } from "../organizations/organizations.tsx";
@@ -60,9 +61,22 @@ const initialsOf = (account: Account) => {
   return `${first}${last}`.toUpperCase();
 };
 
-const AccountAvatar = ({ account }: { account: Account }) => (
-  <span aria-hidden="true" className="mq-avatar">
-    {initialsOf(account)}
+const AccountAvatar = ({
+  account,
+  showUpdatePip = false,
+}: {
+  account: Account;
+  showUpdatePip?: boolean;
+}) => (
+  <span aria-hidden="true" className="relative inline-flex shrink-0">
+    <span className="mq-avatar">{initialsOf(account)}</span>
+    {showUpdatePip ? (
+      <span
+        aria-hidden="true"
+        className="absolute -top-0.5 -right-0.5 size-1.5 rounded-quilt bg-(--mq-accent) ring-2 ring-(--mq-frame) group-hover/account:ring-(--mq-frame-active) group-data-[popup-open]/account:ring-(--mq-frame-active)"
+        data-update-pip=""
+      />
+    ) : null}
   </span>
 );
 
@@ -98,6 +112,13 @@ export const AccountMenu = ({ account }: { account: Account }) => {
   const { isMobile, state } = useSidebar();
   const besideCollapsedSidebar = !isMobile && state === "collapsed";
   const signOutProblem = useProblemToast("account-sign-out");
+  const { available } = useAvailableUpdate(account.instanceAdmin);
+  const latestVersion = available?.latestVersion ?? null;
+
+  const triggerLabel =
+    latestVersion === null
+      ? `Account: ${account.name}, ${account.email}`
+      : `Account: ${account.name}, ${account.email} (update ${latestVersion} available)`;
 
   const signOut = useMutation({
     mutationFn: async () => {
@@ -120,10 +141,13 @@ export const AccountMenu = ({ account }: { account: Account }) => {
   return (
     <DropdownMenu>
       <DropdownMenu.Trigger
-        aria-label={`Account: ${account.name}, ${account.email}`}
-        className="mq-frame-button"
+        aria-label={triggerLabel}
+        className="mq-frame-button group/account"
       >
-        <AccountAvatar account={account} />
+        <AccountAvatar
+          account={account}
+          showUpdatePip={latestVersion !== null}
+        />
         {besideCollapsedSidebar ? null : <AccountName account={account} />}
         <CaretUpDownIcon
           aria-hidden="true"
@@ -160,8 +184,29 @@ export const AccountMenu = ({ account }: { account: Account }) => {
           Account security
         </DropdownMenu.Item>
         {account.instanceAdmin ? (
-          <DropdownMenu.Item href="/instance" icon={GearSixIcon}>
-            Instance settings
+          <DropdownMenu.Item
+            aria-label={
+              latestVersion === null
+                ? undefined
+                : `Instance settings (update ${latestVersion} available)`
+            }
+            href="/instance"
+            icon={GearSixIcon}
+          >
+            {latestVersion === null ? (
+              "Instance settings"
+            ) : (
+              <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                <span className="truncate">Instance settings</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-kumo-strong tabular-nums">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-quilt bg-(--mq-accent)"
+                  />
+                  {latestVersion}
+                </span>
+              </span>
+            )}
           </DropdownMenu.Item>
         ) : null}
         <DropdownMenu.Separator />
