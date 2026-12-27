@@ -1164,7 +1164,7 @@ const OutboundDeliveriesView = ({
     PageCursor<OutboundWebhookDeliveryId> | undefined
   >(undefined);
 
-  const [pageStart, setPageStart] = useState(0);
+  const [pageRange, setPageRange] = useState({ previousStart: 0, start: 0 });
 
   const filter = useMemo(
     () => ({
@@ -1239,7 +1239,10 @@ const OutboundDeliveriesView = ({
               if (Predicate.isString(value)) {
                 setSelectedEndpoint(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedEndpoint}
@@ -1263,7 +1266,10 @@ const OutboundDeliveriesView = ({
               if (Predicate.isString(value)) {
                 setSelectedStatus(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedStatus}
@@ -1310,15 +1316,21 @@ const OutboundDeliveriesView = ({
                 next={page.nextCursor}
                 onPage={(nextPage) => {
                   setCursor(nextPage);
-                  setPageStart((current) =>
-                    "after" in nextPage
-                      ? current + page.deliveries.length
-                      : Math.max(0, current - PAGE_SIZE)
-                  );
+                  setPageRange((current) => ({
+                    previousStart: current.start,
+                    start:
+                      "after" in nextPage
+                        ? current.start + page.deliveries.length
+                        : Math.max(0, current.start - PAGE_SIZE),
+                  }));
                 }}
                 previous={page.prevCursor}
                 shown={page.deliveries.length}
-                start={pageStart}
+                start={
+                  query.isPlaceholderData
+                    ? pageRange.previousStart
+                    : pageRange.start
+                }
                 total={page.total}
                 totalCapped={page.totalCapped}
               />
@@ -1545,7 +1557,7 @@ const ProviderWebhooksView = ({
     PageCursor<ProviderWebhookDeliveryId> | undefined
   >(undefined);
 
-  const [pageStart, setPageStart] = useState(0);
+  const [pageRange, setPageRange] = useState({ previousStart: 0, start: 0 });
 
   const filter = useMemo(
     () => ({
@@ -1624,7 +1636,10 @@ const ProviderWebhooksView = ({
               if (Predicate.isString(value)) {
                 setSelectedProvider(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedProvider}
@@ -1648,7 +1663,10 @@ const ProviderWebhooksView = ({
               if (Predicate.isString(value)) {
                 setSelectedStatus(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedStatus}
@@ -1695,15 +1713,21 @@ const ProviderWebhooksView = ({
                 next={page.nextCursor}
                 onPage={(nextPage) => {
                   setCursor(nextPage);
-                  setPageStart((current) =>
-                    "after" in nextPage
-                      ? current + page.deliveries.length
-                      : Math.max(0, current - PAGE_SIZE)
-                  );
+                  setPageRange((current) => ({
+                    previousStart: current.start,
+                    start:
+                      "after" in nextPage
+                        ? current.start + page.deliveries.length
+                        : Math.max(0, current.start - PAGE_SIZE),
+                  }));
                 }}
                 previous={page.prevCursor}
                 shown={page.deliveries.length}
-                start={pageStart}
+                start={
+                  query.isPlaceholderData
+                    ? pageRange.previousStart
+                    : pageRange.start
+                }
                 total={page.total}
                 totalCapped={page.totalCapped}
               />

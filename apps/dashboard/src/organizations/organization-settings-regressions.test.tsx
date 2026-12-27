@@ -92,4 +92,28 @@ describe("Organization settings regressions", () => {
     });
     expect(accentInput.getAttribute("aria-invalid")).toBeNull();
   });
+
+  it("targets the true social link row when an earlier row is blank (S28-7)", async () => {
+    server.use(organizationsHandler([ACME]));
+
+    renderWithOrganizations(<BrandKitTab organization={ADMIN_ORG} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add link" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+
+    const secondLabel = screen.getByLabelText("Social link 2 label");
+    const secondUrl = screen.getByLabelText("Social link 2 URL");
+
+    fireEvent.change(secondLabel, { target: { value: "Website" } });
+    fireEvent.change(secondUrl, {
+      target: { value: "http://insecure.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save brand kit" }));
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Social link 2 URL:");
+    expect(secondUrl.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(secondUrl);
+  });
 });

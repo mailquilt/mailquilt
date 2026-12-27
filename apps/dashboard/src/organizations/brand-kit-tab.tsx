@@ -76,7 +76,8 @@ const readIssueSegment = (
 };
 
 const formatIssueFieldAndLabel = (
-  path: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined
+  path: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined,
+  socialLinkDraftIndices: readonly number[]
 ) => {
   if (path === undefined || path.length === 0) {
     return { field: null, label: null } satisfies {
@@ -109,9 +110,11 @@ const formatIssueFieldAndLabel = (
     const leaf = readIssueSegment(path[2]);
 
     if (Predicate.isNumber(index) && (leaf === "label" || leaf === "url")) {
+      const draftIndex = socialLinkDraftIndices[index] ?? index;
+
       return {
-        field: `socialLinks.${index}.${leaf}`,
-        label: `Social link ${index + 1} ${leaf === "url" ? "URL" : "label"}`,
+        field: `socialLinks.${draftIndex}.${leaf}`,
+        label: `Social link ${draftIndex + 1} ${leaf === "url" ? "URL" : "label"}`,
       } satisfies {
         readonly field: BrandKitFieldKey | null;
         readonly label: string | null;
@@ -139,7 +142,10 @@ const formatIssueFieldAndLabel = (
   };
 };
 
-const validateBrandKitDraft = (input: BrandKitCandidate) => {
+const validateBrandKitDraft = (
+  input: BrandKitCandidate,
+  socialLinkDraftIndices: readonly number[]
+) => {
   const result = standardBrandKit["~standard"].validate(input);
 
   if (result instanceof Promise || !("issues" in result) || !result.issues) {
@@ -155,7 +161,10 @@ const validateBrandKitDraft = (input: BrandKitCandidate) => {
     } satisfies BrandKitValidationError;
   }
 
-  const { field, label } = formatIssueFieldAndLabel(firstIssue.path);
+  const { field, label } = formatIssueFieldAndLabel(
+    firstIssue.path,
+    socialLinkDraftIndices
+  );
 
   return {
     field,
@@ -329,23 +338,35 @@ const ColorSwatchField = ({
   );
 };
 
-const buildBrandKitCandidate = (draft: BrandKitDraft) =>
-  ({
-    accentColor: draft.accentColor.trim(),
-    backgroundColor: draft.backgroundColor.trim(),
-    fontFamily: draft.fontFamily,
-    footerAddress:
-      draft.footerAddress.trim() === "" ? null : draft.footerAddress.trim(),
-    logoUrl: draft.logoUrl.trim() === "" ? null : draft.logoUrl.trim(),
-    primaryColor: draft.primaryColor.trim(),
-    socialLinks: draft.socialLinks
-      .filter((link) => link.label.trim() !== "" || link.url.trim() !== "")
-      .map((link) => ({
+const buildBrandKitCandidate = (draft: BrandKitDraft) => {
+  const socialLinks: { readonly label: string; readonly url: string }[] = [];
+  const socialLinkDraftIndices: number[] = [];
+
+  for (const [index, link] of draft.socialLinks.entries()) {
+    if (link.label.trim() !== "" || link.url.trim() !== "") {
+      socialLinks.push({
         label: link.label.trim(),
         url: link.url.trim(),
-      })),
-    textColor: draft.textColor.trim(),
-  }) satisfies BrandKitCandidate;
+      });
+      socialLinkDraftIndices.push(index);
+    }
+  }
+
+  return {
+    candidate: {
+      accentColor: draft.accentColor.trim(),
+      backgroundColor: draft.backgroundColor.trim(),
+      fontFamily: draft.fontFamily,
+      footerAddress:
+        draft.footerAddress.trim() === "" ? null : draft.footerAddress.trim(),
+      logoUrl: draft.logoUrl.trim() === "" ? null : draft.logoUrl.trim(),
+      primaryColor: draft.primaryColor.trim(),
+      socialLinks,
+      textColor: draft.textColor.trim(),
+    } satisfies BrandKitCandidate,
+    socialLinkDraftIndices,
+  };
+};
 
 const BrandKitFormFooter = ({
   busy,
@@ -531,12 +552,15 @@ export const BrandKitTab = ({
 
     setValidationError(null);
 
-    const candidate = buildBrandKitCandidate(draft);
+    const { candidate, socialLinkDraftIndices } = buildBrandKitCandidate(draft);
 
     const parsed = decodeBrandKit(candidate);
 
     if (Result.isFailure(parsed)) {
-      const nextError = validateBrandKitDraft(candidate) ?? {
+      const nextError = validateBrandKitDraft(
+        candidate,
+        socialLinkDraftIndices
+      ) ?? {
         field: null,
         message: "Check your Brand Kit colors, logo URL, and social links.",
       };

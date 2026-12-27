@@ -393,6 +393,7 @@ describe(OutboundWebhooksTab, () => {
         name: "Pages of outbound webhook deliveries",
       })
     ).toBeDefined();
+    expect(screen.getByText(/1–50 of 53/u)).toBeDefined();
 
     page2Gate.resolve(undefined);
 
