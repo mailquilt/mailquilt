@@ -403,7 +403,7 @@ const readQuotedOrBareValue = (tagInner: string, start: number) => {
   let cursor = skipHtmlSpaces(tagInner, start);
   const quote = tagInner[cursor];
 
-  if (quote === '"' || quote === "'" || quote === "`") {
+  if (quote === '"' || quote === "'") {
     cursor += 1;
     const valueStart = cursor;
 
@@ -745,14 +745,22 @@ const consumeCommentOrDecl = (html: string, open: number) => {
   return closeDecl === -1 ? html.length : closeDecl + 1;
 };
 
-const sanitizeNonOpenTag = (html: string, open: number) => {
-  const close = html.indexOf(">", open + 1);
-  const nextOpen = html.indexOf("<", open + 1);
+const findCloseWithin = (html: string, start: number, limit: number) => {
+  for (let i = start; i < limit; i += 1) {
+    if (html[i] === ">") {
+      return i;
+    }
+  }
 
-  if (close === -1 || (nextOpen !== -1 && nextOpen < close)) {
-    const end = nextOpen === -1 ? html.length : nextOpen;
+  return -1;
+};
 
-    return { end, output: html.slice(open, end) };
+const sanitizeNonOpenTag = (html: string, open: number, nextOpen: number) => {
+  const limit = nextOpen === -1 ? html.length : nextOpen;
+  const close = findCloseWithin(html, open + 1, limit);
+
+  if (close === -1) {
+    return { end: limit, output: html.slice(open, limit) };
   }
 
   const rawTag = html.slice(open, close + 1);
@@ -796,16 +804,10 @@ const sanitizeSingleArchivePass = (html: string) => {
       continue;
     }
 
-    const firstTag = scanHtmlOpenTagAt(html, open);
+    const nextLt = html.indexOf("<", open + 1);
 
-    if (firstTag === null) {
-      if (isAsciiLetterAt(html, open + 1)) {
-        parts.push("&lt;");
-        cursor = open + 1;
-        continue;
-      }
-
-      const step = sanitizeNonOpenTag(html, open);
+    if (!isAsciiLetterAt(html, open + 1)) {
+      const step = sanitizeNonOpenTag(html, open, nextLt);
 
       if (step.output.length > 0) {
         parts.push(step.output);
@@ -815,15 +817,16 @@ const sanitizeSingleArchivePass = (html: string) => {
       continue;
     }
 
-    const tagEnd = firstTag.end;
-    const nestedOpen = html.indexOf("<", open + 1);
+    const limit = nextLt === -1 ? html.length : nextLt;
+    const firstTag = scanHtmlOpenTagAt(html, open, limit, false);
 
-    if (nestedOpen !== -1 && nestedOpen < tagEnd) {
-      parts.push(`&lt;${html.slice(open + 1, nestedOpen)}`);
-      cursor = nestedOpen;
+    if (firstTag === null) {
+      parts.push(`&lt;${html.slice(open + 1, limit)}`);
+      cursor = limit;
       continue;
     }
 
+    const tagEnd = firstTag.end;
     const tagName = firstTag.name;
 
     if (STRIPPED_ARCHIVE_BLOCK_TAGS.has(tagName)) {

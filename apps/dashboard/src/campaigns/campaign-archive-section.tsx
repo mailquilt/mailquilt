@@ -152,7 +152,7 @@ export const CampaignArchiveSection = ({
 
       if (Option.isNone(parsed)) {
         setValidationError(
-          "Issue slug must be 3 to 64 lowercase letters, numbers, or hyphens."
+          "Issue slug must be 3 to 63 lowercase letters, numbers, or hyphens."
         );
 
         return;

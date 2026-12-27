@@ -298,4 +298,32 @@ describe("public web archive domain helpers", () => {
     assert.notInclude(xml, "<script>");
     assert.notInclude(xml, "\u0007");
   });
+
+  it("blocks backtick attribute hiding and stays linear on repeated malformed tags", () => {
+    const backtickHtml = [
+      '<a title=`foo href="javascript:alert(1)"`>click</a>',
+      '<img alt=`x src="/t/o?token=secret" onerror="alert(1)"`>',
+      '<meta name=`x http-equiv="refresh" content="0;url=https://evil.example"`>',
+      "<p>Safe</p>",
+    ].join("");
+
+    const scrubbedBackticks = scrubArchivedEmailHtml(backtickHtml);
+
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "alert(1)");
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "onerror");
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "/t/o");
+    assert.notInclude(scrubbedBackticks.toLowerCase(), "http-equiv");
+    assert.include(scrubbedBackticks, "<p>Safe</p>");
+
+    const repeatedQuotes = '<a b="'.repeat(20_000);
+    const repeatedOpens = `${"<a ".repeat(20_000)}>`;
+    const scrubbedQuotes = scrubArchivedEmailHtml(repeatedQuotes);
+    const scrubbedOpens = scrubArchivedEmailHtml(repeatedOpens);
+
+    assert.isFalse(scrubbedQuotes.includes("<a"));
+    assert.isTrue(scrubbedQuotes.startsWith("&lt;a"));
+    assert.isTrue(scrubbedOpens.endsWith("<a >"));
+    assert.isFalse(scrubbedOpens.slice(0, -4).includes("<a"));
+    assert.isTrue(scrubbedOpens.startsWith("&lt;a"));
+  });
 });
