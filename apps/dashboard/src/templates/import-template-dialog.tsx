@@ -231,7 +231,7 @@ const ConversionPreview = ({
     ) : (
       <ul
         aria-label="Import notices"
-        className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base"
+        className="max-h-44 divide-y divide-kumo-hairline overflow-y-auto overscroll-contain rounded-lg border border-kumo-hairline bg-kumo-base"
       >
         {report.warnings.map((warning, index) => (
           <li
@@ -519,7 +519,7 @@ export const ImportTemplateDialog = ({
       title="Import HTML / MJML"
     >
       <form
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-4 sm:-mx-1 sm:max-h-[min(62dvh,36rem)] sm:overflow-y-auto sm:overscroll-contain sm:px-1 sm:py-0.5"
         id={formId}
         noValidate
         onSubmit={(event) => {
@@ -723,7 +723,7 @@ export const ImportTemplateDialog = ({
           {(field) => (
             <FormField
               areaRef={sourceTextareaRef}
-              className="font-mono text-sm"
+              className="max-h-48 resize-y overflow-y-auto font-mono text-sm"
               description={
                 format === "mjml"
                   ? "Up to 512 KB. Compiled automatically before saving."

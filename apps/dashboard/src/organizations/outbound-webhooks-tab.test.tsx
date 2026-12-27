@@ -453,4 +453,150 @@ describe(OutboundWebhooksTab, () => {
       expect(document.activeElement).toBe(menuButton);
     });
   });
+
+  it("clamps long error, response, and detail strings with expandable details across delivery and failed-job views", async () => {
+    const longError = `Upstream receiver returned HTTP 500 with stack trace: ${"DatabaseConnectionTimeoutError ".repeat(10)}`;
+    const longResponse = `{"error":"internal_server_error","traceId":"${"a".repeat(180)}"}`;
+    const longProviderDetail = `SNS signature verification failed for message: ${"CertificateChainMismatch ".repeat(10)}`;
+    const longFailedJobDetail = `Exhausted 5 delivery attempts: ${"ETIMEDOUT connect 203.0.113.42:443 ".repeat(8)}`;
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(WEBHOOKS_URL, () => HttpResponse.json([])),
+      http.get(`${WEBHOOKS_URL}/deliveries`, () =>
+        HttpResponse.json({
+          deliveries: [
+            {
+              ...makeTestOutboundDelivery(1),
+              deliveredAt: null,
+              errorMessage: longError,
+              failedAt: NOW_ISO,
+              httpStatus: 500,
+              responseSnippet: longResponse,
+              status: "failed",
+            },
+          ],
+          nextCursor: null,
+          prevCursor: null,
+          total: 1,
+          totalCapped: false,
+        })
+      ),
+      http.get(
+        `*/api/organizations/${ADMIN_ORG.id}/operations/incoming-webhooks`,
+        () =>
+          HttpResponse.json({
+            deliveries: [
+              {
+                detail: longProviderDetail,
+                eventCount: 2,
+                httpStatus: 500,
+                id: "pwd_01h455vb4pex5vsknk084sn02q",
+                processedAt: NOW_ISO,
+                provider: "ses",
+                providerConnectionId: "pcn_01h455vb4pex5vsknk084sn02q",
+                providerConnectionName: "Amazon SES",
+                receivedAt: NOW_ISO,
+                retryable: true,
+                status: "failed",
+              },
+              {
+                detail: "Processed 1 bounce event.",
+                eventCount: 1,
+                httpStatus: 200,
+                id: "pwd_01h455vb4pex5vsknk084sn02r",
+                processedAt: NOW_ISO,
+                provider: "postmark",
+                providerConnectionId: "pcn_01h455vb4pex5vsknk084sn02r",
+                providerConnectionName: "Postmark",
+                receivedAt: NOW_ISO,
+                retryable: false,
+                status: "processed",
+              },
+            ],
+            nextCursor: null,
+            prevCursor: null,
+            total: 2,
+            totalCapped: false,
+          })
+      ),
+      http.get(FAILED_JOBS_URL, () =>
+        HttpResponse.json({
+          jobs: [
+            {
+              detail: longFailedJobDetail,
+              id: "owd_01h455vb4pex5vsknk084sn02r",
+              kind: "outbound_webhook_delivery",
+              nonRetryableReason: null,
+              occurredAt: NOW_ISO,
+              retryable: true,
+              status: "failed",
+              title: "contact.created to https://ops.fernhill.example/hook",
+            },
+          ],
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <OutboundWebhooksTab initialView="deliveries" organization={ADMIN_ORG} />
+    );
+
+    const errorToggles = await screen.findAllByRole("button", {
+      name: "Show full error",
+    });
+
+    const responseToggles = screen.getAllByRole("button", {
+      name: "Show full response",
+    });
+
+    const initialExpanded = errorToggles[0]?.getAttribute("aria-expanded");
+    const controlledId = errorToggles[0]?.getAttribute("aria-controls");
+
+    const controlledText = controlledId
+      ? document.querySelector(`#${CSS.escape(controlledId)}`)?.textContent
+      : null;
+
+    if (errorToggles[0] !== undefined) {
+      fireEvent.click(errorToggles[0]);
+    }
+
+    const expandedAfterClick = screen
+      .getByRole("button", { name: "Hide error" })
+      .getAttribute("aria-expanded");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Provider/u }));
+
+    const providerToggles = await screen.findAllByRole("button", {
+      name: "Show full details",
+    });
+
+    const hasNoneAction = Boolean(screen.queryByText("None"));
+
+    fireEvent.click(screen.getByRole("tab", { name: /Failed/u }));
+
+    const failedToggles = await screen.findAllByRole("button", {
+      name: "Show full details",
+    });
+
+    expect({
+      controlledMatchesLongError: controlledText === longError,
+      deliveryHasErrorToggle: errorToggles.length >= 1,
+      deliveryHasResponseToggle: responseToggles.length >= 1,
+      expandedAfterClick,
+      failedToggleCount: failedToggles.length,
+      hasNoneAction,
+      initialExpanded,
+      providerHasToggle: providerToggles.length >= 1,
+    }).toStrictEqual({
+      controlledMatchesLongError: true,
+      deliveryHasErrorToggle: true,
+      deliveryHasResponseToggle: true,
+      expandedAfterClick: "true",
+      failedToggleCount: 1,
+      hasNoneAction: true,
+      initialExpanded: "false",
+      providerHasToggle: true,
+    });
+  });
 });

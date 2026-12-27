@@ -138,7 +138,7 @@ const SimulationTrace = ({
 
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="border-b border-kumo-hairline pb-2.5 text-xs text-kumo-subtle">
+      <div className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5 text-xs text-kumo-subtle">
         <p>
           Read-only trace against{" "}
           <span className="font-medium break-words text-kumo-strong">
@@ -162,7 +162,7 @@ const SimulationTrace = ({
           {result.stopReason ?? "No steps to simulate for this version."}
         </p>
       ) : (
-        <ol className="m-0 list-none p-0">
+        <ol className="m-0 max-h-72 list-none overflow-y-auto overscroll-contain p-0 pr-1">
           {result.steps.map((step, index) => {
             const isLast = index === result.steps.length - 1;
             const isStopped = step.outcome === "stopped";
@@ -254,7 +254,7 @@ const SimulationBody = ({
 }) => {
   if (!hasContact) {
     return (
-      <div className="rounded-lg border border-dashed border-kumo-line bg-kumo-elevated px-4 py-6 text-center text-sm text-kumo-subtle">
+      <div className="rounded-lg border border-dashed border-kumo-line bg-kumo-recessed px-4 py-6 text-center text-sm text-kumo-subtle">
         Choose a contact above to trace how they would move through{" "}
         {versionLabel} right now. Nothing is sent or changed.
       </div>
@@ -263,7 +263,7 @@ const SimulationBody = ({
 
   if (eventPropsInvalid) {
     return (
-      <div className="rounded-lg border border-dashed border-kumo-line bg-kumo-elevated px-4 py-6 text-center text-sm text-kumo-subtle">
+      <div className="rounded-lg border border-dashed border-kumo-line bg-kumo-recessed px-4 py-6 text-center text-sm text-kumo-subtle">
         Fix the sample event properties JSON above to run the simulation.
       </div>
     );
@@ -330,6 +330,7 @@ const SimulationV2Options = ({
   const eventPropsId = useId();
   const eventPropsLabelId = useId();
   const eventPropsErrorId = useId();
+  const goalSwitchId = useId();
 
   const handleWaitOutcomeKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
@@ -365,11 +366,72 @@ const SimulationV2Options = ({
 
   return (
     <>
+      {hasWaitForEvent || hasGoal ? (
+        <div className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-recessed">
+          {hasWaitForEvent ? (
+            <div className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-sm font-medium text-kumo-strong">
+                Wait for event
+              </span>
+              <div
+                aria-label="Simulated wait for event path"
+                className="mq-auto-tabs h-8 max-sm:grid max-sm:h-11 max-sm:w-full max-sm:grid-cols-2 pointer-coarse:h-11"
+                role="tablist"
+              >
+                <button
+                  aria-selected={waitForEventOutcome === "timeout"}
+                  className="mq-auto-tab h-full! max-sm:w-full max-sm:justify-center"
+                  onClick={() => onWaitForEventOutcomeChange("timeout")}
+                  onKeyDown={(event) =>
+                    handleWaitOutcomeKeyDown(event, "matched")
+                  }
+                  role="tab"
+                  tabIndex={waitForEventOutcome === "timeout" ? 0 : -1}
+                  type="button"
+                >
+                  Timed out
+                </button>
+                <button
+                  aria-selected={waitForEventOutcome === "matched"}
+                  className="mq-auto-tab h-full! max-sm:w-full max-sm:justify-center"
+                  onClick={() => onWaitForEventOutcomeChange("matched")}
+                  onKeyDown={(event) =>
+                    handleWaitOutcomeKeyDown(event, "timeout")
+                  }
+                  role="tab"
+                  tabIndex={waitForEventOutcome === "matched" ? 0 : -1}
+                  type="button"
+                >
+                  Matched
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {hasGoal ? (
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <label
+                className="cursor-pointer text-sm font-medium text-kumo-strong select-none"
+                htmlFor={goalSwitchId}
+              >
+                Simulate goal event occurring
+              </label>
+              <Switch
+                aria-label="Simulate goal event occurring"
+                checked={goalEventMet}
+                id={goalSwitchId}
+                onCheckedChange={onGoalEventMetChange}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {showEventPropsInput ? (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-baseline justify-between gap-2">
             <label
-              className="text-sm font-medium text-kumo-strong"
+              className="text-base font-medium text-kumo-default"
               htmlFor={eventPropsId}
               id={eventPropsLabelId}
             >
@@ -383,7 +445,7 @@ const SimulationV2Options = ({
             }
             aria-invalid={eventPropsError !== undefined || undefined}
             aria-labelledby={eventPropsLabelId}
-            className={`w-full font-mono text-xs max-sm:text-lg pointer-coarse:text-lg ${
+            className={`max-h-36 w-full resize-y font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${
               eventPropsError === undefined ? "" : "!ring-kumo-danger"
             }`}
             id={eventPropsId}
@@ -408,63 +470,6 @@ const SimulationV2Options = ({
               {eventPropsError}
             </p>
           )}
-        </div>
-      ) : null}
-
-      {hasWaitForEvent || hasGoal ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3 py-2.5">
-          {hasWaitForEvent ? (
-            <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
-              <span className="text-xs font-medium text-kumo-strong">
-                Wait for event:
-              </span>
-              <div
-                aria-label="Simulated wait for event path"
-                className="mq-auto-tabs h-8 max-sm:h-11 pointer-coarse:h-11"
-                role="tablist"
-              >
-                <button
-                  aria-selected={waitForEventOutcome === "timeout"}
-                  className="mq-auto-tab h-full!"
-                  onClick={() => onWaitForEventOutcomeChange("timeout")}
-                  onKeyDown={(event) =>
-                    handleWaitOutcomeKeyDown(event, "matched")
-                  }
-                  role="tab"
-                  tabIndex={waitForEventOutcome === "timeout" ? 0 : -1}
-                  type="button"
-                >
-                  Timed out
-                </button>
-                <button
-                  aria-selected={waitForEventOutcome === "matched"}
-                  className="mq-auto-tab h-full!"
-                  onClick={() => onWaitForEventOutcomeChange("matched")}
-                  onKeyDown={(event) =>
-                    handleWaitOutcomeKeyDown(event, "timeout")
-                  }
-                  role="tab"
-                  tabIndex={waitForEventOutcome === "matched" ? 0 : -1}
-                  type="button"
-                >
-                  Matched
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {hasGoal ? (
-            <div className="flex items-center gap-2.5 max-sm:w-full max-sm:justify-between">
-              <span className="text-xs font-medium text-kumo-strong">
-                Simulate goal event occurring
-              </span>
-              <Switch
-                aria-label="Simulate goal event occurring"
-                checked={goalEventMet}
-                onCheckedChange={onGoalEventMetChange}
-              />
-            </div>
-          ) : null}
         </div>
       ) : null}
     </>
@@ -526,8 +531,8 @@ const SimulationVersionTabs = ({
   };
 
   return (
-    <div className="flex shrink-0 flex-col gap-1.5">
-      <span className="text-base font-medium text-kumo-strong">Version</span>
+    <div className="flex shrink-0 flex-col gap-2">
+      <span className="text-base font-medium text-kumo-default">Version</span>
       <div
         aria-label="Simulation version"
         className="mq-auto-tabs h-9 max-sm:grid max-sm:h-11 max-sm:w-full max-sm:grid-cols-2 pointer-coarse:h-11"
@@ -535,7 +540,7 @@ const SimulationVersionTabs = ({
       >
         <button
           aria-selected={effectiveVersion === "draft"}
-          className="mq-auto-tab h-full! max-sm:w-full"
+          className="mq-auto-tab h-full! max-sm:w-full max-sm:justify-center"
           onClick={() => onVersionChange("draft")}
           onKeyDown={(event) => handleKeyDown(event, "live")}
           role="tab"
@@ -546,7 +551,7 @@ const SimulationVersionTabs = ({
         </button>
         <button
           aria-selected={effectiveVersion === "live"}
-          className="mq-auto-tab h-full! max-sm:w-full"
+          className="mq-auto-tab h-full! max-sm:w-full max-sm:justify-center"
           onClick={() => onVersionChange("live")}
           onKeyDown={(event) => handleKeyDown(event, "draft")}
           role="tab"
@@ -708,52 +713,58 @@ export const AutomationSimulateDialog = ({
       title="Simulate with a contact"
     >
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div
-            className="flex min-w-0 flex-1 flex-col gap-1.5 outline-none"
-            tabIndex={-1}
-          >
-            <ContactPickerSelect
-              className="w-full max-sm:h-11 pointer-coarse:h-11"
-              label="Contact"
-              picker={picker}
-              sampleLabel="Choose a contact…"
-              searchLabel="Find contact by email"
-            />
-            <ContactPickerStatus picker={picker} />
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+            <div
+              className="flex min-w-0 flex-1 flex-col gap-1.5 outline-none"
+              tabIndex={-1}
+            >
+              <ContactPickerSelect
+                className="h-9 w-full max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+                label="Contact"
+                picker={picker}
+                sampleLabel="Choose a contact…"
+                searchLabel="Find contact by email"
+              />
+              <ContactPickerStatus picker={picker} />
+            </div>
+
+            {hasPublishedVersion && publishedVersionNumber !== null ? (
+              <SimulationVersionTabs
+                effectiveVersion={effectiveVersion}
+                nextVersionNumber={nextVersionNumber}
+                onVersionChange={setVersion}
+                publishedVersionNumber={publishedVersionNumber}
+              />
+            ) : null}
           </div>
 
-          {hasPublishedVersion && publishedVersionNumber !== null ? (
-            <SimulationVersionTabs
-              effectiveVersion={effectiveVersion}
-              nextVersionNumber={nextVersionNumber}
-              onVersionChange={setVersion}
-              publishedVersionNumber={publishedVersionNumber}
-            />
+          <SimulationV2Options
+            eventPropsError={parsedEventProps.error}
+            eventPropsRaw={eventPropsRaw}
+            goalEventMet={goalEventMet}
+            hasGoal={hasGoal}
+            hasWaitForEvent={hasWaitForEvent}
+            onEventPropsChange={setEventPropsRaw}
+            onGoalEventMetChange={setGoalEventMet}
+            onWaitForEventOutcomeChange={setWaitForEventOutcome}
+            showEventPropsInput={showEventPropsInput}
+            waitForEventOutcome={waitForEventOutcome}
+          />
+
+          {showUnsavedNote ? (
+            <p className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-xs text-kumo-subtle">
+              Simulates the last saved draft. Save draft first to include
+              unsaved edits.
+            </p>
           ) : null}
         </div>
 
-        <SimulationV2Options
-          eventPropsError={parsedEventProps.error}
-          eventPropsRaw={eventPropsRaw}
-          goalEventMet={goalEventMet}
-          hasGoal={hasGoal}
-          hasWaitForEvent={hasWaitForEvent}
-          onEventPropsChange={setEventPropsRaw}
-          onGoalEventMetChange={setGoalEventMet}
-          onWaitForEventOutcomeChange={setWaitForEventOutcome}
-          showEventPropsInput={showEventPropsInput}
-          waitForEventOutcome={waitForEventOutcome}
-        />
-
-        {showUnsavedNote ? (
-          <p className="text-xs text-kumo-subtle">
-            Simulates the last saved draft. Save draft first to include unsaved
-            edits.
-          </p>
-        ) : null}
-
-        <div className="outline-none" ref={resultRegionRef} tabIndex={-1}>
+        <div
+          className="border-t border-kumo-hairline pt-4 outline-none"
+          ref={resultRegionRef}
+          tabIndex={-1}
+        >
           <SimulationBody
             error={
               simulationQuery.error instanceof Error
