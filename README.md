@@ -20,7 +20,7 @@ What works today:
 - Contact Events API (`evt_…`), Incoming Webhooks (`whk_…`) with HMAC presets (Typeform, Tally, Cal.com, Calendly, custom) and visual JSON-path mapping, priority Transactional Messages API (`trx_…`), and Core Automations (`aut_…`) with an acyclic visual flowchart builder, immutable versions, and Run reporting.
 - Priority `pg-boss` sending queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) with bounded sliding-window Campaign dispatch (4 batches on the standard lane, 12 on the hosted Scale lane), plus hosted-only Billing Accounts (`bac_…`), Creem billing, monthly send-volume metering, and GDPR DPA/subprocessor pages (completely bypassed when self-hosted).
 
-Next up in Phase 2b (Waves 2–3 leading into Mailquilt Cloud GA `v1.0.0`): native EU-sovereign Lettermint provider and progressive domain/IP warm-up ramps, remote OAuth MCP server, CLI, SDK & Agent Skills, transactional parity and template versioning, and the Agency Multi-Org Suite (SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat client proofing).
+Next up in Phase 2b (`v0.10.0` → `v0.11.0` → Mailquilt Cloud GA `v1.0.0`): native EU-sovereign Lettermint provider and progressive domain/IP warm-up ramps, remote OAuth MCP server, CLI, SDK & Agent Skills, transactional parity and template versioning (`v0.10.0`), writing-first visual Campaign studio with full `@mailquilt/editor` capability wiring, Command Palette, native Stripe/SaaS billing sync, and human-click Campaign A/B testing (`v0.11.0`), and the Agency Multi-Org Suite (SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat canvas client proofing, locked brand regions) plus global privacy and EU Cloud sovereignty (`v1.0.0`).
 
 ## Run it with Docker
 
