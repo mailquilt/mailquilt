@@ -1088,4 +1088,100 @@ describe("advanceAutomationRun retry semantics", () => {
         assert.notInclude(sentHtml, "{%");
       })
   );
+
+  it.effect(
+    "stops advancing when recordSendStepSent returns false after a lost claim",
+    () =>
+      Effect.gen(function* testLostClaimDoesNotAdvance() {
+        const nextStepId = StepIdSchema.make("send_step_2");
+        let loadCalls = 0;
+        let sendCalls = 0;
+
+        const run = {
+          ...makeRun(),
+          steps: [
+            {
+              document: null,
+              fromEmail: "news@acme.example",
+              fromName: "Acme",
+              html: "<p>First</p>",
+              id: SEND_STEP_ID,
+              kind: "send" as const,
+              nextStepId,
+              preheader: null,
+              providerConnectionId: CONNECTION_ID,
+              replyTo: null,
+              subject: "First",
+              text: null,
+              trackClicks: false,
+              trackOpens: false,
+            },
+            {
+              document: null,
+              fromEmail: "news@acme.example",
+              fromName: "Acme",
+              html: "<p>Second</p>",
+              id: nextStepId,
+              kind: "send" as const,
+              nextStepId: null,
+              preheader: null,
+              providerConnectionId: CONNECTION_ID,
+              replyTo: null,
+              subject: "Second",
+              text: null,
+              trackClicks: false,
+              trackOpens: false,
+            },
+          ],
+        } satisfies LoadedAutomationRun;
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: () =>
+            Effect.succeed({
+              _tag: "claimed" as const,
+              contactEmail: "ada@example.com",
+              contactFields: {},
+              organizationName: "Acme",
+              postalAddress: "123 Main St",
+              trackingDomain: null,
+              trackingDomainVerifiedAt: null,
+            }),
+          loadRun: () => {
+            loadCalls += 1;
+
+            return Effect.succeed(
+              Option.some({
+                ...run,
+                currentStepId: loadCalls === 1 ? SEND_STEP_ID : nextStepId,
+              })
+            );
+          },
+          preflightSendStep: () => Effect.succeed({ _tag: "ready" as const }),
+          recordSendStepSent: () => Effect.succeed(false),
+        });
+
+        const sesLayer = Layer.mock(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.none()),
+          send: () => {
+            sendCalls += 1;
+
+            return Effect.succeed({ messageId: "msg-lost-claim" });
+          },
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer))
+        );
+
+        assert.strictEqual(loadCalls, 1);
+        assert.strictEqual(sendCalls, 1);
+      })
+  );
 });

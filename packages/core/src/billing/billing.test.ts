@@ -123,6 +123,15 @@ describe("billing use-case rollback and guards", () => {
                   : DateTime.toEpochMillis(input.expectedUpdatedAt),
                 DateTime.toEpochMillis(NOW)
               );
+              assert.deepStrictEqual(input.expectedPlanState, {
+                billingInterval: "monthly",
+                extraBurstBlocks: 0,
+                extraOrganizations: 0,
+                extraVolumeBlocks: 0,
+                plan: "agency",
+                providerSubscriptionId: "sub_1",
+                status: "active",
+              });
 
               return Effect.fail(
                 new BillingPlanChangeNotAllowed({

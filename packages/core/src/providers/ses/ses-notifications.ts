@@ -228,17 +228,15 @@ export const receiveSesNotification = (
         )
       );
 
-      if (hasActiveConnection) {
-        yield* connections
-          .markSesSnsConfirmed(target.providerConnectionId, now)
-          .pipe(inOrganizationOf(target));
-      }
-
       if (Option.isSome(activeSetupSession)) {
         yield* setupSessions
           .markSnsConfirmed(activeSetupSession.value.id, now)
           .pipe(inOrganizationOf(target));
       }
+
+      yield* connections
+        .markSesSnsConfirmed(target.providerConnectionId, now)
+        .pipe(inOrganizationOf(target));
 
       return;
     }

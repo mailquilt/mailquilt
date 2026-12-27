@@ -630,6 +630,7 @@ export const makeSendMethods = (deps: {
                             and run_id = ${input.runId}
                             and step_id = ${input.stepId}
                             and status = 'waiting'
+                          returning 1
                         ),
                         inserted_delivery as (
                           insert into automation_deliveries (
@@ -642,7 +643,7 @@ export const makeSendMethods = (deps: {
                             provider_message_id,
                             sent_at
                           )
-                          values (
+                          select
                             ${organization},
                             ${input.runId},
                             ${input.stepId},
@@ -651,7 +652,7 @@ export const makeSendMethods = (deps: {
                             ${input.contactEmail},
                             ${messageId},
                             ${sentAtIso}::timestamptz
-                          )
+                          where exists (select 1 from updated_step)
                           on conflict (run_id, step_id) do nothing
                           returning step_id
                         ),
@@ -711,6 +712,7 @@ export const makeSendMethods = (deps: {
                             and run_id = ${input.runId}
                             and step_id = ${input.stepId}
                             and status = 'waiting'
+                          returning 1
                         ),
                         inserted_delivery as (
                           insert into automation_deliveries (
@@ -723,7 +725,7 @@ export const makeSendMethods = (deps: {
                             provider_message_id,
                             sent_at
                           )
-                          values (
+                          select
                             ${organization},
                             ${input.runId},
                             ${input.stepId},
@@ -732,7 +734,7 @@ export const makeSendMethods = (deps: {
                             ${input.contactEmail},
                             ${messageId},
                             ${sentAtIso}::timestamptz
-                          )
+                          where exists (select 1 from updated_step)
                           on conflict (run_id, step_id) do nothing
                           returning step_id
                         ),
@@ -810,7 +812,11 @@ export const makeSendMethods = (deps: {
                       `)
               ).pipe(Effect.orDie);
 
-              if (coalesceStepCounts && sentResultRows[0]?.inserted === true) {
+              if (sentResultRows[0]?.inserted !== true) {
+                return false;
+              }
+
+              if (coalesceStepCounts) {
                 committedDeltas.push({
                   automationId: input.automationId,
                   enteredDelta,
@@ -910,6 +916,102 @@ export const makeSendMethods = (deps: {
                 )
                 .pipe(Effect.orDie);
 
+              const recordSyncBounce = () =>
+                Effect.gen(function* persistSyncBounce() {
+                  if (input.syncBounce === undefined) {
+                    return;
+                  }
+
+                  const { contactEmail, contactId, kind } = input.syncBounce;
+                  const isHardBounce = kind === "hard-bounce";
+                  const eventKind = isHardBounce ? "bounced" : "soft-bounced";
+
+                  const hardBouncedAtSql = isHardBounce
+                    ? sql`now()`
+                    : sql`null`;
+
+                  const softBouncedAtSql = isHardBounce
+                    ? sql`null`
+                    : sql`now()`;
+
+                  const { rows: insertedDelivery } = yield* db
+                    .execute(sql`
+                      insert into automation_deliveries (
+                        organization_id,
+                        run_id,
+                        step_id,
+                        contact_id,
+                        email,
+                        provider_message_id,
+                        hard_bounced_at,
+                        soft_bounced_at
+                      )
+                      values (
+                        ${organization},
+                        ${input.runId},
+                        ${input.stepId},
+                        ${contactId},
+                        ${contactEmail},
+                        null,
+                        ${hardBouncedAtSql},
+                        ${softBouncedAtSql}
+                      )
+                      on conflict (run_id, step_id) do nothing
+                      returning 1
+                    `)
+                    .pipe(Effect.orDie);
+
+                  if (insertedDelivery.length === 0) {
+                    return;
+                  }
+
+                  yield* db
+                    .execute(sql`
+                      insert into delivery_events (
+                        organization_id,
+                        automation_run_id,
+                        automation_step_id,
+                        contact_id,
+                        kind,
+                        provider_message_id
+                      )
+                      values (
+                        ${organization},
+                        ${input.runId},
+                        ${input.stepId},
+                        ${contactId},
+                        ${eventKind},
+                        null
+                      )
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* db
+                    .execute(sql`
+                      insert into contact_engagement (
+                        organization_id,
+                        contact_id,
+                        bounced_count
+                      )
+                      select ${organization}, c.id, 1
+                      from contacts as c
+                      where c.organization_id = ${organization}
+                        and c.id = ${contactId}
+                      on conflict (contact_id) do update
+                        set bounced_count = contact_engagement.bounced_count + 1,
+                          updated_at = now()
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* suppressAddressForFeedback(
+                    db,
+                    random,
+                    organization,
+                    contactEmail,
+                    kind
+                  ).pipe(Effect.orDie);
+                });
+
               const isCurrentStep = run.current_step_id === input.stepId;
 
               if (
@@ -920,6 +1022,13 @@ export const makeSendMethods = (deps: {
                   runStatus: run.status,
                 })
               ) {
+                if (
+                  input.claimedByCaller &&
+                  existingStep?.status === "failed"
+                ) {
+                  yield* recordSyncBounce();
+                }
+
                 return;
               }
 
@@ -975,90 +1084,7 @@ export const makeSendMethods = (deps: {
                   .pipe(Effect.orDie);
               }
 
-              if (input.syncBounce !== undefined) {
-                const { contactEmail, contactId, kind } = input.syncBounce;
-                const isHardBounce = kind === "hard-bounce";
-                const eventKind = isHardBounce ? "bounced" : "soft-bounced";
-
-                const hardBouncedAtSql = isHardBounce ? sql`now()` : sql`null`;
-
-                const softBouncedAtSql = isHardBounce ? sql`null` : sql`now()`;
-
-                const { rows: insertedDelivery } = yield* db
-                  .execute(sql`
-                    insert into automation_deliveries (
-                      organization_id,
-                      run_id,
-                      step_id,
-                      contact_id,
-                      email,
-                      provider_message_id,
-                      hard_bounced_at,
-                      soft_bounced_at
-                    )
-                    values (
-                      ${organization},
-                      ${input.runId},
-                      ${input.stepId},
-                      ${contactId},
-                      ${contactEmail},
-                      null,
-                      ${hardBouncedAtSql},
-                      ${softBouncedAtSql}
-                    )
-                    on conflict (run_id, step_id) do nothing
-                    returning 1
-                  `)
-                  .pipe(Effect.orDie);
-
-                if (insertedDelivery.length > 0) {
-                  yield* db
-                    .execute(sql`
-                      insert into delivery_events (
-                        organization_id,
-                        automation_run_id,
-                        automation_step_id,
-                        contact_id,
-                        kind,
-                        provider_message_id
-                      )
-                      values (
-                        ${organization},
-                        ${input.runId},
-                        ${input.stepId},
-                        ${contactId},
-                        ${eventKind},
-                        null
-                      )
-                    `)
-                    .pipe(Effect.orDie);
-
-                  yield* db
-                    .execute(sql`
-                      insert into contact_engagement (
-                        organization_id,
-                        contact_id,
-                        bounced_count
-                      )
-                      select ${organization}, c.id, 1
-                      from contacts as c
-                      where c.organization_id = ${organization}
-                        and c.id = ${contactId}
-                      on conflict (contact_id) do update
-                        set bounced_count = contact_engagement.bounced_count + 1,
-                          updated_at = now()
-                    `)
-                    .pipe(Effect.orDie);
-
-                  yield* suppressAddressForFeedback(
-                    db,
-                    random,
-                    organization,
-                    contactEmail,
-                    kind
-                  ).pipe(Effect.orDie);
-                }
-              }
+              yield* recordSyncBounce();
             })
           )
           .pipe(Effect.orDie)

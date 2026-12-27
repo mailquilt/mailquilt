@@ -367,7 +367,7 @@ export const skippedBatchOutcome = (
   }
 
   if (
-    peekedProcessedRows !== null &&
+    peekedProcessedRows === null ||
     importRow.processedRows !== peekedProcessedRows
   ) {
     return emptyBatchOutcome(false, true);

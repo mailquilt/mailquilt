@@ -268,7 +268,8 @@ export class TransactionalMessages extends Context.Service<
       | ProviderConnectionNotFound
       | TemplateNotFound
       | RecipientSuppressed
-      | FailedJobNotRetryable,
+      | FailedJobNotRetryable
+      | TransactionalBodyRedacted,
       CurrentOrganization
     >;
     /**
@@ -388,21 +389,21 @@ export class TransactionalMessages extends Context.Service<
       never,
       CurrentOrganization
     >;
-    /** Marks a claimed message `sent` with the Provider's message ID, immediately redacting bodies when `body_retention_days = 0`, and recording any partial SMTP recipient rejections. */
+    /** Marks a claimed message `sent` with the Provider's message ID, immediately redacting bodies when `body_retention_days = 0`, and recording any partial SMTP recipient rejections. Returns `false` if the claim was no longer held. */
     readonly recordSent: (
       id: TransactionalMessageId,
       providerMessageId: string,
       at: DateTime.Utc,
       rejectedRecipients?: readonly RejectedRecipient[]
-    ) => Effect.Effect<void, never, CurrentOrganization>;
-    /** Marks a queued or claimed message `failed` with its failure reason and detail, applying `body_retention_days`. */
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
+    /** Marks a queued or claimed message `failed` with its failure reason and detail, applying `body_retention_days`. Returns `false` if the claim was no longer held. */
     readonly recordFailed: (
       id: TransactionalMessageId,
       failure: SendFailed,
       at: DateTime.Utc,
       syncBounce?: SyncBounceKind,
       rejectedRecipients?: readonly RejectedRecipient[]
-    ) => Effect.Effect<void, never, CurrentOrganization>;
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
     /** Returns a claimed message to `queued` so pg-boss can retry after a transient deferral. */
     readonly putBack: (
       id: TransactionalMessageId
@@ -525,8 +526,15 @@ const claimAndFail = (
     }
 
     if (claimed === "claimed") {
-      yield* messages.recordFailed(messageId, failure, yield* DateTime.now);
-      yield* emitTransactionalFailedWebhook(messageId, failure.reason);
+      const recorded = yield* messages.recordFailed(
+        messageId,
+        failure,
+        yield* DateTime.now
+      );
+
+      if (recorded) {
+        yield* emitTransactionalFailedWebhook(messageId, failure.reason);
+      }
 
       return;
     }
@@ -920,18 +928,20 @@ export const deliverTransactionalMessage = (
       const reloaded = yield* loadConnection(rowMeta.providerConnectionId);
 
       if (reloaded._tag === "unavailable") {
-        yield* messages.recordFailed(
+        const recorded = yield* messages.recordFailed(
           row.id,
           reloaded.failure,
           yield* DateTime.now
         );
 
-        yield* enqueueOutboundWebhookEvent("transactional.failed", {
-          messageId: row.id,
-          reason: reloaded.failure.reason,
-          subject: row.subject,
-          to: row.toEmail,
-        });
+        if (recorded) {
+          yield* enqueueOutboundWebhookEvent("transactional.failed", {
+            messageId: row.id,
+            reason: reloaded.failure.reason,
+            subject: row.subject,
+            to: row.toEmail,
+          });
+        }
 
         return;
       }
@@ -959,13 +969,15 @@ export const deliverTransactionalMessage = (
               Effect.flatMap((at) =>
                 messages.recordFailed(row.id, error.failed, at)
               ),
-              Effect.andThen(
-                enqueueOutboundWebhookEvent("transactional.failed", {
-                  messageId: row.id,
-                  reason: error.failed.reason,
-                  subject: row.subject,
-                  to: row.toEmail,
-                })
+              Effect.flatMap((recorded) =>
+                recorded
+                  ? enqueueOutboundWebhookEvent("transactional.failed", {
+                      messageId: row.id,
+                      reason: error.failed.reason,
+                      subject: row.subject,
+                      to: row.toEmail,
+                    })
+                  : Effect.void
               )
             );
           }
@@ -981,26 +993,30 @@ export const deliverTransactionalMessage = (
                   error.rejectedRecipients
                 )
               ),
-              Effect.andThen(
-                enqueueOutboundWebhookEvent("transactional.failed", {
-                  messageId: row.id,
-                  reason: error.failed.reason,
-                  subject: row.subject,
-                  to: row.toEmail,
-                })
+              Effect.flatMap((recorded) =>
+                recorded
+                  ? enqueueOutboundWebhookEvent("transactional.failed", {
+                      messageId: row.id,
+                      reason: error.failed.reason,
+                      subject: row.subject,
+                      to: row.toEmail,
+                    })
+                  : Effect.void
               )
             );
           }
 
           return DateTime.now.pipe(
             Effect.flatMap((at) => messages.recordFailed(row.id, error, at)),
-            Effect.andThen(
-              enqueueOutboundWebhookEvent("transactional.failed", {
-                messageId: row.id,
-                reason: error.reason,
-                subject: row.subject,
-                to: row.toEmail,
-              })
+            Effect.flatMap((recorded) =>
+              recorded
+                ? enqueueOutboundWebhookEvent("transactional.failed", {
+                    messageId: row.id,
+                    reason: error.reason,
+                    subject: row.subject,
+                    to: row.toEmail,
+                  })
+                : Effect.void
             )
           );
         },
@@ -1032,51 +1048,59 @@ export const deliverTransactionalMessage = (
                 rejectedRecipients.length > 0 ? rejectedRecipients : undefined
               )
             ),
-            Effect.andThen(
-              enqueueOutboundWebhookEvent("transactional.sent", {
+            Effect.flatMap((recorded) => {
+              if (!recorded) {
+                return Effect.void;
+              }
+
+              return enqueueOutboundWebhookEvent("transactional.sent", {
                 messageId: row.id,
                 provider: active.provider,
                 providerMessageId: sent.messageId,
                 subject: row.subject,
                 to: row.toEmail,
-              })
-            ),
-            Effect.andThen(
-              Effect.gen(function* emitBouncedRejections() {
-                for (const rejected of bouncedRejections) {
-                  yield* enqueueOutboundWebhookEvent("transactional.bounced", {
-                    kind: rejected.bounceKind,
-                    messageId: row.id,
-                    recipient: rejected.email,
-                    source: "transactional",
-                  });
-                }
-              })
-            ),
-            Effect.andThen(
-              acceptedCount > 0
-                ? recordHostedAcceptedSends(acceptedCount).pipe(
-                    catchNonInterruptCause((cause) =>
-                      Effect.logWarning(
-                        "Failed to record hosted send usage after transactional message committed",
+              }).pipe(
+                Effect.andThen(
+                  Effect.gen(function* emitBouncedRejections() {
+                    for (const rejected of bouncedRejections) {
+                      yield* enqueueOutboundWebhookEvent(
+                        "transactional.bounced",
                         {
-                          cause: scrubLogText(Cause.pretty(cause)),
+                          kind: rejected.bounceKind,
                           messageId: row.id,
-                          organizationId: message.organizationId,
+                          recipient: rejected.email,
+                          source: "transactional",
                         }
+                      );
+                    }
+                  })
+                ),
+                Effect.andThen(
+                  acceptedCount > 0
+                    ? recordHostedAcceptedSends(acceptedCount).pipe(
+                        catchNonInterruptCause((cause) =>
+                          Effect.logWarning(
+                            "Failed to record hosted send usage after transactional message committed",
+                            {
+                              cause: scrubLogText(Cause.pretty(cause)),
+                              messageId: row.id,
+                              organizationId: message.organizationId,
+                            }
+                          )
+                        )
                       )
-                    )
-                  )
-                : Effect.void
-            ),
-            Effect.andThen(
-              captureTelemetry({
-                dedupKey: `first-transactional:${message.organizationId}`,
-                event: "transactional_message_sent",
-                organizationId: message.organizationId,
-                properties: { provider: active.provider },
-              })
-            )
+                    : Effect.void
+                ),
+                Effect.andThen(
+                  captureTelemetry({
+                    dedupKey: `first-transactional:${message.organizationId}`,
+                    event: "transactional_message_sent",
+                    organizationId: message.organizationId,
+                    properties: { provider: active.provider },
+                  })
+                )
+              );
+            })
           );
         },
       })

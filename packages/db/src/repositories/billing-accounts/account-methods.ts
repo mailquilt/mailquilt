@@ -199,6 +199,26 @@ const hasConvergedPlanUpdate = (
   existing.extraBurstBlocks === input.extraBurstBlocks &&
   existing.extraVolumeBlocks === input.extraVolumeBlocks;
 
+const matchesExpectedPlanState = (
+  existing: typeof billingAccounts.$inferSelect,
+  expected: {
+    readonly billingInterval: string;
+    readonly extraBurstBlocks: number;
+    readonly extraOrganizations: number;
+    readonly extraVolumeBlocks: number;
+    readonly plan: string;
+    readonly providerSubscriptionId: string;
+    readonly status: string;
+  }
+) =>
+  existing.billingInterval === expected.billingInterval &&
+  existing.extraBurstBlocks === expected.extraBurstBlocks &&
+  existing.extraOrganizations === expected.extraOrganizations &&
+  existing.extraVolumeBlocks === expected.extraVolumeBlocks &&
+  existing.plan === expected.plan &&
+  existing.providerSubscriptionId === expected.providerSubscriptionId &&
+  existing.status === expected.status;
+
 export const makeBillingAccountMethods = (deps: {
   readonly coalesceUsage: boolean;
   readonly db: EffectPgDatabase;
@@ -1031,10 +1051,18 @@ export const makeBillingAccountMethods = (deps: {
                 return yield* new BillingAccountNotFound();
               }
 
-              if (
+              const updatedAtChanged =
                 input.expectedUpdatedAt !== undefined &&
                 existing.updatedAt.getTime() !==
-                  DateTime.toEpochMillis(input.expectedUpdatedAt) &&
+                  DateTime.toEpochMillis(input.expectedUpdatedAt);
+
+              const planStateMatches =
+                input.expectedPlanState !== undefined &&
+                matchesExpectedPlanState(existing, input.expectedPlanState);
+
+              if (
+                updatedAtChanged &&
+                !planStateMatches &&
                 !hasConvergedPlanUpdate(existing, input)
               ) {
                 return yield* new BillingPlanChangeNotAllowed({

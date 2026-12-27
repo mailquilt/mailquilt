@@ -84,13 +84,10 @@ const matchingGoalCondition = (
   return null;
 };
 
-const isDeliveryWaitAlreadyMatched = (
-  condition: Extract<
-    Parameters<
-      NonNullable<Automations["Service"]["enterWaitForEventStep"]>
-    >[0]["condition"],
-    { readonly kind: "clicked_step" | "opened_step" }
-  >,
+export const isDeliveryWaitAlreadyMatched = (
+  condition:
+    | { readonly kind: "clicked_step"; readonly url: string | null }
+    | { readonly excludeMachineOpens: boolean; readonly kind: "opened_step" },
   delivery: {
     readonly human_clicked_at: Date | null;
     readonly human_clicked_url_hashes: readonly string[];
@@ -111,7 +108,7 @@ const isDeliveryWaitAlreadyMatched = (
     : delivery.opened_at !== null;
 };
 
-const deliveryMatchedDetail = (
+export const deliveryMatchedDetail = (
   kind: "clicked_step" | "opened_step",
   url: string | null
 ) => {

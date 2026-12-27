@@ -2656,6 +2656,8 @@ layer(
         assert.strictEqual(readOnlyBilling.billingAccount?.status, "read_only");
         assert.isNotNull(readOnlyBilling.billingAccount?.deleteAfter);
 
+        yield* TestClock.adjust(Duration.seconds(1));
+
         yield* assertPostCreemStatus(
           {
             eventType: "subscription.paid",

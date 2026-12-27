@@ -351,7 +351,15 @@ export const exchangeMcpAuthorizationCode = (input: {
     const now = yield* DateTime.now;
 
     const codeHash = yield* hashApiKeyToken(input.code);
-    const consumed = yield* store.consumeAuthorizationCode(codeHash, now);
+    const expectedChallenge = computePkceS256Challenge(input.codeVerifier);
+
+    const consumed = yield* store.consumeAuthorizationCode({
+      clientId: input.clientId,
+      codeChallenge: expectedChallenge,
+      codeHash,
+      now,
+      redirectUri: input.redirectUri,
+    });
 
     if (Option.isNone(consumed)) {
       return yield* new McpOAuthInvalidGrant({
@@ -370,8 +378,6 @@ export const exchangeMcpAuthorizationCode = (input: {
           "Authorization code does not match the client_id or redirect_uri.",
       });
     }
-
-    const expectedChallenge = computePkceS256Challenge(input.codeVerifier);
 
     if (!constantTimeEqualStrings(expectedChallenge, record.codeChallenge)) {
       return yield* new McpOAuthInvalidGrant({

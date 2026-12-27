@@ -550,6 +550,70 @@ describe("incoming provider webhook rejection logging", () => {
       })
   );
 
+  it.effect(
+    "does not overwrite a final-attempt HTTP-2xx outbound webhook delivery as failed when recordDeliveryAttempt dies",
+    () =>
+      Effect.gen(function* verifyHttpDeliveredPreventsTapCauseFail() {
+        const recorded: OutboundWebhookAttemptUpdate[] = [];
+
+        const webhooksLayer = Layer.mock(OutboundWebhooks, {
+          getDeliveryForDispatch: () =>
+            Effect.succeed(
+              Option.some({
+                attemptCount: 4,
+                deliveryId: DELIVERY_ID,
+                enabled: true,
+                eventType: "webhook.test" as const,
+                maxAttempts: 5,
+                payload: { event: "webhook.test" },
+                secret: Option.some(Redacted.make("whsec_aaaa_aaaa_aaaa_0000")),
+                status: "retrying" as const,
+                url: "https://hooks.example.com/events",
+                webhookId: WEBHOOK_ID,
+              })
+            ),
+          recordDeliveryAttempt: (update) =>
+            Effect.gen(function* failRecordingDelivered() {
+              recorded.push(update);
+
+              if (update.status === "delivered") {
+                return yield* Effect.die(
+                  new Error("transient DB error after HTTP 200")
+                );
+              }
+            }),
+        });
+
+        const senderLayer = Layer.mock(OutboundWebhookSender, {
+          send: () =>
+            Effect.succeed({
+              errorMessage: null,
+              httpStatus: 200,
+              ok: true,
+              responseSnippet: "ok",
+            }),
+        });
+
+        const exit = yield* deliverOutboundWebhook(
+          new DeliverOutboundWebhook({
+            deliveryId: DELIVERY_ID,
+            organizationId: ORG_ID,
+            webhookId: WEBHOOK_ID,
+          }),
+          5
+        ).pipe(
+          Effect.provide(Layer.mergeAll(webhooksLayer, senderLayer)),
+          Effect.exit
+        );
+
+        assert.strictEqual(exit._tag, "Failure");
+        assert.deepStrictEqual(
+          recorded.map((entry) => entry.status),
+          ["delivered"]
+        );
+      })
+  );
+
   it.effect("rate limits repeated sendTestOutboundWebhook pings", () =>
     Effect.gen(function* testWebhookPingRateLimit() {
       const limiter = makeInMemoryRateLimiter();

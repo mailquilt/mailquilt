@@ -78,16 +78,19 @@ export const McpOAuthStoreLive = Layer.effect(
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
     return {
-      consumeAuthorizationCode: (codeHash, now) =>
+      consumeAuthorizationCode: (input) =>
         Effect.gen(function* consumeCode() {
-          const nowDate = DateTime.toDateUtc(now);
+          const nowDate = DateTime.toDateUtc(input.now);
 
           const [row] = yield* db
             .update(mcpOAuthCodes)
             .set({ usedAt: nowDate })
             .where(
               and(
-                eq(mcpOAuthCodes.codeHash, codeHash),
+                eq(mcpOAuthCodes.codeHash, input.codeHash),
+                eq(mcpOAuthCodes.clientId, input.clientId),
+                eq(mcpOAuthCodes.redirectUri, input.redirectUri),
+                eq(mcpOAuthCodes.codeChallenge, input.codeChallenge),
                 isNull(mcpOAuthCodes.usedAt),
                 gt(mcpOAuthCodes.expiresAt, nowDate)
               )

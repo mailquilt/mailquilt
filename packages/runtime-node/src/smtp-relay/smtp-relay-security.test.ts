@@ -33,7 +33,16 @@ import {
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import type { OrganizationId, ProviderConnection } from "@repo/domain";
-import { DateTime, Duration, Effect, Layer, Option } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Latch,
+  Layer,
+  Option,
+  Scope,
+} from "effect";
 import { Dns } from "effect/net";
 
 import { makeRateLimiterRedis } from "../rate-limiter-redis.ts";
@@ -93,6 +102,7 @@ const generateSelfSignedCert = () => {
 
 interface SecurityHarnessOptions {
   readonly failApiKeyLookupWith?: () => Error | null;
+  readonly onCreateMessage?: () => Effect.Effect<void>;
   readonly rateLimiter?: typeof RateLimiter.Service;
 }
 
@@ -263,6 +273,11 @@ const makeSecurityHarness = (options: SecurityHarnessOptions = {}) =>
           );
 
           recordedMessages.push({ id, organizationId: orgId, record });
+
+          if (options.onCreateMessage !== undefined) {
+            yield* options.onCreateMessage();
+          }
+
           yield* enqueue(id);
 
           return new TransactionalMessageAccepted({
@@ -280,8 +295,8 @@ const makeSecurityHarness = (options: SecurityHarnessOptions = {}) =>
       page: () => unused,
       pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
       putBack: () => Effect.void,
-      recordFailed: () => Effect.void,
-      recordSent: () => Effect.void,
+      recordFailed: () => Effect.succeed(true),
+      recordSent: () => Effect.succeed(true),
     });
 
     const billingLayer = Layer.succeed(BillingAccounts, {
@@ -862,5 +877,173 @@ describe("SMTP relay security regressions", () => {
           assert.notInclude(transcript, "421 4.7.0");
         })
       )
+  );
+
+  it.effect(
+    "answers 451 instead of 421 lockout when Redis rate limiter consume fails during auth failure tracking",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* testRedisConsumeFailureReturns451() {
+          const baseLimiter = makeInMemoryRateLimiter();
+
+          const failingRedisLimiter = makeRateLimiterRedis({
+            eval: () => Promise.reject(new Error("redis consume unavailable")),
+            evalSha: () =>
+              Promise.reject(new Error("redis consume unavailable")),
+            openSubscriber: () => Effect.fail(new Error("unused")),
+            publish: () => Promise.reject(new Error("unused")),
+          });
+
+          const consumeFailingLimiter: typeof RateLimiter.Service = {
+            consume: (key, rule) =>
+              key.startsWith("smtp-relay-auth-fail:")
+                ? failingRedisLimiter.consume(key, rule)
+                : baseLimiter.consume(key, rule),
+            peek: baseLimiter.peek,
+          };
+
+          const harness = yield* makeSecurityHarness({
+            rateLimiter: consumeFailingLimiter,
+          });
+
+          const server = yield* startSmtpRelayServer({
+            config: defaultRelaySettings(),
+          }).pipe(Effect.provide(harness.servicesLayer));
+
+          const transcript = yield* Effect.promise(() =>
+            rawSmtpExchange(server.port, [
+              "EHLO outage.test\r\n",
+              authPlainLine("mqk_invalid_token_value"),
+              "QUIT\r\n",
+            ])
+          );
+
+          assert.include(transcript, "451 4.3.0 Temporary local processing");
+          assert.notInclude(transcript, "421 4.7.0");
+        })
+      )
+  );
+
+  it.effect(
+    "awaits orphaned in-flight DATA after client disconnects early and flushes 250 on open sockets during shutdown",
+    () =>
+      Effect.gen(function* testShutdownOrphanedDataAndFlush() {
+        const enteredFirst = Latch.makeUnsafe(false);
+        const enteredSecond = Latch.makeUnsafe(false);
+        const releaseAll = Latch.makeUnsafe(false);
+        let completed = 0;
+
+        const harness = yield* makeSecurityHarness({
+          onCreateMessage: () =>
+            Effect.gen(function* gateMessages() {
+              const current = completed + 1;
+
+              completed += 1;
+
+              yield* current === 1 ? enteredFirst.open : enteredSecond.open;
+
+              yield* releaseAll.await;
+            }),
+        });
+
+        const serverScope = yield* Scope.make();
+
+        const server = yield* startSmtpRelayServer({
+          config: defaultRelaySettings(),
+          shutdownTimeoutMs: 5000,
+        }).pipe(
+          Effect.provide(harness.servicesLayer),
+          Scope.provide(serverScope)
+        );
+
+        const openSocket = createConnection({
+          host: "127.0.0.1",
+          port: server.port,
+        });
+
+        const earlyDisconnectSocket = createConnection({
+          host: "127.0.0.1",
+          port: server.port,
+        });
+
+        let openTranscript = "";
+
+        const { promise: openClosed, resolve: resolveOpenClosed } =
+          Promise.withResolvers<undefined>();
+
+        const openCommands = [
+          "EHLO flush.test\r\n",
+          authPlainLine(KEY_ORG_A),
+          "MAIL FROM:<noreply@orga.example>\r\n",
+          "RCPT TO:<ada@example.com>\r\n",
+          "DATA\r\n",
+          "Subject: Flush me\r\n\r\nHello\r\n.\r\n",
+        ];
+
+        let openStep = 0;
+
+        openSocket.on("data", (chunk) => {
+          openTranscript += chunk.toString("utf-8");
+
+          const cmd = openCommands[openStep];
+
+          if (cmd !== undefined) {
+            openStep += 1;
+            openSocket.write(cmd);
+          }
+        });
+
+        openSocket.on("close", () => {
+          resolveOpenClosed(undefined);
+        });
+
+        const earlyCommands = [
+          "EHLO early.test\r\n",
+          authPlainLine(KEY_ORG_A),
+          "MAIL FROM:<noreply@orga.example>\r\n",
+          "RCPT TO:<bob@example.com>\r\n",
+          "DATA\r\n",
+          "Subject: Early drop\r\n\r\nHello\r\n.\r\n",
+        ];
+
+        let earlyStep = 0;
+
+        earlyDisconnectSocket.on("data", () => {
+          const cmd = earlyCommands[earlyStep];
+
+          if (cmd !== undefined) {
+            earlyStep += 1;
+            earlyDisconnectSocket.write(cmd);
+          }
+        });
+
+        yield* enteredFirst.await;
+        yield* enteredSecond.await;
+
+        earlyDisconnectSocket.destroy();
+
+        const shutdownDone = { value: false };
+
+        const closePromise = Effect.runPromise(
+          Scope.close(serverScope, Exit.void).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                shutdownDone.value = true;
+              })
+            )
+          )
+        );
+
+        yield* Effect.yieldNow;
+        assert.isFalse(shutdownDone.value);
+
+        yield* releaseAll.open;
+        yield* Effect.promise(() => closePromise);
+        yield* Effect.promise(() => openClosed);
+
+        assert.isTrue(shutdownDone.value);
+        assert.strictEqual(harness.recordedMessages.length, 2);
+        assert.include(openTranscript, "250 2.0.0 Queued trx_");
+      })
   );
 });

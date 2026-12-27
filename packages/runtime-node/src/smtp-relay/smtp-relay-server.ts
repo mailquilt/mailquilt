@@ -407,6 +407,7 @@ export const startSmtpRelayServer = (options: {
           });
 
     const activeSessions = new Set<SmtpSession>();
+    const inFlightDataTasks = new Set<Promise<undefined>>();
     let shuttingDown = false;
 
     const destroySession = (session: SmtpSession) => {
@@ -543,10 +544,18 @@ export const startSmtpRelayServer = (options: {
           Effect.gen(function* consumeAuthFailure() {
             const limiter = yield* RateLimiter;
 
-            return yield* limiter.consume(
+            const decision = yield* limiter.consume(
               `smtp-relay-auth-fail:${ip}`,
               authFailLimit
             );
+
+            if (isRateLimitBackendFailure(decision)) {
+              return yield* Effect.fail(
+                new Error("Rate limiter backend unavailable")
+              );
+            }
+
+            return decision;
           })
         )
       );
@@ -561,16 +570,21 @@ export const startSmtpRelayServer = (options: {
           )
         );
 
-        return true;
+        return "backend-error" as const;
       }
 
-      return !exit.value.allowed;
+      return exit.value.allowed ? ("ok" as const) : ("locked" as const);
     };
 
     const failAuthentication = async (session: SmtpSession) => {
-      const locked = await recordAuthFailure(session.remoteIp);
+      const outcome = await recordAuthFailure(session.remoteIp);
 
-      if (locked) {
+      if (outcome === "backend-error") {
+        writeReply(
+          session,
+          "451 4.3.0 Temporary local processing error, please try again later"
+        );
+      } else if (outcome === "locked") {
         closeSessionWithReply(
           session,
           "421 4.7.0 Too many authentication failures, closing connection"
@@ -1318,6 +1332,7 @@ export const startSmtpRelayServer = (options: {
         Promise.withResolvers<undefined>();
 
       session.inFlightData = donePromise;
+      inFlightDataTasks.add(donePromise);
 
       return processSubmittedData(
         session,
@@ -1326,6 +1341,7 @@ export const startSmtpRelayServer = (options: {
         rcptTo
       ).finally(() => {
         session.inFlightData = null;
+        inFlightDataTasks.delete(donePromise);
         resolveDone(undefined);
       });
     };
@@ -1676,22 +1692,52 @@ export const startSmtpRelayServer = (options: {
           shuttingDown = true;
 
           const closeServerPromise = closeTcpServer(tcpServer);
-          const inFlight: Promise<unknown>[] = [];
+          const inFlight: Promise<unknown>[] = [...inFlightDataTasks];
 
           for (const session of activeSessions) {
             if (session.inFlightData !== null) {
-              inFlight.push(session.inFlightData);
-            } else if (session.mode === "data") {
+              continue;
+            }
+
+            if (session.mode === "data") {
               inFlight.push(once(session.socket, "close"));
             } else {
               closeSessionWithReply(session, "421 4.3.2 Service shutting down");
             }
           }
 
+          const shutdownDeadline = Date.now() + shutdownTimeoutMs;
+
           if (inFlight.length > 0) {
             await Promise.race([
               Promise.allSettled(inFlight),
               sleepMs(shutdownTimeoutMs),
+            ]);
+          }
+
+          const flushWaits: Promise<unknown>[] = [];
+
+          for (const session of activeSessions) {
+            session.closed = true;
+            clearSessionTimers(session);
+
+            if (!session.socket.destroyed && session.socket.writable) {
+              const finishWait = Promise.race([
+                once(session.socket, "finish"),
+                once(session.socket, "close"),
+              ]).catch(() => null);
+
+              session.socket.end();
+              flushWaits.push(finishWait);
+            }
+          }
+
+          const remainingFlushMs = Math.max(0, shutdownDeadline - Date.now());
+
+          if (flushWaits.length > 0 && remainingFlushMs > 0) {
+            await Promise.race([
+              Promise.allSettled(flushWaits),
+              sleepMs(remainingFlushMs),
             ]);
           }
 
