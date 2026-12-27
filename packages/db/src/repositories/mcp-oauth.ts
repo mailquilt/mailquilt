@@ -437,7 +437,7 @@ export const McpOAuthStoreLive = Layer.effect(
                 eq(mcpOAuthTokens.clientId, input.clientId),
                 isNull(mcpOAuthTokens.revokedAt),
                 gt(mcpOAuthTokens.refreshTokenExpiresAt, nowDate),
-                sql`exists (select 1 from members where members.organization_id = ${mcpOAuthTokens.organizationId} and members.user_id = ${mcpOAuthTokens.userId})`
+                sql`exists (select 1 from members inner join organizations on organizations.id = members.organization_id where members.organization_id = ${mcpOAuthTokens.organizationId} and members.user_id = ${mcpOAuthTokens.userId} and organizations.suspended_at is null)`
               )
             )
             .returning({

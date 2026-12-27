@@ -158,12 +158,17 @@ export const normalizeDraftSteps = (
 
       if (format === "markdown") {
         const markdown = step.markdown ?? null;
+        let { html } = step;
 
-        const html =
-          step.html ??
-          CampaignHtml.make(
-            markdown === null ? "" : renderMarkdownEmailHtml(markdown)
-          );
+        if (html === undefined) {
+          if (markdown === null) {
+            throw new Error(
+              "Markdown send step is missing both markdown and html content."
+            );
+          }
+
+          html = CampaignHtml.make(renderMarkdownEmailHtml(markdown));
+        }
 
         return {
           ...step,
@@ -176,11 +181,15 @@ export const normalizeDraftSteps = (
         };
       }
 
+      if (step.html === undefined) {
+        throw new Error("HTML send step is missing html content.");
+      }
+
       return {
         ...step,
         document: step.document ?? null,
         format: "html" as const,
-        html: step.html ?? CampaignHtml.make(""),
+        html: step.html,
         markdown: null,
         preheader: step.preheader ?? null,
         utmConfig: normalizeUtmConfig(step.utmConfig),

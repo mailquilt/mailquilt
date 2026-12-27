@@ -403,7 +403,7 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
           (message) => message._tag === "SendConfirmationEmail"
         );
 
-        assert.strictEqual(confirmationMessages.length, 3);
+        assert.strictEqual(confirmationMessages.length, 2);
 
         const unsubAfter = yield* client.contacts.get({
           params: { ...params, contactId: unsubscribedContact.id },

@@ -334,8 +334,6 @@ const resolveTraitMutations = (
       continue;
     }
 
-    matchedKeys.add(definition.key);
-
     if (rawValue === null) {
       toUpsertById.delete(definition.id);
       toDeleteById.set(definition.id, definition.key);
@@ -348,6 +346,7 @@ const resolveTraitMutations = (
       continue;
     }
 
+    matchedKeys.add(definition.key);
     toDeleteById.delete(definition.id);
     toUpsertById.set(definition.id, {
       fieldId: definition.id,

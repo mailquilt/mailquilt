@@ -604,6 +604,29 @@ const simulateWaitOrBranchStep = (
   };
 };
 
+const evaluateLiveSendConsent = (
+  names: SimulationNames,
+  state: SimulationState,
+  trigger: AutomationTrigger
+) => {
+  const subscribedListIds = new Set<string>();
+
+  for (const [listId, status] of state.subscriptionStatuses.entries()) {
+    if (status === "subscribed") {
+      subscribedListIds.add(listId);
+    }
+  }
+
+  return evaluateSimulationConsent({
+    listNames: names.lists,
+    optedOutAt: state.optedOut ? new Date(0) : null,
+    subscribedListIds,
+    suppressedReason: state.suppressedReason,
+    totalSubscriptions: state.subscriptionStatuses.size,
+    trigger,
+  });
+};
+
 const simulateSingleStep = (
   step: AutomationStep,
   input: {
@@ -616,15 +639,22 @@ const simulateSingleStep = (
     readonly names: SimulationNames;
     readonly sendConsentDetail: string;
     readonly state: SimulationState;
+    readonly trigger: AutomationTrigger;
     readonly waitForEventOutcome: "matched" | "timeout";
   }
 ) => {
   if (step.kind === "send") {
-    if (input.blockedReason !== null || !input.hasSendConsent) {
+    const liveConsent = evaluateLiveSendConsent(
+      input.names,
+      input.state,
+      input.trigger
+    );
+
+    if (liveConsent.blockedReason !== null || !liveConsent.hasSendConsent) {
       return {
         emitGoalExit: false,
         entry: {
-          detail: input.sendConsentDetail,
+          detail: liveConsent.sendConsentDetail,
           kind: "send" as const,
           outcome: "skipped" as const,
           stepId: step.id,
@@ -803,6 +833,7 @@ const traceSimulationSteps = (input: {
       ...input,
       goal,
       goalTriggered,
+      trigger: input.definition.trigger,
     });
 
     traced.push(result.entry);

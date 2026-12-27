@@ -11,6 +11,7 @@ import {
   campaignTotals,
   contactImports,
   organizations,
+  templates,
 } from "../schema.ts";
 
 const ORGANIZATION_DELETE_BATCH_SIZE = 5000;
@@ -568,6 +569,45 @@ export const deleteOrganizationRows = (
     yield* deleteInBatches(() =>
       executeBatchDelete(sql`
         with doomed as (
+          select contact_id, tag_id
+          from contact_tags
+          where organization_id = ${organizationId}
+          order by contact_id asc, tag_id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from contact_tags as ct
+          using doomed as d
+          where ct.contact_id = d.contact_id
+            and ct.tag_id = d.tag_id
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select contact_id
+          from contact_engagement
+          where organization_id = ${organizationId}
+          order by contact_id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from contact_engagement as ce
+          using doomed as d
+          where ce.contact_id = d.contact_id
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
           select id
           from contacts
           where organization_id = ${organizationId}
@@ -789,6 +829,35 @@ export const deleteOrganizationRows = (
       `)
     );
 
+    yield* db
+      .update(templates)
+      .set({
+        hasUnpublishedChanges: false,
+        publishedVersionId: null,
+        publishedVersionNumber: null,
+      })
+      .where(eq(templates.organizationId, organizationId))
+      .pipe(Effect.orDie);
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from template_versions
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from template_versions
+          where organization_id = ${organizationId}
+            and id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
     yield* deleteInBatches(() =>
       executeBatchDelete(sql`
         with doomed as (
@@ -938,6 +1007,25 @@ export const deleteOrganizationRows = (
         break;
       }
     }
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select claim_id
+          from confirmation_delivery_claims
+          where organization_id = ${organizationId}
+          order by claim_id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from confirmation_delivery_claims
+          where organization_id = ${organizationId}
+            and claim_id in (select claim_id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
 
     yield* db
       .delete(organizations)

@@ -552,42 +552,59 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
         let totalPruned = 0;
 
         for (;;) {
-          const abandonedUploads = yield* db
-            .select({ id: contactImports.id })
-            .from(contactImports)
-            .where(
-              and(
-                eq(contactImports.status, "pending_mapping"),
-                isNull(contactImports.stagedAt),
-                lt(contactImports.createdAt, cutoffDate)
-              )
+          const batchResult = yield* db
+            .transaction(() =>
+              Effect.gen(function* pruneAbandonedBatch() {
+                const abandonedUploads = yield* db
+                  .select({ id: contactImports.id })
+                  .from(contactImports)
+                  .where(
+                    and(
+                      eq(contactImports.status, "pending_mapping"),
+                      isNull(contactImports.stagedAt),
+                      lt(contactImports.createdAt, cutoffDate)
+                    )
+                  )
+                  .orderBy(
+                    asc(contactImports.createdAt),
+                    asc(contactImports.id)
+                  )
+                  .limit(PRUNE_IMPORT_BATCH_SIZE)
+                  .for("update", { skipLocked: true })
+                  .pipe(Effect.orDie);
+
+                if (abandonedUploads.length === 0) {
+                  return { deletedCount: 0, done: true };
+                }
+
+                const uploadIds = abandonedUploads.map((row) => row.id);
+
+                yield* deleteStagedRowsForImports(db, uploadIds);
+
+                const deletedUploads = yield* db
+                  .delete(contactImports)
+                  .where(
+                    and(
+                      inArray(contactImports.id, uploadIds),
+                      isNull(contactImports.stagedAt)
+                    )
+                  )
+                  .returning({ id: contactImports.id })
+                  .pipe(Effect.orDie);
+
+                return {
+                  deletedCount: deletedUploads.length,
+                  done:
+                    deletedUploads.length === 0 ||
+                    abandonedUploads.length < PRUNE_IMPORT_BATCH_SIZE,
+                };
+              })
             )
-            .orderBy(asc(contactImports.createdAt), asc(contactImports.id))
-            .limit(PRUNE_IMPORT_BATCH_SIZE)
             .pipe(Effect.orDie);
 
-          if (abandonedUploads.length === 0) {
-            break;
-          }
+          totalPruned += batchResult.deletedCount;
 
-          const uploadIds = abandonedUploads.map((row) => row.id);
-
-          yield* deleteStagedRowsForImports(db, uploadIds);
-
-          const deletedUploads = yield* db
-            .delete(contactImports)
-            .where(
-              and(
-                inArray(contactImports.id, uploadIds),
-                isNull(contactImports.stagedAt)
-              )
-            )
-            .returning({ id: contactImports.id })
-            .pipe(Effect.orDie);
-
-          totalPruned += deletedUploads.length;
-
-          if (abandonedUploads.length < PRUNE_IMPORT_BATCH_SIZE) {
+          if (batchResult.done) {
             break;
           }
         }

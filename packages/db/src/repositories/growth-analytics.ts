@@ -19,11 +19,21 @@ const decodeGrowthAnalytics = Schema.decodeUnknownEffect(GrowthAnalytics);
 
 interface GrowthBucketRow {
   readonly bounced: number;
+  readonly churned: number;
   readonly complained: number;
   readonly date: string;
   readonly new_contacts: number;
   readonly opted_out: number;
   readonly unsubscribed: number;
+}
+
+interface WindowChurnRow {
+  readonly churned_count: number;
+}
+
+interface CtrRow {
+  readonly delivered_sends: number;
+  readonly human_clicked_sends: number;
 }
 
 interface EngagementBucketRow {
@@ -184,34 +194,64 @@ export const GrowthAnalyticsLive = Layer.effect(
                       and c.created_at >= ${startTimestampIso}::timestamptz
                     group by 1
                   ),
-                  unsubs as (
-                    select
+                  unsub_rows as (
+                    select distinct
                       (s.updated_at at time zone 'UTC')::date as day,
-                      count(*)::int as total
+                      s.contact_id
                     from ${subscriptions} s
                     where s.organization_id = ${organizationId}
                       and s.status = 'unsubscribed'
                       and s.updated_at >= ${startTimestampIso}::timestamptz
+                  ),
+                  unsubs as (
+                    select day, count(*)::int as total
+                    from unsub_rows
                     group by 1
                   ),
-                  opt_outs as (
-                    select
+                  opt_out_rows as (
+                    select distinct
                       (c.opted_out_at at time zone 'UTC')::date as day,
-                      count(*)::int as total
+                      c.id as contact_id
                     from ${contacts} c
                     where c.organization_id = ${organizationId}
                       and c.opted_out_at is not null
                       and c.opted_out_at >= ${startTimestampIso}::timestamptz
+                  ),
+                  opt_outs as (
+                    select day, count(*)::int as total
+                    from opt_out_rows
                     group by 1
+                  ),
+                  sup_rows as (
+                    select distinct
+                      (sup.created_at at time zone 'UTC')::date as day,
+                      coalesce(c.id, 'email:' || lower(sup.email)) as subject_key,
+                      sup.reason
+                    from ${suppressions} sup
+                    left join ${contacts} c
+                      on c.organization_id = sup.organization_id
+                      and lower(c.email) = lower(sup.email)
+                    where sup.organization_id = ${organizationId}
+                      and sup.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+                      and sup.created_at >= ${startTimestampIso}::timestamptz
                   ),
                   sups as (
                     select
-                      (sup.created_at at time zone 'UTC')::date as day,
-                      count(*) filter (where sup.reason in ('hard-bounce', 'soft-bounce'))::int as bounced,
-                      count(*) filter (where sup.reason = 'complaint')::int as complained
-                    from ${suppressions} sup
-                    where sup.organization_id = ${organizationId}
-                      and sup.created_at >= ${startTimestampIso}::timestamptz
+                      day,
+                      count(distinct subject_key) filter (where reason in ('hard-bounce', 'soft-bounce'))::int as bounced,
+                      count(distinct subject_key) filter (where reason = 'complaint')::int as complained
+                    from sup_rows
+                    group by 1
+                  ),
+                  daily_churn as (
+                    select day, count(distinct subject_key)::int as churned
+                    from (
+                      select day, contact_id as subject_key from unsub_rows
+                      union
+                      select day, contact_id as subject_key from opt_out_rows
+                      union
+                      select day, subject_key from sup_rows
+                    ) ch
                     group by 1
                   )
                   select
@@ -220,12 +260,14 @@ export const GrowthAnalyticsLive = Layer.effect(
                     coalesce(u.total, 0)::int as unsubscribed,
                     coalesce(o.total, 0)::int as opted_out,
                     coalesce(sp.bounced, 0)::int as bounced,
-                    coalesce(sp.complained, 0)::int as complained
+                    coalesce(sp.complained, 0)::int as complained,
+                    coalesce(dc.churned, 0)::int as churned
                   from days d
                   left join new_contacts nc on nc.day = d.day
                   left join unsubs u on u.day = d.day
                   left join opt_outs o on o.day = d.day
                   left join sups sp on sp.day = d.day
+                  left join daily_churn dc on dc.day = d.day
                   order by d.day asc
                 `
               : sql`
@@ -243,21 +285,25 @@ export const GrowthAnalyticsLive = Layer.effect(
                       and s.created_at >= ${startTimestampIso}::timestamptz
                     group by 1
                   ),
-                  unsubs as (
-                    select
+                  unsub_rows as (
+                    select distinct
                       (s.updated_at at time zone 'UTC')::date as day,
-                      count(*)::int as total
+                      s.contact_id
                     from ${subscriptions} s
                     where s.organization_id = ${organizationId}
                       and s.list_id = ${listId}
                       and s.status = 'unsubscribed'
                       and s.updated_at >= ${startTimestampIso}::timestamptz
+                  ),
+                  unsubs as (
+                    select day, count(*)::int as total
+                    from unsub_rows
                     group by 1
                   ),
-                  opt_outs as (
-                    select
+                  opt_out_rows as (
+                    select distinct
                       (c.opted_out_at at time zone 'UTC')::date as day,
-                      count(*)::int as total
+                      c.id as contact_id
                     from ${contacts} c
                     join ${subscriptions} s
                       on s.organization_id = c.organization_id
@@ -266,13 +312,17 @@ export const GrowthAnalyticsLive = Layer.effect(
                       and s.list_id = ${listId}
                       and c.opted_out_at is not null
                       and c.opted_out_at >= ${startTimestampIso}::timestamptz
+                  ),
+                  opt_outs as (
+                    select day, count(*)::int as total
+                    from opt_out_rows
                     group by 1
                   ),
-                  sups as (
-                    select
+                  sup_rows as (
+                    select distinct
                       (sup.created_at at time zone 'UTC')::date as day,
-                      count(*) filter (where sup.reason in ('hard-bounce', 'soft-bounce'))::int as bounced,
-                      count(*) filter (where sup.reason = 'complaint')::int as complained
+                      c.id as contact_id,
+                      sup.reason
                     from ${suppressions} sup
                     join ${contacts} c
                       on c.organization_id = sup.organization_id
@@ -282,7 +332,26 @@ export const GrowthAnalyticsLive = Layer.effect(
                       and s.contact_id = c.id
                     where sup.organization_id = ${organizationId}
                       and s.list_id = ${listId}
+                      and sup.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                       and sup.created_at >= ${startTimestampIso}::timestamptz
+                  ),
+                  sups as (
+                    select
+                      day,
+                      count(distinct contact_id) filter (where reason in ('hard-bounce', 'soft-bounce'))::int as bounced,
+                      count(distinct contact_id) filter (where reason = 'complaint')::int as complained
+                    from sup_rows
+                    group by 1
+                  ),
+                  daily_churn as (
+                    select day, count(distinct contact_id)::int as churned
+                    from (
+                      select day, contact_id from unsub_rows
+                      union
+                      select day, contact_id from opt_out_rows
+                      union
+                      select day, contact_id from sup_rows
+                    ) ch
                     group by 1
                   )
                   select
@@ -291,13 +360,215 @@ export const GrowthAnalyticsLive = Layer.effect(
                     coalesce(u.total, 0)::int as unsubscribed,
                     coalesce(o.total, 0)::int as opted_out,
                     coalesce(sp.bounced, 0)::int as bounced,
-                    coalesce(sp.complained, 0)::int as complained
+                    coalesce(sp.complained, 0)::int as complained,
+                    coalesce(dc.churned, 0)::int as churned
                   from days d
                   left join new_contacts nc on nc.day = d.day
                   left join unsubs u on u.day = d.day
                   left join opt_outs o on o.day = d.day
                   left join sups sp on sp.day = d.day
+                  left join daily_churn dc on dc.day = d.day
                   order by d.day asc
+                `;
+
+          const windowChurnQuery =
+            listId === undefined
+              ? sql`
+                  select count(distinct subject_key)::int as churned_count
+                  from (
+                    select s.contact_id as subject_key
+                    from ${subscriptions} s
+                    where s.organization_id = ${organizationId}
+                      and s.status = 'unsubscribed'
+                      and s.updated_at >= ${startTimestampIso}::timestamptz
+                    union
+                    select c.id as subject_key
+                    from ${contacts} c
+                    where c.organization_id = ${organizationId}
+                      and c.opted_out_at is not null
+                      and c.opted_out_at >= ${startTimestampIso}::timestamptz
+                    union
+                    select coalesce(c.id, 'email:' || lower(sup.email)) as subject_key
+                    from ${suppressions} sup
+                    left join ${contacts} c
+                      on c.organization_id = sup.organization_id
+                      and lower(c.email) = lower(sup.email)
+                    where sup.organization_id = ${organizationId}
+                      and sup.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+                      and sup.created_at >= ${startTimestampIso}::timestamptz
+                  ) ch
+                `
+              : sql`
+                  select count(distinct contact_id)::int as churned_count
+                  from (
+                    select s.contact_id
+                    from ${subscriptions} s
+                    where s.organization_id = ${organizationId}
+                      and s.list_id = ${listId}
+                      and s.status = 'unsubscribed'
+                      and s.updated_at >= ${startTimestampIso}::timestamptz
+                    union
+                    select c.id as contact_id
+                    from ${contacts} c
+                    join ${subscriptions} s
+                      on s.organization_id = c.organization_id
+                      and s.contact_id = c.id
+                    where c.organization_id = ${organizationId}
+                      and s.list_id = ${listId}
+                      and c.opted_out_at is not null
+                      and c.opted_out_at >= ${startTimestampIso}::timestamptz
+                    union
+                    select c.id as contact_id
+                    from ${suppressions} sup
+                    join ${contacts} c
+                      on c.organization_id = sup.organization_id
+                      and lower(c.email) = lower(sup.email)
+                    join ${subscriptions} s
+                      on s.organization_id = c.organization_id
+                      and s.contact_id = c.id
+                    where sup.organization_id = ${organizationId}
+                      and s.list_id = ${listId}
+                      and sup.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+                      and sup.created_at >= ${startTimestampIso}::timestamptz
+                  ) ch
+                `;
+
+          const ctrQuery =
+            listId === undefined
+              ? sql`
+                  with sent_targets as (
+                    select distinct
+                      coalesce(de.campaign_id, '') as campaign_id,
+                      coalesce(de.automation_run_id, '') as automation_run_id,
+                      coalesce(de.automation_step_id, '') as automation_step_id,
+                      de.contact_id
+                    from ${deliveryEvents} de
+                    where de.organization_id = ${organizationId}
+                      and de.occurred_at >= ${startTimestampIso}::timestamptz
+                      and de.kind = 'sent'
+                  ),
+                  bounced_targets as (
+                    select distinct
+                      coalesce(de.campaign_id, '') as campaign_id,
+                      coalesce(de.automation_run_id, '') as automation_run_id,
+                      coalesce(de.automation_step_id, '') as automation_step_id,
+                      de.contact_id
+                    from ${deliveryEvents} de
+                    where de.organization_id = ${organizationId}
+                      and de.occurred_at >= ${startTimestampIso}::timestamptz
+                      and de.kind in ('bounced', 'soft-bounced')
+                  ),
+                  delivered_targets as (
+                    select st.*
+                    from sent_targets st
+                    left join bounced_targets bt
+                      on bt.campaign_id = st.campaign_id
+                      and bt.automation_run_id = st.automation_run_id
+                      and bt.automation_step_id = st.automation_step_id
+                      and bt.contact_id = st.contact_id
+                    where bt.contact_id is null
+                  ),
+                  human_clicked_targets as (
+                    select distinct
+                      coalesce(de.campaign_id, '') as campaign_id,
+                      coalesce(de.automation_run_id, '') as automation_run_id,
+                      coalesce(de.automation_step_id, '') as automation_step_id,
+                      de.contact_id
+                    from ${deliveryEvents} de
+                    where de.organization_id = ${organizationId}
+                      and de.occurred_at >= ${startTimestampIso}::timestamptz
+                      and de.kind = 'clicked'
+                      and (de.click_classification = 'human' or de.click_classification is null)
+                  )
+                  select
+                    (select count(*)::int from delivered_targets) as delivered_sends,
+                    (
+                      select count(*)::int
+                      from delivered_targets dt
+                      inner join human_clicked_targets hc
+                        on hc.campaign_id = dt.campaign_id
+                        and hc.automation_run_id = dt.automation_run_id
+                        and hc.automation_step_id = dt.automation_step_id
+                        and hc.contact_id = dt.contact_id
+                    ) as human_clicked_sends
+                `
+              : sql`
+                  with sent_targets as (
+                    select distinct
+                      coalesce(de.campaign_id, '') as campaign_id,
+                      coalesce(de.automation_run_id, '') as automation_run_id,
+                      coalesce(de.automation_step_id, '') as automation_step_id,
+                      de.contact_id
+                    from ${deliveryEvents} de
+                    where de.organization_id = ${organizationId}
+                      and de.occurred_at >= ${startTimestampIso}::timestamptz
+                      and de.kind = 'sent'
+                      and exists (
+                        select 1
+                        from ${subscriptions} s
+                        where s.organization_id = ${organizationId}
+                          and s.list_id = ${listId}
+                          and s.contact_id = de.contact_id
+                      )
+                  ),
+                  bounced_targets as (
+                    select distinct
+                      coalesce(de.campaign_id, '') as campaign_id,
+                      coalesce(de.automation_run_id, '') as automation_run_id,
+                      coalesce(de.automation_step_id, '') as automation_step_id,
+                      de.contact_id
+                    from ${deliveryEvents} de
+                    where de.organization_id = ${organizationId}
+                      and de.occurred_at >= ${startTimestampIso}::timestamptz
+                      and de.kind in ('bounced', 'soft-bounced')
+                      and exists (
+                        select 1
+                        from ${subscriptions} s
+                        where s.organization_id = ${organizationId}
+                          and s.list_id = ${listId}
+                          and s.contact_id = de.contact_id
+                      )
+                  ),
+                  delivered_targets as (
+                    select st.*
+                    from sent_targets st
+                    left join bounced_targets bt
+                      on bt.campaign_id = st.campaign_id
+                      and bt.automation_run_id = st.automation_run_id
+                      and bt.automation_step_id = st.automation_step_id
+                      and bt.contact_id = st.contact_id
+                    where bt.contact_id is null
+                  ),
+                  human_clicked_targets as (
+                    select distinct
+                      coalesce(de.campaign_id, '') as campaign_id,
+                      coalesce(de.automation_run_id, '') as automation_run_id,
+                      coalesce(de.automation_step_id, '') as automation_step_id,
+                      de.contact_id
+                    from ${deliveryEvents} de
+                    where de.organization_id = ${organizationId}
+                      and de.occurred_at >= ${startTimestampIso}::timestamptz
+                      and de.kind = 'clicked'
+                      and (de.click_classification = 'human' or de.click_classification is null)
+                      and exists (
+                        select 1
+                        from ${subscriptions} s
+                        where s.organization_id = ${organizationId}
+                          and s.list_id = ${listId}
+                          and s.contact_id = de.contact_id
+                      )
+                  )
+                  select
+                    (select count(*)::int from delivered_targets) as delivered_sends,
+                    (
+                      select count(*)::int
+                      from delivered_targets dt
+                      inner join human_clicked_targets hc
+                        on hc.campaign_id = dt.campaign_id
+                        and hc.automation_run_id = dt.automation_run_id
+                        and hc.automation_step_id = dt.automation_step_id
+                        and hc.contact_id = dt.contact_id
+                    ) as human_clicked_sends
                 `;
 
           const engagementSeriesQuery =
@@ -345,14 +616,12 @@ export const GrowthAnalyticsLive = Layer.effect(
                     from ${deliveryEvents} de
                     where de.organization_id = ${organizationId}
                       and de.occurred_at >= ${startTimestampIso}::timestamptz
-                      and de.campaign_id is not null
                       and exists (
                         select 1
-                        from ${campaignLists} cl
-                        where cl.organization_id = ${organizationId}
-                          and cl.campaign_id = de.campaign_id
-                          and cl.list_id = ${listId}
-                          and not cl.excluded
+                        from ${subscriptions} s
+                        where s.organization_id = ${organizationId}
+                          and s.list_id = ${listId}
+                          and s.contact_id = de.contact_id
                       )
                     group by 1
                   )
@@ -461,18 +730,31 @@ export const GrowthAnalyticsLive = Layer.effect(
                   limit 10
                 `;
 
-          const [activeResult, growthResult, engagementResult, topResult] =
-            yield* Effect.all([
-              db.execute<ActiveCountRow>(activeCountQuery).pipe(Effect.orDie),
-              db.execute<GrowthBucketRow>(growthSeriesQuery).pipe(Effect.orDie),
-              db
-                .execute<EngagementBucketRow>(engagementSeriesQuery)
-                .pipe(Effect.orDie),
-              db.execute<TopCampaignRow>(topCampaignsQuery).pipe(Effect.orDie),
-            ]);
+          const [
+            activeResult,
+            growthResult,
+            engagementResult,
+            topResult,
+            windowChurnResult,
+            ctrResult,
+          ] = yield* Effect.all([
+            db.execute<ActiveCountRow>(activeCountQuery).pipe(Effect.orDie),
+            db.execute<GrowthBucketRow>(growthSeriesQuery).pipe(Effect.orDie),
+            db
+              .execute<EngagementBucketRow>(engagementSeriesQuery)
+              .pipe(Effect.orDie),
+            db.execute<TopCampaignRow>(topCampaignsQuery).pipe(Effect.orDie),
+            db.execute<WindowChurnRow>(windowChurnQuery).pipe(Effect.orDie),
+            db.execute<CtrRow>(ctrQuery).pipe(Effect.orDie),
+          ]);
 
           const activeSubscribedContacts =
             activeResult.rows[0]?.active_count ?? 0;
+
+          const windowChurned = windowChurnResult.rows[0]?.churned_count ?? 0;
+          const deliveredSends = ctrResult.rows[0]?.delivered_sends ?? 0;
+
+          const humanClickedSends = ctrResult.rows[0]?.human_clicked_sends ?? 0;
 
           let newContactsTotal = 0;
           let unsubscribedTotal = 0;
@@ -481,12 +763,7 @@ export const GrowthAnalyticsLive = Layer.effect(
           let complainedTotal = 0;
 
           const growthSeries = growthResult.rows.map((row) => {
-            const netGrowth =
-              row.new_contacts -
-              row.unsubscribed -
-              row.opted_out -
-              row.bounced -
-              row.complained;
+            const netGrowth = row.new_contacts - row.churned;
 
             newContactsTotal += row.new_contacts;
             unsubscribedTotal += row.unsubscribed;
@@ -526,12 +803,7 @@ export const GrowthAnalyticsLive = Layer.effect(
             };
           });
 
-          const netDelta =
-            newContactsTotal -
-            unsubscribedTotal -
-            optedOutTotal -
-            bouncedTotal -
-            complainedTotal;
+          const netDelta = newContactsTotal - windowChurned;
 
           const baselineActive = Math.max(
             0,
@@ -577,7 +849,7 @@ export const GrowthAnalyticsLive = Layer.effect(
               totalOpened,
               totalSent,
               unsubscribed: unsubscribedTotal,
-              verifiedHumanCtr: roundRate(totalHumanClicked, totalSent),
+              verifiedHumanCtr: roundRate(humanClickedSends, deliveredSends),
             },
             topCampaigns,
             windowDays: days,

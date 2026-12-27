@@ -800,19 +800,6 @@ export const IncomingWebhooksLive = Layer.effect(
           }
         }
 
-        const dynamicTagId = yield* resolveDynamicTagId(
-          organization,
-          dynamicTagName
-        );
-
-        if (dynamicTagId !== null) {
-          tagsToAttach.add(dynamicTagId);
-        }
-
-        if (tagsToAttach.size === 0) {
-          return [] satisfies readonly TagId[];
-        }
-
         const existingContactTags = yield* db
           .select({ tagId: contactTags.tagId })
           .from(contactTags)
@@ -832,6 +819,25 @@ export const IncomingWebhooksLive = Layer.effect(
           0,
           MAX_TAGS_PER_CONTACT - alreadyAttached.size
         );
+
+        const unattachedFixedCount = [...tagsToAttach].filter(
+          (tagId) => !alreadyAttached.has(tagId)
+        ).length;
+
+        if (remainingSlots > unattachedFixedCount) {
+          const dynamicTagId = yield* resolveDynamicTagId(
+            organization,
+            dynamicTagName
+          );
+
+          if (dynamicTagId !== null) {
+            tagsToAttach.add(dynamicTagId);
+          }
+        }
+
+        if (tagsToAttach.size === 0 || remainingSlots === 0) {
+          return [] satisfies readonly TagId[];
+        }
 
         const newTagRows = [...tagsToAttach]
           .filter((tagId) => !alreadyAttached.has(tagId))

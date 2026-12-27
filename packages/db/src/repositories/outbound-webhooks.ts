@@ -521,42 +521,47 @@ export const OutboundWebhooksLive = Layer.effect(
         Effect.gen(function* createEventDeliveries() {
           const organizationId = yield* currentOrganizationId;
 
-          const endpoints = yield* db
-            .select({ id: outboundWebhooks.id })
-            .from(outboundWebhooks)
-            .where(
-              and(
-                eq(outboundWebhooks.organizationId, organizationId),
-                eq(outboundWebhooks.enabled, true),
-                sql`${eventType} = any(${outboundWebhooks.events})`
-              )
-            )
-            .orderBy(asc(outboundWebhooks.id))
-            .pipe(Effect.orDie);
-
-          if (endpoints.length === 0) {
-            return 0;
-          }
-
-          const entries: {
-            readonly deliveryId: ReturnType<
-              typeof OutboundWebhookDeliveryIdSchema.make
-            >;
-            readonly webhookId: ReturnType<typeof OutboundWebhookIdSchema.make>;
-          }[] = [];
-
-          for (const endpoint of endpoints) {
-            const deliveryId = yield* withRandom(newOutboundWebhookDeliveryId);
-
-            entries.push({
-              deliveryId,
-              webhookId: OutboundWebhookIdSchema.make(endpoint.id),
-            });
-          }
-
-          yield* db
+          return yield* db
             .transaction(() =>
               Effect.gen(function* insertDeliveriesAndEnqueue() {
+                const endpoints = yield* db
+                  .select({ id: outboundWebhooks.id })
+                  .from(outboundWebhooks)
+                  .where(
+                    and(
+                      eq(outboundWebhooks.organizationId, organizationId),
+                      eq(outboundWebhooks.enabled, true),
+                      sql`${eventType} = any(${outboundWebhooks.events})`
+                    )
+                  )
+                  .orderBy(asc(outboundWebhooks.id))
+                  .for("key share")
+                  .pipe(Effect.orDie);
+
+                if (endpoints.length === 0) {
+                  return 0;
+                }
+
+                const entries: {
+                  readonly deliveryId: ReturnType<
+                    typeof OutboundWebhookDeliveryIdSchema.make
+                  >;
+                  readonly webhookId: ReturnType<
+                    typeof OutboundWebhookIdSchema.make
+                  >;
+                }[] = [];
+
+                for (const endpoint of endpoints) {
+                  const deliveryId = yield* withRandom(
+                    newOutboundWebhookDeliveryId
+                  );
+
+                  entries.push({
+                    deliveryId,
+                    webhookId: OutboundWebhookIdSchema.make(endpoint.id),
+                  });
+                }
+
                 yield* db
                   .insert(outboundWebhookDeliveries)
                   .values(
@@ -574,11 +579,11 @@ export const OutboundWebhooksLive = Layer.effect(
                   .pipe(Effect.orDie);
 
                 yield* onCreated(entries);
+
+                return entries.length;
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
-
-          return entries.length;
         }),
 
       createDeliveryForWebhook: (webhookId, eventType, payload, onCreated) =>
@@ -1355,7 +1360,9 @@ export const OutboundWebhooksLive = Layer.effect(
                     attemptCount: 0,
                     errorMessage: null,
                     failedAt: null,
+                    httpStatus: null,
                     nextRetryAt: null,
+                    responseSnippet: null,
                     status: "pending",
                     updatedAt: sql`now()`,
                   })

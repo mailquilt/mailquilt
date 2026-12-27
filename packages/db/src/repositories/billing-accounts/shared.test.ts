@@ -27,6 +27,7 @@ const makeRow = (overrides?: Partial<RawBillingAccountRow>) =>
     highVolumeVerificationRequestedAt: null,
     highVolumeVerifiedAt: null,
     id: "bac_01h455vb4pex5vsknk084sn02q",
+    lastWebhookOccurredAt: null,
     ownerUserId: "usr_owner_1",
     plan: "pro",
     provider: "creem",

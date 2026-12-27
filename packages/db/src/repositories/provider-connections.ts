@@ -2398,7 +2398,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   organization,
                   actorId,
                   "admin",
-                  "no key update"
+                  "share"
                 );
 
                 const [row] = yield* db
