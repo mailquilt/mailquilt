@@ -488,7 +488,7 @@ const RunHistoryInspector = ({
       {isMobileSheet ? (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-60 bg-(--mq-scrim)"
+          className="fixed inset-0 z-55 bg-(--mq-scrim)"
           onClick={handleClose}
         />
       ) : null}
