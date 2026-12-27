@@ -391,4 +391,53 @@ describe("ImportTemplateDialog on TemplatesPage", () => {
       )
     ).resolves.toBeTruthy();
   });
+
+  it("keeps preview notices and form controls accessible when importing long HTML with many notices", async () => {
+    server.use(organizationsHandler, emptyTemplatesHandler);
+
+    renderWithOrganizations(
+      <TemplatesPage
+        onSearch={noopSearch}
+        organization={organization}
+        search={{}}
+      />,
+      { initialEntries: ["/templates"] }
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Import HTML / MJML" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Import HTML / MJML",
+    });
+
+    const vendorTags = Array.from(
+      { length: 14 },
+      (_, index) => `<p>*|MC:CUSTOM_TAG_${index + 1}|*</p>`
+    ).join("\n");
+
+    const longHtml = `<!DOCTYPE html><html><head><title>Long Seasonal Digest</title></head><body>${vendorTags}</body></html>`;
+
+    fireEvent.change(within(dialog).getByLabelText("HTML source"), {
+      target: { value: longHtml },
+    });
+
+    const notices = await within(dialog).findByRole("list", {
+      name: "Import notices",
+    });
+
+    expect(
+      within(notices).getAllByRole("listitem").length
+    ).toBeGreaterThanOrEqual(14);
+    expect(
+      within(dialog).getByLabelText("Template name (optional)")
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByLabelText("Default subject (optional)")
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Import as draft template" })
+    ).toBeTruthy();
+  });
 });

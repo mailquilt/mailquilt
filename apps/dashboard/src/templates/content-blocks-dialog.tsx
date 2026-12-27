@@ -18,7 +18,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
-import { LayoutIcon, PlusIcon, TrashIcon } from "../icons/icons.tsx";
+import { LayoutIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { Tabs } from "../layout/tabs.tsx";
@@ -60,7 +60,10 @@ const FORMAT_LABELS: Readonly<Record<ContentBlockFormat, string>> = {
 const decodeContentBlockInput = Schema.decodeUnknownResult(ContentBlockInput);
 
 const FIELD_CLASS =
-  "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+  "h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+
+const SELECT_CLASS =
+  "h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
 const blockErrorMessage = (error: Error, action: "delete" | "save" = "save") =>
   matchApiError(error, {
@@ -160,7 +163,7 @@ const BlockListSection = ({
   }
 
   return (
-    <ul className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto rounded-lg border border-kumo-hairline bg-kumo-base">
+    <ul className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto overscroll-contain rounded-lg border border-kumo-hairline bg-kumo-base">
       {blocks.map((block) => {
         const incompatibleHint = incompatibilityHintFor(
           block.format,
@@ -180,7 +183,7 @@ const BlockListSection = ({
                 <SquareChip>{CATEGORY_LABELS[block.category]}</SquareChip>
                 <SquareChip>{FORMAT_LABELS[block.format]}</SquareChip>
               </div>
-              <pre className="mq-inline-mono max-h-12 overflow-hidden text-xs whitespace-pre-wrap text-kumo-subtle">
+              <pre className="mq-inline-mono line-clamp-2 max-h-12 overflow-hidden text-xs wrap-anywhere whitespace-pre-wrap text-kumo-subtle">
                 {block.content.slice(0, 140)}
               </pre>
               {incompatibleHint === null ? null : (
@@ -189,7 +192,7 @@ const BlockListSection = ({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               <Button
-                className="h-8 max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+                className="h-8 max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
                 disabled={incompatibleHint !== null}
                 onClick={() => onInsert(block)}
                 size="sm"
@@ -199,7 +202,7 @@ const BlockListSection = ({
                 Insert
               </Button>
               <Button
-                className="h-8 max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+                className="h-8 max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
                 onClick={() => onEdit(block)}
                 size="sm"
                 type="button"
@@ -209,7 +212,7 @@ const BlockListSection = ({
               </Button>
               <Button
                 aria-label={`Delete ${block.name}`}
-                className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
+                className="size-[34px] justify-center px-0 max-sm:size-[42px] pointer-coarse:size-[42px]"
                 disabled={deletePending}
                 onClick={() => onDelete(block)}
                 size="sm"
@@ -259,10 +262,12 @@ const BlockEditorSection = ({
   readonly validationError: string | null;
 }) => {
   const nameId = useId();
+  const categoryLabelId = useId();
+  const formatLabelId = useId();
   const contentId = useId();
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3.5">
       <div className="flex flex-col gap-1.5">
         <label
           className="text-sm font-medium text-kumo-strong"
@@ -280,45 +285,66 @@ const BlockEditorSection = ({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <LabeledSelect
-          items={CATEGORY_LABELS}
-          label="Category"
-          onValueChange={(value) => {
-            const matched = CONTENT_BLOCK_CATEGORIES.find(
-              (cat) => cat === value
-            );
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <span
+            className="text-sm font-medium text-kumo-strong"
+            id={categoryLabelId}
+          >
+            Category
+          </span>
+          <LabeledSelect
+            aria-labelledby={categoryLabelId}
+            className={SELECT_CLASS}
+            items={CATEGORY_LABELS}
+            onValueChange={(value) => {
+              const matched = CONTENT_BLOCK_CATEGORIES.find(
+                (cat) => cat === value
+              );
 
-            if (matched !== undefined) {
-              onCategoryChange(matched);
-            }
-          }}
-          value={category}
-        >
-          {CONTENT_BLOCK_CATEGORIES.map((cat) => (
-            <LabeledSelect.Option key={cat} value={cat}>
-              {CATEGORY_LABELS[cat]}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
-        <LabeledSelect
-          items={FORMAT_LABELS}
-          label="Format"
-          onValueChange={(value) => {
-            const matched = CONTENT_BLOCK_FORMATS.find((fmt) => fmt === value);
+              if (matched !== undefined) {
+                onCategoryChange(matched);
+              }
+            }}
+            value={category}
+          >
+            {CONTENT_BLOCK_CATEGORIES.map((cat) => (
+              <LabeledSelect.Option key={cat} value={cat}>
+                {CATEGORY_LABELS[cat]}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+        </div>
 
-            if (matched !== undefined) {
-              onFormatChange(matched);
-            }
-          }}
-          value={format}
-        >
-          {CONTENT_BLOCK_FORMATS.map((fmt) => (
-            <LabeledSelect.Option key={fmt} value={fmt}>
-              {FORMAT_LABELS[fmt]}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
+        <div className="flex flex-col gap-1.5">
+          <span
+            className="text-sm font-medium text-kumo-strong"
+            id={formatLabelId}
+          >
+            Format
+          </span>
+          <LabeledSelect
+            aria-labelledby={formatLabelId}
+            className={SELECT_CLASS}
+            items={FORMAT_LABELS}
+            onValueChange={(value) => {
+              const matched = CONTENT_BLOCK_FORMATS.find(
+                (fmt) => fmt === value
+              );
+
+              if (matched !== undefined) {
+                onFormatChange(matched);
+              }
+            }}
+            value={format}
+          >
+            {CONTENT_BLOCK_FORMATS.map((fmt) => (
+              <LabeledSelect.Option key={fmt} value={fmt}>
+                {FORMAT_LABELS[fmt]}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+        </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -329,7 +355,7 @@ const BlockEditorSection = ({
           Block content
         </label>
         <Textarea
-          className="min-h-36 w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg"
+          className="max-h-56 min-h-32 w-full resize-y font-mono text-sm max-sm:text-lg pointer-coarse:text-lg"
           id={contentId}
           onChange={(event) => onContentChange(event.target.value)}
           placeholder={
@@ -347,15 +373,21 @@ const BlockEditorSection = ({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
         {editingId === null ? null : (
-          <Button onClick={onCancelEdit} type="button" variant="secondary">
+          <Button
+            className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+            onClick={onCancelEdit}
+            type="button"
+            variant="secondary"
+          >
             Cancel edit
           </Button>
         )}
         <BusyButton
           busy={saving}
           busyLabel="Saving…"
+          className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
           onClick={onSave}
           type="button"
           variant="primary"
@@ -395,6 +427,7 @@ export const InsertContentBlockButton = ({
   const dialog = useDialog();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchInputId = useId();
+  const categoryFilterLabelId = useId();
   const [mode, setMode] = useState<DialogMode>("insert");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   const [search, setSearch] = useState("");
@@ -540,10 +573,9 @@ export const InsertContentBlockButton = ({
         title="Saved content blocks"
       >
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="-m-px max-w-[calc(100%+2px)] p-px">
             <Tabs
-              className="[&>div]:h-8 max-sm:[&>div]:h-9"
-              listClassName="h-8 ring ring-kumo-hairline max-sm:h-9"
+              listClassName="grid h-9 w-full grid-cols-2 max-sm:h-11 pointer-coarse:h-11"
               onValueChange={(next) => {
                 if (next === "insert" || next === "manage") {
                   createBlock.reset();
@@ -553,34 +585,20 @@ export const InsertContentBlockButton = ({
                   setValidationError(null);
                 }
               }}
-              size="sm"
               tabs={[
-                { label: "Insert block", value: "insert" },
                 {
+                  className: "justify-center",
+                  label: "Insert block",
+                  value: "insert",
+                },
+                {
+                  className: "justify-center",
                   label: editingId === null ? "New block" : "Edit block",
                   value: "manage",
                 },
               ]}
               value={mode}
             />
-            {mode === "insert" ? (
-              <Button
-                className="h-8 max-sm:h-9"
-                onClick={() => {
-                  createBlock.reset();
-                  updateBlock.reset();
-                  deleteBlock.reset();
-                  resetForm();
-                  setMode("manage");
-                }}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                <PlusIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                New block
-              </Button>
-            ) : null}
           </div>
 
           {mutationError === null ? null : (
@@ -593,17 +611,17 @@ export const InsertContentBlockButton = ({
 
           {mode === "insert" ? (
             <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
-                <div className="flex flex-col gap-1">
+              <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
                   <label
-                    className="text-xs font-medium text-kumo-subtle"
+                    className="text-sm font-medium text-kumo-strong"
                     htmlFor={searchInputId}
                   >
                     Search
                   </label>
                   <Input
                     aria-label="Filter saved blocks"
-                    className="h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                    className={FIELD_CLASS}
                     id={searchInputId}
                     onValueChange={setSearch}
                     placeholder="Search blocks…"
@@ -611,29 +629,38 @@ export const InsertContentBlockButton = ({
                     value={search}
                   />
                 </div>
-                <LabeledSelect
-                  items={CATEGORY_FILTER_ITEMS}
-                  label="Category"
-                  onValueChange={(value) => {
-                    const matched = CATEGORY_FILTER_KEYS.find(
-                      (key) => key === value
-                    );
+                <div className="flex flex-col gap-1.5">
+                  <span
+                    className="text-sm font-medium text-kumo-strong"
+                    id={categoryFilterLabelId}
+                  >
+                    Category
+                  </span>
+                  <LabeledSelect
+                    aria-labelledby={categoryFilterLabelId}
+                    className={SELECT_CLASS}
+                    items={CATEGORY_FILTER_ITEMS}
+                    onValueChange={(value) => {
+                      const matched = CATEGORY_FILTER_KEYS.find(
+                        (key) => key === value
+                      );
 
-                    if (matched !== undefined) {
-                      setCategoryFilter(matched);
-                    }
-                  }}
-                  value={categoryFilter}
-                >
-                  <LabeledSelect.Option value="all">
-                    All categories
-                  </LabeledSelect.Option>
-                  {CONTENT_BLOCK_CATEGORIES.map((cat) => (
-                    <LabeledSelect.Option key={cat} value={cat}>
-                      {CATEGORY_LABELS[cat]}
+                      if (matched !== undefined) {
+                        setCategoryFilter(matched);
+                      }
+                    }}
+                    value={categoryFilter}
+                  >
+                    <LabeledSelect.Option value="all">
+                      All categories
                     </LabeledSelect.Option>
-                  ))}
-                </LabeledSelect>
+                    {CONTENT_BLOCK_CATEGORIES.map((cat) => (
+                      <LabeledSelect.Option key={cat} value={cat}>
+                        {CATEGORY_LABELS[cat]}
+                      </LabeledSelect.Option>
+                    ))}
+                  </LabeledSelect>
+                </div>
               </div>
 
               <BlockListSection

@@ -193,6 +193,54 @@ const FAILED_JOB_RETRY_LABELS: Record<FailedJobKind, string> = {
 };
 
 const MAX_VISIBLE_EVENT_CHIPS = 3;
+const LONG_LOG_THRESHOLD = 140;
+
+const ClampedLogText = ({
+  label = "details",
+  mono = false,
+  text,
+  tone = "subtle",
+}: {
+  readonly label?: "details" | "error" | "response";
+  readonly mono?: boolean;
+  readonly text: string;
+  readonly tone?: "danger" | "subtle";
+}) => {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = text.length > LONG_LOG_THRESHOLD || text.includes("\n");
+
+  const colorClass =
+    tone === "danger" ? "text-kumo-danger" : "text-kumo-subtle";
+
+  const fontClass = mono ? "font-mono break-all" : "wrap-anywhere";
+
+  if (!isLong) {
+    return <p className={`text-xs ${fontClass} ${colorClass}`}>{text}</p>;
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <p
+        className={`w-full text-xs ${fontClass} ${colorClass} ${
+          expanded
+            ? "max-h-40 overflow-y-auto overscroll-contain rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1.5 whitespace-pre-wrap"
+            : "line-clamp-2"
+        }`}
+        title={expanded ? undefined : text}
+      >
+        {text}
+      </p>
+      <button
+        aria-expanded={expanded}
+        className="inline-flex min-h-6 cursor-pointer items-center text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        onClick={() => setExpanded((current) => !current)}
+        type="button"
+      >
+        {expanded ? `Hide ${label}` : `Show full ${label}`}
+      </button>
+    </div>
+  );
+};
 
 const formatDateTime = (dt: DateTime.Utc) =>
   new Intl.DateTimeFormat(undefined, {
@@ -1354,33 +1402,39 @@ const OutboundDeliveriesView = ({
                   const retryingThis =
                     retry.isPending && retry.variables === delivery.id;
 
-                  let detailNode: React.ReactNode = null;
-
-                  if (delivery.errorMessage) {
-                    detailNode = (
-                      <span className="text-xs break-words text-kumo-danger">
-                        {delivery.errorMessage}
-                      </span>
-                    );
-                  } else if (delivery.responseSnippet) {
-                    detailNode = (
-                      <span className="line-clamp-2 font-mono text-xs break-all text-kumo-subtle">
-                        {delivery.responseSnippet}
-                      </span>
-                    );
-                  }
+                  const showResponse =
+                    delivery.responseSnippet !== null &&
+                    delivery.responseSnippet !== "" &&
+                    delivery.responseSnippet !== delivery.errorMessage;
 
                   return (
                     <Table.Row key={delivery.id}>
-                      <Table.Cell className="max-w-xs">
-                        <div className="flex flex-col gap-1">
+                      <Table.Cell className="max-w-sm">
+                        <div className="flex max-w-sm min-w-0 flex-col gap-1">
                           <span className="font-mono text-xs font-medium text-kumo-strong">
                             {delivery.eventType}
                           </span>
-                          <span className="truncate font-mono text-xs text-kumo-subtle">
+                          <span
+                            className="truncate font-mono text-xs text-kumo-subtle"
+                            title={delivery.webhookUrl}
+                          >
                             {delivery.webhookUrl}
                           </span>
-                          {detailNode}
+                          {delivery.errorMessage ? (
+                            <ClampedLogText
+                              label="error"
+                              text={delivery.errorMessage}
+                              tone="danger"
+                            />
+                          ) : null}
+                          {showResponse && delivery.responseSnippet ? (
+                            <ClampedLogText
+                              label="response"
+                              mono
+                              text={delivery.responseSnippet}
+                              tone="subtle"
+                            />
+                          ) : null}
                         </div>
                       </Table.Cell>
                       <Table.Cell className="whitespace-nowrap">
@@ -1409,33 +1463,37 @@ const OutboundDeliveriesView = ({
                         )}
                       </Table.Cell>
                       <Table.Cell className="text-right whitespace-nowrap">
-                        {delivery.status === "failed" ? (
-                          <BusyButton
-                            busy={retryingThis}
-                            busyLabel="Retrying…"
-                            className="h-8"
-                            onClick={() => {
-                              retry.mutate(delivery.id, {
-                                onSuccess: () => {
-                                  toasts.add({
-                                    title: "Queued outbound webhook retry",
-                                  });
-                                },
-                              });
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="secondary"
-                          >
-                            <ArrowsClockwise
-                              aria-hidden="true"
-                              className="size-3.5"
-                            />
-                            <span>Retry</span>
-                          </BusyButton>
-                        ) : (
-                          <span className="text-xs text-kumo-subtle">None</span>
-                        )}
+                        <div className="flex items-center justify-end">
+                          {delivery.status === "failed" ? (
+                            <BusyButton
+                              busy={retryingThis}
+                              busyLabel="Retrying…"
+                              className="h-8"
+                              onClick={() => {
+                                retry.mutate(delivery.id, {
+                                  onSuccess: () => {
+                                    toasts.add({
+                                      title: "Queued outbound webhook retry",
+                                    });
+                                  },
+                                });
+                              }}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            >
+                              <ArrowsClockwise
+                                aria-hidden="true"
+                                className="size-3.5"
+                              />
+                              <span>Retry</span>
+                            </BusyButton>
+                          ) : (
+                            <span className="text-xs text-kumo-subtle">
+                              None
+                            </span>
+                          )}
+                        </div>
                       </Table.Cell>
                     </Table.Row>
                   );
@@ -1450,25 +1508,14 @@ const OutboundDeliveriesView = ({
                 const retryingThis =
                   retry.isPending && retry.variables === delivery.id;
 
-                let detailNode: React.ReactNode = null;
-
-                if (delivery.errorMessage) {
-                  detailNode = (
-                    <p className="text-xs break-words text-kumo-danger">
-                      {delivery.errorMessage}
-                    </p>
-                  );
-                } else if (delivery.responseSnippet) {
-                  detailNode = (
-                    <p className="line-clamp-2 font-mono text-xs break-all text-kumo-subtle">
-                      {delivery.responseSnippet}
-                    </p>
-                  );
-                }
+                const showResponse =
+                  delivery.responseSnippet !== null &&
+                  delivery.responseSnippet !== "" &&
+                  delivery.responseSnippet !== delivery.errorMessage;
 
                 return (
                   <div
-                    className="flex flex-col gap-2.5 px-4 py-3.5"
+                    className="flex min-w-0 flex-col gap-2.5 px-4 py-3.5"
                     key={delivery.id}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1493,7 +1540,21 @@ const OutboundDeliveriesView = ({
                     <p className="font-mono text-xs break-all text-kumo-subtle">
                       {delivery.webhookUrl}
                     </p>
-                    {detailNode}
+                    {delivery.errorMessage ? (
+                      <ClampedLogText
+                        label="error"
+                        text={delivery.errorMessage}
+                        tone="danger"
+                      />
+                    ) : null}
+                    {showResponse && delivery.responseSnippet ? (
+                      <ClampedLogText
+                        label="response"
+                        mono
+                        text={delivery.responseSnippet}
+                        tone="subtle"
+                      />
+                    ) : null}
 
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-kumo-subtle">
                       <span className="tabular-nums">
@@ -1513,7 +1574,7 @@ const OutboundDeliveriesView = ({
                       <BusyButton
                         busy={retryingThis}
                         busyLabel="Retrying…"
-                        className="h-9 w-full justify-center"
+                        className="h-10 w-full justify-center text-base max-sm:h-11 pointer-coarse:h-11"
                         onClick={() => {
                           retry.mutate(delivery.id, {
                             onSuccess: () => {
@@ -1753,21 +1814,24 @@ const ProviderWebhooksView = ({
 
                   return (
                     <Table.Row key={delivery.id}>
-                      <Table.Cell className="max-w-xs">
-                        <div className="flex flex-col gap-1">
+                      <Table.Cell className="max-w-sm">
+                        <div className="flex max-w-sm min-w-0 flex-col gap-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <SquareChip>
                               {PROVIDER_LABELS[delivery.provider]}
                             </SquareChip>
                             {delivery.providerConnectionName ? (
-                              <span className="text-sm font-medium text-kumo-strong">
+                              <span className="text-sm font-medium wrap-anywhere text-kumo-strong">
                                 {delivery.providerConnectionName}
                               </span>
                             ) : null}
                           </div>
-                          <span className="text-xs break-words text-kumo-subtle">
-                            {delivery.detail}
-                          </span>
+                          {delivery.detail ? (
+                            <ClampedLogText
+                              text={delivery.detail}
+                              tone="subtle"
+                            />
+                          ) : null}
                         </div>
                       </Table.Cell>
                       <Table.Cell className="whitespace-nowrap">
@@ -1792,33 +1856,37 @@ const ProviderWebhooksView = ({
                         )}
                       </Table.Cell>
                       <Table.Cell className="text-right whitespace-nowrap">
-                        {delivery.retryable ? (
-                          <BusyButton
-                            busy={retryingThis}
-                            busyLabel="Retrying…"
-                            className="h-8"
-                            onClick={() => {
-                              retry.mutate(delivery.id, {
-                                onSuccess: () => {
-                                  toasts.add({
-                                    title: "Re-queued provider webhook",
-                                  });
-                                },
-                              });
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="secondary"
-                          >
-                            <ArrowsClockwise
-                              aria-hidden="true"
-                              className="size-3.5"
-                            />
-                            <span>Retry</span>
-                          </BusyButton>
-                        ) : (
-                          <span className="text-xs text-kumo-subtle">None</span>
-                        )}
+                        <div className="flex items-center justify-end">
+                          {delivery.retryable ? (
+                            <BusyButton
+                              busy={retryingThis}
+                              busyLabel="Retrying…"
+                              className="h-8"
+                              onClick={() => {
+                                retry.mutate(delivery.id, {
+                                  onSuccess: () => {
+                                    toasts.add({
+                                      title: "Re-queued provider webhook",
+                                    });
+                                  },
+                                });
+                              }}
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                            >
+                              <ArrowsClockwise
+                                aria-hidden="true"
+                                className="size-3.5"
+                              />
+                              <span>Retry</span>
+                            </BusyButton>
+                          ) : (
+                            <span className="text-xs text-kumo-subtle">
+                              None
+                            </span>
+                          )}
+                        </div>
                       </Table.Cell>
                     </Table.Row>
                   );
@@ -1835,7 +1903,7 @@ const ProviderWebhooksView = ({
 
                 return (
                   <div
-                    className="flex flex-col gap-2.5 px-4 py-3.5"
+                    className="flex min-w-0 flex-col gap-2.5 px-4 py-3.5"
                     key={delivery.id}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1844,7 +1912,7 @@ const ProviderWebhooksView = ({
                           {PROVIDER_LABELS[delivery.provider]}
                         </SquareChip>
                         {delivery.providerConnectionName ? (
-                          <span className="text-sm font-medium break-words text-kumo-strong">
+                          <span className="text-sm font-medium wrap-anywhere text-kumo-strong">
                             {delivery.providerConnectionName}
                           </span>
                         ) : null}
@@ -1862,9 +1930,9 @@ const ProviderWebhooksView = ({
                       </div>
                     </div>
 
-                    <p className="text-xs break-words text-kumo-subtle">
-                      {delivery.detail}
-                    </p>
+                    {delivery.detail ? (
+                      <ClampedLogText text={delivery.detail} tone="subtle" />
+                    ) : null}
 
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-kumo-subtle">
                       <span className="tabular-nums">
@@ -1882,7 +1950,7 @@ const ProviderWebhooksView = ({
                       <BusyButton
                         busy={retryingThis}
                         busyLabel="Retrying…"
-                        className="h-9 w-full justify-center"
+                        className="h-10 w-full justify-center text-base max-sm:h-11 pointer-coarse:h-11"
                         onClick={() => {
                           retry.mutate(delivery.id, {
                             onSuccess: () => {
@@ -2093,13 +2161,13 @@ const FailedJobsView = ({
                         <SquareChip>
                           {FAILED_JOB_KIND_LABELS[job.kind]}
                         </SquareChip>
-                        <span className="text-sm font-medium break-words text-kumo-strong">
+                        <span className="text-sm font-medium wrap-anywhere text-kumo-strong">
                           {job.title}
                         </span>
                       </div>
-                      <p className="text-xs break-words text-kumo-danger">
-                        {job.detail}
-                      </p>
+                      {job.detail ? (
+                        <ClampedLogText text={job.detail} tone="danger" />
+                      ) : null}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-kumo-subtle">
                         <span className="font-mono break-all">{job.id}</span>
                         <span>{formatDateTime(job.occurredAt)}</span>
@@ -2118,7 +2186,7 @@ const FailedJobsView = ({
                         }
                         busy={retryingThis}
                         busyLabel="Retrying…"
-                        className="h-8 max-sm:h-9 max-sm:w-full max-sm:justify-center"
+                        className="h-8 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                         disabled={!job.retryable}
                         onClick={(event) => {
                           if (!job.retryable) {

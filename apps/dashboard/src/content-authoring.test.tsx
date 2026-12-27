@@ -111,17 +111,42 @@ describe("Content authoring UI", () => {
 
     await within(dialog).findByText("Upgrade CTA");
 
-    const [firstInsertButton, visualInsertButton] = within(dialog).getAllByRole(
-      "button",
-      {
-        name: "Insert",
-      }
-    );
+    const [, visualInsertButton] = within(dialog).getAllByRole("button", {
+      name: "Insert",
+    });
 
-    expect(visualInsertButton?.hasAttribute("disabled")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("tab", { name: "New block" }));
 
-    if (firstInsertButton !== undefined) {
-      fireEvent.click(firstInsertButton);
+    expect({
+      hasCategorySelect: Boolean(
+        within(dialog).queryByRole("combobox", { name: "Category" })
+      ),
+      hasDuplicateNewBlockButton: Boolean(
+        within(dialog).queryByRole("button", { name: "New block" })
+      ),
+      hasFormatSelect: Boolean(
+        within(dialog).queryByRole("combobox", { name: "Format" })
+      ),
+      hasNewBlockTab: Boolean(
+        within(dialog).queryByRole("tab", { name: "New block" })
+      ),
+      visualDisabled: Boolean(visualInsertButton?.hasAttribute("disabled")),
+    }).toStrictEqual({
+      hasCategorySelect: true,
+      hasDuplicateNewBlockButton: false,
+      hasFormatSelect: true,
+      hasNewBlockTab: true,
+      visualDisabled: true,
+    });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Insert block" }));
+
+    const [insertAfterSwitch] = within(dialog).getAllByRole("button", {
+      name: "Insert",
+    });
+
+    if (insertAfterSwitch !== undefined) {
+      fireEvent.click(insertAfterSwitch);
     }
 
     expect(onInsert).toHaveBeenCalledOnce();
