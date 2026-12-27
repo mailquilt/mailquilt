@@ -2,6 +2,7 @@ import { Result } from "effect";
 import { Url } from "effect/http";
 
 import { scanOutputTag } from "../campaigns/liquid-parser.ts";
+import { hasLiquidSyntax } from "../campaigns/merge-tags.ts";
 import type { BrandKit } from "../organizations/brand-kit.ts";
 import { resolveBrandKitStyles } from "../organizations/brand-kit.ts";
 import { escapeHtml } from "../shared/html-scan.ts";
@@ -274,7 +275,7 @@ const makeUniquePlaceholderPrefix = (input: string) => {
 };
 
 const protectLiquidTags = (input: string) => {
-  if (!input.includes("{{") && !input.includes("{%")) {
+  if (!hasLiquidSyntax(input)) {
     const emptyTags: string[] = [];
 
     return { prefix: LIQUID_PLACEHOLDER_PREFIX, tags: emptyTags, text: input };

@@ -4,6 +4,7 @@ import {
   compileHtmlMergeTags,
   compileSubjectMergeTags,
   compileTextMergeTags,
+  hasLiquidSyntax,
   MAX_MERGE_TAG_HTML_LENGTH,
   MAX_MERGE_TAG_SUBJECT_LENGTH,
   MAX_MERGE_TAG_SUBSTITUTIONS,
@@ -491,5 +492,15 @@ describe("merge-tag rendering", () => {
       ),
       renderMergeTagsText(textTpl, context)
     );
+  });
+
+  it("detects Liquid output tags, control tags, both, and plain text", () => {
+    assert.isTrue(hasLiquidSyntax("Hello {{ first_name }}"));
+    assert.isTrue(hasLiquidSyntax("{% if vip %}VIP{% endif %}"));
+    assert.isTrue(
+      hasLiquidSyntax("{% if first_name %}Hi {{ first_name }}{% endif %}")
+    );
+    assert.isFalse(hasLiquidSyntax("Plain text with {braces} and % signs"));
+    assert.isFalse(hasLiquidSyntax(""));
   });
 });

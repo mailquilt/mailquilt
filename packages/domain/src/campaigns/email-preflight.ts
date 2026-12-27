@@ -309,7 +309,10 @@ const inspectLinkHref = (rawHref: string, acc: LinkAuditAccumulator) => {
     return;
   }
 
-  if (rawHref.includes("{{") && rawHref.includes("}}")) {
+  if (
+    (rawHref.includes("{{") && rawHref.includes("}}")) ||
+    (rawHref.includes("{%") && rawHref.includes("%}"))
+  ) {
     if (lowerHref.startsWith("http://")) {
       acc.insecureHttpCount += 1;
       acc.insecureHttpSample ??= rawHref;

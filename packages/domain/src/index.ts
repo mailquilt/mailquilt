@@ -264,6 +264,7 @@ export {
   compileHtmlMergeTags,
   compileSubjectMergeTags,
   compileTextMergeTags,
+  hasLiquidSyntax,
   MAX_MERGE_TAG_HTML_LENGTH,
   MAX_MERGE_TAG_SUBSTITUTIONS,
   renderCompiledHtmlMergeTags,
