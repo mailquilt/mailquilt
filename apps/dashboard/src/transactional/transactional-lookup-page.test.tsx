@@ -432,7 +432,7 @@ describe("Transactional page", () => {
 
     fireEvent.click(viewInLog);
 
-    const inspector = await screen.findByRole("complementary", {
+    const inspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -703,7 +703,7 @@ describe("Transactional page", () => {
     expect(onSearchSpy).toHaveBeenCalledWith({ before: MSG_2 });
   });
 
-  it("opens docked inspector with copyable IDs, resolved names, and auth failure link", async () => {
+  it("opens inspector sheet with copyable IDs, resolved names, and auth failure link", async () => {
     mockSupportEndpoints();
     server.use(
       http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
@@ -742,7 +742,7 @@ describe("Transactional page", () => {
 
     fireEvent.click(rowButton);
 
-    const inspector = await screen.findByRole("complementary", {
+    const inspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -867,7 +867,7 @@ describe("Transactional page", () => {
       <StatefulTransactionalPage initialSearch={{ messageId: MSG_1 }} />
     );
 
-    const inspector = await screen.findByRole("complementary", {
+    const inspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -919,7 +919,7 @@ describe("Transactional page", () => {
       <StatefulTransactionalPage initialSearch={{ messageId: MSG_DEEP }} />
     );
 
-    const inspector = await screen.findByRole("complementary", {
+    const inspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -1045,5 +1045,103 @@ describe("Transactional page", () => {
 
     await expect(screen.findByRole("alert")).resolves.toBeDefined();
     expect(submittedCount).toBe(1);
+  });
+
+  it("opens modal sheet without unmounting Recent sends, steps rows with Previous/Next, and restores focus", async () => {
+    const first = makeMessage({
+      id: MSG_1,
+      subject: "First message subject",
+      to: "ada@example.com",
+    });
+
+    const second = makeMessage({
+      id: MSG_2,
+      status: "failed",
+      subject: "Second message subject",
+      to: "grace@example.com",
+    });
+
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [first, second],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 2,
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_1}`, () =>
+        HttpResponse.json(first)
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_2}`, () =>
+        HttpResponse.json(second)
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const tableBefore = await screen.findByRole("table", {
+      name: "Transactional messages",
+    });
+
+    const firstRow = screen.getByRole("button", {
+      name: /Inspect message to ada@example\.com/u,
+    });
+
+    const secondRow = screen.getByRole("button", {
+      name: /Inspect message to grace@example\.com/u,
+    });
+
+    fireEvent.click(firstRow);
+
+    const inspector = await screen.findByRole("dialog", {
+      name: "Message details",
+    });
+
+    await within(inspector).findByText("First message subject");
+    expect(
+      screen.getByRole("table", {
+        hidden: true,
+        name: "Transactional messages",
+      })
+    ).toBe(tableBefore);
+
+    const prev = within(inspector).getByRole("button", {
+      name: "Previous message",
+    });
+
+    const next = within(inspector).getByRole("button", {
+      name: "Next message",
+    });
+
+    expect([
+      prev.hasAttribute("disabled"),
+      next.hasAttribute("disabled"),
+    ]).toStrictEqual([true, false]);
+
+    next.focus();
+    fireEvent.click(next);
+
+    await within(inspector).findByText("Second message subject");
+    expect([
+      document.activeElement === prev,
+      prev.hasAttribute("disabled"),
+      next.hasAttribute("disabled"),
+    ]).toStrictEqual([true, false, true]);
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Close message details" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Message details" })
+      ).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(secondRow);
+    });
   });
 });

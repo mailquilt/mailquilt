@@ -266,7 +266,7 @@ describe("Transactional parity inspector & feed UI", () => {
       <StatefulPage initialSearch={{ messageId: MSG_SCHED }} />
     );
 
-    const inspector = await screen.findByRole("complementary", {
+    const inspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -309,17 +309,17 @@ describe("Transactional parity inspector & feed UI", () => {
       expect(document.activeElement).toBe(closeButton);
     });
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "Escape" });
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("complementary", { name: "Message details" })
+        screen.queryByRole("dialog", { name: "Message details" })
       ).toBeNull();
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Staging dry-run/u }));
 
-    const sandboxInspector = await screen.findByRole("complementary", {
+    const sandboxInspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -408,7 +408,7 @@ describe("Transactional parity inspector & feed UI", () => {
       <StatefulPage initialSearch={{ messageId: MSG_REDACTED }} />
     );
 
-    const redactedInspector = await screen.findByRole("complementary", {
+    const redactedInspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -429,9 +429,21 @@ describe("Transactional parity inspector & feed UI", () => {
       )
     ).toBeDefined();
 
+    fireEvent.click(
+      within(redactedInspector).getByRole("button", {
+        name: "Close message details",
+      })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Message details" })
+      ).toBeNull();
+    });
+
     fireEvent.click(screen.getByRole("button", { name: /Retryable receipt/u }));
 
-    const failedInspector = await screen.findByRole("complementary", {
+    const failedInspector = await screen.findByRole("dialog", {
       name: "Message details",
     });
 
@@ -535,6 +547,171 @@ describe("Transactional parity inspector & feed UI", () => {
 
     await waitFor(() => {
       expect(within(view.container).getByTestId("total").textContent).toBe("3");
+    });
+  });
+
+  it("renders a phone bottom sheet and keeps it open when dismissing a nested Reschedule sheet on Escape", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    const scheduledMsg = {
+      ...baseMessage,
+      id: MSG_SCHED,
+      scheduledFor: "2026-12-28T15:00:00.000Z",
+      status: "scheduled" as const,
+      subject: "Phone scheduled renewal",
+    };
+
+    mockSupport();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [scheduledMsg],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_SCHED}`, () =>
+        HttpResponse.json(scheduledMsg)
+      )
+    );
+
+    renderWithOrganizations(<StatefulPage />);
+
+    const row = await screen.findByRole("button", {
+      name: /Phone scheduled renewal/u,
+    });
+
+    fireEvent.click(row);
+
+    const inspector = await screen.findByRole("dialog", {
+      name: "Message details",
+    });
+
+    expect(inspector.dataset.swipeDirection).toBe("down");
+
+    const reschedule = await within(inspector).findByRole("button", {
+      name: "Reschedule",
+    });
+
+    fireEvent.click(reschedule);
+
+    const rescheduleSheet = await screen.findByRole("dialog", {
+      name: "Reschedule message",
+    });
+
+    fireEvent.keyDown(rescheduleSheet, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Reschedule message" })
+      ).toBeNull();
+    });
+    expect(
+      screen.getByRole("dialog", { name: "Message details" })
+    ).toBeDefined();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(reschedule);
+    });
+  });
+
+  it("closes nested desktop Reschedule and Cancel schedule dialogs on Escape before dismissing the inspector sheet", async () => {
+    const scheduledMsg = {
+      ...baseMessage,
+      id: MSG_SCHED,
+      scheduledFor: "2026-12-30T14:00:00.000Z",
+      status: "scheduled" as const,
+      subject: "Desktop scheduled renewal",
+    };
+
+    mockSupport();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [scheduledMsg],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_SCHED}`, () =>
+        HttpResponse.json(scheduledMsg)
+      )
+    );
+
+    renderWithOrganizations(<StatefulPage />);
+
+    const row = await screen.findByRole("button", {
+      name: /Desktop scheduled renewal/u,
+    });
+
+    fireEvent.click(row);
+
+    const inspector = await screen.findByRole("dialog", {
+      name: "Message details",
+    });
+
+    expect(inspector.dataset.swipeDirection).toBe("right");
+
+    const reschedule = await within(inspector).findByRole("button", {
+      name: "Reschedule",
+    });
+
+    fireEvent.click(reschedule);
+
+    const rescheduleDialog = await screen.findByRole("dialog", {
+      name: "Reschedule message",
+    });
+
+    fireEvent.keyDown(rescheduleDialog, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Reschedule message" })
+      ).toBeNull();
+    });
+    expect(
+      screen.getByRole("dialog", { name: "Message details" })
+    ).toBeDefined();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(reschedule);
+    });
+
+    const cancel = within(inspector).getByRole("button", {
+      name: "Cancel schedule",
+    });
+
+    fireEvent.click(cancel);
+
+    const cancelDialog = await screen.findByRole("alertdialog", {
+      name: "Cancel scheduled message?",
+    });
+
+    fireEvent.keyDown(cancelDialog, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Cancel scheduled message?" })
+      ).toBeNull();
+    });
+    expect(
+      screen.getByRole("dialog", { name: "Message details" })
+    ).toBeDefined();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(cancel);
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Message details" })
+      ).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(row);
     });
   });
 });

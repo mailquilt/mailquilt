@@ -318,12 +318,17 @@ const TransactionalFiltersToolbar = ({
 
 const TransactionalFeedRows = ({
   messages,
+  onRowButtonRef,
   onSelectMessage,
   selectedMessageId,
   selectedRowRef,
   templatesById,
 }: {
   readonly messages: readonly TransactionalMessage[];
+  readonly onRowButtonRef: (
+    messageId: TransactionalMessageId,
+    node: HTMLButtonElement | null
+  ) => void;
   readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
   readonly selectedMessageId: TransactionalMessageId | undefined;
   readonly selectedRowRef: React.RefObject<HTMLElement | null>;
@@ -387,6 +392,7 @@ const TransactionalFeedRows = ({
                   selectedRowRef.current = event.currentTarget;
                   onSelectMessage(message.id);
                 }}
+                ref={(node) => onRowButtonRef(message.id, node)}
                 type="button"
               >
                 <span className="block text-base font-medium text-kumo-strong">
@@ -502,6 +508,7 @@ const TransactionalPageBody = ({
   failed,
   onClearSentTest,
   onRetryPrerequisites,
+  onRowButtonRef,
   onSearch,
   onSelectMessage,
   onSentTest,
@@ -530,6 +537,10 @@ const TransactionalPageBody = ({
   readonly failed: boolean;
   readonly onClearSentTest: () => void;
   readonly onRetryPrerequisites: () => void;
+  readonly onRowButtonRef: (
+    messageId: TransactionalMessageId,
+    node: HTMLButtonElement | null
+  ) => void;
   readonly onSearch: (next: TransactionalSearch) => void;
   readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
   readonly onSentTest: (sent: SentTransactionalTest) => void;
@@ -648,6 +659,7 @@ const TransactionalPageBody = ({
       >
         <TransactionalFeedRows
           messages={displayedMessages}
+          onRowButtonRef={onRowButtonRef}
           onSelectMessage={onSelectMessage}
           selectedMessageId={selectedMessageId}
           selectedRowRef={selectedRowRef}
@@ -901,8 +913,9 @@ const resolveLookupState = ({
 /**
  * Activity feed, delivery analytics, and inspector for `/transactional`:
  * switch between `Recent sends` (default) and `Analytics`, search/filter/page
- * through one-to-one API emails, inspect delivery details in a docked pane,
- * and copy the organization-scoped cURL quickstart.
+ * through one-to-one API emails, inspect delivery details in a responsive
+ * overlay sheet without shifting the table, and copy the organization-scoped
+ * cURL quickstart.
  */
 export const TransactionalLookupPage = ({
   onSearch,
@@ -919,6 +932,11 @@ export const TransactionalLookupPage = ({
   const quickstart = useDialog();
   const quickstartButtonRef = useRef<HTMLButtonElement>(null);
   const selectedRowRef = useRef<HTMLElement | null>(null);
+
+  const rowButtonsRef = useRef(
+    new Map<TransactionalMessageId, HTMLButtonElement>()
+  );
+
   const [sentTest, setSentTest] = useState<SentTransactionalTest | null>(null);
   const [quickstartHold, setQuickstartHold] = useState(false);
 
@@ -951,7 +969,55 @@ export const TransactionalLookupPage = ({
     [freshSelected, page.data?.messages]
   );
 
+  const selectedIndex =
+    selectedMessageId === undefined
+      ? -1
+      : displayedMessages.findIndex((row) => row.id === selectedMessageId);
+
+  const previousMessageId =
+    selectedIndex > 0 ? displayedMessages[selectedIndex - 1]?.id : undefined;
+
+  const nextMessageId =
+    selectedIndex >= 0 && selectedIndex < displayedMessages.length - 1
+      ? displayedMessages[selectedIndex + 1]?.id
+      : undefined;
+
+  useEffect(() => {
+    if (selectedMessageId === undefined) {
+      return;
+    }
+
+    const rowButton = rowButtonsRef.current.get(selectedMessageId);
+
+    if (rowButton !== undefined) {
+      selectedRowRef.current = rowButton;
+    }
+  }, [selectedMessageId]);
+
+  const setRowButtonNode = (
+    messageId: TransactionalMessageId,
+    node: HTMLButtonElement | null
+  ) => {
+    if (node === null) {
+      rowButtonsRef.current.delete(messageId);
+    } else {
+      rowButtonsRef.current.set(messageId, node);
+
+      if (messageId === selectedMessageId) {
+        selectedRowRef.current = node;
+      }
+    }
+  };
+
   const selectMessage = (nextId: TransactionalMessageId | undefined) => {
+    if (nextId !== undefined) {
+      const rowButton = rowButtonsRef.current.get(nextId);
+
+      if (rowButton !== undefined) {
+        selectedRowRef.current = rowButton;
+      }
+    }
+
     const { messageId: _removed, ...rest } = search;
 
     onSearch(nextId === undefined ? rest : { ...rest, messageId: nextId });
@@ -987,7 +1053,6 @@ export const TransactionalLookupPage = ({
   const handleViewSentTestInLog = (messageId: TransactionalMessageId) => {
     clearQuickstartHold();
     selectMessage(messageId);
-    focusMain();
   };
 
   const handleReturnToLog = () => {
@@ -1052,6 +1117,7 @@ export const TransactionalLookupPage = ({
           failed={failed}
           onClearSentTest={() => setSentTest(null)}
           onRetryPrerequisites={() => refs.retryPrerequisites()}
+          onRowButtonRef={setRowButtonNode}
           onSearch={handleSearch}
           onSelectMessage={(id) => selectMessage(id)}
           onSentTest={handleSentTest}
@@ -1076,60 +1142,55 @@ export const TransactionalLookupPage = ({
   }
 
   return (
-    <div
-      className="mq-runs-workspace"
-      data-inspector={selectedMessageId === undefined ? "closed" : "open"}
-    >
-      <div className="min-w-0">
-        <PageFrame>
-          <PageHeader
-            actions={
-              <TransactionalHeaderActions
-                onOpenQuickstart={() => quickstart.setOpen(true)}
-                onReturnToLog={handleReturnToLog}
-                quickstartButtonRef={quickstartButtonRef}
-                quickstartHold={quickstartHold}
-                sentTest={sentTest}
-                showQuickstart={showRecentQuickstart}
-                total={total}
-              />
-            }
-            description="Inspect one-to-one API emails, delivery status, and provider responses."
-            title="Transactional"
-            titleDetail={headerTitleDetail}
-          />
-
-          <UnderlineTabs
-            onValueChange={handleTabChange}
-            tabs={tabs}
-            value={activeTab}
-          />
-
-          <div
-            aria-labelledby={`${tabsId}-tab-${activeTab}`}
-            className="mt-6"
-            id={`${tabsId}-panel-${activeTab}`}
-            role="tabpanel"
-          >
-            {tabPanelContent}
-          </div>
-        </PageFrame>
-      </div>
-
-      {selectedMessageId === undefined ? null : (
-        <TransactionalInspector
-          blockedByDialog={quickstart.open}
-          key={selectedMessageId}
-          onClose={() => selectMessage(undefined)}
-          onSelectMessage={(id) => selectMessage(id)}
-          organizationId={organization.id}
-          providersById={refs.providersById}
-          providersLoaded={refs.providersLoaded}
-          query={selectedMessageQuery}
-          returnFocusRef={selectedRowRef}
-          templatesById={refs.templatesById}
+    <>
+      <PageFrame>
+        <PageHeader
+          actions={
+            <TransactionalHeaderActions
+              onOpenQuickstart={() => quickstart.setOpen(true)}
+              onReturnToLog={handleReturnToLog}
+              quickstartButtonRef={quickstartButtonRef}
+              quickstartHold={quickstartHold}
+              sentTest={sentTest}
+              showQuickstart={showRecentQuickstart}
+              total={total}
+            />
+          }
+          description="Inspect one-to-one API emails, delivery status, and provider responses."
+          title="Transactional"
+          titleDetail={headerTitleDetail}
         />
-      )}
+
+        <UnderlineTabs
+          onValueChange={handleTabChange}
+          tabs={tabs}
+          value={activeTab}
+        />
+
+        <div
+          aria-labelledby={`${tabsId}-tab-${activeTab}`}
+          className="mt-6"
+          id={`${tabsId}-panel-${activeTab}`}
+          role="tabpanel"
+        >
+          {tabPanelContent}
+        </div>
+      </PageFrame>
+
+      <TransactionalInspector
+        blockedByDialog={quickstart.open}
+        nextMessageId={nextMessageId}
+        onClose={() => selectMessage(undefined)}
+        onSelectMessage={(id) => selectMessage(id)}
+        open={selectedMessageId !== undefined}
+        organizationId={organization.id}
+        previousMessageId={previousMessageId}
+        providersById={refs.providersById}
+        providersLoaded={refs.providersLoaded}
+        query={selectedMessageQuery}
+        returnFocusRef={selectedRowRef}
+        templatesById={refs.templatesById}
+      />
 
       <TransactionalQuickstartDialog
         defaultFromEmail={refs.defaultTransactionalProvider?.from.email}
@@ -1140,6 +1201,6 @@ export const TransactionalLookupPage = ({
         open={quickstart.open}
         organizationId={organization.id}
       />
-    </div>
+    </>
   );
 };
