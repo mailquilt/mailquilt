@@ -94,6 +94,7 @@ import {
 import { InstanceBillingAccountsSection } from "./instance-billing-accounts-section.tsx";
 import { OpenSourceSection } from "./support-mailquilt.tsx";
 import { TelemetryDocsLink } from "./telemetry-docs-link.tsx";
+import { UpdateAvailableBanner } from "./update-available-banner.tsx";
 
 const signUpErrorMessage = (error: Error) =>
   matchApiError(error, {
@@ -1829,9 +1830,15 @@ export const InstanceSettingsPage = () => {
     );
   }
 
+  const showUpdateBanner =
+    settings.data !== undefined &&
+    !failedWithoutRealData(instanceStatus) &&
+    instanceStatus.data?.hosted === false;
+
   return (
     <PageFrame>
       <div className="mq-capped">
+        {showUpdateBanner ? <UpdateAvailableBanner /> : null}
         <PageHeader
           description="These apply to everyone on this Mailquilt. Only you can see them, as its admin."
           title="Instance settings"

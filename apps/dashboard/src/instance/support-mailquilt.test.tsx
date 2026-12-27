@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ACME_DOMAIN } from "../domains/test-domains.ts";
 import { HomeOverview } from "../home/home-overview.tsx";
-import { instanceStatusHandler } from "../layout/app.fixture.ts";
+import {
+  instanceStatusHandler,
+  instanceUpdateHandler,
+} from "../layout/app.fixture.ts";
 import {
   ACME,
   organizationsHandler,
@@ -206,7 +209,8 @@ describe("Self-hosted Support Mailquilt prompt", () => {
           telemetry: { enabled: true, source: "settings" },
         })
       ),
-      http.get("*/api/instance/organizations", () => HttpResponse.json([]))
+      http.get("*/api/instance/organizations", () => HttpResponse.json([])),
+      instanceUpdateHandler()
     );
 
     renderWithOrganizations(<InstanceSettingsPage />, {

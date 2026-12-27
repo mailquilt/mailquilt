@@ -1,6 +1,11 @@
 import { Banner, Button } from "@cloudflare/kumo";
 
-import { WarningCircleIcon, WarningIcon, XIcon } from "../icons/icons.tsx";
+import {
+  InfoIcon,
+  WarningCircleIcon,
+  WarningIcon,
+  XIcon,
+} from "../icons/icons.tsx";
 
 /** Responsive class for multiple action buttons inside a `NoticeBanner`. */
 export const BANNER_ACTION_CLASS =
@@ -12,23 +17,55 @@ export const BANNER_SINGLE_ACTION_CLASS =
 
 interface NoticeBannerProps {
   readonly actions?: React.ReactNode;
+  readonly className?: string;
   readonly description?: React.ReactNode;
   readonly dismissLabel?: string;
+  readonly icon?: React.ReactNode;
   readonly onDismiss?: () => void;
   readonly role?: "alert" | "status";
   readonly title: React.ReactNode;
-  readonly variant: "alert" | "error";
+  readonly variant: "alert" | "default" | "error";
 }
 
+const resolveLeadingIcon = (
+  variant: NoticeBannerProps["variant"],
+  icon: React.ReactNode | undefined,
+  iconClass: string
+) => {
+  if (icon !== undefined) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`flex items-center justify-center ${iconClass}`}
+      >
+        {icon}
+      </span>
+    );
+  }
+
+  if (variant === "error") {
+    return <WarningCircleIcon aria-hidden="true" className={iconClass} />;
+  }
+
+  if (variant === "alert") {
+    return <WarningIcon aria-hidden="true" className={iconClass} />;
+  }
+
+  return <InfoIcon aria-hidden="true" className={iconClass} />;
+};
+
 /**
- * Shared rounded alert/error banner wrapping Kumo's `Banner` with a single-DOM
- * CSS Grid layout: full-width description and actions beneath the header row on
- * phones, and centered trailing controls beside the copy on `sm:` and wider.
+ * Shared rounded neutral/alert/error banner wrapping Kumo's `Banner` with a
+ * single-DOM CSS Grid layout: full-width description and actions beneath the
+ * header row on phones, and centered trailing controls beside the copy on `sm:`
+ * and wider.
  */
 export const NoticeBanner = ({
   actions,
+  className,
   description,
   dismissLabel = "Dismiss",
+  icon,
   onDismiss,
   role,
   title,
@@ -37,6 +74,7 @@ export const NoticeBanner = ({
   const hasDescription = description !== undefined;
   const hasActions = actions !== undefined;
   const hasDismiss = onDismiss !== undefined;
+  const isDefault = variant === "default";
 
   const mobileCols = hasDismiss
     ? "grid-cols-[1rem_minmax(0,1fr)_auto]"
@@ -54,27 +92,27 @@ export const NoticeBanner = ({
     ? "col-start-1 row-start-1 mt-0.5 size-4 shrink-0 sm:row-span-2 sm:self-start"
     : "col-start-1 row-start-1 mt-0.5 size-4 shrink-0 sm:mt-0 sm:row-span-2 sm:self-center";
 
-  const titleClass = hasDescription
-    ? "col-start-2 row-start-1 text-base leading-snug font-semibold wrap-anywhere sm:col-start-2 sm:row-start-1"
-    : "col-start-2 row-start-1 text-base leading-snug font-semibold wrap-anywhere sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:self-center";
+  const titleClass = `col-start-2 row-start-1 text-base leading-snug font-semibold wrap-anywhere sm:col-start-2 sm:row-start-1 ${isDefault ? "text-kumo-strong" : ""} ${hasDescription ? "" : "sm:row-span-2 sm:self-center"}`;
 
   const dismissColClass = hasActions
     ? "sm:col-start-4 sm:ml-1.5"
     : "sm:col-start-3 sm:ml-4";
 
+  const surfaceClass = isDefault
+    ? `border border-kumo-line bg-kumo-elevated text-kumo-default ${className ?? ""}`.trim()
+    : className;
+
   return (
-    <Banner role={role} variant={variant}>
+    <Banner className={surfaceClass} role={role} variant={variant}>
       <div
         className={`grid min-w-0 flex-1 ${mobileCols} items-start gap-x-2.5 ${desktopCols}${hasDescription ? "" : " sm:items-center"}`}
       >
-        {variant === "error" ? (
-          <WarningCircleIcon aria-hidden="true" className={iconClass} />
-        ) : (
-          <WarningIcon aria-hidden="true" className={iconClass} />
-        )}
+        {resolveLeadingIcon(variant, icon, iconClass)}
         <p className={titleClass}>{title}</p>
         {hasDescription ? (
-          <p className="col-start-2 -col-end-1 row-start-2 mt-0.5 text-sm leading-snug text-pretty wrap-anywhere sm:col-span-1 sm:col-start-2 sm:row-start-2">
+          <p
+            className={`col-start-2 -col-end-1 row-start-2 mt-0.5 text-sm leading-snug text-pretty wrap-anywhere ${isDefault ? "text-kumo-subtle" : ""} sm:col-span-1 sm:col-start-2 sm:row-start-2`}
+          >
             {description}
           </p>
         ) : null}
@@ -91,7 +129,7 @@ export const NoticeBanner = ({
           >
             <Button
               aria-label={dismissLabel}
-              className="size-8 shrink-0 justify-center px-0 text-current max-sm:size-9"
+              className={`size-8 shrink-0 justify-center px-0 ${isDefault ? "text-kumo-subtle hover:text-kumo-strong" : "text-current"} max-sm:size-9`}
               onClick={onDismiss}
               size="xs"
               type="button"

@@ -1,112 +1,169 @@
-import { useRef, useState } from "react";
+import { LinkButton } from "@cloudflare/kumo";
+import { useRef, useSyncExternalStore } from "react";
 
-import { ArrowSquareOutIcon, XIcon } from "../icons/icons.tsx";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { NoticeBanner } from "../layout/notice-banner.tsx";
 import { useInstanceStatus, useUpdateCheck } from "./instance-api.ts";
 
 const DISMISSED_VERSION_KEY = "mailquilt.dismissedUpdateVersion";
+
+const dismissedVersionListeners = new Set<() => void>();
+let fallbackDismissedVersion: string | null = null;
 
 const readDismissedVersion = () => {
   try {
     return localStorage.getItem(DISMISSED_VERSION_KEY);
   } catch {
-    return null;
+    return fallbackDismissedVersion;
+  }
+};
+
+const notifyDismissedVersionListeners = () => {
+  for (const listener of dismissedVersionListeners) {
+    listener();
   }
 };
 
 const writeDismissedVersion = (version: string) => {
+  fallbackDismissedVersion = version;
+
   try {
     localStorage.setItem(DISMISSED_VERSION_KEY, version);
-
-    return true;
   } catch {
-    return false;
+    // WARNING: restricted storage falls back to in-memory dismissal for this tab.
   }
+
+  notifyDismissedVersionListeners();
 };
 
+const subscribeToDismissedVersion = (listener: () => void) => {
+  dismissedVersionListeners.add(listener);
+
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === DISMISSED_VERSION_KEY) {
+      listener();
+    }
+  };
+
+  window.addEventListener("storage", onStorage);
+
+  return () => {
+    dismissedVersionListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+};
+
+const getServerDismissedVersion = () => null;
+
+interface AvailableUpdate {
+  readonly currentVersion: string | null;
+  readonly latestVersion: string;
+  readonly releaseUrl: string | null;
+}
+
 /**
- * Compact, dismissible update notice in the sidebar footer for self-hosted
- * instance admins when `/api/instance/update` reports a newer Mailquilt
- * release (#40). Hidden on hosted installs and remembers dismissal per version.
+ * Resolves an undismissed newer Mailquilt release for self-hosted instance
+ * admins. Dismissal state is shared across the sidebar `Instance` indicator
+ * and the `/instance` banner via `mailquilt.dismissedUpdateVersion`.
  */
-export const UpdateAvailableBanner = () => {
-  const status = useInstanceStatus();
-  const isSelfHosted = status.data?.hosted === false;
+export const useAvailableUpdate = (enabled: boolean) => {
+  const status = useInstanceStatus({ enabled });
+  const isSelfHosted = enabled && status.data?.hosted === false;
   const update = useUpdateCheck(isSelfHosted);
 
-  const noticeRef = useRef<HTMLElement>(null);
-
-  const [dismissedVersion, setDismissedVersion] = useState<string | null>(
-    readDismissedVersion
+  const dismissedVersion = useSyncExternalStore(
+    subscribeToDismissedVersion,
+    readDismissedVersion,
+    getServerDismissedVersion
   );
 
   const { data } = update;
 
-  if (
-    !isSelfHosted ||
-    !data ||
-    !data.updateAvailable ||
-    !data.latestVersion ||
-    dismissedVersion === data.latestVersion
-  ) {
+  const available: AvailableUpdate | null =
+    isSelfHosted &&
+    data !== undefined &&
+    data.updateAvailable &&
+    data.latestVersion !== null &&
+    dismissedVersion !== data.latestVersion
+      ? {
+          currentVersion: data.currentVersion,
+          latestVersion: data.latestVersion,
+          releaseUrl: data.releaseUrl,
+        }
+      : null;
+
+  return {
+    available,
+    dismiss: () => {
+      if (available !== null) {
+        writeDismissedVersion(available.latestVersion);
+      }
+    },
+  };
+};
+
+/**
+ * Dismissible rounded update banner rendered at the top of `/instance` for
+ * self-hosted instance admins when `/api/instance/update` reports a newer
+ * Mailquilt release. Hidden on hosted installs and remembers dismissal per
+ * version across both `/instance` and the sidebar `Instance` row.
+ */
+export const UpdateAvailableBanner = () => {
+  const { available, dismiss } = useAvailableUpdate(true);
+  const noticeRef = useRef<HTMLDivElement>(null);
+
+  if (available === null) {
     return null;
   }
 
-  const latest = data.latestVersion;
+  const { currentVersion, latestVersion, releaseUrl } = available;
+
+  const description =
+    currentVersion === null
+      ? "Review breaking changes and container notes before upgrading."
+      : `Running ${currentVersion}. Review breaking changes and container notes before upgrading.`;
 
   return (
-    <aside
-      aria-label="Update available"
-      className="mq-frame-notice flex flex-col gap-1.5 rounded-lg border border-(--mq-frame-line) bg-(--mq-frame-hover) px-2.5 py-2 text-xs text-kumo-default"
-      ref={noticeRef}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium text-kumo-strong">
-          Update available, {latest}
-        </span>
-        <button
-          aria-label={`Dismiss update notice for ${latest}`}
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded text-kumo-subtle hover:bg-(--mq-frame-active) hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-          onClick={() => {
-            if (
-              noticeRef.current &&
-              document.activeElement instanceof Node &&
-              noticeRef.current.contains(document.activeElement)
-            ) {
-              const mobileDrawer = noticeRef.current.closest(
-                '[data-sidebar="sidebar"][data-mobile]'
-              );
+    <div className="mb-6 max-sm:mb-5" ref={noticeRef}>
+      <NoticeBanner
+        actions={
+          releaseUrl ? (
+            <LinkButton
+              className="shrink-0 text-kumo-strong max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              external
+              href={releaseUrl}
+              size="sm"
+              variant="secondary"
+            >
+              Release notes
+              <span className="sr-only"> (opens in a new tab)</span>
+              <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+            </LinkButton>
+          ) : undefined
+        }
+        description={description}
+        dismissLabel={`Dismiss update notice for ${latestVersion}`}
+        icon={<QuiltStatusBlock tone="accent" />}
+        onDismiss={() => {
+          if (
+            noticeRef.current &&
+            document.activeElement instanceof Node &&
+            noticeRef.current.contains(document.activeElement)
+          ) {
+            const target =
+              document.querySelector<HTMLElement>("#main") ??
+              document.querySelector<HTMLElement>("main") ??
+              document.querySelector<HTMLElement>("h1");
 
-              const target =
-                mobileDrawer?.querySelector<HTMLElement>(
-                  '[data-sidebar="close"]'
-                ) ??
-                document.querySelector<HTMLElement>("#main") ??
-                document.querySelector<HTMLElement>("main") ??
-                document.querySelector<HTMLElement>("h1");
+            target?.focus({ preventScroll: true });
+          }
 
-              target?.focus({ preventScroll: true });
-            }
-
-            writeDismissedVersion(latest);
-            setDismissedVersion(latest);
-          }}
-          type="button"
-        >
-          <XIcon aria-hidden="true" className="size-3.5" />
-        </button>
-      </div>
-      {data.releaseUrl ? (
-        <a
-          className="inline-flex w-fit items-center gap-1 text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-          href={data.releaseUrl}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          Release notes
-          <span className="sr-only"> (opens in a new tab)</span>
-          <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
-        </a>
-      ) : null}
-    </aside>
+          dismiss();
+        }}
+        title={`Version ${latestVersion} is available`}
+        variant="default"
+      />
+    </div>
   );
 };

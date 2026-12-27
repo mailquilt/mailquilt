@@ -876,4 +876,161 @@ describe("app shell", () => {
       )
     ).toBeNull();
   });
+
+  it("shows the Instance footer row with full patch version for self-hosted admins, omits it when up-to-date or dismissed, and hides it from non-admins", async () => {
+    const adminSession = {
+      ...SESSION,
+      user: { ...SESSION.user, instanceAdmin: true },
+    };
+
+    let updateRequested = false;
+
+    server.use(
+      ...signedIn,
+      ...quietOrganization,
+      http.get("*/api/instance/update", () => {
+        updateRequested = true;
+
+        return HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        });
+      })
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    await screen.findByRole("link", { name: "Settings" });
+    expect(screen.queryByRole("link", { name: /^Instance/u })).toBeNull();
+    expect(updateRequested).toBeFalsy();
+
+    cleanup();
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(adminSession)),
+      instanceStatusHandler(),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      organizationsHandler([ACME]),
+      ...quietOrganization,
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        })
+      )
+    );
+
+    renderShell({ initialEntries: ["/instance"] });
+
+    const instanceLink = await screen.findByRole("link", {
+      name: "Instance, version 0.10.0 available",
+    });
+
+    expect({
+      active: Object.hasOwn(instanceLink.dataset, "active"),
+      hasOldSidebarNotice: screen.queryByLabelText("Update available") !== null,
+      href: instanceLink.getAttribute("href"),
+      text: instanceLink.textContent,
+    }).toStrictEqual({
+      active: true,
+      hasOldSidebarNotice: false,
+      href: "/instance",
+      text: "Instance0.10.0",
+    });
+
+    cleanup();
+    localStorage.setItem("mailquilt.dismissedUpdateVersion", "0.10.0");
+    renderShell({ initialEntries: ["/"] });
+
+    const dismissedInstanceLink = await screen.findByRole("link", {
+      name: "Instance",
+    });
+
+    expect(dismissedInstanceLink.textContent).toBe("Instance");
+
+    cleanup();
+    localStorage.clear();
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(adminSession)),
+      instanceStatusHandler(),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      organizationsHandler([ACME]),
+      ...quietOrganization,
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "0.10.0",
+          latestVersion: "0.10.0",
+          releaseUrl: null,
+          updateAvailable: false,
+        })
+      )
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    const upToDateLink = await screen.findByRole("link", { name: "Instance" });
+
+    expect(upToDateLink.textContent).toBe("Instance");
+  });
+
+  it("keeps the Instance update accessible in the collapsed desktop sidebar and mobile navigation drawer", async () => {
+    const adminSession = {
+      ...SESSION,
+      user: { ...SESSION.user, instanceAdmin: true },
+    };
+
+    const adminUpdateHandlers = [
+      http.get("*/api/auth/get-session", () => HttpResponse.json(adminSession)),
+      instanceStatusHandler(),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      organizationsHandler([ACME]),
+      ...quietOrganization,
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "0.9.0",
+          latestVersion: "0.10.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.10.0",
+          updateAvailable: true,
+        })
+      ),
+    ];
+
+    window.happyDOM?.setViewport({ height: 900, width: 1440 });
+    server.use(...adminUpdateHandlers);
+    renderShell({ initialEntries: ["/"] });
+
+    await screen.findByRole("link", {
+      name: "Instance, version 0.10.0 available",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    const collapsedLink = screen.getByRole("link", {
+      name: "Instance, version 0.10.0 available",
+    });
+
+    expect(collapsedLink.getAttribute("href")).toBe("/instance");
+
+    cleanup();
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+    server.use(...adminUpdateHandlers);
+
+    const router = renderShell({ initialEntries: ["/"] });
+    const menu = await loadedMenuButton();
+
+    fireEvent.click(menu);
+
+    const mobileInstanceLink = await screen.findByRole("link", {
+      name: "Instance, version 0.10.0 available",
+    });
+
+    expect(mobileInstanceLink.textContent).toContain("0.10.0");
+    fireEvent.click(mobileInstanceLink);
+
+    await expect.poll(() => router.state.location.pathname).toBe("/instance");
+    await expect.poll(() => menu.getAttribute("aria-expanded")).toBe("false");
+  });
 });

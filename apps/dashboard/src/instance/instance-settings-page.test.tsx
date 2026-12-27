@@ -20,7 +20,10 @@ import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { instanceStatusHandler } from "../layout/app.fixture.ts";
+import {
+  instanceStatusHandler,
+  instanceUpdateHandler,
+} from "../layout/app.fixture.ts";
 import {
   organizationsHandler,
   renderWithOrganizations,
@@ -96,7 +99,7 @@ const type = (label: string, value: string) =>
 
 describe("Instance settings", () => {
   beforeEach(() => {
-    server.use(instanceStatusHandler());
+    server.use(instanceStatusHandler(), instanceUpdateHandler());
   });
 
   it("tells someone who isn't the instance admin that the settings aren't theirs", async () => {

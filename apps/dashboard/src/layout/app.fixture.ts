@@ -43,6 +43,25 @@ export const instanceStatusHandler = (
     HttpResponse.json(makeInstanceStatus(overrides))
   );
 
+/** MSW handler for `GET /api/instance/update` with optional overrides. */
+export const instanceUpdateHandler = (
+  overrides?: Partial<{
+    readonly currentVersion: string | null;
+    readonly latestVersion: string | null;
+    readonly releaseUrl: string | null;
+    readonly updateAvailable: boolean;
+  }>
+) =>
+  http.get("*/api/instance/update", () =>
+    HttpResponse.json({
+      currentVersion: "0.9.0",
+      latestVersion: null,
+      releaseUrl: null,
+      updateAvailable: false,
+      ...overrides,
+    })
+  );
+
 /** Zeroed sidebar counts payload for dashboard shell tests. */
 export const EMPTY_SIDEBAR_COUNTS = {
   automations: 0,
