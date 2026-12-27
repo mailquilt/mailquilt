@@ -180,7 +180,7 @@ const BlockListSection = ({
                 <SquareChip>{CATEGORY_LABELS[block.category]}</SquareChip>
                 <SquareChip>{FORMAT_LABELS[block.format]}</SquareChip>
               </div>
-              <pre className="mq-inline-mono line-clamp-2 max-h-12 overflow-hidden text-xs wrap-anywhere whitespace-pre-wrap text-kumo-subtle">
+              <pre className="mq-inline-mono line-clamp-2 max-h-12 max-w-full min-w-0 overflow-hidden text-xs wrap-anywhere whitespace-pre-wrap text-kumo-subtle">
                 {block.content.slice(0, 140)}
               </pre>
               {incompatibleHint === null ? null : (
@@ -591,7 +591,7 @@ export const InsertContentBlockButton = ({
         open={dialog.open}
         title="Saved content blocks"
       >
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <div className="-m-px max-w-[calc(100%+2px)] p-px">
             <Tabs
               listClassName="grid h-9 w-full grid-cols-2 max-sm:h-11 pointer-coarse:h-11"

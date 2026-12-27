@@ -432,12 +432,12 @@ const EmbedSignupSection = ({
         HTML snippet.
       </p>
     ) : (
-      <div className="flex flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-3">
         <EmbedChallengeBanner captchaMode={captchaMode} />
         {embedStatusNote === undefined ? null : (
           <p className="text-sm text-kumo-subtle">{embedStatusNote}</p>
         )}
-        <pre className="mq-inline-mono overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3 text-xs whitespace-pre text-kumo-strong">
+        <pre className="mq-inline-mono max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3 text-xs whitespace-pre text-kumo-strong">
           {embedHtml}
         </pre>
         <div className="flex justify-end">

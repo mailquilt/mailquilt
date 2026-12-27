@@ -1398,7 +1398,7 @@ const SendStepPreviewFrame = ({
               html={renderedHtml}
             />
           ) : (
-            <pre className="h-96 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit">
+            <pre className="h-96 max-w-full min-w-0 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit">
               {plainText}
             </pre>
           )}

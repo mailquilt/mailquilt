@@ -1155,7 +1155,7 @@ const CodePreviewPane = ({
                 html={previewHtml}
               />
             ) : (
-              <pre className="min-h-[320px] flex-1 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
+              <pre className="min-h-[320px] max-w-full min-w-0 flex-1 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
                 {plainText === "" ? "No plain-text content." : plainText}
               </pre>
             )}

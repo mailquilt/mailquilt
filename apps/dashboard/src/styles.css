@@ -1439,6 +1439,26 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   display: none;
 }
 
+/*
+ * WARNING: Base UI's ScrollArea.Content (wrapping `.mq-dialog-body` inside
+ * Kumo's LayerDialog.Body) sets inline `min-width: fit-content`, stretching the
+ * dialog body past the dialog frame whenever a descendant (such as an unwrapped
+ * `<pre class="overflow-x-auto">` or `truncate` row) has wide intrinsic width
+ * and clipping buttons and copy off the edges. Constrain that wrapper and
+ * `.mq-dialog-body` to the dialog viewport width so wide code blocks scroll
+ * horizontally inside themselves.
+ */
+[data-theme="mailquilt"] [role="presentation"]:has(> .mq-dialog-body) {
+  width: 100%;
+  min-width: 0 !important;
+  max-width: 100%;
+}
+
+.mq-dialog-body {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* Kumo's toast surface, drawn as a quiet popover: no border, a soft shadow, no close button. */
 [data-theme="mailquilt"] [data-kumo-part="surface"] {
   border: 0;

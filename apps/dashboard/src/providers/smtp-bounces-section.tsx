@@ -1137,7 +1137,7 @@ const WebhookPayloadCollapsible = () => (
       Payload and signature format
     </Collapsible.DefaultTrigger>
     <Collapsible.DefaultPanel>
-      <div className="flex flex-col gap-2.5 pt-2 text-sm text-kumo-subtle">
+      <div className="flex min-w-0 flex-col gap-2.5 pt-2 text-sm text-kumo-subtle">
         <p className="text-pretty">
           Send a <span className="mq-inline-mono text-kumo-strong">POST</span>{" "}
           request with{" "}
@@ -1155,7 +1155,7 @@ const WebhookPayloadCollapsible = () => (
           </span>
           ).
         </p>
-        <pre className="overflow-x-auto rounded-lg bg-kumo-base px-3.5 py-3 font-mono text-xs text-kumo-strong ring ring-kumo-hairline">
+        <pre className="max-w-full min-w-0 overflow-x-auto rounded-lg bg-kumo-base px-3.5 py-3 font-mono text-xs text-kumo-strong ring ring-kumo-hairline">
           {WEBHOOK_PAYLOAD_EXAMPLE}
         </pre>
       </div>

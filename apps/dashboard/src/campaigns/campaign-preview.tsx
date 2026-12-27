@@ -615,7 +615,7 @@ export const CampaignPreviewFrame = ({
             />
           ) : (
             <pre
-              className={`overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit ${className}`}
+              className={`max-w-full min-w-0 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit ${className}`}
             >
               {plainText === "" ? "No plain-text content." : plainText}
             </pre>
