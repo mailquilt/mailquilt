@@ -125,9 +125,10 @@ export const validateDomainConnectUrlApi = (raw: string) => {
 };
 
 /**
- * Validates a Domain Connect `urlSyncUX` base URL: must be strict `https://`,
- * carry a valid domain hostname (no IP literals or embedded credentials), and
- * omit query strings, fragments, and control characters.
+ * Validates a Domain Connect `urlSyncUX` base URL: must be strict `https://`
+ * on the default port (443), carry a valid domain hostname (no IP literals or
+ * embedded credentials), and omit query strings, fragments, and control
+ * characters.
  */
 export const validateDomainConnectSyncUxUrl = (raw: string) => {
   const trimmed = raw.trim();
@@ -141,6 +142,7 @@ export const validateDomainConnectSyncUxUrl = (raw: string) => {
   if (
     parsed === null ||
     parsed.protocol !== "https:" ||
+    (parsed.port !== "" && parsed.port !== "443") ||
     parsed.username !== "" ||
     parsed.password !== "" ||
     parsed.search !== "" ||
@@ -178,6 +180,14 @@ export const relativeHostLabel = (fqdn: string, zoneDomain: string) => {
   return normalizedFqdn.slice(0, -suffix.length);
 };
 
+const RFC3986_EXTRA_ENCODE = /[!'()*]/gu;
+
+const encodeRfc3986 = (value: string) =>
+  encodeURIComponent(value).replaceAll(
+    RFC3986_EXTRA_ENCODE,
+    (char) => `%${(char.codePointAt(0) ?? 0).toString(16).toUpperCase()}`
+  );
+
 const signDomainConnectQuery = (
   canonicalQuery: string,
   privateKeyPem: Redacted.Redacted<string>
@@ -191,8 +201,9 @@ const signDomainConnectQuery = (
 };
 
 /**
- * Builds and RSA-SHA256 signs a Domain Connect Sync UX apply URL. Re-validates
- * `urlSyncUX` as strict HTTPS before returning.
+ * Builds and RSA-SHA256 signs a Domain Connect Sync UX apply URL using a
+ * canonical, lexicographically sorted RFC 3986 query string. Re-validates
+ * `urlSyncUX` as strict HTTPS on default port 443 before returning.
  */
 export const buildSignedDomainConnectUrl = (input: {
   readonly params:
@@ -208,28 +219,39 @@ export const buildSignedDomainConnectUrl = (input: {
     return null;
   }
 
-  const query = new URLSearchParams();
-
-  const entries =
+  const rawEntries =
     input.params instanceof Map
-      ? input.params.entries()
+      ? [...input.params.entries()]
       : Object.entries(input.params);
 
-  for (const [key, value] of entries) {
-    query.set(key, value);
-  }
+  const canonicalQuery = rawEntries
+    .filter(([key]) => key !== "sig" && key !== "key")
+    .map(([key, value]) => [encodeRfc3986(key), encodeRfc3986(value)] as const)
+    .toSorted(([keyA, valueA], [keyB, valueB]) => {
+      if (keyA !== keyB) {
+        return keyA < keyB ? -1 : 1;
+      }
 
-  const canonicalQuery = query.toString();
+      if (valueA === valueB) {
+        return 0;
+      }
+
+      return valueA < valueB ? -1 : 1;
+    })
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
 
   const signature = signDomainConnectQuery(
     canonicalQuery,
     input.signing.privateKeyPem
   );
 
-  query.set("sig", signature);
-  query.set("key", input.signing.keyLabel);
+  const signedSuffix = `sig=${encodeRfc3986(signature)}&key=${encodeRfc3986(input.signing.keyLabel)}`;
 
-  return `${safeSyncBase}/v2/domainTemplates/providers/${encodeURIComponent(input.signing.providerId)}/services/${encodeURIComponent(input.serviceId)}/apply?${query.toString()}`;
+  const finalQuery =
+    canonicalQuery === "" ? signedSuffix : `${canonicalQuery}&${signedSuffix}`;
+
+  return `${safeSyncBase}/v2/domainTemplates/providers/${encodeRfc3986(input.signing.providerId)}/services/${encodeRfc3986(input.serviceId)}/apply?${finalQuery}`;
 };
 
 const DomainConnectStatePayload = Schema.Union([
@@ -313,61 +335,57 @@ const NOT_SUPPORTED = (domain: string) =>
 const domainOfEmail = (email: string) =>
   email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 
-const sendingDomainTemplateParams = (input: {
-  readonly connections: readonly ProviderConnection[];
-  readonly dmarcPolicy: "none" | "quarantine";
-  readonly domain: SendingDomain;
-  readonly redirectUri: string;
-  readonly state: string;
-  readonly zoneDomain: string;
-}) => {
-  const { connections, dmarcPolicy, domain, redirectUri, state, zoneDomain } =
-    input;
+const addSesDkimGroups = (
+  domain: SendingDomain,
+  zoneDomain: string,
+  groupIds: string[],
+  params: Map<string, string>
+) => {
+  const selectors = domain.dkimSelectors.slice(0, 3);
 
-  const ses = connections.find(
-    (connection) =>
-      connection.provider === "ses" &&
-      domainOfEmail(connection.from.email) === domain.domain
-  );
+  for (const [index, selector] of selectors.entries()) {
+    const dkimStatus = domain.check?.dkim.find(
+      (entry) => entry.selector === selector
+    )?.status;
 
-  const dmarcHost = relativeHostLabel(`_dmarc.${domain.domain}`, zoneDomain);
-
-  if (dmarcHost === null) {
-    return null;
-  }
-
-  const groupIds: string[] = [];
-
-  const params = new Map<string, string>([
-    ["dmarcHost", dmarcHost],
-    ["dmarcPolicy", dmarcPolicy],
-    ["domain", zoneDomain],
-    ["redirect_uri", redirectUri],
-    ["state", state],
-  ]);
-
-  if (ses?.provider === "ses") {
-    const selectors = domain.dkimSelectors.slice(0, 3);
-
-    for (const [index, selector] of selectors.entries()) {
-      const slot = index + 1;
-
-      const dkimHost = relativeHostLabel(
-        `${selector}._domainkey.${domain.domain}`,
-        zoneDomain
-      );
-
-      if (dkimHost !== null) {
-        groupIds.push(`dkim${slot}`);
-        params.set(`dkim${slot}Host`, dkimHost);
-        params.set(`dkim${slot}Target`, `${selector}.dkim.amazonses.com`);
-      }
+    if (dkimStatus === "pass") {
+      continue;
     }
 
-    const returnPathInsideDomain =
-      domain.returnPath !== null &&
-      relativeHostLabel(domain.returnPath, domain.domain) !== null;
+    const slot = index + 1;
 
+    const dkimHost = relativeHostLabel(
+      `${selector}._domainkey.${domain.domain}`,
+      zoneDomain
+    );
+
+    if (dkimHost !== null) {
+      groupIds.push(`dkim${slot}`);
+      params.set(`dkim${slot}Host`, dkimHost);
+      params.set(`dkim${slot}Target`, `${selector}.dkim.amazonses.com`);
+    }
+  }
+};
+
+const addSesTemplateGroups = (input: {
+  readonly domain: SendingDomain;
+  readonly groupIds: string[];
+  readonly params: Map<string, string>;
+  readonly sesRegion: string;
+  readonly zoneDomain: string;
+}) => {
+  const { domain, groupIds, params, sesRegion, zoneDomain } = input;
+
+  addSesDkimGroups(domain, zoneDomain, groupIds, params);
+
+  const returnPathInsideDomain =
+    domain.returnPath !== null &&
+    relativeHostLabel(domain.returnPath, domain.domain) !== null;
+
+  const needsSpf =
+    domain.check === null || domain.check.spf.problem === "missing";
+
+  if (needsSpf) {
     const spfTarget = returnPathInsideDomain
       ? domain.returnPath
       : domain.domain;
@@ -379,22 +397,81 @@ const sendingDomainTemplateParams = (input: {
       params.set("spfHost", spfHost);
       params.set("spfRule", "include:amazonses.com");
     }
+  }
 
-    if (returnPathInsideDomain && domain.returnPath !== domain.domain) {
-      const returnPathHost = relativeHostLabel(domain.returnPath, zoneDomain);
+  const needsReturnPathMx = domain.check?.returnPath?.hasMx !== true;
 
-      if (returnPathHost !== null) {
-        groupIds.push("return-path");
-        params.set("returnPathHost", returnPathHost);
-        params.set(
-          "returnPathMx",
-          `feedback-smtp.${ses.ses.region}.amazonses.com`
-        );
-      }
+  if (
+    needsReturnPathMx &&
+    returnPathInsideDomain &&
+    domain.returnPath !== domain.domain
+  ) {
+    const returnPathHost = relativeHostLabel(domain.returnPath, zoneDomain);
+
+    if (returnPathHost !== null) {
+      groupIds.push("return-path");
+      params.set("returnPathHost", returnPathHost);
+      params.set("returnPathMx", `feedback-smtp.${sesRegion}.amazonses.com`);
+    }
+  }
+};
+
+const sendingDomainTemplateParams = (input: {
+  readonly connections: readonly ProviderConnection[];
+  readonly dmarcPolicy: "none" | "quarantine";
+  readonly domain: SendingDomain;
+  readonly redirectUri: string;
+  readonly state: string;
+  readonly zoneDomain: string;
+}) => {
+  const { connections, dmarcPolicy, domain, redirectUri, state, zoneDomain } =
+    input;
+
+  if (relativeHostLabel(domain.domain, zoneDomain) === null) {
+    return null;
+  }
+
+  const ses = connections.find(
+    (connection) =>
+      connection.provider === "ses" &&
+      domainOfEmail(connection.from.email) === domain.domain
+  );
+
+  const groupIds: string[] = [];
+
+  const params = new Map<string, string>([
+    ["domain", zoneDomain],
+    ["redirect_uri", redirectUri],
+    ["state", state],
+  ]);
+
+  if (ses?.provider === "ses") {
+    addSesTemplateGroups({
+      domain,
+      groupIds,
+      params,
+      sesRegion: ses.ses.region,
+      zoneDomain,
+    });
+  }
+
+  const needsDmarc =
+    domain.check === null || domain.check.dmarc.record === null;
+
+  if (needsDmarc) {
+    const dmarcHost = relativeHostLabel(`_dmarc.${domain.domain}`, zoneDomain);
+
+    if (dmarcHost !== null) {
+      groupIds.push("dmarc");
+      params.set("dmarcHost", dmarcHost);
+      params.set("dmarcPolicy", dmarcPolicy);
     }
   }
 
-  groupIds.push("dmarc");
+  if (groupIds.length === 0) {
+    return null;
+  }
+
   params.set("groupId", groupIds.join(","));
 
   return params;
@@ -606,12 +683,19 @@ export const getSendingDomainConnect = (sendingDomainId: SendingDomainId) =>
       return UNAVAILABLE_DISCOVERY;
     }
 
-    if (
-      relativeHostLabel(
-        `_dmarc.${domain.domain}`,
-        discovered.value.zoneDomain
-      ) === null
-    ) {
+    const connections = yield* ProviderConnections;
+    const allConnections = yield* connections.all;
+
+    const templateParams = sendingDomainTemplateParams({
+      connections: allConnections,
+      dmarcPolicy: "none",
+      domain,
+      redirectUri: "",
+      state: "",
+      zoneDomain: discovered.value.zoneDomain,
+    });
+
+    if (templateParams === null) {
       return UNAVAILABLE_DISCOVERY;
     }
 
@@ -675,7 +759,10 @@ export const startSendingDomainConnect = (
     });
 
     if (params === null) {
-      return yield* NOT_SUPPORTED(domain.domain);
+      return yield* new DomainConnectUnavailable({
+        detail:
+          "All Domain Connect DNS records for this domain are already configured.",
+      });
     }
 
     const url = buildSignedDomainConnectUrl({

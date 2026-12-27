@@ -134,7 +134,9 @@ const makeOrg = (trackingDomain: string | null) =>
     transactionalBodyRetentionDays: 30,
   });
 
-const makeSendingDomain = () =>
+const makeSendingDomain = (
+  overrides?: Partial<ConstructorParameters<typeof SendingDomain>[0]>
+) =>
   new SendingDomain({
     check: null,
     createdAt: NOW,
@@ -142,9 +144,11 @@ const makeSendingDomain = () =>
     domain: DomainName.make("mail.fernhillcoffee.com"),
     id: DOMAIN_ID,
     returnPath: DomainName.make("bounces.mail.fernhillcoffee.com"),
+    ...overrides,
   });
 
 const makeTestLayer = (options?: {
+  readonly domain?: SendingDomain;
   readonly organizationId?: typeof ORG_ID;
   readonly signing?: Option.Option<typeof SIGNING_CONFIG>;
   readonly trackingDomain?: string | null;
@@ -159,7 +163,7 @@ const makeTestLayer = (options?: {
       : options.trackingDomain
   );
 
-  const initialDomain = makeSendingDomain();
+  const initialDomain = options?.domain ?? makeSendingDomain();
 
   const orgRefLayer = Layer.effect(
     Organizations,
@@ -446,6 +450,17 @@ describe("Domain Connect validation, signing, and templates", () => {
       ),
       "https://dash.cloudflare.com/domainconnect"
     );
+    assert.strictEqual(
+      validateDomainConnectSyncUxUrl(
+        "https://dash.cloudflare.com:443/domainconnect/"
+      ),
+      "https://dash.cloudflare.com/domainconnect"
+    );
+    assert.isNull(
+      validateDomainConnectSyncUxUrl(
+        "https://dash.cloudflare.com:8443/domainconnect"
+      )
+    );
     assert.isNull(
       validateDomainConnectSyncUxUrl("http://dash.cloudflare.com/domainconnect")
     );
@@ -465,14 +480,17 @@ describe("Domain Connect validation, signing, and templates", () => {
     assert.isNull(relativeHostLabel("track.other.com", "fernhillcoffee.com"));
   });
 
-  it("signs Sync UX query strings with RSA-SHA256 verifiable by the public key", () => {
+  it("signs canonical sorted RFC 3986 Sync UX query strings with RSA-SHA256 and excludes caller sig/key", () => {
     const signedUrl = buildSignedDomainConnectUrl({
       params: {
-        domain: "fernhillcoffee.com",
-        host: "track",
-        redirect_uri: "https://app.mailquilt.test/settings/tracking-domain",
-        state: "signed-state-token",
         target: "track.mailquilt.app",
+        state: "signed-state-token",
+        sig: "forged-sig",
+        redirect_uri: "https://app.mailquilt.test/settings/tracking-domain",
+        note: "hello world! '(*)'",
+        key: "forged-key",
+        host: "track",
+        domain: "fernhillcoffee.com",
       },
       serviceId: "tracking-cname",
       signing: SIGNING_CONFIG,
@@ -497,20 +515,32 @@ describe("Domain Connect validation, signing, and templates", () => {
     );
     assert.strictEqual(key, "_dckey");
     assert.isNotEmpty(sig);
+    assert.deepStrictEqual(parsed.searchParams.getAll("sig"), [sig]);
+    assert.deepStrictEqual(parsed.searchParams.getAll("key"), ["_dckey"]);
 
-    const unsigned = new URLSearchParams(parsed.searchParams);
-    unsigned.delete("sig");
-    unsigned.delete("key");
+    const rawQuery = signedUrl.slice(signedUrl.indexOf("?") + 1);
+    const sigMarker = rawQuery.lastIndexOf("&sig=");
+
+    assert.isAbove(sigMarker, 0);
+
+    const rawUnsignedPrefix = rawQuery.slice(0, sigMarker);
+
+    assert.strictEqual(
+      rawUnsignedPrefix,
+      "domain=fernhillcoffee.com&host=track&note=hello%20world%21%20%27%28%2A%29%27&redirect_uri=https%3A%2F%2Fapp.mailquilt.test%2Fsettings%2Ftracking-domain&state=signed-state-token&target=track.mailquilt.app"
+    );
+    assert.isFalse(rawUnsignedPrefix.includes("+"));
 
     const verifier = createVerify("RSA-SHA256");
-    verifier.update(unsigned.toString(), "utf-8");
+    verifier.update(rawUnsignedPrefix, "utf-8");
     verifier.end();
 
     assert.isTrue(verifier.verify(RSA_PUBLIC_PEM, sig, "base64"));
   });
 
-  it("ships valid versioned JSON templates with additive SPFM semantics", () => {
+  it("ships valid versioned JSON templates with syncPubKeyDomain parity, hostRequired, and additive SPFM semantics", () => {
     const TemplateSchema = Schema.Struct({
+      hostRequired: Schema.optionalKey(Schema.Boolean),
       providerId: Schema.String,
       records: Schema.Array(
         Schema.Struct({
@@ -519,6 +549,7 @@ describe("Domain Connect validation, signing, and templates", () => {
         })
       ),
       serviceId: Schema.String,
+      syncPubKeyDomain: Schema.String,
       version: Schema.Number,
     });
 
@@ -547,13 +578,20 @@ describe("Domain Connect validation, signing, and templates", () => {
 
     assert.strictEqual(tracking.providerId, "mailquilt.com");
     assert.strictEqual(tracking.serviceId, "tracking-cname");
+    assert.strictEqual(tracking.syncPubKeyDomain, tracking.providerId);
+    assert.isTrue(tracking.hostRequired);
     assert.deepStrictEqual(
       tracking.records.map((record) => record.type),
       ["CNAME"]
     );
+    assert.deepStrictEqual(
+      tracking.records.map((record) => record.host),
+      ["@"]
+    );
 
     assert.strictEqual(sending.providerId, "mailquilt.com");
     assert.strictEqual(sending.serviceId, "sending-domain");
+    assert.strictEqual(sending.syncPubKeyDomain, sending.providerId);
     assert.include(
       sending.records.map((record) => record.type),
       "SPFM"
@@ -775,5 +813,183 @@ describe("Domain Connect use cases", () => {
         assert.isNotNull(completed.domain.check);
         assert.strictEqual(completed.domain.check?.dmarc.status, "pass");
       }).pipe(Effect.provide(makeTestLayer()))
+  );
+
+  it.effect(
+    "omits dmarc and already-passing DNS groups when an existing DMARC record or passing records exist",
+    () => {
+      const partiallyPassingDomain = makeSendingDomain({
+        check: {
+          checkedAt: NOW,
+          dkim: [
+            {
+              name: "mq1._domainkey.mail.fernhillcoffee.com",
+              problem: null,
+              selector: "mq1",
+              status: "pass",
+            },
+            {
+              name: "mq2._domainkey.mail.fernhillcoffee.com",
+              problem: "missing",
+              selector: "mq2",
+              status: "fail",
+            },
+            {
+              name: "mq3._domainkey.mail.fernhillcoffee.com",
+              problem: "missing",
+              selector: "mq3",
+              status: "fail",
+            },
+          ],
+          dmarc: {
+            name: "_dmarc.fernhillcoffee.com",
+            policy: "reject",
+            problem: null,
+            record: "v=DMARC1; p=reject",
+            status: "pass",
+          },
+          dnsHost: "cloudflare",
+          dnsZoneApex: DomainName.make("fernhillcoffee.com"),
+          returnPath: {
+            aligned: true,
+            hasMx: true,
+            name: "bounces.mail.fernhillcoffee.com",
+            status: "pass",
+          },
+          spf: {
+            name: "bounces.mail.fernhillcoffee.com",
+            problem: "missing",
+            record: null,
+            status: "warn",
+          },
+          status: "blocked",
+        },
+      });
+
+      return Effect.gen(function* partialSendingFlow() {
+        const outbox = yield* DomainConnectOutbox;
+
+        yield* outbox.setDiscovery("fernhillcoffee.com", {
+          providerId: "cloudflare.com",
+          providerName: "Cloudflare",
+          urlSyncUX: "https://dash.cloudflare.com/domainconnect",
+          zoneDomain: "fernhillcoffee.com",
+        });
+
+        const discovered = yield* getSendingDomainConnect(DOMAIN_ID);
+
+        assert.deepStrictEqual(discovered, {
+          available: true,
+          providerName: "Cloudflare",
+        });
+
+        const started = yield* startSendingDomainConnect(DOMAIN_ID, {
+          dmarcPolicy: "quarantine",
+        });
+
+        const parsed = new URL(started.url);
+
+        assert.strictEqual(
+          parsed.searchParams.get("groupId"),
+          "dkim2,dkim3,spf"
+        );
+        assert.isNull(parsed.searchParams.get("dmarcHost"));
+        assert.isNull(parsed.searchParams.get("dmarcPolicy"));
+        assert.isNull(parsed.searchParams.get("dkim1Host"));
+        assert.isNull(parsed.searchParams.get("returnPathHost"));
+        assert.strictEqual(
+          parsed.searchParams.get("dkim2Host"),
+          "mq2._domainkey.mail"
+        );
+        assert.strictEqual(parsed.searchParams.get("spfHost"), "bounces.mail");
+      }).pipe(
+        Effect.provide(makeTestLayer({ domain: partiallyPassingDomain }))
+      );
+    }
+  );
+
+  it.effect(
+    "returns unavailable and fails with DomainConnectUnavailable when all Sending Domain records already pass",
+    () => {
+      const fullyPassingDomain = makeSendingDomain({
+        check: {
+          checkedAt: NOW,
+          dkim: [
+            {
+              name: "mq1._domainkey.mail.fernhillcoffee.com",
+              problem: null,
+              selector: "mq1",
+              status: "pass",
+            },
+            {
+              name: "mq2._domainkey.mail.fernhillcoffee.com",
+              problem: null,
+              selector: "mq2",
+              status: "pass",
+            },
+            {
+              name: "mq3._domainkey.mail.fernhillcoffee.com",
+              problem: null,
+              selector: "mq3",
+              status: "pass",
+            },
+          ],
+          dmarc: {
+            name: "_dmarc.fernhillcoffee.com",
+            policy: "reject",
+            problem: null,
+            record: "v=DMARC1; p=reject",
+            status: "pass",
+          },
+          dnsHost: "cloudflare",
+          dnsZoneApex: DomainName.make("fernhillcoffee.com"),
+          returnPath: {
+            aligned: true,
+            hasMx: true,
+            name: "bounces.mail.fernhillcoffee.com",
+            status: "pass",
+          },
+          spf: {
+            name: "bounces.mail.fernhillcoffee.com",
+            problem: null,
+            record: "v=spf1 include:amazonses.com ~all",
+            status: "pass",
+          },
+          status: "ready",
+        },
+      });
+
+      return Effect.gen(function* alreadyPassingFlow() {
+        const outbox = yield* DomainConnectOutbox;
+
+        yield* outbox.setDiscovery("fernhillcoffee.com", {
+          providerId: "cloudflare.com",
+          providerName: "Cloudflare",
+          urlSyncUX: "https://dash.cloudflare.com/domainconnect",
+          zoneDomain: "fernhillcoffee.com",
+        });
+
+        const discovered = yield* getSendingDomainConnect(DOMAIN_ID);
+
+        assert.deepStrictEqual(discovered, {
+          available: false,
+          providerName: null,
+        });
+
+        const startExit = yield* startSendingDomainConnect(DOMAIN_ID, {}).pipe(
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(startExit));
+
+        if (Exit.isFailure(startExit)) {
+          const failure = Option.getOrUndefined(
+            Exit.findErrorOption(startExit)
+          );
+
+          assert.instanceOf(failure, DomainConnectUnavailable);
+        }
+      }).pipe(Effect.provide(makeTestLayer({ domain: fullyPassingDomain })));
+    }
   );
 });

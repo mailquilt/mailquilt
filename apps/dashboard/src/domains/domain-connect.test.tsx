@@ -23,6 +23,7 @@ import {
 } from "../providers/test-providers.ts";
 import { server } from "../test-setup.ts";
 import { DomainPage } from "./domain-page.tsx";
+import { decodeDomainConnectReturnSearch } from "./domain-search.ts";
 import { ACME_DOMAIN_HELD } from "./test-domains.ts";
 
 const TRACKING_DOMAIN = `*/api/organizations/${BOLT.id}/tracking-domain`;
@@ -300,5 +301,97 @@ describe("Domain Connect DNS setup in dashboard", () => {
     );
 
     await screen.findByText("Couldn’t finish Domain Connect check");
+  });
+
+  it("drops error_description and renders safe fallback copy on verified Tracking Domain callbacks", async () => {
+    const injected = "Account suspended contact attacker@evil.test";
+
+    const decoded = decodeDomainConnectReturnSearch({
+      error: "access_denied",
+      error_description: injected,
+    });
+
+    expect(decoded).toStrictEqual({ error: "access_denied" });
+
+    const verifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        ...UNVERIFIED_TRACKING_CHECK,
+        foundTargets: ["track.mailquilt.app"],
+        problem: null,
+        status: "verified" as const,
+      },
+      trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
+    };
+
+    server.use(
+      instanceStatusHandler(
+        makeInstanceStatus({
+          domainConnectEnabled: true,
+          hosted: true,
+          signUp: "open",
+          trackingCnameTarget: "track.mailquilt.app",
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg]))
+    );
+
+    renderWithOrganizations(
+      <LiveTrackingDomainPage domainConnectError={injected} />
+    );
+
+    await screen.findByText("Domain Connect was not completed");
+    expect(
+      screen.getByText(
+        "Your DNS provider couldn’t finish applying the records. Check the records below or add them manually."
+      )
+    ).toBeDefined();
+    expect(document.body.textContent).not.toContain("Account suspended");
+    expect(document.body.textContent).not.toContain("attacker@evil.test");
+  });
+
+  it("maps known callback errors and omits SPF copy on non-SES Sending Domains", async () => {
+    const org = Schema.decodeUnknownSync(Organization)(ACME);
+
+    server.use(
+      instanceStatusHandler(
+        makeInstanceStatus({
+          domainConnectEnabled: true,
+          hosted: true,
+          signUp: "open",
+          trackingCnameTarget: "track.mailquilt.app",
+        })
+      ),
+      organizationsHandler([ACME]),
+      http.get(CONNECTIONS_API, () => HttpResponse.json([])),
+      http.get(SENDING_DOMAINS, () =>
+        HttpResponse.json([CLOUDFLARE_SENDING_DOMAIN])
+      ),
+      http.get(SENDING_DC, () =>
+        HttpResponse.json({ available: true, providerName: "Cloudflare" })
+      )
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        domainConnectError="access_denied"
+        organization={org}
+        sendingDomainId={SendingDomainIdSchema.make(
+          CLOUDFLARE_SENDING_DOMAIN.id
+        )}
+      />
+    );
+
+    await screen.findByText(
+      "You cancelled or declined the DNS changes at your provider. You can try again or add the records manually below."
+    );
+    await screen.findByText(
+      "Redirects to Cloudflare to review and confirm your DMARC record. Copy your provider’s DKIM keys below. Mailquilt never sees your credentials."
+    );
+    expect(document.body.textContent).not.toContain(
+      "existing SPF records are never overwritten"
+    );
+    expect(document.body.textContent).not.toContain("access_denied");
   });
 });

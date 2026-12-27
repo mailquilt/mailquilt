@@ -42,6 +42,7 @@ import {
   statusOf,
   warningsIn,
 } from "./dns-records.ts";
+import { domainConnectCallbackErrorMessage } from "./domain-search.ts";
 import {
   CopyValue,
   DomainStatusLabel,
@@ -631,7 +632,7 @@ const DomainConnectHelperCard = ({
 }) => {
   const description = isSes
     ? `Redirects to ${domainConnectProvider} to review and confirm missing DKIM, DMARC, and SPF records (existing SPF records are never overwritten). Mailquilt never sees your credentials.`
-    : `Redirects to ${domainConnectProvider} to review and confirm your DMARC record (existing SPF records are never overwritten). Copy your provider’s DKIM keys below. Mailquilt never sees your credentials.`;
+    : `Redirects to ${domainConnectProvider} to review and confirm your DMARC record. Copy your provider’s DKIM keys below. Mailquilt never sees your credentials.`;
 
   return (
     <div className="mb-8 flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
@@ -991,7 +992,7 @@ const useSendingDomainConnectFlow = ({
       if (handledCallbackRef.current !== marker) {
         handledCallbackRef.current = marker;
         setBanner({
-          detail: domainConnectError,
+          detail: domainConnectCallbackErrorMessage(domainConnectError),
           kind: "error",
           title: "Domain Connect was not completed",
         });

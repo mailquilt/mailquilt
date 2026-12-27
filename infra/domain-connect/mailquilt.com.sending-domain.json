@@ -6,7 +6,7 @@
   "version": 1,
   "logoUrl": "https://mailquilt.com/icon.png",
   "description": "Adds missing DKIM CNAME records, a DMARC TXT record, an additive SPF rule (SPFM, so existing SPF records are never overwritten), and an optional custom return-path MX record for your Mailquilt sending domain.",
-  "syncPubKeyDomain": "_dckey.mailquilt.com",
+  "syncPubKeyDomain": "mailquilt.com",
   "variableDescription": "dkim1Host..dkim3Host & dkim1Target..dkim3Target: DKIM CNAMEs; dmarcHost & dmarcPolicy: DMARC TXT record; spfHost & spfRule: additive SPFM rule; returnPathHost & returnPathMx: optional custom MAIL FROM MX.",
   "records": [
     {

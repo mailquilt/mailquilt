@@ -4,14 +4,15 @@
   "serviceId": "tracking-cname",
   "serviceName": "Mailquilt Tracking Domain",
   "version": 1,
+  "hostRequired": true,
   "logoUrl": "https://mailquilt.com/icon.png",
   "description": "Adds a DNS-only CNAME record so Mailquilt can route open and click tracking links on your subdomain.",
-  "syncPubKeyDomain": "_dckey.mailquilt.com",
-  "variableDescription": "host: tracking subdomain label relative to the zone apex (for example track); target: Mailquilt tracking CNAME target hostname.",
+  "syncPubKeyDomain": "mailquilt.com",
+  "variableDescription": "target: Mailquilt tracking CNAME target hostname (the tracking subdomain label is supplied via the reserved host query parameter).",
   "records": [
     {
       "type": "CNAME",
-      "host": "%host%",
+      "host": "@",
       "pointsTo": "%target%",
       "ttl": 300,
       "essential": "Always"

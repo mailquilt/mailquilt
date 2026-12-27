@@ -25,7 +25,6 @@ const Domain = () => {
 
   const {
     error: domainConnectError,
-    error_description: domainConnectErrorDescription,
     returnToCampaign,
     state: domainConnectState,
   } = useOrganizationScopedSearch({
@@ -57,7 +56,7 @@ const Domain = () => {
 
   return (
     <DomainPage
-      domainConnectError={domainConnectErrorDescription ?? domainConnectError}
+      domainConnectError={domainConnectError}
       domainConnectState={domainConnectState}
       key={active.id}
       onClearDomainConnectSearch={handleClearDomainConnectSearch}

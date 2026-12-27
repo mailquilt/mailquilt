@@ -33,6 +33,7 @@ import {
 } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { checkedWhen } from "../domains/dns-records.ts";
+import { domainConnectCallbackErrorMessage } from "../domains/domain-search.ts";
 import { CopyValue, MarkBlock } from "../domains/domain-status.tsx";
 import {
   dnsHostMeta,
@@ -663,6 +664,7 @@ const useTrackingDomainPolling = ({
 const VerifiedTrackingDomainCard = ({
   actions,
   cnameTarget,
+  domainConnectBanner,
   headingRef,
   hosted,
   lastCheck,
@@ -673,6 +675,7 @@ const VerifiedTrackingDomainCard = ({
 }: {
   readonly actions?: React.ReactNode;
   readonly cnameTarget: string | null;
+  readonly domainConnectBanner?: DomainConnectBannerState | null;
   readonly headingRef?: React.RefObject<HTMLHeadingElement | null>;
   readonly hosted: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
@@ -688,6 +691,7 @@ const VerifiedTrackingDomainCard = ({
 
   return (
     <div className="mt-8 flex flex-col gap-5">
+      <DomainConnectNotice banner={domainConnectBanner ?? null} />
       <div className="flex flex-col gap-4 rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2
@@ -1547,7 +1551,7 @@ const useTrackingDomainConnectFlow = ({
       if (handledCallbackRef.current !== marker) {
         handledCallbackRef.current = marker;
         setBanner({
-          detail: domainConnectError,
+          detail: domainConnectCallbackErrorMessage(domainConnectError),
           kind: "error",
           title: "Domain Connect was not completed",
         });
@@ -2021,6 +2025,7 @@ export const TrackingDomainPage = ({
             </>
           }
           cnameTarget={cnameTarget}
+          domainConnectBanner={domainConnect.banner}
           headingRef={focus.verifiedHeadingRef}
           hosted={hosted}
           lastCheck={lastCheck}
