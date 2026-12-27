@@ -27,6 +27,7 @@ import { SecurityEvents } from "../organizations/security-events.ts";
 import type { NewSecurityEvent } from "../organizations/security-events.ts";
 import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../queue/queue.ts";
+import { mxRecord } from "../sending-domains/scripted-dns.ts";
 import { ContactFields } from "./contact-fields.ts";
 import {
   Contacts,
@@ -456,12 +457,13 @@ describe("updateContact email hygiene preservation", () => {
                 Layer.mock(Queue, {
                   enqueue: () => Effect.void,
                 }),
-                Layer.mock(Dns.Dns, {
-                  resolve: () =>
-                    Effect.succeed([
-                      { exchange: "mx.example.com", priority: 10 },
-                    ]),
-                })
+                Layer.succeed(
+                  Dns.Dns,
+                  Dns.make({
+                    lookup: () => Effect.succeed([]),
+                    resolve: () => Effect.succeed([mxRecord("mx.example.com")]),
+                  })
+                )
               )
             )
           );

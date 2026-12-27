@@ -1170,6 +1170,7 @@ export {
   listAllBillingAccounts,
   maintainBillingLifecycle,
   receiveBillingWebhook,
+  BILLING_CONCURRENT_UPDATE_DETAIL,
   requestHighVolumeVerification,
   requireBillingAccountWritable,
   setBillingAccountBeta,

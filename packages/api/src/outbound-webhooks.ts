@@ -15,7 +15,7 @@ import {
   sendTestOutboundWebhook,
   updateOutboundWebhook,
 } from "@repo/core";
-import { FailedJobsResponse } from "@repo/domain";
+import { FailedJobsResponse, TEST_EMAIL_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -24,6 +24,7 @@ import {
   authorizeOrganization,
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -107,6 +108,14 @@ export const OutboundWebhooksHandlers = HttpApiBuilder.group(
       )
       .handle("test", ({ params }) =>
         sendTestOutboundWebhook(params.outboundWebhookId).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: TEST_EMAIL_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           authorizeOrganizationWrite(params.organizationId, {
             role: "admin",
             scope: "webhooks:write",

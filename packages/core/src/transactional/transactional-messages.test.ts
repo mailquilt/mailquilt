@@ -904,4 +904,139 @@ describe("Transactional Messages review regressions", () => {
         assert.deepStrictEqual(emittedEvents, ["transactional.failed"]);
       })
   );
+
+  it.effect(
+    "emits transactional.failed for SQL-level stale_failed, suspended, and suppressed claim outcomes (S47-1)",
+    () =>
+      Effect.gen(function* emitsWebhookOnSqlTerminalClaimOutcomes() {
+        const recorded: {
+          readonly event: string;
+          readonly payloadJson: string;
+        }[] = [];
+
+        for (const outcome of [
+          "stale_failed",
+          "suspended",
+          "suppressed",
+        ] as const) {
+          const messagesLayer = Layer.mock(TransactionalMessages, {
+            claim: () => Effect.succeed(outcome),
+            get: () =>
+              Effect.succeed({
+                attachments: [],
+                bcc: [],
+                bodyRedactedAt: null,
+                bodyRetentionDays: 30,
+                cancelledAt: null,
+                cc: [],
+                complainedAt: null,
+                createdAt: NOW,
+                failedAt: NOW,
+                failureDetail: "Terminal claim failure",
+                failureReason:
+                  outcome === "stale_failed"
+                    ? ("failed" as const)
+                    : ("blocked" as const),
+                from: { email: "noreply@acme.example", name: "Acme" },
+                hardBouncedAt: null,
+                headers: {},
+                id: MSG_ID,
+                providerConnectionId: null,
+                providerMessageId: null,
+                replayedFromMessageId: null,
+                replyTo: null,
+                sandbox: false,
+                scheduledFor: null,
+                sentAt: null,
+                softBouncedAt: null,
+                status: "failed" as const,
+                subject: "Receipt",
+                templateId: null,
+                to: "alice@example.com",
+                updatedAt: NOW,
+              }),
+            loadForDelivery: () =>
+              Effect.succeed(
+                Option.some({
+                  attachments: null,
+                  bccEmails: [],
+                  ccEmails: [],
+                  claimedAt: null,
+                  customHeaders: {},
+                  fromEmail: "noreply@acme.example",
+                  fromName: "Acme",
+                  html: "<p>Receipt</p>",
+                  id: MSG_ID,
+                  providerConnectionId: null,
+                  replyTo: null,
+                  sandbox: false,
+                  scheduledFor: null,
+                  status: "queued" as const,
+                  subject: "Receipt",
+                  text: "Receipt",
+                  toEmail: "alice@example.com",
+                })
+              ),
+            recordFailed: () => Effect.void,
+          });
+
+          const env = Layer.mergeAll(
+            Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+            messagesLayer,
+            Layer.mock(ProviderConnections, {}),
+            Layer.mock(SignedTokens, {}),
+            Layer.mock(SmtpProvider, {}),
+            RecordingSesProviderLive,
+            RecordingMailgunProviderLive,
+            RecordingLettermintProviderLive,
+            RecordingPostmarkProviderLive,
+            RecordingSendGridProviderLive,
+            Layer.mock(OutboundWebhooks, {
+              createDeliveriesForEvent: (eventType, payload) => {
+                recorded.push({
+                  event: eventType,
+                  payloadJson: JSON.stringify(payload),
+                });
+
+                return Effect.succeed(0);
+              },
+            }),
+            Layer.mock(Queue, { enqueue: () => Effect.void })
+          );
+
+          yield* deliverTransactionalMessage(
+            new SendTransactionalMessage({
+              messageId: MSG_ID,
+              organizationId: ORG_ID,
+            }),
+            1
+          ).pipe(Effect.provide(env));
+        }
+
+        assert.deepStrictEqual(
+          recorded.map((entry) => ({
+            event: entry.event,
+            hasBlocked: entry.payloadJson.includes('"reason":"blocked"'),
+            hasFailed: entry.payloadJson.includes('"reason":"failed"'),
+          })),
+          [
+            {
+              event: "transactional.failed",
+              hasBlocked: false,
+              hasFailed: true,
+            },
+            {
+              event: "transactional.failed",
+              hasBlocked: true,
+              hasFailed: false,
+            },
+            {
+              event: "transactional.failed",
+              hasBlocked: true,
+              hasFailed: false,
+            },
+          ]
+        );
+      })
+  );
 });
