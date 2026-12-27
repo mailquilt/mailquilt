@@ -1588,6 +1588,7 @@ const LettermintBounces = ({
 
   const removingSecret = useDialog();
   const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogFinalFocusRef = useRef<HTMLElement | null>(null);
   const removeFormId = useId();
   const anyPending = saveSecret.isPending || removeSecret.isPending;
 
@@ -1620,6 +1621,7 @@ const LettermintBounces = ({
 
     removeSecret.mutate(undefined, {
       onSuccess: () => {
+        dialogFinalFocusRef.current = containerRef.current;
         removingSecret.setOpen(false);
         confirmations.add({
           title: "Removed Lettermint webhook signing secret",
@@ -1677,6 +1679,7 @@ const LettermintBounces = ({
             aria-disabled={anyPending || undefined}
             onClick={() => {
               if (!anyPending) {
+                dialogFinalFocusRef.current = removeButtonRef.current;
                 removeSecret.reset();
                 removingSecret.setOpen(true);
               }
@@ -1711,7 +1714,7 @@ const LettermintBounces = ({
       busy={removeSecret.isPending}
       description="Incoming Lettermint bounce and spam complaint webhooks will stop verifying, and Sample-first sending will turn off until you save a new signing secret. Existing bounce counts and Suppressions stay intact."
       destructive
-      finalFocus={removeButtonRef}
+      finalFocus={dialogFinalFocusRef}
       formId={removeFormId}
       key={removingSecret.key}
       onExited={() => {
@@ -1747,74 +1750,78 @@ const LettermintBounces = ({
       ? `Transactional route ${connection.lettermint.transactionalRoute} (no Broadcast route)`
       : `Transactional route ${connection.lettermint.transactionalRoute}, Broadcast route ${connection.lettermint.broadcastRoute}`;
 
-  if (connection.lettermint.webhookConfigured) {
-    return (
-      <div
-        className={`flex flex-col gap-6 ${WEBHOOK_FOCUS_CONTAINER}`}
-        ref={containerRef}
-        tabIndex={-1}
-      >
-        <section
-          aria-labelledby="lettermint-webhook-configured"
-          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
-        >
-          <h2 className="sr-only" id="lettermint-webhook-configured">
-            Lettermint webhook configured
-          </h2>
-          <DoneLine>
-            Lettermint HMAC-SHA256 webhook signing secret saved ({routeSummary})
-          </DoneLine>
-          <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
-            Mailquilt verifies{" "}
-            <code className="mq-inline-mono">X-Lettermint-Signature</code> over
-            each incoming hard bounce, soft bounce, and spam complaint within a
-            5-minute replay window, and enables Sample-first sending for
-            Campaigns.
-          </p>
-          <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
-            Open Lettermint dashboard
-          </ConsoleLink>
-        </section>
-        <ManualWebhookKeyDrawer
-          address={address}
-          description="View your permanent signed webhook URL, rotate the Lettermint signing secret, or remove webhook verification."
-          onOpenChange={onManualOpenChange}
-          summary="Webhook URL and signing secret"
-        >
-          {renderSecretForm("rotate")}
-        </ManualWebhookKeyDrawer>
-        {removeDialog}
-      </div>
-    );
-  }
-
   return (
-    <div className={WEBHOOK_FOCUS_CONTAINER} ref={containerRef} tabIndex={-1}>
-      <section
-        aria-labelledby="lettermint-manual-setup"
-        className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            className="font-display text-display-xs font-semibold text-kumo-strong"
-            id="lettermint-manual-setup"
+    <div
+      className={
+        connection.lettermint.webhookConfigured
+          ? `flex flex-col gap-6 ${WEBHOOK_FOCUS_CONTAINER}`
+          : WEBHOOK_FOCUS_CONTAINER
+      }
+      ref={containerRef}
+      tabIndex={-1}
+    >
+      {connection.lettermint.webhookConfigured ? (
+        <>
+          <section
+            aria-labelledby="lettermint-webhook-configured"
+            className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
           >
-            Connect Lettermint webhooks
-          </h2>
-          <SquareChip tone="warn">Signing secret needed</SquareChip>
-        </div>
-        <p className={`max-w-[42rem] ${BODY}`}>
-          In your Lettermint project ({routeSummary}), add a webhook pointing to
-          the URL below and subscribe to{" "}
-          <code className="mq-inline-mono">message.hard_bounced</code>,{" "}
-          <code className="mq-inline-mono">message.soft_bounced</code>, and{" "}
-          <code className="mq-inline-mono">message.spam_complaint</code>. Then
-          paste Lettermint’s webhook signing secret here so Mailquilt can verify{" "}
-          <code className="mq-inline-mono">X-Lettermint-Signature</code>.
-        </p>
-        <NotificationsAddress address={address} />
-        {renderSecretForm("initial")}
-      </section>
+            <h2 className="sr-only" id="lettermint-webhook-configured">
+              Lettermint webhook configured
+            </h2>
+            <DoneLine>
+              Lettermint HMAC-SHA256 webhook signing secret saved (
+              {routeSummary})
+            </DoneLine>
+            <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
+              Mailquilt verifies{" "}
+              <code className="mq-inline-mono">X-Lettermint-Signature</code>{" "}
+              over each incoming hard bounce, soft bounce, and spam complaint
+              within a 5-minute replay window, and enables Sample-first sending
+              for Campaigns.
+            </p>
+            <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
+              Open Lettermint dashboard
+            </ConsoleLink>
+          </section>
+          <ManualWebhookKeyDrawer
+            address={address}
+            description="View your permanent signed webhook URL, rotate the Lettermint signing secret, or remove webhook verification."
+            onOpenChange={onManualOpenChange}
+            summary="Webhook URL and signing secret"
+          >
+            {renderSecretForm("rotate")}
+          </ManualWebhookKeyDrawer>
+        </>
+      ) : (
+        <section
+          aria-labelledby="lettermint-manual-setup"
+          className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              className="font-display text-display-xs font-semibold text-kumo-strong"
+              id="lettermint-manual-setup"
+            >
+              Connect Lettermint webhooks
+            </h2>
+            <SquareChip tone="warn">Signing secret needed</SquareChip>
+          </div>
+          <p className={`max-w-[42rem] ${BODY}`}>
+            In your Lettermint project ({routeSummary}), add a webhook pointing
+            to the URL below and subscribe to{" "}
+            <code className="mq-inline-mono">message.hard_bounced</code>,{" "}
+            <code className="mq-inline-mono">message.soft_bounced</code>, and{" "}
+            <code className="mq-inline-mono">message.spam_complaint</code>. Then
+            paste Lettermint’s webhook signing secret here so Mailquilt can
+            verify{" "}
+            <code className="mq-inline-mono">X-Lettermint-Signature</code>.
+          </p>
+          <NotificationsAddress address={address} />
+          {renderSecretForm("initial")}
+        </section>
+      )}
+      {removeDialog}
     </div>
   );
 };

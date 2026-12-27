@@ -893,7 +893,7 @@ const SesSandboxBanner = ({
                       </span>
                       <div className="flex flex-wrap items-center gap-3">
                         <Button
-                          className="h-8 max-sm:h-11"
+                          className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                           icon={rowCopied ? CheckIcon : CopyIcon}
                           onClick={() => {
                             void handleCopy(connection);
@@ -979,7 +979,7 @@ const SesSandboxBanner = ({
               return (
                 <Button
                   aria-pressed={selected}
-                  className="max-sm:h-11"
+                  className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                   key={connection.id}
                   onClick={() => setSelectedId(connection.id)}
                   size="sm"

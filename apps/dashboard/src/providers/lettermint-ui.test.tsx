@@ -351,9 +351,11 @@ describe("Lettermint EU provider UI", () => {
       name: "Lettermint EU",
     });
 
+    let current = configured;
+
     server.use(
       organizationsHandler([ACME]),
-      http.get(CONNECTIONS_API, () => HttpResponse.json([configured])),
+      http.get(CONNECTIONS_API, () => HttpResponse.json([current])),
       http.get(
         `${CONNECTIONS_API}/${configured.id}/lettermint-notifications-url`,
         () =>
@@ -365,11 +367,12 @@ describe("Lettermint EU provider UI", () => {
         `${CONNECTIONS_API}/${configured.id}/lettermint-webhooks/secret`,
         () => {
           deleteCalled = true;
-
-          return HttpResponse.json({
+          current = {
             ...configured,
             lettermint: { ...configured.lettermint, webhookConfigured: false },
-          });
+          };
+
+          return HttpResponse.json(current);
         }
       )
     );
@@ -393,5 +396,17 @@ describe("Lettermint EU provider UI", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(deleteCalled).toBeFalsy();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove signing secret" })
+    );
+    await screen.findByRole("alertdialog", {
+      name: "Remove webhook signing secret?",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove secret" }));
+
+    await screen.findByText("Connect Lettermint webhooks");
+    expect(deleteCalled).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
   });
 });
