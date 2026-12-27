@@ -522,6 +522,28 @@ describe("MailquiltClient binary uploads (contactImports.upload and images.uploa
   });
 });
 
+const createStrictWebIdlFetch = (
+  receivers: (typeof globalThis | undefined)[],
+  preconnect: typeof globalThis.fetch.preconnect
+) => {
+  const strictFetch = function strictFetch(
+    this: typeof globalThis | undefined,
+    _input: RequestInfo | URL
+  ) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError("Illegal invocation");
+    }
+
+    receivers.push(this);
+
+    return Promise.resolve(
+      jsonResponse({ contacts: [], next: null, total: 0 })
+    );
+  };
+
+  return Object.assign(strictFetch, { preconnect });
+};
+
 describe("MailquiltClient error discrimination, secret hygiene, and safe retries", () => {
   it("decodes _tag errors with isMailquiltApiError, isTag, and hasErrorTag while scrubbing apiKey", async () => {
     const { fetchImpl } = createMockFetch([
@@ -664,7 +686,58 @@ describe("MailquiltClient error discrimination, secret hygiene, and safe retries
     expect(delays).toHaveLength(0);
   });
 
-  it("supports ergonomic idempotencyKey retries on transactional.send, transactional.sendBatch, and events.track", async () => {
+  it("invokes default and custom fetch without binding this to MailquiltClient", async () => {
+    const originalFetch = globalThis.fetch;
+    const observedReceivers: (typeof globalThis | undefined)[] = [];
+    const customReceivers: (typeof globalThis | undefined)[] = [];
+
+    const strictGlobalFetch = createStrictWebIdlFetch(
+      observedReceivers,
+      originalFetch.preconnect
+    );
+
+    const strictCustomFetch = createStrictWebIdlFetch(
+      customReceivers,
+      originalFetch.preconnect
+    );
+
+    try {
+      // oxlint-disable-next-line landmines-testing/no-test-doubles -- Node/Bun fetch does not throw WebIDL Illegal invocation when bound to a non-global receiver.
+      globalThis.fetch = strictGlobalFetch;
+
+      const defaultClient = createMailquiltClient({
+        apiKey: TEST_API_KEY,
+        baseUrl: "https://mail.example.com",
+        organizationId: TEST_ORG_ID,
+      });
+
+      const explicitGlobalClient = createMailquiltClient({
+        apiKey: TEST_API_KEY,
+        baseUrl: "https://mail.example.com",
+        fetch: globalThis.fetch,
+        organizationId: TEST_ORG_ID,
+      });
+
+      const customClient = createMailquiltClient({
+        apiKey: TEST_API_KEY,
+        baseUrl: "https://mail.example.com",
+        fetch: strictCustomFetch,
+        organizationId: TEST_ORG_ID,
+      });
+
+      await defaultClient.contacts.list();
+      await explicitGlobalClient.contacts.list();
+      await customClient.contacts.list();
+
+      expect(observedReceivers).toStrictEqual([globalThis, globalThis]);
+      expect(customReceivers).toStrictEqual([undefined]);
+    } finally {
+      // oxlint-disable-next-line landmines-testing/no-test-doubles -- restores globalThis.fetch after simulating browser WebIDL Illegal invocation.
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("retries only endpoints carrying their server-enforced idempotency key", async () => {
     const delays: number[] = [];
 
     const mock = createMockFetch([
@@ -675,10 +748,19 @@ describe("MailquiltClient error discrimination, secret hygiene, and safe retries
           { status: 202 }
         ),
       () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () =>
+        jsonResponse(
+          { id: "trx_01h455vb4pex5vsknk084sn02r", status: "queued" },
+          { status: 202 }
+        ),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
       () => jsonResponse({ messages: [] }, { status: 202 }),
       () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
       () =>
         jsonResponse({ id: "evt_01h455vb4pex5vsknk084sn02q" }, { status: 201 }),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () =>
+        jsonResponse({ id: "evt_01h455vb4pex5vsknk084sn02r" }, { status: 201 }),
     ]);
 
     const client = createMailquiltClient({
@@ -695,7 +777,7 @@ describe("MailquiltClient error discrimination, secret hygiene, and safe retries
       },
     });
 
-    const sent = await client.transactional.send(
+    const sentViaOption = await client.transactional.send(
       {
         body: {
           fromEmail: "noreply@example.com",
@@ -707,49 +789,208 @@ describe("MailquiltClient error discrimination, secret hygiene, and safe retries
       { idempotencyKey: "order-1042" }
     );
 
-    await client.transactional.sendBatch(
-      {
-        body: {
-          messages: [
-            {
-              fromEmail: "noreply@example.com",
-              html: "<p>Batch</p>",
-              idempotencyKey: "batch-item-1",
-              subject: "Hi",
-              to: "ada@example.com",
-            },
-          ],
-        },
+    const sentViaHeader = await client.transactional.send({
+      body: {
+        fromEmail: "noreply@example.com",
+        html: "<p>Hello</p>",
+        subject: "Hi",
+        to: "ada@example.com",
       },
-      { idempotencyKey: "batch-1042" }
-    );
+      headers: { "idempotency-key": "order-1043" },
+    });
 
-    await client.events.track(
-      {
-        body: {
-          email: "ada@example.com",
-          event: "order.placed",
-        },
+    await client.transactional.sendBatch({
+      body: {
+        messages: [
+          {
+            fromEmail: "noreply@example.com",
+            html: "<p>Batch 1</p>",
+            idempotencyKey: "batch-item-1",
+            subject: "Hi",
+            to: "ada@example.com",
+          },
+          {
+            fromEmail: "noreply@example.com",
+            html: "<p>Batch 2</p>",
+            idempotencyKey: "batch-item-2",
+            subject: "Hi",
+            to: "grace@example.com",
+          },
+        ],
       },
-      { idempotencyKey: "track-1042" }
-    );
+    });
+
+    await client.events.track({
+      body: {
+        email: "ada@example.com",
+        event: "order.placed",
+        messageId: "track-1042",
+      },
+    });
+
+    await client.events.create({
+      body: {
+        email: "ada@example.com",
+        idempotencyKey: "event-1042",
+        name: "order.placed",
+      },
+    });
 
     expect({
       delays,
-      id: sent.id,
       keys: mock.calls.map((c) => c.headers.get("idempotency-key")),
+      sentIds: [sentViaOption.id, sentViaHeader.id],
     }).toStrictEqual({
-      delays: [125, 125, 125],
-      id: "trx_01h455vb4pex5vsknk084sn02q",
+      delays: [125, 125, 125, 125, 125],
       keys: [
         "order-1042",
         "order-1042",
-        "batch-1042",
-        "batch-1042",
-        "track-1042",
-        "track-1042",
+        "order-1043",
+        "order-1043",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ],
+      sentIds: [
+        "trx_01h455vb4pex5vsknk084sn02q",
+        "trx_01h455vb4pex5vsknk084sn02r",
       ],
     });
+  });
+
+  it("refuses to retry mutations that ignore the Idempotency-Key header or lack complete body dedup keys", async () => {
+    const delays: number[] = [];
+
+    const mock = createMockFetch([
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+      () => jsonResponse({ _tag: "StorageUnavailable" }, { status: 503 }),
+    ]);
+
+    const client = createMailquiltClient({
+      apiKey: TEST_API_KEY,
+      baseUrl: "https://mail.example.com",
+      fetch: mock.fetchImpl,
+      maxRetries: 2,
+      organizationId: TEST_ORG_ID,
+      sleep: (ms) => {
+        delays.push(ms);
+
+        return Promise.resolve();
+      },
+    });
+
+    const attempts = [
+      () =>
+        client.events.track(
+          {
+            body: {
+              email: "ada@example.com",
+              event: "order.placed",
+            },
+          },
+          { idempotencyKey: "ignored-header-key" }
+        ),
+      () =>
+        client.events.track({
+          body: {
+            email: "ada@example.com",
+            event: "order.placed",
+            messageId: "   ",
+          },
+        }),
+      () =>
+        client.events.create(
+          {
+            body: {
+              email: "ada@example.com",
+              name: "order.placed",
+            },
+          },
+          { idempotencyKey: "ignored-header-key" }
+        ),
+      () =>
+        client.transactional.sendBatch(
+          {
+            body: {
+              messages: [
+                {
+                  fromEmail: "noreply@example.com",
+                  html: "<p>One</p>",
+                  idempotencyKey: "batch-item-1",
+                  subject: "Hi",
+                  to: "ada@example.com",
+                },
+                {
+                  fromEmail: "noreply@example.com",
+                  html: "<p>Two</p>",
+                  subject: "Hi",
+                  to: "grace@example.com",
+                },
+              ],
+            },
+          },
+          { idempotencyKey: "ignored-header-key" }
+        ),
+      () =>
+        client.transactional.sendBatch(
+          {
+            body: {
+              messages: [
+                {
+                  fromEmail: "noreply@example.com",
+                  html: "<p>Blank</p>",
+                  idempotencyKey: "   ",
+                  subject: "Hi",
+                  to: "ada@example.com",
+                },
+              ],
+            },
+          },
+          { idempotencyKey: "ignored-header-key" }
+        ),
+      () =>
+        client.contacts.identify(
+          {
+            body: {
+              email: "ada@example.com",
+            },
+          },
+          { idempotencyKey: "ignored-header-key" }
+        ),
+      () =>
+        client.rawRequest({
+          body: { ok: true },
+          idempotencyKey: "raw-header-key",
+          method: "POST",
+          path: `/api/organizations/${TEST_ORG_ID}/transactional/send`,
+        }),
+    ];
+
+    const outcomes = await Promise.allSettled(
+      attempts.map((attempt) => attempt())
+    );
+
+    expect(
+      outcomes.map((outcome) => ({
+        isApiError:
+          outcome.status === "rejected" &&
+          outcome.reason instanceof MailquiltApiError,
+        status: outcome.status,
+      }))
+    ).toStrictEqual(
+      attempts.map(() => ({ isApiError: true, status: "rejected" }))
+    );
+
+    expect(mock.calls).toHaveLength(attempts.length);
+    expect(delays).toHaveLength(0);
   });
 
   it("honors caller AbortSignal before fetch and during retry sleep", async () => {

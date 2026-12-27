@@ -80,16 +80,14 @@ await mailquilt.contacts.identify({
   },
 });
 
-await mailquilt.events.track(
-  {
-    body: {
-      email: "ada@example.com",
-      event: "order.placed",
-      properties: { plan: "pro", seats: 3 },
-    },
+await mailquilt.events.track({
+  body: {
+    email: "ada@example.com",
+    event: "order.placed",
+    messageId: "order:1042",
+    properties: { plan: "pro", seats: 3 },
   },
-  { idempotencyKey: "order:1042" }
-);
+});
 ```
 
 ### Binary Uploads (`contactImports.upload` and `images.upload`)
@@ -145,7 +143,10 @@ for await (const page of paginateCursor((after) =>
 `@mailquilt/sdk` retries transient HTTP responses (`408`, `429`, `502`, `503`, `504`) and transient network failures **only** when retrying cannot duplicate side effects:
 
 - **Idempotent methods (`GET`, `HEAD`, `OPTIONS`)** retry automatically up to `maxRetries` (default `2`), honoring clamped `Retry-After` (delta-seconds or HTTP-date, rejecting negative/NaN values) and jittered exponential backoff.
-- **Mutating methods (`POST`, `PUT`, `PATCH`, `DELETE`)** — including `transactional.send`, `transactional.sendBatch`, and `events.track` — are **never retried** unless you pass an explicit `idempotencyKey` in per-request options (or an `Idempotency-Key` header).
+- **Mutating methods (`POST`, `PUT`, `PATCH`, `DELETE`)** are **never retried** unless the specific operation carries a server-enforced deduplication key:
+  - **Header `idempotencyKey` (`Idempotency-Key`):** Enables retries **only** on `transactional.send` (the only endpoint whose contract reads that header). Passing `{ idempotencyKey }` on any other endpoint does not enable retries.
+  - **Body-level deduplication keys:** Enables retries automatically on `transactional.sendBatch` when **every** item in `body.messages` sets a non-empty `idempotencyKey`, on `events.track` when `body.messageId` is set, and on `events.create` when `body.idempotencyKey` is set.
+  - **`rawRequest`:** Retries idempotent methods (`GET`, `HEAD`, `OPTIONS`) only, because arbitrary paths are not guaranteed to enforce `Idempotency-Key`.
 - Pass `{ signal: controller.signal }` on any call to cancel both in-flight requests and retry backoff waits immediately with zero lingering timers.
 
 ## Error Handling (`MailquiltApiError`, `isTag`, `hasErrorTag`)
@@ -204,7 +205,7 @@ if (!verification.ok) {
 ## Raw Escape Hatches
 
 - `client.request(operationId, params, options)` invokes any of the 123 bearer-authenticated operations by its exact OpenAPI `operationId` with full TypeScript inference.
-- `client.rawRequest({ method, path, query, body, contentType, responseType })` calls unauthenticated endpoints (such as `GET /health`), custom `FormData` uploads, or future routes while preserving authentication, origin/path safety, timeouts, error decoding, and retry safety.
+- `client.rawRequest({ method, path, query, body, contentType, responseType })` calls unauthenticated endpoints (such as `GET /health`), custom `FormData` uploads, or future routes while preserving authentication, origin/path safety, timeouts, and error decoding (automatically retrying idempotent `GET`, `HEAD`, and `OPTIONS` methods only).
 
 ## Regenerating from OpenAPI
 
