@@ -96,7 +96,7 @@ describe(TestContactDialog, () => {
 
     const onOpenChange = renderDialog();
 
-    await screen.findByRole("dialog", { name: "Add a test contact" });
+    await screen.findByLabelText("List");
     fireEvent.click(screen.getByRole("button", { name: "Add test contact" }));
 
     await vi.waitFor(() => {
@@ -287,12 +287,51 @@ describe(TestContactDialog, () => {
 
     renderDialog();
 
-    await screen.findByRole("dialog", { name: "Add a test contact" });
+    await screen.findByText(/create or reuse/iu);
     fireEvent.click(screen.getByRole("button", { name: "Add test contact" }));
 
     await expect(screen.findByRole("alert")).resolves.toBeTruthy();
     expect(
       screen.getByRole("dialog", { name: "Add a test contact" })
     ).toBeTruthy();
+  });
+
+  it("shows loading copy without guessing empty lists and surfaces a retryable error when lists fail to load", async () => {
+    let shouldFail = true;
+    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02y";
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/lists", () => {
+        if (shouldFail) {
+          return new HttpResponse(null, { status: 500 });
+        }
+
+        return HttpResponse.json([
+          makeTestList({ id: LIST_ID, name: "Recovered List" }),
+        ]);
+      })
+    );
+
+    renderDialog();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Your lists didn’t load");
+    expect(screen.queryByText(/create or reuse/iu)).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Add test contact" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
+
+    shouldFail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(screen.findByLabelText("List")).resolves.toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Add test contact" })
+        .hasAttribute("disabled")
+    ).toBeFalsy();
   });
 });

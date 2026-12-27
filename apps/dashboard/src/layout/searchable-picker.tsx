@@ -307,11 +307,11 @@ export const SearchablePickerList = ({
     }
 
     const frame = requestAnimationFrame(() => {
-      internalInputRef.current?.focus();
+      (inputRef ?? internalInputRef).current?.focus();
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [autoFocusSearch]);
+  }, [autoFocusSearch, inputRef]);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -351,15 +351,17 @@ export const SearchablePickerList = ({
     }
 
     let lastGroup: string | undefined;
+    let groupOccurrence = 0;
 
     for (const option of filteredOptions) {
       if (option.group !== undefined && option.group !== lastGroup) {
         lastGroup = option.group;
         next.push({
-          id: `__mq_picker_group__:${option.group}`,
+          id: `__mq_picker_group__:${option.group}:${groupOccurrence}`,
           kind: "group",
           label: option.group,
         });
+        groupOccurrence += 1;
       }
 
       next.push({

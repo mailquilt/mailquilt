@@ -34,7 +34,9 @@ const deletedDescription = (
   connection: ProviderConnection
 ) => {
   if (connection.provider === "ses") {
-    return `${organization} can’t send through it any more, and its saved access key is erased. This can’t be undone.`;
+    return connection.ses.authMode === "iam-role"
+      ? `${organization} can’t send through it any more. This can’t be undone.`
+      : `${organization} can’t send through it any more, and its saved access key is erased. This can’t be undone.`;
   }
 
   if (connection.provider === "mailgun") {

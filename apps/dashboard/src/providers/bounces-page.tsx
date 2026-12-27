@@ -24,7 +24,7 @@ import type {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Option, Redacted, Schema } from "effect";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
   isApiErrorTag,
@@ -49,6 +49,7 @@ import {
   EyeSlashIcon,
   WarningCircleIcon,
 } from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -717,6 +718,23 @@ const Steps = ({
   );
 };
 
+const WEBHOOK_FOCUS_CONTAINER =
+  "rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
+
+const useWebhookFocusRef = (webhookConfigured: boolean) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const previousRef = useRef(webhookConfigured);
+
+  useEffect(() => {
+    if (previousRef.current !== webhookConfigured) {
+      previousRef.current = webhookConfigured;
+      containerRef.current?.focus();
+    }
+  }, [webhookConfigured]);
+
+  return containerRef;
+};
+
 const MailgunBounces = ({
   address,
   connection,
@@ -731,6 +749,8 @@ const MailgunBounces = ({
   const configure = useConfigureMailgunWebhooks(organization.id, connection.id);
   const saveKey = useSaveMailgunSigningKey(organization.id, connection.id);
   const confirmations = useConfirmationToast();
+  const containerRef = useWebhookFocusRef(connection.mailgun.webhookConfigured);
+  const anyPending = saveKey.isPending || configure.isPending;
 
   const [setupOutcome, setSetupOutcome] =
     useState<typeof MailgunWebhookSetupResult.Type>();
@@ -738,15 +758,12 @@ const MailgunBounces = ({
   const form = useForm({
     defaultValues: { httpSigningKey: "" },
     onSubmit: ({ formApi, value }) => {
-      if (saveKey.isPending) {
+      if (anyPending) {
         return;
       }
 
       setSetupOutcome(undefined);
-
-      if (!configure.isPending) {
-        configure.reset();
-      }
+      configure.reset();
 
       saveKey.mutate(Redacted.make(value.httpSigningKey.trim()), {
         onSuccess: () => {
@@ -762,15 +779,12 @@ const MailgunBounces = ({
   const consoleHref = mailgunWebhooksConsoleUrl(connection.mailgun.domain);
 
   const handleAutoSetup = () => {
-    if (configure.isPending) {
+    if (anyPending) {
       return;
     }
 
     setSetupOutcome(undefined);
-
-    if (!saveKey.isPending) {
-      saveKey.reset();
-    }
+    saveKey.reset();
 
     configure.mutate(undefined, {
       onSuccess: (result) => {
@@ -850,7 +864,8 @@ const MailgunBounces = ({
               </ConsoleLink>
             </p>
             <Button
-              aria-disabled={configure.isPending || undefined}
+              aria-busy={configure.isPending || undefined}
+              aria-disabled={anyPending || undefined}
               onClick={handleAutoSetup}
               type="button"
               variant="secondary"
@@ -861,7 +876,12 @@ const MailgunBounces = ({
             </Button>
           </>
         ) : null}
-        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+        <Button
+          aria-busy={saveKey.isPending || undefined}
+          aria-disabled={anyPending || undefined}
+          type="submit"
+          variant="primary"
+        >
           {webhookSubmitLabel(
             saveKey.isPending,
             mode,
@@ -875,7 +895,11 @@ const MailgunBounces = ({
 
   if (connection.mailgun.webhookConfigured) {
     return (
-      <div className="flex flex-col gap-6">
+      <div
+        className={`flex flex-col gap-6 ${WEBHOOK_FOCUS_CONTAINER}`}
+        ref={containerRef}
+        tabIndex={-1}
+      >
         <section
           aria-labelledby="mailgun-webhook-status"
           className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
@@ -898,7 +922,8 @@ const MailgunBounces = ({
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
             <Button
-              aria-disabled={configure.isPending || undefined}
+              aria-busy={configure.isPending || undefined}
+              aria-disabled={anyPending || undefined}
               onClick={handleAutoSetup}
               size="sm"
               type="button"
@@ -942,30 +967,32 @@ const MailgunBounces = ({
   }
 
   return (
-    <section
-      aria-labelledby="mailgun-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="font-display text-display-xs font-semibold text-kumo-strong"
-          id="mailgun-manual-setup"
-        >
-          Manual webhook setup
-        </h2>
-        <SquareChip>Send-only key</SquareChip>
-      </div>
-      <p className={`max-w-[42rem] ${BODY}`}>
-        In Mailgun, add this URL to Permanent failure, Temporary failure, and
-        Spam complaints webhooks for{" "}
-        <span className="font-medium text-kumo-strong">
-          {connection.mailgun.domain}
-        </span>
-        , then paste your account HTTP webhook signing key below.
-      </p>
-      <NotificationsAddress address={address} />
-      {renderKeyForm("initial")}
-    </section>
+    <div className={WEBHOOK_FOCUS_CONTAINER} ref={containerRef} tabIndex={-1}>
+      <section
+        aria-labelledby="mailgun-manual-setup"
+        className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id="mailgun-manual-setup"
+          >
+            Manual webhook setup
+          </h2>
+          <SquareChip>Send-only key</SquareChip>
+        </div>
+        <p className={`max-w-[42rem] ${BODY}`}>
+          In Mailgun, add this URL to Permanent failure, Temporary failure, and
+          Spam complaints webhooks for{" "}
+          <span className="font-medium text-kumo-strong">
+            {connection.mailgun.domain}
+          </span>
+          , then paste your account HTTP webhook signing key below.
+        </p>
+        <NotificationsAddress address={address} />
+        {renderKeyForm("initial")}
+      </section>
+    </div>
   );
 };
 
@@ -992,21 +1019,24 @@ const PostmarkBounces = ({
 
   const confirmations = useConfirmationToast();
 
+  const containerRef = useWebhookFocusRef(
+    connection.postmark.webhookConfigured
+  );
+
+  const anyPending = saveSecret.isPending || configure.isPending;
+
   const [setupOutcome, setSetupOutcome] =
     useState<typeof PostmarkWebhookSetupResult.Type>();
 
   const form = useForm({
     defaultValues: { webhookSecret: "" },
     onSubmit: ({ formApi, value }) => {
-      if (saveSecret.isPending) {
+      if (anyPending) {
         return;
       }
 
       setSetupOutcome(undefined);
-
-      if (!configure.isPending) {
-        configure.reset();
-      }
+      configure.reset();
 
       saveSecret.mutate(Redacted.make(value.webhookSecret.trim()), {
         onSuccess: () => {
@@ -1020,15 +1050,12 @@ const PostmarkBounces = ({
   });
 
   const handleAutoSetup = () => {
-    if (configure.isPending) {
+    if (anyPending) {
       return;
     }
 
     setSetupOutcome(undefined);
-
-    if (!saveSecret.isPending) {
-      saveSecret.reset();
-    }
+    saveSecret.reset();
 
     configure.mutate(undefined, {
       onSuccess: (result) => {
@@ -1114,7 +1141,8 @@ const PostmarkBounces = ({
               </ConsoleLink>
             </p>
             <Button
-              aria-disabled={configure.isPending || undefined}
+              aria-busy={configure.isPending || undefined}
+              aria-disabled={anyPending || undefined}
               onClick={handleAutoSetup}
               type="button"
               variant="secondary"
@@ -1126,7 +1154,8 @@ const PostmarkBounces = ({
           </>
         ) : null}
         <Button
-          aria-busy={saveSecret.isPending}
+          aria-busy={saveSecret.isPending || undefined}
+          aria-disabled={anyPending || undefined}
           type="submit"
           variant="primary"
         >
@@ -1143,7 +1172,11 @@ const PostmarkBounces = ({
 
   if (connection.postmark.webhookConfigured) {
     return (
-      <div className="flex flex-col gap-6">
+      <div
+        className={`flex flex-col gap-6 ${WEBHOOK_FOCUS_CONTAINER}`}
+        ref={containerRef}
+        tabIndex={-1}
+      >
         <section
           aria-labelledby="postmark-webhook-status"
           className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
@@ -1168,7 +1201,8 @@ const PostmarkBounces = ({
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
             <Button
-              aria-disabled={configure.isPending || undefined}
+              aria-busy={configure.isPending || undefined}
+              aria-disabled={anyPending || undefined}
               onClick={handleAutoSetup}
               size="sm"
               type="button"
@@ -1223,34 +1257,36 @@ const PostmarkBounces = ({
   }
 
   return (
-    <section
-      aria-labelledby="postmark-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="font-display text-display-xs font-semibold text-kumo-strong"
-          id="postmark-manual-setup"
-        >
-          Manual webhook setup
-        </h2>
-        <SquareChip>Not configured</SquareChip>
-      </div>
-      <p className={`max-w-[42rem] ${BODY}`}>
-        In Postmark, open stream{" "}
-        <span className="font-medium text-kumo-strong">
-          {connection.postmark.messageStream}
-        </span>
-        , add a webhook for Bounce, Spam complaint, and Subscription change
-        events using this URL and a custom HTTP header named{" "}
-        <span className="mq-inline-mono text-kumo-strong">
-          X-Mailquilt-Webhook-Secret
-        </span>
-        , then paste the same secret below.
-      </p>
-      <NotificationsAddress address={address} />
-      {renderSecretForm("initial")}
-    </section>
+    <div className={WEBHOOK_FOCUS_CONTAINER} ref={containerRef} tabIndex={-1}>
+      <section
+        aria-labelledby="postmark-manual-setup"
+        className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id="postmark-manual-setup"
+          >
+            Manual webhook setup
+          </h2>
+          <SquareChip>Not configured</SquareChip>
+        </div>
+        <p className={`max-w-[42rem] ${BODY}`}>
+          In Postmark, open stream{" "}
+          <span className="font-medium text-kumo-strong">
+            {connection.postmark.messageStream}
+          </span>
+          , add a webhook for Bounce, Spam complaint, and Subscription change
+          events using this URL and a custom HTTP header named{" "}
+          <span className="mq-inline-mono text-kumo-strong">
+            X-Mailquilt-Webhook-Secret
+          </span>
+          , then paste the same secret below.
+        </p>
+        <NotificationsAddress address={address} />
+        {renderSecretForm("initial")}
+      </section>
+    </div>
   );
 };
 
@@ -1273,21 +1309,24 @@ const SendGridBounces = ({
   const saveKey = useSaveSendGridPublicKey(organization.id, connection.id);
   const confirmations = useConfirmationToast();
 
+  const containerRef = useWebhookFocusRef(
+    connection.sendgrid.webhookConfigured
+  );
+
+  const anyPending = saveKey.isPending || configure.isPending;
+
   const [setupOutcome, setSetupOutcome] =
     useState<typeof SendGridWebhookSetupResult.Type>();
 
   const form = useForm({
     defaultValues: { webhookPublicKey: "" },
     onSubmit: ({ formApi, value }) => {
-      if (saveKey.isPending) {
+      if (anyPending) {
         return;
       }
 
       setSetupOutcome(undefined);
-
-      if (!configure.isPending) {
-        configure.reset();
-      }
+      configure.reset();
 
       saveKey.mutate(
         Redacted.make(
@@ -1306,15 +1345,12 @@ const SendGridBounces = ({
   });
 
   const handleAutoSetup = () => {
-    if (configure.isPending) {
+    if (anyPending) {
       return;
     }
 
     setSetupOutcome(undefined);
-
-    if (!saveKey.isPending) {
-      saveKey.reset();
-    }
+    saveKey.reset();
 
     configure.mutate(undefined, {
       onSuccess: (result) => {
@@ -1393,7 +1429,8 @@ const SendGridBounces = ({
               </ConsoleLink>
             </p>
             <Button
-              aria-disabled={configure.isPending || undefined}
+              aria-busy={configure.isPending || undefined}
+              aria-disabled={anyPending || undefined}
               onClick={handleAutoSetup}
               type="button"
               variant="secondary"
@@ -1404,7 +1441,12 @@ const SendGridBounces = ({
             </Button>
           </>
         ) : null}
-        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+        <Button
+          aria-busy={saveKey.isPending || undefined}
+          aria-disabled={anyPending || undefined}
+          type="submit"
+          variant="primary"
+        >
           {webhookSubmitLabel(
             saveKey.isPending,
             mode,
@@ -1418,7 +1460,11 @@ const SendGridBounces = ({
 
   if (connection.sendgrid.webhookConfigured) {
     return (
-      <div className="flex flex-col gap-6">
+      <div
+        className={`flex flex-col gap-6 ${WEBHOOK_FOCUS_CONTAINER}`}
+        ref={containerRef}
+        tabIndex={-1}
+      >
         <section
           aria-labelledby="sendgrid-webhook-status"
           className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
@@ -1437,7 +1483,8 @@ const SendGridBounces = ({
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
             <Button
-              aria-disabled={configure.isPending || undefined}
+              aria-busy={configure.isPending || undefined}
+              aria-disabled={anyPending || undefined}
               onClick={handleAutoSetup}
               size="sm"
               type="button"
@@ -1483,28 +1530,30 @@ const SendGridBounces = ({
   }
 
   return (
-    <section
-      aria-labelledby="sendgrid-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="font-display text-display-xs font-semibold text-kumo-strong"
-          id="sendgrid-manual-setup"
-        >
-          Manual webhook setup
-        </h2>
-        <SquareChip tone="warn">ECDSA key needed</SquareChip>
-      </div>
-      <p className={`max-w-[42rem] ${BODY}`}>
-        In SendGrid, open Mail Settings, then Event Webhook, and set the HTTP
-        Post URL below, enable Bounced, Dropped, and Spam Reports, turn on
-        Signed Event Webhook Requests, then paste the ECDSA verification key
-        here.
-      </p>
-      <NotificationsAddress address={address} />
-      {renderKeyForm("initial")}
-    </section>
+    <div className={WEBHOOK_FOCUS_CONTAINER} ref={containerRef} tabIndex={-1}>
+      <section
+        aria-labelledby="sendgrid-manual-setup"
+        className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id="sendgrid-manual-setup"
+          >
+            Manual webhook setup
+          </h2>
+          <SquareChip tone="warn">ECDSA key needed</SquareChip>
+        </div>
+        <p className={`max-w-[42rem] ${BODY}`}>
+          In SendGrid, open Mail Settings, then Event Webhook, and set the HTTP
+          Post URL below, enable Bounced, Dropped, and Spam Reports, turn on
+          Signed Event Webhook Requests, then paste the ECDSA verification key
+          here.
+        </p>
+        <NotificationsAddress address={address} />
+        {renderKeyForm("initial")}
+      </section>
+    </div>
   );
 };
 
@@ -1533,16 +1582,24 @@ const LettermintBounces = ({
 
   const confirmations = useConfirmationToast();
 
+  const containerRef = useWebhookFocusRef(
+    connection.lettermint.webhookConfigured
+  );
+
+  const removingSecret = useDialog();
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogFinalFocusRef = useRef<HTMLElement | null>(null);
+  const removeFormId = useId();
+  const anyPending = saveSecret.isPending || removeSecret.isPending;
+
   const form = useForm({
     defaultValues: { webhookSecret: "" },
     onSubmit: ({ formApi, value }) => {
-      if (saveSecret.isPending) {
+      if (anyPending) {
         return;
       }
 
-      if (!removeSecret.isPending) {
-        removeSecret.reset();
-      }
+      removeSecret.reset();
 
       saveSecret.mutate(Redacted.make(value.webhookSecret.trim()), {
         onSuccess: () => {
@@ -1556,16 +1613,16 @@ const LettermintBounces = ({
   });
 
   const handleRemoveSecret = () => {
-    if (removeSecret.isPending) {
+    if (anyPending) {
       return;
     }
 
-    if (!saveSecret.isPending) {
-      saveSecret.reset();
-    }
+    saveSecret.reset();
 
     removeSecret.mutate(undefined, {
       onSuccess: () => {
+        dialogFinalFocusRef.current = containerRef.current;
+        removingSecret.setOpen(false);
         confirmations.add({
           title: "Removed Lettermint webhook signing secret",
         });
@@ -1611,9 +1668,32 @@ const LettermintBounces = ({
           providerLabel="Lettermint"
         />
       )}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="mq-form-end">
+        <p className="mr-auto">
+          <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
+            Open Lettermint dashboard
+          </ConsoleLink>
+        </p>
+        {mode === "rotate" ? (
+          <Button
+            aria-disabled={anyPending || undefined}
+            onClick={() => {
+              if (!anyPending) {
+                dialogFinalFocusRef.current = removeButtonRef.current;
+                removeSecret.reset();
+                removingSecret.setOpen(true);
+              }
+            }}
+            ref={removeButtonRef}
+            type="button"
+            variant="secondary-destructive"
+          >
+            Remove signing secret
+          </Button>
+        ) : null}
         <Button
-          aria-busy={saveSecret.isPending}
+          aria-busy={saveSecret.isPending || undefined}
+          aria-disabled={anyPending || undefined}
           type="submit"
           variant={mode === "initial" ? "primary" : "secondary"}
         >
@@ -1624,28 +1704,45 @@ const LettermintBounces = ({
             "Rotate signing secret"
           )}
         </Button>
-        {mode === "rotate" ? (
-          <Button
-            aria-busy={removeSecret.isPending}
-            onClick={handleRemoveSecret}
-            type="button"
-            variant="secondary"
-          >
-            {removeSecret.isPending ? "Removing…" : "Remove signing secret"}
-          </Button>
-        ) : null}
-        <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
-          Open Lettermint dashboard
-        </ConsoleLink>
       </div>
-      {removeSecret.error === null ? null : (
-        <WebhookActionErrorBanner
-          action="Removing a Lettermint webhook signing secret"
-          error={removeSecret.error}
-          providerLabel="Lettermint"
-        />
-      )}
     </form>
+  );
+
+  const removeDialog = (
+    <ActionDialog
+      actionLabel="Remove secret"
+      busy={removeSecret.isPending}
+      description="Incoming Lettermint bounce and spam complaint webhooks will stop verifying, and Sample-first sending will turn off until you save a new signing secret. Existing bounce counts and Suppressions stay intact."
+      destructive
+      finalFocus={dialogFinalFocusRef}
+      formId={removeFormId}
+      key={removingSecret.key}
+      onExited={() => {
+        removeSecret.reset();
+        removingSecret.handleExited();
+      }}
+      onOpenChange={removingSecret.handleOpenChange}
+      open={removingSecret.open}
+      title="Remove webhook signing secret?"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={removeFormId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleRemoveSecret();
+        }}
+      >
+        <RecentSignInDisclosure action="Removing a Lettermint webhook signing secret" />
+        {removeSecret.error === null ? null : (
+          <WebhookActionErrorBanner
+            action="Removing a Lettermint webhook signing secret"
+            error={removeSecret.error}
+            providerLabel="Lettermint"
+          />
+        )}
+      </form>
+    </ActionDialog>
   );
 
   const routeSummary =
@@ -1653,68 +1750,79 @@ const LettermintBounces = ({
       ? `Transactional route ${connection.lettermint.transactionalRoute} (no Broadcast route)`
       : `Transactional route ${connection.lettermint.transactionalRoute}, Broadcast route ${connection.lettermint.broadcastRoute}`;
 
-  if (connection.lettermint.webhookConfigured) {
-    return (
-      <div className="flex flex-col gap-6">
-        <section
-          aria-labelledby="lettermint-webhook-configured"
-          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
-        >
-          <h2 className="sr-only" id="lettermint-webhook-configured">
-            Lettermint webhook configured
-          </h2>
-          <DoneLine>
-            Lettermint HMAC-SHA256 webhook signing secret saved ({routeSummary})
-          </DoneLine>
-          <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
-            Mailquilt verifies{" "}
-            <code className="mq-inline-mono">X-Lettermint-Signature</code> over
-            each incoming hard bounce, soft bounce, and spam complaint within a
-            5-minute replay window, and enables Sample-first sending for
-            Campaigns.
-          </p>
-          <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
-            Open Lettermint dashboard
-          </ConsoleLink>
-        </section>
-        <ManualWebhookKeyDrawer
-          address={address}
-          description="View your permanent signed webhook URL, rotate the Lettermint signing secret, or remove webhook verification."
-          onOpenChange={onManualOpenChange}
-          summary="Webhook URL and signing secret"
-        >
-          {renderSecretForm("rotate")}
-        </ManualWebhookKeyDrawer>
-      </div>
-    );
-  }
-
   return (
-    <section
-      aria-labelledby="lettermint-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+    <div
+      className={
+        connection.lettermint.webhookConfigured
+          ? `flex flex-col gap-6 ${WEBHOOK_FOCUS_CONTAINER}`
+          : WEBHOOK_FOCUS_CONTAINER
+      }
+      ref={containerRef}
+      tabIndex={-1}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="font-display text-display-xs font-semibold text-kumo-strong"
-          id="lettermint-manual-setup"
+      {connection.lettermint.webhookConfigured ? (
+        <>
+          <section
+            aria-labelledby="lettermint-webhook-configured"
+            className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+          >
+            <h2 className="sr-only" id="lettermint-webhook-configured">
+              Lettermint webhook configured
+            </h2>
+            <DoneLine>
+              Lettermint HMAC-SHA256 webhook signing secret saved (
+              {routeSummary})
+            </DoneLine>
+            <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
+              Mailquilt verifies{" "}
+              <code className="mq-inline-mono">X-Lettermint-Signature</code>{" "}
+              over each incoming hard bounce, soft bounce, and spam complaint
+              within a 5-minute replay window, and enables Sample-first sending
+              for Campaigns.
+            </p>
+            <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
+              Open Lettermint dashboard
+            </ConsoleLink>
+          </section>
+          <ManualWebhookKeyDrawer
+            address={address}
+            description="View your permanent signed webhook URL, rotate the Lettermint signing secret, or remove webhook verification."
+            onOpenChange={onManualOpenChange}
+            summary="Webhook URL and signing secret"
+          >
+            {renderSecretForm("rotate")}
+          </ManualWebhookKeyDrawer>
+        </>
+      ) : (
+        <section
+          aria-labelledby="lettermint-manual-setup"
+          className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
         >
-          Connect Lettermint webhooks
-        </h2>
-        <SquareChip tone="warn">Signing secret needed</SquareChip>
-      </div>
-      <p className={`max-w-[42rem] ${BODY}`}>
-        In your Lettermint project ({routeSummary}), add a webhook pointing to
-        the URL below and subscribe to{" "}
-        <code className="mq-inline-mono">message.hard_bounced</code>,{" "}
-        <code className="mq-inline-mono">message.soft_bounced</code>, and{" "}
-        <code className="mq-inline-mono">message.spam_complaint</code>. Then
-        paste Lettermint’s webhook signing secret here so Mailquilt can verify{" "}
-        <code className="mq-inline-mono">X-Lettermint-Signature</code>.
-      </p>
-      <NotificationsAddress address={address} />
-      {renderSecretForm("initial")}
-    </section>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              className="font-display text-display-xs font-semibold text-kumo-strong"
+              id="lettermint-manual-setup"
+            >
+              Connect Lettermint webhooks
+            </h2>
+            <SquareChip tone="warn">Signing secret needed</SquareChip>
+          </div>
+          <p className={`max-w-[42rem] ${BODY}`}>
+            In your Lettermint project ({routeSummary}), add a webhook pointing
+            to the URL below and subscribe to{" "}
+            <code className="mq-inline-mono">message.hard_bounced</code>,{" "}
+            <code className="mq-inline-mono">message.soft_bounced</code>, and{" "}
+            <code className="mq-inline-mono">message.spam_complaint</code>. Then
+            paste Lettermint’s webhook signing secret here so Mailquilt can
+            verify{" "}
+            <code className="mq-inline-mono">X-Lettermint-Signature</code>.
+          </p>
+          <NotificationsAddress address={address} />
+          {renderSecretForm("initial")}
+        </section>
+      )}
+      {removeDialog}
+    </div>
   );
 };
 
@@ -1820,6 +1928,15 @@ const BouncesBody = ({
   sesAddress: ReturnType<typeof useSesNotificationsUrl>;
   smtpAddress: ReturnType<typeof useSmtpNotificationsUrl>;
 }) => {
+  if (!canManage) {
+    return (
+      <NotHere
+        description="Only an organization owner or admin can view the notifications address and manage bounce and complaint notifications."
+        title="Admin access required"
+      />
+    );
+  }
+
   if (connections.data === undefined) {
     return (
       <TableRegion label="Connection">
@@ -1837,15 +1954,6 @@ const BouncesBody = ({
       <NotHere
         description={`${organization.name} has no such connection. Someone may have deleted it.`}
         title="This connection isn’t here"
-      />
-    );
-  }
-
-  if (!canManage) {
-    return (
-      <NotHere
-        description="Only an organization owner or admin can view the notifications address and manage bounce and complaint notifications."
-        title="Admin access required"
       />
     );
   }
@@ -2004,6 +2112,7 @@ export const BouncesPage = ({
   organization: Organization;
   providerConnectionId: ProviderConnectionId;
 }) => {
+  const canManage = hasRole(organization.role, "admin");
   const [pollIntervalMs, setPollIntervalMs] = useState<number | false>(false);
 
   const [manualDrawerConnectionId, setManualDrawerConnectionId] =
@@ -2012,7 +2121,8 @@ export const BouncesPage = ({
   const manualDrawerOpen = manualDrawerConnectionId === providerConnectionId;
 
   const connections = useProviderConnections(organization.id, {
-    pollIntervalMs,
+    enabled: canManage,
+    pollIntervalMs: canManage ? pollIntervalMs : false,
   });
 
   const connection = connections.data?.find(
@@ -2025,7 +2135,7 @@ export const BouncesPage = ({
 
   let nextPollIntervalMs: number | false = false;
 
-  if (connection?.provider === "ses") {
+  if (canManage && connection?.provider === "ses") {
     if (
       connection.ses.bouncePreflight?.status === "pending" &&
       !preflightTimedOut
@@ -2039,8 +2149,6 @@ export const BouncesPage = ({
   if (pollIntervalMs !== nextPollIntervalMs) {
     setPollIntervalMs(nextPollIntervalMs);
   }
-
-  const canManage = hasRole(organization.role, "admin");
 
   const initialNeeded = neededNotificationsUrls(connection, canManage, false);
 
@@ -2095,7 +2203,7 @@ export const BouncesPage = ({
     [initialNeeded.smtp, smtpAddress],
   ]);
 
-  if (loadingFirstTime(connections) || addressLoading) {
+  if (canManage && (loadingFirstTime(connections) || addressLoading)) {
     return <PageAreaLoading label="Loading the connection" />;
   }
 

@@ -117,4 +117,21 @@ describe("dashboard vite build and CSP parity", () => {
     expect(css).toMatch(/\.mq-page:focus\s*\{\s*outline:\s*none;\s*\}/u);
     expect(css).toMatch(/\.mq-state :is\(h1,\s*h2\)\s*\{/u);
   });
+
+  it("preserves exact script offsets after UTF-16 length-changing characters", () => {
+    const prefix = "<p>İstanbul</p>";
+    const html = `${prefix}<SCRIPT>window.x = 1;</SCRIPT><script src="/app.js"></script><script>${RENDERED_THEME_SCRIPT}</script>`;
+    const seen: { readonly attrs: string; readonly body: string }[] = [];
+
+    const rewritten = rewriteInlineScripts(html, (attrs, body) => {
+      seen.push({ attrs, body });
+
+      return `<script${attrs} src="/inline-0.js"></script>`;
+    });
+
+    expect(seen).toStrictEqual([{ attrs: "", body: "window.x = 1;" }]);
+    expect(rewritten).toBe(
+      `${prefix}<script src="/inline-0.js"></script><script src="/app.js"></script><script>${RENDERED_THEME_SCRIPT}</script>`
+    );
+  });
 });

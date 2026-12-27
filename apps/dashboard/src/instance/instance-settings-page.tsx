@@ -379,14 +379,36 @@ const focusOnMount = (element: HTMLElement | null) => {
   });
 };
 
-const systemMailerTestFailureOf = (error: Error) => {
+const UNCONFIGURED_SYSTEM_MAILER_DETAIL =
+  /aren['’]t configured|not configured/iu;
+
+const systemMailerTestFailureOf = (
+  error: Error,
+  provider?: SystemMailerSettings["provider"]
+) => {
   if (error instanceof SendFailed) {
+    if (error.reason === "unavailable") {
+      if (UNCONFIGURED_SYSTEM_MAILER_DETAIL.test(error.detail)) {
+        return {
+          detail: error.detail,
+          title: "Account emails aren’t configured yet",
+        };
+      }
+
+      const providerLabel =
+        provider === undefined
+          ? "The account-email provider"
+          : PROVIDER_NAME[provider];
+
+      return {
+        detail: error.detail,
+        title: `${providerLabel} is temporarily unavailable`,
+      };
+    }
+
     return {
       detail: error.detail,
-      title:
-        error.reason === "unavailable"
-          ? "Account emails aren’t configured yet"
-          : "Mailquilt couldn’t send the test email",
+      title: "Mailquilt couldn’t send the test email",
     };
   }
 
@@ -476,7 +498,7 @@ const SystemMailerTestEmailDialog = ({
 
   const failure =
     outcome?.kind === "failed"
-      ? systemMailerTestFailureOf(outcome.error)
+      ? systemMailerTestFailureOf(outcome.error, mailer.provider)
       : null;
 
   return (
@@ -794,7 +816,7 @@ const SuspendOrganizationDialog = ({
       busy={suspend.isPending}
       description={
         organization
-          ? `Suspending ${organization.name} immediately blocks all campaign sends until unsuspended.`
+          ? `Suspending ${organization.name} immediately blocks all outbound email (campaigns, transactional messages, automations, invitations, and test sends) and disables its public signup forms, incoming webhooks, and web archive until unsuspended.`
           : ""
       }
       destructive
@@ -1270,7 +1292,7 @@ const InstanceOrganizationsSection = () => {
 
   return (
     <SettingsSection
-      about="Every organization on this install. Suspending an organization immediately blocks its campaign sends."
+      about="Every organization on this install. Suspending an organization immediately blocks all outbound email (campaigns, transactional messages, automations, invitations, and test sends) and disables its public signup forms, incoming webhooks, and web archive."
       title={
         orgsQuery.data ? (
           <>

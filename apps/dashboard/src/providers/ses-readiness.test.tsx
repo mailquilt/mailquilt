@@ -189,6 +189,85 @@ describe("SES health, bounce preflight, and readiness helpers", () => {
       hasSimulator: true,
     });
   });
+
+  it("passes warning domains with valid DKIM and DMARC and qualifies unverified domain lines in the AWS brief", () => {
+    const warningDomain = decodeDomain({
+      ...READY_DOMAIN,
+      check: {
+        ...READY_DOMAIN.check,
+        dmarc: {
+          ...READY_DOMAIN.check.dmarc,
+          policy: "none",
+          record: "v=DMARC1; p=none",
+          status: "warn",
+        },
+        status: "warning",
+      },
+    });
+
+    const ses = decodeSes(
+      makeSesConnection({
+        from: { email: "ops@acme.example", name: "Acme" },
+        ses: { productionAccessEnabled: false, region: "eu-west-1" },
+      })
+    );
+
+    const checks = buildSesReadinessChecks({
+      connection: ses,
+      domains: [warningDomain],
+      domainsState: "ready",
+      organization,
+    });
+
+    const domainCheck = checks.find((check) => check.id === "domain");
+
+    const pendingBrief = buildSesProductionAccessTemplate({
+      domain: "acme.example",
+      domainReady: false,
+      organizationName: "Acme",
+      region: "eu-west-1",
+      snsConfigured: false,
+    });
+
+    const unknownBrief = buildSesProductionAccessTemplate({
+      domain: "acme.example",
+      organizationName: "Acme",
+      region: "eu-west-1",
+      snsConfigured: false,
+    });
+
+    const readyBrief = buildSesProductionAccessTemplate({
+      domain: "acme.example",
+      domainReady: true,
+      organizationName: "Acme",
+      region: "eu-west-1",
+      snsConfigured: true,
+    });
+
+    expect({
+      detailHasWarning: domainCheck?.detail.includes(
+        "non-blocking DNS warning"
+      ),
+      passed: domainCheck?.passed,
+      pendingQualified: pendingBrief.includes(
+        "Sending domain: acme.example (DKIM and DMARC verification pending)"
+      ),
+      readyQualified: readyBrief.includes(
+        "Sending domain: acme.example (authenticated with DKIM and DMARC)"
+      ),
+      status: domainCheck?.status,
+      unknownClaimsAuth: unknownBrief.includes(
+        "authenticated with DKIM and DMARC"
+      ),
+    }).toStrictEqual({
+      detailHasWarning: true,
+      passed: true,
+      pendingQualified: true,
+      readyQualified: true,
+      status: "pass",
+      unknownClaimsAuth: false,
+    });
+  });
 });
 
 describe("SES health alerts and bounce-loop preflight UI", () => {

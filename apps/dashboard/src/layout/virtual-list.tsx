@@ -139,6 +139,14 @@ export const VirtualList = <T,>({
     const observer = new ResizeObserver(updateMargin);
     observer.observe(scrollEl);
 
+    for (const child of scrollEl.children) {
+      if (child === innerRef.current) {
+        break;
+      }
+
+      observer.observe(child);
+    }
+
     return () => observer.disconnect();
   }, [hasHeader]);
 

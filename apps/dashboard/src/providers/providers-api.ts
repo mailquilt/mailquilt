@@ -178,7 +178,7 @@ const useChangeConnections = (organizationId: OrganizationId) => {
       (cached) => (cached === undefined ? cached : change(cached))
     );
 
-    void queryClient.invalidateQueries({ queryKey });
+    void queryClient.invalidateQueries({ exact: true, queryKey });
   };
 };
 
@@ -668,6 +668,7 @@ export const useRunSesBouncePreflight = (
       ),
     onError: () => {
       void queryClient.invalidateQueries({
+        exact: true,
         queryKey: connectionsKey(organizationId),
       });
     },
@@ -754,6 +755,7 @@ export const useConfigureMailgunWebhooks = (
     onSuccess: (result) => {
       if (result.webhookConfigured) {
         void queryClient.invalidateQueries({
+          exact: true,
           queryKey: connectionsKey(organizationId),
         });
       }
@@ -845,6 +847,7 @@ export const useConfigurePostmarkWebhooks = (
     onSuccess: (result) => {
       if (result.webhookConfigured) {
         void queryClient.invalidateQueries({
+          exact: true,
           queryKey: connectionsKey(organizationId),
         });
       }
@@ -918,6 +921,7 @@ export const useConfigureSendGridWebhooks = (
     onSuccess: (result) => {
       if (result.webhookConfigured) {
         void queryClient.invalidateQueries({
+          exact: true,
           queryKey: connectionsKey(organizationId),
         });
       }
@@ -1171,6 +1175,7 @@ export const usePollSmtpBounceMailbox = (
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({
+        exact: true,
         queryKey: connectionsKey(organizationId),
       });
     },

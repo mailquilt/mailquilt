@@ -2261,7 +2261,7 @@ const LettermintInspectionSummary = ({
 
             return (
               <Button
-                aria-label={`${item.domain}${item.verified ? "" : ` (${item.state})`}`}
+                aria-label={`${item.domain}${statusSuffix}`}
                 aria-pressed={isSelected}
                 className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal"
                 key={item.domain}
