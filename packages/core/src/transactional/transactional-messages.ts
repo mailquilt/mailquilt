@@ -35,7 +35,10 @@ import {
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
-import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
+import {
+  enqueueOutboundWebhookEvent,
+  OutboundWebhooks,
+} from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type {
   OutgoingAttachment,
@@ -191,6 +194,18 @@ export class TransactionalMessages extends Context.Service<
       now: DateTime.Utc
     ) => Effect.Effect<
       Option.Option<TransactionalMessageAccepted>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Looks up all unexpired Transactional Messages matching any key in
+     * `idempotencyKeys` in the current Organization (`idempotency_expires_at > now`).
+     */
+    readonly findByIdempotencyKeys?: (
+      idempotencyKeys: readonly string[],
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      ReadonlyMap<string, TransactionalMessageAccepted>,
       never,
       CurrentOrganization
     >;
@@ -443,6 +458,54 @@ export const getTransactionalMessage = (id: TransactionalMessageId) =>
     return yield* messages.get(id);
   });
 
+const emitTransactionalFailedWebhook = (
+  messageId: TransactionalMessageId,
+  reason: SendFailed["reason"]
+) =>
+  Effect.gen(function* enqueueTerminalFailureWebhook() {
+    const messages = yield* TransactionalMessages;
+    const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
+
+    if (
+      Option.isSome(webhooksOpt) &&
+      Object.hasOwn(messages, "get") &&
+      messages.get !== undefined
+    ) {
+      const stored = yield* messages
+        .get(messageId)
+        .pipe(
+          Effect.catchTag("TransactionalMessageNotFound", () => Effect.void)
+        );
+
+      if (stored !== undefined) {
+        yield* enqueueOutboundWebhookEvent("transactional.failed", {
+          messageId: stored.id,
+          reason,
+          subject: stored.subject,
+          to: stored.to,
+        });
+      }
+    }
+  });
+
+const emitClaimTerminalFailure = (
+  messageId: TransactionalMessageId,
+  outcome: string
+) => {
+  if (
+    outcome !== "stale_failed" &&
+    outcome !== "suspended" &&
+    outcome !== "suppressed"
+  ) {
+    return Effect.void;
+  }
+
+  return emitTransactionalFailedWebhook(
+    messageId,
+    outcome === "stale_failed" ? "failed" : "blocked"
+  );
+};
+
 const claimAndFail = (
   messageId: TransactionalMessageId,
   failure: SendFailed,
@@ -463,7 +526,12 @@ const claimAndFail = (
 
     if (claimed === "claimed") {
       yield* messages.recordFailed(messageId, failure, yield* DateTime.now);
+      yield* emitTransactionalFailedWebhook(messageId, failure.reason);
+
+      return;
     }
+
+    yield* emitClaimTerminalFailure(messageId, claimed);
   });
 
 const waitForTransactionalSendSlot = (
@@ -761,6 +829,8 @@ export const deliverTransactionalMessage = (
       }
 
       if (state !== "queued") {
+        yield* emitClaimTerminalFailure(rowMeta.id, state);
+
         return;
       }
     }
@@ -839,6 +909,8 @@ export const deliverTransactionalMessage = (
     }
 
     if (claimed !== "claimed" || row === undefined) {
+      yield* emitClaimTerminalFailure(rowMeta.id, claimed);
+
       return;
     }
 
@@ -853,6 +925,13 @@ export const deliverTransactionalMessage = (
           reloaded.failure,
           yield* DateTime.now
         );
+
+        yield* enqueueOutboundWebhookEvent("transactional.failed", {
+          messageId: row.id,
+          reason: reloaded.failure.reason,
+          subject: row.subject,
+          to: row.toEmail,
+        });
 
         return;
       }

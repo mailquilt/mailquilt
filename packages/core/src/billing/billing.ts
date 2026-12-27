@@ -58,6 +58,10 @@ import { BillingProvider } from "./billing-provider.ts";
 /** Maximum age accepted for incoming billing webhook timestamps (strictly shorter than `billing_webhook_events` retention). */
 export const BILLING_WEBHOOK_MAX_AGE_DAYS = 7;
 
+/** Detail returned when optimistic concurrency detects a concurrent billing account update. */
+export const BILLING_CONCURRENT_UPDATE_DETAIL =
+  "This billing account was updated by another request. Refresh and try again.";
+
 /** Maximum allowed future clock skew for incoming billing webhook timestamps. */
 export const BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES = 15;
 
@@ -278,6 +282,7 @@ export class BillingAccounts extends Context.Service<
     readonly updateSubscriptionPlan: (input: {
       readonly billingAccountId: BillingAccountId;
       readonly billingInterval: BillingInterval;
+      readonly expectedUpdatedAt?: DateTime.Utc | undefined;
       readonly extraBurstBlocks: number;
       readonly extraOrganizations: number;
       readonly extraVolumeBlocks: number;
@@ -849,6 +854,7 @@ export const updateBillingPlan = (input: {
       .updateSubscriptionPlan({
         billingAccountId: account.id,
         billingInterval: input.billingInterval,
+        expectedUpdatedAt: account.updatedAt,
         extraBurstBlocks,
         extraOrganizations: input.extraOrganizations,
         extraVolumeBlocks: input.extraVolumeBlocks,
@@ -856,8 +862,17 @@ export const updateBillingPlan = (input: {
         plan: input.plan,
       })
       .pipe(
-        Effect.onError((cause) =>
-          !planChanged || Cause.hasInterruptsOnly(cause)
+        Effect.onError((cause) => {
+          const failure = Cause.findErrorOption(cause);
+
+          const isConcurrentUpdate =
+            Option.isSome(failure) &&
+            failure.value._tag === "BillingPlanChangeNotAllowed" &&
+            failure.value.detail === BILLING_CONCURRENT_UPDATE_DETAIL;
+
+          return !planChanged ||
+            Cause.hasInterruptsOnly(cause) ||
+            isConcurrentUpdate
             ? Effect.void
             : provider.updateSubscription(previous).pipe(
                 Effect.catch((revertError) =>
@@ -869,8 +884,8 @@ export const updateBillingPlan = (input: {
                     }
                   )
                 )
-              )
-        ),
+              );
+        }),
         Effect.catchTag("BillingAccountNotFound", () =>
           Effect.fail(new OrganizationNotFound())
         )

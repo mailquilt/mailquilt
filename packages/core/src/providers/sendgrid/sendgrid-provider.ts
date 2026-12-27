@@ -153,29 +153,28 @@ const mapSendGridEventItem = (item: typeof SendGridWebhookItemSchema.Type) => {
  * delivery feedback items (including `expectedRecipient` and drop reason
  * classification).
  */
-export const parseSendGridWebhookPayload = (rawBody: string) => {
-  const decoded = decodeSendGridWebhookPayload(rawBody);
+export const parseSendGridWebhookPayload = (rawBody: string) =>
+  Effect.gen(function* parseSendGridPayload() {
+    const decoded = decodeSendGridWebhookPayload(rawBody);
 
-  if (Option.isNone(decoded)) {
-    return Effect.fail(
-      new InvalidSendGridWebhook({
+    if (Option.isNone(decoded)) {
+      return yield* new InvalidSendGridWebhook({
         detail: "SendGrid webhook payload is not a valid JSON event array.",
-      })
-    );
-  }
-
-  const items: VerifiedSendGridWebhookItem[] = [];
-
-  for (const entry of decoded.value) {
-    const mapped = mapSendGridEventItem(entry);
-
-    if (Option.isSome(mapped)) {
-      items.push(mapped.value);
+      });
     }
-  }
 
-  return Effect.succeed(items);
-};
+    const items: VerifiedSendGridWebhookItem[] = [];
+
+    for (const entry of decoded.value) {
+      const mapped = mapSendGridEventItem(entry);
+
+      if (Option.isSome(mapped)) {
+        items.push(mapped.value);
+      }
+    }
+
+    return items;
+  });
 
 /**
  * Port: sends through SendGrid's fixed Email API v3 (`api.sendgrid.com`),

@@ -3,9 +3,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type {
   Automation,
   Campaign,
+  InsufficientRole,
   McpApprovalRequest,
   McpApprovalRequestId,
   McpApprovalNotFound,
+  OrganizationNotFound,
 } from "@repo/domain";
 import {
   AutomationIdSchema,
@@ -132,6 +134,8 @@ export const approveMcpApproval = (
         | McpApprovalNotFound
         | McpApprovalAlreadyDecided
         | McpApprovalExpired
+        | InsufficientRole
+        | OrganizationNotFound
       > = {
         claim: approvals
           .claimForApproval({

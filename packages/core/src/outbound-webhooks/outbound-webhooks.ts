@@ -28,6 +28,7 @@ import {
   OUTBOUND_WEBHOOK_RESPONSE_SNIPPET_MAX_BYTES,
   OutboundWebhookUrlBlocked,
   parseOutboundWebhookUrl,
+  TEST_EMAIL_LIMIT,
 } from "@repo/domain";
 import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 import type { Redacted } from "effect";
@@ -38,7 +39,7 @@ import type { CurrentOrganization } from "../organizations/current-organization.
 import { Organizations } from "../organizations/organizations.ts";
 import { asQueuedFor, Queue, queueRetryDelaySeconds } from "../queue/queue.ts";
 import { signHmacSha256Hex } from "../security/hmac-sha256.ts";
-import { RateLimiter } from "../security/rate-limiter.ts";
+import { consumeRateLimit, RateLimiter } from "../security/rate-limiter.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import {
   DeliverOutboundWebhook,
@@ -552,12 +553,27 @@ export const rotateOutboundWebhookSecret = (id: OutboundWebhookId) =>
     return yield* webhooks.rotateSecret(id);
   });
 
+const OUTBOUND_WEBHOOK_TEST_LIMIT_RULE = {
+  max: TEST_EMAIL_LIMIT.max,
+  window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
+};
+
 /** Enqueues a signed `webhook.test` ping delivery for one endpoint. */
 export const sendTestOutboundWebhook = (id: OutboundWebhookId) =>
   Effect.gen(function* sendTestPing() {
     const webhooks = yield* OutboundWebhooks;
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
+
+    const limiterOpt = yield* Effect.serviceOption(RateLimiter);
+
+    if (Option.isSome(limiterOpt)) {
+      yield* consumeRateLimit(
+        `outbound-webhook-test:${organizationId}:${id}`,
+        OUTBOUND_WEBHOOK_TEST_LIMIT_RULE
+      ).pipe(Effect.provideService(RateLimiter, limiterOpt.value));
+    }
+
     const now = yield* DateTime.now;
 
     return yield* webhooks.createDeliveryForWebhook(

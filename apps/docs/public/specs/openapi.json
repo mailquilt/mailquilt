@@ -28027,6 +28027,16 @@
               }
             }
           },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -28838,6 +28848,16 @@
                       "$ref": "#/components/schemas/TrackingDomainRequiredEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
                 }
               }
             }
@@ -30916,6 +30936,16 @@
               }
             }
           },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -31103,6 +31133,16 @@
                       "$ref": "#/components/schemas/CampaignNotFoundEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
                 }
               }
             }
@@ -31304,6 +31344,16 @@
                       "$ref": "#/components/schemas/SendingDomainNotReadyEncoded"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
                 }
               }
             }

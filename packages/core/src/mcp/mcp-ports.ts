@@ -189,7 +189,11 @@ export class McpApprovals extends Context.Service<
       readonly now: DateTime.Utc;
     }) => Effect.Effect<
       McpApprovalRequest,
-      McpApprovalNotFound | McpApprovalAlreadyDecided | McpApprovalExpired,
+      | McpApprovalNotFound
+      | McpApprovalAlreadyDecided
+      | McpApprovalExpired
+      | InsufficientRole
+      | OrganizationNotFound,
       CurrentOrganization
     >;
     readonly reject: (input: {
@@ -199,7 +203,11 @@ export class McpApprovals extends Context.Service<
       readonly now: DateTime.Utc;
     }) => Effect.Effect<
       McpApprovalRequest,
-      McpApprovalNotFound | McpApprovalAlreadyDecided | McpApprovalExpired,
+      | McpApprovalNotFound
+      | McpApprovalAlreadyDecided
+      | McpApprovalExpired
+      | InsufficientRole
+      | OrganizationNotFound,
       CurrentOrganization
     >;
   }

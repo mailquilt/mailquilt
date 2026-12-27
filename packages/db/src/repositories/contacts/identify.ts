@@ -214,7 +214,9 @@ const resolveOrCreateIdentifiedContact = (
         input.target.contactId
       );
 
-      return found;
+      return found === undefined
+        ? undefined
+        : { contact: found, created: false };
     }
 
     if (input.target.kind === "userId") {
@@ -234,7 +236,9 @@ const resolveOrCreateIdentifiedContact = (
         foundId
       );
 
-      return found;
+      return found === undefined
+        ? undefined
+        : { contact: found, created: false };
     }
 
     const selectByEmail = db
@@ -256,7 +260,7 @@ const resolveOrCreateIdentifiedContact = (
     const [existing] = yield* selectByEmail;
 
     if (existing !== undefined) {
-      return existing;
+      return { contact: existing, created: false };
     }
 
     const candidateId = yield* Effect.provideService(
@@ -284,10 +288,12 @@ const resolveOrCreateIdentifiedContact = (
     if (created === undefined) {
       const [raced] = yield* selectByEmail;
 
-      return raced;
+      return raced === undefined
+        ? undefined
+        : { contact: raced, created: false };
     }
 
-    return created;
+    return { contact: created, created: true };
   });
 
 const resolveTraitMutations = (
@@ -638,16 +644,18 @@ export const executeIdentifyContact = (
           return yield* new ListNotFound();
         }
 
-        const resolvedContact = yield* resolveOrCreateIdentifiedContact(
+        const resolved = yield* resolveOrCreateIdentifiedContact(
           db,
           random,
           organization,
           input
         );
 
-        if (resolvedContact === undefined) {
+        if (resolved === undefined) {
           return yield* new ContactNotFound();
         }
+
+        const resolvedContact = resolved.contact;
 
         const changedFields = yield* applyIdentifyTraits(
           db,
@@ -675,6 +683,7 @@ export const executeIdentifyContact = (
         return {
           changedFields,
           contact: hydrated,
+          created: resolved.created,
           joinedListIds,
         } satisfies IdentifyContactOutcome;
       })

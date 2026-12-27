@@ -1372,6 +1372,41 @@ export const TransactionalMessagesLive = Layer.effect(
           return Option.some(yield* decodeAccepted(toAcceptedFields(row)));
         }).pipe(Effect.orDie),
 
+      findByIdempotencyKeys: (idempotencyKeys, now) =>
+        Effect.gen(function* findIdempotentBatch() {
+          const found = new Map<string, TransactionalMessageAccepted>();
+
+          if (idempotencyKeys.length === 0) {
+            return found;
+          }
+
+          const organization = yield* currentOrganizationId;
+          const nowDate = DateTime.toDateUtc(now);
+
+          const { rows } = yield* db.execute<{
+            readonly id: string;
+            readonly idempotency_key: string;
+            readonly sandbox: boolean;
+            readonly scheduled_for: Date | null;
+            readonly status: string;
+          }>(sql`
+            select id, idempotency_key, status, sandbox, scheduled_for
+            from transactional_messages
+            where organization_id = ${organization}
+              and idempotency_key = any(${sqlTextArray(idempotencyKeys)})
+              and idempotency_expires_at > ${nowDate}
+          `);
+
+          for (const row of rows) {
+            found.set(
+              row.idempotency_key,
+              yield* decodeAccepted(toAcceptedFields(row))
+            );
+          }
+
+          return found;
+        }).pipe(Effect.orDie),
+
       get: (id) =>
         Effect.gen(function* getTransactionalMessageRow() {
           const organization = yield* currentOrganizationId;

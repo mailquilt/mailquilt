@@ -154,12 +154,6 @@ export const McpApprovalsLive = Layer.effect(
                 decidedByUserId,
                 "admin",
                 "share"
-              ).pipe(
-                Effect.catchTags({
-                  InsufficientRole: Effect.die,
-                  OrganizationNotFound: () =>
-                    Effect.fail(new McpApprovalNotFound()),
-                })
               );
 
               const [claimed] = yield* db
@@ -284,12 +278,6 @@ export const McpApprovalsLive = Layer.effect(
                 decidedByUserId,
                 "admin",
                 "share"
-              ).pipe(
-                Effect.catchTags({
-                  InsufficientRole: Effect.die,
-                  OrganizationNotFound: () =>
-                    Effect.fail(new McpApprovalNotFound()),
-                })
               );
 
               const [rejected] = yield* db

@@ -17,6 +17,7 @@ import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { BillingProvider } from "./billing-provider.ts";
 import type { UpdateSubscriptionRequest } from "./billing-provider.ts";
 import {
+  BILLING_CONCURRENT_UPDATE_DETAIL,
   BILLING_WEBHOOK_MAX_AGE_DAYS,
   BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES,
   BillingAccounts,
@@ -115,12 +116,20 @@ describe("billing use-case rollback and guards", () => {
           Layer.mock(BillingAccounts, {
             forCurrentOrganization: () =>
               Effect.succeed(Option.some(makeAccountRecord(true))),
-            updateSubscriptionPlan: () =>
-              Effect.fail(
+            updateSubscriptionPlan: (input) => {
+              assert.strictEqual(
+                input.expectedUpdatedAt === undefined
+                  ? undefined
+                  : DateTime.toEpochMillis(input.expectedUpdatedAt),
+                DateTime.toEpochMillis(NOW)
+              );
+
+              return Effect.fail(
                 new BillingPlanChangeNotAllowed({
                   detail: "Concurrent org creation exceeded limit.",
                 })
-              ),
+              );
+            },
           })
         );
 
@@ -294,6 +303,56 @@ describe("billing use-case rollback and guards", () => {
         }
 
         assert.strictEqual(checkoutCalls, 0);
+      })
+  );
+
+  it.effect(
+    "does not revert remote subscription when updateSubscriptionPlan detects a concurrent update (S42-3)",
+    () =>
+      Effect.gen(function* testNoRevertOnConcurrentUpdate() {
+        const providerUpdates: string[] = [];
+        const base = makeAccountRecord(true);
+
+        const deps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentUser, {
+            email: "agency-owner@example.com",
+            id: OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_owner",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingProvider, {
+            configured: true,
+            provider: "creem",
+            updateSubscription: (input) => {
+              providerUpdates.push(input.plan);
+
+              return Effect.void;
+            },
+          }),
+          Layer.mock(BillingAccounts, {
+            forCurrentOrganization: () => Effect.succeed(Option.some(base)),
+            updateSubscriptionPlan: () =>
+              Effect.fail(
+                new BillingPlanChangeNotAllowed({
+                  detail: BILLING_CONCURRENT_UPDATE_DETAIL,
+                })
+              ),
+          })
+        );
+
+        const err = yield* updateBillingPlan({
+          billingInterval: "monthly",
+          extraBurstBlocks: 0,
+          extraOrganizations: 0,
+          extraVolumeBlocks: 0,
+          plan: "scale",
+        }).pipe(Effect.flip, Effect.provide(deps));
+
+        assert.strictEqual(err._tag, "BillingPlanChangeNotAllowed");
+        assert.deepStrictEqual(providerUpdates, ["scale"]);
       })
   );
 });

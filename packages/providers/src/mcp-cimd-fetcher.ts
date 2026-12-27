@@ -93,31 +93,36 @@ export const mcpCimdFetcherLayer = (options?: {
               });
             }
 
-            const checked = yield* guard
-              .check(validated.url.hostname, port)
-              .pipe(
-                Effect.catchTags({
-                  HostLookupFailed: () =>
-                    Effect.fail(
-                      new McpOAuthInvalidClient({
-                        detail: "Could not resolve client_id hostname.",
-                      })
-                    ),
-                  HostNotFound: () =>
-                    Effect.fail(
-                      new McpOAuthInvalidClient({
-                        detail: "client_id hostname has no DNS address.",
-                      })
-                    ),
-                  OutboundBlocked: () =>
-                    Effect.fail(
-                      new McpOAuthInvalidClient({
-                        detail:
-                          "client_id hostname resolves to a blocked network address.",
-                      })
-                    ),
-                })
-              );
+            const rawHostname = validated.url.hostname;
+
+            const hostname =
+              rawHostname.startsWith("[") && rawHostname.endsWith("]")
+                ? rawHostname.slice(1, -1)
+                : rawHostname;
+
+            const checked = yield* guard.check(hostname, port).pipe(
+              Effect.catchTags({
+                HostLookupFailed: () =>
+                  Effect.fail(
+                    new McpOAuthInvalidClient({
+                      detail: "Could not resolve client_id hostname.",
+                    })
+                  ),
+                HostNotFound: () =>
+                  Effect.fail(
+                    new McpOAuthInvalidClient({
+                      detail: "client_id hostname has no DNS address.",
+                    })
+                  ),
+                OutboundBlocked: () =>
+                  Effect.fail(
+                    new McpOAuthInvalidClient({
+                      detail:
+                        "client_id hostname resolves to a blocked network address.",
+                    })
+                  ),
+              })
+            );
 
             if (classifyAddress(checked.address) !== "public") {
               return yield* new McpOAuthInvalidClient({
@@ -138,7 +143,7 @@ export const mcpCimdFetcherLayer = (options?: {
               headers: {
                 accept: "application/json",
               },
-              hostname: validated.url.hostname,
+              hostname,
               maxBytes: MCP_CIMD_MAX_DOCUMENT_BYTES,
               path: validated.url.pathname,
               port,

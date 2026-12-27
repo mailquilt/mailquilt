@@ -2,19 +2,18 @@ import { createPublicKey, verify } from "node:crypto";
 
 import {
   InvalidSendGridWebhook,
+  parseSendGridWebhookPayload,
   SendDeferred,
   SendGridProvider,
 } from "@repo/core";
 import type {
   OutgoingEmail,
-  ProviderFeedback,
   SendGridConfiguredWebhooks,
   SendGridConfigureWebhooksInput,
   SendGridInspectInput,
   SendGridSettings,
   SendGridVerifyWebhookInput,
   VerifiedSendGridWebhook,
-  VerifiedSendGridWebhookItem,
 } from "@repo/core";
 import type {
   SendGridAccountInspection,
@@ -151,24 +150,6 @@ const SENDGRID_DOMAINS_PAGE_SIZE = 50;
 
 const MAX_SENDGRID_DOMAIN_PAGES = 20;
 
-const SendGridWebhookItemSchema = Schema.Struct({
-  email: Schema.optionalKey(Schema.String),
-  event: Schema.optionalKey(Schema.String),
-  reason: Schema.optionalKey(Schema.String),
-  sg_event_id: Schema.optionalKey(Schema.String),
-  sg_message_id: Schema.optionalKey(Schema.String),
-  status: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(Schema.String),
-});
-
-const SendGridWebhookPayloadSchema = Schema.fromJsonString(
-  Schema.Array(SendGridWebhookItemSchema)
-);
-
-const decodeSendGridWebhookPayload = Schema.decodeUnknownOption(
-  SendGridWebhookPayloadSchema
-);
-
 const decodeDomainName = Schema.decodeUnknownOption(DomainName);
 
 const decodeDkimSelector = Schema.decodeUnknownOption(DkimSelector);
@@ -208,66 +189,6 @@ const extractDkimSelectors = (dns: typeof WhitelabelDomainSchema.Type.dns) => {
   }
 
   return selectors;
-};
-
-const classifySendGridDroppedKind = (reason: string | undefined) => {
-  const normalized = reason?.trim().toLowerCase() ?? "";
-
-  if (normalized.includes("spam report")) {
-    return "complaint" as const satisfies ProviderFeedback["kind"];
-  }
-
-  if (
-    normalized.includes("unsubscrib") ||
-    normalized.includes("maximum credits") ||
-    normalized.includes("credits exceeded")
-  ) {
-    return;
-  }
-
-  return "hard-bounce" as const satisfies ProviderFeedback["kind"];
-};
-
-const mapSendGridEventItem = (item: typeof SendGridWebhookItemSchema.Type) => {
-  const eventId = item.sg_event_id?.trim() ?? "";
-  const rawMessageId = item.sg_message_id ?? "";
-  const providerMessageId = normalizeSendGridMessageId(rawMessageId);
-
-  if (eventId.length === 0 || providerMessageId.length === 0) {
-    return Option.none<VerifiedSendGridWebhookItem>();
-  }
-
-  const event = item.event?.trim().toLowerCase();
-
-  let kind: ProviderFeedback["kind"] | undefined;
-
-  if (event === "spamreport") {
-    kind = "complaint";
-  } else if (event === "dropped") {
-    kind = classifySendGridDroppedKind(item.reason);
-  } else if (event === "bounce") {
-    const bounceType = item.type?.trim().toLowerCase();
-    const status = item.status?.trim() ?? "";
-
-    kind =
-      bounceType === "blocked" || status.startsWith("4")
-        ? "soft-bounce"
-        : "hard-bounce";
-  }
-
-  if (kind === undefined) {
-    return Option.none<VerifiedSendGridWebhookItem>();
-  }
-
-  const trimmedEmail = item.email?.trim() ?? "";
-
-  return Option.some<VerifiedSendGridWebhookItem>({
-    eventId,
-    feedback:
-      trimmedEmail === ""
-        ? { kind, providerMessageId }
-        : { expectedRecipient: trimmedEmail, kind, providerMessageId },
-  });
 };
 
 const parseSendGridPublicKey = (publicKeyBase64: string) => {
@@ -399,30 +320,16 @@ export const verifySendGridWebhook = (input: SendGridVerifyWebhookInput) =>
     }
 
     const bodyText = new TextDecoder("utf-8").decode(input.rawBodyBytes);
-    const decoded = decodeSendGridWebhookPayload(bodyText);
 
-    if (Option.isNone(decoded)) {
-      return Effect.fail(
-        new InvalidSendGridWebhook({
-          detail: "SendGrid webhook payload is not a valid JSON event array.",
-        })
-      );
-    }
-
-    const items: VerifiedSendGridWebhookItem[] = [];
-
-    for (const entry of decoded.value) {
-      const mapped = mapSendGridEventItem(entry);
-
-      if (Option.isSome(mapped)) {
-        items.push(mapped.value);
-      }
-    }
-
-    return Effect.succeed({
-      items,
-      timestamp: DateTime.makeUnsafe(timestampSeconds * MS_PER_SECOND),
-    } satisfies VerifiedSendGridWebhook);
+    return parseSendGridWebhookPayload(bodyText).pipe(
+      Effect.map(
+        (items) =>
+          ({
+            items,
+            timestamp: DateTime.makeUnsafe(timestampSeconds * MS_PER_SECOND),
+          }) satisfies VerifiedSendGridWebhook
+      )
+    );
   });
 
 interface SendGridAttachment {

@@ -683,6 +683,7 @@ export type {
 export {
   InvalidMailgunWebhook,
   MailgunProvider,
+  parseMailgunWebhookPayload,
 } from "./providers/mailgun/mailgun-provider.ts";
 
 export type {
@@ -718,6 +719,7 @@ export type { VerifiedPostmarkWebhook } from "./providers/postmark/postmark-prov
 
 export {
   InvalidSendGridWebhook,
+  parseSendGridWebhookPayload,
   SendGridProvider,
 } from "./providers/sendgrid/sendgrid-provider.ts";
 
@@ -728,8 +730,14 @@ export type {
   SendGridSettings,
   SendGridVerifyWebhookInput,
   VerifiedSendGridWebhook,
-  VerifiedSendGridWebhookItem,
 } from "./providers/sendgrid/sendgrid-provider.ts";
+
+/**
+ * Required by `@repo/providers` declaration portability for `verifySendGridWebhook`.
+ *
+ * @public
+ */
+export type { VerifiedSendGridWebhookItem } from "./providers/sendgrid/sendgrid-provider.ts";
 
 export { SesProvider } from "./providers/ses/ses-provider.ts";
 
@@ -806,6 +814,7 @@ export {
 export type {
   RateLimitDecision,
   RateLimiterBackend,
+  RateLimitInfo,
   RateLimitRule,
 } from "./security/rate-limiter.ts";
 
@@ -1161,6 +1170,7 @@ export {
   listAllBillingAccounts,
   maintainBillingLifecycle,
   receiveBillingWebhook,
+  BILLING_CONCURRENT_UPDATE_DETAIL,
   requestHighVolumeVerification,
   requireBillingAccountWritable,
   setBillingAccountBeta,

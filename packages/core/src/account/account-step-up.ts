@@ -10,6 +10,7 @@ import {
 import { Context, DateTime, Duration, Effect, Option, Redacted } from "effect";
 
 import { consumeRateLimit } from "../security/rate-limiter.ts";
+import type { RateLimitInfo } from "../security/rate-limiter.ts";
 import { CurrentUser } from "./current-user.ts";
 import type { PrefetchedOrganizationAccess } from "./current-user.ts";
 
@@ -19,7 +20,7 @@ export const STEP_UP_USER_LIMIT = {
   window: Duration.minutes(15),
 } as const;
 
-const STEP_UP_IP_LIMIT = {
+export const STEP_UP_IP_LIMIT = {
   max: 20,
   window: Duration.minutes(15),
 } as const;
@@ -85,6 +86,9 @@ export const getAccountStepUpStatus = Effect.gen(
  * session's `created_at` timestamp so recent-sign-in-gated actions can proceed.
  */
 export const confirmAccountStepUp = (input: {
+  readonly onRateLimited?:
+    | ((info: RateLimitInfo) => Effect.Effect<void>)
+    | undefined;
   readonly password: Redacted.Redacted<string>;
   readonly verifyPassword: (args: {
     readonly hash: string;
@@ -98,12 +102,27 @@ export const confirmAccountStepUp = (input: {
       return yield* new SignInRequired();
     }
 
-    yield* consumeRateLimit(`step-up:user:${user.id}`, STEP_UP_USER_LIMIT);
+    const { onRateLimited } = input;
+
+    const reportRateLimited =
+      onRateLimited === undefined
+        ? undefined
+        : (info: RateLimitInfo) =>
+            info.retryAfterSeconds === undefined
+              ? Effect.void
+              : onRateLimited(info);
+
+    yield* consumeRateLimit(
+      `step-up:user:${user.id}`,
+      STEP_UP_USER_LIMIT,
+      reportRateLimited
+    );
 
     if (Option.isSome(user.ipAddress)) {
       yield* consumeRateLimit(
         `step-up:ip:${user.ipAddress.value}`,
-        STEP_UP_IP_LIMIT
+        STEP_UP_IP_LIMIT,
+        reportRateLimited
       );
     }
 

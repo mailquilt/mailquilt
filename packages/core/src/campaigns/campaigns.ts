@@ -36,9 +36,12 @@ import type {
 import {
   analyzeEmailPreflight,
   applyUtmParametersToHtml,
+  campaignHtmlBytes,
   CampaignNotDraft,
   CampaignNotSending,
   CampaignPreview,
+  InvalidTemplateContent,
+  MAX_CAMPAIGN_HTML_BYTES,
   normalizePreheaderText,
   normalizeUtmConfig,
   postalAddressLine,
@@ -465,7 +468,8 @@ export class Campaigns extends Context.Service<
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /** Makes a sending Campaign `paused`; one already paused stays so. */
     readonly pause: (
-      id: CampaignId
+      id: CampaignId,
+      onPaused?: () => Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
       CampaignNotFound | CampaignNotSending,
@@ -797,6 +801,16 @@ const loadOptionalCampaignBrandKit = Effect.gen(
   }
 );
 
+const ensureCampaignHtmlWithinLimit = (html: string) =>
+  campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES
+    ? Effect.fail(
+        new InvalidTemplateContent({
+          detail:
+            "The rendered Markdown HTML is too large to save. Keep it under 256 KB.",
+        })
+      )
+    : Effect.succeed(html);
+
 const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
   Effect.gen(function* normalizeCampaignDraft() {
     const format = draft.format ?? "html";
@@ -809,10 +823,12 @@ const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
     ) {
       const brand = yield* loadOptionalCampaignBrandKit;
 
-      const html = renderMarkdownEmailHtml(draft.markdown, {
-        brandKit: brand.brandKit,
-        organizationName: brand.name,
-      });
+      const html = yield* ensureCampaignHtmlWithinLimit(
+        renderMarkdownEmailHtml(draft.markdown, {
+          brandKit: brand.brandKit,
+          organizationName: brand.name,
+        })
+      );
 
       return {
         ...draft,
@@ -1051,17 +1067,19 @@ const resolvePreviewHtml = (
   }
 ) => {
   if (request.html !== undefined) {
-    return request.html;
+    return Effect.succeed(request.html);
   }
 
   if (request.markdown !== undefined && request.markdown !== null) {
-    return renderMarkdownEmailHtml(request.markdown, {
-      brandKit: organization.brandKit,
-      organizationName: organization.name,
-    });
+    return ensureCampaignHtmlWithinLimit(
+      renderMarkdownEmailHtml(request.markdown, {
+        brandKit: organization.brandKit,
+        organizationName: organization.name,
+      })
+    );
   }
 
-  return campaign.html;
+  return Effect.succeed(campaign.html);
 };
 
 /**
@@ -1089,7 +1107,7 @@ export const previewCampaign = (
     const rendered = renderPreviewParts(
       request.subject ?? campaign.subject,
       request.preheader === undefined ? campaign.preheader : request.preheader,
-      resolvePreviewHtml(request, campaign, organization),
+      yield* resolvePreviewHtml(request, campaign, organization),
       context,
       organization,
       campaign.utmConfig
@@ -1115,7 +1133,7 @@ export const preflightCampaign = (
     const campaign = yield* campaigns.get(id);
     const organization = yield* organizations.current;
 
-    const html = resolvePreviewHtml(request, campaign, organization);
+    const html = yield* resolvePreviewHtml(request, campaign, organization);
 
     const addressLine =
       organization.postalAddress === null
@@ -1185,7 +1203,7 @@ export const sendCampaignTest = (
     const rendered = renderPreviewParts(
       request.subject ?? campaign.subject,
       request.preheader === undefined ? campaign.preheader : request.preheader,
-      resolvePreviewHtml(request, campaign, organization),
+      yield* resolvePreviewHtml(request, campaign, organization),
       context,
       organization,
       campaign.utmConfig
@@ -1482,19 +1500,27 @@ export const pauseCampaign = (id: CampaignId) =>
   Effect.gen(function* pauseOrganizationCampaign() {
     const campaigns = yield* Campaigns;
     const { id: organizationId } = yield* CurrentOrganization;
-    const paused = yield* campaigns.pause(id);
+    let transitioned = false;
 
-    yield* captureTelemetry({
-      event: "campaign_interrupted",
-      organizationId,
-      properties: { action: "paused" },
-    });
+    const paused = yield* campaigns.pause(id, () =>
+      Effect.sync(() => {
+        transitioned = true;
+      })
+    );
 
-    yield* enqueueOutboundWebhookEvent("campaign.paused", {
-      campaignId: paused.id,
-      reason: "manual",
-      subject: paused.subject,
-    });
+    if (transitioned) {
+      yield* captureTelemetry({
+        event: "campaign_interrupted",
+        organizationId,
+        properties: { action: "paused" },
+      });
+
+      yield* enqueueOutboundWebhookEvent("campaign.paused", {
+        campaignId: paused.id,
+        reason: "manual",
+        subject: paused.subject,
+      });
+    }
 
     return paused;
   });

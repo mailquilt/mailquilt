@@ -877,12 +877,26 @@ export const makeCampaignCrudMethods = (deps: {
     organization: OrganizationId,
     id: CampaignId,
     from: readonly string[],
-    to: "paused" | "cancelled"
+    to: "paused" | "cancelled",
+    onPaused?: () => Effect.Effect<void>
   ) =>
     Effect.gen(function* moveSendingCampaign() {
       const moved = yield* db
         .transaction(() =>
           Effect.gen(function* moveInsideTransaction() {
+            let previousStatus: string | undefined;
+
+            if (to === "paused" && onPaused !== undefined) {
+              const [existing] = yield* db
+                .select({ status: campaigns.status })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              previousStatus = existing?.status;
+            }
+
             const setValues =
               to === "paused"
                 ? {
@@ -922,9 +936,15 @@ export const makeCampaignCrudMethods = (deps: {
               return Option.none();
             }
 
-            return Option.some(
-              yield* lookups.one(organization, id).pipe(Effect.orDie)
-            );
+            const campaign = yield* lookups
+              .one(organization, id)
+              .pipe(Effect.orDie);
+
+            return Option.some({
+              campaign,
+              changed:
+                previousStatus !== undefined && previousStatus !== "paused",
+            });
           })
         )
         .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -939,7 +959,11 @@ export const makeCampaignCrudMethods = (deps: {
         );
       }
 
-      return moved.value;
+      if (moved.value.changed && onPaused !== undefined) {
+        yield* onPaused();
+      }
+
+      return moved.value.campaign;
     });
 
   return {
@@ -1755,7 +1779,7 @@ export const makeCampaignCrudMethods = (deps: {
         })
       ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
-    pause: (id) =>
+    pause: (id, onPaused) =>
       Effect.gen(function* pause() {
         const organization = yield* currentOrganizationId;
 
@@ -1763,7 +1787,8 @@ export const makeCampaignCrudMethods = (deps: {
           organization,
           id,
           ["sending", "paused"],
-          "paused"
+          "paused",
+          onPaused
         );
       }),
 

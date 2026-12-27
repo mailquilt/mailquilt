@@ -1,4 +1,7 @@
-import { currentOrganizationId } from "@repo/core";
+import {
+  BILLING_CONCURRENT_UPDATE_DETAIL,
+  currentOrganizationId,
+} from "@repo/core";
 import type {
   BillingAccounts,
   DueReadOnlyReminder,
@@ -177,6 +180,24 @@ const loadAccountWideAlerts = (
         orgAlert80 ?? toNullableUtc(accountAlertRow?.alert_80_sent_at ?? null),
     };
   });
+
+const hasConvergedPlanUpdate = (
+  existing: typeof billingAccounts.$inferSelect,
+  input: {
+    readonly billingInterval: string;
+    readonly extraBurstBlocks: number;
+    readonly extraOrganizations: number;
+    readonly extraVolumeBlocks: number;
+    readonly plan: string;
+  }
+) =>
+  existing.providerSubscriptionId !== null &&
+  (existing.status === "active" || existing.status === "past_due") &&
+  existing.plan === input.plan &&
+  existing.billingInterval === input.billingInterval &&
+  existing.extraOrganizations === input.extraOrganizations &&
+  existing.extraBurstBlocks === input.extraBurstBlocks &&
+  existing.extraVolumeBlocks === input.extraVolumeBlocks;
 
 export const makeBillingAccountMethods = (deps: {
   readonly coalesceUsage: boolean;
@@ -1008,6 +1029,17 @@ export const makeBillingAccountMethods = (deps: {
 
               if (existing === undefined) {
                 return yield* new BillingAccountNotFound();
+              }
+
+              if (
+                input.expectedUpdatedAt !== undefined &&
+                existing.updatedAt.getTime() !==
+                  DateTime.toEpochMillis(input.expectedUpdatedAt) &&
+                !hasConvergedPlanUpdate(existing, input)
+              ) {
+                return yield* new BillingPlanChangeNotAllowed({
+                  detail: BILLING_CONCURRENT_UPDATE_DETAIL,
+                });
               }
 
               if (
