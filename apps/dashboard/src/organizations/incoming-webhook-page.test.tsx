@@ -815,4 +815,52 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     expect(secondTrigger.getAttribute("aria-describedby")).toBeTruthy();
     expect(document.activeElement).toBe(secondTrigger);
   });
+
+  it("preserves enabled state when clearing and re-entering the Email JSON path", async () => {
+    const savedPayloads: unknown[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([])),
+      http.put(WEBHOOK_URL, async ({ request }) => {
+        const body = decodeJsonObject(await request.json());
+        savedPayloads.push(body);
+
+        return HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          ...body,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    const emailPathInput =
+      await screen.findByLabelText<HTMLInputElement>("Email JSON path");
+
+    fireEvent.change(emailPathInput, { target: { value: "" } });
+    await screen.findByText("Disabled until mapped");
+
+    fireEvent.change(emailPathInput, {
+      target: { value: "form_response.answers[0].email" },
+    });
+
+    await screen.findByText("Enabled");
+    clickHeaderSave();
+
+    await waitFor(() => {
+      expect(savedPayloads).toHaveLength(1);
+    });
+    expect(savedPayloads[0]).toMatchObject({ enabled: true });
+  });
 });

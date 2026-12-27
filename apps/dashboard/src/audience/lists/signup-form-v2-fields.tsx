@@ -160,7 +160,7 @@ export const SignupFormCustomFieldsSection = ({
         <span>No custom fields defined yet.</span>
         <LinkButton
           className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-          href="/contact-fields"
+          href="/contacts/fields"
           size="sm"
           variant="secondary"
         >

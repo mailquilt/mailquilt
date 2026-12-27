@@ -32,7 +32,7 @@ export const readNewCampaignSegmentSearch =
   Schema.decodeUnknownSync(SegmentSearchInUrl);
 
 const CampaignDetailSearchInUrl = Schema.Struct({
-  sendTest: Schema.optionalKey(droppedIfInvalid(Schema.Literal(1))),
+  sendTest: Schema.optionalKey(droppedIfInvalid(Schema.Literals(["1", 1]))),
 });
 
 /** Decodes optional query parameters for `/campaigns/$campaignId`. */

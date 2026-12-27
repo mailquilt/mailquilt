@@ -2319,7 +2319,6 @@ const WebhookEditorForm = ({
             setDraft((current) => ({
               ...current,
               emailPath: value,
-              enabled: value.trim().length === 0 ? false : current.enabled,
             }));
 
             if (errors.emailPath) {

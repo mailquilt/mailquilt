@@ -1046,13 +1046,94 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       name: "Before you send",
     });
 
-    expect(preflight.textContent).toContain(
-      "Action required: Lettermint Broadcast route missing"
+    const sendNow = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Send now",
+    });
+
+    const schedule = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Schedule",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
     );
-    expect(
-      within(preflight).getByRole("link", {
-        name: "Configure Broadcast route",
-      })
-    ).toBeTruthy();
+
+    expect({
+      hasBroadcastRouteFail: preflight.textContent.includes(
+        "Action required: Lettermint Broadcast route missing"
+      ),
+      hasConfigureLink:
+        within(preflight).queryByRole("link", {
+          name: "Configure Broadcast route",
+        }) !== null,
+      hasPassingConnectionRow: preflight.textContent.includes(
+        "Provider connection"
+      ),
+      hasSendTestItem:
+        screen.queryByRole("menuitem", { name: "Send test" }) !== null,
+      scheduleDisabled: schedule.disabled,
+      sendNowDisabled: sendNow.disabled,
+    }).toStrictEqual({
+      hasBroadcastRouteFail: true,
+      hasConfigureLink: true,
+      hasPassingConnectionRow: false,
+      hasSendTestItem: false,
+      scheduleDisabled: true,
+      sendNowDisabled: true,
+    });
+  });
+
+  it("warns on a scheduled campaign whose Lettermint connection has no Broadcast route", async () => {
+    const lettermintTrxOnly = {
+      ...POSTMARK,
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      from: { email: "news@acme.example", name: "Acme News" },
+      lettermint: {
+        broadcastRoute: null,
+        sandboxRoute: null,
+        transactionalRoute: "default",
+        webhookConfigured: true,
+      },
+      name: "Lettermint Transactional",
+      provider: "lettermint" as const,
+    };
+
+    const scheduled = {
+      ...DRAFT,
+      schedule: {
+        at: "2027-01-15T14:00:00.000Z",
+        localDate: "2027-01-15",
+        localTime: "14:00",
+        missed: null,
+        timeZone: "UTC",
+      },
+      status: "scheduled" as const,
+    };
+
+    server.use(
+      ...ready({
+        connections: [lettermintTrxOnly],
+        recipients: 120,
+      }),
+      http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
+      http.get(CAMPAIGN, () => HttpResponse.json(scheduled)),
+      http.post(PREVIEW, () =>
+        HttpResponse.json({
+          html: scheduled.html,
+          preheader: null,
+          subject: scheduled.subject,
+          text: "Hello",
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const banner = await screen.findByText(
+      /Lettermint Transactional has no Broadcast route/u
+    );
+
+    expect(banner).toBeTruthy();
   });
 });

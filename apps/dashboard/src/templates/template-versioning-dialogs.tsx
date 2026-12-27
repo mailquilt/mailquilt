@@ -257,6 +257,7 @@ type RollbackMode = "draft" | "publish";
  * version, either copying into the draft or immediately publishing a new version.
  */
 export const RollbackTemplateDialog = ({
+  expectedRevision,
   finalFocus,
   hasUnsavedDraftChanges,
   onExited,
@@ -268,6 +269,7 @@ export const RollbackTemplateDialog = ({
   template,
   version,
 }: {
+  readonly expectedRevision?: number;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly hasUnsavedDraftChanges: boolean;
   readonly onExited: () => void;
@@ -294,7 +296,7 @@ export const RollbackTemplateDialog = ({
     rollback.mutate(
       {
         payload: {
-          expectedRevision: template.revision,
+          expectedRevision: expectedRevision ?? template.revision,
           publish,
         },
         versionId: version.id,

@@ -9,6 +9,7 @@ import type {
   ProviderConnection,
   SendingDomain,
   TransactionalMessage,
+  TransactionalMessageStatus,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { Array as Arr, DateTime, Order } from "effect";
@@ -825,45 +826,85 @@ const WhatsNextStrip = ({
   );
 };
 
-const transactionalStatusMeta = (message: TransactionalMessage) => {
+interface TransactionalStatusMeta {
+  readonly isError: boolean;
+  readonly label: string;
+  readonly pulse?: boolean;
+  readonly tone: "accent" | "danger" | "grey" | "ink" | "slot" | "slot-warn";
+}
+
+const TRANSACTIONAL_STATUS_META: Record<
+  TransactionalMessageStatus,
+  TransactionalStatusMeta
+> = {
+  cancelled: {
+    isError: false,
+    label: "Cancelled",
+    tone: "grey",
+  },
+  failed: {
+    isError: true,
+    label: "Failed",
+    tone: "danger",
+  },
+  queued: {
+    isError: false,
+    label: "Queued",
+    tone: "slot",
+  },
+  sandbox: {
+    isError: false,
+    label: "Sandbox",
+    tone: "grey",
+  },
+  scheduled: {
+    isError: false,
+    label: "Scheduled",
+    tone: "slot-warn",
+  },
+  sending: {
+    isError: false,
+    label: "Sending",
+    pulse: true,
+    tone: "accent",
+  },
+  sent: {
+    isError: false,
+    label: "Delivered",
+    tone: "ink",
+  },
+};
+
+export const transactionalStatusMeta = (
+  message: Pick<TransactionalMessage, "hardBouncedAt" | "status">
+) => {
   if (message.hardBouncedAt !== null) {
     return {
       isError: true,
       label: "Bounced",
-      tone: "danger" as const,
-    };
+      tone: "danger",
+    } satisfies TransactionalStatusMeta;
   }
 
-  if (message.status === "failed") {
-    return {
-      isError: true,
-      label: "Failed",
-      tone: "danger" as const,
-    };
+  return TRANSACTIONAL_STATUS_META[message.status];
+};
+
+const transactionalTimestampLabel = (message: TransactionalMessage) => {
+  if (message.status === "scheduled" && message.scheduledFor !== null) {
+    return `${formatDay(message.scheduledFor)} at ${formatTime(message.scheduledFor)}`;
   }
 
-  if (message.status === "sending") {
-    return {
-      isError: false,
-      label: "Sending",
-      pulse: true,
-      tone: "accent" as const,
-    };
+  if (message.status === "cancelled") {
+    return formatShortAgo(message.cancelledAt ?? message.createdAt);
   }
 
-  if (message.status === "queued") {
-    return {
-      isError: false,
-      label: "Queued",
-      tone: "slot" as const,
-    };
+  if (message.status === "sandbox") {
+    return formatShortAgo(message.createdAt);
   }
 
-  return {
-    isError: false,
-    label: "Delivered",
-    tone: "ink" as const,
-  };
+  return formatShortAgo(
+    message.failedAt ?? message.sentAt ?? message.createdAt
+  );
 };
 
 const RecentTransactionalRow = ({
@@ -872,7 +913,7 @@ const RecentTransactionalRow = ({
   readonly message: TransactionalMessage;
 }) => {
   const status = transactionalStatusMeta(message);
-  const timestamp = message.failedAt ?? message.sentAt ?? message.createdAt;
+  const timestampLabel = transactionalTimestampLabel(message);
 
   return (
     <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline py-3.5 last:border-b-0 max-sm:flex-wrap max-sm:gap-2.5">
@@ -900,7 +941,7 @@ const RecentTransactionalRow = ({
         >
           {status.label}
         </p>
-        <p className="text-sm text-kumo-subtle">{formatShortAgo(timestamp)}</p>
+        <p className="text-sm text-kumo-subtle">{timestampLabel}</p>
       </div>
     </li>
   );

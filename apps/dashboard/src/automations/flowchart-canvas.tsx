@@ -366,6 +366,7 @@ const DesktopPickerPopover = ({
       aria-label="Add step"
       className={`mq-picker-popover ${className}`.trim()}
       data-placement={placement}
+      data-popup-open=""
       ref={popoverRef}
       role="menu"
     >
@@ -1490,6 +1491,7 @@ export const FlowchartCanvas = ({
             aria-modal="true"
             className="fixed inset-x-0 top-auto bottom-0 z-61 m-0 flex max-h-[calc(100dvh-3rem)] w-full max-w-none flex-col rounded-t-2xl border-0 bg-kumo-base p-0 shadow-sheet"
             data-mobile-picker-sheet=""
+            data-popup-open=""
             open
             ref={mobileSheetRef}
           >

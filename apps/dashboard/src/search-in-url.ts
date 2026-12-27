@@ -32,6 +32,44 @@ export interface PageCursor<Id> {
 }
 
 /**
+ * Parses URL query parameters as raw strings without JSON-parsing or numeric/boolean
+ * coercion so opaque tokens such as OAuth `state` remain verbatim.
+ */
+export const parseRawSearch = (searchStr: string) => {
+  const params = new URLSearchParams(
+    searchStr.startsWith("?") ? searchStr.slice(1) : searchStr
+  );
+
+  const parsed: Record<string, string> = Object.create(null);
+
+  for (const [key, value] of params.entries()) {
+    parsed[key] = value;
+  }
+
+  return parsed;
+};
+
+/**
+ * Serializes URL query parameters verbatim via `URLSearchParams` without
+ * re-quoting values that look like JSON literals.
+ */
+export const stringifyRawSearch = (
+  search: Record<string, string | number | boolean | bigint | null | undefined>
+) => {
+  const params = new URLSearchParams();
+
+  for (const [key, value] of Object.entries(search)) {
+    if (value !== undefined) {
+      params.set(key, String(value));
+    }
+  }
+
+  const encoded = params.toString();
+
+  return encoded === "" ? "" : `?${encoded}`;
+};
+
+/**
  * Keeps one cursor of a paged search, the forward one if both are given, as
  * the API accepts (ADR 0008).
  */

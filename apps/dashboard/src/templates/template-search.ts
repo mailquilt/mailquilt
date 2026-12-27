@@ -3,7 +3,7 @@ import { flow, Schema } from "effect";
 
 import { droppedIfInvalid, oneCursor } from "../search-in-url.ts";
 
-const STARTER_SEARCH_VALUES = [1, "transactional"] as const;
+const STARTER_SEARCH_VALUES = [1, "1", "transactional"] as const;
 
 export type StartersSearchParam = (typeof STARTER_SEARCH_VALUES)[number];
 
