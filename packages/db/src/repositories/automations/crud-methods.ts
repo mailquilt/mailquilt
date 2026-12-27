@@ -548,11 +548,20 @@ export const makeCrudMethods = (deps: {
 
             yield* db
               .execute(sql`
-                  update automation_runs
+                  with locked as (
+                    select id
+                    from automation_runs
+                    where organization_id = ${organization}
+                      and automation_id = ${id}
+                      and status in ('waiting', 'running')
+                    order by id asc
+                    for update
+                  )
+                  update automation_runs ar
                   set status = 'paused', updated_at = now()
-                  where organization_id = ${organization}
-                    and automation_id = ${id}
-                    and status in ('waiting', 'running')
+                  from locked l
+                  where ar.organization_id = ${organization}
+                    and ar.id = l.id
                 `)
               .pipe(Effect.orDie);
 
@@ -641,13 +650,22 @@ export const makeCrudMethods = (deps: {
                 readonly id: string;
                 readonly wake_at: Date | null;
               }>(sql`
-                  update automation_runs
-                  set status = case when wake_at is not null then 'waiting' else 'running' end,
+                  with locked as (
+                    select id
+                    from automation_runs
+                    where organization_id = ${organization}
+                      and automation_id = ${id}
+                      and status = 'paused'
+                    order by id asc
+                    for update
+                  )
+                  update automation_runs ar
+                  set status = case when ar.wake_at is not null then 'waiting' else 'running' end,
                     updated_at = now()
-                  where organization_id = ${organization}
-                    and automation_id = ${id}
-                    and status = 'paused'
-                  returning id, current_step_id, wake_at
+                  from locked l
+                  where ar.organization_id = ${organization}
+                    and ar.id = l.id
+                  returning ar.id, ar.current_step_id, ar.wake_at
                 `)
               .pipe(Effect.orDie);
 
@@ -745,6 +763,7 @@ export const makeCrudMethods = (deps: {
                     where ar.organization_id = ${organization}
                       and ar.automation_id = ${id}
                       and ar.status in ('running', 'waiting', 'paused')
+                    order by ar.id asc
                     for update
                   ),
                   deleted_waits as (
@@ -752,6 +771,18 @@ export const makeCrudMethods = (deps: {
                     using doomed d
                     where arw.organization_id = ${organization}
                       and arw.run_id = d.id
+                  ),
+                  skipped_steps as (
+                    update automation_run_steps ars
+                    set status = 'skipped',
+                      detail = 'Automation was archived.',
+                      executed_at = now()
+                    from doomed d
+                    where ars.organization_id = ${organization}
+                      and ars.run_id = d.id
+                      and ars.step_id = d.current_step_id
+                      and ars.status = 'waiting'
+                      and d.had_wake
                   ),
                   updated as (
                     update automation_runs ar

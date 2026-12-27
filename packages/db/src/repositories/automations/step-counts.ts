@@ -164,6 +164,8 @@ export const makeStepCountManager = (
     };
 
     const requeueStepCountChunk = (chunk: readonly PendingStepCountEntry[]) => {
+      let dropped = 0;
+
       for (const entry of chunk) {
         const key = stepCountKeyOf(
           entry.organizationId,
@@ -181,8 +183,12 @@ export const makeStepCountManager = (
           existing.exited += entry.exited;
         } else if (pendingStepCounts.size < MAX_PENDING_STEP_COUNT_ENTRIES) {
           pendingStepCounts.set(key, { ...entry });
+        } else {
+          dropped += 1;
         }
       }
+
+      return dropped;
     };
 
     const flushPendingStepCounts = flushSemaphore.withPermits(1)(
@@ -337,14 +343,21 @@ export const makeStepCountManager = (
                         ? Effect.failCause(cause)
                         : Effect.uninterruptible(
                             Effect.sync(() => {
-                              requeueStepCountChunk(chunk);
+                              const dropped = requeueStepCountChunk(chunk);
                               flushState.currentChunkRequeued = true;
+
+                              return dropped;
                             })
                           ).pipe(
-                            Effect.andThen(
-                              Effect.logWarning(
-                                "Failed to flush coalesced automation_step_counts updates"
-                              )
+                            Effect.flatMap((dropped) =>
+                              dropped > 0
+                                ? Effect.logWarning(
+                                    "Failed to flush coalesced automation_step_counts updates; dropped entries at buffer capacity",
+                                    { droppedCount: dropped }
+                                  )
+                                : Effect.logWarning(
+                                    "Failed to flush coalesced automation_step_counts updates"
+                                  )
                             )
                           )
                     )
@@ -353,15 +366,24 @@ export const makeStepCountManager = (
             })
           ).pipe(
             Effect.onInterrupt(() =>
-              Effect.sync(() => {
+              Effect.sync(() =>
                 requeueStepCountChunk(
                   batch.slice(
                     flushState.currentChunkRequeued
                       ? flushState.nextOffset + STEP_COUNT_FLUSH_CHUNK_SIZE
                       : flushState.nextOffset
                   )
-                );
-              })
+                )
+              ).pipe(
+                Effect.flatMap((dropped) =>
+                  dropped > 0
+                    ? Effect.logWarning(
+                        "Dropped automation_step_counts entries while requeuing on interruption at buffer capacity",
+                        { droppedCount: dropped }
+                      )
+                    : Effect.void
+                )
+              )
             )
           );
         })

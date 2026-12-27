@@ -256,6 +256,9 @@ export const billingAccounts = pgTable(
     highVolumeVerifiedAt: timestamp("high_volume_verified_at", {
       withTimezone: true,
     }),
+    lastWebhookOccurredAt: timestamp("last_webhook_occurred_at", {
+      withTimezone: true,
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2629,10 +2632,6 @@ export const templates = pgTable(
       table.organizationId,
       table.id
     ),
-    index("templates_organization_id_id_idx").on(
-      table.organizationId,
-      table.id
-    ),
     index("templates_published_version_idx").on(
       table.organizationId,
       table.publishedVersionId
@@ -2760,10 +2759,6 @@ export const contentBlocks = pgTable(
   },
   (table) => [
     unique("content_blocks_organization_id_id_key").on(
-      table.organizationId,
-      table.id
-    ),
-    index("content_blocks_organization_id_id_idx").on(
       table.organizationId,
       table.id
     ),
@@ -2911,9 +2906,9 @@ export const transactionalMessages = pgTable(
       table.organizationId,
       table.id
     ),
-    index("transactional_messages_organization_id_id_idx").on(
+    index("transactional_messages_org_lower_to_email_idx").on(
       table.organizationId,
-      table.id
+      sql`lower(${table.toEmail})`
     ),
     index("transactional_messages_org_status_id_idx").on(
       table.organizationId,
@@ -3921,6 +3916,23 @@ export const outboundWebhookDeliveries = pgTable(
       table.createdAt,
       table.id
     ),
+    index("outbound_webhook_deliveries_org_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    index("outbound_webhook_deliveries_org_webhook_id_idx").on(
+      table.organizationId,
+      table.webhookId,
+      table.id
+    ),
+    index("outbound_webhook_deliveries_org_status_id_idx").on(
+      table.organizationId,
+      table.status,
+      table.id
+    ),
+    index("outbound_webhook_deliveries_retention_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`${table.status} in ('delivered', 'failed')`),
     index("outbound_webhook_deliveries_status_next_retry_idx").on(
       table.status,
       table.nextRetryAt
@@ -3972,11 +3984,18 @@ export const providerWebhookDeliveries = pgTable(
       foreignColumns: [organizations.id],
       name: "provider_webhook_deliveries_org_fkey",
     }).onDelete("cascade"),
+    // WARNING: the migration narrows this to `on delete set null (provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
-      columns: [table.providerConnectionId],
-      foreignColumns: [providerConnections.id],
+      columns: [table.organizationId, table.providerConnectionId],
+      foreignColumns: [
+        providerConnections.organizationId,
+        providerConnections.id,
+      ],
       name: "provider_webhook_deliveries_conn_fkey",
     }).onDelete("set null"),
+    index("provider_webhook_deliveries_org_conn_idx")
+      .on(table.organizationId, table.providerConnectionId)
+      .where(sql`${table.providerConnectionId} is not null`),
     index("provider_webhook_deliveries_org_received_idx").on(
       table.organizationId,
       table.receivedAt,
@@ -3986,6 +4005,19 @@ export const providerWebhookDeliveries = pgTable(
       table.organizationId,
       table.status,
       table.receivedAt
+    ),
+    index("provider_webhook_deliveries_org_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    index("provider_webhook_deliveries_org_status_id_idx").on(
+      table.organizationId,
+      table.status,
+      table.id
+    ),
+    index("provider_webhook_deliveries_received_at_idx").on(
+      table.receivedAt,
+      table.id
     ),
     check(
       "provider_webhook_deliveries_provider_check",

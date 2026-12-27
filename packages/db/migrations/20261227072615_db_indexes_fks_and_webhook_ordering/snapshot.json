@@ -1,0 +1,632 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "877bef6b-e7e9-4fc1-8fb0-e870fe85cc22",
+  "prevIds": ["a20c5d9b-f022-47cf-8296-6310fbc02414"],
+  "footprints": [
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_messages",
+        "transactional_messages_organization_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_messages_organization_id_id_idx",
+        "n|idx|public.transactional_messages_organization_id_id_idx",
+        "e|idx|public.transactional_messages_organization_id_id_idx",
+        "n|rel|public.transactional_messages_organization_id_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.transactional_messages",
+        "n|sch|public",
+        "e|col|public.transactional_messages.organization_id",
+        "e|col|public.transactional_messages.id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "templates",
+        "templates_organization_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.templates_organization_id_id_idx",
+        "n|idx|public.templates_organization_id_id_idx",
+        "e|idx|public.templates_organization_id_id_idx",
+        "n|rel|public.templates_organization_id_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.templates",
+        "n|sch|public",
+        "e|col|public.templates.organization_id",
+        "e|col|public.templates.id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "content_blocks",
+        "content_blocks_organization_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.content_blocks_organization_id_id_idx",
+        "n|idx|public.content_blocks_organization_id_id_idx",
+        "e|idx|public.content_blocks_organization_id_id_idx",
+        "n|rel|public.content_blocks_organization_id_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.content_blocks",
+        "n|sch|public",
+        "e|col|public.content_blocks.organization_id",
+        "e|col|public.content_blocks.id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billing_accounts",
+        "last_webhook_occurred_at"
+      ],
+      "writes": [
+        "s|col|public.billing_accounts.last_webhook_occurred_at",
+        "n|col|public.billing_accounts.last_webhook_occurred_at",
+        "e|col|public.billing_accounts.last_webhook_occurred_at"
+      ],
+      "reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhook_deliveries",
+        "outbound_webhook_deliveries_org_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhook_deliveries_org_id_idx",
+        "n|idx|public.outbound_webhook_deliveries_org_id_idx",
+        "e|idx|public.outbound_webhook_deliveries_org_id_idx",
+        "n|rel|public.outbound_webhook_deliveries_org_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.organization_id",
+        "n|col|public.outbound_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhook_deliveries",
+        "outbound_webhook_deliveries_org_webhook_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhook_deliveries_org_webhook_id_idx",
+        "n|idx|public.outbound_webhook_deliveries_org_webhook_id_idx",
+        "e|idx|public.outbound_webhook_deliveries_org_webhook_id_idx",
+        "n|rel|public.outbound_webhook_deliveries_org_webhook_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.organization_id",
+        "n|col|public.outbound_webhook_deliveries.webhook_id",
+        "n|col|public.outbound_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhook_deliveries",
+        "outbound_webhook_deliveries_org_status_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhook_deliveries_org_status_id_idx",
+        "n|idx|public.outbound_webhook_deliveries_org_status_id_idx",
+        "e|idx|public.outbound_webhook_deliveries_org_status_id_idx",
+        "n|rel|public.outbound_webhook_deliveries_org_status_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.organization_id",
+        "n|col|public.outbound_webhook_deliveries.status",
+        "n|col|public.outbound_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhook_deliveries",
+        "outbound_webhook_deliveries_retention_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhook_deliveries_retention_idx",
+        "n|idx|public.outbound_webhook_deliveries_retention_idx",
+        "e|idx|public.outbound_webhook_deliveries_retention_idx",
+        "n|rel|public.outbound_webhook_deliveries_retention_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.created_at",
+        "n|col|public.outbound_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_webhook_deliveries",
+        "provider_webhook_deliveries_org_conn_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_webhook_deliveries_org_conn_idx",
+        "n|idx|public.provider_webhook_deliveries_org_conn_idx",
+        "e|idx|public.provider_webhook_deliveries_org_conn_idx",
+        "n|rel|public.provider_webhook_deliveries_org_conn_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.organization_id",
+        "n|col|public.provider_webhook_deliveries.provider_connection_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_webhook_deliveries",
+        "provider_webhook_deliveries_org_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_webhook_deliveries_org_id_idx",
+        "n|idx|public.provider_webhook_deliveries_org_id_idx",
+        "e|idx|public.provider_webhook_deliveries_org_id_idx",
+        "n|rel|public.provider_webhook_deliveries_org_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.organization_id",
+        "n|col|public.provider_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_webhook_deliveries",
+        "provider_webhook_deliveries_org_status_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_webhook_deliveries_org_status_id_idx",
+        "n|idx|public.provider_webhook_deliveries_org_status_id_idx",
+        "e|idx|public.provider_webhook_deliveries_org_status_id_idx",
+        "n|rel|public.provider_webhook_deliveries_org_status_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.organization_id",
+        "n|col|public.provider_webhook_deliveries.status",
+        "n|col|public.provider_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_webhook_deliveries",
+        "provider_webhook_deliveries_received_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_webhook_deliveries_received_at_idx",
+        "n|idx|public.provider_webhook_deliveries_received_at_idx",
+        "e|idx|public.provider_webhook_deliveries_received_at_idx",
+        "n|rel|public.provider_webhook_deliveries_received_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.received_at",
+        "n|col|public.provider_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_messages",
+        "transactional_messages_org_lower_to_email_idx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_messages_org_lower_to_email_idx",
+        "n|idx|public.transactional_messages_org_lower_to_email_idx",
+        "e|idx|public.transactional_messages_org_lower_to_email_idx",
+        "n|rel|public.transactional_messages_org_lower_to_email_idx"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.organization_id"
+      ]
+    },
+    {
+      "statementType": "recreate_fk",
+      "statementTarget": ["table", "public", "provider_webhook_deliveries"],
+      "writes": [
+        "s|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey",
+        "n|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey",
+        "e|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey",
+        "n|con|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.organization_id",
+        "n|col|public.provider_webhook_deliveries.provider_connection_id",
+        "n|col|public.provider_connections.organization_id",
+        "n|col|public.provider_connections.id",
+        "e|uniqueness|public.provider_connections.id.organization_id"
+      ],
+      "sqlHash": "06253389cd0e4d06"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_accounts",
+        "name": "last_webhook_occurred_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_org_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_org_webhook_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "webhook_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_org_status_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_retention_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"status\" in ('delivered', 'failed')",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_org_conn_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "provider_connection_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"provider_connection_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_org_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_org_status_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_received_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "received_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_org_lower_to_email_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "lower(\"to_email\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"templates_organization_id_id_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"transactional_messages_organization_id_id_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"content_blocks_organization_id_id_idx\"]"
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"public\",\"provider_webhook_deliveries\",\"provider_webhook_deliveries_conn_fkey\"]",
+      "set": {
+        "columns": ["organization_id", "provider_connection_id"],
+        "columnsTo": ["organization_id", "id"]
+      }
+    }
+  ]
+}

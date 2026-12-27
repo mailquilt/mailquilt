@@ -1169,6 +1169,55 @@ export const makeBillingUsageFlusher = (deps: {
         });
       });
 
+    const bufferPendingUsage = (
+      entry: PendingUsageDelta,
+      key: string,
+      organizationId: OrganizationId,
+      delta: number,
+      now: DateTime.Utc
+    ) =>
+      Effect.gen(function* storePendingUsage() {
+        const tryMergePending = () => {
+          const existing = pendingUsage.get(key);
+
+          if (existing === undefined) {
+            return false;
+          }
+
+          existing.delta += delta;
+
+          if (DateTime.isGreaterThan(now, existing.latestNow)) {
+            existing.latestNow = now;
+          }
+
+          return true;
+        };
+
+        if (tryMergePending()) {
+          return Option.none<BillingUsageAlert>();
+        }
+
+        if (pendingUsage.size >= MAX_PENDING_USAGE_ENTRIES) {
+          yield* flushPendingUsage;
+
+          if (tryMergePending()) {
+            return Option.none<BillingUsageAlert>();
+          }
+
+          if (pendingUsage.size >= MAX_PENDING_USAGE_ENTRIES) {
+            return yield* recordAcceptedSendsForOrgDirect(
+              organizationId,
+              delta,
+              now
+            );
+          }
+        }
+
+        pendingUsage.set(key, entry);
+
+        return Option.none<BillingUsageAlert>();
+      });
+
     const recordAcceptedSendsForOrg = (
       organizationId: OrganizationId,
       count: number,
@@ -1257,36 +1306,24 @@ export const makeBillingUsageFlusher = (deps: {
           snapshot.periodStart
         );
 
-        const existing = pendingUsage.get(key);
-
-        if (existing !== undefined) {
-          existing.delta += delta;
-
-          if (DateTime.isGreaterThan(now, existing.latestNow)) {
-            existing.latestNow = now;
-          }
-
-          return Option.none<BillingUsageAlert>();
-        }
-
-        if (pendingUsage.size >= MAX_PENDING_USAGE_ENTRIES) {
-          yield* flushPendingUsage;
-        }
-
-        pendingUsage.set(key, {
-          accountRow: snapshot.accountRow,
-          billingAccountId: snapshot.billingAccountId,
-          delta,
-          latestNow: now,
-          limits: snapshot.limits,
+        return yield* bufferPendingUsage(
+          {
+            accountRow: snapshot.accountRow,
+            billingAccountId: snapshot.billingAccountId,
+            delta,
+            latestNow: now,
+            limits: snapshot.limits,
+            organizationId,
+            organizationName: snapshot.organizationName,
+            periodEnd: snapshot.periodEnd,
+            periodStart: snapshot.periodStart,
+            plan: snapshot.plan,
+          },
+          key,
           organizationId,
-          organizationName: snapshot.organizationName,
-          periodEnd: snapshot.periodEnd,
-          periodStart: snapshot.periodStart,
-          plan: snapshot.plan,
-        });
-
-        return Option.none<BillingUsageAlert>();
+          delta,
+          now
+        );
       });
 
     return {

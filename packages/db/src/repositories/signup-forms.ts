@@ -40,7 +40,7 @@ import type {
   SignupFormSpamProtection,
   TypedContactFieldValue,
 } from "@repo/domain";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -172,6 +172,9 @@ const resolveConfiguredFieldsAndLists = (
         ? []
         : yield* db
             .select({
+              confirmationBody: lists.confirmationBody,
+              confirmationButtonLabel: lists.confirmationButtonLabel,
+              confirmationSubject: lists.confirmationSubject,
               doubleOptIn: lists.doubleOptIn,
               id: lists.id,
               name: lists.name,
@@ -206,6 +209,7 @@ const resolveConfiguredFieldsAndLists = (
     }
 
     return {
+      additionalListById: listById,
       fieldByKey,
       resolvedAdditionalLists,
       resolvedFields,
@@ -399,6 +403,7 @@ const validateSignupFormChanges = (
             inArray(lists.id, [...changes.additionalListIds])
           )
         )
+        .orderBy(asc(lists.id))
         .for("key share")
         .pipe(Effect.orDie);
 
@@ -480,9 +485,10 @@ const buildSignupFormUpdateValues = (changes: SignupFormChanges) => {
 };
 
 const subscribeTargetsWithArtifact = (input: {
-  readonly artifactPayload: ConsentArtifactPayload;
+  readonly artifactPayloadByListId: ReadonlyMap<string, ConsentArtifactPayload>;
   readonly contactId: string;
   readonly db: EffectPgDatabase;
+  readonly defaultArtifactPayload: ConsentArtifactPayload;
   readonly onPending: (
     pending: PendingSignupSubscription
   ) => Effect.Effect<void>;
@@ -503,7 +509,7 @@ const subscribeTargetsWithArtifact = (input: {
       input.random
     );
 
-    let artifactId: string | null = null;
+    const artifactIdByListId = new Map<string, string>();
     let insertedAny = false;
 
     for (const target of input.targetLists) {
@@ -532,12 +538,18 @@ const subscribeTargetsWithArtifact = (input: {
 
       insertedAny = true;
 
-      artifactId ??= yield* recordConsentArtifact(
-        input.db,
-        input.random,
-        input.organizationId,
-        input.artifactPayload
-      );
+      let artifactId = artifactIdByListId.get(target.id);
+
+      if (artifactId === undefined) {
+        artifactId = yield* recordConsentArtifact(
+          input.db,
+          input.random,
+          input.organizationId,
+          input.artifactPayloadByListId.get(target.id) ??
+            input.defaultArtifactPayload
+        );
+        artifactIdByListId.set(target.id, artifactId);
+      }
 
       yield* input.db
         .insert(contactConsentEvents)
@@ -896,20 +908,55 @@ export const SignupFormsLive = Layer.effect(
                 extras?.selectedAdditionalListIds
               );
 
+              const artifactPayloadByListId = new Map<
+                string,
+                ConsentArtifactPayload
+              >([[listId, artifactPayload]]);
+
+              const selectedAdditionalLists =
+                resolved.resolvedAdditionalLists.filter((item) =>
+                  selectedAdditionalSet.has(item.id)
+                );
+
+              for (const item of selectedAdditionalLists) {
+                const additionalRow = resolved.additionalListById.get(item.id);
+
+                if (additionalRow === undefined) {
+                  continue;
+                }
+
+                artifactPayloadByListId.set(
+                  item.id,
+                  buildSignupArtifactPayload({
+                    confirmationBody: additionalRow.confirmationBody,
+                    confirmationButtonLabel:
+                      additionalRow.confirmationButtonLabel,
+                    confirmationSubject: additionalRow.confirmationSubject,
+                    consentText: list.consentText,
+                    doubleOptIn: additionalRow.doubleOptIn,
+                    legalFooter: list.legalFooter,
+                    listId: item.id,
+                    listName: additionalRow.name,
+                    recipientLocale: list.recipientLocale,
+                    resolvedAdditionalLists: resolved.resolvedAdditionalLists,
+                    resolvedFields: resolved.resolvedFields,
+                  })
+                );
+              }
+
               const targetLists = [
                 { doubleOptIn: list.doubleOptIn, id: listId },
-                ...resolved.resolvedAdditionalLists
-                  .filter((item) => selectedAdditionalSet.has(item.id))
-                  .map((item) => ({
-                    doubleOptIn: item.doubleOptIn,
-                    id: item.id,
-                  })),
+                ...selectedAdditionalLists.map((item) => ({
+                  doubleOptIn: item.doubleOptIn,
+                  id: item.id,
+                })),
               ];
 
               const insertedAny = yield* subscribeTargetsWithArtifact({
-                artifactPayload,
+                artifactPayloadByListId,
                 contactId: contact.id,
                 db,
+                defaultArtifactPayload: artifactPayload,
                 onPending,
                 onSubscribed,
                 organizationId,

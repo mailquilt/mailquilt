@@ -21,17 +21,7 @@ import {
   newSubscriptionId,
   newTagId,
 } from "@repo/domain";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -1005,6 +995,8 @@ export const makeBatchProcessingMethods = ({
 
   const resolveEligibleSubscribedContactIds = (
     organization: OrganizationId,
+    importId: ContactImportId,
+    mapping: ContactImportMapping,
     mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
     contactByLowerEmail: ReadonlyMap<
       string,
@@ -1034,7 +1026,7 @@ export const makeBatchProcessingMethods = ({
         return [];
       }
 
-      // WARNING: enforce cross-batch monotonic precedence so Contacts with any non-manual suppression (hard-bounce, soft-bounce, complaint, unsubscribed) are never re-subscribed while keeping manual suppressions unchanged.
+      // WARNING: enforce cross-batch monotonic precedence so Contacts with any persisted suppression (including manual) are never re-subscribed or queued for confirmation emails.
       const persistedSuppressions = yield* db
         .select({
           lowerEmail: sql<string>`lower(${suppressions.email})`,
@@ -1043,8 +1035,7 @@ export const makeBatchProcessingMethods = ({
         .where(
           and(
             eq(suppressions.organizationId, organization),
-            inArray(sql`lower(${suppressions.email})`, candidateLowerEmails),
-            ne(suppressions.reason, "manual")
+            inArray(sql`lower(${suppressions.email})`, candidateLowerEmails)
           )
         )
         .pipe(Effect.orDie);
@@ -1052,6 +1043,24 @@ export const makeBatchProcessingMethods = ({
       const suppressedLowerEmails = new Set(
         persistedSuppressions.map((row) => row.lowerEmail)
       );
+
+      const { rows: priorDisqualifiedRows } = yield* db
+        .execute<{ readonly lowerEmail: string }>(sql`
+          select distinct lower(trim(${EMAIL_TRIM_CHARS} from (r.values ->> (${mapping.emailColumn}::int)))) as "lowerEmail"
+          from contact_import_rows as r
+          where r.organization_id = ${organization}
+            and r.import_id = ${importId}
+            and r.disposition in ('non_subscribed', 'unsubscribed', 'opted_out', 'hard_bounce', 'complaint')
+            and lower(trim(${EMAIL_TRIM_CHARS} from (r.values ->> (${mapping.emailColumn}::int)))) in (${sql.join(
+              candidateLowerEmails.map((email) => sql`${email}`),
+              sql`, `
+            )})
+        `)
+        .pipe(Effect.orDie);
+
+      for (const row of priorDisqualifiedRows) {
+        suppressedLowerEmails.add(row.lowerEmail);
+      }
 
       const eligibleContactIds: string[] = [];
 
@@ -1072,6 +1081,8 @@ export const makeBatchProcessingMethods = ({
 
   const subscribeBatchContacts = (
     organization: OrganizationId,
+    importId: ContactImportId,
+    mapping: ContactImportMapping,
     targetLists: readonly {
       readonly doubleOptIn: boolean;
       readonly id: string;
@@ -1093,6 +1104,8 @@ export const makeBatchProcessingMethods = ({
       // WARNING: Opted-out Contacts, non-subscribed/unsubscribed/suppressed rows are never subscribed by an import; existing Subscriptions (including unsubscribed) are preserved by ON CONFLICT DO NOTHING.
       const eligibleContactIds = yield* resolveEligibleSubscribedContactIds(
         organization,
+        importId,
+        mapping,
         mergedByLowerEmail,
         contactByLowerEmail,
         suppressionsByLowerEmail
@@ -1264,57 +1277,138 @@ export const makeBatchProcessingMethods = ({
         return emptyPending;
       }
 
-      const { rows } = yield* db
-        .execute<{ readonly contactId: string; readonly listId: string }>(sql`
-          select distinct
-            s.contact_id as "contactId",
-            s.list_id as "listId"
-          from contact_import_rows as r
-          inner join contacts as c
-            on c.organization_id = ${organization}
-           and lower(c.email) = lower(trim(${EMAIL_TRIM_CHARS} from (r.values ->> (${mapping.emailColumn}::int))))
-          inner join subscriptions as s
-            on s.organization_id = ${organization}
-           and s.contact_id = c.id
-           and s.list_id in (${sql.join(
-             listIds.map((listId) => sql`${listId}`),
-             sql`, `
-           )})
-           and s.status = 'pending'
-           and s.consent_source is null
-           and s.created_at >= ${createdSince.toISOString()}::timestamptz
-          where r.organization_id = ${organization}
-            and r.import_id = ${importId}
-            and r.disposition = 'subscribed'
-            and not exists (
-              select 1 from contact_import_skipped_rows as sr
-              where sr.organization_id = ${organization}
-                and sr.import_id = ${importId}
-                and sr.row_number = r.row_number
-            )
-            and exists (
-              select 1 from contact_consent_events as e
-              where e.organization_id = s.organization_id
-                and e.contact_id = s.contact_id
-                and e.list_id = s.list_id
-                and e.action = 'subscribed'
-                and e.source = 'import'
-                and e.occurred_at >= ${createdSince.toISOString()}::timestamptz
-            )
-            and c.opted_out_at is null
-            and not exists (
-              select 1 from suppressions as x
-              where x.organization_id = ${organization}
-                and lower(x.email) = lower(c.email)
-            )
-          order by s.list_id asc, s.contact_id asc
-        `)
-        .pipe(Effect.orDie);
+      const SURVIVING_PENDING_SCAN_CHUNK_SIZE = 2000;
 
-      return rows.map((row) => ({
-        contactId: ContactIdSchema.make(row.contactId),
-        listId: ListIdSchema.make(row.listId),
-      }));
+      const listIdList = sql.join(
+        listIds.map((listId) => sql`${listId}`),
+        sql`, `
+      );
+
+      const createdSinceIso = createdSince.toISOString();
+      const seenPairs = new Set<string>();
+      const surviving: PendingSubscription[] = [];
+      let afterRowNumber = 0;
+
+      for (;;) {
+        const { rows } = yield* db
+          .execute<{
+            readonly matches: readonly {
+              readonly contactId: string;
+              readonly listId: string;
+            }[];
+            readonly maxRowNumber: number | null;
+            readonly scannedCount: number;
+          }>(sql`
+            with scanned as (
+              select r.row_number, r.disposition, r.values
+              from contact_import_rows as r
+              where r.organization_id = ${organization}
+                and r.import_id = ${importId}
+                and r.row_number > ${afterRowNumber}
+              order by r.row_number asc
+              limit ${SURVIVING_PENDING_SCAN_CHUNK_SIZE}
+            ),
+            bounds as (
+              select count(*)::int as "scannedCount", max(row_number)::int as "maxRowNumber"
+              from scanned
+            ),
+            matches as (
+              select distinct
+                s.contact_id as "contactId",
+                s.list_id as "listId"
+              from scanned as r
+              inner join contacts as c
+                on c.organization_id = ${organization}
+               and lower(c.email) = lower(trim(${EMAIL_TRIM_CHARS} from (r.values ->> (${mapping.emailColumn}::int))))
+              inner join subscriptions as s
+                on s.organization_id = ${organization}
+               and s.contact_id = c.id
+               and s.list_id in (${listIdList})
+               and s.status = 'pending'
+               and s.consent_source is null
+               and s.created_at >= ${createdSinceIso}::timestamptz
+              where r.disposition = 'subscribed'
+                and not exists (
+                  select 1 from contact_import_skipped_rows as sr
+                  where sr.organization_id = ${organization}
+                    and sr.import_id = ${importId}
+                    and sr.row_number = r.row_number
+                )
+                and exists (
+                  select 1 from contact_consent_events as e
+                  where e.organization_id = s.organization_id
+                    and e.contact_id = s.contact_id
+                    and e.list_id = s.list_id
+                    and e.action = 'subscribed'
+                    and e.source = 'import'
+                    and e.occurred_at >= ${createdSinceIso}::timestamptz
+                )
+                and c.opted_out_at is null
+                and not exists (
+                  select 1 from suppressions as x
+                  where x.organization_id = ${organization}
+                    and lower(x.email) = lower(c.email)
+                )
+            )
+            select
+              b."scannedCount",
+              b."maxRowNumber",
+              coalesce(
+                (
+                  select jsonb_agg(
+                    jsonb_build_object(
+                      'contactId', m."contactId",
+                      'listId', m."listId"
+                    )
+                  )
+                  from matches as m
+                ),
+                '[]'::jsonb
+              ) as matches
+            from bounds as b
+          `)
+          .pipe(Effect.orDie);
+
+        const [chunk] = rows;
+
+        if (chunk === undefined || chunk.maxRowNumber === null) {
+          break;
+        }
+
+        for (const match of chunk.matches) {
+          const pairKey = `${match.listId}\0${match.contactId}`;
+
+          if (seenPairs.has(pairKey)) {
+            continue;
+          }
+
+          seenPairs.add(pairKey);
+          surviving.push({
+            contactId: ContactIdSchema.make(match.contactId),
+            listId: ListIdSchema.make(match.listId),
+          });
+        }
+
+        afterRowNumber = chunk.maxRowNumber;
+
+        if (chunk.scannedCount < SURVIVING_PENDING_SCAN_CHUNK_SIZE) {
+          break;
+        }
+      }
+
+      surviving.sort((a, b) => {
+        if (a.listId !== b.listId) {
+          return a.listId < b.listId ? -1 : 1;
+        }
+
+        if (a.contactId !== b.contactId) {
+          return a.contactId < b.contactId ? -1 : 1;
+        }
+
+        return 0;
+      });
+
+      return surviving;
     });
 
   const enqueueFinalBatchConfirmations = (params: {
@@ -1784,6 +1878,8 @@ export const makeBatchProcessingMethods = ({
 
                   const subscribed = yield* subscribeBatchContacts(
                     organization,
+                    id,
+                    mapping,
                     targetLists,
                     mergedByLowerEmail,
                     contactByLowerEmail,

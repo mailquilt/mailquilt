@@ -615,7 +615,8 @@ export const makeSendMethods = (deps: {
                   ? input.providerMessageId
                   : null;
 
-              const enteredDelta = run.status === "exited" ? 0 : 1;
+              const enteredDelta =
+                run.status === "exited" || run.status === "failed" ? 0 : 1;
 
               const { rows: sentResultRows } = yield* (
                 coalesceStepCounts
@@ -628,6 +629,7 @@ export const makeSendMethods = (deps: {
                           where organization_id = ${organization}
                             and run_id = ${input.runId}
                             and step_id = ${input.stepId}
+                            and status = 'waiting'
                         ),
                         inserted_delivery as (
                           insert into automation_deliveries (
@@ -708,6 +710,7 @@ export const makeSendMethods = (deps: {
                           where organization_id = ${organization}
                             and run_id = ${input.runId}
                             and step_id = ${input.stepId}
+                            and status = 'waiting'
                         ),
                         inserted_delivery as (
                           insert into automation_deliveries (

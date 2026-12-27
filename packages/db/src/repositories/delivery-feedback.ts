@@ -320,15 +320,17 @@ const isCandidateMarkedForKind = (
   candidate: ConfirmationTargetCandidate,
   kind: ProviderFeedbackKind
 ) => {
+  if (kind === "soft-bounce") {
+    return (
+      candidate.softBounced || candidate.hardBounced || candidate.complained
+    );
+  }
+
   if (kind === "hard-bounce") {
-    return candidate.hardBounced;
+    return candidate.hardBounced || candidate.complained;
   }
 
-  if (kind === "complaint") {
-    return candidate.complained;
-  }
-
-  return candidate.softBounced;
+  return candidate.complained;
 };
 
 const resolveItemList = (
@@ -340,7 +342,26 @@ const resolveItemList = (
   >
 ) => {
   const resolved: ResolvedFeedbackItem[] = [];
-  const assignedConfirmationKeys = new Set<string>();
+
+  const assignedByMessageId = new Map<
+    string,
+    {
+      complained: boolean;
+      hardBounced: boolean;
+      softBounced: boolean;
+    }
+  >();
+
+  const effectiveCandidateState = (candidate: ConfirmationTargetCandidate) => {
+    const assigned = assignedByMessageId.get(candidate.providerMessageId);
+
+    return {
+      complained: candidate.complained || (assigned?.complained ?? false),
+      hardBounced: candidate.hardBounced || (assigned?.hardBounced ?? false),
+      providerMessageId: candidate.providerMessageId,
+      softBounced: candidate.softBounced || (assigned?.softBounced ?? false),
+    };
+  };
 
   for (const { feedback } of freshItems) {
     if ("target" in feedback) {
@@ -380,16 +401,28 @@ const resolveItemList = (
           const chosen =
             candidates.find(
               (candidate) =>
-                !isCandidateMarkedForKind(candidate, kind) &&
-                !assignedConfirmationKeys.has(
-                  `${kind}\0${candidate.providerMessageId}`
+                !isCandidateMarkedForKind(
+                  effectiveCandidateState(candidate),
+                  kind
                 )
             ) ?? candidates[0];
 
           if (chosen !== undefined) {
-            assignedConfirmationKeys.add(
-              `${kind}\0${chosen.providerMessageId}`
-            );
+            const state = assignedByMessageId.get(chosen.providerMessageId) ?? {
+              complained: false,
+              hardBounced: false,
+              softBounced: false,
+            };
+
+            if (kind === "complaint") {
+              state.complained = true;
+            } else if (kind === "hard-bounce") {
+              state.hardBounced = true;
+            } else {
+              state.softBounced = true;
+            }
+
+            assignedByMessageId.set(chosen.providerMessageId, state);
             resolved.push({
               expectedRecipient,
               kind,
@@ -2147,12 +2180,12 @@ export const DeliveryFeedbackLive = Layer.effect(
           return false;
         }
 
-        yield* upsertSuppression(db, random, organization, {
+        const upsertedIds = yield* upsertSuppression(db, random, organization, {
           email: normalizedEmail,
           reason: "unsubscribed",
         });
 
-        return true;
+        return upsertedIds.length > 0;
       });
 
     const resolveExistingContactId = (

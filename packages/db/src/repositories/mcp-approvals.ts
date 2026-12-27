@@ -14,6 +14,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
+import { requireActingRole } from "../helpers/require-acting-role.ts";
 import { mcpApprovalRequests } from "../schema.ts";
 
 const payloadCodec = makeJsonbCodec(McpApprovalPayloadSchema);
@@ -141,35 +142,53 @@ export const McpApprovalsLive = Layer.effect(
 
     return {
       claimForApproval: ({ decidedByUserId, id, note, now }) =>
-        Effect.gen(function* claimApproval() {
-          const organizationId = yield* currentOrganizationId;
-          const nowDate = DateTime.toDateUtc(now);
+        db
+          .transaction(() =>
+            Effect.gen(function* claimApproval() {
+              const organizationId = yield* currentOrganizationId;
+              const nowDate = DateTime.toDateUtc(now);
 
-          const [claimed] = yield* db
-            .update(mcpApprovalRequests)
-            .set({
-              decidedAt: nowDate,
-              decidedByUserId,
-              decisionNote: note,
-              status: "approved",
+              yield* requireActingRole(
+                db,
+                organizationId,
+                decidedByUserId,
+                "admin",
+                "share"
+              ).pipe(
+                Effect.catchTags({
+                  InsufficientRole: Effect.die,
+                  OrganizationNotFound: () =>
+                    Effect.fail(new McpApprovalNotFound()),
+                })
+              );
+
+              const [claimed] = yield* db
+                .update(mcpApprovalRequests)
+                .set({
+                  decidedAt: nowDate,
+                  decidedByUserId,
+                  decisionNote: note,
+                  status: "approved",
+                })
+                .where(
+                  and(
+                    eq(mcpApprovalRequests.organizationId, organizationId),
+                    eq(mcpApprovalRequests.id, id),
+                    eq(mcpApprovalRequests.status, "pending"),
+                    gt(mcpApprovalRequests.expiresAt, nowDate)
+                  )
+                )
+                .returning(approvalColumns)
+                .pipe(Effect.orDie);
+
+              if (claimed === undefined) {
+                return yield* inspectFailedTransition(organizationId, id, now);
+              }
+
+              return yield* toApprovalRequest(claimed, now);
             })
-            .where(
-              and(
-                eq(mcpApprovalRequests.organizationId, organizationId),
-                eq(mcpApprovalRequests.id, id),
-                eq(mcpApprovalRequests.status, "pending"),
-                gt(mcpApprovalRequests.expiresAt, nowDate)
-              )
-            )
-            .returning(approvalColumns)
-            .pipe(Effect.orDie);
-
-          if (claimed === undefined) {
-            return yield* inspectFailedTransition(organizationId, id, now);
-          }
-
-          return yield* toApprovalRequest(claimed, now);
-        }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       create: (input) =>
         Effect.gen(function* createApproval() {
@@ -253,35 +272,53 @@ export const McpApprovalsLive = Layer.effect(
         }),
 
       reject: ({ decidedByUserId, id, note, now }) =>
-        Effect.gen(function* rejectApproval() {
-          const organizationId = yield* currentOrganizationId;
-          const nowDate = DateTime.toDateUtc(now);
+        db
+          .transaction(() =>
+            Effect.gen(function* rejectApproval() {
+              const organizationId = yield* currentOrganizationId;
+              const nowDate = DateTime.toDateUtc(now);
 
-          const [rejected] = yield* db
-            .update(mcpApprovalRequests)
-            .set({
-              decidedAt: nowDate,
-              decidedByUserId,
-              decisionNote: note,
-              status: "rejected",
+              yield* requireActingRole(
+                db,
+                organizationId,
+                decidedByUserId,
+                "admin",
+                "share"
+              ).pipe(
+                Effect.catchTags({
+                  InsufficientRole: Effect.die,
+                  OrganizationNotFound: () =>
+                    Effect.fail(new McpApprovalNotFound()),
+                })
+              );
+
+              const [rejected] = yield* db
+                .update(mcpApprovalRequests)
+                .set({
+                  decidedAt: nowDate,
+                  decidedByUserId,
+                  decisionNote: note,
+                  status: "rejected",
+                })
+                .where(
+                  and(
+                    eq(mcpApprovalRequests.organizationId, organizationId),
+                    eq(mcpApprovalRequests.id, id),
+                    eq(mcpApprovalRequests.status, "pending"),
+                    gt(mcpApprovalRequests.expiresAt, nowDate)
+                  )
+                )
+                .returning(approvalColumns)
+                .pipe(Effect.orDie);
+
+              if (rejected === undefined) {
+                return yield* inspectFailedTransition(organizationId, id, now);
+              }
+
+              return yield* toApprovalRequest(rejected, now);
             })
-            .where(
-              and(
-                eq(mcpApprovalRequests.organizationId, organizationId),
-                eq(mcpApprovalRequests.id, id),
-                eq(mcpApprovalRequests.status, "pending"),
-                gt(mcpApprovalRequests.expiresAt, nowDate)
-              )
-            )
-            .returning(approvalColumns)
-            .pipe(Effect.orDie);
-
-          if (rejected === undefined) {
-            return yield* inspectFailedTransition(organizationId, id, now);
-          }
-
-          return yield* toApprovalRequest(rejected, now);
-        }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
     };
   })
 );

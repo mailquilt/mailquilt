@@ -141,6 +141,43 @@ export const buildCurrentOrgUsagePayload = (input: {
   };
 };
 
+const loadAccountWideAlerts = (
+  db: EffectPgDatabase,
+  billingAccountId: string,
+  periodStart: Date,
+  orgAlert80: DateTime.Utc | null,
+  orgAlert100: DateTime.Utc | null
+) =>
+  Effect.gen(function* readAccountWideAlerts() {
+    if (orgAlert80 !== null && orgAlert100 !== null) {
+      return { orgAlert100, orgAlert80 };
+    }
+
+    const { rows: accountAlertRows } = yield* db
+      .execute<{
+        readonly alert_100_sent_at: Date | null;
+        readonly alert_80_sent_at: Date | null;
+      }>(sql`
+        select
+          max(alert_80_sent_at) as alert_80_sent_at,
+          max(alert_100_sent_at) as alert_100_sent_at
+        from billing_usage_periods
+        where billing_account_id = ${billingAccountId}
+          and period_start = ${periodStart}
+      `)
+      .pipe(Effect.orDie);
+
+    const [accountAlertRow] = accountAlertRows;
+
+    return {
+      orgAlert100:
+        orgAlert100 ??
+        toNullableUtc(accountAlertRow?.alert_100_sent_at ?? null),
+      orgAlert80:
+        orgAlert80 ?? toNullableUtc(accountAlertRow?.alert_80_sent_at ?? null),
+    };
+  });
+
 export const makeBillingAccountMethods = (deps: {
   readonly coalesceUsage: boolean;
   readonly db: EffectPgDatabase;
@@ -465,12 +502,17 @@ export const makeBillingAccountMethods = (deps: {
                 transactionalBodyRetentionDays: 30,
               }).pipe(Effect.orDie);
 
-              usageFlusher.invalidateAccountCache(account.id);
-
-              return created;
+              return { accountId: account.id, created };
             })
           )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+          .pipe(
+            Effect.map(({ accountId, created }) => {
+              usageFlusher.invalidateAccountCache(accountId);
+
+              return created;
+            }),
+            Effect.catchTag("SqlError", Effect.die)
+          ),
 
       forCurrentOrganization: (now: DateTime.Utc, actingUserId: UserId) =>
         Effect.gen(function* readCurrentOrgBilling() {
@@ -566,11 +608,18 @@ export const makeBillingAccountMethods = (deps: {
           const periodStartUtc = DateTime.fromDateUnsafe(period.periodStart);
           const periodEndUtc = DateTime.fromDateUnsafe(period.periodEnd);
 
-          const orgAlert80 = toNullableUtc(orgUsageRow?.alert80SentAt ?? null);
-
-          const orgAlert100 = toNullableUtc(
-            orgUsageRow?.alert100SentAt ?? null
-          );
+          const { orgAlert100, orgAlert80 } = isBillingAccountOwner
+            ? yield* loadAccountWideAlerts(
+                db,
+                joined.account.id,
+                period.periodStart,
+                toNullableUtc(orgUsageRow?.alert80SentAt ?? null),
+                toNullableUtc(orgUsageRow?.alert100SentAt ?? null)
+              )
+            : {
+                orgAlert100: toNullableUtc(orgUsageRow?.alert100SentAt ?? null),
+                orgAlert80: toNullableUtc(orgUsageRow?.alert80SentAt ?? null),
+              };
 
           const showMultiOrgBreakdown =
             account.plan === "agency" ||
@@ -895,12 +944,19 @@ export const makeBillingAccountMethods = (deps: {
                   organizationReadOnly: false,
                 }).pipe(Effect.orDie);
 
-                usageFlusher.invalidateAccountCache(updated.id);
-
                 return Option.some(decoded);
               })
             )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
+            .pipe(
+              Effect.tap((result) =>
+                Effect.sync(() => {
+                  if (Option.isSome(result)) {
+                    usageFlusher.invalidateAccountCache(result.value.id);
+                  }
+                })
+              ),
+              Effect.catchTag("SqlError", Effect.die)
+            );
         }),
 
       requestHighVolumeVerification: (now: DateTime.Utc) =>
@@ -1063,12 +1119,17 @@ export const makeBillingAccountMethods = (deps: {
                 organizationReadOnly: false,
               }).pipe(Effect.orDie);
 
-              usageFlusher.invalidateAccountCache(input.billingAccountId);
-
               return decodedAccount;
             })
           )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                usageFlusher.invalidateAccountCache(input.billingAccountId);
+              })
+            ),
+            Effect.catchTag("SqlError", Effect.die)
+          ),
 
       listAll: (now: DateTime.Utc) =>
         Effect.gen(function* listAllBillingAccounts() {
@@ -1133,11 +1194,11 @@ export const makeBillingAccountMethods = (deps: {
             });
           }
 
-          const pairList = sql.join(
-            periodPairs.map(
-              (pair) => sql`(${pair.accountId}, ${pair.periodStart})`
-            ),
-            sql`, `
+          const pairPayload = JSON.stringify(
+            periodPairs.map((pair) => ({
+              billing_account_id: pair.accountId,
+              period_start: pair.periodStart.toISOString(),
+            }))
           );
 
           const usageResult = yield* db
@@ -1146,11 +1207,16 @@ export const makeBillingAccountMethods = (deps: {
               readonly total: string | number | null;
             }>(sql`
             select
-              billing_account_id,
-              coalesce(sum(sent_count), 0)::bigint as total
-            from billing_usage_periods
-            where (billing_account_id, period_start) in (${pairList})
-            group by billing_account_id
+              bup.billing_account_id,
+              coalesce(sum(bup.sent_count), 0)::bigint as total
+            from billing_usage_periods as bup
+            inner join jsonb_to_recordset(${pairPayload}::jsonb) as x(
+              billing_account_id text,
+              period_start text
+            )
+              on bup.billing_account_id = x.billing_account_id
+             and bup.period_start = x.period_start::timestamptz
+            group by bup.billing_account_id
           `)
             .pipe(Effect.orDie);
 
@@ -1208,6 +1274,33 @@ export const makeBillingAccountMethods = (deps: {
                   [billingAccountId],
                   nowDate
                 );
+              } else if (
+                updated.status === "active" ||
+                updated.status === "past_due"
+              ) {
+                const updatedPlan = yield* decodePlan(updated.plan).pipe(
+                  Effect.orDie
+                );
+
+                const limit = organizationLimitFor(
+                  updatedPlan,
+                  updated.extraOrganizations,
+                  updated.status
+                );
+
+                const orgRows = yield* db
+                  .select({ id: organizations.id })
+                  .from(organizations)
+                  .where(eq(organizations.billingAccountId, updated.id))
+                  .orderBy(asc(organizations.createdAt), asc(organizations.id))
+                  .pipe(Effect.orDie);
+
+                if (orgRows.length > limit) {
+                  yield* shared.pauseActiveSendsForOrganizations(
+                    orgRows.slice(limit).map((row) => row.id),
+                    nowDate
+                  );
+                }
               }
 
               yield* shared.clearAlertsBelowNewThresholds(updated, now);
@@ -1248,12 +1341,17 @@ export const makeBillingAccountMethods = (deps: {
                 sentCount
               ).pipe(Effect.orDie);
 
-              usageFlusher.invalidateAccountCache(billingAccountId);
-
               return instanceAccount;
             })
           )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                usageFlusher.invalidateAccountCache(billingAccountId);
+              })
+            ),
+            Effect.catchTag("SqlError", Effect.die)
+          ),
 
       setHighVolumeVerified: (
         billingAccountId: BillingAccountId,
@@ -1352,12 +1450,17 @@ export const makeBillingAccountMethods = (deps: {
                 sentCount
               ).pipe(Effect.orDie);
 
-              usageFlusher.invalidateAccountCache(billingAccountId);
-
               return { account, transition };
             })
           )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                usageFlusher.invalidateAccountCache(billingAccountId);
+              })
+            ),
+            Effect.catchTag("SqlError", Effect.die)
+          ),
 
       expireTrialsAndGracePeriods: (now: DateTime.Utc) =>
         db
@@ -1421,10 +1524,6 @@ export const makeBillingAccountMethods = (deps: {
                 nowDate
               );
 
-              for (const transitionedId of transitionedIds) {
-                usageFlusher.invalidateAccountCache(transitionedId);
-              }
-
               return {
                 expiredGraceCount: expiredGrace.length,
                 expiredTrials: expiredTrials.map((row) => ({
@@ -1434,10 +1533,22 @@ export const makeBillingAccountMethods = (deps: {
                       ? null
                       : UserIdSchema.make(row.ownerUserId),
                 })),
+                transitionedIds,
               };
             })
           )
-          .pipe(Effect.orDie),
+          .pipe(
+            Effect.map(
+              ({ expiredGraceCount, expiredTrials, transitionedIds }) => {
+                for (const transitionedId of transitionedIds) {
+                  usageFlusher.invalidateAccountCache(transitionedId);
+                }
+
+                return { expiredGraceCount, expiredTrials };
+              }
+            ),
+            Effect.orDie
+          ),
 
       claimDueReadOnlyReminders: (now: DateTime.Utc) =>
         db
@@ -1461,6 +1572,7 @@ export const makeBillingAccountMethods = (deps: {
                     gt(billingAccounts.deleteAfter, nowDate)
                   )
                 )
+                .orderBy(asc(billingAccounts.id))
                 .for("no key update")
                 .pipe(Effect.orDie);
 

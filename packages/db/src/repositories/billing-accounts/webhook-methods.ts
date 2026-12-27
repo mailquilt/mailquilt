@@ -75,6 +75,43 @@ const shouldIgnoreActivationWebhook = (
   );
 };
 
+const isStaleWebhookEvent = (
+  target: RawBillingAccountRow,
+  event: { readonly occurredAt: DateTime.Utc }
+) =>
+  target.lastWebhookOccurredAt !== null &&
+  DateTime.toEpochMillis(event.occurredAt) <
+    target.lastWebhookOccurredAt.getTime();
+
+const nextWebhookOccurredAt = (
+  target: RawBillingAccountRow,
+  event: { readonly occurredAt: DateTime.Utc }
+) => {
+  const eventDate = DateTime.toDateUtc(event.occurredAt);
+
+  if (target.lastWebhookOccurredAt === null) {
+    return eventDate;
+  }
+
+  return eventDate.getTime() >= target.lastWebhookOccurredAt.getTime()
+    ? eventDate
+    : target.lastWebhookOccurredAt;
+};
+
+interface WebhookHandlerOutcome {
+  readonly invalidateAccountId: string | null;
+  readonly result: AppliedBillingWebhookResult;
+}
+
+const ignoredOutcome = () =>
+  ({
+    invalidateAccountId: null,
+    result: {
+      notification: null,
+      status: "ignored",
+    },
+  }) satisfies WebhookHandlerOutcome;
+
 export const makeBillingWebhookMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly invalidateAccountCache: (billingAccountId: string) => void;
@@ -144,11 +181,11 @@ export const makeBillingWebhookMethods = (deps: {
     nowDate: Date
   ) =>
     Effect.gen(function* applyActivation() {
-      if (shouldIgnoreActivationWebhook(target, event)) {
-        return {
-          notification: null,
-          status: "ignored",
-        } satisfies AppliedBillingWebhookResult;
+      if (
+        shouldIgnoreActivationWebhook(target, event) ||
+        isStaleWebhookEvent(target, event)
+      ) {
+        return ignoredOutcome();
       }
 
       const isFreshCheckoutActivation =
@@ -156,10 +193,7 @@ export const makeBillingWebhookMethods = (deps: {
         target.providerSubscriptionId !== event.providerSubscriptionId;
 
       if (event._tag === "checkout_completed" && !isFreshCheckoutActivation) {
-        return {
-          notification: null,
-          status: "ignored",
-        } satisfies AppliedBillingWebhookResult;
+        return ignoredOutcome();
       }
 
       const existingPlan = yield* decodePlan(target.plan).pipe(Effect.orDie);
@@ -179,6 +213,8 @@ export const makeBillingWebhookMethods = (deps: {
       const nextStatus =
         event._tag === "subscription_updated" ? target.status : "active";
 
+      const lastWebhookOccurredAt = nextWebhookOccurredAt(target, event);
+
       const [updated] = yield* db
         .update(billingAccounts)
         .set(
@@ -191,6 +227,7 @@ export const makeBillingWebhookMethods = (deps: {
                 extraOrganizations: nextAddOns.extraOrganizations,
                 extraVolumeBlocks: nextAddOns.extraVolumeBlocks,
                 graceEndsAt: null,
+                lastWebhookOccurredAt,
                 plan: nextPlan,
                 providerCustomerId: event.providerCustomerId,
                 providerSubscriptionId: event.providerSubscriptionId,
@@ -204,6 +241,7 @@ export const makeBillingWebhookMethods = (deps: {
                 extraBurstBlocks: nextAddOns.extraBurstBlocks,
                 extraOrganizations: nextAddOns.extraOrganizations,
                 extraVolumeBlocks: nextAddOns.extraVolumeBlocks,
+                lastWebhookOccurredAt,
                 plan: nextPlan,
                 providerCustomerId: event.providerCustomerId,
                 providerSubscriptionId: event.providerSubscriptionId,
@@ -256,10 +294,13 @@ export const makeBillingWebhookMethods = (deps: {
           : null;
 
       return {
-        notification: null,
-        status: "processed",
-        trialConverted,
-      } satisfies AppliedBillingWebhookResult;
+        invalidateAccountId: target.id,
+        result: {
+          notification: null,
+          status: "processed",
+          trialConverted,
+        },
+      } satisfies WebhookHandlerOutcome;
     });
 
   const applyPastDueWebhook = (
@@ -269,14 +310,18 @@ export const makeBillingWebhookMethods = (deps: {
     nowDate: Date
   ) =>
     Effect.gen(function* applyPastDue() {
-      if (isMismatchedSubscription(target, event)) {
-        return {
-          notification: null,
-          status: "ignored",
-        } satisfies AppliedBillingWebhookResult;
+      if (
+        isMismatchedSubscription(target, event) ||
+        isStaleWebhookEvent(target, event)
+      ) {
+        return ignoredOutcome();
       }
 
+      const lastWebhookOccurredAt = nextWebhookOccurredAt(target, event);
+
       if (target.status === "beta") {
+        let invalidateAccountId: string | null = null;
+
         if (target.providerSubscriptionId !== null) {
           const clampedTrialEndsAt =
             target.trialEndsAt !== null &&
@@ -287,6 +332,7 @@ export const makeBillingWebhookMethods = (deps: {
           yield* db
             .update(billingAccounts)
             .set({
+              lastWebhookOccurredAt,
               providerCustomerId:
                 event.providerCustomerId ?? target.providerCustomerId,
               providerSubscriptionId: null,
@@ -296,20 +342,20 @@ export const makeBillingWebhookMethods = (deps: {
             .where(eq(billingAccounts.id, target.id))
             .pipe(Effect.orDie);
 
-          invalidateAccountCache(target.id);
+          invalidateAccountId = target.id;
         }
 
         return {
-          notification: null,
-          status: "ignored",
-        } satisfies AppliedBillingWebhookResult;
+          invalidateAccountId,
+          result: {
+            notification: null,
+            status: "ignored",
+          },
+        } satisfies WebhookHandlerOutcome;
       }
 
       if (target.status === "read_only") {
-        return {
-          notification: null,
-          status: "ignored",
-        } satisfies AppliedBillingWebhookResult;
+        return ignoredOutcome();
       }
 
       const existingGraceEndsAt =
@@ -326,6 +372,7 @@ export const makeBillingWebhookMethods = (deps: {
           betaMonthlyLimit: null,
           deleteAfter: null,
           graceEndsAt: graceEndsAtDate,
+          lastWebhookOccurredAt,
           providerCustomerId:
             event.providerCustomerId ?? target.providerCustomerId,
           providerSubscriptionId:
@@ -340,9 +387,12 @@ export const makeBillingWebhookMethods = (deps: {
 
       if (alreadyPastDue) {
         return {
-          notification: null,
-          status: "processed",
-        } satisfies AppliedBillingWebhookResult;
+          invalidateAccountId: target.id,
+          result: {
+            notification: null,
+            status: "processed",
+          },
+        } satisfies WebhookHandlerOutcome;
       }
 
       const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
@@ -350,13 +400,16 @@ export const makeBillingWebhookMethods = (deps: {
       );
 
       return {
-        notification: {
-          _tag: "payment_failed",
-          graceEndsAt: DateTime.fromDateUnsafe(graceEndsAtDate),
-          ownerEmails,
+        invalidateAccountId: target.id,
+        result: {
+          notification: {
+            _tag: "payment_failed",
+            graceEndsAt: DateTime.fromDateUnsafe(graceEndsAtDate),
+            ownerEmails,
+          },
+          status: "processed",
         },
-        status: "processed",
-      } satisfies AppliedBillingWebhookResult;
+      } satisfies WebhookHandlerOutcome;
     });
 
   const applyCanceledWebhook = (
@@ -366,14 +419,18 @@ export const makeBillingWebhookMethods = (deps: {
     nowDate: Date
   ) =>
     Effect.gen(function* applyCanceled() {
-      if (isMismatchedSubscription(target, event)) {
-        return {
-          notification: null,
-          status: "ignored",
-        } satisfies AppliedBillingWebhookResult;
+      if (
+        isMismatchedSubscription(target, event) ||
+        isStaleWebhookEvent(target, event)
+      ) {
+        return ignoredOutcome();
       }
 
+      const lastWebhookOccurredAt = nextWebhookOccurredAt(target, event);
+
       if (target.status === "beta") {
+        let invalidateAccountId: string | null = null;
+
         if (target.providerSubscriptionId !== null) {
           const clampedTrialEndsAt =
             target.trialEndsAt !== null &&
@@ -384,6 +441,7 @@ export const makeBillingWebhookMethods = (deps: {
           yield* db
             .update(billingAccounts)
             .set({
+              lastWebhookOccurredAt,
               providerCustomerId:
                 event.providerCustomerId ?? target.providerCustomerId,
               providerSubscriptionId: null,
@@ -393,13 +451,16 @@ export const makeBillingWebhookMethods = (deps: {
             .where(eq(billingAccounts.id, target.id))
             .pipe(Effect.orDie);
 
-          invalidateAccountCache(target.id);
+          invalidateAccountId = target.id;
         }
 
         return {
-          notification: null,
-          status: "ignored",
-        } satisfies AppliedBillingWebhookResult;
+          invalidateAccountId,
+          result: {
+            notification: null,
+            status: "ignored",
+          },
+        } satisfies WebhookHandlerOutcome;
       }
 
       const alreadyReadOnly =
@@ -409,9 +470,12 @@ export const makeBillingWebhookMethods = (deps: {
 
       if (alreadyReadOnly) {
         return {
-          notification: null,
-          status: "processed",
-        } satisfies AppliedBillingWebhookResult;
+          invalidateAccountId: target.id,
+          result: {
+            notification: null,
+            status: "processed",
+          },
+        } satisfies WebhookHandlerOutcome;
       }
 
       const deleteAfterDate = addDaysDate(now, READ_ONLY_RETENTION_DAYS);
@@ -422,6 +486,7 @@ export const makeBillingWebhookMethods = (deps: {
           betaMonthlyLimit: null,
           deleteAfter: deleteAfterDate,
           graceEndsAt: null,
+          lastWebhookOccurredAt,
           providerCustomerId:
             event.providerCustomerId ?? target.providerCustomerId,
           providerSubscriptionId:
@@ -440,9 +505,12 @@ export const makeBillingWebhookMethods = (deps: {
 
       if (orgCount === 0) {
         return {
-          notification: null,
-          status: "processed",
-        } satisfies AppliedBillingWebhookResult;
+          invalidateAccountId: target.id,
+          result: {
+            notification: null,
+            status: "processed",
+          },
+        } satisfies WebhookHandlerOutcome;
       }
 
       const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
@@ -450,13 +518,16 @@ export const makeBillingWebhookMethods = (deps: {
       );
 
       return {
-        notification: {
-          _tag: "read_only_day_1",
-          deleteAfter: DateTime.fromDateUnsafe(deleteAfterDate),
-          ownerEmails,
+        invalidateAccountId: target.id,
+        result: {
+          notification: {
+            _tag: "read_only_day_1",
+            deleteAfter: DateTime.fromDateUnsafe(deleteAfterDate),
+            ownerEmails,
+          },
+          status: "processed",
         },
-        status: "processed",
-      } satisfies AppliedBillingWebhookResult;
+      } satisfies WebhookHandlerOutcome;
     });
 
   return {
@@ -479,53 +550,48 @@ export const makeBillingWebhookMethods = (deps: {
 
             if (inserted.length === 0) {
               return {
-                notification: null,
-                status: "duplicate",
-              } satisfies AppliedBillingWebhookResult;
+                invalidateAccountId: null,
+                result: {
+                  notification: null,
+                  status: "duplicate",
+                },
+              } satisfies WebhookHandlerOutcome;
             }
 
             if (event._tag === "ignored") {
-              return {
-                notification: null,
-                status: "ignored",
-              } satisfies AppliedBillingWebhookResult;
+              return ignoredOutcome();
             }
 
             const target = yield* resolveWebhookTargetAccount(event);
 
             if (target === undefined) {
-              return {
-                notification: null,
-                status: "ignored",
-              } satisfies AppliedBillingWebhookResult;
+              return ignoredOutcome();
             }
-
-            let result: AppliedBillingWebhookResult;
 
             if (
               event._tag === "checkout_completed" ||
               event._tag === "subscription_active" ||
               event._tag === "subscription_updated"
             ) {
-              result = yield* applyActivationWebhook(
-                target,
-                event,
-                now,
-                nowDate
-              );
-            } else if (event._tag === "subscription_past_due") {
-              result = yield* applyPastDueWebhook(target, event, now, nowDate);
-            } else {
-              result = yield* applyCanceledWebhook(target, event, now, nowDate);
+              return yield* applyActivationWebhook(target, event, now, nowDate);
             }
 
-            if (result.status === "processed") {
-              invalidateAccountCache(target.id);
+            if (event._tag === "subscription_past_due") {
+              return yield* applyPastDueWebhook(target, event, now, nowDate);
+            }
+
+            return yield* applyCanceledWebhook(target, event, now, nowDate);
+          })
+        )
+        .pipe(
+          Effect.map(({ invalidateAccountId, result }) => {
+            if (invalidateAccountId !== null) {
+              invalidateAccountCache(invalidateAccountId);
             }
 
             return result;
-          })
-        )
-        .pipe(Effect.orDie),
+          }),
+          Effect.orDie
+        ),
   } satisfies Pick<BillingAccounts["Service"], "applyWebhookEvent">;
 };

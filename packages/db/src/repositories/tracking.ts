@@ -1006,12 +1006,12 @@ const persistCampaignBatch = (
         continue;
       }
 
-      const engagement = getOrCreateEngagementDelta(
-        engagementByContact,
-        event.target.contactId
-      );
-
       if (event.kind === "open") {
+        const engagement = getOrCreateEngagementDelta(
+          engagementByContact,
+          event.target.contactId
+        );
+
         const likelyMachineOpen = isLikelyMachineOpen({
           openedAt: event.receivedAt,
           sentAt:
@@ -1109,6 +1109,11 @@ const persistCampaignBatch = (
           contactId: event.target.contactId,
           url: event.target.url,
         });
+
+        const engagement = getOrCreateEngagementDelta(
+          engagementByContact,
+          event.target.contactId
+        );
 
         engagement.touchedClick = true;
       }
@@ -1463,12 +1468,12 @@ const persistAutomationBatch = (
         continue;
       }
 
-      const engagement = getOrCreateEngagementDelta(
-        engagementByContact,
-        event.target.contactId
-      );
-
       if (event.kind === "open") {
+        const engagement = getOrCreateEngagementDelta(
+          engagementByContact,
+          event.target.contactId
+        );
+
         const likelyMachineOpen = isLikelyMachineOpen({
           openedAt: event.receivedAt,
           sentAt: DateTime.fromDateUnsafe(delivery.sent_at),
@@ -1554,6 +1559,11 @@ const persistAutomationBatch = (
             kind: "click",
             urlHash: hashTrackedUrl(event.target.url),
           }
+        );
+
+        const engagement = getOrCreateEngagementDelta(
+          engagementByContact,
+          event.target.contactId
         );
 
         engagement.touchedClick = true;

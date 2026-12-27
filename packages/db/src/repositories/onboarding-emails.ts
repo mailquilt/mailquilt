@@ -798,7 +798,9 @@ export const OnboardingEmailsLive = Layer.effect(
                   onboardingEmailPreferences,
                   eq(onboardingEmailPreferences.userId, users.id)
                 )
-                .where(eq(users.id, userId))
+                .where(
+                  and(eq(users.id, userId), eq(users.instanceAdmin, false))
+                )
                 .pipe(Effect.orDie);
 
               if (

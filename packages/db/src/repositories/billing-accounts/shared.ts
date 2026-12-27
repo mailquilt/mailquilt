@@ -95,6 +95,7 @@ export interface RawBillingAccountRow {
   readonly highVolumeVerificationRequestedAt: Date | null;
   readonly highVolumeVerifiedAt: Date | null;
   readonly id: string;
+  readonly lastWebhookOccurredAt: Date | null;
   readonly ownerUserId: string | null;
   readonly plan: string;
   readonly provider: string;
