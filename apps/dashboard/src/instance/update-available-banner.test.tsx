@@ -233,7 +233,7 @@ describe("Update available banner", () => {
     ).resolves.toBeDefined();
   });
 
-  it("dismissing the /instance banner hides both the page banner and the sidebar Instance badge", async () => {
+  it("dismissing the /instance banner hides both the page banner and the account menu update indicator", async () => {
     server.use(
       selfHostedInstance(),
       http.get("*/api/invitations/pending", () => HttpResponse.json([])),
@@ -275,14 +275,17 @@ describe("Update available banner", () => {
       }
     );
 
-    const instanceLink = await screen.findByRole("link", {
-      name: "Instance, version 0.10.0 available",
+    const accountTrigger = await screen.findByRole("button", {
+      name: "Account: Ada, ada@example.com (update 0.10.0 available)",
     });
 
-    expect(instanceLink.textContent).toContain("0.10.0");
-    await expect(
-      screen.findByText("Version 0.10.0 is available")
-    ).resolves.toBeDefined();
+    await screen.findByText("Version 0.10.0 is available");
+
+    const beforeDismiss = {
+      hasPermanentInstanceLink:
+        screen.queryByRole("link", { name: /^Instance/u }) !== null,
+      hasUpdatePip: accountTrigger.querySelector("[data-update-pip]") !== null,
+    };
 
     fireEvent.click(
       screen.getByRole("button", {
@@ -290,12 +293,34 @@ describe("Update available banner", () => {
       })
     );
 
-    expect(screen.queryByText("Version 0.10.0 is available")).toBeNull();
-    expect(
-      screen.getByRole("link", { name: "Instance" }).textContent
-    ).not.toContain("0.10.0");
-    expect(localStorage.getItem("mailquilt.dismissedUpdateVersion")).toBe(
-      "0.10.0"
-    );
+    const dismissedTrigger = screen.getByRole("button", {
+      name: "Account: Ada, ada@example.com",
+    });
+
+    fireEvent.click(dismissedTrigger);
+
+    const instanceItem = await screen.findByRole("menuitem", {
+      name: "Instance settings",
+    });
+
+    expect({
+      bannerVisible: screen.queryByText("Version 0.10.0 is available") !== null,
+      beforeDismiss,
+      dismissedHasPip:
+        dismissedTrigger.querySelector("[data-update-pip]") !== null,
+      instanceItemText: instanceItem.textContent,
+      storedDismissedVersion: localStorage.getItem(
+        "mailquilt.dismissedUpdateVersion"
+      ),
+    }).toStrictEqual({
+      bannerVisible: false,
+      beforeDismiss: {
+        hasPermanentInstanceLink: false,
+        hasUpdatePip: true,
+      },
+      dismissedHasPip: false,
+      instanceItemText: "Instance settings",
+      storedDismissedVersion: "0.10.0",
+    });
   });
 });

@@ -64,7 +64,7 @@ interface AvailableUpdate {
 
 /**
  * Resolves an undismissed newer Mailquilt release for self-hosted instance
- * admins. Dismissal state is shared across the sidebar `Instance` indicator
+ * admins. Dismissal state is shared across the account menu update indicator
  * and the `/instance` banner via `mailquilt.dismissedUpdateVersion`.
  */
 export const useAvailableUpdate = (enabled: boolean) => {
@@ -107,7 +107,7 @@ export const useAvailableUpdate = (enabled: boolean) => {
  * Dismissible rounded update banner rendered at the top of `/instance` for
  * self-hosted instance admins when `/api/instance/update` reports a newer
  * Mailquilt release. Hidden on hosted installs and remembers dismissal per
- * version across both `/instance` and the sidebar `Instance` row.
+ * version across both `/instance` and the account menu update indicator.
  */
 export const UpdateAvailableBanner = () => {
   const { available, dismiss } = useAvailableUpdate(true);
