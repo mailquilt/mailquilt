@@ -28,8 +28,9 @@ import { loadingFirstTime } from "../../api.ts";
 import { FormField } from "../../forms/form-field.tsx";
 import { submitForm } from "../../forms/submit-form.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
-import { ArrowSquareOutIcon, CopyIcon } from "../../icons/icons.tsx";
+import { CopyIcon } from "../../icons/icons.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
+import { CopyableUrlRow } from "../../layout/copyable-url-row.tsx";
 import { EmptyState, LoadFailed } from "../../layout/empty-state.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
 import { PageHeader } from "../../layout/page-header.tsx";
@@ -349,37 +350,19 @@ const HostedSignupUrlCard = ({
   toasts: ReturnType<typeof useConfirmationToast>;
 }) => (
   <>
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2">
-      <span className="mq-inline-mono min-w-0 flex-1 overflow-x-auto text-xs whitespace-nowrap text-kumo-subtle max-sm:basis-full">
-        {hostedUrl}
-      </span>
-      <div className="flex flex-wrap items-center gap-2">
-        {isLive ? (
-          <LinkButton
-            className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-            href={hostedUrl}
-            icon={ArrowSquareOutIcon}
-            rel="noopener noreferrer"
-            size="sm"
-            target="_blank"
-            variant="secondary"
-          >
-            Open hosted page
-            <span className="sr-only"> (opens in a new tab)</span>
-          </LinkButton>
-        ) : null}
-        <Button
-          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-          icon={CopyIcon}
-          onClick={() => copyToClipboard(hostedUrl, "signup URL", toasts)}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          Copy URL
-        </Button>
-      </div>
-    </div>
+    <CopyableUrlRow
+      copyLabel="Copy URL"
+      onCopied={() => toasts.add({ title: "Copied signup URL" })}
+      onCopyFailed={() =>
+        toasts.add({
+          description: "Your browser blocked clipboard access.",
+          title: "Couldn’t copy signup URL",
+        })
+      }
+      openHref={isLive ? hostedUrl : undefined}
+      openLabel="Open hosted page"
+      url={hostedUrl}
+    />
     {hostedStatusNote === undefined ? null : (
       <p className="text-sm text-kumo-subtle">{hostedStatusNote}</p>
     )}

@@ -1,11 +1,4 @@
-import {
-  Banner,
-  Button,
-  Input,
-  Link,
-  LinkButton,
-  Switch,
-} from "@cloudflare/kumo";
+import { Banner, Input, Link, Switch } from "@cloudflare/kumo";
 import { CampaignArchiveSlug, hasRole } from "@repo/domain";
 import type { Campaign, Organization } from "@repo/domain";
 import { Option, Schema } from "effect";
@@ -13,8 +6,8 @@ import { useId, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
-import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { CopyableUrlRow } from "../layout/copyable-url-row.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useUpdateCampaignArchive } from "./campaigns-api.ts";
@@ -119,33 +112,6 @@ export const CampaignArchiveSection = ({
     campaign.archiveSlug !== null
       ? `${origin}/archive/${organization.publicArchiveSlug}/${campaign.archiveSlug}`
       : null;
-
-  const handleCopy = () => {
-    if (liveIssueUrl === null) {
-      return;
-    }
-
-    void (async () => {
-      if (navigator.clipboard === undefined) {
-        toasts.add({
-          description: "Your browser blocked clipboard access.",
-          title: "Couldn’t copy public issue URL",
-        });
-
-        return;
-      }
-
-      try {
-        await navigator.clipboard.writeText(liveIssueUrl);
-        toasts.add({ title: "Copied public issue URL" });
-      } catch {
-        toasts.add({
-          description: "Your browser blocked clipboard access.",
-          title: "Couldn’t copy public issue URL",
-        });
-      }
-    })();
-  };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -297,38 +263,20 @@ export const CampaignArchiveSection = ({
         </div>
 
         {liveIssueUrl === null ? null : (
-          <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-elevated p-3.5">
-            <span className="text-xs font-medium text-kumo-subtle">
-              Public issue URL
-            </span>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <code className="mq-inline-mono min-w-0 flex-1 truncate rounded-md border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-xs text-kumo-strong">
-                {liveIssueUrl}
-              </code>
-              <div className="flex items-center gap-2">
-                <Button
-                  className="max-sm:h-11 max-sm:flex-1 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-                  icon={<CopyIcon />}
-                  onClick={handleCopy}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  Copy URL
-                </Button>
-                <LinkButton
-                  className="max-sm:h-11 max-sm:flex-1 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-                  href={liveIssueUrl}
-                  icon={<ArrowSquareOutIcon />}
-                  rel="noopener noreferrer"
-                  size="sm"
-                  target="_blank"
-                  variant="secondary"
-                >
-                  Open
-                </LinkButton>
-              </div>
-            </div>
+          <div className="rounded-lg border border-kumo-hairline bg-kumo-elevated p-3.5">
+            <CopyableUrlRow
+              copyLabel="Copy URL"
+              label="Public issue URL"
+              onCopied={() => toasts.add({ title: "Copied public issue URL" })}
+              onCopyFailed={() =>
+                toasts.add({
+                  description: "Your browser blocked clipboard access.",
+                  title: "Couldn’t copy public issue URL",
+                })
+              }
+              openHref={liveIssueUrl}
+              url={liveIssueUrl}
+            />
           </div>
         )}
 
