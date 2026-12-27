@@ -105,18 +105,44 @@
         "$TURBO_ROOT$/compose.cloud.yaml",
         "$TURBO_ROOT$/compose.coolify.yaml",
         "$TURBO_ROOT$/compose.hosted.yaml",
+        "$TURBO_ROOT$/infra/paas/**",
         "$TURBO_ROOT$/apps/server/src/**",
         "$TURBO_ROOT$/packages/api/src/**",
         "$TURBO_ROOT$/packages/contract/src/**"
       ],
       "passThroughEnv": ["DOCKER_*", "TESTCONTAINERS_*"]
     },
+    "@mailquilt/sdk#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/docs/public/specs/openapi.json"
+      ]
+    },
     "dashboard#test": {
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.agents/skills/dashboard-screens/scripts/capture-built.mjs",
         "$TURBO_ROOT$/packages/api/src/security-headers.ts",
         "$TURBO_ROOT$/packages/api/src/public-pages/shell.ts"
+      ]
+    },
+    "docs#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/ROADMAP.md",
+        "$TURBO_ROOT$/docs/telemetry.md",
+        "$TURBO_ROOT$/skills/**",
+        "$TURBO_ROOT$/packages/api/src/legal/pages.ts",
+        "$TURBO_ROOT$/packages/cli/src/agent-context.ts",
+        "$TURBO_ROOT$/packages/contract/src/errors.ts",
+        "$TURBO_ROOT$/packages/core/src/mcp/mcp-tools.ts",
+        "$TURBO_ROOT$/packages/core/src/observability/telemetry-port.ts",
+        "$TURBO_ROOT$/packages/db/src/repositories/retention.ts",
+        "$TURBO_ROOT$/packages/domain/src/organizations/api-key.ts",
+        "$TURBO_ROOT$/packages/sdk/src/index.ts"
       ]
     },
     "transit": {

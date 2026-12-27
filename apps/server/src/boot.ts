@@ -66,6 +66,7 @@ import {
   QueueWorkersLive,
   RedisCacheInvalidationLive,
   RedisWorkerCacheInvalidationLive,
+  requireDirectUrlForPooledMode,
   SendGridProviderLive,
   SesNotificationsLive,
   SesProviderLive,
@@ -73,7 +74,6 @@ import {
   SmtpRelayConfigFromEnv,
   SmtpRelayServerLive,
   StorageFromEnv,
-  warnIfDirectUrlMissingForPooledMode,
 } from "@repo/runtime-node";
 import { Config, Context, Effect, Layer, Option, Scope } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
@@ -387,7 +387,7 @@ const ApiAndSmtpServerLive = Layer.mergeAll(ServerLive, SmtpRelayServerLive);
 export const boot = Effect.gen(function* bootServer() {
   const mode = yield* readRuntimeMode;
 
-  yield* warnIfDirectUrlMissingForPooledMode(mode);
+  yield* requireDirectUrlForPooledMode(mode);
 
   if (mode === "api") {
     return yield* runBootSequence({

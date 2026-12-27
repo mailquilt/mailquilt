@@ -23,7 +23,6 @@ import {
   Effect,
   Exit,
   Layer,
-  Logger,
   Option,
   Redacted,
 } from "effect";
@@ -39,8 +38,8 @@ import {
   MIN_DATABASE_POOL_MAX,
   MIN_DATABASE_POOL_MIN,
   readDatabasePoolConfig,
+  requireDirectUrlForPooledMode,
   resolveDirectDatabaseUrl,
-  warnIfDirectUrlMissingForPooledMode,
 } from "../src/database-config.ts";
 import { migrateOnBoot } from "../src/migrate.ts";
 import {
@@ -123,24 +122,14 @@ const countAppConnections = (connectionUrl: string, applicationName: string) =>
     Effect.provide(PgClient.layer({ url: Redacted.make(connectionUrl) }))
   );
 
-const collectDirectUrlWarnings = (
+const checkDirectUrlRequirement = (
   mode: "all" | "api" | "worker",
   env: Record<string, string>
 ) =>
-  Effect.gen(function* collect() {
-    const lines: string[] = [];
-
-    const logger = Logger.formatJson.pipe(
-      Logger.map((line) => lines.push(line))
-    );
-
-    yield* warnIfDirectUrlMissingForPooledMode(mode).pipe(
-      Effect.provide(Logger.layer([logger])),
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
-    );
-
-    return lines;
-  });
+  requireDirectUrlForPooledMode(mode).pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+    Effect.exit
+  );
 
 const seedExpiredPartitions = (connectionUrl: string) =>
   Effect.gen(function* seedPartitions() {
@@ -342,6 +331,50 @@ describe("Postgres pool configuration", () => {
         ).pipe(Effect.scoped, Effect.exit);
 
         assert.isTrue(Exit.isFailure(layerExit));
+      })
+  );
+
+  vitestIt.effect(
+    "fails fast at startup when DATABASE_PREPARE=false is set without DATABASE_DIRECT_URL in all, api, and worker modes",
+    () =>
+      Effect.gen(function* verifyDirectUrlRequirement() {
+        for (const mode of ["all", "api", "worker"] as const) {
+          const missing = yield* checkDirectUrlRequirement(mode, {
+            DATABASE_PREPARE: "false",
+          });
+
+          assert.isTrue(
+            Exit.isFailure(missing),
+            `Expected ${mode} mode to fail without DATABASE_DIRECT_URL`
+          );
+
+          if (Exit.isFailure(missing)) {
+            const message = Cause.pretty(missing.cause);
+
+            assert.include(message, "DATABASE_PREPARE=false");
+            assert.include(message, "DATABASE_DIRECT_URL");
+            assert.include(message, `${mode} mode`);
+          }
+
+          const withDirect = yield* checkDirectUrlRequirement(mode, {
+            DATABASE_DIRECT_URL: "postgres://u:p@postgres:5432/mailquilt",
+            DATABASE_PREPARE: "false",
+          });
+
+          assert.isTrue(
+            Exit.isSuccess(withDirect),
+            `Expected ${mode} mode to succeed with DATABASE_DIRECT_URL`
+          );
+
+          const prepared = yield* checkDirectUrlRequirement(mode, {
+            DATABASE_PREPARE: "true",
+          });
+
+          assert.isTrue(
+            Exit.isSuccess(prepared),
+            `Expected ${mode} mode to succeed with DATABASE_PREPARE=true`
+          );
+        }
       })
   );
 });
@@ -764,44 +797,6 @@ layer(PostgresLive, { timeout: "2 minutes" })("Node Postgres ports", (it) => {
       }),
     // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates two fresh databases, runs migrations on each, and verifies direct routing against real Postgres.
     60_000
-  );
-
-  vitestIt.effect(
-    "warns at startup when DATABASE_PREPARE=false is set without DATABASE_DIRECT_URL in worker/all mode, and stays quiet in api mode or when DATABASE_DIRECT_URL is set",
-    () =>
-      Effect.gen(function* verifyDirectUrlWarning() {
-        const workerMissing = yield* collectDirectUrlWarnings("worker", {
-          DATABASE_PREPARE: "false",
-        });
-
-        assert.strictEqual(workerMissing.length, 1);
-        assert.include(workerMissing[0] ?? "", "DATABASE_DIRECT_URL");
-
-        const allMissing = yield* collectDirectUrlWarnings("all", {
-          DATABASE_PREPARE: "false",
-        });
-
-        assert.strictEqual(allMissing.length, 1);
-
-        const apiMissing = yield* collectDirectUrlWarnings("api", {
-          DATABASE_PREPARE: "false",
-        });
-
-        assert.strictEqual(apiMissing.length, 0);
-
-        const workerWithDirect = yield* collectDirectUrlWarnings("worker", {
-          DATABASE_DIRECT_URL: "postgres://u:p@postgres:5432/mailquilt",
-          DATABASE_PREPARE: "false",
-        });
-
-        assert.strictEqual(workerWithDirect.length, 0);
-
-        const workerPrepared = yield* collectDirectUrlWarnings("worker", {
-          DATABASE_PREPARE: "true",
-        });
-
-        assert.strictEqual(workerPrepared.length, 0);
-      })
   );
 
   it.effect(

@@ -31,7 +31,7 @@ export { migrateOnBoot } from "./migrate.ts";
 
 export {
   DatabasePoolConfigFromEnv,
-  warnIfDirectUrlMissingForPooledMode,
+  requireDirectUrlForPooledMode,
 } from "./database-config.ts";
 
 export {

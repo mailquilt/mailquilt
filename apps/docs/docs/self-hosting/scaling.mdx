@@ -140,7 +140,7 @@ DATABASE_DIRECT_URL=postgres://mailquilt:<password>@postgres:5432/mailquilt
   - **`pg-boss` queue runtime (`BossLive`):** Keeps `LISTEN`/`NOTIFY` wakeups working (`QUEUE_LISTEN_NOTIFY=true`) without breaking on transaction-pooled sockets.
   - **Out-of-band index maintenance (`REINDEX INDEX CONCURRENTLY`):** Runs outside transactions with `statement_timeout = '10min'` and `lock_timeout = '5s'` so a stalled reindex never outlives the maintenance job deadline and never blocks normal writes.
   - **Monthly partition maintenance (`DeliveryEventPartitions`, `ContactEventPartitions`):** In `all` and `worker` modes, Mailquilt opens a tiny dedicated direct pool (`max: 2, min: 0`) for `pg_advisory_lock` + `DETACH PARTITION CONCURRENTLY`. In `api` mode, no partition pool is created.
-- Leaving `DATABASE_DIRECT_URL` unset falls back to `DATABASE_URL` with zero extra pools—single-node self-hosted installs need no changes.
+- Leaving `DATABASE_DIRECT_URL` unset is supported only with direct PostgreSQL connections (`DATABASE_PREPARE=true`), which opens zero extra pools for single-node self-hosted installs. Setting `DATABASE_PREPARE=false` without `DATABASE_DIRECT_URL` stops startup across `all`, `api`, and `worker` modes.
 
 Recommended PgBouncer starting values (matching `compose.cloud.yaml` against `max_connections = 200` on PostgreSQL):
 

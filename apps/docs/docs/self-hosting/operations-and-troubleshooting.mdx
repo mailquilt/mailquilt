@@ -238,13 +238,13 @@ http:
 
 **Fix:** Open **Settings → Postal address** (or click **Add postal address** inline in the Campaign draft), save your Organization's postal address, and retry.
 
-### Startup warning: `DATABASE_PREPARE=false` without `DATABASE_DIRECT_URL`
+### Startup error: `DATABASE_PREPARE=false` requires `DATABASE_DIRECT_URL`
 
-**Symptom:** In `all` or `worker` runtime mode, startup logs warn that `DATABASE_PREPARE=false is set without DATABASE_DIRECT_URL`.
+**Symptom:** In `all`, `api`, or `worker` runtime mode, startup fails immediately with `DATABASE_PREPARE=false requires DATABASE_DIRECT_URL`.
 
-**Cause:** `DATABASE_PREPARE=false` indicates `DATABASE_URL` points to transaction-mode PgBouncer, which breaks session-level operations (`pg-boss` `LISTEN`/`NOTIFY`, advisory locks for boot migrations, and monthly partition detachment).
+**Cause:** `DATABASE_PREPARE=false` indicates `DATABASE_URL` points to transaction-mode PgBouncer, which breaks session-level operations (advisory locks for boot migrations across all modes, plus `pg-boss` `LISTEN`/`NOTIFY`, concurrent reindexing, and monthly partition detachment in `all` and `worker` modes).
 
-**Fix:** Set `DATABASE_DIRECT_URL` to a direct PostgreSQL URL bypassing PgBouncer (for example `postgres://mailquilt:<password>@postgres:5432/mailquilt`), as shown in [PgBouncer transaction pooling](/self-hosting/scaling#pgbouncer-transaction-pooling). If your hosted PostgreSQL provider does not expose a direct URL, set `QUEUE_LISTEN_NOTIFY=false` so `pg-boss` polls instead of using `LISTEN`/`NOTIFY`.
+**Fix:** Set `DATABASE_DIRECT_URL` to a direct PostgreSQL URL bypassing PgBouncer (for example `postgres://mailquilt:<password>@postgres:5432/mailquilt`), as shown in [PgBouncer transaction pooling](/self-hosting/scaling#pgbouncer-transaction-pooling). Mailquilt requires a direct PostgreSQL endpoint whenever `DATABASE_PREPARE=false` is enabled.
 
 ## Next steps
 
