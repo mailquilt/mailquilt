@@ -12,13 +12,7 @@ const ROUTE_POLICY = new Map<
 >([
   ["archive/routes.ts", { kind: "rate-limited", marker: "consumeRateLimit" }],
   ["auth/routes.ts", { kind: "rate-limited", marker: "BetterAuth" }],
-  [
-    "confirm/routes.ts",
-    {
-      kind: "exempt",
-      reason: "7-day single-use pending double opt-in confirmation token",
-    },
-  ],
+  ["confirm/routes.ts", { kind: "rate-limited", marker: "consumeRateLimit" }],
   [
     "images.ts",
     {
@@ -43,10 +37,7 @@ const ROUTE_POLICY = new Map<
   ],
   [
     "onboarding-unsubscribe/routes.ts",
-    {
-      kind: "exempt",
-      reason: "Hosted RFC 8058 one-click opt-out token (idempotent flag flip)",
-    },
+    { kind: "rate-limited", marker: "consumeRateLimit" },
   ],
   [
     "openapi.ts",

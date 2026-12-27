@@ -49,7 +49,8 @@ const receive = Effect.gen(function* handleIncomingWebhook() {
 
   const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
     request,
-    "incoming"
+    "incoming",
+    { strictHeaders: true }
   );
 
   if (unsupportedEncoding !== null) {

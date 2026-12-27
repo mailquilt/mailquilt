@@ -23,7 +23,8 @@ const hasUnsupportedContentEncoding = (header: string | undefined) => {
  */
 export const rejectUnsupportedContentEncoding = (
   request: HttpServerRequest.HttpServerRequest,
-  label: string
+  label: string,
+  options?: { readonly strictHeaders?: boolean }
 ) =>
   Effect.gen(function* checkContentEncoding() {
     const contentEncoding = request.headers["content-encoding"];
@@ -37,17 +38,22 @@ export const rejectUnsupportedContentEncoding = (
       scrubLogText(contentEncoding ?? "")
     );
 
+    const responseOptions =
+      options?.strictHeaders === true
+        ? {
+            headers: {
+              "Cache-Control": "no-store",
+              "Referrer-Policy": "no-referrer",
+            },
+            status: 415,
+          }
+        : { status: 415 };
+
     return yield* HttpServerResponse.json(
       {
         error: "UnsupportedMediaType",
         message: `Compressed request bodies are not supported for ${label} webhooks.`,
       },
-      {
-        headers: {
-          "Cache-Control": "no-store",
-          "Referrer-Policy": "no-referrer",
-        },
-        status: 415,
-      }
+      responseOptions
     ).pipe(Effect.orDie);
   });

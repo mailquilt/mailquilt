@@ -26,7 +26,8 @@ const receive = Effect.gen(function* handleCreemWebhook() {
 
   const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
     request,
-    "Creem billing"
+    "Creem billing",
+    { strictHeaders: true }
   );
 
   if (unsupportedEncoding !== null) {
