@@ -294,4 +294,14 @@ describe("verifyWebhookSignature and signWebhookPayload", () => {
       wrongSecret: { ok: false, reason: "invalid_signature" },
     });
   });
+
+  it("rejects millisecond (>12 digit) timestampSeconds in signWebhookPayload", async () => {
+    await expect(
+      signWebhookPayload({
+        payload: '{"event":"contact.created"}',
+        secret: TEST_WEBHOOK_SECRET,
+        timestampSeconds: 1_760_000_000_000,
+      })
+    ).rejects.toThrow("at most 12 digits");
+  });
 });

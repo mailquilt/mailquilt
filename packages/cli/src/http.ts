@@ -36,7 +36,7 @@ interface ApiSuccess<T> {
 export interface CreateTemplatePayload {
   readonly document?: JsonObject | null;
   readonly format: "html" | "markdown" | "mjml" | "visual";
-  readonly html: string;
+  readonly html?: string;
   readonly markdown?: string | null;
   readonly mjml?: string | null;
   readonly name: string;
@@ -127,6 +127,8 @@ const parseErrorBody = (
   return failure satisfies ApiFailure;
 };
 
+const API_FETCH_TIMEOUT_MS = 30_000;
+
 /** Creates a typed HTTP client targeting a Mailquilt instance without leaking credentials. */
 export const createApiClient = (options: {
   readonly apiKey?: string | undefined;
@@ -147,7 +149,12 @@ export const createApiClient = (options: {
       headers.set("Authorization", `Bearer ${options.apiKey}`);
     }
 
-    const init: RequestInit = { headers, method };
+    const init: RequestInit = {
+      headers,
+      method,
+      redirect: "manual",
+      signal: AbortSignal.timeout(API_FETCH_TIMEOUT_MS),
+    };
 
     if (body !== undefined) {
       headers.set("Content-Type", "application/json");
@@ -169,6 +176,15 @@ export const createApiClient = (options: {
         ok: false as const,
         status: 0,
         tag: "NetworkError",
+      } satisfies ApiFailure;
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      return {
+        message: `API request received unexpected redirect (HTTP ${response.status}) for ${method} ${requestPath}. Check your configured Mailquilt URL.`,
+        ok: false as const,
+        status: response.status,
+        tag: "UnexpectedRedirect",
       } satisfies ApiFailure;
     }
 

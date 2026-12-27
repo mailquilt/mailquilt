@@ -774,18 +774,18 @@ const decodeApiError = async (
 
 const decodeSuccessResponse = async (
   response: Response,
-  responseType: "arrayBuffer" | "json" | "raw" | "text" | "void"
+  responseType: "arrayBuffer" | "json" | "raw" | "text" | "void",
+  method: string,
+  path: string
 ) => {
   if (responseType === "raw") {
     return response satisfies DecodedResponse;
   }
 
-  if (
-    responseType === "void" ||
-    response.status === 204 ||
-    response.status === 205 ||
-    response.headers.get("content-length") === "0"
-  ) {
+  const isEmptyStatus = response.status === 204 || response.status === 205;
+  const isZeroLength = response.headers.get("content-length") === "0";
+
+  if (responseType === "void" || isEmptyStatus) {
     if (response.body !== null) {
       await response.body.cancel().catch(() => null);
     }
@@ -794,11 +794,35 @@ const decodeSuccessResponse = async (
   }
 
   if (responseType === "arrayBuffer") {
+    if (isZeroLength) {
+      if (response.body !== null) {
+        await response.body.cancel().catch(() => null);
+      }
+
+      return new ArrayBuffer(0) satisfies DecodedResponse;
+    }
+
     return (await response.arrayBuffer()) satisfies DecodedResponse;
   }
 
   if (responseType === "text") {
+    if (isZeroLength) {
+      if (response.body !== null) {
+        await response.body.cancel().catch(() => null);
+      }
+
+      return "" satisfies DecodedResponse;
+    }
+
     return (await response.text()) satisfies DecodedResponse;
+  }
+
+  if (isZeroLength) {
+    if (response.body !== null) {
+      await response.body.cancel().catch(() => null);
+    }
+
+    return;
   }
 
   const text = await response.text();
@@ -809,7 +833,23 @@ const decodeSuccessResponse = async (
 
   const parsed = parseJsonText(text);
 
-  return (parsed.ok ? parsed.value : text) satisfies DecodedResponse;
+  if (!parsed.ok) {
+    throw new MailquiltApiError({
+      code: "InvalidResponse",
+      isRetryable: false,
+      message: `Expected JSON response from ${method} ${path}, received invalid JSON.`,
+      method,
+      path,
+      requestId:
+        response.headers.get("x-request-id") ??
+        response.headers.get("request-id") ??
+        null,
+      retryAfterSeconds: null,
+      status: response.status,
+    });
+  }
+
+  return parsed.value satisfies DecodedResponse;
 };
 
 const createAttemptSignal = (
@@ -1300,7 +1340,12 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
         const response = await fetchImpl(url, requestInit);
 
         if (response.ok) {
-          return await decodeSuccessResponse(response, input.responseType);
+          return await decodeSuccessResponse(
+            response,
+            input.responseType,
+            input.method,
+            input.path
+          );
         }
 
         const apiError = await decodeApiError(

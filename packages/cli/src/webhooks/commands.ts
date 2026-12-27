@@ -11,8 +11,11 @@ import type { CliIo, GlobalFlags } from "../types.ts";
 import {
   buildSyntheticWebhookPayload,
   inferWebhookEventType,
+  isSmtpFeedbackEvent,
+  MAILQUILT_DELIVERY_ID_HEADER,
   MAILQUILT_EVENT_HEADER,
   MAILQUILT_SIGNATURE_HEADER,
+  MAILQUILT_TIMESTAMP_HEADER,
   redactHeadersForLog,
   signMailquiltWebhook,
   verifyWebhookSignature,
@@ -22,6 +25,7 @@ import type { SignatureVerificationResult } from "./signatures.ts";
 const MAX_CAPTURED_DELIVERIES = 50;
 const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
 const WEBHOOK_FETCH_TIMEOUT_MS = 15_000;
+const PORT_DIGITS_PATTERN = /^\d+$/u;
 
 const isLoopbackHost = (host: string) => {
   const lower = host.trim().toLowerCase();
@@ -342,6 +346,66 @@ const handleReplayRequest = async (
   });
 };
 
+const isAllowedReplayRequest = (request: Request, url: URL) => {
+  const rawHost = request.headers.get("host")?.trim();
+
+  if (
+    rawHost === undefined ||
+    rawHost.length === 0 ||
+    rawHost.includes("/") ||
+    rawHost.includes("?") ||
+    rawHost.includes("#") ||
+    rawHost.includes("@")
+  ) {
+    return false;
+  }
+
+  let parsedHost: URL;
+
+  try {
+    parsedHost = new URL(`http://${rawHost}`);
+  } catch {
+    return false;
+  }
+
+  if (!isLoopbackHost(parsedHost.hostname)) {
+    return false;
+  }
+
+  const secFetchSite = request.headers.get("sec-fetch-site");
+
+  if (secFetchSite !== null) {
+    const normalizedSite = secFetchSite.trim().toLowerCase();
+
+    if (normalizedSite !== "same-origin" && normalizedSite !== "none") {
+      return false;
+    }
+  }
+
+  const origin = request.headers.get("origin");
+
+  if (origin !== null && origin.trim().length > 0) {
+    let parsedOrigin: URL;
+
+    try {
+      parsedOrigin = new URL(origin.trim());
+    } catch {
+      return false;
+    }
+
+    if (
+      (parsedOrigin.protocol !== "http:" &&
+        parsedOrigin.protocol !== "https:") ||
+      parsedOrigin.host.toLowerCase() !== parsedHost.host.toLowerCase() ||
+      parsedOrigin.origin !== url.origin
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
 /** Starts a local Bun HTTP server for receiving, verifying, logging, forwarding, and replaying webhooks. */
 export const startWebhookListener = (options: WebhookListenerOptions) => {
   const deliveries: CapturedWebhookDelivery[] = [];
@@ -375,6 +439,17 @@ export const startWebhookListener = (options: WebhookListenerOptions) => {
         (url.pathname === "/__mailquilt/replay" ||
           url.pathname.startsWith("/__mailquilt/replay/"))
       ) {
+        if (!isAllowedReplayRequest(request, url)) {
+          return Response.json(
+            {
+              error:
+                "Replay endpoint rejected cross-origin or non-loopback request.",
+              ok: false,
+            },
+            { status: 403 }
+          );
+        }
+
         return await handleReplayRequest(url.pathname, deliveries, options);
       }
 
@@ -486,9 +561,16 @@ const parsePortFlag = (rawPort: string | undefined) => {
     return { ok: true as const, port: DEFAULT_WEBHOOK_PORT };
   }
 
+  if (!PORT_DIGITS_PATTERN.test(rawPort)) {
+    return {
+      error: `Invalid --port "${rawPort}". Expected an integer between 0 and 65535.`,
+      ok: false as const,
+    };
+  }
+
   const parsed = Number(rawPort);
 
-  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65_535) {
+  if (!Number.isSafeInteger(parsed) || parsed > 65_535) {
     return {
       error: `Invalid --port "${rawPort}". Expected an integer between 0 and 65535.`,
       ok: false as const,
@@ -608,6 +690,42 @@ export const runWebhooksListen = async (
   return EXIT_CODES.OK;
 };
 
+const buildTriggerHeaders = (input: {
+  readonly deliveryId: string;
+  readonly eventType: string;
+  readonly isSmtp: boolean;
+  readonly rawBody: string;
+  readonly secret: string | undefined;
+}) => {
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    [MAILQUILT_EVENT_HEADER]: input.eventType,
+  });
+
+  if (!input.isSmtp) {
+    headers.set(MAILQUILT_DELIVERY_ID_HEADER, input.deliveryId);
+  }
+
+  if (input.secret === undefined || input.secret.length === 0) {
+    return { headers, signed: false, timestamp: null };
+  }
+
+  const signedResult = signMailquiltWebhook(
+    input.secret,
+    input.rawBody,
+    Math.floor(Date.now() / 1000)
+  );
+
+  if (input.isSmtp) {
+    headers.set(MAILQUILT_TIMESTAMP_HEADER, signedResult.timestamp);
+    headers.set(MAILQUILT_SIGNATURE_HEADER, signedResult.v1Signature);
+  } else {
+    headers.set(MAILQUILT_SIGNATURE_HEADER, signedResult.signature);
+  }
+
+  return { headers, signed: true, timestamp: signedResult.timestamp };
+};
+
 /** Runs `mailquilt webhooks trigger <event-type> --forward <url> [--secret <secret>] [--recipient <email>] [--payload <json>]`. */
 export const runWebhooksTrigger = async (
   eventType: string | undefined,
@@ -646,13 +764,17 @@ export const runWebhooksTrigger = async (
   const recipient =
     getStringFlag(flags, "recipient")?.trim() ?? "developer@example.com";
 
+  const isSmtp = isSmtpFeedbackEvent(trimmedEvent);
+  const deliveryId = `owd_test_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const rawCustomPayload = getStringFlag(flags, "payload");
   let rawBody: string;
 
   if (rawCustomPayload === undefined) {
     rawBody = JSON.stringify(
       buildSyntheticWebhookPayload({
+        deliveryId,
         eventType: trimmedEvent,
+        organizationId: globalFlags.org ?? io.env.MAILQUILT_ORG_ID,
         recipient,
       })
     );
@@ -668,26 +790,13 @@ export const runWebhooksTrigger = async (
     rawBody = JSON.stringify(parsedPayload.value);
   }
 
-  const headers = new Headers({
-    "Content-Type": "application/json",
-    [MAILQUILT_EVENT_HEADER]: trimmedEvent,
+  const { headers, signed, timestamp } = buildTriggerHeaders({
+    deliveryId,
+    eventType: trimmedEvent,
+    isSmtp,
+    rawBody,
+    secret: getStringFlag(flags, "secret"),
   });
-
-  const secret = getStringFlag(flags, "secret");
-  let signed = false;
-  let timestamp: string | null = null;
-
-  if (secret !== undefined && secret.length > 0) {
-    const signedResult = signMailquiltWebhook(
-      secret,
-      rawBody,
-      Math.floor(Date.now() / 1000)
-    );
-
-    headers.set(MAILQUILT_SIGNATURE_HEADER, signedResult.signature);
-    signed = true;
-    ({ timestamp } = signedResult);
-  }
 
   const startedAt = performance.now();
   let response: Response;

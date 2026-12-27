@@ -4,7 +4,7 @@ import { createApiClient } from "./http.ts";
 import type { CliIo, GlobalFlags } from "./types.ts";
 
 const isProbeFailureStatus = (status: number) =>
-  status === 0 || (status >= 400 && status !== 403);
+  status === 0 || (status >= 300 && status !== 403);
 
 const probeOrgAccess = async (
   client: ReturnType<typeof createApiClient>,
@@ -35,8 +35,10 @@ const probeOrgAccess = async (
     authenticated = true;
     listsCount = listsRes.data.length;
   } else if (isProbeFailureStatus(listsRes.status)) {
-    authenticated = false;
-    authError = listsRes.message;
+    if (authenticated === null) {
+      authenticated = false;
+      authError = listsRes.message;
+    }
   } else if (authenticated === null && listsRes.status === 403) {
     authenticated = true;
   }

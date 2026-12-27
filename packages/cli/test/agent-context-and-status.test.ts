@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { runCli } from "../src/cli.ts";
 import { CLI_VERSION, EXIT_CODES } from "../src/constants.ts";
+import { createApiClient } from "../src/http.ts";
 import { isJsonArray, isJsonObject, parseJsonText } from "../src/json.ts";
 import { createFakeMailquiltApi, createTestIo } from "./helpers.ts";
 
@@ -54,7 +55,7 @@ const inspectAgentManifest = (rawStdout: string) => {
   };
 };
 
-const makeProbeFetch = (mode: "429" | "500" | "network") => {
+const makeProbeFetch = (mode: "302" | "429" | "500" | "network") => {
   const impl = (input: Request | string | URL) => {
     const urlStr = input instanceof Request ? input.url : String(input);
 
@@ -66,6 +67,15 @@ const makeProbeFetch = (mode: "429" | "500" | "network") => {
 
     if (mode === "network") {
       return Promise.reject(new Error("connection reset"));
+    }
+
+    if (mode === "302") {
+      return Promise.resolve(
+        new Response(null, {
+          headers: { location: "https://sso.example/login" },
+          status: 302,
+        })
+      );
     }
 
     const status = mode === "500" ? 500 : 429;
@@ -81,6 +91,32 @@ const makeProbeFetch = (mode: "429" | "500" | "network") => {
   // SAFETY: Mock fetch satisfies the fetch signature for CLI status probe tests.
   return impl as typeof fetch;
 };
+
+const partialStatusProbeImpl = (input: Request | string | URL) => {
+  const urlStr = input instanceof Request ? input.url : String(input);
+
+  if (urlStr.endsWith("/health")) {
+    return Promise.resolve(
+      Response.json({ database: "connected" }, { status: 200 })
+    );
+  }
+
+  if (urlStr.includes("/templates")) {
+    return Promise.resolve(
+      Response.json(
+        { next: null, previous: null, start: 0, templates: [], total: 3 },
+        { status: 200 }
+      )
+    );
+  }
+
+  return Promise.resolve(
+    Response.json({ _tag: "InternalError" }, { status: 500 })
+  );
+};
+
+// SAFETY: Mock fetch satisfies the fetch signature for partial status probe tests.
+const partialStatusProbeFetch = partialStatusProbeImpl as typeof fetch;
 
 describe("mailquilt agent-context, status, whoami, and single-binary compile", () => {
   it("emits deterministic agent-context JSON matching package version and contract rules", async () => {
@@ -288,14 +324,35 @@ describe("mailquilt agent-context, status, whoami, and single-binary compile", (
 
       const whoamiNetExit = await runCli(["whoami", "--json"], whoamiNetIo.io);
 
+      const whoami302Io = createTestIo({
+        cwd: tempDir,
+        env,
+        fetchImpl: makeProbeFetch("302"),
+        homeDir: tempDir,
+      });
+
+      const whoami302Exit = await runCli(["whoami", "--json"], whoami302Io.io);
+      const whoami302Parsed = parseJsonText(whoami302Io.getStdout());
+
+      const whoami302Payload =
+        whoami302Parsed.ok && isJsonObject(whoami302Parsed.value)
+          ? whoami302Parsed.value
+          : null;
+
       expect({
         status500Exit,
         statusNetExit,
+        whoami302Authenticated: whoami302Payload?.authenticated,
+        whoami302Exit,
+        whoami302Ok: whoami302Payload?.ok,
         whoami429Exit,
         whoamiNetExit,
       }).toStrictEqual({
         status500Exit: EXIT_CODES.ERROR,
         statusNetExit: EXIT_CODES.ERROR,
+        whoami302Authenticated: false,
+        whoami302Exit: EXIT_CODES.ERROR,
+        whoami302Ok: false,
         whoami429Exit: EXIT_CODES.ERROR,
         whoamiNetExit: EXIT_CODES.ERROR,
       });
@@ -351,4 +408,88 @@ describe("mailquilt agent-context, status, whoami, and single-binary compile", (
     }
     // oxlint-disable-next-line landmines-testing/no-flake-masking -- invokes `bun build --compile` to produce and execute a standalone native binary.
   }, 30_000);
+
+  it("sets redirect manual and timeout signal in createApiClient and reports 3xx redirects as errors", async () => {
+    let seenRedirect: RequestInit["redirect"] | undefined;
+    let seenHasSignal = false;
+
+    const redirectImpl = (
+      _input: Request | string | URL,
+      init?: RequestInit
+    ) => {
+      seenRedirect = init?.redirect;
+      seenHasSignal = init?.signal instanceof AbortSignal;
+
+      return Promise.resolve(
+        new Response(null, {
+          headers: { location: "https://other.example/redirect" },
+          status: 302,
+        })
+      );
+    };
+
+    // SAFETY: Mock fetch satisfies the fetch signature for CLI HTTP client tests.
+    const redirectFetch = redirectImpl as typeof fetch;
+
+    const client = createApiClient({
+      apiKey: API_KEY,
+      baseUrl: BASE_URL,
+      fetchImpl: redirectFetch,
+    });
+
+    const result = await client.getHealth();
+
+    expect({
+      ok: result.ok,
+      seenHasSignal,
+      seenRedirect,
+      status: result.ok ? 200 : result.status,
+      tag: result.ok ? null : result.tag,
+    }).toStrictEqual({
+      ok: false,
+      seenHasSignal: true,
+      seenRedirect: "manual",
+      status: 302,
+      tag: "UnexpectedRedirect",
+    });
+  });
+
+  it("keeps authenticated true in status when templates probe succeeds and lists probe fails with 500", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-status-partial-"));
+
+    try {
+      const statusIo = createTestIo({
+        cwd: tempDir,
+        env: {
+          MAILQUILT_API_KEY: API_KEY,
+          MAILQUILT_ORG_ID: ORG_ID,
+          MAILQUILT_URL: BASE_URL,
+        },
+        fetchImpl: partialStatusProbeFetch,
+        homeDir: tempDir,
+      });
+
+      const exitCode = await runCli(["status", "--json"], statusIo.io);
+      const parsed = parseJsonText(statusIo.getStdout());
+
+      const payload =
+        parsed.ok && isJsonObject(parsed.value) ? parsed.value : null;
+
+      expect({
+        authenticated: payload?.authenticated,
+        exitCode,
+        listsCount: payload?.listsCount,
+        ok: payload?.ok,
+        templatesCount: payload?.templatesCount,
+      }).toStrictEqual({
+        authenticated: true,
+        exitCode: EXIT_CODES.OK,
+        listsCount: null,
+        ok: true,
+        templatesCount: 3,
+      });
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
 });

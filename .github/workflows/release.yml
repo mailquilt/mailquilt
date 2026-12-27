@@ -165,6 +165,18 @@ jobs:
           bun build --compile --target=bun-darwin-x64 packages/cli/src/main.ts --outfile "dist-cli/mailquilt-cli-${RELEASE_TAG}-darwin-x64"
           bun build --compile --target=bun-windows-x64 packages/cli/src/main.ts --outfile "dist-cli/mailquilt-cli-${RELEASE_TAG}-windows-x64.exe"
           "./dist-cli/mailquilt-cli-${RELEASE_TAG}-linux-x64" --version
+          expected_version="${RELEASE_TAG#v}"
+          actual_version="$("./dist-cli/mailquilt-cli-${RELEASE_TAG}-linux-x64" --version)"
+          if [ "$actual_version" != "$expected_version" ]; then
+            echo "Compiled CLI --version (${actual_version}) does not match release tag (${expected_version})" >&2
+            exit 1
+          fi
+          cli_pkg_version="$(bun -e 'console.log((await Bun.file("packages/cli/package.json").json()).version)')"
+          sdk_pkg_version="$(bun -e 'console.log((await Bun.file("packages/sdk/package.json").json()).version)')"
+          if [ "$cli_pkg_version" != "$expected_version" ] || [ "$sdk_pkg_version" != "$expected_version" ]; then
+            echo "Package versions (@mailquilt/cli=${cli_pkg_version}, @mailquilt/sdk=${sdk_pkg_version}) do not match release tag (${expected_version})" >&2
+            exit 1
+          fi
 
       - name: Upload CLI binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

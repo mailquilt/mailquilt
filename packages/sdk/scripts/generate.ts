@@ -352,22 +352,46 @@ const renderPrimitiveType = (
   }
 };
 
+const isUnionBranch = (branch: OpenApiSchema) =>
+  (branch.anyOf !== undefined && branch.anyOf.length > 1) ||
+  (branch.oneOf !== undefined && branch.oneOf.length > 1) ||
+  (Array.isArray(branch.type) && branch.type.length > 1) ||
+  (branch.nullable === true &&
+    (isStringValue(branch.type) ||
+      (branch.enum !== undefined && branch.enum.length > 0))) ||
+  (branch.enum !== undefined && branch.enum.length > 1);
+
+const isIntersectionBranch = (branch: OpenApiSchema) =>
+  branch.allOf !== undefined && branch.allOf.length > 1;
+
 const renderCompositeSchema = (schema: OpenApiSchema, depth: number) => {
   if (schema.anyOf !== undefined && schema.anyOf.length > 0) {
     return schema.anyOf
-      .map((branch) => renderSchemaType(branch, depth))
+      .map((branch) => {
+        const rendered = renderSchemaType(branch, depth);
+
+        return isIntersectionBranch(branch) ? `(${rendered})` : rendered;
+      })
       .join(" | ");
   }
 
   if (schema.oneOf !== undefined && schema.oneOf.length > 0) {
     return schema.oneOf
-      .map((branch) => renderSchemaType(branch, depth))
+      .map((branch) => {
+        const rendered = renderSchemaType(branch, depth);
+
+        return isIntersectionBranch(branch) ? `(${rendered})` : rendered;
+      })
       .join(" | ");
   }
 
   if (schema.allOf !== undefined && schema.allOf.length > 0) {
     return schema.allOf
-      .map((branch) => renderSchemaType(branch, depth))
+      .map((branch) => {
+        const rendered = renderSchemaType(branch, depth);
+
+        return isUnionBranch(branch) ? `(${rendered})` : rendered;
+      })
       .join(" & ");
   }
 

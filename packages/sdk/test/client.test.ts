@@ -1107,4 +1107,70 @@ describe("MailquiltClient error discrimination, secret hygiene, and safe retries
     expect(listResult.total).toBe(1);
     expect(delays).toStrictEqual([125]);
   });
+
+  it("returns empty string and empty ArrayBuffer on 200 responses with content-length 0", async () => {
+    const { fetchImpl } = createMockFetch([
+      () =>
+        new Response("", {
+          headers: { "content-length": "0" },
+          status: 200,
+        }),
+      () =>
+        new Response(new ArrayBuffer(0), {
+          headers: { "content-length": "0" },
+          status: 200,
+        }),
+    ]);
+
+    const client = createMailquiltClient({
+      apiKey: TEST_API_KEY,
+      baseUrl: "https://mail.example.com",
+      fetch: fetchImpl,
+      organizationId: TEST_ORG_ID,
+    });
+
+    const text = await client.rawRequest<string>({
+      method: "GET",
+      path: "/empty-text",
+      responseType: "text",
+    });
+
+    const buffer = await client.rawRequest<ArrayBuffer>({
+      method: "GET",
+      path: "/empty-bytes",
+      responseType: "arrayBuffer",
+    });
+
+    expect(text).toBe("");
+    expect(buffer).toBeInstanceOf(ArrayBuffer);
+    expect(buffer.byteLength).toBe(0);
+  });
+
+  it("throws MailquiltApiError with code InvalidResponse when a 200 JSON response contains non-JSON text", async () => {
+    const { fetchImpl } = createMockFetch([
+      () =>
+        new Response("<!doctype html><html><body>SPA</body></html>", {
+          headers: {
+            "content-type": "text/html",
+            "x-request-id": "req_bad_json",
+          },
+          status: 200,
+        }),
+    ]);
+
+    const client = createMailquiltClient({
+      apiKey: TEST_API_KEY,
+      baseUrl: "https://mail.example.com",
+      fetch: fetchImpl,
+      organizationId: TEST_ORG_ID,
+    });
+
+    await expect(client.contacts.list()).rejects.toMatchObject({
+      code: "InvalidResponse",
+      isRetryable: false,
+      name: "MailquiltApiError",
+      requestId: "req_bad_json",
+      status: 200,
+    });
+  });
 });

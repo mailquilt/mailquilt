@@ -53,7 +53,7 @@ interface PushStepOutcome {
 interface MutableCreateTemplatePayload {
   document: LocalTemplate["document"];
   format: LocalTemplate["metadata"]["format"];
-  html: string;
+  html?: string;
   markdown: string | null;
   mjml: string | null;
   name: string;
@@ -102,12 +102,26 @@ const fetchSummariesRecursive: (
     acc.push(item);
   }
 
-  if (
-    nextCursor === null ||
-    seenCursors.has(nextCursor) ||
-    remainingPages <= 1
-  ) {
+  if (nextCursor === null) {
     return { ok: true as const, summaries: acc, total };
+  }
+
+  if (seenCursors.has(nextCursor)) {
+    return {
+      message: `Template listing aborted: repeated pagination cursor "${nextCursor}".`,
+      ok: false as const,
+      status: 0,
+      tag: "PaginationError",
+    } satisfies ApiFailure;
+  }
+
+  if (remainingPages <= 1) {
+    return {
+      message: `Template listing exceeded maximum page limit (${MAX_LIST_PAGES}) before reaching the end of results.`,
+      ok: false as const,
+      status: 0,
+      tag: "PaginationLimitExceeded",
+    } satisfies ApiFailure;
   }
 
   seenCursors.add(nextCursor);
@@ -192,13 +206,16 @@ const buildDraftPayload = (local: LocalTemplate) => {
   const payload: MutableCreateTemplatePayload = {
     document: format === "visual" ? local.document : null,
     format,
-    html: local.html,
     markdown: format === "markdown" ? local.markdown : null,
     mjml: format === "mjml" ? local.mjml : null,
     name: local.metadata.name,
     requiredVariables: local.metadata.requiredVariables ?? [],
     subject: local.metadata.subject ?? null,
   };
+
+  if (format !== "markdown" && local.html !== null) {
+    payload.html = local.html;
+  }
 
   if (local.text !== null) {
     payload.text = local.text;
@@ -448,6 +465,17 @@ export const runTemplatesPull = async (
     io.stderr(`Error: ${existingLock.error}\n`);
 
     return EXIT_CODES.ERROR;
+  }
+
+  if (
+    existingLock.lockfile.organizationId !== null &&
+    existingLock.lockfile.organizationId !== authCheck.auth.orgId
+  ) {
+    io.stderr(
+      `Error: Lockfile in ${targetDir} belongs to organization "${existingLock.lockfile.organizationId}", not "${authCheck.auth.orgId}". Use a separate --dir for each Organization.\n`
+    );
+
+    return EXIT_CODES.USAGE;
   }
 
   const client = createApiClient({
@@ -969,6 +997,7 @@ const emitDryRunPlan = (
 const preparePushPlan = (input: {
   readonly filterId: string | undefined;
   readonly force: boolean;
+  readonly orgId: string;
   readonly publish: boolean;
   readonly targetDir: string;
 }) => {
@@ -992,12 +1021,54 @@ const preparePushPlan = (input: {
     };
   }
 
-  const candidates =
-    input.filterId !== undefined && input.filterId.length > 0
-      ? loadedLocal.templates.filter(
-          (item) => item.metadata.id === input.filterId
-        )
-      : loadedLocal.templates;
+  if (
+    loadedLock.lockfile.organizationId !== null &&
+    loadedLock.lockfile.organizationId !== input.orgId
+  ) {
+    return {
+      error: `Lockfile in ${input.targetDir} belongs to organization "${loadedLock.lockfile.organizationId}", not "${input.orgId}". Use a separate --dir or pass the matching --org.`,
+      exitCode: EXIT_CODES.USAGE,
+      ok: false as const,
+    };
+  }
+
+  const seenIds = new Map<string, string>();
+
+  for (const local of loadedLocal.templates) {
+    const localId = local.metadata.id;
+
+    if (localId === undefined || localId === null) {
+      continue;
+    }
+
+    const existingDir = seenIds.get(localId);
+
+    if (existingDir !== undefined) {
+      return {
+        error: `Duplicate template id "${localId}" found in both "${existingDir}/" and "${local.dirName}/". Clear "id" in the copied folder's template.json to create a new template.`,
+        exitCode: EXIT_CODES.USAGE,
+        ok: false as const,
+      };
+    }
+
+    seenIds.set(localId, local.dirName);
+  }
+
+  const hasFilterId = input.filterId !== undefined && input.filterId.length > 0;
+
+  const candidates = hasFilterId
+    ? loadedLocal.templates.filter(
+        (item) => item.metadata.id === input.filterId
+      )
+    : loadedLocal.templates;
+
+  if (hasFilterId && candidates.length === 0) {
+    return {
+      error: `No local template with id "${input.filterId}" found in ${input.targetDir}.`,
+      exitCode: EXIT_CODES.USAGE,
+      ok: false as const,
+    };
+  }
 
   const planned: {
     readonly local: LocalTemplate;
@@ -1074,7 +1145,13 @@ export const runTemplatesPush = async (
     return EXIT_CODES.USAGE;
   }
 
-  const prepared = preparePushPlan({ filterId, force, publish, targetDir });
+  const prepared = preparePushPlan({
+    filterId,
+    force,
+    orgId: authCheck.auth.orgId,
+    publish,
+    targetDir,
+  });
 
   if (!prepared.ok) {
     io.stderr(`Error: ${prepared.error}\n`);
