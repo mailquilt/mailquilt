@@ -12,6 +12,7 @@ import {
 } from "effect/http";
 
 import { tokenParam } from "../public-pages/responses.ts";
+import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
 
 const MAX_SENDGRID_BODY_SIZE = ByteSize.kibibytes(256);
 
@@ -34,6 +35,15 @@ const receive = Effect.gen(function* receiveSendGridWebhook() {
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
+
+  const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
+    request,
+    "SendGrid"
+  );
+
+  if (unsupportedEncoding !== null) {
+    return unsupportedEncoding;
+  }
 
   const body = yield* request.arrayBuffer.pipe(
     Effect.provideService(

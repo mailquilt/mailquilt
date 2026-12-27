@@ -176,7 +176,6 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
           OrganizationNotFoundError,
           InsufficientRoleError,
           InsufficientScopeError,
-          BillingAccountReadOnlyError,
           OutboundWebhookNotFoundError,
           RateLimitedError,
         ],

@@ -7,6 +7,8 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
+
 const MAX_CREEM_WEBHOOK_BODY_SIZE = ByteSize.kibibytes(256);
 
 const jsonResponse = (status: number, body: Record<string, string>) =>
@@ -21,6 +23,15 @@ const jsonResponse = (status: number, body: Record<string, string>) =>
 
 const receive = Effect.gen(function* handleCreemWebhook() {
   const request = yield* HttpServerRequest.HttpServerRequest;
+
+  const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
+    request,
+    "Creem billing"
+  );
+
+  if (unsupportedEncoding !== null) {
+    return unsupportedEncoding;
+  }
 
   const body = yield* request.text.pipe(
     Effect.provideService(

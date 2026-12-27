@@ -91,7 +91,7 @@ export const OutboundWebhooksHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         deleteOutboundWebhook(params.outboundWebhookId).pipe(
-          authorizeOrganizationWrite(params.organizationId, {
+          authorizeOrganization(params.organizationId, {
             role: "admin",
             scope: "webhooks:write",
           })

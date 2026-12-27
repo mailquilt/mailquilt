@@ -64,7 +64,10 @@ export const InstanceHandlers = HttpApiBuilder.group(
           return new InstanceStatus({
             ...base,
             hosted,
-            publicPagesOrigin: hosted ? publicPagesUrl.origin : null,
+            publicPagesOrigin:
+              hosted || publicPagesUrl.separateDomain
+                ? publicPagesUrl.origin
+                : null,
             socialProviders: {
               github: Option.isSome(authConfig.socialProviders.github),
               google: Option.isSome(authConfig.socialProviders.google),

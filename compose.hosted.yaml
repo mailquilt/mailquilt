@@ -84,6 +84,9 @@
 #                 SYSTEM_MAILER_POSTMARK_STREAM_TYPE (transactional or
 #                 broadcast; defaults to transactional).
 #     SendGrid:   SYSTEM_MAILER_SENDGRID_API_KEY.
+#     Lettermint: SYSTEM_MAILER_LETTERMINT_API_TOKEN, and optionally
+#                 SYSTEM_MAILER_LETTERMINT_TRANSACTIONAL_ROUTE and
+#                 SYSTEM_MAILER_LETTERMINT_BROADCAST_ROUTE.
 #
 # Database, queue, and runtime process tuning (optional):
 #

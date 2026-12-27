@@ -309,3 +309,18 @@ export const archiveRateLimitedPage = (footer: PublicPageFooter) =>
     robots: "noindex",
     title: "Too many requests",
   });
+
+/** 500 page returned when loading a public archive page fails unexpectedly. */
+export const archiveFailedPage = (footer: PublicPageFooter) =>
+  archiveDocument({
+    body: h(
+      "main",
+      { className: "mq-public" },
+      h(Block, { kind: "empty" }),
+      h("h1", null, "This page didn’t load"),
+      h("p", null, "Try again in a moment.")
+    ),
+    footer,
+    robots: "noindex",
+    title: "This page didn’t load",
+  });

@@ -19,6 +19,7 @@ import { publicPageFooter } from "../public-pages/responses.ts";
 import { THEME_SCRIPT_HASH } from "../public-pages/shell.ts";
 import { API_CSP } from "../security-headers.ts";
 import {
+  archiveFailedPage,
   archiveIndexPage,
   archiveIssuePage,
   archiveNotFoundPage,
@@ -70,6 +71,12 @@ const ARCHIVE_ERROR_HEADERS = {
   "X-Robots-Tag": "noindex",
 } as const;
 
+const ARCHIVE_BODY_ERROR_HEADERS = {
+  ...ARCHIVE_ERROR_HEADERS,
+  "Content-Security-Policy": `default-src 'none'; script-src '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'self'`,
+  "X-Frame-Options": "SAMEORIGIN",
+} as const;
+
 const orgSlugParam = HttpRouter.params.pipe(
   Effect.map((params) => params.orgSlug ?? "")
 );
@@ -101,24 +108,30 @@ const logArchiveFailure = (cause: Cause.Cause<unknown>) =>
     scrubLogText(Cause.pretty(cause))
   );
 
-const archiveNotFoundResponse = Effect.gen(function* buildNotFound() {
-  const footer = yield* publicPageFooter;
+const archiveNotFoundResponse = (
+  headers: Readonly<Record<string, string>> = ARCHIVE_ERROR_HEADERS
+) =>
+  Effect.gen(function* buildNotFound() {
+    const footer = yield* publicPageFooter;
 
-  return HttpServerResponse.text(archiveNotFoundPage(footer), {
-    contentType: "text/html; charset=utf-8",
-    headers: ARCHIVE_ERROR_HEADERS,
-    status: 404,
+    return HttpServerResponse.text(archiveNotFoundPage(footer), {
+      contentType: "text/html; charset=utf-8",
+      headers,
+      status: 404,
+    });
   });
-});
 
-const archiveRateLimitedResponse = (retryAfterSeconds: number) =>
+const archiveRateLimitedResponse = (
+  retryAfterSeconds: number,
+  headers: Readonly<Record<string, string>> = ARCHIVE_ERROR_HEADERS
+) =>
   Effect.gen(function* buildRateLimited() {
     const footer = yield* publicPageFooter;
 
     return HttpServerResponse.text(archiveRateLimitedPage(footer), {
       contentType: "text/html; charset=utf-8",
       headers: {
-        ...ARCHIVE_ERROR_HEADERS,
+        ...headers,
         "Retry-After": String(retryAfterSeconds),
       },
       status: 429,
@@ -144,7 +157,7 @@ const showArchiveIndex = Effect.gen(function* handleArchiveIndex() {
     Effect.andThen(getPublicArchiveIndex(orgSlug)),
     Effect.flatMap(
       Option.match({
-        onNone: () => archiveNotFoundResponse,
+        onNone: () => archiveNotFoundResponse(),
         onSome: (data) => {
           const renderedIssues = data.issues.map((issue) => {
             const rendered = renderArchivedCampaignContent({
@@ -193,7 +206,7 @@ const showArchiveIndex = Effect.gen(function* handleArchiveIndex() {
       logArchiveFailure(cause).pipe(
         Effect.andThen(
           Effect.succeed(
-            HttpServerResponse.text(archiveNotFoundPage(footer), {
+            HttpServerResponse.text(archiveFailedPage(footer), {
               contentType: "text/html; charset=utf-8",
               headers: ARCHIVE_ERROR_HEADERS,
               status: 500,
@@ -315,7 +328,7 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
     Effect.andThen(getPublicArchiveIssue(orgSlug, issueSlug)),
     Effect.flatMap(
       Option.match({
-        onNone: () => archiveNotFoundResponse,
+        onNone: () => archiveNotFoundResponse(),
         onSome: (data) => {
           const rendered = renderArchivedCampaignContent({
             html: data.issue.html,
@@ -360,7 +373,7 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
       logArchiveFailure(cause).pipe(
         Effect.andThen(
           Effect.succeed(
-            HttpServerResponse.text(archiveNotFoundPage(footer), {
+            HttpServerResponse.text(archiveFailedPage(footer), {
               contentType: "text/html; charset=utf-8",
               headers: ARCHIVE_ERROR_HEADERS,
               status: 500,
@@ -380,7 +393,7 @@ const serveArchiveIssueBody = Effect.gen(function* handleArchiveIssueBody() {
     Effect.andThen(getPublicArchiveIssue(orgSlug, issueSlug)),
     Effect.flatMap(
       Option.match({
-        onNone: () => archiveNotFoundResponse,
+        onNone: () => archiveNotFoundResponse(ARCHIVE_BODY_ERROR_HEADERS),
         onSome: (data) => {
           const rendered = renderArchivedCampaignContent({
             html: data.issue.html,
@@ -399,14 +412,17 @@ const serveArchiveIssueBody = Effect.gen(function* handleArchiveIssueBody() {
       })
     ),
     Effect.catchTag("RateLimited", (limited) =>
-      archiveRateLimitedResponse(limited.retryAfterSeconds)
+      archiveRateLimitedResponse(
+        limited.retryAfterSeconds,
+        ARCHIVE_BODY_ERROR_HEADERS
+      )
     ),
     Effect.catchCause((cause) =>
       logArchiveFailure(cause).pipe(
         Effect.andThen(
           Effect.succeed(
             HttpServerResponse.empty({
-              headers: ARCHIVE_ERROR_HEADERS,
+              headers: ARCHIVE_BODY_ERROR_HEADERS,
               status: 500,
             })
           )

@@ -66,7 +66,7 @@ export const TransactionalHandlers = HttpApiBuilder.group(
       )
       .handle("cancel", ({ params }) =>
         cancelTransactionalMessage(params.messageId).pipe(
-          authorizeOrganizationWrite(params.organizationId, {
+          authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "transactional:send",
           })

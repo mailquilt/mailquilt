@@ -12,6 +12,7 @@ import {
 } from "effect/http";
 
 import { tokenParam } from "../public-pages/responses.ts";
+import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
 
 // WARNING: SNS's 256 KB limit is on the Message, which its envelope wraps and escapes again, doubling each quote and backslash; 1 MiB holds the largest one, and one refused for size is never sent again.
 const MAX_SNS_BODY_SIZE = ByteSize.mebibytes(1);
@@ -35,6 +36,15 @@ const receive = Effect.gen(function* receiveSesWebhook() {
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
+
+  const unsupportedEncoding = yield* rejectUnsupportedContentEncoding(
+    request,
+    "SES"
+  );
+
+  if (unsupportedEncoding !== null) {
+    return unsupportedEncoding;
+  }
 
   const body = yield* request.text.pipe(
     Effect.provideService(HttpIncomingMessage.MaxBodySize, MAX_SNS_BODY_SIZE),

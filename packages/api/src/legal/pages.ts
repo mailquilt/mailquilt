@@ -347,7 +347,7 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
         h(
           "li",
           null,
-          "Encryption in transit and at rest: HTTPS with HSTS for web and API traffic; AES-256-GCM row-bound encryption under versioned keys for Provider Connection credentials, Incoming Webhook signing secrets, and BYO address verification API keys, which are write-only and never logged."
+          "Encryption in transit and at rest: HTTPS with HSTS for web and API traffic; AES-256-GCM row-bound encryption under versioned keys for Provider Connection credentials, SMTP and Lettermint webhook signing secrets, Incoming and Outbound Webhook signing secrets, and BYO address verification API keys, which are write-only and never logged."
         ),
         h(
           "li",
@@ -377,7 +377,7 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
         null,
         "Mailquilt Cloud engages a limited set of infrastructure and billing subprocessors listed on our public ",
         h("a", { href: "/legal/subprocessors" }, "Subprocessors"),
-        " page and provides at least 30 days’ advance notice before adding a new subprocessor that processes Customer personal data. Customer-connected sending Providers (Amazon SES, Mailgun, Postmark, SendGrid, and SMTP relays) and optional third-party address verification accounts (ZeroBounce, MillionVerifier, or Bouncer) are contracted and controlled directly by the Customer as the Customer’s own subprocessors."
+        " page and provides at least 30 days’ advance notice before adding a new subprocessor that processes Customer personal data. Customer-connected sending Providers (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, and SMTP relays) and optional third-party address verification accounts (ZeroBounce, MillionVerifier, or Bouncer) are contracted and controlled directly by the Customer as the Customer’s own subprocessors."
       ),
       h("h2", null, "Personal data breach notification"),
       h(
@@ -511,7 +511,7 @@ export const renderSubprocessorsPage = (footer?: PublicPageFooter) =>
           h(
             "strong",
             null,
-            "Sending Providers (Amazon SES, Mailgun, Postmark, SendGrid, SMTP): "
+            "Sending Providers (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, SMTP): "
           ),
           "Each Organization connects its own Provider Connection credentials and contracts directly with its chosen Provider. Your sending Provider is your own subprocessor, not Mailquilt’s."
         ),

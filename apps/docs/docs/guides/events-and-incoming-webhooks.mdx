@@ -122,10 +122,10 @@ Mailquilt keeps a rolling **20-entry delivery diagnostics log** (`whd_…`) for 
 | Outcome | Meaning |
 | --- | --- |
 | `processed` | Signature verified, JSON parsed, and mapped Contact/List/Tag/Event updates applied. |
-| `captured` | Signature verified and payload saved as a capture sample (before enabling or while capture mode is on). |
-| `skipped` | Request verified and parsed, but no Contact update was applied (for example, webhook disabled or email path missing/invalid). |
+| `captured` | Signature verified and payload saved as a capture sample (while capture mode is on, while the webhook is disabled, or before an email path is configured). |
+| `skipped` | Signature verified, JSON parsed, and mapping is active, but the mapped email path did not resolve to a valid email address. |
 | `auth_failed` | Signature or shared-secret verification failed (`401`). |
-| `invalid_json` | Request body could not be parsed as a valid JSON object (`400`). |
+| `invalid_json` | Request body could not be parsed as a valid JSON object or array (`400`). |
 
 ### JSON-path syntax
 

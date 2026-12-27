@@ -1,13 +1,19 @@
+import { createHash } from "node:crypto";
+
 import {
   confirmationPage,
   confirmSubscription,
+  consumeRateLimit,
   scrubLogText,
 } from "@repo/core";
-import { Cause, Effect, Layer } from "effect";
+import { Cause, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
-import { consentProofFromRequest } from "../client-ip.ts";
+import {
+  clientIpFromHeaderOrPeer,
+  consentProofFromRequest,
+} from "../client-ip.ts";
 import {
   htmlPage,
   precompressedErrorPage,
@@ -20,8 +26,44 @@ import {
   confirmedPage,
   confirmSubscriptionPage,
   failedConfirmationPage,
+  rateLimitedConfirmationPage,
   unsubscribedConfirmationPage,
 } from "./pages.ts";
+
+const CONFIRM_IP_LIMIT = {
+  max: 30,
+  window: Duration.minutes(1),
+} as const;
+
+const CONFIRM_TOKEN_LIMIT = {
+  max: 10,
+  window: Duration.minutes(1),
+} as const;
+
+const hashTokenKey = (token: string) =>
+  createHash("sha256").update(token).digest("hex").slice(0, 24);
+
+const enforceConfirmRateLimit = (
+  request: HttpServerRequest.HttpServerRequest,
+  clientIpHeader: Option.Option<string>,
+  token: string
+) =>
+  Effect.gen(function* checkConfirmRateLimits() {
+    const ip = Option.getOrNull(
+      clientIpFromHeaderOrPeer(request, clientIpHeader)
+    );
+
+    if (ip !== null) {
+      yield* consumeRateLimit(`confirm:ip:${ip}`, CONFIRM_IP_LIMIT);
+    }
+
+    if (token !== "") {
+      yield* consumeRateLimit(
+        `confirm:token:${hashTokenKey(token)}`,
+        CONFIRM_TOKEN_LIMIT
+      );
+    }
+  });
 
 const pathOf = (token: string) => `/confirm?token=${encodeURIComponent(token)}`;
 
@@ -33,10 +75,16 @@ const logFailure = (cause: Cause.Cause<unknown>) =>
 
 const showPage = Effect.gen(function* showConfirmationPage() {
   const request = yield* HttpServerRequest.HttpServerRequest;
+  const authConfig = yield* AuthConfig;
   const token = yield* tokenParam;
   const footer = yield* publicPageFooter;
 
-  return yield* confirmationPage(token).pipe(
+  return yield* enforceConfirmRateLimit(
+    request,
+    authConfig.clientIpHeader,
+    token
+  ).pipe(
+    Effect.andThen(confirmationPage(token)),
     Effect.map((confirmation) => {
       if (confirmation.status === "subscribed") {
         return htmlPage(confirmedPage(confirmation, footer));
@@ -50,6 +98,17 @@ const showPage = Effect.gen(function* showConfirmationPage() {
         confirmSubscriptionPage(confirmation, pathOf(token), footer)
       );
     }),
+    Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "confirm-rate-limited",
+          footer,
+          () => rateLimitedConfirmationPage(footer),
+          { retryAfterSeconds, status: 429 }
+        )
+      )
+    ),
     Effect.catchTag("InvalidToken", () =>
       Effect.succeed(
         precompressedErrorPage(
@@ -78,8 +137,24 @@ const confirm = Effect.gen(function* submitConfirmation() {
   const footer = yield* publicPageFooter;
   const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-  return yield* confirmSubscription(token, proof).pipe(
+  return yield* enforceConfirmRateLimit(
+    request,
+    authConfig.clientIpHeader,
+    token
+  ).pipe(
+    Effect.andThen(confirmSubscription(token, proof)),
     Effect.as(seeOther(pathOf(token))),
+    Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "confirm-rate-limited",
+          footer,
+          () => rateLimitedConfirmationPage(footer),
+          { retryAfterSeconds, status: 429 }
+        )
+      )
+    ),
     Effect.catchTag("InvalidToken", () =>
       Effect.succeed(
         precompressedErrorPage(

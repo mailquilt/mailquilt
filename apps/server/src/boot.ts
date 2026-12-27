@@ -75,7 +75,15 @@ import {
   SmtpRelayServerLive,
   StorageFromEnv,
 } from "@repo/runtime-node";
-import { Config, Context, Effect, Layer, Option, Scope } from "effect";
+import {
+  Config,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Scope,
+} from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import {
@@ -96,10 +104,51 @@ export class ServerPort extends Context.Service<ServerPort, number>()(
   "server/ServerPort"
 ) {}
 
+const DATABASE_URL_ERROR =
+  "DATABASE_URL must be a valid postgres:// or postgresql:// URL.";
+
+const WHITESPACE_PATTERN = /\s/u;
+
+const canDecodeUriComponent = (value: string) => {
+  try {
+    decodeURIComponent(value);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const validateDatabaseUrl = (raw: string) => {
+  if (raw.trim() === "" || WHITESPACE_PATTERN.test(raw)) {
+    return Effect.die(new Error(DATABASE_URL_ERROR));
+  }
+
+  let parsed: URL;
+
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return Effect.die(new Error(DATABASE_URL_ERROR));
+  }
+
+  if (
+    (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") ||
+    parsed.hostname.length === 0 ||
+    !canDecodeUriComponent(parsed.username) ||
+    !canDecodeUriComponent(parsed.password)
+  ) {
+    return Effect.die(new Error(DATABASE_URL_ERROR));
+  }
+
+  return Effect.void;
+};
+
 const ServerPortFromEnv = Layer.effect(
   ServerPort,
   Effect.gen(function* readServerConfig() {
-    yield* Config.Redacted("DATABASE_URL");
+    const databaseUrl = yield* Config.Redacted("DATABASE_URL");
+    yield* validateDatabaseUrl(Redacted.value(databaseUrl));
 
     return yield* Config.Port("PORT").pipe(Config.withDefault(3000));
   })

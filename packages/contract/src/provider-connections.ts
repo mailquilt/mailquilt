@@ -728,7 +728,6 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
-          BillingAccountReadOnlyError,
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,
           SendFailedError,

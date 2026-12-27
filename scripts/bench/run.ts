@@ -693,16 +693,94 @@ const waitForHttpOk = async (
   );
 };
 
-const spawnMailquiltServer = (env: Readonly<Record<string, string>>) =>
-  Bun.spawn(["bun", SERVER_ENTRY], {
+const MINIMAL_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "TZ"] as const;
+
+const SERVER_STDERR_MAX_CHARS = 64 * 1024;
+
+const serverStderrBuffers = new WeakMap<Bun.Subprocess, { text: string }>();
+
+const syntheticClientIp = (octet: number, index: number) =>
+  `198.51.${octet}.${(index % 250) + 1}`;
+
+const drainServerStderr = async (
+  stream: ReadableStream<Uint8Array>,
+  buffer: { text: string }
+) => {
+  const decoder = new TextDecoder();
+  const reader = stream.getReader();
+
+  let streamFailed = false;
+
+  try {
+    while (true) {
+      // oxlint-disable-next-line no-await-in-loop -- stream chunks must be drained sequentially.
+      const { done, value } = await reader.read();
+
+      if (done) {
+        break;
+      }
+
+      buffer.text += decoder.decode(value, { stream: true });
+
+      if (buffer.text.length > SERVER_STDERR_MAX_CHARS) {
+        buffer.text = buffer.text.slice(-SERVER_STDERR_MAX_CHARS);
+      }
+    }
+
+    buffer.text += decoder.decode();
+  } catch {
+    streamFailed = true;
+  } finally {
+    reader.releaseLock();
+  }
+
+  return streamFailed;
+};
+
+const spawnMailquiltServer = (env: Readonly<Record<string, string>>) => {
+  const minimalEnv: Record<string, string> = {};
+
+  for (const key of MINIMAL_ENV_KEYS) {
+    const value = process.env[key];
+
+    if (value !== undefined) {
+      minimalEnv[key] = value;
+    }
+  }
+
+  const proc = Bun.spawn(["bun", SERVER_ENTRY], {
     cwd: REPO_ROOT,
     env: {
-      ...process.env,
+      ...minimalEnv,
       ...env,
     },
-    stderr: "ignore",
+    stderr: "pipe",
     stdout: "ignore",
   });
+
+  const buffer = { text: "" };
+  serverStderrBuffers.set(proc, buffer);
+  void drainServerStderr(proc.stderr, buffer);
+
+  return proc;
+};
+
+const waitForServerReady = async (
+  proc: Bun.Subprocess,
+  url: string,
+  timeoutMs: number,
+  intervalMs: number
+) => {
+  try {
+    return await waitForHttpOk(url, timeoutMs, intervalMs);
+  } catch (error) {
+    const stderr = serverStderrBuffers.get(proc)?.text.trim() ?? "";
+    const detail = stderr.length > 0 ? `\nServer stderr:\n${stderr}` : "";
+    const message = error instanceof Error ? error.message : String(error);
+
+    throw new Error(`${message}${detail}`, { cause: error });
+  }
+};
 
 const stopServerGracefully = async (
   proc: Bun.Subprocess,
@@ -1112,6 +1190,15 @@ const monitorHealthAndMetrics = async <T>(
   let maxHealthStallMs = 0;
   let peakRssMb = 0;
   let maxEventLoopLagMs = 0;
+  let monitorFailure: Error | null = null;
+
+  const recordMonitorFailure = (label: string, message: string) => {
+    if (controller.signal.aborted || monitorFailure !== null) {
+      return;
+    }
+
+    monitorFailure = new Error(`${label}: ${message}`);
+  };
 
   const healthLoop = async () => {
     while (!controller.signal.aborted) {
@@ -1119,11 +1206,25 @@ const monitorHealthAndMetrics = async <T>(
 
       try {
         // oxlint-disable-next-line no-await-in-loop -- sequential 25ms health probe measures event-loop stall duration.
-        const response = await fetch(`${baseUrl}/health`);
+        const response = await fetch(`${baseUrl}/health`, {
+          signal: controller.signal,
+        });
 
         // oxlint-disable-next-line no-await-in-loop -- drain probe response before recording elapsed latency.
         await response.arrayBuffer();
-      } catch {
+
+        if (response.status !== 200) {
+          recordMonitorFailure(
+            "Health probe failed",
+            `expected status 200, got ${response.status}`
+          );
+          break;
+        }
+      } catch (error) {
+        recordMonitorFailure(
+          "Health probe failed",
+          error instanceof Error ? error.message : String(error)
+        );
         break;
       }
 
@@ -1157,7 +1258,11 @@ const monitorHealthAndMetrics = async <T>(
         if (sample.eventLoopLagMs > maxEventLoopLagMs) {
           maxEventLoopLagMs = sample.eventLoopLagMs;
         }
-      } catch {
+      } catch (error) {
+        recordMonitorFailure(
+          "Metrics scrape failed",
+          error instanceof Error ? error.message : String(error)
+        );
         break;
       }
 
@@ -1175,6 +1280,13 @@ const monitorHealthAndMetrics = async <T>(
 
   try {
     const result = await run();
+    controller.abort();
+    await Promise.all([healthTask, metricsTask]);
+
+    if (monitorFailure !== null) {
+      throw monitorFailure;
+    }
+
     const finalSample = await scrapeMetrics(baseUrl, secret);
 
     if (finalSample.rssMb > peakRssMb) {
@@ -1392,6 +1504,7 @@ const runBenchmark = async () => {
     APP_URL: baseUrl,
     AUTH_SECRET: BENCH_AUTH_SECRET,
     BLOCK_PRIVATE_NETWORKS: "false",
+    CLIENT_IP_HEADER: "x-real-ip",
     DATABASE_URL: databaseUrl,
     DEV_DNS_RECORDS: BENCH_DEV_DNS_RECORDS,
     DISABLE_TELEMETRY: "true",
@@ -1455,7 +1568,7 @@ const runBenchmark = async () => {
     const coldBoot = spawnMailquiltServer(serverEnv);
 
     activeServer = coldBoot;
-    await waitForHttpOk(`${baseUrl}/health`, 45_000, 25);
+    await waitForServerReady(coldBoot, `${baseUrl}/health`, 45_000, 25);
     await stopServerGracefully(coldBoot);
     activeServer = null;
 
@@ -1463,7 +1576,13 @@ const runBenchmark = async () => {
     const warmBoot = spawnMailquiltServer(serverEnv);
 
     activeServer = warmBoot;
-    const warmBootMs = await waitForHttpOk(`${baseUrl}/health`, 30_000, 10);
+
+    const warmBootMs = await waitForServerReady(
+      warmBoot,
+      `${baseUrl}/health`,
+      30_000,
+      10
+    );
 
     await sleepMs(1000);
     const idleMetrics = await scrapeMetrics(baseUrl, BENCH_METRICS_SECRET);
@@ -1479,7 +1598,7 @@ const runBenchmark = async () => {
     const runServer = spawnMailquiltServer(serverEnv);
 
     activeServer = runServer;
-    await waitForHttpOk(`${baseUrl}/health`, 30_000, 20);
+    await waitForServerReady(runServer, `${baseUrl}/health`, 30_000, 20);
 
     await apiRequestText(baseUrl, "/api/instance/setup", {
       body: BENCH_ADMIN,
@@ -1900,7 +2019,9 @@ const runBenchmark = async () => {
         const clickUrl = clickUrls[index % clickUrls.length];
 
         if (openUrl !== undefined) {
-          const openWarmup = await fetch(openUrl);
+          const openWarmup = await fetch(openUrl, {
+            headers: { "x-real-ip": syntheticClientIp(100, index) },
+          });
 
           await openWarmup.arrayBuffer();
 
@@ -1912,7 +2033,10 @@ const runBenchmark = async () => {
         }
 
         if (clickUrl !== undefined) {
-          const clickWarmup = await fetch(clickUrl, { redirect: "manual" });
+          const clickWarmup = await fetch(clickUrl, {
+            headers: { "x-real-ip": syntheticClientIp(101, index) },
+            redirect: "manual",
+          });
 
           await clickWarmup.arrayBuffer();
 
@@ -1935,7 +2059,7 @@ const runBenchmark = async () => {
       }
     );
 
-    await sleepMs(350);
+    await sleepMs(3500);
     await resetPgStatStatements(adminSql);
     const openStartMs = performance.now();
 
@@ -1950,7 +2074,10 @@ const runBenchmark = async () => {
         }
 
         const reqStart = performance.now();
-        const response = await fetch(targetUrl);
+
+        const response = await fetch(targetUrl, {
+          headers: { "x-real-ip": syntheticClientIp(102, index) },
+        });
 
         await response.arrayBuffer();
 
@@ -1963,6 +2090,7 @@ const runBenchmark = async () => {
     );
 
     const openTotalMs = Math.max(1, performance.now() - openStartMs);
+    await sleepMs(500);
     const openPgStats = await readPgStatSummary(adminSql);
 
     await resetPgStatStatements(adminSql);
@@ -1981,6 +2109,7 @@ const runBenchmark = async () => {
         const reqStart = performance.now();
 
         const response = await fetch(targetUrl, {
+          headers: { "x-real-ip": syntheticClientIp(103, index) },
           redirect: "manual",
         });
 
@@ -1995,6 +2124,7 @@ const runBenchmark = async () => {
     );
 
     const clickTotalMs = Math.max(1, performance.now() - clickStartMs);
+    await sleepMs(3500);
     const clickPgStats = await readPgStatSummary(adminSql);
 
     let cssTransferBytes = 0;

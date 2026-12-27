@@ -70,7 +70,7 @@ To enable hosted/operator variables—or advanced overrides (`STORAGE_LOCAL_DIR`
 
 Account emails (email verification, magic links, password resets, security alerts, and Organization invitations) are sent through the **System Mailer**. You can configure it in the dashboard under **Instance settings → Account emails**, or lock it via environment variables.
 
-Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disables edits there (`409 SystemMailerFromEnvironment`). Mailquilt infers `smtp`, `ses`, `mailgun`, `postmark`, or `sendgrid` automatically from the variables set. Set all required variables for **one** provider, or leave all `SYSTEM_MAILER_*` variables unset.
+Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disables edits there (`409 SystemMailerFromEnvironment`). Mailquilt infers `smtp`, `ses`, `mailgun`, `postmark`, `sendgrid`, or `lettermint` automatically from the variables set. Set all required variables for **one** provider, or leave all `SYSTEM_MAILER_*` variables unset.
 
 | Variable | Applies to | Description |
 | --- | --- | --- |
@@ -91,6 +91,9 @@ Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disa
 | `SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM` | Postmark | Postmark Message Stream ID (for example `outbound`). |
 | `SYSTEM_MAILER_POSTMARK_STREAM_TYPE` | Postmark | Optional stream type: `transactional` (default) or `broadcast`. |
 | `SYSTEM_MAILER_SENDGRID_API_KEY` | SendGrid | SendGrid API key with Mail Send permission. |
+| `SYSTEM_MAILER_LETTERMINT_API_TOKEN` | Lettermint | Lettermint Project API token. |
+| `SYSTEM_MAILER_LETTERMINT_TRANSACTIONAL_ROUTE` | Lettermint | Optional Lettermint transactional route slug. |
+| `SYSTEM_MAILER_LETTERMINT_BROADCAST_ROUTE` | Lettermint | Optional Lettermint broadcast route slug. |
 
 ## Image storage (local disk and S3)
 
