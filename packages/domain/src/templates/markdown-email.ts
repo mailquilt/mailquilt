@@ -838,14 +838,17 @@ const renderInline = (rawText: string, styles: InlineStyleContext) => {
 };
 
 const splitTableCells = (line: string) => {
-  const trimmed = line.trim();
+  const { prefix, tags, text } = protectLiquidTags(line);
+  const trimmed = text.trim();
   const stripped = trimmed.startsWith("|") ? trimmed.slice(1) : trimmed;
 
   const withoutTrailing = stripped.endsWith("|")
     ? stripped.slice(0, -1)
     : stripped;
 
-  return withoutTrailing.split("|").map((cell) => cell.trim());
+  return withoutTrailing
+    .split("|")
+    .map((cell) => restoreLiquidTags(cell.trim(), tags, prefix));
 };
 
 const isTableSeparatorRow = (line: string, expectedCols: number) => {

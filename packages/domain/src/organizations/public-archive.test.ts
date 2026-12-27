@@ -326,4 +326,28 @@ describe("public web archive domain helpers", () => {
     assert.isFalse(scrubbedOpens.slice(0, -4).includes("<a"));
     assert.isTrue(scrubbedOpens.startsWith("&lt;a"));
   });
+
+  it("scrubs normalized/percent-encoded relative tracking URLs, ping attributes, and style url() values", () => {
+    const html = [
+      '<a href="/a/../t/c?token=dot">Dot</a>',
+      '<a href="/./t/c?token=cur">Cur</a>',
+      '<a href="/t/\tc?token=tab">Tab</a>',
+      '<a href="/%74/c?token=pct">Pct</a>',
+      '<a href="https://example.org/post" ping="/t/c?token=ping">Ping</a>',
+      "<div style=\"color:red;background:url(/t/o?token=css_open);background-image:url('javascript:alert(1)')\">Box</div>",
+      '<p style="background:url(https://cdn.example.org/bg.png)">SafeBg</p>',
+    ].join("");
+
+    const scrubbed = scrubArchivedEmailHtml(html);
+
+    assert.notInclude(scrubbed, "token=dot");
+    assert.notInclude(scrubbed, "token=cur");
+    assert.notInclude(scrubbed, "token=tab");
+    assert.notInclude(scrubbed, "token=pct");
+    assert.notInclude(scrubbed, "ping=");
+    assert.notInclude(scrubbed, "css_open");
+    assert.notInclude(scrubbed.toLowerCase(), `${"java"}script:`);
+    assert.include(scrubbed, "color:red");
+    assert.include(scrubbed, "https://cdn.example.org/bg.png");
+  });
 });

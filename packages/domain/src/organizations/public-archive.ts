@@ -7,6 +7,7 @@ import {
 } from "../campaigns/merge-tags.ts";
 import {
   decodeHtmlCharRefs,
+  escapeHtml,
   findRawTextElementEnd,
   isHtmlWhitespace,
   scanHtmlOpenTagAt,
@@ -308,6 +309,28 @@ const isUnsafeArchiveUrl = (raw: string, allowRasterDataImage: boolean) => {
   return false;
 };
 
+const matchesTrackingOrRecipientPath = (rawPathname: string) => {
+  const lower = rawPathname.toLowerCase();
+
+  return TRACKING_OR_RECIPIENT_PATHS.some(
+    (prefix) => lower === prefix || lower.startsWith(`${prefix}/`)
+  );
+};
+
+const safePercentDecode = (value: string) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+const parseArchiveUrlPathname = (rawUrl: string) => {
+  const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(rawUrl));
+
+  return Option.isSome(parsed) ? parsed.value.pathname : null;
+};
+
 const isTrackingOrRecipientUrl = (raw: string) => {
   const decoded = decodeHtmlCharRefs(unwrapBackticks(raw)).trim();
 
@@ -315,47 +338,36 @@ const isTrackingOrRecipientUrl = (raw: string) => {
     return false;
   }
 
-  let pathname: string;
+  let pathname: string | null;
 
   if (decoded.startsWith("//")) {
-    const parsed = HttpClientRequest.toUrl(
-      HttpClientRequest.get(`https:${decoded}`)
-    );
-
-    if (Option.isNone(parsed)) {
-      return false;
-    }
-
-    pathname = parsed.value.pathname.toLowerCase();
+    pathname = parseArchiveUrlPathname(`https:${decoded}`);
   } else if (decoded.startsWith("/")) {
-    const queryIdx = decoded.indexOf("?");
-    const hashIdx = decoded.indexOf("#");
-    let cutIdx = -1;
-
-    if (queryIdx !== -1 && hashIdx !== -1) {
-      cutIdx = Math.min(queryIdx, hashIdx);
-    } else if (queryIdx !== -1) {
-      cutIdx = queryIdx;
-    } else if (hashIdx !== -1) {
-      cutIdx = hashIdx;
-    }
-
-    pathname = (cutIdx === -1 ? decoded : decoded.slice(0, cutIdx))
-      .trim()
-      .toLowerCase();
+    pathname = parseArchiveUrlPathname(`https://archive.invalid${decoded}`);
   } else {
-    const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(decoded));
-
-    if (Option.isNone(parsed)) {
-      return false;
-    }
-
-    pathname = parsed.value.pathname.toLowerCase();
+    pathname = parseArchiveUrlPathname(decoded);
   }
 
-  return TRACKING_OR_RECIPIENT_PATHS.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
+  if (pathname === null) {
+    return false;
+  }
+
+  if (matchesTrackingOrRecipientPath(pathname)) {
+    return true;
+  }
+
+  const decodedPath = safePercentDecode(pathname);
+
+  if (decodedPath === pathname) {
+    return false;
+  }
+
+  const normalizedDecoded =
+    parseArchiveUrlPathname(
+      `https://archive.invalid${decodedPath.startsWith("/") ? decodedPath : `/${decodedPath}`}`
+    ) ?? decodedPath;
+
+  return matchesTrackingOrRecipientPath(normalizedDecoded);
 };
 
 const isExternalHttpUrl = (raw: string) => {
@@ -498,11 +510,149 @@ const URL_ATTR_NAMES = new Set([
   "formaction",
   "href",
   "lowsrc",
+  "ping",
   "poster",
   "src",
   "srcset",
   "xlink:href",
 ]);
+
+const isUnsafeOrTrackingPing = (raw: string) => {
+  for (const candidate of raw.trim().split(/\s+/u)) {
+    if (candidate.length === 0) {
+      continue;
+    }
+
+    if (
+      isUnsafeArchiveUrl(candidate, false) ||
+      isTrackingOrRecipientUrl(candidate)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const isIdentChar = (char: string | undefined) => {
+  if (char === undefined || char.length === 0) {
+    return false;
+  }
+
+  const code = char.codePointAt(0) ?? 0;
+
+  return (
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x2d ||
+    code === 0x5f
+  );
+};
+
+const extractCssUrlToken = (decodedStyle: string, start: number) => {
+  let cursor = start;
+
+  while (
+    cursor < decodedStyle.length &&
+    isHtmlWhitespace(decodedStyle[cursor] ?? "")
+  ) {
+    cursor += 1;
+  }
+
+  const quote = decodedStyle[cursor];
+
+  if (quote === '"' || quote === "'") {
+    cursor += 1;
+    const valueStart = cursor;
+
+    while (cursor < decodedStyle.length) {
+      const ch = decodedStyle[cursor];
+
+      if (ch === "\\" && cursor + 1 < decodedStyle.length) {
+        cursor += 2;
+        continue;
+      }
+
+      if (ch === quote) {
+        break;
+      }
+
+      cursor += 1;
+    }
+
+    const value = decodedStyle.slice(valueStart, cursor);
+    let close = cursor < decodedStyle.length ? cursor + 1 : cursor;
+
+    while (
+      close < decodedStyle.length &&
+      isHtmlWhitespace(decodedStyle[close] ?? "")
+    ) {
+      close += 1;
+    }
+
+    const end = decodedStyle[close] === ")" ? close + 1 : close;
+
+    return { end, value };
+  }
+
+  const close = decodedStyle.indexOf(")", cursor);
+
+  if (close === -1) {
+    return {
+      end: decodedStyle.length,
+      value: decodedStyle.slice(cursor).trim(),
+    };
+  }
+
+  return {
+    end: close + 1,
+    value: decodedStyle.slice(cursor, close).trim(),
+  };
+};
+
+const scrubStyleUrls = (rawStyle: string) => {
+  const decoded = decodeHtmlCharRefs(rawStyle);
+  const parts: string[] = [];
+  let lastEmit = 0;
+  let cursor = 0;
+  let changed = false;
+
+  while (cursor < decoded.length) {
+    const ch = decoded[cursor];
+
+    const isUrlStart =
+      (ch === "u" || ch === "U") &&
+      !isIdentChar(decoded[cursor - 1]) &&
+      decoded.slice(cursor, cursor + 4).toLowerCase() === "url(";
+
+    if (!isUrlStart) {
+      cursor += 1;
+      continue;
+    }
+
+    const token = extractCssUrlToken(decoded, cursor + 4);
+
+    if (
+      isUnsafeArchiveUrl(token.value, true) ||
+      isTrackingOrRecipientUrl(token.value)
+    ) {
+      parts.push(decoded.slice(lastEmit, cursor), "none");
+      lastEmit = token.end;
+      changed = true;
+    }
+
+    cursor = token.end;
+  }
+
+  if (!changed) {
+    return { changed: false, value: decoded };
+  }
+
+  parts.push(decoded.slice(lastEmit));
+
+  return { changed: true, value: parts.join("") };
+};
 
 interface AnchorSanitizeState {
   hasExternalHref: boolean;
@@ -588,6 +738,29 @@ const sanitizeTagAttrs = (tagName: string, attrs: readonly ParsedTagAttr[]) => {
     if (attr.name === "srcset") {
       if (isUnsafeOrTrackingSrcset(attr.value, tagName === "img")) {
         modified = true;
+      } else {
+        keptAttrs.push(attr.raw);
+      }
+
+      continue;
+    }
+
+    if (attr.name === "ping") {
+      if (isUnsafeOrTrackingPing(attr.value)) {
+        modified = true;
+      } else {
+        keptAttrs.push(attr.raw);
+      }
+
+      continue;
+    }
+
+    if (attr.name === "style") {
+      const scrubbedStyle = scrubStyleUrls(attr.value);
+
+      if (scrubbedStyle.changed) {
+        modified = true;
+        keptAttrs.push(`style="${escapeHtml(scrubbedStyle.value)}"`);
       } else {
         keptAttrs.push(attr.raw);
       }

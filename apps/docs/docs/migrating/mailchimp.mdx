@@ -38,7 +38,7 @@ If the same email address appears in more than one CSV inside a ZIP, Mailquilt m
 complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed
 ```
 
-If you upload a single CSV whose filename does not match one of the four patterns above, Mailquilt falls back to a `status`, `state`, or `member_status` column (`unsubscribed` → `unsubscribed`, `cleaned` / `bounced` → `hard_bounce`, `non-subscribed` / `nonsubscribed` / `transactional` → `non_subscribed`, otherwise `subscribed`).
+If you upload a single CSV whose filename does not match one of the four patterns above, Mailquilt falls back to a `status`, `state`, or `member_status` column (`subscribed` → `subscribed`, `unsubscribed` → `unsubscribed`, `cleaned` / `bounced` → `hard_bounce`, `non-subscribed` / `nonsubscribed` / `transactional` / blank or unrecognized values → `non_subscribed`). If no status column is present, rows default to `subscribed`.
 
 ### Auto-detected columns, merge fields, and Tags
 

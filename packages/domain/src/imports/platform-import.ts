@@ -450,17 +450,11 @@ const resolveMailchimpStatusCell = (status: string) => {
     return "hard_bounce" as const;
   }
 
-  if (
-    status === "non-subscribed" ||
-    status === "nonsubscribed" ||
-    status === "transactional" ||
-    status === "pending" ||
-    status === "archived"
-  ) {
-    return "non_subscribed" as const;
+  if (status === "subscribed") {
+    return "subscribed" as const;
   }
 
-  return "subscribed" as const;
+  return "non_subscribed" as const;
 };
 
 const resolveKitStatusCell = (status: string) => {
@@ -486,15 +480,11 @@ const resolveKitStatusCell = (status: string) => {
     return "complaint" as const;
   }
 
-  if (
-    status === "non-subscribed" ||
-    status === "non_subscribed" ||
-    status === "unconfirmed"
-  ) {
-    return "non_subscribed" as const;
+  if (status === "active" || status === "subscribed") {
+    return "subscribed" as const;
   }
 
-  return "subscribed" as const;
+  return "non_subscribed" as const;
 };
 
 const resolveSendyStatusCell = (status: string) => {
@@ -573,15 +563,11 @@ const resolveListmonkStatusCell = (status: string) => {
     return "unsubscribed" as const;
   }
 
-  if (
-    status === "unconfirmed" ||
-    status === "non-subscribed" ||
-    status === "non_subscribed"
-  ) {
-    return "non_subscribed" as const;
+  if (status === "enabled" || status === "subscribed") {
+    return "subscribed" satisfies ContactImportRowDisposition;
   }
 
-  return "subscribed" satisfies ContactImportRowDisposition;
+  return "non_subscribed" satisfies ContactImportRowDisposition;
 };
 
 const isBlankSuppressionCell = (normalized: string) => {
@@ -689,11 +675,14 @@ const classifyUnsubscribeReasonCell = (normalized: string) => {
     return null;
   }
 
-  if (includesAny(normalized, ["spam", "complain", "abuse"])) {
+  if (includesAny(normalized, COMPLAINT_REASON_TOKENS)) {
     return "complaint" as const;
   }
 
-  if (includesAny(normalized, ["bounce", "invalid", "undeliverable"])) {
+  if (
+    includesAny(normalized, BOUNCE_REASON_TOKENS) ||
+    normalized.includes("invalid")
+  ) {
     return "hard_bounce" as const;
   }
 
@@ -761,25 +750,13 @@ const extractLegacyConsentTokens = (bracketed: string) => {
   return tokens;
 };
 
-const resolveKlaviyoConsentValue = (value: string, allowActive: boolean) => {
-  if (value === "") {
-    return "non_subscribed" as const;
-  }
-
+const resolveKlaviyoConsentToken = (value: string, allowActive: boolean) => {
   if (
     value === "subscribed" ||
     value === "email" ||
     (allowActive && value === "active")
   ) {
     return "subscribed" as const;
-  }
-
-  if (value.startsWith("[") && value.endsWith("]")) {
-    const tokens = extractLegacyConsentTokens(value);
-
-    return tokens.includes("email") || tokens.includes("subscribed")
-      ? ("subscribed" as const)
-      : ("non_subscribed" as const);
   }
 
   if (includesAny(value, ["spam", "complain", "abuse"])) {
@@ -799,6 +776,51 @@ const resolveKlaviyoConsentValue = (value: string, allowActive: boolean) => {
   }
 
   return "non_subscribed" as const;
+};
+
+const resolveLegacyKlaviyoConsentArray = (
+  bracketed: string,
+  allowActive: boolean
+) => {
+  const tokens = extractLegacyConsentTokens(bracketed);
+  let hasPositive = false;
+  let restrictive: ContactImportRowDisposition | null = null;
+
+  for (const token of tokens) {
+    if (token === "email" || token === "subscribed") {
+      hasPositive = true;
+      continue;
+    }
+
+    const tokenDisposition = resolveKlaviyoConsentToken(token, allowActive);
+
+    if (tokenDisposition !== "non_subscribed") {
+      restrictive =
+        restrictive === null
+          ? tokenDisposition
+          : mergeRowDisposition(restrictive, tokenDisposition);
+    }
+  }
+
+  if (restrictive !== null) {
+    return hasPositive
+      ? mergeRowDisposition("subscribed", restrictive)
+      : restrictive;
+  }
+
+  return hasPositive ? ("subscribed" as const) : ("non_subscribed" as const);
+};
+
+const resolveKlaviyoConsentValue = (value: string, allowActive: boolean) => {
+  if (value === "") {
+    return "non_subscribed" as const;
+  }
+
+  if (value.startsWith("[") && value.endsWith("]")) {
+    return resolveLegacyKlaviyoConsentArray(value, allowActive);
+  }
+
+  return resolveKlaviyoConsentToken(value, allowActive);
 };
 
 const mergeClassifiedCols = (
@@ -1015,12 +1037,20 @@ const resolveBeehiivRowDisposition = (
     index.unsubscribeReasonCols.length === 0 &&
     index.suppressionsCols.length === 0 &&
     index.listSuppressionsCols.length === 0 &&
-    index.suppressionReasonCols.length === 0 &&
     index.complainedCols.length === 0 &&
     index.bouncedCols.length === 0 &&
     index.unsubscribedCols.length === 0
   ) {
-    disposition = classifySuppressionFileName(filename);
+    disposition =
+      index.suppressionReasonCols.length > 0 ||
+      index.genericReasonCols.length > 0
+        ? mergeClassifiedCols(
+            "opted_out",
+            cells,
+            [...index.suppressionReasonCols, ...index.genericReasonCols],
+            classifyGlobalSuppressionCell
+          )
+        : classifySuppressionFileName(filename);
   } else {
     disposition = "subscribed";
   }
@@ -1093,11 +1123,14 @@ const classifyBrevoBlacklistCell = (normalized: string) => {
     return null;
   }
 
-  if (includesAny(normalized, ["spam", "complain", "abuse"])) {
+  if (includesAny(normalized, COMPLAINT_REASON_TOKENS)) {
     return "complaint" as const;
   }
 
-  if (includesAny(normalized, ["bounce", "invalid"])) {
+  if (
+    includesAny(normalized, BOUNCE_REASON_TOKENS) ||
+    normalized.includes("invalid")
+  ) {
     return "hard_bounce" as const;
   }
 
@@ -1109,6 +1142,9 @@ const hasExplicitBrevoContactCols = (index: PlatformDispositionIndex) =>
   index.blacklistedCols.length > 0 ||
   index.optInCols.length > 0 ||
   index.doubleOptInCols.length > 0 ||
+  index.suppressionsCols.length > 0 ||
+  index.listSuppressionsCols.length > 0 ||
+  index.unsubscribeReasonCols.length > 0 ||
   index.complainedCols.length > 0 ||
   index.bouncedCols.length > 0 ||
   index.unsubscribedCols.length > 0;
@@ -1172,6 +1208,20 @@ const resolveBrevoRowDisposition = (
     classifyBrevoBlacklistCell
   );
 
+  disposition = mergeClassifiedCols(
+    disposition,
+    cells,
+    index.suppressionsCols,
+    classifyGlobalSuppressionCell
+  );
+
+  disposition = mergeClassifiedCols(
+    disposition,
+    cells,
+    index.listSuppressionsCols,
+    classifyListSuppressionCell
+  );
+
   if (hasExplicitContactCols) {
     disposition = mergeClassifiedCols(
       disposition,
@@ -1180,6 +1230,13 @@ const resolveBrevoRowDisposition = (
       classifyGlobalSuppressionCell
     );
   }
+
+  disposition = mergeClassifiedCols(
+    disposition,
+    cells,
+    index.unsubscribeReasonCols,
+    classifyUnsubscribeReasonCell
+  );
 
   for (const col of index.optInCols) {
     const optIn = readNormalizedCell(cells, col);
@@ -1255,7 +1312,7 @@ export const resolvePlatformRowDisposition = (
       cells,
       index.statusCols,
       resolveMailchimpStatusCell,
-      true
+      false
     );
   }
 

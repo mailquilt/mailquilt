@@ -1,4 +1,4 @@
-import { isHtmlWhitespace } from "../shared/html-scan.ts";
+import { isHtmlWhitespace, skipHtmlComment } from "../shared/html-scan.ts";
 
 type AppleIntelligenceLintCode =
   | "apple-image-only-hero"
@@ -10,7 +10,7 @@ interface AppleIntelligenceLintWarning {
   readonly title: string;
 }
 
-const SKIPPED_SUBTREE_TAGS = new Set([
+export const SKIPPED_SUBTREE_TAGS = new Set([
   "head",
   "noscript",
   "script",
@@ -167,7 +167,7 @@ const readAttrValue = (raw: string, start: number) => {
   return { next: end, value: raw.slice(index, end) };
 };
 
-const parseAttributes = (rawAttributes: string) => {
+export const parseAttributes = (rawAttributes: string) => {
   const attrs = new Map<string, string>();
   let index = 0;
 
@@ -247,7 +247,7 @@ const parseStyleDeclarations = (rawStyle: string) => {
   return styles;
 };
 
-const isElementHidden = (attrs: ReadonlyMap<string, string>) => {
+export const isElementHidden = (attrs: ReadonlyMap<string, string>) => {
   if (attrs.has("hidden") || attrs.has("data-mailquilt-preheader")) {
     return true;
   }
@@ -363,7 +363,7 @@ const classifyImage = (attrs: ReadonlyMap<string, string>) => {
     : ("hero" as const);
 };
 
-const findTagClose = (html: string, start: number) => {
+export const findTagClose = (html: string, start: number) => {
   let quote: '"' | "'" | null = null;
 
   for (let index = start + 1; index < html.length; index += 1) {
@@ -383,7 +383,11 @@ const findTagClose = (html: string, start: number) => {
   return -1;
 };
 
-const findClosingTagEnd = (html: string, from: number, tagName: string) => {
+export const findClosingTagEnd = (
+  html: string,
+  from: number,
+  tagName: string
+) => {
   let cursor = from;
 
   while (cursor < html.length) {
@@ -428,7 +432,7 @@ interface ParsedTag {
   readonly tagName: string;
 }
 
-const parseTagToken = (rawInside: string) => {
+export const parseTagToken = (rawInside: string) => {
   if (
     rawInside === "" ||
     rawInside.startsWith("!") ||
@@ -446,17 +450,16 @@ const parseTagToken = (rawInside: string) => {
   ).toLowerCase();
 
   const rest = nameEnd === -1 ? "" : body.slice(nameEnd);
-  const attrsText = rawInside.endsWith("/") ? rest.slice(0, -1) : rest;
 
   return {
-    attrsText,
+    attrsText: rest,
     isClosing,
-    isSelfClosing: rawInside.endsWith("/") || VOID_TAGS.has(tagName),
+    isSelfClosing: VOID_TAGS.has(tagName),
     tagName,
   } satisfies ParsedTag;
 };
 
-const nextHiddenDepth = (
+export const nextHiddenDepth = (
   hiddenTag: string,
   hiddenDepth: number,
   tag: ParsedTag
@@ -526,8 +529,7 @@ const scanOpeningContent = (html: string) => {
     }
 
     if (html.startsWith("<!--", tagStart)) {
-      const commentEnd = html.indexOf("-->", tagStart + 4);
-      index = commentEnd === -1 ? html.length : commentEnd + 3;
+      index = skipHtmlComment(html, tagStart + 4);
       continue;
     }
 

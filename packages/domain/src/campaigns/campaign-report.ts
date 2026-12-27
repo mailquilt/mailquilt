@@ -96,8 +96,9 @@ export class CampaignDeliveryIssuePage extends Schema.Class<CampaignDeliveryIssu
  * when the Campaign's sending connection can report asynchronous bounces and
  * complaints (Amazon SES unconditionally, even though
  * `SesAccount.snsConfirmedAt` tracks SNS subscription confirmation; Mailgun,
- * Postmark, and SendGrid only when `webhookConfigured` is `true`; or SMTP with
- * `opened` and `clicked` count distinct recipients
+ * Postmark, SendGrid, and Lettermint only when `webhookConfigured` is `true`;
+ * or SMTP when either an IMAP bounce mailbox or a signed feedback webhook is
+ * configured). `opened` and `clicked` count distinct recipients
  * who loaded the tracking pixel or clicked a tracked link (raw).
  * `humanClicked` counts distinct recipients with at least one verified human
  * click (ADR 0034), while `botClicks` and `reviewClicks` count total

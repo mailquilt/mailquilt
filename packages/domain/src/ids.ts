@@ -1,6 +1,8 @@
 import { Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { noNulCharacters } from "./shared/no-nul-characters.ts";
+
 const BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
 
 const ENCODED_LENGTH = 26;
@@ -157,7 +159,12 @@ export const newSuppressionId = newId("sup").pipe(
 );
 
 /** A signed-in person. Better Auth makes these IDs, so they have no prefix. */
-export const UserIdSchema = Schema.String.pipe(Schema.brand("UserId"));
+export const UserIdSchema = Schema.String.check(
+  Schema.makeFilter((value) => value.length > 0, {
+    message: "User ID cannot be empty.",
+  }),
+  noNulCharacters
+).pipe(Schema.brand("UserId"));
 
 export type UserId = typeof UserIdSchema.Type;
 

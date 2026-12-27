@@ -128,7 +128,7 @@ const hasForbiddenCimdPathSegment = (raw: string) => {
   return false;
 };
 
-/** Validates a PKCE S256 `code_challenge` value (43–128 base64url chars). */
+/** Validates a PKCE S256 `code_challenge` value (43 base64url chars). */
 export const isValidPkceCodeChallenge = (value: string) =>
   PKCE_CHALLENGE_PATTERN.test(value);
 

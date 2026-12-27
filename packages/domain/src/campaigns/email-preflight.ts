@@ -2,7 +2,29 @@ import { Result, Schema } from "effect";
 import { Url } from "effect/http";
 
 import type { RecipientLocale } from "../i18n/recipient-locales.ts";
-import { decodeHtmlCharRefs, scanHtmlOpenTags } from "../shared/html-scan.ts";
+import {
+  decodeHtmlCharRefs,
+  findRawTextElementEnd,
+  scanHtmlOpenTags,
+  skipHtmlComment,
+} from "../shared/html-scan.ts";
+import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import {
+  findClosingTagEnd,
+  findTagClose,
+  isElementHidden,
+  nextHiddenDepth,
+  parseAttributes,
+  parseTagToken,
+  SKIPPED_SUBTREE_TAGS,
+} from "./apple-intelligence-lint.ts";
+import {
+  campaignHtmlBytes,
+  CampaignPreheader,
+  CampaignSubject,
+  MAX_CAMPAIGN_HTML_BYTES,
+  MAX_CAMPAIGN_MARKDOWN_BYTES,
+} from "./campaign-content.ts";
 import {
   estimateDeliveredEmailSize,
   GMAIL_CLIP_LIMIT_BYTES,
@@ -63,12 +85,28 @@ export class EmailPreflightReport extends Schema.Class<EmailPreflightReport>(
   }),
 }) {}
 
+const PreflightHtmlOverride = Schema.String.check(
+  noNulCharacters,
+  Schema.makeFilter(
+    (html) => campaignHtmlBytes(html) <= MAX_CAMPAIGN_HTML_BYTES,
+    { message: "The HTML is too large to check. Keep it under 256 KB." }
+  )
+);
+
+const PreflightMarkdownOverride = Schema.String.check(
+  noNulCharacters,
+  Schema.makeFilter(
+    (markdown) => campaignHtmlBytes(markdown) <= MAX_CAMPAIGN_MARKDOWN_BYTES,
+    { message: "The Markdown is too large to check. Keep it under 512 KB." }
+  )
+);
+
 /** Optional draft overrides accepted by `POST .../campaigns/:campaignId/preflight`. */
 export const CampaignPreflightRequest = Schema.Struct({
-  html: Schema.optionalKey(Schema.String),
-  markdown: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  preheader: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  subject: Schema.optionalKey(Schema.String),
+  html: Schema.optionalKey(PreflightHtmlOverride),
+  markdown: Schema.optionalKey(Schema.NullOr(PreflightMarkdownOverride)),
+  preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
+  subject: Schema.optionalKey(CampaignSubject),
   trackClicks: Schema.optionalKey(Schema.Boolean),
   trackOpens: Schema.optionalKey(Schema.Boolean),
 });
@@ -131,45 +169,75 @@ const DANGEROUS_PROTOCOLS = new Set([
   "data:",
 ]);
 
+const RAW_TEXT_SKIPPED_TAGS = new Set(["noscript", "script", "style", "title"]);
+
 const stripTagsForTextRatio = (html: string) => {
-  const lowerHtml = html.toLowerCase();
   const parts: string[] = [];
   let index = 0;
+  let hiddenTag: string | null = null;
+  let hiddenDepth = 0;
 
   while (index < html.length) {
     const open = html.indexOf("<", index);
 
     if (open === -1) {
-      parts.push(html.slice(index));
+      if (hiddenTag === null) {
+        parts.push(html.slice(index));
+      }
+
       break;
     }
 
-    if (open > index) {
+    if (hiddenTag === null && open > index) {
       parts.push(html.slice(index, open));
     }
 
     if (html.startsWith("<!--", open)) {
-      const closeComment = html.indexOf("-->", open + 4);
-      index = closeComment === -1 ? html.length : closeComment + 3;
+      index = skipHtmlComment(html, open + 4);
       continue;
     }
 
-    const close = html.indexOf(">", open + 1);
+    const close = findTagClose(html, open);
 
     if (close === -1) {
       break;
     }
 
-    const inside = lowerHtml.slice(open + 1, close).trim();
+    const tag = parseTagToken(html.slice(open + 1, close).trim());
+    index = close + 1;
 
-    if (inside.startsWith("style") || inside.startsWith("script")) {
-      const tag = inside.startsWith("style") ? "</style>" : "</script>";
-      const endTag = lowerHtml.indexOf(tag, close + 1);
-      index = endTag === -1 ? html.length : endTag + tag.length;
+    if (tag === null) {
       continue;
     }
 
-    index = close + 1;
+    if (hiddenTag !== null) {
+      hiddenDepth = nextHiddenDepth(hiddenTag, hiddenDepth, tag);
+
+      if (hiddenDepth <= 0) {
+        hiddenTag = null;
+        hiddenDepth = 0;
+      }
+
+      continue;
+    }
+
+    if (tag.isClosing) {
+      continue;
+    }
+
+    if (SKIPPED_SUBTREE_TAGS.has(tag.tagName)) {
+      index = RAW_TEXT_SKIPPED_TAGS.has(tag.tagName)
+        ? findRawTextElementEnd(html, index, tag.tagName)
+        : findClosingTagEnd(html, index, tag.tagName);
+      continue;
+    }
+
+    const attrs = parseAttributes(tag.attrsText);
+
+    if (isElementHidden(attrs) && !tag.isSelfClosing) {
+      hiddenTag = tag.tagName;
+      hiddenDepth = 1;
+    }
   }
 
   return decodeHtmlCharRefs(parts.join(" ")).replaceAll(/\s+/gu, " ").trim();
@@ -280,6 +348,20 @@ const inspectParsedLinkUrl = (
   }
 };
 
+const stripAsciiControlsAndSpace = (value: string) => {
+  let out = "";
+
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.codePointAt(index) ?? 0;
+
+    if (code > 0x20 && code !== 0x7f) {
+      out += value[index] ?? "";
+    }
+  }
+
+  return out;
+};
+
 const inspectLinkHref = (rawHref: string, acc: LinkAuditAccumulator) => {
   if (rawHref === "" || rawHref === "#") {
     acc.emptyHrefCount += 1;
@@ -292,9 +374,10 @@ const inspectLinkHref = (rawHref: string, acc: LinkAuditAccumulator) => {
   }
 
   const lowerHref = rawHref.toLowerCase();
+  const normalizedProtocolCheck = stripAsciiControlsAndSpace(lowerHref);
 
   for (const dangerous of DANGEROUS_PROTOCOLS) {
-    if (lowerHref.startsWith(dangerous)) {
+    if (normalizedProtocolCheck.startsWith(dangerous)) {
       acc.unsafeProtocolSample ??= rawHref;
 
       return;

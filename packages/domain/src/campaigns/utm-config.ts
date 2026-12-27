@@ -15,6 +15,8 @@ const SINGLE_LINE_PATTERN = /^[^\r\n]+$/u;
 
 const HTTP_PREFIX = /^https?:\/\//iu;
 
+const TEXT_URL_PREFIX_PATTERN = /https?:\/\//giu;
+
 const INTERNAL_PATHS = new Set([
   "/unsubscribe",
   "/onboarding-unsubscribe",
@@ -361,26 +363,19 @@ export const applyUtmParametersToText = (
     return text;
   }
 
-  const lower = text.toLowerCase();
   const parts: string[] = [];
   let cursor = 0;
   let searchFrom = 0;
 
   while (searchFrom < text.length) {
-    const httpIdx = lower.indexOf("http://", searchFrom);
-    const httpsIdx = lower.indexOf("https://", searchFrom);
+    TEXT_URL_PREFIX_PATTERN.lastIndex = searchFrom;
+    const match = TEXT_URL_PREFIX_PATTERN.exec(text);
 
-    let start = -1;
-
-    if (httpIdx !== -1 && (httpsIdx === -1 || httpIdx < httpsIdx)) {
-      start = httpIdx;
-    } else if (httpsIdx !== -1) {
-      start = httpsIdx;
-    }
-
-    if (start === -1) {
+    if (match === null) {
       break;
     }
+
+    const start = match.index;
 
     let end = start;
 

@@ -962,7 +962,8 @@ interface HtmlOpenTag {
   readonly attributes: readonly HtmlAttribute[];
 }
 
-const skipHtmlComment = (html: string, afterOpen: number) => {
+/** Advances past an HTML5 comment body starting right after `<!--`. */
+export const skipHtmlComment = (html: string, afterOpen: number) => {
   const state: MutableHtmlScanState = {
     attrEntityBuffer: "",
     attrName: "",
