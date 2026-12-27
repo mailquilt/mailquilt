@@ -27,6 +27,7 @@ import {
   QuickPickSuggestions,
   RadioOptionCard,
   resolveAutomationDefaultConnection,
+  SELECT_CLASS,
   toSelectRecord,
   triggerUrlErrorMessage,
 } from "./shared.tsx";
@@ -125,7 +126,7 @@ const FieldChangedTriggerControls = ({
         </p>
       ) : (
         <LabeledSelect
-          className="w-full"
+          className={SELECT_CLASS}
           disabled={readOnly}
           items={fieldItems}
           label="Contact field"
@@ -150,7 +151,7 @@ const FieldChangedTriggerControls = ({
 
       {selectedField?.type === "boolean" ? (
         <LabeledSelect
-          className="w-full"
+          className={SELECT_CLASS}
           disabled={readOnly}
           items={OPTIONAL_BOOLEAN_ITEMS}
           label="Match specific value (optional)"
@@ -659,7 +660,7 @@ export const TriggerInspectorBody = ({
   return (
     <div className="flex flex-col gap-4">
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={TRIGGER_KIND_LABELS}
         label="Trigger type"
@@ -714,7 +715,7 @@ export const TriggerInspectorBody = ({
       lookup.connections.length > 0 ? (
         <div className="flex flex-col gap-1.5 border-t border-kumo-hairline pt-4">
           <LabeledSelect
-            className="w-full"
+            className={SELECT_CLASS}
             disabled={readOnly}
             items={toSelectRecord(
               lookup.connections.map((conn) => [conn.id, conn.name] as const)

@@ -35,6 +35,7 @@ import {
   MppWarningBanner,
   OpenDetectionRadioGroup,
   QuickPickSuggestions,
+  SELECT_CLASS,
   toSelectRecord,
   triggerUrlErrorMessage,
 } from "./shared.tsx";
@@ -261,7 +262,7 @@ const OptionalPropertyFilterEditor = ({
           </div>
 
           <LabeledSelect
-            className="w-full"
+            className={SELECT_CLASS}
             disabled={disabled}
             items={BRANCH_OPERATOR_LABELS}
             label="Operator"
@@ -393,7 +394,7 @@ const WaitForEventDeliveryConfig = ({
   return (
     <>
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={sendItems}
         label="Email from this run"
@@ -677,7 +678,7 @@ export const WaitForEventStepInspectorBody = ({
   return (
     <div className="flex flex-col gap-4">
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={WAIT_EVENT_CONDITION_ITEMS}
         label="Wait for"
@@ -858,7 +859,7 @@ export const WaitForEventStepInspectorBody = ({
           />
           <LabeledSelect
             aria-label="Timeout unit"
-            className={INPUT_CLASS}
+            className={SELECT_CLASS}
             disabled={readOnly}
             items={WAIT_UNIT_ITEMS}
             onValueChange={(value) => {
@@ -941,7 +942,7 @@ export const ListStepInspectorBody = ({
   return (
     <div className="flex flex-col gap-4">
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={LIST_ACTION_ITEMS}
         label="Action"

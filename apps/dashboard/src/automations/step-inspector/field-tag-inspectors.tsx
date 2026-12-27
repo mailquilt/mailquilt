@@ -11,6 +11,7 @@ import {
   InspectorSearchableField,
   parseTypedFieldValue,
   RadioOptionCard,
+  SELECT_CLASS,
   starterFieldValue,
   toSelectRecord,
 } from "./shared.tsx";
@@ -46,7 +47,7 @@ export const TagStepInspectorBody = ({
   return (
     <div className="flex flex-col gap-4">
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={TAG_ACTION_ITEMS}
         label="Action"
@@ -153,7 +154,7 @@ export const UpdateFieldStepInspectorBody = ({
     if (selectedField?.type === "boolean") {
       return (
         <LabeledSelect
-          className="w-full"
+          className={SELECT_CLASS}
           disabled={readOnly}
           items={BOOLEAN_VALUE_ITEMS}
           label="Value"
@@ -227,7 +228,7 @@ export const UpdateFieldStepInspectorBody = ({
         </p>
       ) : (
         <LabeledSelect
-          className="w-full"
+          className={SELECT_CLASS}
           disabled={readOnly}
           items={fieldItems}
           label="Contact field"

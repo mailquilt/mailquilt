@@ -803,6 +803,7 @@ const InvalidEditBanner = ({
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
+              className="max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
               onClick={onKeepEditing}
               ref={keepEditingBtnRef}
               size="sm"
@@ -811,7 +812,13 @@ const InvalidEditBanner = ({
             >
               Keep editing
             </Button>
-            <Button onClick={onDiscard} size="sm" type="button" variant="ghost">
+            <Button
+              className="max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+              onClick={onDiscard}
+              size="sm"
+              type="button"
+              variant="secondary-destructive"
+            >
               Discard invalid edit
             </Button>
           </div>

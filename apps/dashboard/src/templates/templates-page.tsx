@@ -86,9 +86,10 @@ const TemplateActions = ({ onCopyId, onDelete, template }: TemplateRow) => {
   const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
-    <span className="flex items-center justify-end gap-1 max-sm:justify-between">
+    <span className="flex items-center justify-end gap-1.5 max-sm:gap-2">
       <LinkButton
         aria-label={`Use ${template.name} in campaign`}
+        className="max-sm:h-11 max-sm:flex-1 max-sm:justify-center"
         href={`/campaigns/new?templateId=${template.id}`}
         variant="secondary"
       >
@@ -96,7 +97,7 @@ const TemplateActions = ({ onCopyId, onDelete, template }: TemplateRow) => {
       </LinkButton>
       <DropdownMenu>
         <DropdownMenu.Trigger
-          className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+          className="mq-press flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 max-sm:bg-kumo-base max-sm:shadow-xs max-sm:ring max-sm:ring-kumo-line"
           ref={menuButton}
           render={
             <button aria-label={`More for ${template.name}`} type="button" />
@@ -137,23 +138,38 @@ const COLUMNS = helper.columns([
     cell: ({ row }) => {
       const { template } = row.original;
 
+      const subject =
+        template.subject !== null && template.subject.trim() !== ""
+          ? template.subject
+          : null;
+
       return (
-        <Link
-          className="inline-flex min-h-6 items-center font-medium wrap-anywhere text-kumo-strong hover:underline"
-          params={{ templateId: template.id }}
-          to="/templates/$templateId"
-        >
-          {template.name}
-        </Link>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Link
+            className="inline-flex min-h-6 w-fit max-w-full items-center font-medium wrap-anywhere text-kumo-strong hover:underline"
+            params={{ templateId: template.id }}
+            to="/templates/$templateId"
+          >
+            {template.name}
+          </Link>
+          <div className="flex min-w-0 items-center gap-2">
+            <SquareChip className="shrink-0">
+              {formatLabel(template.format)}
+            </SquareChip>
+            {subject === null ? null : (
+              <span
+                className="min-w-0 truncate text-sm text-kumo-subtle"
+                title={subject}
+              >
+                {subject}
+              </span>
+            )}
+          </div>
+        </div>
       );
     },
     header: "Template",
     id: "name",
-  }),
-  helper.accessor((row) => row.template.format, {
-    cell: ({ getValue }) => <SquareChip>{formatLabel(getValue())}</SquareChip>,
-    header: "Editor",
-    id: "editor",
   }),
   helper.accessor((row) => row.template.publishedVersionNumber, {
     cell: ({ row }) => (
@@ -162,18 +178,9 @@ const COLUMNS = helper.columns([
     header: "Status",
     id: "status",
   }),
-  helper.accessor((row) => row.template.subject, {
-    cell: ({ getValue }) => (
-      <span className="block max-w-xs truncate text-kumo-subtle">
-        {getValue() ?? "—"}
-      </span>
-    ),
-    header: "Default subject",
-    id: "subject",
-  }),
   helper.accessor((row) => row.template.updatedAt, {
     cell: ({ getValue }) => (
-      <span className="text-kumo-subtle tabular-nums">
+      <span className="text-sm text-kumo-subtle tabular-nums">
         {formatDay(getValue())}
       </span>
     ),
@@ -189,20 +196,16 @@ const COLUMNS = helper.columns([
 
 const COLUMN_CLASSES = {
   actions: "whitespace-nowrap sm:w-px",
-  editor: "whitespace-nowrap",
-  name: "sm:min-w-[12rem]",
-  status: "whitespace-nowrap",
-  subject: "max-lg:hidden",
-  updated: "whitespace-nowrap max-sm:hidden",
+  name: "sm:w-full sm:max-w-0",
+  status: "whitespace-nowrap sm:w-px",
+  updated: "whitespace-nowrap max-sm:self-start sm:w-px sm:max-md:hidden",
 };
 
 const AREAS = {
   actions: "foot",
-  editor: "side",
   name: "main",
   status: "sub",
-  subject: "hide",
-  updated: "hide",
+  updated: "side",
 } satisfies Record<string, StackedArea>;
 
 const TemplatesTable = ({ rows }: { rows: readonly TemplateRow[] }) => {

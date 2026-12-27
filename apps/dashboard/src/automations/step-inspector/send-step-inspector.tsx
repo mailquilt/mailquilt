@@ -40,6 +40,7 @@ import {
 import {
   INPUT_CLASS,
   resolveAutomationDefaultConnection,
+  SELECT_CLASS,
   toSelectRecord,
 } from "./shared.tsx";
 
@@ -194,7 +195,7 @@ const SendStepProviderAndTracking = ({
   <>
     <div className="flex flex-col gap-1.5">
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={providerItems}
         label="Provider connection"

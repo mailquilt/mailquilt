@@ -637,7 +637,7 @@ describe("templates dashboard UI", () => {
     const row = nameCell.closest("tr");
 
     expect(row?.getAttribute("role")).toBe("row");
-    expect(row?.querySelectorAll('td[role="cell"]').length).toBe(6);
+    expect(row?.querySelectorAll('td[role="cell"]').length).toBe(4);
   });
 
   it("keeps unsaved Template edits across window-focus refetches and surfaces TemplateNotFound on save", async () => {

@@ -18,6 +18,9 @@ import type { AutomationLookup } from "../automation-dag.ts";
 export const INPUT_CLASS =
   "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
+export const SELECT_CLASS =
+  "min-w-0 max-w-full w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+
 export const PLACEHOLDER_TAG_ID = TagIdSchema.make(
   "tag_00000000000000000000000000"
 );
@@ -224,7 +227,7 @@ export const InspectorSearchableField = ({
         onSelect={onSelect}
         options={options}
         searchPlaceholder={searchPlaceholder}
-        triggerClassName="w-full max-sm:h-11 pointer-coarse:h-11"
+        triggerClassName="min-w-0 max-w-full w-full max-sm:h-11 pointer-coarse:h-11"
         triggerDataEmpty={selected === undefined}
         triggerValue={selected?.label ?? placeholder}
         value={value}
