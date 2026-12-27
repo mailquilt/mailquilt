@@ -12,6 +12,7 @@ import {
 import { server } from "../test-setup.ts";
 import { AutomationDetailPage } from "./automation-detail-page.tsx";
 import type { AutomationDetailSearch } from "./automation-search.ts";
+import { automationErrorMessage } from "./automations-api.ts";
 import {
   AUT_ID,
   AUTOMATION_ORGANIZATION as organization,
@@ -660,5 +661,145 @@ describe("Automations v2 dashboard UI", () => {
       expect(screen.queryByRole("menu", { name: "Add step" })).toBeNull();
     });
     expect(screen.getByLabelText("Timeout after")).toBeTruthy();
+  });
+
+  it("shows event properties input for non-event triggers with event_property branches, hides trace on invalid JSON, and maps ContactNotFound", async () => {
+    const branchAutomation = {
+      ...V2_AUTOMATION,
+      draftDefinition: {
+        entryStepId: "branch_1",
+        goal: null,
+        steps: [
+          {
+            condition: {
+              kind: "event_property",
+              operator: "eq",
+              propertyKey: "plan",
+              value: "pro",
+            },
+            id: "branch_1",
+            kind: "branch",
+            noStepId: "exit_1",
+            yesStepId: "exit_1",
+          },
+          { id: "exit_1", kind: "exit" },
+        ],
+        trigger: { kind: "list_joined", listId: LIST_ID, reEntry: "once" },
+      },
+      publishedVersion: null,
+      publishedVersionId: null,
+      status: "draft",
+    };
+
+    setupV2Handlers();
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(branchAutomation)
+      )
+    );
+    renderWithOrganizations(<DetailHarness />);
+
+    await screen.findByRole("heading", { name: "Checkout recovery v2" });
+    fireEvent.click(screen.getByRole("button", { name: "Simulate" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Simulate with a contact",
+    });
+
+    const propsInput = await within(dialog).findByLabelText(
+      /Sample event properties/u
+    );
+
+    const contactCombo = within(dialog).getByRole("combobox", {
+      name: /^Contact\b/u,
+    });
+
+    fireEvent.click(contactCombo);
+
+    const option = await screen.findByRole("option", {
+      name: "ada@example.com",
+    });
+
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.pointerUp(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    await within(dialog).findByText("Subject: Finish ORD-42");
+
+    fireEvent.change(propsInput, { target: { value: "{invalid" } });
+    expect({
+      errorShown:
+        within(dialog).queryByText(
+          "Fix the sample event properties JSON above to run the simulation."
+        ) !== null,
+      traceHidden:
+        within(dialog).queryByText("Subject: Finish ORD-42") === null,
+    }).toStrictEqual({ errorShown: true, traceHidden: true });
+
+    const contactNotFoundErr = Object.assign(new Error("Missing"), {
+      _tag: "ContactNotFound",
+    });
+
+    expect(automationErrorMessage(contactNotFoundErr, "fallback")).toBe(
+      "This contact no longer exists."
+    );
+  });
+
+  it("disables clicked_step and opened_step in BranchStepInspectorBody when no earlier Send step exists", async () => {
+    const branchFirstAutomation = {
+      ...V2_AUTOMATION,
+      draftDefinition: {
+        entryStepId: "branch_1",
+        goal: null,
+        steps: [
+          {
+            condition: { kind: "has_tag", tagId: TAG_ENGAGED.id },
+            id: "branch_1",
+            kind: "branch",
+            noStepId: "exit_1",
+            yesStepId: "exit_1",
+          },
+          { id: "exit_1", kind: "exit" },
+        ],
+        trigger: { kind: "list_joined", listId: LIST_ID, reEntry: "once" },
+      },
+      publishedVersion: null,
+      publishedVersionId: null,
+      status: "draft",
+    };
+
+    setupV2Handlers();
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(branchFirstAutomation)
+      )
+    );
+    renderWithOrganizations(<DetailHarness />);
+
+    await screen.findByRole("heading", { name: "Checkout recovery v2" });
+    fireEvent.click(screen.getByRole("button", { name: /Has tag/u }));
+
+    const conditionTrigger = await screen.findByRole("combobox", {
+      name: "Condition",
+    });
+
+    fireEvent.click(conditionTrigger);
+
+    const clickedOption = await screen.findByRole("option", {
+      name: /Clicked a link/u,
+    });
+
+    const openedOption = screen.getByRole("option", {
+      name: /Opened an earlier email/u,
+    });
+
+    expect({
+      clickedDisabled: clickedOption.getAttribute("aria-disabled"),
+      openedDisabled: openedOption.getAttribute("aria-disabled"),
+    }).toStrictEqual({
+      clickedDisabled: "true",
+      openedDisabled: "true",
+    });
   });
 });

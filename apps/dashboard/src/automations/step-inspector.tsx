@@ -1,5 +1,9 @@
 import { Banner, Button } from "@cloudflare/kumo";
-import { CampaignHtml, CampaignSubject } from "@repo/domain";
+import {
+  AutomationSendStepMarkdown,
+  CampaignHtml,
+  CampaignSubject,
+} from "@repo/domain";
 import type {
   AutomationDefinition,
   AutomationGoal,
@@ -11,6 +15,7 @@ import type {
   ProviderConnectionId,
   StepId,
 } from "@repo/domain";
+import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { XIcon } from "../icons/icons.tsx";
@@ -45,6 +50,12 @@ import {
   WaitForEventStepInspectorBody,
 } from "./step-inspector/v2-step-inspectors.tsx";
 import { WaitStepInspectorBody } from "./step-inspector/wait-step-inspector.tsx";
+
+const decodeCampaignHtml = Schema.decodeUnknownOption(CampaignHtml);
+
+const decodeSendStepMarkdown = Schema.decodeUnknownOption(
+  AutomationSendStepMarkdown
+);
 
 export type InspectorTarget =
   | { readonly kind: "goal" }
@@ -1132,6 +1143,24 @@ export const StepInspector = ({
             });
           }}
           onTemplatePicked={(copied) => {
+            const decodedHtml = decodeCampaignHtml(copied.html);
+
+            if (Option.isNone(decodedHtml)) {
+              return;
+            }
+
+            let nextMarkdown: string | null = null;
+
+            if (copied.format === "markdown") {
+              const decodedMarkdown = decodeSendStepMarkdown(copied.markdown);
+
+              if (Option.isNone(decodedMarkdown)) {
+                return;
+              }
+
+              nextMarkdown = decodedMarkdown.value;
+            }
+
             const nextSubject =
               copied.subject !== null && copied.subject.trim() !== ""
                 ? CampaignSubject.make(copied.subject.trim())
@@ -1144,8 +1173,8 @@ export const StepInspector = ({
                   ? null
                   : encodeStepDocument(copied.document),
               format: copied.format,
-              html: CampaignHtml.make(copied.html),
-              markdown: copied.format === "markdown" ? copied.markdown : null,
+              html: decodedHtml.value,
+              markdown: nextMarkdown,
               subject: nextSubject,
               text: copied.text,
             });

@@ -1370,8 +1370,8 @@ const describeBranchStep = (
       badge: undefined,
       detail:
         condition.url === null
-          ? `Checks any tracked link click in "${targetTitle}".`
-          : `Checks click on ${condition.url}.`,
+          ? `Checks verified human clicks on any tracked link in "${targetTitle}".`
+          : `Checks verified human clicks on ${condition.url}.`,
       missingTitle: false,
       title: `Clicked link in "${targetTitle}"`,
     };
@@ -1805,6 +1805,18 @@ const validateSendStep = (
         stepId: step.id,
       });
     }
+  }
+
+  if (
+    step.providerConnectionId !== null &&
+    !lookup.connections.some(
+      (connection) => connection.id === step.providerConnectionId
+    )
+  ) {
+    issues.push({
+      message: "Send email step: choose an existing provider connection.",
+      stepId: step.id,
+    });
   }
 
   if (

@@ -231,6 +231,7 @@ const SimulationTrace = ({
 
 const SimulationBody = ({
   error,
+  eventPropsInvalid,
   hasContact,
   isError,
   isFetching,
@@ -241,6 +242,7 @@ const SimulationBody = ({
   versionLabel,
 }: {
   readonly error: Error | null;
+  readonly eventPropsInvalid: boolean;
   readonly hasContact: boolean;
   readonly isError: boolean;
   readonly isFetching: boolean;
@@ -255,6 +257,14 @@ const SimulationBody = ({
       <div className="rounded-lg border border-dashed border-kumo-line bg-kumo-elevated px-4 py-6 text-center text-sm text-kumo-subtle">
         Choose a contact above to trace how they would move through{" "}
         {versionLabel} right now. Nothing is sent or changed.
+      </div>
+    );
+  }
+
+  if (eventPropsInvalid) {
+    return (
+      <div className="rounded-lg border border-dashed border-kumo-line bg-kumo-elevated px-4 py-6 text-center text-sm text-kumo-subtle">
+        Fix the sample event properties JSON above to run the simulation.
       </div>
     );
   }
@@ -585,10 +595,15 @@ const resolveSimulationView = (
     (step) => step.kind === "wait_for_event"
   );
 
+  const hasEventPropertyBranch = activeDefinition.steps.some(
+    (step) => step.kind === "branch" && step.condition.kind === "event_property"
+  );
+
   const showEventPropsInput =
     activeDefinition.trigger.kind === "event_recorded" ||
     hasGoal ||
     hasWaitForEvent ||
+    hasEventPropertyBranch ||
     usesEventMergeTags(activeDefinition.steps);
 
   const versionLabel =
@@ -745,6 +760,7 @@ export const AutomationSimulateDialog = ({
                 ? simulationQuery.error
                 : null
             }
+            eventPropsInvalid={parsedEventProps.error !== undefined}
             hasContact={selectedContact !== undefined}
             isError={isError}
             isFetching={simulationQuery.isFetching}
