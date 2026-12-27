@@ -3,6 +3,7 @@ import { OutboundGuard, SesProvider } from "@repo/core";
 import type { SesSettings } from "@repo/core";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import { NetAddress } from "effect/net";
 
 import { sesProviderLayer } from "../src/ses.ts";
 
@@ -20,8 +21,10 @@ const SETTINGS = {
 } satisfies SesSettings;
 
 const AllowAllGuardLive = Layer.succeed(OutboundGuard, {
-  check: () => Effect.void,
-  checkAndResolve: () => Effect.succeed({ addresses: ["203.0.113.10"] }),
+  check: (_host, port) =>
+    Effect.succeed(
+      NetAddress.inetAddressFromIpStringUnsafe("54.239.28.85", port)
+    ),
 });
 
 describe("SES inspect identity prioritization", () => {
