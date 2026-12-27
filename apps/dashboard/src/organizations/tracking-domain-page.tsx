@@ -326,6 +326,7 @@ const InlineTrackingDomainField = ({
           autoCapitalize="none"
           autoComplete="off"
           className="w-full min-w-0 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          disabled={busy}
           id={inputId}
           name={field.name}
           onChange={(event) => field.handleChange(event.target.value)}
@@ -484,6 +485,7 @@ const DomainEntryForm = ({
                 autoComplete="off"
                 className="w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
                 description={fieldDescription}
+                disabled={busy}
                 field={field}
                 label="Tracking domain"
                 placeholder="track.yourdomain.com"
@@ -1519,7 +1521,11 @@ export const TrackingDomainPage = ({
             hosted={hosted}
             inputRef={focus.domainInputRef}
             onCancel={handleCancelEditing}
-            onClearError={() => update.reset()}
+            onClearError={() => {
+              if (update.isError && !update.isPending) {
+                update.reset();
+              }
+            }}
             onSubmit={handleSaveDomain}
             wasVerified={verified}
           />
@@ -1544,7 +1550,11 @@ export const TrackingDomainPage = ({
                 error={saveError}
                 hosted={hosted}
                 inputRef={focus.domainInputRef}
-                onClearError={() => update.reset()}
+                onClearError={() => {
+                  if (update.isError && !update.isPending) {
+                    update.reset();
+                  }
+                }}
                 onSubmit={handleSaveDomain}
                 wasVerified={false}
               />
@@ -1709,6 +1719,7 @@ export const TrackingDomainPage = ({
         finalFocus={verified ? focus.verifiedHeadingRef : cloudflareButtonRef}
         hosted={hosted}
         key={cloudflareDialog.key}
+        onApplied={() => verify.reset()}
         onExited={cloudflareDialog.handleExited}
         onOpenChange={cloudflareDialog.handleOpenChange}
         open={cloudflareDialog.open}

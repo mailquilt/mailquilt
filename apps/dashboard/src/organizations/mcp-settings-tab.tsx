@@ -1,4 +1,5 @@
 import { Banner, Button, ClipboardText, Input } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type {
   McpApprovalRequest,
   McpApprovalRequestId,
@@ -8,11 +9,12 @@ import type {
 import { DateTime } from "effect";
 import { useId, useRef, useState } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { CheckIcon, WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
-import { LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -119,6 +121,25 @@ const decisionErrorMessage = (error: Error) =>
     },
   });
 
+const McpRestrictedEmptyState = () => (
+  <TableRegion label="MCP and agents">
+    <EmptyState
+      description="Only organization owners and admins can view or manage MCP clients and approval requests."
+      icon="slot"
+      title="MCP and agents are restricted"
+    />
+  </TableRegion>
+);
+
+const isMcpAccessRestricted = (
+  canManage: boolean,
+  approvalsError: Error | null,
+  grantsError: Error | null
+) =>
+  !canManage ||
+  isApiErrorTag(approvalsError, "InsufficientRole") ||
+  isApiErrorTag(grantsError, "InsufficientRole");
+
 export const McpSettingsTab = ({
   highlightedApprovalId,
   organization,
@@ -126,8 +147,9 @@ export const McpSettingsTab = ({
   readonly highlightedApprovalId?: McpApprovalRequestId | undefined;
   readonly organization: Organization;
 }) => {
-  const approvals = useMcpApprovals(organization.id);
-  const grants = useMcpGrants(organization.id);
+  const canManage = hasRole(organization.role, "admin");
+  const approvals = useMcpApprovals(organization.id, canManage);
+  const grants = useMcpGrants(organization.id, canManage);
   const approveMutation = useApproveMcpApproval(organization.id);
   const rejectMutation = useRejectMcpApproval(organization.id);
   const revokeMutation = useRevokeMcpGrant(organization.id);
@@ -161,7 +183,11 @@ export const McpSettingsTab = ({
       ? "https://mailquilt.app/mcp"
       : `${globalThis.location.origin}/mcp`;
 
-  if (approvals.isPending && grants.isPending) {
+  if (isMcpAccessRestricted(canManage, approvals.error, grants.error)) {
+    return <McpRestrictedEmptyState />;
+  }
+
+  if (loadingFirstTime(approvals) || loadingFirstTime(grants)) {
     return <PageAreaLoading label="Loading MCP access and approvals" />;
   }
 
@@ -237,7 +263,7 @@ export const McpSettingsTab = ({
 
   let pendingApprovalsContent: React.ReactNode;
 
-  if (approvals.isError) {
+  if (failedWithoutRealData(approvals) || approvals.data === undefined) {
     pendingApprovalsContent = (
       <TableRegion label="Pending human approvals">
         <LoadFailed
@@ -340,7 +366,7 @@ export const McpSettingsTab = ({
 
   let grantsContent: React.ReactNode;
 
-  if (grants.isError) {
+  if (failedWithoutRealData(grants) || grants.data === undefined) {
     grantsContent = (
       <TableRegion label="Connected MCP clients">
         <LoadFailed

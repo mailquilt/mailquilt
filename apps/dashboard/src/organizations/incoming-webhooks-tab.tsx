@@ -1041,6 +1041,21 @@ export const IncomingWebhooksTab = ({
         finalFocus={deletedSelected ? createButtonRef : actionTriggerRef}
         key={deleteDialog.key}
         onDeleted={() => {
+          if (selectedWebhook !== null) {
+            const deletedId = selectedWebhook.id;
+
+            setToggleErrors((current) => {
+              if (!current.has(deletedId)) {
+                return current;
+              }
+
+              const next = new Map(current);
+              next.delete(deletedId);
+
+              return next;
+            });
+          }
+
           setDeletedSelected(true);
         }}
         onExited={() => {

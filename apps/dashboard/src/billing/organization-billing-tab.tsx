@@ -1287,7 +1287,6 @@ const ExtraOrganizationsAddOnRow = ({
   account,
   billingConfigured,
   extraOrgPrice,
-  extraOrgsTriggerRef,
   isOwner,
   onOpenExtraOrgs,
   unit,
@@ -1295,9 +1294,8 @@ const ExtraOrganizationsAddOnRow = ({
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
   readonly extraOrgPrice: number;
-  readonly extraOrgsTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readonly isOwner: boolean;
-  readonly onOpenExtraOrgs: () => void;
+  readonly onOpenExtraOrgs: (trigger: HTMLButtonElement) => void;
   readonly unit: "month" | "year";
 }) => (
   <div className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
@@ -1316,8 +1314,7 @@ const ExtraOrganizationsAddOnRow = ({
         aria-label="Adjust extra organizations"
         className="shrink-0 max-sm:h-9"
         disabled={!billingConfigured}
-        onClick={onOpenExtraOrgs}
-        ref={extraOrgsTriggerRef}
+        onClick={(event) => onOpenExtraOrgs(event.currentTarget)}
         size="sm"
         type="button"
         variant="secondary"
@@ -1479,33 +1476,42 @@ const VolumeBlocksAddOnRow = ({
 
   let volumeAction: React.ReactNode = null;
 
-  if (isOwner && isVerified) {
+  const canAdjustVolume =
+    isOwner && (isVerified || account.extraVolumeBlocks > 0);
+
+  const canRequestVerification =
+    isOwner && !isVerified && !isVerificationPending;
+
+  if (canAdjustVolume || canRequestVerification) {
     volumeAction = (
-      <Button
-        aria-label="Adjust +10M volume blocks"
-        className="shrink-0 max-sm:h-9"
-        disabled={!billingConfigured}
-        onClick={(event) => onOpenVolumeBlocks(event.currentTarget)}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        Adjust
-      </Button>
-    );
-  } else if (isOwner && !isVerificationPending) {
-    volumeAction = (
-      <BusyButton
-        busy={requestVerificationBusy}
-        busyLabel="Requesting…"
-        className="shrink-0 max-sm:h-9"
-        onClick={onRequestVerification}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        Request verification
-      </BusyButton>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {canRequestVerification ? (
+          <BusyButton
+            busy={requestVerificationBusy}
+            busyLabel="Requesting…"
+            className="shrink-0 max-sm:h-9"
+            onClick={onRequestVerification}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Request verification
+          </BusyButton>
+        ) : null}
+        {canAdjustVolume ? (
+          <Button
+            aria-label="Adjust +10M volume blocks"
+            className="shrink-0 max-sm:h-9"
+            disabled={!billingConfigured}
+            onClick={(event) => onOpenVolumeBlocks(event.currentTarget)}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Adjust
+          </Button>
+        ) : null}
+      </div>
     );
   }
 
@@ -1560,7 +1566,6 @@ const addOnsSectionAbout = (plan: Plan) => {
 const AddOnsSection = ({
   account,
   billingConfigured,
-  extraOrgsTriggerRef,
   isOwner,
   onOpenBurstBlocks,
   onOpenExtraOrgs,
@@ -1573,10 +1578,9 @@ const AddOnsSection = ({
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
-  readonly extraOrgsTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readonly isOwner: boolean;
   readonly onOpenBurstBlocks: (trigger: HTMLButtonElement) => void;
-  readonly onOpenExtraOrgs: () => void;
+  readonly onOpenExtraOrgs: (trigger: HTMLButtonElement) => void;
   readonly onOpenVolumeBlocks: (trigger: HTMLButtonElement) => void;
   readonly onRequestVerification: () => void;
   readonly requestVerificationBusy: boolean;
@@ -1633,7 +1637,6 @@ const AddOnsSection = ({
             account={account}
             billingConfigured={billingConfigured}
             extraOrgPrice={extraOrgPrice}
-            extraOrgsTriggerRef={extraOrgsTriggerRef}
             isOwner={isOwner}
             onOpenExtraOrgs={onOpenExtraOrgs}
             unit={unit}
@@ -2210,13 +2213,15 @@ const ActiveOrPastDueBillingView = ({
           <AddOnsSection
             account={account}
             billingConfigured={billingConfigured}
-            extraOrgsTriggerRef={extraOrgsTriggerRef}
             isOwner={isOwner}
             onOpenBurstBlocks={(trigger) => {
               burstBlocksTriggerRef.current = trigger;
               burstBlocksDialog.setOpen(true);
             }}
-            onOpenExtraOrgs={() => extraOrgsDialog.setOpen(true)}
+            onOpenExtraOrgs={(trigger) => {
+              extraOrgsTriggerRef.current = trigger;
+              extraOrgsDialog.setOpen(true);
+            }}
             onOpenVolumeBlocks={(trigger) => {
               volumeBlocksTriggerRef.current = trigger;
               volumeBlocksDialog.setOpen(true);

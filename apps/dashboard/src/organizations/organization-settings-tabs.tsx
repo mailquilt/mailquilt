@@ -1517,7 +1517,7 @@ const ApiKeyScopeBadges = ({
         </SquareChip>
         <button
           aria-expanded={false}
-          className="cursor-pointer rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="inline-flex min-h-6 cursor-pointer items-center rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={() => setExpanded(true)}
           type="button"
         >
@@ -1539,7 +1539,7 @@ const ApiKeyScopeBadges = ({
         ))}
         <button
           aria-expanded={false}
-          className="cursor-pointer rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="inline-flex min-h-6 cursor-pointer items-center rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={() => setExpanded(true)}
           type="button"
         >
@@ -1559,7 +1559,7 @@ const ApiKeyScopeBadges = ({
       {scopes.length > MAX_INLINE_SCOPE_BADGES ? (
         <button
           aria-expanded={true}
-          className="cursor-pointer rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="inline-flex min-h-6 cursor-pointer items-center rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={() => setExpanded(false)}
           type="button"
         >

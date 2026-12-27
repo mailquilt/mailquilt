@@ -16,7 +16,8 @@ import {
 } from "../icons/icons.tsx";
 import { AuthHeading, AuthLayout } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { PageLoading } from "../layout/page-states.tsx";
+import { PatchLoader } from "../layout/empty-state.tsx";
+import { PageLoadFailed, PageLoading } from "../layout/page-states.tsx";
 import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { Redirect } from "../layout/redirect.tsx";
 import { useMcpAuthorizeDecision, useMcpAuthorizePreview } from "./mcp-api.ts";
@@ -24,6 +25,7 @@ import type {
   McpAuthorizeQueryParams,
   MutableAuthorizeDecisionPayload,
 } from "./mcp-api.ts";
+import { organizationsQueryKey } from "./organizations.tsx";
 import { ROLE_LABELS } from "./roles.ts";
 
 const SCOPE_DETAILS: Record<
@@ -155,6 +157,57 @@ const BlockedAuthorizeView = ({
   </AuthLayout>
 );
 
+const resolveSelectedOrgId = (
+  chosenOrg: {
+    readonly orgId: OrganizationId;
+    readonly userId: string;
+  } | null,
+  currentUserId: string | undefined,
+  orgList: readonly { readonly id: OrganizationId }[]
+) => {
+  if (chosenOrg !== null && chosenOrg.userId === currentUserId) {
+    return chosenOrg.orgId;
+  }
+
+  return orgList[0]?.id ?? "";
+};
+
+const AuthorizeOrganizationsFailed = ({
+  busy,
+  onRetry,
+}: {
+  readonly busy: boolean;
+  readonly onRetry: () => void;
+}) => (
+  <AuthLayout>
+    <AuthHeading description="Mailquilt couldn’t load your organizations.">
+      Authorize MCP client
+    </AuthHeading>
+    <Banner icon={<WarningCircleIcon />} variant="error">
+      Check your connection and try loading your organizations again.
+    </Banner>
+    <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+      <BusyButton
+        busy={busy}
+        busyLabel="Retrying…"
+        className="max-sm:h-11 max-sm:w-full"
+        onClick={onRetry}
+        type="button"
+        variant="primary"
+      >
+        Try again
+      </BusyButton>
+      <LinkButton
+        className="max-sm:h-11 max-sm:w-full"
+        href="/"
+        variant="secondary"
+      >
+        Back to Mailquilt
+      </LinkButton>
+    </div>
+  </AuthLayout>
+);
+
 export const McpOAuthAuthorizePage = ({
   onRedirect = navigateExternal,
   params,
@@ -163,7 +216,8 @@ export const McpOAuthAuthorizePage = ({
   readonly params: McpAuthorizeQueryParams;
 }) => {
   const session = useRetryableSession();
-  const signedIn = session.data?.user !== undefined;
+  const currentUserId = session.data?.user?.id;
+  const signedIn = currentUserId !== undefined;
   const missingRequired = hasMissingAuthorizeParams(params);
 
   const preview = useMcpAuthorizePreview(params, signedIn && !missingRequired);
@@ -172,20 +226,36 @@ export const McpOAuthAuthorizePage = ({
     enabled: signedIn,
     queryFn: ({ signal }) =>
       callApi((client) => client.organizations.list(), signal),
-    queryKey: ["organizations"] as const,
+    queryKey:
+      currentUserId === undefined
+        ? (["organizations", "none"] as const)
+        : organizationsQueryKey(currentUserId),
   });
 
   const decision = useMcpAuthorizeDecision();
-  const [chosenOrgId, setChosenOrgId] = useState<OrganizationId | "">("");
+
+  const [chosenOrg, setChosenOrg] = useState<{
+    readonly orgId: OrganizationId;
+    readonly userId: string;
+  } | null>(null);
 
   const orgList = organizations.data ?? [];
-  const [firstOrg] = orgList;
 
-  const selectedOrgId: OrganizationId | "" =
-    chosenOrgId === "" ? (firstOrg?.id ?? "") : chosenOrgId;
+  const selectedOrgId = resolveSelectedOrgId(chosenOrg, currentUserId, orgList);
 
   if (session.isLoadingFirstTime) {
     return <PageLoading />;
+  }
+
+  if (session.isFailed) {
+    return (
+      <PageLoadFailed
+        description="Check your connection, then try again."
+        onRetry={() => session.retry()}
+        retrying={session.isRetrying}
+        title="Mailquilt couldn’t check your session"
+      />
+    );
   }
 
   if (!signedIn) {
@@ -213,7 +283,11 @@ export const McpOAuthAuthorizePage = ({
         <AuthHeading description="Verifying client metadata document and redirect URI.">
           Authorize MCP client
         </AuthHeading>
-        <PageLoading />
+        <div className="flex items-center justify-center py-8">
+          <output aria-label="Loading">
+            <PatchLoader />
+          </output>
+        </div>
       </AuthLayout>
     );
   }
@@ -230,35 +304,12 @@ export const McpOAuthAuthorizePage = ({
 
   if (organizations.isError) {
     return (
-      <AuthLayout>
-        <AuthHeading description="Mailquilt couldn’t load your organizations.">
-          Authorize MCP client
-        </AuthHeading>
-        <Banner icon={<WarningCircleIcon />} variant="error">
-          Check your connection and try loading your organizations again.
-        </Banner>
-        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
-          <BusyButton
-            busy={organizations.isFetching}
-            busyLabel="Retrying…"
-            className="max-sm:h-11 max-sm:w-full"
-            onClick={() => {
-              void organizations.refetch();
-            }}
-            type="button"
-            variant="primary"
-          >
-            Try again
-          </BusyButton>
-          <LinkButton
-            className="max-sm:h-11 max-sm:w-full"
-            href="/"
-            variant="secondary"
-          >
-            Back to Mailquilt
-          </LinkButton>
-        </div>
-      </AuthLayout>
+      <AuthorizeOrganizationsFailed
+        busy={organizations.isFetching}
+        onRetry={() => {
+          void organizations.refetch();
+        }}
+      />
     );
   }
 
@@ -367,8 +418,8 @@ export const McpOAuthAuthorizePage = ({
               onValueChange={(value) => {
                 const parsed = decodeOrgId(value);
 
-                if (Option.isSome(parsed)) {
-                  setChosenOrgId(parsed.value);
+                if (Option.isSome(parsed) && currentUserId !== undefined) {
+                  setChosenOrg({ orgId: parsed.value, userId: currentUserId });
                 }
               }}
               value={selectedOrgId}

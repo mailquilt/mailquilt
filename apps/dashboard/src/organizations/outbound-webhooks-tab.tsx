@@ -13,6 +13,7 @@ import {
   MAX_OUTBOUND_WEBHOOKS_PER_ORG,
   OUTBOUND_WEBHOOK_DELIVERY_STATUSES,
   OUTBOUND_WEBHOOK_EVENTS,
+  PAGE_SIZE,
   parseOutboundWebhookUrl,
   PROVIDER_WEBHOOK_DELIVERY_STATUSES,
   PROVIDER_WEBHOOK_PROVIDERS,
@@ -874,6 +875,7 @@ const RotateOutboundSecretDialog = ({
 
 const DeleteOutboundWebhookDialog = ({
   finalFocus,
+  onDeleted,
   onExited,
   onOpenChange,
   open,
@@ -881,6 +883,7 @@ const DeleteOutboundWebhookDialog = ({
   webhook,
 }: {
   readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onDeleted: () => void;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
@@ -920,6 +923,7 @@ const DeleteOutboundWebhookDialog = ({
 
           remove.mutate(webhook.id, {
             onSuccess: () => {
+              onDeleted();
               toasts.add({ title: "Deleted outbound webhook" });
               onOpenChange(false);
             },
@@ -1160,7 +1164,7 @@ const OutboundDeliveriesView = ({
     PageCursor<OutboundWebhookDeliveryId> | undefined
   >(undefined);
 
-  const [pageStart, setPageStart] = useState(0);
+  const [pageRange, setPageRange] = useState({ previousStart: 0, start: 0 });
 
   const filter = useMemo(
     () => ({
@@ -1235,7 +1239,10 @@ const OutboundDeliveriesView = ({
               if (Predicate.isString(value)) {
                 setSelectedEndpoint(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedEndpoint}
@@ -1259,7 +1266,10 @@ const OutboundDeliveriesView = ({
               if (Predicate.isString(value)) {
                 setSelectedStatus(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedStatus}
@@ -1306,15 +1316,21 @@ const OutboundDeliveriesView = ({
                 next={page.nextCursor}
                 onPage={(nextPage) => {
                   setCursor(nextPage);
-                  setPageStart((current) =>
-                    "after" in nextPage
-                      ? current + page.deliveries.length
-                      : Math.max(0, current - page.deliveries.length)
-                  );
+                  setPageRange((current) => ({
+                    previousStart: current.start,
+                    start:
+                      "after" in nextPage
+                        ? current.start + page.deliveries.length
+                        : Math.max(0, current.start - PAGE_SIZE),
+                  }));
                 }}
                 previous={page.prevCursor}
                 shown={page.deliveries.length}
-                start={pageStart}
+                start={
+                  query.isPlaceholderData
+                    ? pageRange.previousStart
+                    : pageRange.start
+                }
                 total={page.total}
                 totalCapped={page.totalCapped}
               />
@@ -1541,7 +1557,7 @@ const ProviderWebhooksView = ({
     PageCursor<ProviderWebhookDeliveryId> | undefined
   >(undefined);
 
-  const [pageStart, setPageStart] = useState(0);
+  const [pageRange, setPageRange] = useState({ previousStart: 0, start: 0 });
 
   const filter = useMemo(
     () => ({
@@ -1620,7 +1636,10 @@ const ProviderWebhooksView = ({
               if (Predicate.isString(value)) {
                 setSelectedProvider(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedProvider}
@@ -1644,7 +1663,10 @@ const ProviderWebhooksView = ({
               if (Predicate.isString(value)) {
                 setSelectedStatus(value);
                 setCursor(undefined);
-                setPageStart(0);
+                setPageRange((current) => ({
+                  previousStart: current.start,
+                  start: 0,
+                }));
               }
             }}
             value={selectedStatus}
@@ -1691,15 +1713,21 @@ const ProviderWebhooksView = ({
                 next={page.nextCursor}
                 onPage={(nextPage) => {
                   setCursor(nextPage);
-                  setPageStart((current) =>
-                    "after" in nextPage
-                      ? current + page.deliveries.length
-                      : Math.max(0, current - page.deliveries.length)
-                  );
+                  setPageRange((current) => ({
+                    previousStart: current.start,
+                    start:
+                      "after" in nextPage
+                        ? current.start + page.deliveries.length
+                        : Math.max(0, current.start - PAGE_SIZE),
+                  }));
                 }}
                 previous={page.prevCursor}
                 shown={page.deliveries.length}
-                start={pageStart}
+                start={
+                  query.isPlaceholderData
+                    ? pageRange.previousStart
+                    : pageRange.start
+                }
                 total={page.total}
                 totalCapped={page.totalCapped}
               />
@@ -2147,6 +2175,106 @@ const FailedJobsView = ({
   );
 };
 
+const OutboundWebhooksRestrictedBanner = () => (
+  <Banner
+    icon={<WarningCircleIcon />}
+    title="Only an organization owner or admin can manage outbound webhooks and failed jobs."
+    variant="alert"
+  />
+);
+
+const OutboundEndpointsPanel = ({
+  endpoints,
+  onAdd,
+  onDelete,
+  onEdit,
+  onRotate,
+  organization,
+  webhooksQuery,
+}: {
+  readonly endpoints: readonly OutboundWebhook[];
+  readonly onAdd: () => void;
+  readonly onDelete: (
+    target: OutboundWebhook,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly onEdit: (
+    target: OutboundWebhook,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly onRotate: (
+    target: OutboundWebhook,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly organization: Organization;
+  readonly webhooksQuery: ReturnType<typeof useOutboundWebhooks>;
+}) => {
+  if (loadingFirstTime(webhooksQuery)) {
+    return <TabLoading label="Loading outbound webhooks" />;
+  }
+
+  if (
+    failedWithoutRealData(webhooksQuery) ||
+    webhooksQuery.data === undefined
+  ) {
+    return (
+      <TableRegion label="Outbound webhooks">
+        <LoadFailed
+          onRetry={() => {
+            void webhooksQuery.refetch();
+          }}
+          retrying={webhooksQuery.isFetching}
+          title="Outbound webhooks didn’t load"
+        />
+      </TableRegion>
+    );
+  }
+
+  if (endpoints.length === 0) {
+    return (
+      <TableRegion label="Outbound webhooks">
+        <EmptyState
+          actions={
+            <Button
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+              onClick={onAdd}
+              type="button"
+              variant="primary"
+            >
+              Add endpoint
+            </Button>
+          }
+          description="Send HMAC-SHA256 signed HTTPS events to your server, Zapier, Make, n8n, or Activepieces when contacts, campaigns, or transactional emails change."
+          title="No outbound webhooks yet"
+        />
+      </TableRegion>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-kumo-subtle">
+        Showing {endpoints.length} of {MAX_OUTBOUND_WEBHOOKS_PER_ORG} endpoints.
+        Failed deliveries retry up to 5 times with exponential backoff.
+      </p>
+      <LayerCard className="overflow-hidden">
+        <div className="divide-y divide-kumo-hairline">
+          {endpoints.map((webhook) => (
+            <EndpointRow
+              key={webhook.id}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              onRotate={onRotate}
+              organization={organization}
+              webhook={webhook}
+            />
+          ))}
+        </div>
+      </LayerCard>
+    </div>
+  );
+};
+
 /**
  * Organization Outbound Webhooks, Delivery Logs, Incoming Provider Webhooks,
  * and Failed Jobs 1-click safe retry tab (owner/admin only).
@@ -2198,99 +2326,43 @@ export const OutboundWebhooksTab = ({
   const [deletingWebhook, setDeletingWebhook] =
     useState<OutboundWebhook | null>(null);
 
+  const [deletedSelected, setDeletedSelected] = useState(false);
+
   if (!canManage) {
-    return (
-      <Banner
-        icon={<WarningCircleIcon />}
-        title="Only an organization owner or admin can manage outbound webhooks and failed jobs."
-        variant="alert"
-      />
-    );
+    return <OutboundWebhooksRestrictedBanner />;
   }
 
   const endpoints = webhooksQuery.data ?? [];
   const failedCount = failedJobsQuery.data?.jobs.length ?? 0;
 
-  let endpointsContent: React.ReactNode = null;
-
-  if (activeView === "endpoints") {
-    if (loadingFirstTime(webhooksQuery)) {
-      endpointsContent = <TabLoading label="Loading outbound webhooks" />;
-    } else if (
-      failedWithoutRealData(webhooksQuery) ||
-      webhooksQuery.data === undefined
-    ) {
-      endpointsContent = (
-        <TableRegion label="Outbound webhooks">
-          <LoadFailed
-            onRetry={() => {
-              void webhooksQuery.refetch();
-            }}
-            retrying={webhooksQuery.isFetching}
-            title="Outbound webhooks didn’t load"
-          />
-        </TableRegion>
-      );
-    } else if (endpoints.length === 0) {
-      endpointsContent = (
-        <TableRegion label="Outbound webhooks">
-          <EmptyState
-            actions={
-              <Button
-                className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-                onClick={() => {
-                  setEditingWebhook(null);
-                  formDialog.setOpen(true);
-                }}
-                type="button"
-                variant="primary"
-              >
-                Add endpoint
-              </Button>
-            }
-            description="Send HMAC-SHA256 signed HTTPS events to your server, Zapier, Make, n8n, or Activepieces when contacts, campaigns, or transactional emails change."
-            title="No outbound webhooks yet"
-          />
-        </TableRegion>
-      );
-    } else {
-      endpointsContent = (
-        <div className="flex flex-col gap-3">
-          <p className="text-xs text-kumo-subtle">
-            Showing {endpoints.length} of {MAX_OUTBOUND_WEBHOOKS_PER_ORG}{" "}
-            endpoints. Failed deliveries retry up to 5 times with exponential
-            backoff.
-          </p>
-          <LayerCard className="overflow-hidden">
-            <div className="divide-y divide-kumo-hairline">
-              {endpoints.map((webhook) => (
-                <EndpointRow
-                  key={webhook.id}
-                  onDelete={(target, trigger) => {
-                    rowTriggerRef.current = trigger;
-                    setDeletingWebhook(target);
-                    deleteDialog.setOpen(true);
-                  }}
-                  onEdit={(target, trigger) => {
-                    rowTriggerRef.current = trigger;
-                    setEditingWebhook(target);
-                    formDialog.setOpen(true);
-                  }}
-                  onRotate={(target, trigger) => {
-                    rowTriggerRef.current = trigger;
-                    setRotatingWebhook(target);
-                    rotateDialog.setOpen(true);
-                  }}
-                  organization={organization}
-                  webhook={webhook}
-                />
-              ))}
-            </div>
-          </LayerCard>
-        </div>
-      );
-    }
-  }
+  const endpointsContent =
+    activeView === "endpoints" ? (
+      <OutboundEndpointsPanel
+        endpoints={endpoints}
+        onAdd={() => {
+          setEditingWebhook(null);
+          formDialog.setOpen(true);
+        }}
+        onDelete={(target, trigger) => {
+          rowTriggerRef.current = trigger;
+          setDeletedSelected(false);
+          setDeletingWebhook(target);
+          deleteDialog.setOpen(true);
+        }}
+        onEdit={(target, trigger) => {
+          rowTriggerRef.current = trigger;
+          setEditingWebhook(target);
+          formDialog.setOpen(true);
+        }}
+        onRotate={(target, trigger) => {
+          rowTriggerRef.current = trigger;
+          setRotatingWebhook(target);
+          rotateDialog.setOpen(true);
+        }}
+        organization={organization}
+        webhooksQuery={webhooksQuery}
+      />
+    ) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -2416,10 +2488,14 @@ export const OutboundWebhooksTab = ({
       />
 
       <DeleteOutboundWebhookDialog
-        finalFocus={addTriggerRef}
+        finalFocus={deletedSelected ? addTriggerRef : rowTriggerRef}
         key={deleteDialog.key}
+        onDeleted={() => {
+          setDeletedSelected(true);
+        }}
         onExited={() => {
           setDeletingWebhook(null);
+          setDeletedSelected(false);
           deleteDialog.handleExited();
         }}
         onOpenChange={deleteDialog.handleOpenChange}

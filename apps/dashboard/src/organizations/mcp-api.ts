@@ -6,7 +6,10 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { callApi } from "../api.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
+import { invalidateSidebarCounts } from "./sidebar-counts-api.ts";
 
 const mcpGrantsKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "mcp", "grants"] as const;
@@ -224,10 +227,22 @@ export const useApproveMcpApproval = (organizationId: OrganizationId) => {
           payload: note ? { note } : {},
         })
       ),
+    onError: (error) => {
+      if (isApiErrorTag(error, "PlanVolumeLimitReached")) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: mcpApprovalsKey(organizationId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "campaigns"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "automations"],
+      });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
