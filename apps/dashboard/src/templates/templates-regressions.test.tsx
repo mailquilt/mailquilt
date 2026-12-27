@@ -18,6 +18,7 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
+import { insertBlockSnippetForFormat } from "./template-editor-page.tsx";
 import { TemplateVariablesPanel } from "./template-variables-panel.tsx";
 
 const ORG = Schema.decodeUnknownSync(Organization)(ACME);
@@ -120,5 +121,64 @@ describe("templates regressions", () => {
         within(dialog).getByRole("tab", { name: "New block" })
       ).toBeDefined();
     });
+  });
+
+  it("inserts MJML content blocks inside mj-column or mj-body when unfocused (S34-3)", () => {
+    const mjmlWithColumn =
+      "<mjml><mj-body><mj-section><mj-column><mj-text>Hi</mj-text></mj-column></mj-section></mj-body></mjml>";
+
+    const unfocused = insertBlockSnippetForFormat(
+      mjmlWithColumn,
+      "<p>Footer</p>",
+      "mjml",
+      null,
+      false
+    );
+
+    expect(unfocused.value).toContain("<mj-text>\n<p>Footer</p>\n</mj-text>");
+    expect(unfocused.value.indexOf("<p>Footer</p>")).toBeLessThan(
+      unfocused.value.indexOf("</mj-column>")
+    );
+
+    const mjmlBodyOnly = "<mjml><mj-body></mj-body></mjml>";
+
+    const wrappedSection = insertBlockSnippetForFormat(
+      mjmlBodyOnly,
+      "<p>Body</p>",
+      "mjml",
+      null,
+      false
+    );
+
+    expect(wrappedSection.value).toContain("<mj-section>");
+    expect(wrappedSection.value.indexOf("<p>Body</p>")).toBeLessThan(
+      wrappedSection.value.indexOf("</mj-body>")
+    );
+  });
+
+  it("avoids double-wrapping MJML snippets when cursor is already inside mj-text (S34-3)", () => {
+    const mjmlWithColumn =
+      "<mjml><mj-body><mj-section><mj-column><mj-text>Hi</mj-text></mj-column></mj-section></mj-body></mjml>";
+
+    const textarea = document.createElement("textarea");
+
+    textarea.value = mjmlWithColumn;
+    const insideTextOffset = mjmlWithColumn.indexOf("Hi") + 2;
+
+    textarea.selectionStart = insideTextOffset;
+    textarea.selectionEnd = insideTextOffset;
+
+    const insideText = insertBlockSnippetForFormat(
+      mjmlWithColumn,
+      "<strong> there</strong>",
+      "mjml",
+      textarea,
+      true
+    );
+
+    expect(insideText.value).toContain(
+      "Hi\n<strong> there</strong>\n</mj-text>"
+    );
+    expect(insideText.value.match(/<mj-text>/gu)).toHaveLength(1);
   });
 });

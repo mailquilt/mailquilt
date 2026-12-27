@@ -13,7 +13,7 @@ export const SEND_LINK_LABEL = "Send a new link";
 export const LINK_SENT_MESSAGE = (email: string) =>
   `We sent a new link to ${email}.`;
 
-export const LINK_NOT_SENT_MESSAGE =
+const LINK_NOT_SENT_MESSAGE =
   "The link couldn’t be sent. Wait a minute, then try again.";
 
 class VerificationLinkError extends Error {

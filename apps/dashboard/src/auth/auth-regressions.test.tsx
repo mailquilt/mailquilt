@@ -319,4 +319,69 @@ describe("auth regressions", () => {
     });
     expect(screen.queryByText(/password has been reset/iu)).toBeNull();
   });
+
+  it("does not leak stale in-flight resetPassword errors onto a new token (S30-2)", async () => {
+    const oldDeferred = Promise.withResolvers<Response>();
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: true,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      ),
+      http.post("*/api/auth/reset-password", () => oldDeferred.promise),
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ["/reset-password?token=old-token"],
+      }),
+      routeTree: rootRoute.addChildren([
+        signedOutRoute.addChildren([resetRouteRef, signInRoute]),
+      ]),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <LinkProvider component={RouterLink}>
+          <RouterProvider router={router} />
+        </LinkProvider>
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    fireEvent.change(await screen.findByLabelText("New password"), {
+      target: { value: "a-very-strong-password-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+
+    await act(async () => {
+      await router.navigate({
+        search: { token: "new-token" },
+        to: "/reset-password",
+      });
+    });
+
+    oldDeferred.resolve(
+      HttpResponse.json(
+        { code: "EXPIRED_TOKEN", message: "Expired" },
+        { status: 400 }
+      )
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("New password")).toBeDefined();
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

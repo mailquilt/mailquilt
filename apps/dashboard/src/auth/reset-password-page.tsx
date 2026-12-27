@@ -291,7 +291,10 @@ export const ResetPasswordPage = ({
     );
   }
 
-  const error = resetPassword.data?.error;
+  const isCurrentAttempt =
+    resetPassword.variables?.requestVersion === syncVersion;
+
+  const error = isCurrentAttempt ? resetPassword.data?.error : undefined;
   let problem: React.ReactNode = null;
 
   if (error) {
@@ -304,7 +307,7 @@ export const ResetPasswordPage = ({
         variant="error"
       />
     );
-  } else if (resetPassword.isError) {
+  } else if (isCurrentAttempt && resetPassword.isError) {
     problem = (
       <Banner
         icon={<WarningCircleIcon />}

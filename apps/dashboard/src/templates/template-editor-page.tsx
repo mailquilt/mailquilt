@@ -794,6 +794,21 @@ const isInsideMjmlContentTag = (source: string, cursor: number) => {
   return false;
 };
 
+const MJML_CLOSING_COLUMN = /<\/mj-column\s*>/giu;
+const MJML_CLOSING_BODY = /<\/mj-body\s*>/giu;
+
+const lastMatchIndex = (source: string, pattern: RegExp) => {
+  let lastIndex = -1;
+
+  for (const match of source.matchAll(pattern)) {
+    if (match.index !== undefined) {
+      lastIndex = match.index;
+    }
+  }
+
+  return lastIndex;
+};
+
 const prepareBlockSnippetForFormat = (
   snippet: string,
   format: TemplateFormat,
@@ -813,6 +828,44 @@ const prepareBlockSnippetForFormat = (
   return isInsideMjmlContentTag(source, cursor)
     ? snippet
     : `<mj-text>\n${snippet}\n</mj-text>`;
+};
+
+export const insertBlockSnippetForFormat = (
+  source: string,
+  snippet: string,
+  format: TemplateFormat,
+  element: HTMLTextAreaElement | null,
+  hasFocused: boolean
+) => {
+  const prepared = prepareBlockSnippetForFormat(
+    snippet,
+    format,
+    source,
+    element,
+    hasFocused
+  );
+
+  if (format === "mjml" && !hasFocused) {
+    const columnEnd = lastMatchIndex(source, MJML_CLOSING_COLUMN);
+
+    if (columnEnd !== -1) {
+      const insertion = `\n${prepared}\n`;
+      const value = `${source.slice(0, columnEnd)}${insertion}${source.slice(columnEnd)}`;
+
+      return { nextCursor: columnEnd + insertion.length, value };
+    }
+
+    const bodyEnd = lastMatchIndex(source, MJML_CLOSING_BODY);
+
+    if (bodyEnd !== -1) {
+      const insertion = `\n<mj-section>\n  <mj-column>\n${prepared}\n  </mj-column>\n</mj-section>\n`;
+      const value = `${source.slice(0, bodyEnd)}${insertion}${source.slice(bodyEnd)}`;
+
+      return { nextCursor: bodyEnd + insertion.length, value };
+    }
+  }
+
+  return insertTokenAtCursor(source, `\n${prepared}\n`, element, hasFocused);
 };
 
 const SAMPLE_PREVIEW_EMAIL = "preview@example.com";
@@ -1095,17 +1148,10 @@ const CodeTemplatePane = ({
   const handleInsertBlockSnippet = (snippet: string) => {
     const element = codeTextareaRef.current;
 
-    const prepared = prepareBlockSnippetForFormat(
+    const { nextCursor, value } = insertBlockSnippetForFormat(
+      activeSourceRef.current,
       snippet,
       format,
-      activeSourceRef.current,
-      element,
-      hasTextareaFocusedRef.current
-    );
-
-    const { nextCursor, value } = insertTokenAtCursor(
-      activeSourceRef.current,
-      `\n${prepared}\n`,
       element,
       hasTextareaFocusedRef.current
     );
