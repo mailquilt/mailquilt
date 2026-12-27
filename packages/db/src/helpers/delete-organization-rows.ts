@@ -642,6 +642,27 @@ export const deleteOrganizationRows = (
     yield* deleteInBatches(() =>
       executeBatchDelete(sql`
         with doomed as (
+          select message_id, email_lower
+          from transactional_recipient_feedback
+          where organization_id = ${organizationId}
+          order by message_id asc, email_lower asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from transactional_recipient_feedback as trf
+          using doomed as d
+          where trf.organization_id = ${organizationId}
+            and trf.message_id = d.message_id
+            and trf.email_lower = d.email_lower
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
           select id
           from transactional_messages
           where organization_id = ${organizationId}

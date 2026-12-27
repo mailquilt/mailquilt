@@ -4,6 +4,13 @@ import { Data } from "effect";
 /** Classification of a synchronous recipient-level SMTP 5xx bounce. */
 export type SyncBounceKind = "hard-bounce" | "soft-bounce";
 
+/** One recipient rejected by an SMTP server during a multi-recipient send. */
+export interface RejectedRecipient {
+  readonly bounceKind: SyncBounceKind | null;
+  readonly detail: string;
+  readonly email: string;
+}
+
 /**
  * The SMTP server refused a single recipient with a recognized bounce status
  * code (for example `5.1.1` hard bounce or `5.2.2` mailbox full soft bounce).
@@ -13,6 +20,7 @@ export type SyncBounceKind = "hard-bounce" | "soft-bounce";
 export class SendBounced extends Data.TaggedError("SendBounced")<{
   readonly failed: SendFailed;
   readonly kind: SyncBounceKind;
+  readonly rejectedRecipients?: readonly RejectedRecipient[];
 }> {}
 
 /**

@@ -3040,6 +3040,54 @@ export const transactionalMessages = pgTable(
 );
 
 /**
+ * Per-recipient bounce and complaint timestamps for Transactional Messages so
+ * multi-recipient feedback (`cc`/`bcc`) attributes suppressions, idempotency,
+ * soft-bounce counts, and Contact timelines to the matched address instead of
+ * `transactional_messages.to_email`.
+ */
+export const transactionalRecipientFeedback = pgTable(
+  "transactional_recipient_feedback",
+  {
+    organizationId: text("organization_id").notNull(),
+    messageId: text("message_id").notNull(),
+    emailLower: text("email_lower").notNull(),
+    hardBouncedAt: timestamp("hard_bounced_at", { withTimezone: true }),
+    softBouncedAt: timestamp("soft_bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.messageId, table.emailLower],
+      name: "transactional_recipient_feedback_pkey",
+    }),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "transactional_recipient_feedback_organization_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.messageId],
+      foreignColumns: [
+        transactionalMessages.organizationId,
+        transactionalMessages.id,
+      ],
+      name: "transactional_recipient_feedback_message_fkey",
+    }).onDelete("cascade"),
+    index("transactional_recipient_feedback_soft_bounces_idx")
+      .on(table.organizationId, table.emailLower, table.softBouncedAt)
+      .where(sql`${table.softBouncedAt} is not null`),
+    index("transactional_recipient_feedback_org_email_idx").on(
+      table.organizationId,
+      table.emailLower
+    ),
+    check(
+      "transactional_recipient_feedback_email_lower_check",
+      sql`${table.emailLower} = lower(${table.emailLower})`
+    ),
+  ]
+);
+
+/**
  * Named Contact Events (`evt_…`) reported through the Events API or Incoming
  * Webhooks, distinct from internal Campaign delivery events. Partitioned by
  * month of `occurred_at` in its hand-written migration, which Drizzle can't

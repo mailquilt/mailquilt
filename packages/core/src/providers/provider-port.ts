@@ -1,7 +1,7 @@
 import type { SendFailed, Sender } from "@repo/domain";
 import type { Effect } from "effect";
 
-import type { SendDeferred } from "./send-errors.ts";
+import type { RejectedRecipient, SendDeferred } from "./send-errors.ts";
 
 /**
  * One file or inline CID image attached to an outgoing email.
@@ -47,6 +47,7 @@ export interface OutgoingEmail {
 /** An email the Provider accepted, with the ID it gave the message. */
 export interface SentEmail {
   readonly messageId: string;
+  readonly rejectedRecipients?: readonly RejectedRecipient[];
 }
 
 /** Per-email outcome returned by a Provider's native batch send API. */

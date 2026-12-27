@@ -20,6 +20,7 @@ interface ProviderMessageFeedback {
   readonly kind: ProviderFeedbackKind;
   readonly providerMessageId: string;
   readonly expectedRecipient?: string;
+  readonly unauthenticated?: boolean;
 }
 
 /** One unsubscribe reported by a Provider, optionally tied to `providerMessageId`. */
@@ -33,6 +34,7 @@ interface TargetedProviderFeedback {
   readonly kind: ProviderFeedbackKind;
   readonly target: DeliveryFeedbackTarget;
   readonly expectedRecipient: string;
+  readonly unauthenticated?: boolean;
 }
 
 /** One bounce or complaint, matched by Provider message ID or signed feedback target. */
