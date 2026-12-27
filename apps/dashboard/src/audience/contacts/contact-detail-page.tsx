@@ -262,11 +262,11 @@ const ContactEventsPanel = ({
       <h2 className="sr-only" id={headingId}>
         Events
       </h2>
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <BusyButton
           busy={eventsQuery.isFetching}
           busyLabel="Refreshing…"
-          className="h-8 rounded-lg px-3 text-sm"
+          className="h-8 rounded-lg px-3 text-sm max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
           onClick={() => {
             void eventsQuery.refetch();
           }}

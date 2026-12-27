@@ -569,17 +569,17 @@ export const ContactConsentCard = ({
       <h2 className="sr-only" id={headingId}>
         Consent history
       </h2>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         {events.length > 0 ? (
           <div
             aria-label="Filter consent events"
-            className="mq-consent-seg"
+            className="mq-consent-seg max-sm:flex max-sm:w-full"
             role="group"
           >
             {FILTER_OPTIONS.map((option) => (
               <button
                 aria-pressed={filter === option.id}
-                className="mq-consent-seg-btn focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                className="mq-consent-seg-btn focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:flex-auto"
                 key={option.id}
                 onClick={() => setFilter(option.id)}
                 type="button"
@@ -592,7 +592,7 @@ export const ContactConsentCard = ({
         <BusyButton
           busy={exporting}
           busyLabel="Exporting…"
-          className={`${events.length > 0 ? "sm:ml-auto" : "ml-auto"} h-8 rounded-lg px-3 text-sm`}
+          className="h-8 rounded-lg px-3 text-sm max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base sm:ml-auto"
           onClick={onExportJson}
           size="sm"
           variant="secondary"

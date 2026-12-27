@@ -45,7 +45,7 @@ import {
 } from "../domains/dns-records.ts";
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
-import { CaretRightIcon, PlusIcon, XIcon } from "../icons/icons.tsx";
+import { PlusIcon, XIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import {
   SupportMailquiltStrip,
@@ -760,6 +760,18 @@ interface WhatsNextItem {
   readonly to: "/automations" | "/settings" | "/settings/tracking-domain";
 }
 
+const whatsNextGridClass = (count: number) => {
+  if (count === 1) {
+    return "grid-cols-1";
+  }
+
+  if (count === 2) {
+    return "grid-cols-1 sm:grid-cols-2 sm:divide-x sm:divide-y-0";
+  }
+
+  return "grid-cols-1 md:grid-cols-3 md:divide-x md:divide-y-0";
+};
+
 const WhatsNextStrip = ({
   items,
   onDismiss,
@@ -774,9 +786,9 @@ const WhatsNextStrip = ({
   return (
     <section
       aria-labelledby="home-whats-next-heading"
-      className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-5 py-4 max-sm:px-4"
+      className="overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-recessed"
     >
-      <div className="flex items-start justify-between gap-3 sm:items-center">
+      <div className="flex items-start justify-between gap-3 px-5 py-3.5 max-sm:px-4 sm:items-center">
         <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
           <h2
             className="text-sm font-semibold text-kumo-strong"
@@ -799,14 +811,19 @@ const WhatsNextStrip = ({
           <XIcon aria-hidden="true" className="size-4" />
         </Button>
       </div>
-      <div className="mt-3 grid grid-cols-1 gap-0 max-sm:divide-y max-sm:divide-kumo-hairline sm:grid-cols-3 sm:gap-6">
+      <div
+        className={`grid divide-y divide-kumo-hairline border-t border-kumo-hairline ${whatsNextGridClass(items.length)}`}
+      >
         {items.map((item) => (
           <Link
-            className="group flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus sm:py-1.5"
+            className="group flex min-h-11 min-w-0 items-start gap-2.5 px-5 py-3.5 hover:bg-kumo-base focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:px-4"
             key={item.id}
             search={item.search}
             to={item.to}
           >
+            <span className="flex h-lh shrink-0 items-center text-sm">
+              <QuiltStatusBlock tone="slot" />
+            </span>
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-sm font-semibold text-kumo-strong group-hover:underline">
                 {item.title}
@@ -815,10 +832,6 @@ const WhatsNextStrip = ({
                 {item.description}
               </span>
             </div>
-            <CaretRightIcon
-              aria-hidden="true"
-              className="size-4 shrink-0 text-kumo-subtle group-hover:text-kumo-strong"
-            />
           </Link>
         ))}
       </div>

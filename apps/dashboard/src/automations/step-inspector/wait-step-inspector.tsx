@@ -19,6 +19,7 @@ import {
   INPUT_CLASS,
   InspectorSearchableField,
   RadioOptionCard,
+  SELECT_CLASS,
 } from "./shared.tsx";
 
 const WAIT_UNITS = [
@@ -305,7 +306,7 @@ export const WaitStepInspectorBody = ({
             />
             <LabeledSelect
               aria-label="Duration unit"
-              className={INPUT_CLASS}
+              className={SELECT_CLASS}
               disabled={readOnly}
               items={WAIT_UNIT_ITEMS}
               onValueChange={(value) => {

@@ -1115,39 +1115,7 @@ const ContentField = ({
             Content
           </span>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          {codeTabActive ? (
-            <>
-              <InsertContentBlockButton
-                brandKit={organization.brandKit}
-                buttonClassName="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
-                defaultFormat={tab}
-                onInsert={(_block, snippet) => handleInsertBlock(snippet)}
-                organizationId={organization.id}
-                targetFormat={tab}
-              />
-              <MergeTagInsertPopover
-                currentValue={isMarkdownTab ? rawMarkdown : rawHtml}
-                onInsert={(nextValue) => activeField.handleChange(nextValue)}
-                tags={mergeTags}
-                targetLabel={
-                  isMarkdownTab ? "Markdown content" : "HTML content"
-                }
-                targetRef={htmlTextareaRef}
-              />
-            </>
-          ) : null}
-          <Button
-            className="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
-            icon={LayoutIcon}
-            onClick={onOpenTemplatePicker}
-            ref={templatePickerButtonRef}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Start from template
-          </Button>
+        <div className="-m-px max-w-[calc(100%+2px)] overflow-x-auto p-px">
           <Tabs
             className="[&>div]:h-8 max-sm:[&>div]:h-9"
             listClassName="h-8 ring ring-kumo-hairline max-sm:h-9"
@@ -1171,6 +1139,39 @@ const ContentField = ({
             value={tab}
           />
         </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {codeTabActive ? (
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+            <InsertContentBlockButton
+              brandKit={organization.brandKit}
+              buttonClassName="h-8 shrink-0 whitespace-nowrap max-sm:h-9 max-sm:flex-1 max-sm:justify-center"
+              defaultFormat={tab}
+              onInsert={(_block, snippet) => handleInsertBlock(snippet)}
+              organizationId={organization.id}
+              targetFormat={tab}
+            />
+            <MergeTagInsertPopover
+              currentValue={isMarkdownTab ? rawMarkdown : rawHtml}
+              onInsert={(nextValue) => activeField.handleChange(nextValue)}
+              tags={mergeTags}
+              targetLabel={isMarkdownTab ? "Markdown content" : "HTML content"}
+              targetRef={htmlTextareaRef}
+              triggerClassName="max-sm:h-9 max-sm:flex-1 max-sm:justify-center"
+            />
+          </div>
+        ) : null}
+        <Button
+          className="h-8 shrink-0 whitespace-nowrap max-sm:h-9 max-sm:w-full max-sm:justify-center sm:ml-auto"
+          icon={LayoutIcon}
+          onClick={onOpenTemplatePicker}
+          ref={templatePickerButtonRef}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Start from template
+        </Button>
       </div>
       {content}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">

@@ -32,6 +32,7 @@ import {
   parseTypedFieldValue,
   PLACEHOLDER_TAG_ID,
   QuickPickSuggestions,
+  SELECT_CLASS,
   starterFieldValue,
   toSelectRecord,
   triggerUrlErrorMessage,
@@ -206,7 +207,7 @@ const BranchFieldValueConditionControl = ({
     if (selectedField?.type === "boolean") {
       return (
         <LabeledSelect
-          className="w-full"
+          className={SELECT_CLASS}
           disabled={readOnly}
           items={BOOLEAN_VALUE_ITEMS}
           label="Value"
@@ -287,7 +288,7 @@ const BranchFieldValueConditionControl = ({
   return (
     <>
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={fieldItems}
         label="Contact field"
@@ -323,7 +324,7 @@ const BranchFieldValueConditionControl = ({
       </LabeledSelect>
 
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={BRANCH_OPERATOR_LABELS}
         label="Operator"
@@ -476,7 +477,7 @@ const BranchEventPropertyConditionControl = ({
       </div>
 
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={BRANCH_OPERATOR_LABELS}
         label="Operator"
@@ -714,7 +715,7 @@ const BranchConditionFields = ({
     return (
       <>
         <LabeledSelect
-          className="w-full"
+          className={SELECT_CLASS}
           disabled={readOnly}
           items={sendItems}
           label="Email to check"
@@ -972,7 +973,7 @@ export const BranchStepInspectorBody = ({
   return (
     <div className="flex flex-col gap-4">
       <LabeledSelect
-        className="w-full"
+        className={SELECT_CLASS}
         disabled={readOnly}
         items={BRANCH_CONDITION_LABELS}
         label="Condition"
