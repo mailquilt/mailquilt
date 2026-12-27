@@ -34,6 +34,7 @@
     "@tanstack/react-virtual": "catalog:",
     "better-auth": "catalog:",
     "cheerio": "catalog:",
+    "echarts": "catalog:",
     "effect": "catalog:",
     "mjml-browser": "catalog:",
     "react": "catalog:",
