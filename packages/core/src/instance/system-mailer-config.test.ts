@@ -46,6 +46,13 @@ const COMPLETE_SENDGRID = {
   SYSTEM_MAILER_SENDGRID_API_KEY: "SG.secret-key-value",
 };
 
+const COMPLETE_LETTERMINT = {
+  SYSTEM_MAILER_FROM_EMAIL: "accounts@example.com",
+  SYSTEM_MAILER_FROM_NAME: "Example",
+  SYSTEM_MAILER_LETTERMINT_API_TOKEN: "lm_secret_token_value",
+  SYSTEM_MAILER_LETTERMINT_TRANSACTIONAL_ROUTE: "transactional-route",
+};
+
 const readFrom = (env: Record<string, string>) =>
   Effect.gen(function* readSystemMailerConfig() {
     return yield* SystemMailerConfig;
@@ -227,6 +234,60 @@ describe("System Mailer from environment variables", () => {
     })
   );
 
+  it.effect(
+    "reads Lettermint routes and token with optional broadcast route",
+    () =>
+      Effect.gen(function* completeLettermint() {
+        const defaultConfig = yield* readFrom(COMPLETE_LETTERMINT);
+
+        assert.isTrue(Option.isSome(defaultConfig));
+
+        if (
+          Option.isNone(defaultConfig) ||
+          defaultConfig.value.provider !== "lettermint"
+        ) {
+          assert.fail("expected a Lettermint system mailer config");
+
+          return;
+        }
+
+        assert.deepStrictEqual(defaultConfig.value.from, {
+          email: "accounts@example.com",
+          name: "Example",
+        });
+        assert.deepStrictEqual(defaultConfig.value.lettermint, {
+          broadcastRoute: null,
+          sandboxRoute: null,
+          transactionalRoute: "transactional-route",
+        });
+        assert.strictEqual(
+          Redacted.value(defaultConfig.value.credentials.apiToken),
+          COMPLETE_LETTERMINT.SYSTEM_MAILER_LETTERMINT_API_TOKEN
+        );
+
+        const withBroadcast = yield* readFrom({
+          ...COMPLETE_LETTERMINT,
+          SYSTEM_MAILER_LETTERMINT_BROADCAST_ROUTE: "broadcast-route",
+        });
+
+        assert.isTrue(Option.isSome(withBroadcast));
+
+        if (
+          Option.isNone(withBroadcast) ||
+          withBroadcast.value.provider !== "lettermint"
+        ) {
+          assert.fail("expected a Lettermint broadcast system mailer config");
+
+          return;
+        }
+
+        assert.strictEqual(
+          withBroadcast.value.lettermint.broadcastRoute,
+          "broadcast-route"
+        );
+      })
+  );
+
   it.effect("sends from the address alone when the from name is blank", () =>
     Effect.gen(function* blankName() {
       const config = yield* readFrom({
@@ -252,6 +313,11 @@ describe("System Mailer from environment variables", () => {
         withoutKey(COMPLETE_POSTMARK, "SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM"),
         withoutKey(COMPLETE_POSTMARK, "SYSTEM_MAILER_POSTMARK_SERVER_TOKEN"),
         withoutKey(COMPLETE_SENDGRID, "SYSTEM_MAILER_FROM_EMAIL"),
+        withoutKey(COMPLETE_LETTERMINT, "SYSTEM_MAILER_LETTERMINT_API_TOKEN"),
+        withoutKey(
+          COMPLETE_LETTERMINT,
+          "SYSTEM_MAILER_LETTERMINT_TRANSACTIONAL_ROUTE"
+        ),
       ]) {
         const exit = yield* readFrom(env).pipe(Effect.exit);
 
@@ -283,6 +349,11 @@ describe("System Mailer from environment variables", () => {
             ...COMPLETE_MAILGUN,
             SYSTEM_MAILER_SENDGRID_API_KEY:
               COMPLETE_SENDGRID.SYSTEM_MAILER_SENDGRID_API_KEY,
+          },
+          {
+            ...COMPLETE_SENDGRID,
+            SYSTEM_MAILER_LETTERMINT_API_TOKEN:
+              COMPLETE_LETTERMINT.SYSTEM_MAILER_LETTERMINT_API_TOKEN,
           },
         ]) {
           const mixed = yield* readFrom(env).pipe(Effect.exit);
@@ -318,6 +389,10 @@ describe("System Mailer from environment variables", () => {
           },
           { ...COMPLETE_SENDGRID, SYSTEM_MAILER_SENDGRID_API_KEY: longSecret },
           {
+            ...COMPLETE_LETTERMINT,
+            SYSTEM_MAILER_LETTERMINT_API_TOKEN: longSecret,
+          },
+          {
             ...COMPLETE_MAILGUN,
             SYSTEM_MAILER_MAILGUN_API_KEY: "bad\nmailgun-secret",
           },
@@ -329,6 +404,10 @@ describe("System Mailer from environment variables", () => {
             ...COMPLETE_SENDGRID,
             SYSTEM_MAILER_SENDGRID_API_KEY: "bad\nsendgrid-secret",
           },
+          {
+            ...COMPLETE_LETTERMINT,
+            SYSTEM_MAILER_LETTERMINT_API_TOKEN: "bad\nlettermint-secret",
+          },
         ]) {
           const exit = yield* readFrom(env).pipe(Effect.exit);
 
@@ -337,6 +416,7 @@ describe("System Mailer from environment variables", () => {
           assert.notInclude(String(exit), "bad\nmailgun-secret");
           assert.notInclude(String(exit), "bad\npostmark-secret");
           assert.notInclude(String(exit), "bad\nsendgrid-secret");
+          assert.notInclude(String(exit), "bad\nlettermint-secret");
         }
       })
   );

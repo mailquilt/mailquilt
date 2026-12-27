@@ -37,6 +37,8 @@ const PUBLIC_PAGE_PREFIXES = [
 type HttpRouteGroup =
   | "api"
   | "auth"
+  | "mcp"
+  | "oauth"
   | "tracking_open"
   | "tracking_click"
   | "webhook"
@@ -75,6 +77,14 @@ export const classifyHttpRouteGroup = (pathname: string) => {
 
   if (matchesPrefix(pathname, "/api/auth")) {
     return "auth" as const;
+  }
+
+  if (matchesPrefix(pathname, "/mcp")) {
+    return "mcp" as const;
+  }
+
+  if (pathname.startsWith("/.well-known/oauth-")) {
+    return "oauth" as const;
   }
 
   if (

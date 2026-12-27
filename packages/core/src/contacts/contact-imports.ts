@@ -447,11 +447,17 @@ export const processContactImport = (
   attempt = 1
 ) =>
   Effect.gen(function* runContactImport() {
+    const contactImports = yield* ContactImports;
+
     if (yield* isOrganizationBillingReadOnly) {
+      yield* contactImports.markFailed(
+        message.importId,
+        "Import stopped because billing is read-only for this organization. Update billing and re-upload the CSV to import."
+      );
+
       return;
     }
 
-    const contactImports = yield* ContactImports;
     const dns = yield* Dns.Dns;
     const integrations = yield* Integrations;
     const verifier = yield* AddressVerifier;

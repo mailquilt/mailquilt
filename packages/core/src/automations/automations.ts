@@ -14,6 +14,8 @@ import type {
   SmtpConnection,
 } from "@repo/domain";
 import {
+  applyUtmParametersToHtml,
+  applyUtmParametersToText,
   AutomationArchived,
   AutomationInvalidDefinition,
   AutomationNotPublishable,
@@ -814,6 +816,7 @@ const resolveTestSendInput = (
         request.providerConnectionId,
         step?.providerConnectionId
       ),
+      utmConfig: step?.utmConfig ?? null,
     };
   });
 
@@ -862,6 +865,7 @@ export const sendAutomationStepTest = (
       rawText,
       replyTo,
       requestedConnectionId,
+      utmConfig,
     } = yield* resolveTestSendInput(
       automation.draftDefinition.steps,
       request,
@@ -893,7 +897,10 @@ export const sendAutomationStepTest = (
       fields: {},
     };
 
-    const renderedBody = renderMergeTagsHtml(rawHtml, mergeContext);
+    const renderedBody = applyUtmParametersToHtml(
+      renderMergeTagsHtml(rawHtml, mergeContext),
+      utmConfig
+    );
 
     const renderedSubject = renderMergeTagsSubject(rawSubject, mergeContext);
 
@@ -922,7 +929,10 @@ export const sendAutomationStepTest = (
     const plainBody =
       rawText === null
         ? plainTextOf(renderedBody)
-        : renderMergeTagsText(rawText, mergeContext);
+        : applyUtmParametersToText(
+            renderMergeTagsText(rawText, mergeContext),
+            utmConfig
+          );
 
     const email: Types.Mutable<OutgoingEmail> = {
       from: {

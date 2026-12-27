@@ -1249,26 +1249,21 @@ const batchMessages = (
   );
 
 /**
- * Schedules a draft, or a scheduled Campaign, to start sending at the
- * date and time a member chose in a time zone, refusing one that has
- * passed. It's checked as sending it now would be, its Sending Domain's DNS
- * included, so a member learns now what would stop it.
+ * Schedules a draft or scheduled Campaign at an already-resolved UTC instant
+ * and IANA time zone (used by MCP approvals so exact approved instants are
+ * preserved without minute truncation or DST re-disambiguation).
  */
-export const scheduleCampaign = <E = never>(
+export const scheduleCampaignAtInstant = <E = never>(
   id: CampaignId,
-  request: typeof ScheduleRequest.Type,
+  at: DateTime.Utc,
+  timeZone: string,
   approval?: ApprovalCommitGuard<Campaign, E>
 ) =>
-  Effect.gen(function* scheduleOrganizationCampaign() {
+  Effect.gen(function* scheduleOrganizationCampaignAtInstant() {
     const campaigns = yield* Campaigns;
     const scheduler = yield* Scheduler;
     const organization = yield* CurrentOrganization;
     const now = yield* DateTime.now;
-
-    const at = yield* scheduledInstant(request).pipe(
-      Effect.fromOption,
-      Effect.orDie
-    );
 
     if (!DateTime.isGreaterThan(at, now)) {
       return yield* new ScheduleInPast();
@@ -1294,7 +1289,7 @@ export const scheduleCampaign = <E = never>(
         .schedule(
           id,
           at,
-          request.timeZone,
+          timeZone,
           checkedSendOf(campaign),
           scheduler.schedule(
             new StartScheduledCampaign({
@@ -1350,6 +1345,25 @@ export const scheduleCampaign = <E = never>(
     }
 
     return yield* new CampaignNotDraft();
+  });
+
+/**
+ * Schedules a draft Campaign to start at a given time, or moves a scheduled
+ * one. Fails with the same errors as `sendCampaign` now, sending domain
+ * included, so a member learns now what would stop it.
+ */
+export const scheduleCampaign = <E = never>(
+  id: CampaignId,
+  request: typeof ScheduleRequest.Type,
+  approval?: ApprovalCommitGuard<Campaign, E>
+) =>
+  Effect.gen(function* scheduleOrganizationCampaign() {
+    const at = yield* scheduledInstant(request).pipe(
+      Effect.fromOption,
+      Effect.orDie
+    );
+
+    return yield* scheduleCampaignAtInstant(id, at, request.timeZone, approval);
   });
 
 /**
@@ -2070,6 +2084,15 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       (yield* organizations.isSuspended) ||
       (yield* isOrganizationBillingReadOnly)
     ) {
+      const campaigns = yield* Campaigns;
+
+      yield* campaigns.pause(message.campaignId).pipe(
+        Effect.catchTags({
+          CampaignNotFound: () => Effect.void,
+          CampaignNotSending: () => Effect.void,
+        })
+      );
+
       return;
     }
 
@@ -3021,6 +3044,15 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
       (yield* organizations.isSuspended) ||
       (yield* isOrganizationBillingReadOnly)
     ) {
+      const campaigns = yield* Campaigns;
+
+      yield* campaigns.pause(message.campaignId).pipe(
+        Effect.catchTags({
+          CampaignNotFound: () => Effect.void,
+          CampaignNotSending: () => Effect.void,
+        })
+      );
+
       return;
     }
 

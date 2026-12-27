@@ -92,6 +92,12 @@ interface PrecompiledTextTemplate {
 
 const UNSAFE_TEXT_TAG_NAMES = new Set([
   "a",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
   "iframe",
   "noembed",
   "noframes",

@@ -153,6 +153,26 @@ const validateAuthorizeParameters = (input: {
       });
     }
 
+    if (document.scope !== undefined && document.scope.trim() !== "") {
+      const allowedByDocument = parseRequestedMcpScopes(document.scope);
+
+      if (!allowedByDocument.ok) {
+        return yield* new McpOAuthInvalidScope({
+          detail: "Client metadata document declares an invalid scope string.",
+        });
+      }
+
+      const disallowed = parsedScopes.scopes.filter(
+        (scope) => !allowedByDocument.scopes.includes(scope)
+      );
+
+      if (disallowed.length > 0) {
+        return yield* new McpOAuthInvalidScope({
+          detail: `Requested scope (${disallowed.join(", ")}) exceeds scopes allowed by the client metadata document.`,
+        });
+      }
+    }
+
     return {
       clientHost: clientCheck.host,
       document,

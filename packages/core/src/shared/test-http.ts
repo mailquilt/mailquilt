@@ -11,7 +11,7 @@ import {
 } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
 
-import { encodeUtf8 } from "./utf8.ts";
+import { decodeUtf8, encodeUtf8 } from "./utf8.ts";
 
 export interface FakeHttpResponseOptions {
   readonly headers?: Readonly<Record<string, string>>;
@@ -23,9 +23,7 @@ export const decodeRequestBody = (
   request: HttpClientRequest.HttpClientRequest
 ) => {
   if (request.body._tag === "Uint8Array") {
-    return Array.from(request.body.body, (byte) =>
-      String.fromCodePoint(byte)
-    ).join("");
+    return decodeUtf8(request.body.body);
   }
 
   return "";

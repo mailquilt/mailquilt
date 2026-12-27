@@ -18,7 +18,10 @@ import { DateTime, Effect } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { publishAutomation } from "../automations/automations.ts";
-import { scheduleCampaign, sendCampaign } from "../campaigns/campaigns.ts";
+import {
+  scheduleCampaignAtInstant,
+  sendCampaign,
+} from "../campaigns/campaigns.ts";
 import { recordSecurityEvent } from "../organizations/security-events.ts";
 import { McpApprovals } from "./mcp-ports.ts";
 import type { ApprovalCommitGuard } from "./mcp-ports.ts";
@@ -81,23 +84,6 @@ export const computeAutomationApprovalDigest = (automation: Automation) =>
       providerConnectionId: automation.providerConnectionId,
     })
   );
-
-const formatLocalDateTimeInZone = (instant: DateTime.Utc, timeZone: string) => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-    minute: "2-digit",
-    month: "2-digit",
-    timeZone,
-    year: "numeric",
-  }).formatToParts(DateTime.toDateUtc(instant));
-
-  const get = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? "00";
-
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
-};
 
 /** Lists all MCP approval requests in the current Organization, newest first. */
 export const listMcpApprovals = Effect.gen(function* listOrgMcpApprovals() {
@@ -185,17 +171,10 @@ export const approveMcpApproval = (
     } else if (approval.payload.kind === "campaign_schedule") {
       const campaignId = CampaignIdSchema.make(approval.targetId);
 
-      const localDateTime = formatLocalDateTimeInZone(
-        approval.payload.sendAt,
-        approval.payload.timeZone
-      );
-
-      yield* scheduleCampaign(
+      yield* scheduleCampaignAtInstant(
         campaignId,
-        {
-          localDateTime,
-          timeZone: approval.payload.timeZone,
-        },
+        approval.payload.sendAt,
+        approval.payload.timeZone,
         makeGuard(
           computeCampaignApprovalDigest,
           approval.payload.snapshotDigest

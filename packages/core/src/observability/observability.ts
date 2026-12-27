@@ -368,11 +368,7 @@ const scrubSqlQueryText = (text: string) => {
   return scrubbed;
 };
 
-const scrubSpanAttributeValue = <T>(key: string, value: T) => {
-  if (!Predicate.isString(value) || SAFE_SPAN_ATTRIBUTE_KEYS.has(key)) {
-    return value;
-  }
-
+const scrubSpanString = (key: string, value: string) => {
   if (key === "db.query.text") {
     return scrubSqlQueryText(value);
   }
@@ -380,6 +376,72 @@ const scrubSpanAttributeValue = <T>(key: string, value: T) => {
   return key === "url.full" || key === "url.path"
     ? scrubUrl(value)
     : scrubLogText(value);
+};
+
+type SpanAttributeScrubber = <T>(
+  key: string,
+  value: T,
+  seen?: WeakSet<object>
+) => T;
+
+const scrubSpanAttributeValue: SpanAttributeScrubber = <T>(
+  key: string,
+  value: T,
+  seen: WeakSet<object> = new WeakSet<object>()
+) => {
+  if (SAFE_SPAN_ATTRIBUTE_KEYS.has(key)) {
+    return value;
+  }
+
+  if (Predicate.isString(value)) {
+    // SAFETY: `T` is narrowed to `string` by `Predicate.isString(value)`, and scrubbing preserves string type.
+    return scrubSpanString(key, value) as T;
+  }
+
+  if (Array.isArray(value)) {
+    if (seen.has(value)) {
+      // SAFETY: returning a redaction sentinel string breaks cyclic span attributes before OTLP serialization.
+      return "[circular]" as T;
+    }
+
+    seen.add(value);
+
+    // SAFETY: each element is scrubbed recursively while preserving the array container shape.
+    return value.map((item) => scrubSpanAttributeValue(key, item, seen)) as T;
+  }
+
+  if (Predicate.isObject(value)) {
+    if (value instanceof Date || value instanceof RegExp) {
+      // SAFETY: converting Date/RegExp to a scrubbed string prevents secret leakage via OTLP formatting.
+      return scrubLogText(String(value)) as T;
+    }
+
+    if (value instanceof Error) {
+      // SAFETY: `scrubErrorOnce` preserves `Error` type while redacting message, name, and stack.
+      return scrubErrorOnce(value) as T;
+    }
+
+    if (seen.has(value)) {
+      // SAFETY: returning a redaction sentinel string breaks cyclic span attributes before OTLP serialization.
+      return "[circular]" as T;
+    }
+
+    seen.add(value);
+
+    const scrubbedEntries = Object.entries(value).map(([entryKey, entryVal]) =>
+      SAFE_SPAN_ATTRIBUTE_KEYS.has(entryKey)
+        ? ([entryKey, entryVal] as const)
+        : ([
+            entryKey,
+            scrubSpanAttributeValue(entryKey, entryVal, seen),
+          ] as const)
+    );
+
+    // SAFETY: preserves plain-object shape with every non-safe nested value scrubbed.
+    return Object.fromEntries(scrubbedEntries) as T;
+  }
+
+  return value;
 };
 
 const scrubSpanAttributes = (attributes: Tracer.SpanLink["attributes"]) =>

@@ -215,7 +215,7 @@ const parseSofDimensions = (
     return failJpeg(dimError);
   }
 
-  return { ok: true as const, value: { height, width } };
+  return { ok: true as const, value: { componentsCount, height, width } };
 };
 
 const collectJpegMetadataSegment = (
@@ -249,6 +249,7 @@ const parseJpegStructure = (bytes: Uint8Array) => {
   let offset = 2;
   let width = 0;
   let height = 0;
+  let componentsCount = 0;
   let sofMarker = 0;
   let foundSof = false;
   let foundSos = false;
@@ -304,7 +305,7 @@ const parseJpegStructure = (bytes: Uint8Array) => {
         return dims;
       }
 
-      ({ height, width } = dims.value);
+      ({ componentsCount, height, width } = dims.value);
       sofMarker = marker;
       foundSof = true;
     } else {
@@ -338,14 +339,18 @@ const parseJpegStructure = (bytes: Uint8Array) => {
     );
   }
 
+  const preservedIccProfileSegments =
+    componentsCount === 3 ? iccProfileSegments : [];
+
   return {
     ok: true as const,
     value: {
+      componentsCount,
       eoiEnd,
       hasStrippableMetadata: stripRanges.length > 0,
       hasTrailingBytes: eoiEnd < bytes.byteLength,
       height,
-      iccProfileSegments,
+      iccProfileSegments: preservedIccProfileSegments,
       orientation,
       sofMarker,
       stripRanges,

@@ -545,6 +545,12 @@ describe("observability", () => {
       "public_page"
     );
     assert.strictEqual(classifyHttpRouteGroup("/public-pages.css"), "static");
+    assert.strictEqual(classifyHttpRouteGroup("/mcp"), "mcp");
+    assert.strictEqual(classifyHttpRouteGroup("/mcp/v1"), "mcp");
+    assert.strictEqual(
+      classifyHttpRouteGroup("/.well-known/oauth-authorization-server"),
+      "oauth"
+    );
   });
 
   it.effect(
@@ -805,5 +811,52 @@ describe("observability", () => {
         )
       );
     })
+  );
+
+  it.effect(
+    "scrubs whsec_ and mqa_/mqt_/mqr_ tokens plus nested array/object span attributes",
+    () =>
+      Effect.gen(function* testSecretAndNestedAttributeScrubbing() {
+        const { client, requests } = makeRecordingHttpClient();
+
+        yield* Effect.void.pipe(
+          Effect.withSpan("audit.nested", {
+            attributes: {
+              items: ["mq_api123", "whsec_sig456", "mqa_code", "mqt_acc"],
+              nested: {
+                owner: "alice@example.com",
+                refresh: "mqr_ref789",
+              },
+            },
+          }),
+          Effect.provide(
+            ObservabilityFromEnv.pipe(
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+                    },
+                  })
+                )
+              )
+            )
+          ),
+          Effect.provide(TestConsole.layer)
+        );
+
+        const traceBody = requests
+          .filter((request) => request.url.endsWith("/v1/traces"))
+          .map((request) => request.body)
+          .join("\n");
+
+        assert.notInclude(traceBody, "mq_api123");
+        assert.notInclude(traceBody, "whsec_sig456");
+        assert.notInclude(traceBody, "mqa_code");
+        assert.notInclude(traceBody, "mqt_acc");
+        assert.notInclude(traceBody, "mqr_ref789");
+        assert.notInclude(traceBody, "alice@example.com");
+      })
   );
 });
