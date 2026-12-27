@@ -152,8 +152,10 @@ const COLUMNS = helper.columns([
           >
             {template.name}
           </Link>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <SquareChip>{formatLabel(template.format)}</SquareChip>
+          <div className="flex min-w-0 items-center gap-2">
+            <SquareChip className="shrink-0">
+              {formatLabel(template.format)}
+            </SquareChip>
             {subject === null ? null : (
               <span
                 className="min-w-0 truncate text-sm text-kumo-subtle"
@@ -194,9 +196,9 @@ const COLUMNS = helper.columns([
 
 const COLUMN_CLASSES = {
   actions: "whitespace-nowrap sm:w-px",
-  name: "py-3 sm:min-w-[16rem]",
-  status: "whitespace-nowrap max-sm:pt-1",
-  updated: "whitespace-nowrap max-sm:self-start max-sm:pt-0.5 sm:max-md:hidden",
+  name: "sm:w-full sm:max-w-0",
+  status: "whitespace-nowrap sm:w-px",
+  updated: "whitespace-nowrap max-sm:self-start sm:w-px sm:max-md:hidden",
 };
 
 const AREAS = {
