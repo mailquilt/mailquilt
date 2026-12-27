@@ -469,7 +469,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             assert.deepStrictEqual(
               bccTimeline.items.map((item) => item.id).toSorted(),
-              [`txsb:${bccSoft2Id}`, `txsb:${bccSoft3Id}`, `txsb:${multiId}`]
+              [`txsb:${multiId}`, `txsb:${bccSoft2Id}`, `txsb:${bccSoft3Id}`]
             );
           }).pipe(Effect.provide(DatabaseLive.pipe(Layer.provideMerge(pg))));
         })
