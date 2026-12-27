@@ -14,7 +14,10 @@ import {
 } from "../../delivery/provider-feedback-job.ts";
 import { PublicUrl } from "../../instance/instance-config.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
-import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
+import {
+  recordIncomingProviderWebhook,
+  recordRejectedIncomingProviderWebhook,
+} from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -174,7 +177,23 @@ export const receiveSesNotification = (
       return yield* new InvalidToken();
     }
 
-    const message = yield* notifications.read(body);
+    const recordRejection = (detail: string) =>
+      hasActiveConnection
+        ? recordRejectedIncomingProviderWebhook({
+            detail,
+            httpStatus: 403,
+            provider: "ses",
+            providerConnectionId: target.providerConnectionId,
+          }).pipe(inOrganizationOf(target))
+        : Effect.void;
+
+    const message = yield* notifications
+      .read(body)
+      .pipe(
+        Effect.catchTag("InvalidSnsMessage", (error) =>
+          recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+        )
+      );
 
     const expiresAt = DateTime.addDuration(
       message.timestamp,
@@ -182,9 +201,11 @@ export const receiveSesNotification = (
     );
 
     if (DateTime.isLessThan(expiresAt, now)) {
-      return yield* new InvalidSnsMessage({
-        detail: `SNS sent this message at ${DateTime.formatIso(message.timestamp)}, more than an hour ago.`,
-      });
+      const detail = `SNS sent this message at ${DateTime.formatIso(message.timestamp)}, more than an hour ago.`;
+
+      yield* recordRejection(detail);
+
+      return yield* new InvalidSnsMessage({ detail });
     }
 
     if (message.type === "SubscriptionConfirmation") {
@@ -196,15 +217,16 @@ export const receiveSesNotification = (
         return;
       }
 
-      yield* notifications
-        .confirmSubscription(message.subscribeUrl)
-        .pipe(
-          Effect.onError(() =>
-            feedback
-              .releaseMessage(message.id)
-              .pipe(inOrganizationOf(target), Effect.ignore)
-          )
-        );
+      yield* notifications.confirmSubscription(message.subscribeUrl).pipe(
+        Effect.onError(() =>
+          feedback
+            .releaseMessage(message.id)
+            .pipe(inOrganizationOf(target), Effect.ignore)
+        ),
+        Effect.catchTag("InvalidSnsMessage", (error) =>
+          recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+        )
+      );
 
       if (hasActiveConnection) {
         yield* connections

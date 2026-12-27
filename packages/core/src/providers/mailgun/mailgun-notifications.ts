@@ -12,7 +12,10 @@ import {
   ProcessProviderFeedbackJson,
 } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
-import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
+import {
+  recordIncomingProviderWebhook,
+  recordRejectedIncomingProviderWebhook,
+} from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
@@ -149,16 +152,27 @@ export const receiveMailgunNotification = (
               )
             );
 
+    const recordRejection = (detail: string) =>
+      recordRejectedIncomingProviderWebhook({
+        detail,
+        httpStatus: 403,
+        provider: "mailgun",
+        providerConnectionId: target.providerConnectionId,
+      }).pipe(inOrganizationOf(target));
+
     const keyOption = yield* loadWebhookKey.pipe(
       inOrganizationOf(target),
       Effect.catchTags({
-        CredentialsUnreadable: () =>
-          Effect.fail(
-            new InvalidMailgunWebhook({
-              detail:
-                "Mailgun connection credentials could not be opened to verify webhook.",
-            })
-          ),
+        CredentialsUnreadable: () => {
+          const error = new InvalidMailgunWebhook({
+            detail:
+              "Mailgun connection credentials could not be opened to verify webhook.",
+          });
+
+          return recordRejection(error.detail).pipe(
+            Effect.andThen(Effect.fail(error))
+          );
+        },
         ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
       })
     );
@@ -170,17 +184,27 @@ export const receiveMailgunNotification = (
     const httpSigningKey = keyOption.value;
 
     if (httpSigningKey === undefined) {
-      return yield* new InvalidMailgunWebhook({
+      const error = new InvalidMailgunWebhook({
         detail:
           "Mailgun connection has no HTTP webhook signing key configured.",
       });
+
+      yield* recordRejection(error.detail);
+
+      return yield* error;
     }
 
-    const verified = yield* mailgun.verifyWebhook({
-      body,
-      httpSigningKey,
-      now,
-    });
+    const verified = yield* mailgun
+      .verifyWebhook({
+        body,
+        httpSigningKey,
+        now,
+      })
+      .pipe(
+        Effect.catchTag("InvalidMailgunWebhook", (error) =>
+          recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+        )
+      );
 
     const expiresAt = DateTime.addDuration(now, MAILGUN_REPLAY_LIFETIME);
 

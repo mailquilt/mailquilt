@@ -67,6 +67,15 @@ export interface UnsubscribeWriteOptions {
   readonly source?: UnsubscribeConsentSource;
 }
 
+/** Structured outcome returned by an unsubscribe or opt-out write. */
+export type UnsubscribeResult =
+  | { readonly found: false }
+  | {
+      readonly action: "list-unsubscribe" | "opt-out";
+      readonly changed: boolean;
+      readonly found: true;
+    };
+
 /**
  * Port: the Subscriptions and Opt-outs an unsubscribe link acts on, in the
  * Organization it names.
@@ -83,18 +92,18 @@ export class Unsubscribes extends Context.Service<
       never,
       CurrentOrganizationTag
     >;
-    /** Unsubscribes the Contact from every List the Campaign targeted. Returns `false` when the Campaign or Contact is gone. */
+    /** Unsubscribes the Contact from every List the Campaign targeted, or records an Opt-out when the Campaign includes a Segment. */
     readonly unsubscribe: (
       campaignId: CampaignId,
       contactId: ContactId,
       options?: UnsubscribeWriteOptions
-    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
-    /** Records the Contact's Opt-out, if they haven't one already, and attributes the unsubscribe to `campaignId` when coming from a Campaign's link. Returns `false` when the Contact (or `campaignId`) is gone. */
+    ) => Effect.Effect<UnsubscribeResult, never, CurrentOrganizationTag>;
+    /** Records the Contact's Opt-out, if they haven't one already, and attributes the unsubscribe to `campaignId` when coming from a Campaign's link. */
     readonly optOut: (
       contactId: ContactId,
       campaignId?: CampaignId,
       options?: UnsubscribeWriteOptions
-    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    ) => Effect.Effect<UnsubscribeResult, never, CurrentOrganizationTag>;
     /** The Contact as the unsubscribe page shows them for an Automation Send Step link. */
     readonly automationUnsubscriptionOf?: (
       runId: AutomationRunId,
@@ -105,20 +114,20 @@ export class Unsubscribes extends Context.Service<
       never,
       CurrentOrganizationTag
     >;
-    /** Unsubscribes the Contact from a List-triggered Automation's Trigger List, or records an Opt-out for non-List Automations (ADR 0026). Returns `false` when the delivery or Contact is gone. */
+    /** Unsubscribes the Contact from a List-triggered Automation's Trigger List, or records an Opt-out for non-List Automations (ADR 0026). */
     readonly unsubscribeFromAutomation?: (
       runId: AutomationRunId,
       stepId: StepId,
       contactId: ContactId,
       options?: UnsubscribeWriteOptions
-    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
-    /** Records an Organization-wide Opt-out attributed to an Automation delivery. Returns `false` when the delivery or Contact is gone. */
+    ) => Effect.Effect<UnsubscribeResult, never, CurrentOrganizationTag>;
+    /** Records an Organization-wide Opt-out attributed to an Automation delivery. */
     readonly optOutFromAutomation?: (
       runId: AutomationRunId,
       stepId: StepId,
       contactId: ContactId,
       options?: UnsubscribeWriteOptions
-    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    ) => Effect.Effect<UnsubscribeResult, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/Unsubscribes") {}
 
@@ -280,16 +289,16 @@ export const unsubscribe = (
       source: options?.oneClick ? "one-click" : "unsubscribe-link",
     };
 
-    let found: boolean;
+    let result: UnsubscribeResult;
 
     if ("campaignId" in target) {
-      found = yield* unsubscribes
+      result = yield* unsubscribes
         .unsubscribe(target.campaignId, target.contactId, writeOptions)
         .pipe(inOrganizationOf(target));
     } else if (unsubscribes.unsubscribeFromAutomation === undefined) {
-      found = false;
+      result = { found: false };
     } else {
-      found = yield* unsubscribes
+      result = yield* unsubscribes
         .unsubscribeFromAutomation(
           target.automationRunId,
           target.automationStepId,
@@ -299,11 +308,20 @@ export const unsubscribe = (
         .pipe(inOrganizationOf(target));
     }
 
-    if (!found) {
+    if (!result.found) {
       return yield* new InvalidToken();
     }
 
-    yield* enqueueOutboundWebhookEvent("contact.unsubscribed", {
+    if (!result.changed) {
+      return;
+    }
+
+    const eventType =
+      result.action === "opt-out"
+        ? "contact.opted_out"
+        : "contact.unsubscribed";
+
+    yield* enqueueOutboundWebhookEvent(eventType, {
       contactId: target.contactId,
       source: writeOptions.source ?? "unsubscribe-link",
       ...("campaignId" in target
@@ -329,16 +347,16 @@ export const stopAllEmail = (
       source: options?.oneClick ? "one-click" : "unsubscribe-link",
     };
 
-    let found: boolean;
+    let result: UnsubscribeResult;
 
     if ("campaignId" in target) {
-      found = yield* unsubscribes
+      result = yield* unsubscribes
         .optOut(target.contactId, target.campaignId, writeOptions)
         .pipe(inOrganizationOf(target));
     } else if (unsubscribes.optOutFromAutomation === undefined) {
-      found = false;
+      result = { found: false };
     } else {
-      found = yield* unsubscribes
+      result = yield* unsubscribes
         .optOutFromAutomation(
           target.automationRunId,
           target.automationStepId,
@@ -348,8 +366,12 @@ export const stopAllEmail = (
         .pipe(inOrganizationOf(target));
     }
 
-    if (!found) {
+    if (!result.found) {
       return yield* new InvalidToken();
+    }
+
+    if (!result.changed) {
+      return;
     }
 
     yield* enqueueOutboundWebhookEvent("contact.opted_out", {

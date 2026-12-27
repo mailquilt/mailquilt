@@ -29,7 +29,7 @@ import {
   OutboundWebhookUrlBlocked,
   parseOutboundWebhookUrl,
 } from "@repo/domain";
-import { Context, DateTime, Effect, Option } from "effect";
+import { Context, DateTime, Duration, Effect, Option } from "effect";
 import type { Redacted } from "effect";
 
 import { scrubLogText } from "../observability/log-scrub.ts";
@@ -37,6 +37,7 @@ import { currentOrganizationId } from "../organizations/current-organization.ts"
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { asQueuedFor, Queue, queueRetryDelaySeconds } from "../queue/queue.ts";
 import { signHmacSha256Hex } from "../security/hmac-sha256.ts";
+import { RateLimiter } from "../security/rate-limiter.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import {
   DeliverOutboundWebhook,
@@ -277,7 +278,22 @@ const MAX_ERROR_MESSAGE_LENGTH = 500;
 const MIN_HTTP_STATUS = 100;
 const MAX_HTTP_STATUS = 599;
 const WEBHOOK_SECRET_PATTERN = /\bwhsec_[A-Za-z0-9_-]+/gu;
-const SENSITIVE_HEADER_NAMES = ["set-cookie", "cookie", "x-api-key"] as const;
+
+const SENSITIVE_HEADER_NAMES = [
+  "authorization",
+  "set-cookie",
+  "cookie",
+  "x-api-key",
+  "x-lettermint-signature",
+  "x-mailquilt-signature",
+  "x-mailquilt-webhook-secret",
+  "x-twilio-email-event-webhook-signature",
+] as const;
+
+const REJECTED_PROVIDER_WEBHOOK_LOG_LIMIT = {
+  max: 20,
+  window: Duration.minutes(1),
+} as const;
 
 const isHeaderBoundaryChar = (code: number | undefined) => {
   if (code === undefined) {
@@ -833,6 +849,50 @@ export const recordIncomingProviderWebhook = (
       Effect.succeed(Option.none<ProviderWebhookDeliveryId>())
     )
   );
+
+/**
+ * Best-effort helper to record a rejected incoming Provider webhook delivery
+ * (`status: "rejected"`) with scrubbed non-secret error details and a
+ * per-connection `RateLimiter` cap to prevent DB flooding if a webhook URL
+ * token is leaked. Never masks the caller's rejection error.
+ */
+export const recordRejectedIncomingProviderWebhook = (input: {
+  readonly detail: string;
+  readonly httpStatus: 401 | 403;
+  readonly provider: ProviderWebhookProvider;
+  readonly providerConnectionId: ProviderConnectionId;
+}) =>
+  Effect.gen(function* recordRejectedWebhook() {
+    const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
+
+    if (Option.isNone(webhooksOpt)) {
+      return;
+    }
+
+    const organizationId = yield* currentOrganizationId;
+    const limiterOpt = yield* Effect.serviceOption(RateLimiter);
+
+    if (Option.isSome(limiterOpt)) {
+      const decision = yield* limiterOpt.value.consume(
+        `provider-webhook-rejected:${organizationId}:${input.providerConnectionId}`,
+        REJECTED_PROVIDER_WEBHOOK_LOG_LIMIT
+      );
+
+      if (!decision.allowed) {
+        return;
+      }
+    }
+
+    yield* webhooksOpt.value.recordProviderWebhookDelivery({
+      detail: scrubError(input.detail),
+      eventCount: 0,
+      httpStatus: input.httpStatus,
+      provider: input.provider,
+      providerConnectionId: input.providerConnectionId,
+      retryPayload: null,
+      status: "rejected",
+    });
+  }).pipe(catchNonInterruptCause(() => Effect.void));
 
 /** Best-effort helper marking an incoming Provider webhook delivery processed. */
 export const markIncomingProviderWebhookProcessed = (

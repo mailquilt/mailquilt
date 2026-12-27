@@ -11,7 +11,10 @@ import {
   ProcessProviderFeedbackJson,
 } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
-import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
+import {
+  recordIncomingProviderWebhook,
+  recordRejectedIncomingProviderWebhook,
+} from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -123,16 +126,27 @@ export const receiveLettermintNotification = (
               )
             );
 
+    const recordRejection = (detail: string) =>
+      recordRejectedIncomingProviderWebhook({
+        detail,
+        httpStatus: 401,
+        provider: "lettermint",
+        providerConnectionId: target.providerConnectionId,
+      }).pipe(inOrganizationOf(target));
+
     const keyOption = yield* loadWebhookKey.pipe(
       inOrganizationOf(target),
       Effect.catchTags({
-        CredentialsUnreadable: () =>
-          Effect.fail(
-            new InvalidLettermintWebhook({
-              detail:
-                "Lettermint connection credentials could not be opened to verify webhook.",
-            })
-          ),
+        CredentialsUnreadable: () => {
+          const error = new InvalidLettermintWebhook({
+            detail:
+              "Lettermint connection credentials could not be opened to verify webhook.",
+          });
+
+          return recordRejection(error.detail).pipe(
+            Effect.andThen(Effect.fail(error))
+          );
+        },
         ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
       })
     );
@@ -144,16 +158,26 @@ export const receiveLettermintNotification = (
     const webhookSecret = keyOption.value;
 
     if (webhookSecret === undefined) {
-      return yield* new InvalidLettermintWebhook({
+      const error = new InvalidLettermintWebhook({
         detail: "Lettermint connection has no webhook signing secret saved.",
       });
+
+      yield* recordRejection(error.detail);
+
+      return yield* error;
     }
 
-    const verified = yield* lettermint.verifyWebhook({
-      expectedSecret: webhookSecret,
-      rawBody,
-      signatureHeader,
-    });
+    const verified = yield* lettermint
+      .verifyWebhook({
+        expectedSecret: webhookSecret,
+        rawBody,
+        signatureHeader,
+      })
+      .pipe(
+        Effect.catchTag("InvalidLettermintWebhook", (error) =>
+          recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+        )
+      );
 
     if (Option.isSome(verified.feedback)) {
       const expiresAt = DateTime.addDuration(now, LETTERMINT_REPLAY_LIFETIME);

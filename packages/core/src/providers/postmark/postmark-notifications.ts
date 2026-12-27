@@ -11,7 +11,10 @@ import {
   ProcessProviderFeedbackJson,
 } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
-import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
+import {
+  recordIncomingProviderWebhook,
+  recordRejectedIncomingProviderWebhook,
+} from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -122,16 +125,27 @@ export const receivePostmarkNotification = (
               )
             );
 
+    const recordRejection = (detail: string) =>
+      recordRejectedIncomingProviderWebhook({
+        detail,
+        httpStatus: 403,
+        provider: "postmark",
+        providerConnectionId: target.providerConnectionId,
+      }).pipe(inOrganizationOf(target));
+
     const keyOption = yield* loadWebhookKey.pipe(
       inOrganizationOf(target),
       Effect.catchTags({
-        CredentialsUnreadable: () =>
-          Effect.fail(
-            new InvalidPostmarkWebhook({
-              detail:
-                "Postmark connection credentials could not be opened to verify webhook.",
-            })
-          ),
+        CredentialsUnreadable: () => {
+          const error = new InvalidPostmarkWebhook({
+            detail:
+              "Postmark connection credentials could not be opened to verify webhook.",
+          });
+
+          return recordRejection(error.detail).pipe(
+            Effect.andThen(Effect.fail(error))
+          );
+        },
         ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
       })
     );
@@ -143,16 +157,26 @@ export const receivePostmarkNotification = (
     const webhookSecret = keyOption.value;
 
     if (webhookSecret === undefined) {
-      return yield* new InvalidPostmarkWebhook({
+      const error = new InvalidPostmarkWebhook({
         detail: "Postmark connection has no webhook secret configured.",
       });
+
+      yield* recordRejection(error.detail);
+
+      return yield* error;
     }
 
-    const verified = yield* postmark.verifyWebhook({
-      expectedSecret: webhookSecret,
-      rawBody,
-      secretHeader,
-    });
+    const verified = yield* postmark
+      .verifyWebhook({
+        expectedSecret: webhookSecret,
+        rawBody,
+        secretHeader,
+      })
+      .pipe(
+        Effect.catchTag("InvalidPostmarkWebhook", (error) =>
+          recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+        )
+      );
 
     const expiresAt = DateTime.addDuration(now, POSTMARK_REPLAY_LIFETIME);
 

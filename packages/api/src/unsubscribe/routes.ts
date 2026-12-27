@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
+
 import {
+  consumeRateLimit,
   scrubLogText,
   stopAllEmail,
   unsubscribe,
@@ -6,7 +9,7 @@ import {
 } from "@repo/core";
 import type { InvalidToken, SignedTokens, Unsubscribes } from "@repo/core";
 import type { ConsentProof } from "@repo/domain";
-import { Cause, Effect, Layer, Option } from "effect";
+import { Cause, Duration, Effect, Layer, Option } from "effect";
 import {
   HttpRouter,
   HttpServerRequest,
@@ -15,7 +18,10 @@ import {
 } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
-import { consentProofFromRequest } from "../client-ip.ts";
+import {
+  clientIpFromHeaderOrPeer,
+  consentProofFromRequest,
+} from "../client-ip.ts";
 import {
   formFields,
   htmlPage as page,
@@ -32,10 +38,24 @@ import {
   confirmPage,
   failedPage,
   noActiveListsPage,
+  rateLimitedPage,
   stoppedAllPage,
   unsubscribedPage,
 } from "./pages.ts";
 import type { FailedStep } from "./pages.ts";
+
+const UNSUBSCRIBE_IP_LIMIT = {
+  max: 30,
+  window: Duration.minutes(1),
+} as const;
+
+const UNSUBSCRIBE_TOKEN_LIMIT = {
+  max: 10,
+  window: Duration.minutes(1),
+} as const;
+
+const hashTokenKey = (token: string) =>
+  createHash("sha256").update(token).digest("hex").slice(0, 24);
 
 const pathOf = (token: string) =>
   `/unsubscribe?token=${encodeURIComponent(token)}`;
@@ -108,9 +128,15 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
   );
 });
 
-const oneClickText = (text: string, status = 200) =>
+const oneClickText = (text: string, status = 200, retryAfterSeconds?: number) =>
   HttpServerResponse.text(text, {
-    headers: TOKEN_SAFE_NOT_FOUND_HEADERS,
+    headers:
+      retryAfterSeconds === undefined
+        ? TOKEN_SAFE_NOT_FOUND_HEADERS
+        : {
+            ...TOKEN_SAFE_NOT_FOUND_HEADERS,
+            "Retry-After": String(retryAfterSeconds),
+          },
     status,
   });
 
@@ -130,9 +156,44 @@ const act = (step: {
     const footer = yield* publicPageFooter;
     const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-    return yield* step.run(token, { oneClick, proof }).pipe(
+    const ip = Option.getOrNull(
+      clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
+    );
+
+    const limitCheck = Effect.gen(function* checkUnsubscribeRateLimits() {
+      if (ip !== null) {
+        yield* consumeRateLimit(`unsubscribe:ip:${ip}`, UNSUBSCRIBE_IP_LIMIT);
+      }
+
+      if (token !== "") {
+        yield* consumeRateLimit(
+          `unsubscribe:token:${hashTokenKey(token)}`,
+          UNSUBSCRIBE_TOKEN_LIMIT
+        );
+      }
+    });
+
+    return yield* limitCheck.pipe(
+      Effect.andThen(step.run(token, { oneClick, proof })),
       Effect.as(
         oneClick ? oneClickText("Unsubscribed.") : seeOther(pathOf(token))
+      ),
+      Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+        Effect.succeed(
+          oneClick
+            ? oneClickText(
+                "Too many requests. Try again in a moment.",
+                429,
+                retryAfterSeconds
+              )
+            : precompressedErrorPage(
+                request,
+                "unsubscribe-rate-limited",
+                footer,
+                () => rateLimitedPage(footer),
+                { retryAfterSeconds, status: 429 }
+              )
+        )
       ),
       Effect.catchTag("InvalidToken", () =>
         Effect.succeed(

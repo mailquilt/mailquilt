@@ -226,6 +226,22 @@ export const brokenLinkPage = (
   });
 };
 
+/** Shown when unsubscribe requests exceed the per-IP or per-token rate limit. */
+export const rateLimitedPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
+    block: "empty",
+    body: h("p", null, copy.signup.rateLimitedBody),
+    footer,
+    locale,
+    title: copy.signup.rateLimitedTitle,
+  });
+};
+
 /** The step a failed page offers to try again. */
 export type FailedStep = "load" | "unsubscribe" | "stop marketing";
 

@@ -70,10 +70,7 @@ const ROUTE_POLICY = new Map<
   ],
   [
     "unsubscribe/routes.ts",
-    {
-      kind: "exempt",
-      reason: "RFC 8058 one-click unsubscribe token (idempotent opt-out)",
-    },
+    { kind: "rate-limited", marker: "consumeRateLimit" },
   ],
   [
     "webhooks/creem.ts",
