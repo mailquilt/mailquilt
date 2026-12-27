@@ -207,25 +207,22 @@ export const readDatabasePoolConfig = Effect.gen(
 );
 
 /**
- * Logs a startup warning when `DATABASE_PREPARE=false` is set without
- * `DATABASE_DIRECT_URL` in `all` or `worker` runtime modes, since `pg-boss`
- * `LISTEN`/`NOTIFY` and boot migrations expect a direct Postgres session when
- * `DATABASE_URL` points to transaction-mode PgBouncer.
+ * Fails startup when `DATABASE_PREPARE=false` is set without
+ * `DATABASE_DIRECT_URL` in `all`, `api`, or `worker` runtime modes.
+ * Boot migrations run in all three modes, and `pg-boss` `LISTEN`/`NOTIFY`,
+ * concurrent reindexing, and monthly partition maintenance require direct
+ * PostgreSQL sessions outside transaction-mode PgBouncer.
  */
-export const warnIfDirectUrlMissingForPooledMode = (
-  mode: "all" | "api" | "worker"
-) =>
-  Effect.gen(function* checkDirectUrlWarning() {
-    if (mode === "api") {
-      return;
-    }
-
+export const requireDirectUrlForPooledMode = (mode: "all" | "api" | "worker") =>
+  Effect.gen(function* checkDirectUrlRequirement() {
     const { directUrl, prepare } = yield* readDatabasePoolConfig;
 
     if (!prepare && Option.isNone(directUrl)) {
-      yield* Effect.logWarning(
-        "DATABASE_PREPARE=false is set without DATABASE_DIRECT_URL in worker/all mode. Set DATABASE_DIRECT_URL to a direct PostgreSQL URL so boot migrations, pg-boss LISTEN/NOTIFY, and partition maintenance bypass transaction-mode PgBouncer."
-      ).pipe(Effect.annotateLogs({ runtimeMode: mode }));
+      return yield* Effect.die(
+        new Error(
+          `DATABASE_PREPARE=false requires DATABASE_DIRECT_URL in ${mode} mode. Set DATABASE_DIRECT_URL to a direct postgres:// or postgresql:// URL bypassing transaction-mode PgBouncer so boot migrations, pg-boss LISTEN/NOTIFY, reindexing, and partition maintenance use direct PostgreSQL sessions.`
+        )
+      );
     }
   });
 

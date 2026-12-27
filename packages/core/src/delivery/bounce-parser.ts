@@ -160,7 +160,15 @@ const parseContentType = (value: string | null) => {
   return { mediaType, params };
 };
 
-const splitMultipartBody = (body: string, boundary: string) => {
+const splitMultipartBody = (
+  body: string,
+  boundary: string,
+  maxParts: number
+) => {
+  if (maxParts <= 0) {
+    return [];
+  }
+
   const delimiter = `--${boundary}`;
   const closingDelimiter = `${delimiter}--`;
   const lines = body.split("\n");
@@ -170,7 +178,7 @@ const splitMultipartBody = (body: string, boundary: string) => {
 
   for (const line of lines) {
     if (line.trimEnd() === closingDelimiter) {
-      if (collecting && current.length > 0) {
+      if (collecting && current.length > 0 && parts.length < maxParts) {
         parts.push(current.join("\n"));
       }
 
@@ -180,6 +188,10 @@ const splitMultipartBody = (body: string, boundary: string) => {
     if (line.trimEnd() === delimiter) {
       if (collecting && current.length > 0) {
         parts.push(current.join("\n"));
+
+        if (parts.length >= maxParts) {
+          break;
+        }
       }
 
       collecting = true;
@@ -314,7 +326,11 @@ const collectPartsByType = (
     return;
   }
 
-  const subParts = splitMultipartBody(entity.body, boundary);
+  const subParts = splitMultipartBody(
+    entity.body,
+    boundary,
+    MAX_MIME_PARTS - state.count
+  );
 
   for (const subPart of subParts) {
     if (state.count >= MAX_MIME_PARTS) {

@@ -1760,6 +1760,7 @@ export const reindexPgBossIndexes = (options: {
   readonly jobId?: string;
   readonly lockTimeout?: string;
   readonly maxIndexBytes?: number;
+  readonly prepare?: boolean;
   readonly url: string;
 }) =>
   Effect.gen(function* runPgBossReindex() {
@@ -1786,6 +1787,7 @@ export const reindexPgBossIndexes = (options: {
           new SQL({
             connection: { application_name: "mailquilt-queue-reindex" },
             max: 1,
+            prepare: options.prepare ?? true,
             url: options.url,
           })
       ),
@@ -1896,7 +1898,19 @@ export const maintainPgBossIndexes = (jobId: string) =>
       return;
     }
 
-    const url = yield* resolveDirectDatabaseUrl.pipe(
+    const target = yield* Effect.gen(function* resolveReindexTarget() {
+      const directUrl = yield* readDatabaseDirectUrl;
+      const prepare = yield* readDatabasePrepare;
+
+      const url = Option.isSome(directUrl)
+        ? directUrl.value
+        : yield* Config.Redacted("DATABASE_URL");
+
+      return {
+        prepare: Option.isSome(directUrl) ? true : prepare,
+        url,
+      };
+    }).pipe(
       Effect.map(Option.some),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
@@ -1905,7 +1919,7 @@ export const maintainPgBossIndexes = (jobId: string) =>
       )
     );
 
-    if (Option.isNone(url)) {
+    if (Option.isNone(target)) {
       return;
     }
 
@@ -1913,7 +1927,8 @@ export const maintainPgBossIndexes = (jobId: string) =>
       reindexPgBossIndexes({
         getReindexCommands: boss.value.getReindexCommands,
         jobId,
-        url: Redacted.value(url.value),
+        prepare: target.value.prepare,
+        url: Redacted.value(target.value.url),
       }).pipe(
         Effect.onInterrupt(() =>
           Effect.logWarning("A maintenance job was interrupted").pipe(

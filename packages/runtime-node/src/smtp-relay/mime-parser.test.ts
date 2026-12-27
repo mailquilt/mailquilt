@@ -674,6 +674,89 @@ describe("SMTP relay RFC 5322 / MIME parser", () => {
     }
   });
 
+  it("accepts a multipart message at MAX_MIME_PARTS and aborts boundary-flooded payloads immediately without waiting for a closing boundary", () => {
+    const maxAllowedChildCount = MAX_MIME_PARTS - 1;
+
+    const atLimitLines = [
+      "From: a@acme.example",
+      "To: b@example.com",
+      "Subject: Exact part limit",
+      'Content-Type: multipart/mixed; boundary="limit"',
+      "",
+    ];
+
+    for (let i = 0; i < maxAllowedChildCount; i += 1) {
+      atLimitLines.push(
+        "--limit",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        `Part ${i}`
+      );
+    }
+
+    atLimitLines.push("--limit--");
+
+    const atLimitResult = parseSmtpMessage(toBytes(atLimitLines.join("\r\n")), {
+      mailFrom: "a@acme.example",
+      rcptTo: ["b@example.com"],
+    });
+
+    assert.isTrue(atLimitResult.ok);
+
+    const floodedParts = [
+      "From: a@acme.example",
+      "To: b@example.com",
+      "Subject: Boundary flood",
+      'Content-Type: multipart/mixed; boundary="flood"',
+      "",
+      ...Array.from(
+        { length: 5000 },
+        (_, i) => `--flood\r\nContent-Type: text/plain\r\n\r\n${i}`
+      ),
+    ].join("\r\n");
+
+    const floodedResult = parseSmtpMessage(toBytes(floodedParts), {
+      mailFrom: "a@acme.example",
+      rcptTo: ["b@example.com"],
+    });
+
+    assert.isFalse(floodedResult.ok);
+
+    if (!floodedResult.ok) {
+      assert.strictEqual(floodedResult.error.code, 554);
+      assert.strictEqual(floodedResult.error.enhancedCode, "5.6.0");
+      assert.strictEqual(
+        floodedResult.error.detail,
+        "Too many MIME parts in message"
+      );
+    }
+
+    const floodedEmpty = [
+      "From: a@acme.example",
+      "To: b@example.com",
+      "Subject: Adjacent empty boundary flood",
+      'Content-Type: multipart/mixed; boundary="e"',
+      "",
+      "--e\r\n".repeat(50_000),
+    ].join("\r\n");
+
+    const floodedEmptyResult = parseSmtpMessage(toBytes(floodedEmpty), {
+      mailFrom: "a@acme.example",
+      rcptTo: ["b@example.com"],
+    });
+
+    assert.isFalse(floodedEmptyResult.ok);
+
+    if (!floodedEmptyResult.ok) {
+      assert.strictEqual(floodedEmptyResult.error.code, 554);
+      assert.strictEqual(floodedEmptyResult.error.enhancedCode, "5.6.0");
+      assert.strictEqual(
+        floodedEmptyResult.error.detail,
+        "Too many MIME parts in message"
+      );
+    }
+  });
+
   it("decodes raw RFC 6532 UTF-8 headers without mojibake and short-circuits malformed RFC 2047 tokens", () => {
     const rawUtf8 = [
       'From: "René Müller" <noreply@acme.example>',

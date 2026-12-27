@@ -933,13 +933,18 @@ const trimTrailingLineBreak = (raw: string, partEnd: number) => {
   return partEnd;
 };
 
-const splitMultipartBody = (bodyBytes: Uint8Array, boundary: string) => {
+const splitMultipartBody = (
+  bodyBytes: Uint8Array,
+  boundary: string,
+  maxParts: number
+) => {
   const delimiter = `--${boundary}`;
   const raw = new TextDecoder("latin1").decode(bodyBytes);
   const parts: Uint8Array[] = [];
 
   let searchFrom = 0;
   let partStart = -1;
+  let seenParts = 0;
   let foundClosing = false;
 
   while (searchFrom <= raw.length) {
@@ -967,6 +972,12 @@ const splitMultipartBody = (bodyBytes: Uint8Array, boundary: string) => {
     }
 
     if (partStart !== -1) {
+      if (seenParts >= maxParts) {
+        return failParse(554, "5.6.0", "Too many MIME parts in message");
+      }
+
+      seenParts += 1;
+
       const partEnd = trimTrailingLineBreak(raw, idx);
 
       if (partEnd >= partStart) {
@@ -1186,7 +1197,12 @@ const pushMultipartChildren = (
     return failParse(554, "5.6.0", "Missing or invalid multipart boundary");
   }
 
-  const splitResult = splitMultipartBody(bodyBytes, boundary);
+  const remainingParts = Math.max(
+    0,
+    MAX_MIME_PARTS - currentPartCount - stack.length
+  );
+
+  const splitResult = splitMultipartBody(bodyBytes, boundary, remainingParts);
 
   if (!splitResult.ok) {
     return splitResult;

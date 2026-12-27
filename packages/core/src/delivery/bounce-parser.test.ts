@@ -345,4 +345,31 @@ describe("bounce and complaint email parser", () => {
     assert.strictEqual(parsed[0]?.recipient, "folded-user@example.net");
     assert.strictEqual(parsed[0]?.kind, "hard-bounce");
   });
+
+  it("ignores delivery-status parts placed past the MIME part cap in boundary-flooded reports", () => {
+    const paddingParts = Array.from({ length: 70 }, (_, i) =>
+      ["--flood", "Content-Type: text/plain", "", `pad-${i}`].join("\r\n")
+    ).join("\r\n");
+
+    const flooded = encodeUtf8(
+      [
+        "From: postmaster@example.com",
+        "Auto-Submitted: auto-generated",
+        'Content-Type: multipart/report; report-type=delivery-status; boundary="flood"',
+        "",
+        paddingParts,
+        "--flood",
+        "Content-Type: message/delivery-status",
+        "",
+        "Reporting-MTA: dns; mx.example.com",
+        "",
+        "Final-Recipient: rfc822; past-limit@example.net",
+        "Action: failed",
+        "Status: 5.1.1",
+        "--flood--",
+      ].join("\r\n")
+    );
+
+    assert.deepStrictEqual(parseBounceOrComplaintEmail(flooded), []);
+  });
 });
