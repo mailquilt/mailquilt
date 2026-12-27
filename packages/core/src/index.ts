@@ -1227,6 +1227,11 @@ export {
 } from "./analytics/growth-analytics.ts";
 
 export {
+  getTransactionalAnalytics,
+  TransactionalAnalyticsPort,
+} from "./analytics/transactional-analytics.ts";
+
+export {
   getPublicArchiveIndex,
   getPublicArchiveIssue,
   PublicArchive,

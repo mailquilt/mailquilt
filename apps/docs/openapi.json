@@ -550,6 +550,169 @@
         "description": "Returns Organization-scoped daily subscriber growth, unsubscribes, opt-outs, suppressions, net growth, delivery and engagement trends (including verified human clicks vs. filtered bot/NHI clicks), and top sent Campaigns over either a custom `[from, to]` date range (up to 365 days) or a rolling 7-, 30-, or 90-day window bucketed in the requested IANA time zone (`tz`, defaulting to `UTC`), optionally filtered to a single List.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` and `contacts:read` scopes. Also requires the `lists:read` scope when `listId` is provided."
       }
     },
+    "/api/organizations/{organizationId}/analytics/transactional": {
+      "get": {
+        "tags": ["analytics"],
+        "operationId": "analytics.transactional",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["7", "30", "90"]
+            },
+            "required": false,
+            "description": "Rolling window in days for growth and engagement aggregation (`7`, `30`, or `90`; defaults to `30` when `from` and `to` are omitted).",
+            "example": "30"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "description": "Inclusive start calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `to`, on or before `to`, with an inclusive span of at most 365 days.",
+            "example": "2026-03-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "description": "Inclusive end calendar date (`YYYY-MM-DD`) in `tz`. Must be provided together with `from` and cannot be in the future.",
+            "example": "2026-03-31"
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z0-9_+-]+)?(?:\\/[A-Za-z0-9_+-]+)?$"
+            },
+            "required": false,
+            "description": "IANA time zone identifier used for calendar day boundaries and daily bucketing (for example `UTC`, `Asia/Kolkata`, or `America/New_York`; defaults to `UTC`).",
+            "example": "America/New_York"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TransactionalAnalytics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalAnalyticsEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidGrowthAnalyticsRange",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidGrowthAnalyticsRangeEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get live transactional delivery analytics",
+        "description": "Returns Organization-scoped daily live transactional send volume (excluding sandbox dry-runs and unsent scheduled/cancelled messages), 7-day rolling averages, delivery rate, failures, hard bounces, zero-issue day count, and top templates by volume over either a custom `[from, to]` date range (up to 365 days) or a rolling 7-, 30-, or 90-day window bucketed in the requested IANA time zone (`tz`, defaulting to `UTC`).\n\nRequires a signed-in session or an Organization API key with the `transactional:read` scope."
+      }
+    },
     "/api/organizations": {
       "get": {
         "tags": ["organizations"],
@@ -57373,6 +57536,200 @@
         "required": ["_tag", "detail"],
         "additionalProperties": false,
         "description": "Invalid Growth Analytics Range schema."
+      },
+      "TransactionalAnalyticsEncoded": {
+        "type": "object",
+        "properties": {
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionalDailyBucketEncoded"
+            }
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TransactionalAnalyticsSummaryEncoded"
+          },
+          "timeZone": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z0-9_+-]+)?(?:\\/[A-Za-z0-9_+-]+)?$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "topTemplates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionalTemplateBreakdownEncoded"
+            }
+          },
+          "windowDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "required": [
+          "daily",
+          "from",
+          "summary",
+          "timeZone",
+          "to",
+          "topTemplates",
+          "windowDays"
+        ],
+        "additionalProperties": false,
+        "description": "Organization-scoped live transactional delivery analytics payload with summary KPIs, daily volume/issue buckets, and top templates."
+      },
+      "TransactionalTemplateBreakdownEncoded": {
+        "type": "object",
+        "properties": {
+          "delivered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "hardBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "templateId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "templateName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "delivered",
+          "failed",
+          "hardBounced",
+          "sent",
+          "templateId",
+          "templateName"
+        ],
+        "additionalProperties": false,
+        "description": "Live transactional volume and delivery outcomes grouped by Template (`templateId: null` for inline sends)."
+      },
+      "TransactionalAnalyticsSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "averagePerDay": {
+            "type": "number"
+          },
+          "delivered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "deliveryRate": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "hardBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "zeroIssueDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "averagePerDay",
+          "delivered",
+          "deliveryRate",
+          "failed",
+          "hardBounced",
+          "sent",
+          "zeroIssueDays"
+        ],
+        "additionalProperties": false,
+        "description": "Aggregate live transactional KPIs (`sent`, `delivered`, `deliveryRate`, `failed`, `hardBounced`, `averagePerDay`, `zeroIssueDays`) over the requested window."
+      },
+      "TransactionalDailyBucketEncoded": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "delivered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "hardBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rollingAverage7d": {
+            "type": "number"
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "date",
+          "delivered",
+          "failed",
+          "hardBounced",
+          "rollingAverage7d",
+          "sent"
+        ],
+        "additionalProperties": false,
+        "description": "One calendar day of live transactional send volume, accepted deliveries, failures, hard bounces, and 7-day rolling average."
       },
       "GrowthAnalyticsEncoded": {
         "type": "object",

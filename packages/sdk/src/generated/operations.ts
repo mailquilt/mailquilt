@@ -37,6 +37,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "analytics",
   },
+  "analytics.transactional": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "GET",
+    methodName: "transactional",
+    operationId: "analytics.transactional",
+    path: "/api/organizations/{organizationId}/analytics/transactional",
+    pathParamNames: ["organizationId"],
+    queryParamNames: ["days", "from", "to", "tz"],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "json",
+    tag: "analytics",
+  },
   "automations.archive": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -1779,6 +1793,7 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
 export const TAG_OPERATIONS = {
   analytics: {
     growth: "analytics.growth",
+    transactional: "analytics.transactional",
   },
   automations: {
     archive: "automations.archive",
@@ -1947,6 +1962,8 @@ export interface MailquiltResources<TOptions> {
   readonly analytics: {
     /** Get audience growth and engagement analytics */
     readonly growth: OperationMethod<"analytics.growth", TOptions>;
+    /** Get live transactional delivery analytics */
+    readonly transactional: OperationMethod<"analytics.transactional", TOptions>;
   };
   readonly automations: {
     /** Archive an Automation */

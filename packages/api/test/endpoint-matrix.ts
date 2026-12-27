@@ -506,6 +506,13 @@ export const ENDPOINT_MATRIX = {
     ],
     scopes: ["campaigns:read", "contacts:read"],
   },
+  "GET /api/organizations/:organizationId/analytics/transactional": {
+    access: "api-key",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.analytics.transactional({ params: { organizationId }, query: {} }),
+    scopes: ["transactional:read"],
+  },
   "GET /api/organizations/:organizationId/api-keys": {
     access: "session-only",
     role: "admin",

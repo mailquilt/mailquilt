@@ -1,0 +1,489 @@
+import {
+  Organization,
+  TemplateIdSchema,
+  TransactionalDailyBucket,
+} from "@repo/domain";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { useState } from "react";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  ACME,
+  organizationsHandler,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
+import {
+  buildDailySendVolumeOption,
+  buildDeliveryIssuesOption,
+} from "./transactional-charts.tsx";
+import { TransactionalLookupPage } from "./transactional-lookup-page.tsx";
+import { readTransactionalSearch } from "./transactional-search.ts";
+import type { TransactionalSearch } from "./transactional-search.ts";
+
+const ORG = Schema.decodeUnknownSync(Organization)(ACME);
+const TEMPLATE_RESET = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
+
+const TEMPLATE_RECEIPT = TemplateIdSchema.make(
+  "tpl_01h455vb4pex5vsknk084sn02r"
+);
+
+const POPULATED_ANALYTICS = {
+  daily: [
+    {
+      date: "2026-03-29",
+      delivered: 612,
+      failed: 5,
+      hardBounced: 2,
+      rollingAverage7d: 604.2,
+      sent: 619,
+    },
+    {
+      date: "2026-03-30",
+      delivered: 598,
+      failed: 0,
+      hardBounced: 0,
+      rollingAverage7d: 608.5,
+      sent: 598,
+    },
+    {
+      date: "2026-03-31",
+      delivered: 612,
+      failed: 9,
+      hardBounced: 4,
+      rollingAverage7d: 614,
+      sent: 625,
+    },
+  ],
+  from: "2026-03-02",
+  summary: {
+    averagePerDay: 61.4,
+    delivered: 1822,
+    deliveryRate: 0.9891,
+    failed: 14,
+    hardBounced: 6,
+    sent: 1842,
+    zeroIssueDays: 22,
+  },
+  timeZone: "UTC",
+  to: "2026-03-31",
+  topTemplates: [
+    {
+      delivered: 1120,
+      failed: 8,
+      hardBounced: 4,
+      sent: 1132,
+      templateId: TEMPLATE_RESET,
+      templateName: "Password Reset",
+    },
+    {
+      delivered: 482,
+      failed: 6,
+      hardBounced: 0,
+      sent: 488,
+      templateId: TEMPLATE_RECEIPT,
+      templateName: "Order Receipt",
+    },
+    {
+      delivered: 220,
+      failed: 0,
+      hardBounced: 2,
+      sent: 222,
+      templateId: null,
+      templateName: null,
+    },
+  ],
+  windowDays: 30,
+};
+
+const ZERO_ISSUES_ANALYTICS = {
+  ...POPULATED_ANALYTICS,
+  daily: POPULATED_ANALYTICS.daily.map((day) => ({
+    ...day,
+    delivered: day.sent,
+    failed: 0,
+    hardBounced: 0,
+  })),
+  summary: {
+    averagePerDay: 61.4,
+    delivered: 1842,
+    deliveryRate: 1,
+    failed: 0,
+    hardBounced: 0,
+    sent: 1842,
+    zeroIssueDays: 30,
+  },
+  topTemplates: POPULATED_ANALYTICS.topTemplates.map((row) => ({
+    ...row,
+    delivered: row.sent,
+    failed: 0,
+    hardBounced: 0,
+  })),
+};
+
+const EMPTY_ANALYTICS = {
+  daily: [
+    {
+      date: "2026-03-30",
+      delivered: 0,
+      failed: 0,
+      hardBounced: 0,
+      rollingAverage7d: 0,
+      sent: 0,
+    },
+    {
+      date: "2026-03-31",
+      delivered: 0,
+      failed: 0,
+      hardBounced: 0,
+      rollingAverage7d: 0,
+      sent: 0,
+    },
+  ],
+  from: "2026-03-30",
+  summary: {
+    averagePerDay: 0,
+    delivered: 0,
+    deliveryRate: 0,
+    failed: 0,
+    hardBounced: 0,
+    sent: 0,
+    zeroIssueDays: 2,
+  },
+  timeZone: "UTC",
+  to: "2026-03-31",
+  topTemplates: [],
+  windowDays: 2,
+};
+
+const mockBaseHandlers = (
+  onListRequest?: (url: URL) => void,
+  onAnalyticsRequest?: (url: URL) => void,
+  analyticsResponse: () => Response = () =>
+    HttpResponse.json(POPULATED_ANALYTICS)
+) => {
+  server.use(
+    organizationsHandler(),
+    http.get(`*/api/organizations/${ORG.id}/provider-connections`, () =>
+      HttpResponse.json([])
+    ),
+    http.get(`*/api/organizations/${ORG.id}/sending-domains`, () =>
+      HttpResponse.json([])
+    ),
+    http.get(`*/api/organizations/${ORG.id}/templates`, () =>
+      HttpResponse.json({
+        next: null,
+        previous: null,
+        start: 0,
+        templates: [
+          {
+            createdAt: "2026-03-01T10:00:00.000Z",
+            format: "html",
+            hasUnpublishedChanges: false,
+            id: TEMPLATE_RESET,
+            name: "Password Reset",
+            publishedVersionId: null,
+            publishedVersionNumber: null,
+            revision: 1,
+            subject: "Reset your password",
+            updatedAt: "2026-03-01T10:00:00.000Z",
+          },
+        ],
+        total: 1,
+      })
+    ),
+    http.get(`*/api/organizations/${ORG.id}/transactional`, ({ request }) => {
+      onListRequest?.(new URL(request.url));
+
+      return HttpResponse.json({
+        messages: [],
+        next: null,
+        previous: null,
+        start: 0,
+        total: 0,
+      });
+    }),
+    http.get(
+      `*/api/organizations/${ORG.id}/analytics/transactional`,
+      ({ request }) => {
+        onAnalyticsRequest?.(new URL(request.url));
+
+        return analyticsResponse();
+      }
+    )
+  );
+};
+
+const EMPTY_SEARCH: TransactionalSearch = {};
+
+const StatefulTransactionalPage = ({
+  initialSearch = EMPTY_SEARCH,
+  onSearchObserved,
+}: {
+  readonly initialSearch?: TransactionalSearch;
+  readonly onSearchObserved?: (next: TransactionalSearch) => void;
+}) => {
+  const [search, setSearch] = useState<TransactionalSearch>(initialSearch);
+
+  return (
+    <TransactionalLookupPage
+      onSearch={(next) => {
+        onSearchObserved?.(next);
+        setSearch(next);
+      }}
+      organization={ORG}
+      search={search}
+    />
+  );
+};
+
+describe("Transactional search URL normalization", () => {
+  it("normalizes default recent tab, analytics presets, custom ranges, and drops invalid values", () => {
+    expect({
+      analyticsCustom: readTransactionalSearch({
+        from: "2026-03-01",
+        status: "failed",
+        tab: "analytics",
+        to: "2026-03-15",
+      }),
+      analyticsDefaultDays: readTransactionalSearch({
+        days: "30",
+        tab: "analytics",
+      }),
+      analyticsSevenDays: readTransactionalSearch({
+        days: "7",
+        tab: "analytics",
+      }),
+      invalidRangeDropped: readTransactionalSearch({
+        from: "2026-03-20",
+        tab: "analytics",
+        to: "2026-03-10",
+      }),
+      recentNormalized: readTransactionalSearch({
+        days: "7",
+        status: "failed",
+        tab: "recent",
+      }),
+    }).toStrictEqual({
+      analyticsCustom: {
+        from: "2026-03-01",
+        tab: "analytics",
+        to: "2026-03-15",
+      },
+      analyticsDefaultDays: { tab: "analytics" },
+      analyticsSevenDays: { days: "7", tab: "analytics" },
+      invalidRangeDropped: { tab: "analytics" },
+      recentNormalized: { status: "failed" },
+    });
+  });
+});
+
+describe("Transactional chart option builders", () => {
+  const daily = Schema.decodeUnknownSync(
+    Schema.Array(TransactionalDailyBucket)
+  )(POPULATED_ANALYTICS.daily);
+
+  it("adds a canvas-colored halo series beneath the dashed 7-day avg line and separates light/dark tokens", () => {
+    const lightOption = buildDailySendVolumeOption({
+      daily,
+      isDarkMode: false,
+      isPhone: false,
+      reducedMotion: false,
+    });
+
+    const darkOption = buildDailySendVolumeOption({
+      daily,
+      isDarkMode: true,
+      isPhone: true,
+      reducedMotion: true,
+    });
+
+    const lightSeries = Array.isArray(lightOption.series)
+      ? lightOption.series
+      : [];
+
+    const darkSeries = Array.isArray(darkOption.series)
+      ? darkOption.series
+      : [];
+
+    expect({
+      darkAnimation: darkOption.animation,
+      darkHaloColor: darkSeries[1]?.lineStyle?.color,
+      darkTooltipShowContent: darkOption.tooltip.showContent,
+      lightHaloColor: lightSeries[1]?.lineStyle?.color,
+      lightHaloSilent: lightSeries[1]?.silent,
+      lightSeriesNames: lightSeries.map((item) => item.name),
+      lightTooltipShowContent: lightOption.tooltip.showContent,
+    }).toStrictEqual({
+      darkAnimation: false,
+      darkHaloColor: "#18181b",
+      darkTooltipShowContent: false,
+      lightHaloColor: "#ffffff",
+      lightHaloSilent: true,
+      lightSeriesNames: ["Sent", "7-day avg halo", "7-day avg"],
+      lightTooltipShowContent: true,
+    });
+  });
+
+  it("stacks Failed and Hard bounced on an honest integer Y-axis", () => {
+    const option = buildDeliveryIssuesOption({
+      daily,
+      isDarkMode: false,
+      isPhone: false,
+      reducedMotion: false,
+    });
+
+    const series = Array.isArray(option.series) ? option.series : [];
+
+    expect({
+      seriesNames: series.map((item) => item.name),
+      stacks: series.map((item) => item.stack),
+      yAxisMinInterval: option.yAxis.minInterval,
+    }).toStrictEqual({
+      seriesNames: ["Failed", "Hard bounced"],
+      stacks: ["issues", "issues"],
+      yAxisMinInterval: 1,
+    });
+  });
+});
+
+describe("Transactional Analytics tab UI", () => {
+  beforeEach(() => {
+    window.happyDOM?.setViewport({ height: 900, width: 1280 });
+  });
+
+  it("keeps Recent sends default without fetching analytics, switches to Analytics, renders KPIs/breakdowns/templates, and jumps back filtered on click", async () => {
+    const analyticsRequests: URL[] = [];
+    const listRequests: URL[] = [];
+    const searches: TransactionalSearch[] = [];
+
+    mockBaseHandlers(
+      (url) => listRequests.push(url),
+      (url) => analyticsRequests.push(url)
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage
+        onSearchObserved={(next) => searches.push(next)}
+      />
+    );
+
+    const recentTab = await screen.findByRole("tab", { name: "Recent sends" });
+    const analyticsTab = screen.getByRole("tab", { name: "Analytics" });
+
+    expect({
+      analyticsFetchedOnDefault: analyticsRequests.length,
+      recentSelected: recentTab.getAttribute("aria-selected"),
+    }).toStrictEqual({
+      analyticsFetchedOnDefault: 0,
+      recentSelected: "true",
+    });
+
+    fireEvent.click(analyticsTab);
+
+    const kpiRegion = await screen.findByRole("region", {
+      name: "Transactional delivery summary",
+    });
+
+    expect({
+      avg: within(kpiRegion).getByText("61 / day avg").textContent,
+      deliveryRate: within(kpiRegion).getByText("98.9%").textContent,
+      deliveryRateLabel:
+        within(kpiRegion).getByText("Delivery rate").textContent,
+      failedCount: within(kpiRegion).getByText("14").textContent,
+      hardBouncedCount: within(kpiRegion).getByText("6").textContent,
+      sent: within(kpiRegion).getByText("1,842").textContent,
+      tzParamPresent:
+        (analyticsRequests[0]?.searchParams.get("tz")?.length ?? 0) > 0,
+      zeroIssueCopy: screen.getByText("22 of 30 days with zero issues")
+        .textContent,
+    }).toStrictEqual({
+      avg: "61 / day avg",
+      deliveryRate: "98.9%",
+      deliveryRateLabel: "Delivery rate",
+      failedCount: "14",
+      hardBouncedCount: "6",
+      sent: "1,842",
+      tzParamPresent: true,
+      zeroIssueCopy: "22 of 30 days with zero issues",
+    });
+
+    expect(screen.getByText("Daily volume breakdown (3 days)")).toBeDefined();
+    expect(screen.getByText("Daily issues breakdown (3 days)")).toBeDefined();
+    expect(screen.getByText("Inline HTML")).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Inspect failed sends" })
+    );
+
+    await waitFor(() => {
+      expect(searches.at(-1)).toStrictEqual({ status: "failed" });
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Analytics" }));
+
+    const templateButton = await screen.findByRole("button", {
+      name: "Password Reset",
+    });
+
+    fireEvent.click(templateButton);
+
+    await waitFor(() => {
+      expect(searches.at(-1)).toStrictEqual({ templateId: TEMPLATE_RESET });
+    });
+  });
+
+  it("shows a calm zero-issues notice instead of an empty issues chart when failed and hardBounced are both 0", async () => {
+    mockBaseHandlers(undefined, undefined, () =>
+      HttpResponse.json(ZERO_ISSUES_ANALYTICS)
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ tab: "analytics" }} />
+    );
+
+    await screen.findByText("Zero delivery issues in this range");
+
+    expect({
+      hasInspectFailedButton:
+        screen.queryByRole("button", { name: "Inspect failed sends" }) !== null,
+      hasIssuesBreakdown:
+        screen.queryByText(/Daily issues breakdown/u) !== null,
+      zeroIssueSubtitle: screen.getByText("30 of 30 days with zero issues")
+        .textContent,
+    }).toStrictEqual({
+      hasInspectFailedButton: false,
+      hasIssuesBreakdown: false,
+      zeroIssueSubtitle: "30 of 30 days with zero issues",
+    });
+  });
+
+  it("renders empty state when sent is 0 and LoadFailed retry state on error while keeping DateRangePicker mounted", async () => {
+    let failNext = true;
+
+    mockBaseHandlers(undefined, undefined, () =>
+      failNext
+        ? HttpResponse.json(
+            { _tag: "InternalError", message: "boom" },
+            { status: 500 }
+          )
+        : HttpResponse.json(EMPTY_ANALYTICS)
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ tab: "analytics" }} />
+    );
+
+    await screen.findByText("Transactional analytics didn’t load");
+
+    expect(screen.getByRole("button", { name: /Date range/u })).toBeDefined();
+
+    failNext = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByText("No live transactional sends in this range");
+    expect(screen.getByRole("button", { name: /Date range/u })).toBeDefined();
+  });
+});

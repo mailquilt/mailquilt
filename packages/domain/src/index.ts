@@ -1686,6 +1686,12 @@ export type {
 } from "./analytics/growth-analytics.ts";
 
 export {
+  TransactionalAnalytics,
+  TransactionalDailyBucket,
+  TransactionalTemplateBreakdown,
+} from "./analytics/transactional-analytics.ts";
+
+export {
   ArchiveSlugRequired,
   ArchiveSlugTaken,
 } from "./organizations/organization-errors.ts";

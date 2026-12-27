@@ -8,7 +8,27 @@ import { TransactionalLookupPage } from "../../transactional/transactional-looku
 import { readTransactionalSearch } from "../../transactional/transactional-search.ts";
 import type { TransactionalSearch } from "../../transactional/transactional-search.ts";
 
-const clearOrganizationScoped = ({ search, status }: TransactionalSearch) => {
+const clearOrganizationScoped = ({
+  days,
+  from,
+  search,
+  status,
+  tab,
+  to,
+}: TransactionalSearch) => {
+  if (tab === "analytics") {
+    const kept: Types.Mutable<TransactionalSearch> = { tab: "analytics" };
+
+    if (from !== undefined && to !== undefined) {
+      kept.from = from;
+      kept.to = to;
+    } else if (days !== undefined && days !== "30") {
+      kept.days = days;
+    }
+
+    return kept;
+  }
+
   const kept: Types.Mutable<TransactionalSearch> = {};
 
   if (search !== undefined) {

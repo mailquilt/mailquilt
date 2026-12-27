@@ -40,6 +40,7 @@ import {
   Template,
   TemplatePage,
   TemplateVersionPage,
+  TransactionalAnalytics,
   TransactionalMessagePage,
   UpdateCheck,
 } from "@repo/domain";
@@ -92,6 +93,7 @@ const CaptureFixturesSchema = Schema.Struct({
   templateVersions: TemplateVersionPage,
   templates: TemplatePage,
   transactional: TransactionalMessagePage,
+  transactionalAnalytics: TransactionalAnalytics,
 });
 
 const loadCaptureBuiltModule = async () => {
