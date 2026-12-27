@@ -396,7 +396,7 @@ describe("tags page", () => {
     expect(blockersList.textContent).toContain("Incoming webhook");
     expect(
       within(blockersList)
-        .getByRole("link", { name: "Open" })
+        .getByRole("link", { name: "Open Checkout webhook" })
         .getAttribute("href")
     ).toBe("/settings/webhooks/whk_01h455vb4pex5vsknk084sn02q");
     expect(

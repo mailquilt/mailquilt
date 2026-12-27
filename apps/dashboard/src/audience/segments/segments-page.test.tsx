@@ -258,7 +258,9 @@ describe(SegmentsPage, () => {
     ).toBe(confirmDialog);
     expect(screen.getByText("December wholesale restock")).toBeDefined();
     expect(
-      screen.getByRole("link", { name: "Open" }).getAttribute("href")
+      screen
+        .getByRole("link", { name: "Open December wholesale restock" })
+        .getAttribute("href")
     ).toBe("/campaigns/cmp_01h455vb4pex5vsknk084sn02q");
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

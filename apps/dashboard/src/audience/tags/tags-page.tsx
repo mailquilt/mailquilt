@@ -479,6 +479,7 @@ const DeleteTagDialog = ({
               </p>
             </div>
             <Link
+              aria-label={`Open ${webhook.name}`}
               className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
               onClick={() => onOpenChange(false)}
               params={{ webhookId: webhook.id }}

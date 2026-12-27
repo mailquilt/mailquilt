@@ -1862,8 +1862,25 @@ const SegmentBuilderView = ({
     return button !== undefined && document.activeElement === button;
   };
 
+  const focusFrameRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (focusFrameRef.current !== null) {
+        cancelAnimationFrame(focusFrameRef.current);
+      }
+    },
+    []
+  );
+
   const scheduleFocusRestore = (targetId: string) => {
-    requestAnimationFrame(() => {
+    if (focusFrameRef.current !== null) {
+      cancelAnimationFrame(focusFrameRef.current);
+    }
+
+    focusFrameRef.current = requestAnimationFrame(() => {
+      focusFrameRef.current = null;
+
       if (targetId !== ADD_CONDITION_FOCUS_KEY) {
         const target = removeControlRefs.current.get(targetId);
 

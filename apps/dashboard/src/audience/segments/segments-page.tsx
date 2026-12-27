@@ -389,7 +389,7 @@ export const SegmentsPage = ({
                 Try again
               </BusyButton>
             }
-            className="[&>div]:flex-wrap"
+            className="mb-4 [&>div]:flex-wrap"
             role="alert"
             title={
               failedCampaignCount === 1
