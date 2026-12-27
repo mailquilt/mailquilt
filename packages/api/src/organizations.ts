@@ -1,13 +1,16 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
+  completeTrackingDomainConnect,
   createOrganization,
   deleteOrganization,
   getAddressCheckSettings,
   getOrganization,
   getSidebarCounts,
+  getTrackingDomainConnect,
   listOrganizations,
   publishTrackingDomainToCloudflare,
+  startTrackingDomainConnect,
   updateAddressCheckSettings,
   updateBrandKit,
   updateOnboardingGoal,
@@ -19,7 +22,7 @@ import {
   updateTransactionalSettings,
   verifyTrackingDomain,
 } from "@repo/core";
-import { CLOUDFLARE_DNS_PUSH_LIMIT } from "@repo/domain";
+import { CLOUDFLARE_DNS_PUSH_LIMIT, DOMAIN_CONNECT_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -112,6 +115,48 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
             attachRateLimitHeaders({
               limit: CLOUDFLARE_DNS_PUSH_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("getTrackingDomainConnect", ({ params }) =>
+        getTrackingDomainConnect.pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: DOMAIN_CONNECT_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("startTrackingDomainConnect", ({ params }) =>
+        startTrackingDomainConnect.pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: DOMAIN_CONNECT_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("completeTrackingDomainConnect", ({ params, payload }) =>
+        completeTrackingDomainConnect(payload.state).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: DOMAIN_CONNECT_LIMIT.max,
               remaining: 0,
               resetSeconds: retryAfterSeconds,
               retryAfterSeconds,

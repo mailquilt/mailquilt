@@ -291,13 +291,16 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "operations.listIncomingWebhooks",
   "operations.retryFailedJob",
   "operations.retryIncomingWebhook",
+  "organizations.completeTrackingDomainConnect",
   "organizations.create",
   "organizations.delete",
   "organizations.get",
   "organizations.getAddressCheckSettings",
+  "organizations.getTrackingDomainConnect",
   "organizations.list",
   "organizations.publishTrackingDomainCloudflareDns",
   "organizations.sidebarCounts",
+  "organizations.startTrackingDomainConnect",
   "organizations.updateAddressCheckSettings",
   "organizations.updateArchiveSettings",
   "organizations.updateBrandKit",
@@ -343,11 +346,14 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.verifySmtpBounceMailbox",
   "securityEvents.list",
   "sendingDomains.check",
+  "sendingDomains.completeDomainConnect",
   "sendingDomains.create",
   "sendingDomains.get",
+  "sendingDomains.getDomainConnect",
   "sendingDomains.list",
   "sendingDomains.publishCloudflareDns",
   "sendingDomains.remove",
+  "sendingDomains.startDomainConnect",
   "sendingDomains.update",
 ]);
 
@@ -849,6 +855,30 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Previews or creates the Tracking Domain CNAME record in Cloudflare DNS (`proxied: false`, non-destructive) using a one-time API token that is never stored, then re-checks DNS. Requires admin or owner role and is rate-limited to 10 requests per 10 minutes per user.",
       summary: "Publish tracking domain CNAME to Cloudflare DNS",
+    },
+  ],
+  [
+    "organizations.getTrackingDomainConnect",
+    {
+      description:
+        "Checks whether the Organization's configured Tracking Domain supports Domain Connect Sync UX for credential-free 1-click CNAME setup. Returns `{ available: false, providerName: null }` when Domain Connect is not configured or unsupported. Requires admin or owner role.",
+      summary: "Check Domain Connect availability for tracking domain",
+    },
+  ],
+  [
+    "organizations.startTrackingDomainConnect",
+    {
+      description:
+        "Generates an RSA-SHA256 signed Domain Connect Sync UX redirect URL with an origin-bound `redirect_uri` and HMAC-signed `state` token for the Organization's configured Tracking Domain CNAME. Requires admin or owner role.",
+      summary: "Start Domain Connect setup for tracking domain",
+    },
+  ],
+  [
+    "organizations.completeTrackingDomainConnect",
+    {
+      description:
+        "Verifies the HMAC-signed Domain Connect return `state` token against the signed-in user, Organization, and Tracking Domain, then runs a live DNS CNAME check without blindly marking DNS verified. Requires admin or owner role.",
+      summary: "Complete Domain Connect setup for tracking domain",
     },
   ],
   [
@@ -1914,6 +1944,30 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Previews or applies missing DNS records to Cloudflare using a one-time ephemeral API token that is never stored (`proxied: false`, never overwrites existing DMARC, SPF, or apex MX). Requires admin or owner role.",
       summary: "Publish DNS records to Cloudflare",
+    },
+  ],
+  [
+    "sendingDomains.getDomainConnect",
+    {
+      description:
+        "Checks whether this Sending Domain's DNS provider advertises Domain Connect Sync UX for credential-free 1-click DNS setup. Returns `{ available: false, providerName: null }` when Domain Connect is unconfigured or unsupported. Requires admin or owner role.",
+      summary: "Check Domain Connect availability for Sending Domain",
+    },
+  ],
+  [
+    "sendingDomains.startDomainConnect",
+    {
+      description:
+        "Generates an RSA-SHA256 signed Domain Connect Sync UX redirect URL for missing DKIM, DMARC, additive SPF (`SPFM`), and optional return-path records with an origin-bound `redirect_uri` and HMAC-signed `state` token. Requires admin or owner role.",
+      summary: "Start Domain Connect setup for Sending Domain",
+    },
+  ],
+  [
+    "sendingDomains.completeDomainConnect",
+    {
+      description:
+        "Verifies the HMAC-signed Domain Connect return `state` token against the signed-in user, Organization, and Sending Domain, then runs a live DNS check without blindly marking DNS verified. Requires admin or owner role.",
+      summary: "Complete Domain Connect setup for Sending Domain",
     },
   ],
   [

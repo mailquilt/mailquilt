@@ -1346,6 +1346,7 @@ export const createDefaultCaptureFixtures = ({
     growthAnalytics,
     health: { database: "connected" },
     instance: {
+      domainConnectEnabled: hosted,
       hosted,
       imageUploadsEnabled: false,
       magicLinkEnabled: hosted,
@@ -2221,6 +2222,22 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
           messageId: "ses-preflight-fixture-1",
         });
       }
+    }
+
+    if (p.endsWith("/tracking-domain/domain-connect")) {
+      return json(route, {
+        available: fixtures.instance.domainConnectEnabled === true,
+        providerName:
+          fixtures.instance.domainConnectEnabled === true ? "Cloudflare" : null,
+      });
+    }
+
+    if (/\/sending-domains\/sdm_[a-z0-9]+\/domain-connect$/u.test(p)) {
+      return json(route, {
+        available: fixtures.instance.domainConnectEnabled === true,
+        providerName:
+          fixtures.instance.domainConnectEnabled === true ? "Cloudflare" : null,
+      });
     }
 
     if (p.endsWith("/sending-domains")) {

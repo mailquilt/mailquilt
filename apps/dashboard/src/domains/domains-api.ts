@@ -168,6 +168,76 @@ export const usePublishCloudflareDns = (
   });
 };
 
+const DOMAIN_CONNECT_STALE_MS = 5 * 60 * 1000;
+
+/** Checks whether Domain Connect Sync UX is available for a Sending Domain. */
+export const useSendingDomainConnect = (
+  organizationId: OrganizationId,
+  sendingDomainId: SendingDomainId,
+  enabled: boolean
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.sendingDomains.getDomainConnect({
+            params: { organizationId, sendingDomainId },
+          }),
+        signal
+      ),
+    queryKey: [
+      "organizations",
+      organizationId,
+      "sending-domains",
+      sendingDomainId,
+      "domain-connect",
+    ] as const,
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: DOMAIN_CONNECT_STALE_MS,
+  });
+
+/** Starts Domain Connect Sync UX for a Sending Domain, returning the signed HTTPS redirect URL. */
+export const useStartSendingDomainConnect = (
+  organizationId: OrganizationId,
+  sendingDomainId: SendingDomainId
+) =>
+  useMutation({
+    mutationFn: (dmarcPolicy: "none" | "quarantine") =>
+      callApi((client) =>
+        client.sendingDomains.startDomainConnect({
+          params: { organizationId, sendingDomainId },
+          payload: { dmarcPolicy },
+        })
+      ),
+  });
+
+/** Completes a Domain Connect return callback for a Sending Domain by running a live DNS check. */
+export const useCompleteSendingDomainConnect = (
+  organizationId: OrganizationId,
+  sendingDomainId: SendingDomainId
+) => {
+  const changeDomains = useChangeDomains(organizationId);
+
+  return useMutation({
+    mutationFn: (state: string) =>
+      callApi((client) =>
+        client.sendingDomains.completeDomainConnect({
+          params: { organizationId, sendingDomainId },
+          payload: { state },
+        })
+      ),
+    onSuccess: async (result) => {
+      await changeDomains((domains) =>
+        domains.map((domain) =>
+          domain.id === result.domain.id ? result.domain : domain
+        )
+      );
+    },
+  });
+};
+
 /** Removes a Sending Domain. One someone else already removed counts as removed. */
 export const useRemoveSendingDomain = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();

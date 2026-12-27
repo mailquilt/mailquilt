@@ -1,0 +1,61 @@
+{
+  "providerId": "mailquilt.com",
+  "providerName": "Mailquilt",
+  "serviceId": "sending-domain",
+  "serviceName": "Mailquilt Sending Domain",
+  "version": 1,
+  "logoUrl": "https://mailquilt.com/icon.png",
+  "description": "Adds missing DKIM CNAME records, a DMARC TXT record, an additive SPF rule (SPFM, so existing SPF records are never overwritten), and an optional custom return-path MX record for your Mailquilt sending domain.",
+  "syncPubKeyDomain": "_dckey.mailquilt.com",
+  "variableDescription": "dkim1Host..dkim3Host & dkim1Target..dkim3Target: DKIM CNAMEs; dmarcHost & dmarcPolicy: DMARC TXT record; spfHost & spfRule: additive SPFM rule; returnPathHost & returnPathMx: optional custom MAIL FROM MX.",
+  "records": [
+    {
+      "type": "CNAME",
+      "groupId": "dkim1",
+      "host": "%dkim1Host%",
+      "pointsTo": "%dkim1Target%",
+      "ttl": 300,
+      "essential": "OnApply"
+    },
+    {
+      "type": "CNAME",
+      "groupId": "dkim2",
+      "host": "%dkim2Host%",
+      "pointsTo": "%dkim2Target%",
+      "ttl": 300,
+      "essential": "OnApply"
+    },
+    {
+      "type": "CNAME",
+      "groupId": "dkim3",
+      "host": "%dkim3Host%",
+      "pointsTo": "%dkim3Target%",
+      "ttl": 300,
+      "essential": "OnApply"
+    },
+    {
+      "type": "TXT",
+      "groupId": "dmarc",
+      "host": "%dmarcHost%",
+      "data": "v=DMARC1; p=%dmarcPolicy%",
+      "ttl": 300,
+      "essential": "OnApply"
+    },
+    {
+      "type": "SPFM",
+      "groupId": "spf",
+      "host": "%spfHost%",
+      "spfRules": "%spfRule%",
+      "essential": "OnApply"
+    },
+    {
+      "type": "MX",
+      "groupId": "return-path",
+      "host": "%returnPathHost%",
+      "pointsTo": "%returnPathMx%",
+      "priority": 10,
+      "ttl": 300,
+      "essential": "OnApply"
+    }
+  ]
+}

@@ -1,7 +1,16 @@
-import { CampaignIdSchema, DomainName } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  DomainConnectStateToken,
+  DomainName,
+} from "@repo/domain";
 import { Schema } from "effect";
 
 import { droppedIfInvalid } from "../search-in-url.ts";
+
+const DomainConnectErrorParam = Schema.Trim.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(200)
+);
 
 const AddDomainSearchInUrl = Schema.Struct({
   domain: Schema.optionalKey(droppedIfInvalid(DomainName)),
@@ -10,6 +19,15 @@ const AddDomainSearchInUrl = Schema.Struct({
 
 const CampaignReturnSearchInUrl = Schema.Struct({
   returnToCampaign: Schema.optionalKey(droppedIfInvalid(CampaignIdSchema)),
+});
+
+const DomainConnectReturnSearchInUrl = Schema.Struct({
+  error: Schema.optionalKey(droppedIfInvalid(DomainConnectErrorParam)),
+  error_description: Schema.optionalKey(
+    droppedIfInvalid(DomainConnectErrorParam)
+  ),
+  returnToCampaign: Schema.optionalKey(droppedIfInvalid(CampaignIdSchema)),
+  state: Schema.optionalKey(droppedIfInvalid(DomainConnectStateToken)),
 });
 
 /**
@@ -26,6 +44,15 @@ export const decodeAddDomainSearch =
  */
 export const decodeCampaignReturnSearch = Schema.decodeUnknownSync(
   CampaignReturnSearchInUrl
+);
+
+/**
+ * Search parameters for pages that accept both an optional `returnToCampaign`
+ * and Domain Connect return callback parameters (`state`, `error`,
+ * `error_description`). Invalid parts are dropped before render (ADR 0012).
+ */
+export const decodeDomainConnectReturnSearch = Schema.decodeUnknownSync(
+  DomainConnectReturnSearchInUrl
 );
 
 /** In place of a Domains page before the person has an Organization. */

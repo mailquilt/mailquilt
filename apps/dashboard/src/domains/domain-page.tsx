@@ -1,5 +1,10 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
-import { hasRole, DnsLookupFailed } from "@repo/domain";
+import {
+  hasRole,
+  DnsLookupFailed,
+  DomainConnectStateInvalid,
+  DomainConnectUnavailable,
+} from "@repo/domain";
 import type {
   CampaignId,
   Organization,
@@ -13,7 +18,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { isTerminalClientError, loadingFirstTime } from "../api.ts";
-import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
+import { SquareChip, StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
@@ -46,7 +51,13 @@ import {
   MarkBlock,
 } from "./domain-status.tsx";
 import { DomainTrackingStep } from "./domain-tracking-step.tsx";
-import { useCheckSendingDomain, useSendingDomains } from "./domains-api.ts";
+import {
+  useCheckSendingDomain,
+  useCompleteSendingDomainConnect,
+  useSendingDomainConnect,
+  useSendingDomains,
+  useStartSendingDomainConnect,
+} from "./domains-api.ts";
 import { EditDomainDialog } from "./edit-domain-dialog.tsx";
 import {
   buildBindZoneFile,
@@ -513,31 +524,207 @@ const useDomainCheckPolling = ({
   }, [canManage, checkNow, paused, ready, stopPolling]);
 };
 
+const openHttpsRedirect = (url: string) => {
+  if (url.startsWith("https://")) {
+    window.location.assign(url);
+  }
+};
+
+type DomainConnectBannerState =
+  | {
+      readonly kind: "confirmed";
+      readonly providerName: string;
+      readonly ready: boolean;
+    }
+  | { readonly kind: "error"; readonly detail: string; readonly title: string }
+  | { readonly kind: "verifying" };
+
+const domainConnectErrorMessage = (error: Error) => {
+  if (
+    error instanceof DnsLookupFailed ||
+    error instanceof DomainConnectStateInvalid ||
+    error instanceof DomainConnectUnavailable
+  ) {
+    return error.detail;
+  }
+
+  return matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t complete Domain Connect right now. Review the DNS records below or click Check now.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can use Domain Connect.",
+      RateLimited: (failure) => rateLimitedMessage(failure),
+      SendingDomainNotFound:
+        "Someone may have removed it. Reload Domains to see your list.",
+    },
+  });
+};
+
+const DomainConnectNotice = ({
+  banner,
+}: {
+  readonly banner: DomainConnectBannerState | null;
+}) => {
+  if (banner === null) {
+    return null;
+  }
+
+  if (banner.kind === "verifying") {
+    return (
+      <Banner
+        description="Mailquilt is running a live DNS check for your DKIM, DMARC, and SPF records."
+        title="Checking DNS after Domain Connect…"
+        variant="default"
+      />
+    );
+  }
+
+  if (banner.kind === "confirmed") {
+    return (
+      <Banner
+        description={
+          banner.ready
+            ? "All required DNS records passed the live check."
+            : "Mailquilt ran a live DNS check. New records can take a few minutes to propagate; this page checks again every minute."
+        }
+        title={`Returned from ${banner.providerName}`}
+        variant="default"
+      />
+    );
+  }
+
+  return (
+    <Banner
+      description={banner.detail}
+      role="alert"
+      title={banner.title}
+      variant="error"
+    />
+  );
+};
+
+const DomainConnectHelperCard = ({
+  canDownloadBindZone,
+  canShorten,
+  domainConnectProvider,
+  hasPrimaryAction,
+  hostLabel,
+  isSes,
+  onDownloadBindZone,
+  onStartDomainConnect,
+  onToggleFullNames,
+  showFullNames,
+  startingDomainConnect,
+}: {
+  readonly canDownloadBindZone: boolean;
+  readonly canShorten: boolean;
+  readonly domainConnectProvider: string;
+  readonly hasPrimaryAction: boolean;
+  readonly hostLabel: string;
+  readonly isSes: boolean;
+  readonly onDownloadBindZone: () => void;
+  readonly onStartDomainConnect: () => void;
+  readonly onToggleFullNames: () => void;
+  readonly showFullNames: boolean;
+  readonly startingDomainConnect: boolean;
+}) => {
+  const description = isSes
+    ? `Redirects to ${domainConnectProvider} to review and confirm missing DKIM, DMARC, and SPF records (existing SPF records are never overwritten). Mailquilt never sees your credentials.`
+    : `Redirects to ${domainConnectProvider} to review and confirm your DMARC record (existing SPF records are never overwritten). Copy your provider’s DKIM keys below. Mailquilt never sees your credentials.`;
+
+  return (
+    <div className="mb-8 flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm font-medium text-kumo-strong">
+            DNS hosted on {domainConnectProvider}
+          </p>
+          <SquareChip>Domain Connect</SquareChip>
+        </div>
+        <p className="text-sm text-pretty text-kumo-subtle">{description}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <BusyButton
+          busy={startingDomainConnect}
+          busyLabel="Opening…"
+          onClick={onStartDomainConnect}
+          size="sm"
+          type="button"
+          variant={hasPrimaryAction ? "secondary" : "primary"}
+        >
+          <span>Connect with {domainConnectProvider}</span>
+          <ArrowSquareOutIcon
+            aria-hidden="true"
+            className="size-3.5 shrink-0"
+          />
+        </BusyButton>
+        {canShorten ? (
+          <Button onClick={onToggleFullNames} size="sm" variant="secondary">
+            {showFullNames
+              ? `Shorten for ${hostLabel}`
+              : "Show full host names"}
+          </Button>
+        ) : null}
+        {canDownloadBindZone ? (
+          <Button onClick={onDownloadBindZone} size="sm" variant="secondary">
+            Download BIND file
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
 const DnsHelperBar = ({
   canDownloadBindZone,
   canShorten,
   cloudflareButton,
   detectedHost,
+  domainConnectProvider,
   hasPrimaryAction = false,
   isSes,
   onDownloadBindZone,
   onOpenCloudflareDns,
+  onStartDomainConnect,
   onToggleFullNames,
   showFullNames,
+  startingDomainConnect,
 }: {
   canDownloadBindZone: boolean;
   canShorten: boolean;
   cloudflareButton: React.RefObject<HTMLButtonElement | null>;
   detectedHost: Parameters<typeof dnsHostMeta>[0];
+  domainConnectProvider: string | null;
   hasPrimaryAction?: boolean;
   isSes: boolean;
   onDownloadBindZone: () => void;
   onOpenCloudflareDns: () => void;
+  onStartDomainConnect: () => void;
   onToggleFullNames: () => void;
   showFullNames: boolean;
+  startingDomainConnect: boolean;
 }) => {
   const hostMeta = dnsHostMeta(detectedHost);
   const shortening = canShorten && !showFullNames;
+
+  if (domainConnectProvider !== null) {
+    return (
+      <DomainConnectHelperCard
+        canDownloadBindZone={canDownloadBindZone}
+        canShorten={canShorten}
+        domainConnectProvider={domainConnectProvider}
+        hasPrimaryAction={hasPrimaryAction}
+        hostLabel={hostMeta.label}
+        isSes={isSes}
+        onDownloadBindZone={onDownloadBindZone}
+        onStartDomainConnect={onStartDomainConnect}
+        onToggleFullNames={onToggleFullNames}
+        showFullNames={showFullNames}
+        startingDomainConnect={startingDomainConnect}
+      />
+    );
+  }
 
   let description =
     "Copy each record into your DNS host, or publish DMARC to Cloudflare with a one-time token.";
@@ -754,15 +941,156 @@ const pendingTrackingCnameFor = ({
   return { name: organization.trackingDomain, target: trackingCnameTarget };
 };
 
+const useSendingDomainConnectFlow = ({
+  canManage,
+  dmarcPolicy,
+  domainConnectEnabled,
+  domainConnectError,
+  domainConnectState,
+  onClearDomainConnectSearch,
+  onDomainConnectRedirect,
+  organizationId,
+  sendingDomainId,
+  showDnsHelperBar,
+}: {
+  readonly canManage: boolean;
+  readonly dmarcPolicy: DmarcPolicy;
+  readonly domainConnectEnabled: boolean;
+  readonly domainConnectError: string | undefined;
+  readonly domainConnectState: string | undefined;
+  readonly onClearDomainConnectSearch: (() => void) | undefined;
+  readonly onDomainConnectRedirect: (url: string) => void;
+  readonly organizationId: Organization["id"];
+  readonly sendingDomainId: SendingDomainId;
+  readonly showDnsHelperBar: boolean;
+}) => {
+  const startDomainConnect = useStartSendingDomainConnect(
+    organizationId,
+    sendingDomainId
+  );
+
+  const completeDomainConnect = useCompleteSendingDomainConnect(
+    organizationId,
+    sendingDomainId
+  );
+
+  const domainConnectQuery = useSendingDomainConnect(
+    organizationId,
+    sendingDomainId,
+    showDnsHelperBar && domainConnectEnabled
+  );
+
+  const handledCallbackRef = useRef<string | null>(null);
+  const [banner, setBanner] = useState<DomainConnectBannerState | null>(null);
+  const { mutate: runComplete } = completeDomainConnect;
+
+  useEffect(() => {
+    if (domainConnectError !== undefined) {
+      const marker = `error:${domainConnectError}`;
+
+      if (handledCallbackRef.current !== marker) {
+        handledCallbackRef.current = marker;
+        setBanner({
+          detail: domainConnectError,
+          kind: "error",
+          title: "Domain Connect was not completed",
+        });
+        onClearDomainConnectSearch?.();
+      }
+
+      return;
+    }
+
+    if (domainConnectState === undefined || !canManage) {
+      return;
+    }
+
+    const marker = `state:${domainConnectState}`;
+
+    if (handledCallbackRef.current === marker) {
+      return;
+    }
+
+    handledCallbackRef.current = marker;
+    setBanner({ kind: "verifying" });
+    onClearDomainConnectSearch?.();
+
+    runComplete(domainConnectState, {
+      onError: (error) => {
+        setBanner({
+          detail: domainConnectErrorMessage(error),
+          kind: "error",
+          title: "Couldn’t finish Domain Connect check",
+        });
+      },
+      onSuccess: (result) => {
+        const refreshedStatus = statusOf(result.domain);
+
+        setBanner({
+          kind: "confirmed",
+          providerName: result.providerName,
+          ready: refreshedStatus === "ready" || refreshedStatus === "warning",
+        });
+      },
+    });
+  }, [
+    canManage,
+    domainConnectError,
+    domainConnectState,
+    onClearDomainConnectSearch,
+    runComplete,
+  ]);
+
+  const handleStart = () => {
+    if (startDomainConnect.isPending) {
+      return;
+    }
+
+    setBanner(null);
+    startDomainConnect.mutate(dmarcPolicy, {
+      onError: (error) => {
+        setBanner({
+          detail: domainConnectErrorMessage(error),
+          kind: "error",
+          title: "Couldn’t start Domain Connect",
+        });
+      },
+      onSuccess: (result) => {
+        onDomainConnectRedirect(result.url);
+      },
+    });
+  };
+
+  return {
+    banner,
+    handleStart,
+    provider:
+      domainConnectQuery.data?.available === true
+        ? domainConnectQuery.data.providerName
+        : null,
+    starting: startDomainConnect.isPending,
+  };
+};
+
 const DomainView = ({
   connections,
   domain,
+  domainConnectEnabled,
+  domainConnectError,
+  domainConnectState,
+  onClearDomainConnectSearch,
+  onDomainConnectRedirect = openHttpsRedirect,
   organization,
   returnToCampaign,
   trackingCnameTarget,
 }: {
   connections: readonly ProviderConnection[];
   domain: SendingDomain;
+  domainConnectEnabled: boolean;
+  domainConnectError?: string;
+  domainConnectState?: string;
+  onClearDomainConnectSearch?: () => void;
+  onDomainConnectRedirect?: (url: string) => void;
   organization: Organization;
   returnToCampaign?: CampaignId;
   trackingCnameTarget: string | null;
@@ -851,6 +1179,19 @@ const DomainView = ({
     firstCheckRunning,
     pendingTrackingCname,
     ready,
+  });
+
+  const domainConnect = useSendingDomainConnectFlow({
+    canManage,
+    dmarcPolicy,
+    domainConnectEnabled,
+    domainConnectError,
+    domainConnectState,
+    onClearDomainConnectSearch,
+    onDomainConnectRedirect,
+    organizationId: organization.id,
+    sendingDomainId: domain.id,
+    showDnsHelperBar,
   });
 
   const checkedLine = checkedLineFor({
@@ -958,7 +1299,8 @@ const DomainView = ({
           }
           title={domain.domain}
         />
-        <div className="empty:hidden [&:not(:empty)]:mb-8 [&>*]:w-full">
+        <div className="flex flex-col gap-3 empty:hidden [&:not(:empty)]:mb-8 [&>*]:w-full">
+          <DomainConnectNotice banner={domainConnect.banner} />
           {problem === undefined ? null : (
             <Banner
               description={problem.description}
@@ -981,12 +1323,15 @@ const DomainView = ({
             canShorten={canShorten}
             cloudflareButton={cloudflareButton}
             detectedHost={detectedHost}
+            domainConnectProvider={domainConnect.provider}
             hasPrimaryAction={backIsPrimary}
             isSes={ses !== undefined}
             onDownloadBindZone={downloadBindZone}
             onOpenCloudflareDns={() => cloudflareDns.setOpen(true)}
+            onStartDomainConnect={domainConnect.handleStart}
             onToggleFullNames={() => setShowFullNames((current) => !current)}
             showFullNames={showFullNames}
+            startingDomainConnect={domainConnect.starting}
           />
         ) : null}
         <Steps
@@ -1058,10 +1403,18 @@ const DomainView = ({
  * draws once.
  */
 export const DomainPage = ({
+  domainConnectError,
+  domainConnectState,
+  onClearDomainConnectSearch,
+  onDomainConnectRedirect,
   organization,
   returnToCampaign,
   sendingDomainId,
 }: {
+  domainConnectError?: string;
+  domainConnectState?: string;
+  onClearDomainConnectSearch?: () => void;
+  onDomainConnectRedirect?: (url: string) => void;
   organization: Organization;
   returnToCampaign?: CampaignId;
   sendingDomainId: SendingDomainId;
@@ -1130,6 +1483,11 @@ export const DomainPage = ({
       // WARNING: a check's error belongs to its domain; moving to another domain starts a fresh view, so it doesn't carry over.
       key={domain.id}
       domain={domain}
+      domainConnectEnabled={instanceStatus.data?.domainConnectEnabled === true}
+      domainConnectError={domainConnectError}
+      domainConnectState={domainConnectState}
+      onClearDomainConnectSearch={onClearDomainConnectSearch}
+      onDomainConnectRedirect={onDomainConnectRedirect}
       organization={organization}
       returnToCampaign={returnToCampaign}
       trackingCnameTarget={configuredTrackingTarget(instanceStatus.data)}

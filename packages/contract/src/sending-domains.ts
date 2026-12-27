@@ -2,9 +2,13 @@ import {
   CloudflareDnsApiToken,
   CloudflareDnsRecordInput,
   CloudflareDnsResult,
+  DomainConnectDiscovery,
+  DomainConnectStartResult,
+  DomainConnectStateToken,
   NewSendingDomain,
   SendingDomain,
   SendingDomainChanges,
+  SendingDomainConnectCompleteResult,
   SendingDomainIdSchema,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -13,6 +17,8 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   BillingAccountReadOnlyError,
   DnsLookupFailedError,
+  DomainConnectStateInvalidError,
+  DomainConnectUnavailableError,
   InsufficientRoleError,
   OrganizationNotFoundError,
   RateLimitedError,
@@ -153,6 +159,70 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
           ),
         }),
         success: CloudflareDnsResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getDomainConnect",
+      "/organizations/:organizationId/sending-domains/:sendingDomainId/domain-connect",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          SendingDomainNotFoundError,
+          RateLimitedError,
+        ],
+        params: sendingDomainParams,
+        success: DomainConnectDiscovery,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "startDomainConnect",
+      "/organizations/:organizationId/sending-domains/:sendingDomainId/domain-connect/start",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          SendingDomainNotFoundError,
+          DomainConnectUnavailableError,
+          RateLimitedError,
+        ],
+        params: sendingDomainParams,
+        payload: Schema.Struct({
+          dmarcPolicy: Schema.optionalKey(
+            Schema.Literals(["none", "quarantine"])
+          ),
+        }),
+        success: DomainConnectStartResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "completeDomainConnect",
+      "/organizations/:organizationId/sending-domains/:sendingDomainId/domain-connect/complete",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          SendingDomainNotFoundError,
+          DomainConnectStateInvalidError,
+          DnsLookupFailedError,
+          RateLimitedError,
+        ],
+        params: sendingDomainParams,
+        payload: Schema.Struct({
+          state: DomainConnectStateToken,
+        }),
+        success: SendingDomainConnectCompleteResult,
       }
     )
   )

@@ -1106,6 +1106,70 @@ export const usePublishTrackingDomainCloudflareDns = (
   });
 };
 
+const DOMAIN_CONNECT_STALE_MS = 5 * 60 * 1000;
+
+/** Checks whether Domain Connect Sync UX is available for the Organization's Tracking Domain. */
+export const useTrackingDomainConnect = (
+  organizationId: OrganizationId,
+  trackingDomain: string | null,
+  enabled: boolean
+) =>
+  useQuery({
+    enabled: enabled && trackingDomain !== null,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.organizations.getTrackingDomainConnect({
+            params: { organizationId },
+          }),
+        signal
+      ),
+    queryKey: [
+      "organizations",
+      organizationId,
+      "tracking-domain",
+      "domain-connect",
+      trackingDomain,
+    ] as const,
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: DOMAIN_CONNECT_STALE_MS,
+  });
+
+/** Starts Domain Connect Sync UX for the Organization's Tracking Domain, returning the signed HTTPS redirect URL. */
+export const useStartTrackingDomainConnect = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.organizations.startTrackingDomainConnect({
+          params: { organizationId },
+        })
+      ),
+  });
+
+/** Completes a Domain Connect return callback for the Organization's Tracking Domain by running a live DNS check. */
+export const useCompleteTrackingDomainConnect = (
+  organizationId: OrganizationId
+) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (state: string) =>
+      callApi((client) =>
+        client.organizations.completeTrackingDomainConnect({
+          params: { organizationId },
+          payload: { state },
+        })
+      ),
+    onMutate: () => {
+      bumpTrackingDomainGeneration(organizationId);
+    },
+    onSuccess: async (result) => {
+      await keep(result.organization);
+    },
+  });
+};
+
 /** Active Organization ID if inside `OrganizationsContext`, else `null`. */
 export const useOptionalActiveOrganizationId = () =>
   useContext(OrganizationsContext)?.active?.id ?? null;

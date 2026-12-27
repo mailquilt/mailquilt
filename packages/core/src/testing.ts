@@ -43,6 +43,11 @@ export {
 } from "./providers/cloudflare-dns-outbox.ts";
 
 export {
+  DomainConnectOutbox,
+  RecordingDomainConnectLive,
+} from "./providers/domain-connect-outbox.ts";
+
+export {
   LettermintOutbox,
   RecordingLettermintProviderLive,
 } from "./providers/lettermint/lettermint-outbox.ts";

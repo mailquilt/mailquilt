@@ -51,3 +51,19 @@ export class SesSetupSessionNotFound extends Schema.TaggedError<SesSetupSessionN
   "SesSetupSessionNotFound",
   {}
 ) {}
+
+/** Domain Connect is not configured on this install or not supported by this domain's DNS host. */
+export class DomainConnectUnavailable extends Schema.TaggedError<DomainConnectUnavailable>()(
+  "DomainConnectUnavailable",
+  {
+    detail: Schema.String,
+  }
+) {}
+
+/** The Domain Connect callback `state` token is invalid, expired, or bound to another session or domain. */
+export class DomainConnectStateInvalid extends Schema.TaggedError<DomainConnectStateInvalid>()(
+  "DomainConnectStateInvalid",
+  {
+    detail: Schema.String,
+  }
+) {}

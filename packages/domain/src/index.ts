@@ -630,11 +630,25 @@ export type { OnboardingGoal, Role } from "./organizations/organization.ts";
 
 export {
   CredentialsRequired,
+  DomainConnectStateInvalid,
+  DomainConnectUnavailable,
   ProviderConnectionNotFound,
   SendFailed,
   SesSetupSessionExpired,
   SesSetupSessionNotFound,
 } from "./providers/provider-errors.ts";
+
+export {
+  DOMAIN_CONNECT_LIMIT,
+  DOMAIN_CONNECT_SENDING_SERVICE_ID,
+  DOMAIN_CONNECT_STATE_TTL_MINUTES,
+  DOMAIN_CONNECT_TRACKING_SERVICE_ID,
+  DomainConnectDiscovery,
+  DomainConnectStartResult,
+  DomainConnectStateToken,
+  SendingDomainConnectCompleteResult,
+  TrackingDomainConnectCompleteResult,
+} from "./providers/domain-connect.ts";
 
 export type { SendFailureReason } from "./providers/provider-errors.ts";
 

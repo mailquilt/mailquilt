@@ -2,6 +2,9 @@ import {
   AddressCheckSettingsSchema,
   BrandKitSchema,
   CloudflareDnsApiToken,
+  DomainConnectDiscovery,
+  DomainConnectStartResult,
+  DomainConnectStateToken,
   DomainName,
   LegalFooter,
   OnboardingGoalSchema,
@@ -12,6 +15,7 @@ import {
   RecipientLocaleSchema,
   SidebarCounts,
   TrackingDomainCloudflareDnsResult,
+  TrackingDomainConnectCompleteResult,
   TransactionalBodyRetentionDays,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -22,6 +26,8 @@ import {
   ArchiveSlugTakenError,
   BillingAccountReadOnlyError,
   DnsLookupFailedError,
+  DomainConnectStateInvalidError,
+  DomainConnectUnavailableError,
   InsufficientRoleError,
   OrganizationLimitReachedError,
   OrganizationNotFoundError,
@@ -274,6 +280,65 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           mode: Schema.Literals(["preview", "apply"]),
         }),
         success: TrackingDomainCloudflareDnsResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getTrackingDomainConnect",
+      "/organizations/:organizationId/tracking-domain/domain-connect",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          TrackingDomainRequiredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: DomainConnectDiscovery,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "startTrackingDomainConnect",
+      "/organizations/:organizationId/tracking-domain/domain-connect/start",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          TrackingDomainRequiredError,
+          DomainConnectUnavailableError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: DomainConnectStartResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "completeTrackingDomainConnect",
+      "/organizations/:organizationId/tracking-domain/domain-connect/complete",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          TrackingDomainRequiredError,
+          DomainConnectStateInvalidError,
+          DnsLookupFailedError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          state: DomainConnectStateToken,
+        }),
+        success: TrackingDomainConnectCompleteResult,
       }
     )
   )
