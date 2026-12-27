@@ -145,7 +145,7 @@ describe(DeleteListDialog, () => {
       expect(blockersList.textContent).toContain(expectedText);
       expect(
         within(blockersList)
-          .getByRole("link", { name: "Open" })
+          .getByRole("link", { name: /^Open /u })
           .getAttribute("href")
       ).toBe(expectedHref);
       expect(screen.getByText(expectedCopy)).toBeDefined();
@@ -197,7 +197,13 @@ describe(DeleteListDialog, () => {
       screen.getByRole("list", { name: "Blocking campaigns" })
     ).toBeDefined();
     expect(
+      screen.getByRole("link", { name: "Open Winter drop" })
+    ).toBeDefined();
+    expect(
       screen.getByRole("list", { name: "Blocking incoming webhooks" })
+    ).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Open Tally order form" })
     ).toBeDefined();
   });
 
@@ -261,6 +267,9 @@ describe(DeleteListDialog, () => {
           name: `Can’t delete ${NEWS_LIST.name} yet`,
         })
       ).resolves.toBe(confirmDialog);
+      expect(
+        screen.getByRole("link", { name: "Open Active wholesale readers" })
+      ).toBeDefined();
     } finally {
       window.happyDOM?.setViewport({ height: 768, width: 1024 });
     }

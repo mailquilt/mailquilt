@@ -120,10 +120,6 @@ const updateSignupFormFailureMessage = (error: Error) =>
       ListNotFound:
         "This list no longer exists. Reload the page, then try again.",
       OrganizationNotFound: "This organization is no longer available.",
-      SignupFormInvalidAdditionalList:
-        "One or more selected additional lists are no longer available. Review your selection and try again.",
-      SignupFormInvalidField:
-        "One or more selected custom fields no longer exist. Review your custom fields and try again.",
     },
   });
 

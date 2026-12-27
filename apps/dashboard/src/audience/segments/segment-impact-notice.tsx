@@ -2,6 +2,7 @@ import { Banner } from "@cloudflare/kumo";
 import type { Segment } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 
+import { BusyButton } from "../../layout/busy-button.tsx";
 import type { useSegments } from "../audience-api.ts";
 
 /**
@@ -29,6 +30,21 @@ export const SegmentImpactNotice = ({
   if (segmentsQuery.data === undefined) {
     return (
       <Banner
+        action={
+          <BusyButton
+            busy={segmentsQuery.isFetching}
+            busyLabel="Retrying…"
+            onClick={() => {
+              void segmentsQuery.refetch();
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </BusyButton>
+        }
+        className="[&>div]:flex-wrap"
         role="alert"
         title={`Couldn’t check whether any segments reference this ${itemNoun}.`}
         variant="alert"

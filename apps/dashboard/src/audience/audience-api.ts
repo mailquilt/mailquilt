@@ -421,6 +421,9 @@ export const useUpdateList = (
       void queryClient.invalidateQueries({
         queryKey: listsKey(organizationId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: contactsKey(organizationId),
+      });
     },
   });
 };
@@ -464,6 +467,9 @@ export const useRenameList = (organizationId: OrganizationId) => {
 
       void queryClient.invalidateQueries({
         queryKey: listsKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: contactsKey(organizationId),
       });
     },
   });

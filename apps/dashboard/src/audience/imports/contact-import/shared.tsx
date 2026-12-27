@@ -766,6 +766,9 @@ export const statusColumnIndicesFor = (job: ContactImport) => {
   if (job.sourcePlatform === "beehiiv") {
     addColumnGroups(result, [
       index.statusCols,
+      index.suppressionsCols,
+      index.listSuppressionsCols,
+      index.suppressionReasonCols,
       index.unsubscribeReasonCols,
       index.complainedCols,
       index.bouncedCols,

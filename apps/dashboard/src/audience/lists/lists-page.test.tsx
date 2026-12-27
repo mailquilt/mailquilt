@@ -258,7 +258,7 @@ describe("lists page", () => {
       screen.getByRole("dialog", { name: "Can’t delete Weekly news yet" })
     ).toBe(confirmDialog);
     expect(
-      screen.getByRole("link", { name: "Open" }).getAttribute("href")
+      screen.getByRole("link", { name: /^Open /u }).getAttribute("href")
     ).toBe("/campaigns/cmp_01h455vb4pex5vsknk084sn02q");
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

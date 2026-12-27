@@ -1,4 +1,4 @@
-import { LayerCard, Link } from "@cloudflare/kumo";
+import { Banner, LayerCard, Link } from "@cloudflare/kumo";
 import type {
   EngagementDailyBucket,
   GrowthAnalytics,
@@ -14,6 +14,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { formatCount } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -790,7 +791,10 @@ export const GrowthAnalyticsPage = ({
 
   const lists = listsQuery.data ?? [];
 
-  if (loadingFirstTime(analyticsQuery)) {
+  if (
+    loadingFirstTime(analyticsQuery) ||
+    (search.listId !== undefined && loadingFirstTime(listsQuery))
+  ) {
     return <PageAreaLoading label="Loading growth analytics" />;
   }
 
@@ -821,6 +825,25 @@ export const GrowthAnalyticsPage = ({
   }
 
   const analytics = analyticsQuery.data;
+
+  const selectedList =
+    search.listId === undefined
+      ? undefined
+      : lists.find((list) => list.id === search.listId);
+
+  let selectedListLabel = "All lists";
+
+  if (search.listId !== undefined) {
+    if (selectedList === undefined) {
+      selectedListLabel =
+        listsQuery.data === undefined ? "Selected list" : "Unavailable list";
+    } else {
+      selectedListLabel = selectedList.name;
+    }
+  }
+
+  const listsLoadFailed =
+    search.listId !== undefined && failedWithoutRealData(listsQuery);
 
   return (
     <PageFrame>
@@ -867,14 +890,36 @@ export const GrowthAnalyticsPage = ({
             options={listOptionsFor(lists)}
             searchPlaceholder="Search lists…"
             triggerClassName="h-9 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-            triggerValue={
-              lists.find((list) => list.id === search.listId)?.name ??
-              "All lists"
-            }
+            triggerValue={selectedListLabel}
             value={search.listId ?? ALL_LISTS_VALUE}
           />
         </div>
       </div>
+
+      {listsLoadFailed ? (
+        <div className="mt-4">
+          <Banner
+            action={
+              <BusyButton
+                busy={listsQuery.isFetching}
+                busyLabel="Retrying…"
+                onClick={() => {
+                  void listsQuery.refetch();
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Try again
+              </BusyButton>
+            }
+            className="[&>div]:flex-wrap"
+            role="alert"
+            title="List names didn’t load. Analytics are still filtered to the selected list."
+            variant="alert"
+          />
+        </div>
+      ) : null}
 
       <KpiStrip analytics={analytics} />
 

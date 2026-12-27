@@ -445,4 +445,115 @@ describe("Segment builder campaign activity and contact date rules", () => {
     ).resolves.toBeDefined();
     expect(screen.queryByRole("option", { name: /Unsent draft/u })).toBeNull();
   });
+
+  it("shows a retryable warning instead of a deleted blocker when a referenced campaign fails with 503", async () => {
+    const failedCampaignId = "cmp_01h455vb4pex5vsknk084sn02v";
+    let failHydration = true;
+
+    const existingSegment = {
+      createdAt: "2026-12-06T09:00:00.000Z",
+      definition: {
+        match: "all" as const,
+        rules: [
+          {
+            campaignId: failedCampaignId,
+            kind: "campaign_activity" as const,
+            operator: "opened" as const,
+          },
+        ],
+      },
+      id: SegmentIdSchema.make("seg_01h455vb4pex5vsknk084sn02v"),
+      name: "Campaign retry",
+      updatedAt: "2026-12-19T09:00:00.000Z",
+    };
+
+    server.use(...mockBaseEndpoints());
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/segments/${existingSegment.id}`,
+        () => HttpResponse.json(existingSegment)
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${failedCampaignId}`,
+        () =>
+          failHydration
+            ? HttpResponse.json({ _tag: "ServiceUnavailable" }, { status: 503 })
+            : HttpResponse.json({
+                ...SENT_CAMPAIGN,
+                html: "<p>Recovered</p>",
+                id: failedCampaignId,
+                markdown: null,
+                subject: "Recovered campaign",
+              })
+      )
+    );
+
+    renderWithOrganizations(
+      <SegmentDetailPage
+        organization={organization}
+        segmentId={existingSegment.id}
+      />
+    );
+
+    await expect(
+      screen.findByText(
+        "Couldn’t load 1 referenced campaign. Its ID is shown until it loads."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(/Deleted campaign/iu)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: new RegExp(failedCampaignId, "u") })
+    ).toBeDefined();
+
+    failHydration = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByRole("button", { name: /Recovered campaign/u })
+    ).resolves.toBeDefined();
+  });
+
+  it("moves focus to a surviving remove button or Add condition when removing a focused condition or group", async () => {
+    server.use(...mockBaseEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await expect(screen.findByLabelText("Name")).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+
+    const removeButtons = screen.getAllByRole("button", {
+      name: "Remove condition",
+    });
+
+    expect(removeButtons).toHaveLength(2);
+
+    const [firstRemove] = removeButtons;
+
+    firstRemove?.focus();
+    expect(document.activeElement).toBe(firstRemove);
+
+    fireEvent.click(firstRemove ?? document.body);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Add condition" })
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+
+    const removeGroup = screen.getByRole("button", { name: "Remove group" });
+
+    removeGroup.focus();
+    expect(document.activeElement).toBe(removeGroup);
+
+    fireEvent.click(removeGroup);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Add condition" })
+      );
+    });
+  });
 });

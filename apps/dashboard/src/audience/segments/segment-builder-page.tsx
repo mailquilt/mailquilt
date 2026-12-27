@@ -226,6 +226,22 @@ const saveSegmentFailureMessage = (error: Error) =>
     },
   });
 
+const triggerLabelFor = (
+  selected: SegmentContextData["campaigns"][number] | undefined,
+  value: string,
+  isKnownDeleted: boolean
+) => {
+  if (selected !== undefined) {
+    return selected.subject;
+  }
+
+  if (isKnownDeleted) {
+    return "Deleted campaign";
+  }
+
+  return value === "" ? "Choose campaign" : value;
+};
+
 const CampaignRuleValuePicker = ({
   ariaDescribedBy,
   context,
@@ -256,18 +272,14 @@ const CampaignRuleValuePicker = ({
 
   const selected = context.campaigns.find((campaign) => campaign.id === value);
 
+  const isKnownFailed =
+    value !== "" && context.failedCampaignIds?.has(value) === true;
+
   const isKnownDeleted =
     value !== "" &&
+    !isKnownFailed &&
     (context.deletedCampaignIds?.has(value) === true ||
       (selected === undefined && context.campaignsIncomplete !== true));
-
-  let triggerValue = selected?.subject ?? "Choose campaign";
-
-  if (selected === undefined && isKnownDeleted) {
-    triggerValue = "Deleted campaign";
-  } else if (selected === undefined && value !== "") {
-    triggerValue = value;
-  }
 
   const pager = context.campaignsPager;
   const handleLoadMore = () => pager?.onLoadMore();
@@ -332,7 +344,7 @@ const CampaignRuleValuePicker = ({
       searchPlaceholder="Search campaigns…"
       triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[18rem] sm:flex-1 text-base"
       triggerDataEmpty={selected === undefined}
-      triggerValue={triggerValue}
+      triggerValue={triggerLabelFor(selected, value, isKnownDeleted)}
       value={value === "" ? undefined : value}
     />
   );
@@ -1046,6 +1058,7 @@ const EventRuleRow = ({
   onRemove,
   operatorLabel,
   operatorOptions,
+  removeButtonRef,
   rule,
   showValidation,
 }: {
@@ -1058,6 +1071,7 @@ const EventRuleRow = ({
   onRemove: () => void;
   operatorLabel: string;
   operatorOptions: readonly SearchablePickerOption[];
+  removeButtonRef?: React.Ref<HTMLButtonElement>;
   rule: DraftRule;
   showValidation: boolean;
 }) => {
@@ -1163,6 +1177,7 @@ const EventRuleRow = ({
             className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
             disabled={!canRemove}
             onClick={onRemove}
+            ref={removeButtonRef}
             type="button"
           >
             <XIcon aria-hidden="true" className="size-4" />
@@ -1202,6 +1217,7 @@ const RuleRow = ({
   eventNameSuggestions,
   onChange,
   onRemove,
+  removeButtonRef,
   rule,
   showValidation,
 }: {
@@ -1210,6 +1226,7 @@ const RuleRow = ({
   eventNameSuggestions: readonly string[];
   onChange: (next: DraftRule) => void;
   onRemove: () => void;
+  removeButtonRef?: React.Ref<HTMLButtonElement>;
   rule: DraftRule;
   showValidation: boolean;
 }) => {
@@ -1294,6 +1311,7 @@ const RuleRow = ({
           context.fields
         )}
         operatorOptions={operatorOptions}
+        removeButtonRef={removeButtonRef}
         rule={rule}
         showValidation={showValidation}
       />
@@ -1371,6 +1389,7 @@ const RuleRow = ({
           className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
           disabled={!canRemove}
           onClick={onRemove}
+          ref={removeButtonRef}
           type="button"
         >
           <XIcon aria-hidden="true" className="size-4" />
@@ -1397,6 +1416,8 @@ const SubGroupCard = ({
   onChangeRule,
   onRemoveGroup,
   onRemoveRule,
+  registerRemoveRuleRef,
+  removeGroupButtonRef,
   rootMatch,
   showValidation,
 }: {
@@ -1411,6 +1432,11 @@ const SubGroupCard = ({
   onChangeRule: (ruleId: string, next: DraftRule) => void;
   onRemoveGroup: () => void;
   onRemoveRule: (ruleId: string) => void;
+  registerRemoveRuleRef: (
+    ruleId: string,
+    node: HTMLButtonElement | null
+  ) => void;
+  removeGroupButtonRef?: React.Ref<HTMLButtonElement>;
   rootMatch: SegmentMatchMode;
   showValidation: boolean;
 }) => (
@@ -1448,6 +1474,7 @@ const SubGroupCard = ({
           className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40"
           disabled={!canRemoveGroup}
           onClick={onRemoveGroup}
+          ref={removeGroupButtonRef}
           type="button"
         >
           <XIcon aria-hidden="true" className="size-4" />
@@ -1464,6 +1491,7 @@ const SubGroupCard = ({
           key={rule.id}
           onChange={(next) => onChangeRule(rule.id, next)}
           onRemove={() => onRemoveRule(rule.id)}
+          removeButtonRef={(node) => registerRemoveRuleRef(rule.id, node)}
           rule={rule}
           showValidation={showValidation}
         />
@@ -1766,13 +1794,36 @@ const segmentBuilderDraftEqual = (
   segmentSnapshot(left.name, left.draft) ===
   segmentSnapshot(right.name, right.draft);
 
+const ADD_CONDITION_FOCUS_KEY = "__add_condition__";
+
+const pickNeighborId = (
+  items: readonly { readonly id: string }[],
+  removedId: string
+) => {
+  const index = items.findIndex((item) => item.id === removedId);
+
+  if (index === -1 || items.length <= 1) {
+    return null;
+  }
+
+  return (items[index + 1] ?? items[index - 1])?.id ?? null;
+};
+
+interface CampaignHydrationWarning {
+  readonly count: number;
+  readonly onRetry: () => void;
+  readonly retrying: boolean;
+}
+
 const SegmentBuilderView = ({
+  campaignHydrationWarning,
   context,
   eventNameSuggestions,
   eventSuggestionsWarning,
   organization,
   segment,
 }: {
+  campaignHydrationWarning?: CampaignHydrationWarning | undefined;
   context: SegmentContextData;
   eventNameSuggestions: readonly string[];
   eventSuggestionsWarning?: string | undefined;
@@ -1790,7 +1841,43 @@ const SegmentBuilderView = ({
 
   const deleting = useDialog();
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const addConditionButtonRef = useRef<HTMLButtonElement>(null);
+  const removeControlRefs = useRef(new Map<string, HTMLButtonElement>());
   const formRef = useRef<HTMLFormElement>(null);
+
+  const registerRemoveControl = (
+    id: string,
+    node: HTMLButtonElement | null
+  ) => {
+    if (node === null) {
+      removeControlRefs.current.delete(id);
+    } else {
+      removeControlRefs.current.set(id, node);
+    }
+  };
+
+  const isRemoveButtonFocused = (id: string) => {
+    const button = removeControlRefs.current.get(id);
+
+    return button !== undefined && document.activeElement === button;
+  };
+
+  const scheduleFocusRestore = (targetId: string) => {
+    requestAnimationFrame(() => {
+      if (targetId !== ADD_CONDITION_FOCUS_KEY) {
+        const target = removeControlRefs.current.get(targetId);
+
+        if (target !== undefined && !target.disabled) {
+          target.focus();
+
+          return;
+        }
+      }
+
+      addConditionButtonRef.current?.focus();
+    });
+  };
+
   const nameInputRef = useRef<HTMLInputElement>(null);
   const nameInputId = useId();
   const errorBannerId = useId();
@@ -1926,6 +2013,14 @@ const SegmentBuilderView = ({
       return;
     }
 
+    if (isRemoveButtonFocused(ruleId)) {
+      scheduleFocusRestore(
+        totalRules - 1 <= 1
+          ? ADD_CONDITION_FOCUS_KEY
+          : (pickNeighborId(draft.rules, ruleId) ?? ADD_CONDITION_FOCUS_KEY)
+      );
+    }
+
     clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
@@ -1990,6 +2085,24 @@ const SegmentBuilderView = ({
       return;
     }
 
+    if (isRemoveButtonFocused(ruleId)) {
+      const group = draft.rules.find(
+        (item) => item.kind === "group" && item.id === groupId
+      );
+
+      if (totalRules - 1 <= 1) {
+        scheduleFocusRestore(ADD_CONDITION_FOCUS_KEY);
+      } else if (group?.kind === "group" && group.rules.length > 1) {
+        scheduleFocusRestore(
+          pickNeighborId(group.rules, ruleId) ?? ADD_CONDITION_FOCUS_KEY
+        );
+      } else {
+        scheduleFocusRestore(
+          pickNeighborId(draft.rules, groupId) ?? ADD_CONDITION_FOCUS_KEY
+        );
+      }
+    }
+
     clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
@@ -2020,6 +2133,14 @@ const SegmentBuilderView = ({
 
     if (totalRules - group.rules.length < 1) {
       return;
+    }
+
+    if (isRemoveButtonFocused(groupId)) {
+      scheduleFocusRestore(
+        totalRules - group.rules.length <= 1
+          ? ADD_CONDITION_FOCUS_KEY
+          : (pickNeighborId(draft.rules, groupId) ?? ADD_CONDITION_FOCUS_KEY)
+      );
     }
 
     clearSaveErrors();
@@ -2175,6 +2296,31 @@ const SegmentBuilderView = ({
             </output>
           )}
 
+          {campaignHydrationWarning === undefined ? null : (
+            <Banner
+              action={
+                <BusyButton
+                  busy={campaignHydrationWarning.retrying}
+                  busyLabel="Retrying…"
+                  onClick={() => campaignHydrationWarning.onRetry()}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Try again
+                </BusyButton>
+              }
+              className="[&>div]:flex-wrap"
+              role="alert"
+              title={
+                campaignHydrationWarning.count === 1
+                  ? "Couldn’t load 1 referenced campaign. Its ID is shown until it loads."
+                  : `Couldn’t load ${formatCount(campaignHydrationWarning.count)} referenced campaigns. Their IDs are shown until they load.`
+              }
+              variant="alert"
+            />
+          )}
+
           <LayerCard>
             <LayerCard.Secondary className="flex-wrap justify-between gap-3">
               <div className="flex min-w-[14rem] flex-1 items-center gap-2.5">
@@ -2250,6 +2396,10 @@ const SegmentBuilderView = ({
                       onRemoveRule={(ruleId) =>
                         removeRuleInGroup(item.id, ruleId)
                       }
+                      registerRemoveRuleRef={registerRemoveControl}
+                      removeGroupButtonRef={(node) =>
+                        registerRemoveControl(item.id, node)
+                      }
                       rootMatch={draft.match}
                       showValidation={showValidation}
                     />
@@ -2264,6 +2414,9 @@ const SegmentBuilderView = ({
                     key={item.id}
                     onChange={(next) => updateRootRule(item.id, next)}
                     onRemove={() => removeRootRule(item.id)}
+                    removeButtonRef={(node) =>
+                      registerRemoveControl(item.id, node)
+                    }
                     rule={item}
                     showValidation={showValidation}
                   />
@@ -2276,6 +2429,7 @@ const SegmentBuilderView = ({
                     disabled={!canAddMore}
                     icon={PlusIcon}
                     onClick={addRootRule}
+                    ref={addConditionButtonRef}
                     size="sm"
                     type="button"
                     variant="secondary"
@@ -2406,6 +2560,7 @@ const useSegmentBuilderContext = (
         totalCount: campaignsPicker.total,
       },
       deletedCampaignIds: hydratedCampaigns.deletedCampaignIds,
+      failedCampaignIds: hydratedCampaigns.failedCampaignIds,
       fields: fields.data,
       lists: lists.data,
       tags: tags.data,
@@ -2422,6 +2577,7 @@ const useSegmentBuilderContext = (
     fields.data,
     hydratedCampaigns.campaigns,
     hydratedCampaigns.deletedCampaignIds,
+    hydratedCampaigns.failedCampaignIds,
     lists.data,
     tags.data,
   ]);
@@ -2460,7 +2616,17 @@ const useSegmentBuilderContext = (
     fields.isFetching ||
     campaignsPicker.isFetching;
 
+  const campaignHydrationWarning =
+    hydratedCampaigns.failedCampaignIds.size === 0
+      ? undefined
+      : {
+          count: hydratedCampaigns.failedCampaignIds.size,
+          onRetry: hydratedCampaigns.retryFailed,
+          retrying: hydratedCampaigns.isFetching,
+        };
+
   return {
+    campaignHydrationWarning,
     context,
     eventNameSuggestions,
     eventSuggestionsWarning,
@@ -2552,6 +2718,7 @@ export const SegmentDetailPage = ({
   const segment = useSegment(organization.id, segmentId);
 
   const {
+    campaignHydrationWarning,
     context,
     eventNameSuggestions,
     eventSuggestionsWarning,
@@ -2624,6 +2791,7 @@ export const SegmentDetailPage = ({
 
   return (
     <SegmentBuilderView
+      campaignHydrationWarning={campaignHydrationWarning}
       context={context}
       eventNameSuggestions={eventNameSuggestions}
       eventSuggestionsWarning={eventSuggestionsWarning}

@@ -1,4 +1,4 @@
-import { Organization } from "@repo/domain";
+import { ListIdSchema, Organization } from "@repo/domain";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -244,5 +244,51 @@ describe(GrowthAnalyticsPage, () => {
     expect(
       screen.getByText("Daily engagement breakdown (1 days)")
     ).toBeDefined();
+  });
+
+  it("shows honest list filter states instead of All lists when listId is set and lists fail or omit it", async () => {
+    const selectedListId = "lst_01h455vb4pex5vsknk084sn02r";
+    let failLists = true;
+
+    server.use(
+      organizationsHandler(),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        failLists
+          ? HttpResponse.json({ _tag: "ServiceUnavailable" }, { status: 503 })
+          : HttpResponse.json(SAMPLE_LISTS)
+      ),
+      http.get("*/api/organizations/:organizationId/analytics/growth", () =>
+        HttpResponse.json({
+          ...SAMPLE_ANALYTICS,
+          listId: selectedListId,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <GrowthAnalyticsPage
+        onSearch={() => {}}
+        organization={ORG}
+        search={{ listId: ListIdSchema.make(selectedListId) }}
+      />
+    );
+
+    await expect(
+      screen.findByText(
+        "List names didn’t load. Analytics are still filtered to the selected list."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: /All lists/u })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /Selected list/u })
+    ).toBeDefined();
+
+    failLists = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByRole("button", { name: /Unavailable list/u })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: /All lists/u })).toBeNull();
   });
 });

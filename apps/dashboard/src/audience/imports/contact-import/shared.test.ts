@@ -438,4 +438,19 @@ describe(validateFile, () => {
       ).toContain("isn’t a CSV file");
     }
   });
+
+  it("includes beehiiv suppression columns in statusColumnIndicesFor", () => {
+    const job = makeJob({
+      headers: [
+        "email",
+        "status",
+        "suppressions",
+        "list_suppressions",
+        "suppression_reason",
+      ],
+      sourcePlatform: "beehiiv",
+    });
+
+    expect(statusColumnIndicesFor(job)).toStrictEqual(new Set([1, 2, 3, 4]));
+  });
 });

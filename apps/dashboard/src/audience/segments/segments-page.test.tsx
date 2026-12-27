@@ -427,4 +427,77 @@ describe(SegmentsPage, () => {
     expect(screen.queryByText(new RegExp(olderCampaignId, "u"))).toBeNull();
     expect(screen.queryByText(new RegExp(deletedCampaignId, "u"))).toBeNull();
   });
+
+  it("surfaces a retryable error banner and keeps the campaign ID when hydration fails with a non-404 error", async () => {
+    const failedCampaignId = "cmp_01h455vb4pex5vsknk084sn02t";
+    let failHydration = true;
+
+    const failedSegment = {
+      createdAt: "2026-12-06T09:00:00.000Z",
+      definition: {
+        match: "all" as const,
+        rules: [
+          {
+            campaignId: failedCampaignId,
+            kind: "campaign_activity" as const,
+            operator: "opened" as const,
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02t",
+      name: "Hydration retry segment",
+      updatedAt: "2026-12-19T09:00:00.000Z",
+    };
+
+    server.use(...mockSupportEndpoints());
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [SENT_CAMPAIGN],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${failedCampaignId}`,
+        () =>
+          failHydration
+            ? HttpResponse.json({ _tag: "ServiceUnavailable" }, { status: 503 })
+            : HttpResponse.json({
+                ...SENT_CAMPAIGN,
+                html: "<p>Loaded</p>",
+                id: failedCampaignId,
+                markdown: null,
+                subject: "Recovered archive",
+              })
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([failedSegment])
+      )
+    );
+
+    renderWithOrganizations(<SegmentsPage organization={organization} />);
+
+    await expect(
+      screen.findByText(
+        "Couldn’t load 1 referenced campaign. Its ID is shown until it loads."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.getByText(`Opened ${failedCampaignId}`)).toBeDefined();
+    expect(screen.queryByText(/deleted campaign/iu)).toBeNull();
+
+    failHydration = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByText("Opened Recovered archive")
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(
+        "Couldn’t load 1 referenced campaign. Its ID is shown until it loads."
+      )
+    ).toBeNull();
+  });
 });
