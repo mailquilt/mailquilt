@@ -55,7 +55,7 @@ const inspectAgentManifest = (rawStdout: string) => {
   };
 };
 
-const makeProbeFetch = (mode: "429" | "500" | "network") => {
+const makeProbeFetch = (mode: "302" | "429" | "500" | "network") => {
   const impl = (input: Request | string | URL) => {
     const urlStr = input instanceof Request ? input.url : String(input);
 
@@ -67,6 +67,15 @@ const makeProbeFetch = (mode: "429" | "500" | "network") => {
 
     if (mode === "network") {
       return Promise.reject(new Error("connection reset"));
+    }
+
+    if (mode === "302") {
+      return Promise.resolve(
+        new Response(null, {
+          headers: { location: "https://sso.example/login" },
+          status: 302,
+        })
+      );
     }
 
     const status = mode === "500" ? 500 : 429;
@@ -315,14 +324,35 @@ describe("mailquilt agent-context, status, whoami, and single-binary compile", (
 
       const whoamiNetExit = await runCli(["whoami", "--json"], whoamiNetIo.io);
 
+      const whoami302Io = createTestIo({
+        cwd: tempDir,
+        env,
+        fetchImpl: makeProbeFetch("302"),
+        homeDir: tempDir,
+      });
+
+      const whoami302Exit = await runCli(["whoami", "--json"], whoami302Io.io);
+      const whoami302Parsed = parseJsonText(whoami302Io.getStdout());
+
+      const whoami302Payload =
+        whoami302Parsed.ok && isJsonObject(whoami302Parsed.value)
+          ? whoami302Parsed.value
+          : null;
+
       expect({
         status500Exit,
         statusNetExit,
+        whoami302Authenticated: whoami302Payload?.authenticated,
+        whoami302Exit,
+        whoami302Ok: whoami302Payload?.ok,
         whoami429Exit,
         whoamiNetExit,
       }).toStrictEqual({
         status500Exit: EXIT_CODES.ERROR,
         statusNetExit: EXIT_CODES.ERROR,
+        whoami302Authenticated: false,
+        whoami302Exit: EXIT_CODES.ERROR,
+        whoami302Ok: false,
         whoami429Exit: EXIT_CODES.ERROR,
         whoamiNetExit: EXIT_CODES.ERROR,
       });
