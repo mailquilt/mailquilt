@@ -7,6 +7,7 @@ import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
+import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
 import {
   ProcessProviderFeedback,
   ProcessProviderFeedbackJson,
@@ -125,8 +126,9 @@ export const receiveMailgunNotification = (
   body: string
 ) =>
   Effect.gen(function* receiveNotification() {
-    // WARNING: Mailgun signs only `${timestamp}${token}` (not `event-data`), so every verified signature token is claimed even for ignored events to block swapped-payload replays.
+    // WARNING: Mailgun signs only `${timestamp}${token}` (not `event-data`), so every verified signature token is claimed synchronously before recording or enqueueing to block swapped-payload races and 15-minute replays.
     const connections = yield* ProviderConnections;
+    const feedback = yield* DeliveryFeedback;
     const mailgun = yield* MailgunProvider;
     const queue = yield* Queue;
     const now = yield* DateTime.now;
@@ -214,17 +216,21 @@ export const receiveMailgunNotification = (
       expiresAt
     );
 
-    if (Option.isNone(verified.feedback)) {
-      if (signatureClaim !== undefined) {
-        yield* queue.enqueue([
-          new ProcessProviderFeedback({
-            additionalClaims: [signatureClaim],
-            items: [],
-            organizationId: target.organizationId,
-          }),
-        ]);
-      }
+    if (signatureClaim !== undefined) {
+      const fresh = yield* feedback
+        .claimMessage(signatureClaim)
+        .pipe(inOrganizationOf(target));
 
+      if (!fresh) {
+        yield* Effect.logWarning(
+          "Mailgun webhook signature token was already used; ignoring replay"
+        );
+
+        return;
+      }
+    }
+
+    if (Option.isNone(verified.feedback)) {
       return;
     }
 
@@ -235,42 +241,39 @@ export const receiveMailgunNotification = (
       },
     ];
 
-    const jobPayload = new ProcessProviderFeedback(
+    const jobPayload = new ProcessProviderFeedback({
+      items,
+      organizationId: target.organizationId,
+    });
+
+    const releaseSignatureClaim =
       signatureClaim === undefined
-        ? { items, organizationId: target.organizationId }
-        : {
-            additionalClaims: [signatureClaim],
-            items,
-            organizationId: target.organizationId,
-          }
-    );
+        ? Effect.void
+        : feedback
+            .releaseMessage(signatureClaim.id)
+            .pipe(inOrganizationOf(target), Effect.ignore);
 
-    const deliveryIdOpt = yield* recordIncomingProviderWebhook({
-      detail: "Accepted 1 Mailgun feedback event.",
-      eventCount: 1,
-      httpStatus: 200,
-      provider: "mailgun",
-      providerConnectionId: target.providerConnectionId,
-      retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(jobPayload),
-      status: "accepted",
-    }).pipe(inOrganizationOf(target));
+    yield* Effect.gen(function* recordAndEnqueue() {
+      const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+        detail: "Accepted 1 Mailgun feedback event.",
+        eventCount: 1,
+        httpStatus: 200,
+        provider: "mailgun",
+        providerConnectionId: target.providerConnectionId,
+        retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(
+          jobPayload
+        ),
+        status: "accepted",
+      }).pipe(inOrganizationOf(target));
 
-    yield* queue.enqueue([
-      Option.isSome(deliveryIdOpt)
-        ? new ProcessProviderFeedback(
-            signatureClaim === undefined
-              ? {
-                  items,
-                  organizationId: target.organizationId,
-                  providerWebhookDeliveryId: deliveryIdOpt.value,
-                }
-              : {
-                  additionalClaims: [signatureClaim],
-                  items,
-                  organizationId: target.organizationId,
-                  providerWebhookDeliveryId: deliveryIdOpt.value,
-                }
-          )
-        : jobPayload,
-    ]);
+      yield* queue.enqueue([
+        Option.isSome(deliveryIdOpt)
+          ? new ProcessProviderFeedback({
+              items,
+              organizationId: target.organizationId,
+              providerWebhookDeliveryId: deliveryIdOpt.value,
+            })
+          : jobPayload,
+      ]);
+    }).pipe(Effect.onError(() => releaseSignatureClaim));
   });

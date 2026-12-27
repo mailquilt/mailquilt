@@ -489,15 +489,18 @@ const nextKitCursorOf = (
   if (
     pagination?.has_next_page !== true ||
     nextCursor === null ||
-    nextCursor === "" ||
-    seenCursors.has(nextCursor)
+    nextCursor === ""
   ) {
-    return null;
+    return { kind: "end" as const };
+  }
+
+  if (seenCursors.has(nextCursor)) {
+    return { kind: "repeated" as const };
   }
 
   seenCursors.add(nextCursor);
 
-  return nextCursor;
+  return { cursor: nextCursor, kind: "next" as const };
 };
 
 const listMailchimpSources = (
@@ -775,11 +778,20 @@ const listKitCollection = (
         );
       }
 
-      after = nextKitCursorOf(parsed.value.pagination, seenCursors);
+      const next = nextKitCursorOf(parsed.value.pagination, seenCursors);
 
-      if (after === null) {
+      if (next.kind === "repeated") {
+        return yield* new LiveImportFailed({
+          detail: `Kit returned the same ${kind}s pagination cursor twice.`,
+          reason: "failed",
+        });
+      }
+
+      if (next.kind === "end") {
         break;
       }
+
+      after = next.cursor;
     }
 
     return sources;
@@ -965,15 +977,26 @@ const pullKitContacts = (
         yield* checkPullRowAndByteCap(extractedRows.length, estimatedBytes);
       }
 
-      after =
-        subscribers.length === 0
-          ? null
-          : nextKitCursorOf(pagination, seenCursors);
-
-      if (after === null) {
+      if (subscribers.length === 0) {
         reachedEnd = true;
         break;
       }
+
+      const next = nextKitCursorOf(pagination, seenCursors);
+
+      if (next.kind === "repeated") {
+        return yield* new InvalidCsvFile({
+          detail:
+            "Kit returned the same pagination cursor twice. Retry the import or upload a CSV export instead.",
+        });
+      }
+
+      if (next.kind === "end") {
+        reachedEnd = true;
+        break;
+      }
+
+      after = next.cursor;
     }
 
     if (!reachedEnd) {

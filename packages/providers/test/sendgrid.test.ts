@@ -368,7 +368,7 @@ describe("SendGrid provider adapter", () => {
         assert.strictEqual(requests.length, 4);
         assert.isTrue(requests[0]?.url.endsWith("/v3/scopes"));
         assert.isTrue(
-          requests[1]?.url.endsWith("/v3/whitelabel/domains?limit=50")
+          requests[1]?.url.endsWith("/v3/whitelabel/domains?limit=50&offset=0")
         );
       }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
@@ -770,6 +770,116 @@ describe("SendGrid provider adapter", () => {
             },
           },
         ]);
+
+        const droppedJson = JSON.stringify([
+          {
+            email: "spam@example.com",
+            event: "dropped",
+            reason: "Spam Reporting Address",
+            sg_event_id: "ev_drop_spam",
+            sg_message_id: "sg_msg_drop_1.recvd-1",
+          },
+          {
+            email: "unsub@example.com",
+            event: "dropped",
+            reason: "Unsubscribed Address",
+            sg_event_id: "ev_drop_unsub",
+            sg_message_id: "sg_msg_drop_2.recvd-1",
+          },
+          {
+            email: "group-unsub@example.com",
+            event: "dropped",
+            reason: "Unsubscribed from Group",
+            sg_event_id: "ev_drop_group_unsub",
+            sg_message_id: "sg_msg_drop_3.recvd-1",
+          },
+          {
+            email: "credits@example.com",
+            event: "dropped",
+            reason: "Maximum credits exceeded",
+            sg_event_id: "ev_drop_credits",
+            sg_message_id: "sg_msg_drop_4.recvd-1",
+          },
+          {
+            email: "bounced@example.com",
+            event: "dropped",
+            reason: "Bounced Address",
+            sg_event_id: "ev_drop_bounced",
+            sg_message_id: "sg_msg_drop_5.recvd-1",
+          },
+        ]);
+
+        const droppedBytes = new TextEncoder().encode(droppedJson);
+
+        const droppedVerified = yield* verifySendGridWebhook({
+          now,
+          publicKeyBase64: Redacted.make(publicKeyBase64),
+          rawBodyBytes: droppedBytes,
+          signatureHeader: signEventWebhook(
+            privateKey,
+            timestampHeader,
+            droppedBytes
+          ),
+          timestampHeader,
+        });
+
+        assert.deepStrictEqual(droppedVerified.items, [
+          {
+            eventId: "ev_drop_spam",
+            feedback: {
+              expectedRecipient: "spam@example.com",
+              kind: "complaint",
+              providerMessageId: "sg_msg_drop_1",
+            },
+          },
+          {
+            eventId: "ev_drop_bounced",
+            feedback: {
+              expectedRecipient: "bounced@example.com",
+              kind: "hard-bounce",
+              providerMessageId: "sg_msg_drop_5",
+            },
+          },
+        ]);
       })
+  );
+
+  it.effect("paginates SendGrid whitelabel domains past 50 entries", () =>
+    Effect.gen(function* paginatesDomains() {
+      const provider = yield* SendGridProvider;
+      const fake = yield* FakeHttp;
+
+      const firstPage = Array.from({ length: 50 }, (_, index) => ({
+        domain: `d${index}.example.com`,
+        valid: true,
+      }));
+
+      yield* fake.enqueue(
+        {
+          body: JSON.stringify({ scopes: ["mail.send", "whitelabel.read"] }),
+          status: 200,
+        },
+        { body: JSON.stringify(firstPage), status: 200 },
+        {
+          body: JSON.stringify([{ domain: "d50.example.com", valid: true }]),
+          status: 200,
+        }
+      );
+
+      const inspected = yield* provider.inspect({
+        apiKey: Redacted.make(TEST_API_KEY),
+      });
+
+      assert.strictEqual(inspected.domains.length, 51);
+      assert.strictEqual(inspected.domains[50]?.domain, "d50.example.com");
+
+      const requests = yield* fake.requests;
+      assert.isTrue(
+        requests[1]?.url.endsWith("/v3/whitelabel/domains?limit=50&offset=0")
+      );
+      assert.isTrue(
+        requests[2]?.url.endsWith("/v3/whitelabel/domains?limit=50&offset=50")
+      );
+    }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
 });

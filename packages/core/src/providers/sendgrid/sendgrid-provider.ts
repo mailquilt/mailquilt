@@ -3,8 +3,8 @@ import type {
   SendGridAccountInspection,
   SendGridCredentials,
 } from "@repo/domain";
-import { Context, Data } from "effect";
-import type { DateTime, Effect, Redacted } from "effect";
+import { Context, Data, Effect, Option, Schema } from "effect";
+import type { DateTime, Redacted } from "effect";
 
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
@@ -66,6 +66,116 @@ export interface VerifiedSendGridWebhook {
   readonly items: readonly VerifiedSendGridWebhookItem[];
   readonly timestamp: DateTime.Utc;
 }
+
+const SendGridWebhookItemSchema = Schema.Struct({
+  email: Schema.optionalKey(Schema.String),
+  event: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+  sg_event_id: Schema.optionalKey(Schema.String),
+  sg_message_id: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+});
+
+const SendGridWebhookPayloadSchema = Schema.fromJsonString(
+  Schema.Array(SendGridWebhookItemSchema)
+);
+
+const decodeSendGridWebhookPayload = Schema.decodeUnknownOption(
+  SendGridWebhookPayloadSchema
+);
+
+const normalizeSendGridMessageId = (value: string) =>
+  value.trim().split(".")[0]?.trim() ?? "";
+
+const classifySendGridDroppedKind = (reason: string | undefined) => {
+  const normalized = reason?.trim().toLowerCase() ?? "";
+
+  if (normalized.includes("spam report")) {
+    return "complaint" as const satisfies ProviderFeedback["kind"];
+  }
+
+  if (
+    normalized.includes("unsubscrib") ||
+    normalized.includes("maximum credits") ||
+    normalized.includes("credits exceeded")
+  ) {
+    return;
+  }
+
+  return "hard-bounce" as const satisfies ProviderFeedback["kind"];
+};
+
+const mapSendGridEventItem = (item: typeof SendGridWebhookItemSchema.Type) => {
+  const eventId = item.sg_event_id?.trim() ?? "";
+  const rawMessageId = item.sg_message_id ?? "";
+  const providerMessageId = normalizeSendGridMessageId(rawMessageId);
+
+  if (eventId.length === 0 || providerMessageId.length === 0) {
+    return Option.none<VerifiedSendGridWebhookItem>();
+  }
+
+  const event = item.event?.trim().toLowerCase();
+
+  let kind: ProviderFeedback["kind"] | undefined;
+
+  if (event === "spamreport") {
+    kind = "complaint";
+  } else if (event === "dropped") {
+    kind = classifySendGridDroppedKind(item.reason);
+  } else if (event === "bounce") {
+    const bounceType = item.type?.trim().toLowerCase();
+    const status = item.status?.trim() ?? "";
+
+    kind =
+      bounceType === "blocked" || status.startsWith("4")
+        ? "soft-bounce"
+        : "hard-bounce";
+  }
+
+  if (kind === undefined) {
+    return Option.none<VerifiedSendGridWebhookItem>();
+  }
+
+  const trimmedEmail = item.email?.trim() ?? "";
+
+  return Option.some<VerifiedSendGridWebhookItem>({
+    eventId,
+    feedback:
+      trimmedEmail === ""
+        ? { kind, providerMessageId }
+        : { expectedRecipient: trimmedEmail, kind, providerMessageId },
+  });
+};
+
+/**
+ * Decodes an authenticated SendGrid Event Webhook JSON array into mapped
+ * delivery feedback items (including `expectedRecipient` and drop reason
+ * classification).
+ */
+export const parseSendGridWebhookPayload = (rawBody: string) => {
+  const decoded = decodeSendGridWebhookPayload(rawBody);
+
+  if (Option.isNone(decoded)) {
+    return Effect.fail(
+      new InvalidSendGridWebhook({
+        detail: "SendGrid webhook payload is not a valid JSON event array.",
+      })
+    );
+  }
+
+  const items: VerifiedSendGridWebhookItem[] = [];
+
+  for (const entry of decoded.value) {
+    const mapped = mapSendGridEventItem(entry);
+
+    if (Option.isSome(mapped)) {
+      items.push(mapped.value);
+    }
+  }
+
+  return Effect.succeed(items);
+};
 
 /**
  * Port: sends through SendGrid's fixed Email API v3 (`api.sendgrid.com`),

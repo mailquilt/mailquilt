@@ -175,6 +175,45 @@ describe(planCloudflareDnsChanges, () => {
       [["track.acme.example", "CNAME", "skip-existing-conflict"]]
     );
   });
+
+  it("prevents duplicate or conflicting creates within the same desiredRecords batch", () => {
+    const actions = planCloudflareDnsChanges(
+      "acme.example",
+      [
+        {
+          content: "v=DMARC1; p=none",
+          name: "_dmarc.acme.example",
+          type: "TXT",
+        },
+        {
+          content: "v=DMARC1; p=quarantine",
+          name: "_dmarc.acme.example",
+          type: "TXT",
+        },
+        {
+          content: "k1.dkim.provider.example",
+          name: "s1._domainkey.acme.example",
+          type: "CNAME",
+        },
+        {
+          content: "k2.dkim.provider.example",
+          name: "s1._domainkey.acme.example",
+          type: "CNAME",
+        },
+      ],
+      new Map()
+    );
+
+    assert.deepStrictEqual(
+      actions.map((item) => [item.name, item.type, item.action]),
+      [
+        ["_dmarc.acme.example", "TXT", "create"],
+        ["_dmarc.acme.example", "TXT", "skip-existing-conflict"],
+        ["s1._domainkey.acme.example", "CNAME", "create"],
+        ["s1._domainkey.acme.example", "CNAME", "skip-existing-conflict"],
+      ]
+    );
+  });
 });
 
 describe(classifyDnsHost, () => {

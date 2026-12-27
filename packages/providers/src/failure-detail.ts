@@ -29,8 +29,12 @@ const truncateText = (text: string) => {
 const redactSecrets = (text: string, secrets: readonly string[]) => {
   let result = text;
 
-  for (const secret of secrets) {
-    if (secret.length > 0 && result.includes(secret)) {
+  const sortedSecrets = secrets
+    .filter((secret) => secret.length > 0)
+    .toSorted((left, right) => right.length - left.length);
+
+  for (const secret of sortedSecrets) {
+    if (result.includes(secret)) {
       result = result.replaceAll(secret, "[redacted]");
     }
   }

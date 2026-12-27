@@ -1092,8 +1092,13 @@ export const lettermintProviderLayer = Layer.effect(
             !canListRoutes &&
             (domainsResponse.status < 200 || domainsResponse.status >= 300)
           ) {
+            const domainDenied =
+              domainsResponse.status === 403 || domainsResponse.status === 404;
+
             return yield* classifyInspectStatus(
-              routesResponse.status === 403 ? 403 : domainsResponse.status
+              routesResponse.status === 403 && domainDenied
+                ? 403
+                : domainsResponse.status
             );
           }
 

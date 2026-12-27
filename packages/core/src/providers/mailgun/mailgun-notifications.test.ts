@@ -10,7 +10,10 @@ import { asQueuedFor, Queue } from "../../queue/queue.ts";
 import type { QueueMessage } from "../../queue/queue.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { receiveMailgunNotification } from "./mailgun-notifications.ts";
-import { MailgunProvider } from "./mailgun-provider.ts";
+import {
+  MailgunProvider,
+  parseMailgunWebhookPayload,
+} from "./mailgun-provider.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 
@@ -68,11 +71,10 @@ const makeCapturingQueue = () => {
 
 describe("Mailgun notification webhook handler", () => {
   it.effect(
-    "enqueues signature replay claim for ignored events without touching DeliveryFeedback on the HTTP request",
+    "claims signature synchronously for ignored events without enqueueing a worker job",
     () =>
       Effect.gen(function* testIgnoredEvent() {
         const claimedIds: string[] = [];
-        let recordCalls = 0;
         const { layer: queueLayer, queued } = makeCapturingQueue();
 
         const feedbackMock = Layer.mock(DeliveryFeedback, {
@@ -82,12 +84,6 @@ describe("Mailgun notification webhook handler", () => {
 
               return true;
             }),
-          record: () =>
-            Effect.sync(() => {
-              recordCalls += 1;
-
-              return Option.none();
-            }),
         });
 
         yield* receiveMailgunNotification(TARGET, "{}").pipe(
@@ -95,64 +91,40 @@ describe("Mailgun notification webhook handler", () => {
             Layer.mergeAll(
               makeConnectionsMock(),
               makeMailgunMock(Option.none()),
+              feedbackMock,
               queueLayer
             )
           )
         );
 
-        assert.strictEqual(claimedIds.length, 0);
-        assert.strictEqual(queued.length, 1);
-
-        const [job] = queued;
-        assert.strictEqual(job?._tag, "ProcessProviderFeedback");
-
-        if (job?._tag !== "ProcessProviderFeedback") {
-          return;
-        }
-
-        const feedbackJob = job;
-        assert.strictEqual(feedbackJob.items.length, 0);
-        assert.strictEqual(feedbackJob.additionalClaims?.length, 1);
-        assert.isTrue(
-          feedbackJob.additionalClaims?.[0]?.id.startsWith("mailgun-sig:")
-        );
-
-        yield* processProviderFeedback(feedbackJob).pipe(
-          asQueuedFor(feedbackJob),
-          Effect.provide(Layer.mergeAll(feedbackMock, unusedAlertPorts))
-        );
-
         assert.strictEqual(claimedIds.length, 1);
         assert.isTrue(claimedIds[0]?.startsWith("mailgun-sig:"));
-        assert.strictEqual(recordCalls, 0);
+        assert.strictEqual(queued.length, 0);
       })
   );
 
   it.effect(
-    "enqueues feedback + signature claim and passes additionalClaims to feedback.record in the worker",
+    "claims signature synchronously before enqueueing feedback without additionalClaims",
     () =>
-      Effect.gen(function* testFeedbackEventAtomicClaim() {
-        let claimMessageCalls = 0;
-        const recordedClaims: string[] = [];
+      Effect.gen(function* testFeedbackEventSyncClaim() {
+        const claimedIds: string[] = [];
         const recordedEventIds: string[] = [];
         const { layer: queueLayer, queued } = makeCapturingQueue();
 
         const feedbackMock = Layer.mock(DeliveryFeedback, {
-          claimMessage: () =>
+          claimMessage: (message) =>
             Effect.sync(() => {
-              claimMessageCalls += 1;
+              claimedIds.push(message.id);
 
               return true;
             }),
-          record: (message, _feedback, additionalClaims) =>
+          recordBatch: (items) =>
             Effect.sync(() => {
-              recordedEventIds.push(message.id);
-
-              for (const claim of additionalClaims ?? []) {
-                recordedClaims.push(claim.id);
+              for (const item of items) {
+                recordedEventIds.push(item.message.id);
               }
 
-              return Option.none();
+              return [];
             }),
         });
 
@@ -166,66 +138,96 @@ describe("Mailgun notification webhook handler", () => {
                   providerMessageId: "<msg-1@mg.example>",
                 })
               ),
+              feedbackMock,
               queueLayer
             )
           )
         );
 
+        assert.strictEqual(claimedIds.length, 1);
+        assert.isTrue(claimedIds[0]?.startsWith("mailgun-sig:"));
         assert.strictEqual(recordedEventIds.length, 0);
         assert.strictEqual(queued.length, 1);
 
         const [feedbackJob] = queued;
 
         if (feedbackJob?._tag !== "ProcessProviderFeedback") {
-          return;
+          return assert.fail("Expected ProcessProviderFeedback job");
         }
+
+        assert.isUndefined(feedbackJob.additionalClaims);
 
         yield* processProviderFeedback(feedbackJob).pipe(
           asQueuedFor(feedbackJob),
           Effect.provide(Layer.mergeAll(feedbackMock, unusedAlertPorts))
         );
 
-        assert.strictEqual(claimMessageCalls, 0);
         assert.deepStrictEqual(recordedEventIds, ["mailgun:mg-evt-1"]);
-        assert.strictEqual(recordedClaims.length, 1);
-        assert.isTrue(recordedClaims[0]?.startsWith("mailgun-sig:"));
       })
   );
 
   it.effect(
-    "does not commit the signature token before worker record fails transiently",
+    "drops duplicate signature replays before enqueueing and releases the claim when enqueue fails",
     () =>
-      Effect.gen(function* testTransientFailurePreservesSignature() {
-        const committedClaims = new Set<string>();
-        let attempts = 0;
-        const { layer: queueLayer, queued } = makeCapturingQueue();
+      Effect.gen(function* testReplayAndRelease() {
+        const claimed = new Set<string>();
+        const released: string[] = [];
+        let failEnqueue = true;
+
+        const queueLayer = Layer.succeed(Queue, {
+          enqueue: () =>
+            failEnqueue
+              ? Effect.die(new Error("transient queue failure"))
+              : Effect.void,
+        });
 
         const feedbackMock = Layer.mock(DeliveryFeedback, {
           claimMessage: (message) =>
             Effect.sync(() => {
-              if (committedClaims.has(message.id)) {
+              if (claimed.has(message.id)) {
                 return false;
               }
 
-              committedClaims.add(message.id);
+              claimed.add(message.id);
 
               return true;
             }),
-          record: (_message, _feedback, additionalClaims) =>
-            Effect.suspend(() => {
-              attempts += 1;
-
-              if (attempts === 1) {
-                return Effect.die(new Error("transient db error"));
-              }
-
-              for (const claim of additionalClaims ?? []) {
-                committedClaims.add(claim.id);
-              }
-
-              return Effect.succeed(Option.none());
+          releaseMessage: (id) =>
+            Effect.sync(() => {
+              released.push(id);
+              claimed.delete(id);
             }),
         });
+
+        const layer = Layer.mergeAll(
+          makeConnectionsMock(),
+          makeMailgunMock(
+            Option.some({
+              kind: "hard-bounce",
+              providerMessageId: "<msg-retry@mg.example>",
+            })
+          ),
+          feedbackMock,
+          queueLayer
+        );
+
+        const firstExit = yield* Effect.exit(
+          receiveMailgunNotification(TARGET, "{}").pipe(Effect.provide(layer))
+        );
+
+        assert.strictEqual(firstExit._tag, "Failure");
+        assert.strictEqual(released.length, 1);
+        assert.strictEqual(claimed.size, 0);
+
+        failEnqueue = false;
+
+        yield* receiveMailgunNotification(TARGET, "{}").pipe(
+          Effect.provide(layer)
+        );
+
+        assert.strictEqual(claimed.size, 1);
+
+        let replayEnqueues = 0;
 
         yield* receiveMailgunNotification(TARGET, "{}").pipe(
           Effect.provide(
@@ -234,39 +236,53 @@ describe("Mailgun notification webhook handler", () => {
               makeMailgunMock(
                 Option.some({
                   kind: "hard-bounce",
-                  providerMessageId: "<msg-retry@mg.example>",
+                  providerMessageId: "<msg-forged@mg.example>",
                 })
               ),
-              queueLayer
+              feedbackMock,
+              Layer.succeed(Queue, {
+                enqueue: () =>
+                  Effect.sync(() => {
+                    replayEnqueues += 1;
+                  }),
+              })
             )
           )
         );
 
-        const [feedbackJob] = queued;
+        assert.strictEqual(replayEnqueues, 0);
+      })
+  );
 
-        if (feedbackJob?._tag !== "ProcessProviderFeedback") {
-          return;
-        }
-
-        const workerLayer = Layer.mergeAll(feedbackMock, unusedAlertPorts);
-
-        const firstExit = yield* Effect.exit(
-          processProviderFeedback(feedbackJob).pipe(
-            asQueuedFor(feedbackJob),
-            Effect.provide(workerLayer)
-          )
+  it.effect(
+    "parseMailgunWebhookPayload populates expectedRecipient when present",
+    () =>
+      Effect.gen(function* parsesExpectedRecipient() {
+        const parsed = yield* parseMailgunWebhookPayload(
+          JSON.stringify({
+            "event-data": {
+              event: "failed",
+              id: "evt-recipient",
+              message: { headers: { "message-id": "<msg-r@mg.example>" } },
+              recipient: "  alice@example.com  ",
+              severity: "permanent",
+            },
+            signature: {
+              signature: "a".repeat(64),
+              timestamp: 1_760_000_000,
+              token: "tok-r",
+            },
+          })
         );
 
-        assert.strictEqual(firstExit._tag, "Failure");
-        assert.strictEqual(committedClaims.size, 0);
-
-        yield* processProviderFeedback(feedbackJob).pipe(
-          asQueuedFor(feedbackJob),
-          Effect.provide(workerLayer)
+        assert.deepStrictEqual(
+          parsed.feedback,
+          Option.some({
+            expectedRecipient: "alice@example.com",
+            kind: "hard-bounce",
+            providerMessageId: "msg-r@mg.example",
+          })
         );
-
-        assert.strictEqual(attempts, 2);
-        assert.strictEqual(committedClaims.size, 1);
       })
   );
 });

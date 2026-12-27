@@ -1433,7 +1433,21 @@ export const sesProviderLayer = Layer.effect(
                 Option.isSome(listed)
                   ? (listed.value.EmailIdentities ?? [])
                   : []
-              ).slice(0, MAX_INSPECTED_IDENTITIES);
+              )
+                .toSorted((left, right) => {
+                  const leftDomain = left.IdentityType === "DOMAIN" ? 0 : 1;
+                  const rightDomain = right.IdentityType === "DOMAIN" ? 0 : 1;
+
+                  if (leftDomain !== rightDomain) {
+                    return leftDomain - rightDomain;
+                  }
+
+                  const leftEnabled = left.SendingEnabled === true ? 0 : 1;
+                  const rightEnabled = right.SendingEnabled === true ? 0 : 1;
+
+                  return leftEnabled - rightEnabled;
+                })
+                .slice(0, MAX_INSPECTED_IDENTITIES);
 
               for (const candidate of candidates) {
                 const detail = yield* inspectIdentity(

@@ -451,11 +451,11 @@ export const makeRedisCacheInvalidationLayer = (
                   },
                 }).pipe(
                   Effect.timeoutOrElse({
-                    duration: Duration.millis(REDIS_COMMAND_TIMEOUT_MS),
+                    duration: Duration.millis(commandTimeoutMs),
                     orElse: () =>
                       Effect.fail(
                         new Error(
-                          `Redis Pub/Sub subscribe timed out after ${REDIS_COMMAND_TIMEOUT_MS}ms`
+                          `Redis Pub/Sub subscribe timed out after ${commandTimeoutMs}ms`
                         )
                       ),
                   }),

@@ -64,6 +64,8 @@ describe("ZeroBounce AddressVerifier adapter", () => {
         const rejectionPayloads = [
           { Credits: "-1" },
           { Error: "Invalid API Key" },
+          { Error: "", error: "Invalid API Key" },
+          { Error: "   ", error: "Invalid API Key" },
         ];
 
         for (const payload of rejectionPayloads) {

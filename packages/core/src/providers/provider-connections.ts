@@ -2527,6 +2527,12 @@ export const runSesBouncePreflight = (id: ProviderConnectionId) =>
   Effect.gen(function* runBouncePreflight() {
     yield* requireOrganizationNotSuspended;
     const user = yield* CurrentUser;
+
+    yield* consumeRateLimit(
+      `ses-bounce-preflight:user:${user.id}`,
+      SES_BOUNCE_PREFLIGHT_RULE
+    );
+
     const connections = yield* ProviderConnections;
     const ses = yield* SesProvider;
 
@@ -2545,11 +2551,6 @@ export const runSesBouncePreflight = (id: ProviderConnectionId) =>
     if (opened.provider !== "ses") {
       return yield* new ProviderConnectionNotFoundError();
     }
-
-    yield* consumeRateLimit(
-      `ses-bounce-preflight:user:${user.id}`,
-      SES_BOUNCE_PREFLIGHT_RULE
-    );
 
     const now = yield* DateTime.now;
 

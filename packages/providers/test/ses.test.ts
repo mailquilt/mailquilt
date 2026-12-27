@@ -1841,4 +1841,85 @@ describe("SES Provider caching and single-flight deduplication", () => {
         ]);
       })
   );
+
+  it.effect(
+    "prioritizes verified DOMAIN identities ahead of EMAIL_ADDRESS identities when inspecting more than 10",
+    () =>
+      Effect.gen(function* prioritizesDomainIdentities() {
+        const requestedIdentities: string[] = [];
+
+        const http = HttpClient.make((request) => {
+          if (request.url.endsWith("/v2/email/account")) {
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(ACCOUNT.body, {
+                  headers: { "content-type": "application/json" },
+                  status: 200,
+                })
+              )
+            );
+          }
+
+          if (request.url.includes("/v2/email/email-identities?PageSize=")) {
+            const emailIdentities = [
+              ...Array.from({ length: 12 }, (_, index) => ({
+                IdentityName: `user${index}@example.com`,
+                IdentityType: "EMAIL_ADDRESS",
+                SendingEnabled: true,
+              })),
+              {
+                IdentityName: "priority.example.com",
+                IdentityType: "DOMAIN",
+                SendingEnabled: true,
+              },
+            ];
+
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json({ EmailIdentities: emailIdentities })
+              )
+            );
+          }
+
+          const identityName = decodeURIComponent(
+            request.url.split("/v2/email/email-identities/")[1] ?? ""
+          );
+
+          requestedIdentities.push(identityName);
+
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                IdentityType:
+                  identityName === "priority.example.com"
+                    ? "DOMAIN"
+                    : "EMAIL_ADDRESS",
+                VerifiedForSendingStatus: true,
+              })
+            )
+          );
+        });
+
+        const sesLayer = sesProviderLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(AllowAllGuardLive)
+        );
+
+        const inspected = yield* Effect.gen(function* inspectAccount() {
+          const ses = yield* SesProvider;
+
+          return yield* ses.inspect(SETTINGS);
+        }).pipe(Effect.provide(sesLayer));
+
+        assert.strictEqual(requestedIdentities.length, 10);
+        assert.strictEqual(requestedIdentities[0], "priority.example.com");
+        assert.strictEqual(
+          inspected.identities[0]?.identity,
+          "priority.example.com"
+        );
+      })
+  );
 });

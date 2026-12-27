@@ -416,3 +416,24 @@ it.effect(
       assert.notInclude(transportFailed.detail, Redacted.value(TOKEN));
     })
 );
+
+it.effect(
+  "fails immediately with reason failed when findZone receives an unexpected HTTP 200 body",
+  () =>
+    Effect.gen(function* unexpectedZoneBody() {
+      const endpoint = yield* CloudflareDnsEndpoint;
+      const dns = yield* CloudflareDns;
+
+      yield* endpoint.enqueue([{ body: { unexpected: true }, status: 200 }]);
+
+      const error = yield* dns
+        .findZone(TOKEN, "mail.acme.example")
+        .pipe(Effect.flip);
+
+      assert.strictEqual(error.reason, "failed");
+      assert.include(error.detail, "unexpected zone list");
+
+      const calls = yield* endpoint.requests;
+      assert.strictEqual(calls.length, 1);
+    }).pipe(Effect.provide(DnsLive))
+);

@@ -891,4 +891,47 @@ describe(verifyLettermintWebhook, () => {
         assert.notStrictEqual(verifiedFirst.eventId, verifiedSecond.eventId);
       })
   );
+
+  it.effect(
+    "preserves /v1/domains 429 and 500 errors instead of masking them as /v1/routes 403",
+    () =>
+      Effect.gen(function* preservesDomainsStatus() {
+        for (const [domainStatus, expectedReason] of [
+          [429, "unavailable"],
+          [500, "failed"],
+        ] as const) {
+          const http = HttpClient.make((request) => {
+            if (request.url.endsWith("/v1/routes")) {
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response("Forbidden", { status: 403 })
+                )
+              );
+            }
+
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response("Unavailable", { status: domainStatus })
+              )
+            );
+          });
+
+          const layer = lettermintProviderLayer.pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+            Layer.provide(AllowLettermintGuard)
+          );
+
+          const error = yield* Effect.gen(function* runInspect() {
+            const lettermint = yield* LettermintProvider;
+
+            return yield* lettermint.inspect({ apiToken: TEST_TOKEN });
+          }).pipe(Effect.flip, Effect.provide(layer));
+
+          assert.strictEqual(error.reason, expectedReason);
+          assert.notInclude(error.detail, "rejected that API token");
+        }
+      })
+  );
 });

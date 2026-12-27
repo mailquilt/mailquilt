@@ -9,17 +9,16 @@ import {
   Redacted,
   Ref,
   Result,
-  Schema,
 } from "effect";
 import { KeyFormat, SecureRandom, Signature } from "effect/crypto";
 import { Base64 } from "effect/encoding";
 
-import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import { decodeUtf8, encodeUtf8 } from "../../shared/utf8.ts";
 import type { OutgoingEmail } from "../provider-port.ts";
 import type { SendDeferred } from "../send-errors.ts";
 import {
   InvalidSendGridWebhook,
+  parseSendGridWebhookPayload,
   SendGridProvider,
 } from "./sendgrid-provider.ts";
 import type {
@@ -29,7 +28,6 @@ import type {
   SendGridSettings,
   SendGridVerifyWebhookInput,
   VerifiedSendGridWebhook,
-  VerifiedSendGridWebhookItem,
 } from "./sendgrid-provider.ts";
 
 /** One email the recording SendGrid Provider was asked to send, with the settings it was given, and when by the `Clock`. */
@@ -69,22 +67,6 @@ const ASN1_SEQUENCE_TAG = 0x30;
 const ASN1_INTEGER_TAG = 0x02;
 
 const HIGH_BIT_MASK = 0x80;
-
-const SendGridEventItemSchema = Schema.Struct({
-  event: Schema.optionalKey(Schema.String),
-  sg_event_id: Schema.optionalKey(Schema.String),
-  sg_message_id: Schema.optionalKey(Schema.String),
-  status: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(Schema.String),
-});
-
-const SendGridEventBatchSchema = Schema.fromJsonString(
-  Schema.Array(SendGridEventItemSchema)
-);
-
-const decodeSendGridEventBatch = Schema.decodeUnknownOption(
-  SendGridEventBatchSchema
-);
 
 const concatBytes = (first: Uint8Array, second: Uint8Array) => {
   const combined = new Uint8Array(first.length + second.length);
@@ -210,43 +192,6 @@ const p1363SignatureToDer = (raw: Uint8Array) => {
   return der;
 };
 
-const mapSendGridEvent = (item: typeof SendGridEventItemSchema.Type) => {
-  const eventId = item.sg_event_id?.trim() ?? "";
-  const rawMessageId = item.sg_message_id?.trim() ?? "";
-  const providerMessageId = rawMessageId.split(".")[0]?.trim() ?? "";
-
-  if (eventId.length === 0 || providerMessageId.length === 0) {
-    return Option.none<VerifiedSendGridWebhookItem>();
-  }
-
-  const event = item.event?.trim().toLowerCase();
-
-  let kind: ProviderFeedback["kind"] | undefined;
-
-  if (event === "spamreport") {
-    kind = "complaint";
-  } else if (event === "dropped") {
-    kind = "hard-bounce";
-  } else if (event === "bounce") {
-    const bounceType = item.type?.trim().toLowerCase();
-    const status = item.status?.trim() ?? "";
-
-    kind =
-      bounceType === "blocked" || status.startsWith("4")
-        ? "soft-bounce"
-        : "hard-bounce";
-  }
-
-  if (kind === undefined) {
-    return Option.none<VerifiedSendGridWebhookItem>();
-  }
-
-  return Option.some<VerifiedSendGridWebhookItem>({
-    eventId,
-    feedback: { kind, providerMessageId },
-  });
-};
-
 const verifyWebhookWithEffectCrypto = (
   signature: Signature.Signature["Service"],
   input: SendGridVerifyWebhookInput
@@ -343,23 +288,9 @@ const verifyWebhookWithEffectCrypto = (
       });
     }
 
-    const decoded = decodeSendGridEventBatch(decodeUtf8(input.rawBodyBytes));
-
-    if (Option.isNone(decoded)) {
-      return yield* new InvalidSendGridWebhook({
-        detail: "SendGrid webhook payload is not a valid JSON event array.",
-      });
-    }
-
-    const items: VerifiedSendGridWebhookItem[] = [];
-
-    for (const entry of decoded.value) {
-      const mapped = mapSendGridEvent(entry);
-
-      if (Option.isSome(mapped)) {
-        items.push(mapped.value);
-      }
-    }
+    const items = yield* parseSendGridWebhookPayload(
+      decodeUtf8(input.rawBodyBytes)
+    );
 
     return {
       items,

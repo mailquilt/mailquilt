@@ -39,4 +39,13 @@ describe("failure detail formatting", () => {
     assert.strictEqual(result, `${"a".repeat(MAX_FAILURE_DETAIL_LENGTH - 2)}…`);
     assert.isTrue(result.isWellFormed());
   });
+
+  it("redacts longer secrets before shorter substrings", () => {
+    const result = formatFailureDetail("auth failed for abcdef", "fallback", [
+      "abc",
+      "abcdef",
+    ]);
+
+    assert.strictEqual(result, "auth failed for [redacted]");
+  });
 });
