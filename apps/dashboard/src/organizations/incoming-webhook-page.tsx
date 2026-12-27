@@ -1014,7 +1014,7 @@ const SampleViewerBody = ({
         className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto bg-kumo-elevated"
       >
         {sampleEntries.length === 0 ? (
-          <pre className="mq-inline-mono px-4 py-3 whitespace-pre-wrap text-kumo-default">
+          <pre className="mq-inline-mono max-w-full min-w-0 overflow-x-auto px-4 py-3 whitespace-pre-wrap text-kumo-default">
             {JSON.stringify(activeSample?.payload ?? {}, null, 2)}
           </pre>
         ) : (

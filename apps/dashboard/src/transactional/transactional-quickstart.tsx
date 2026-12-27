@@ -345,7 +345,7 @@ const TransactionalCurlBlock = ({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-kumo-subtle">cURL</span>
         <div className="flex items-center gap-2">
@@ -374,7 +374,7 @@ const TransactionalCurlBlock = ({
         </div>
       </div>
 
-      <pre className="overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre text-kumo-strong">
+      <pre className="max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre text-kumo-strong">
         <code>{curl}</code>
       </pre>
 
@@ -934,7 +934,7 @@ export const TransactionalQuickstartCard = ({
       sentTest={sentTest}
     />
 
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
           Send via HTTP API
@@ -984,7 +984,7 @@ export const TransactionalQuickstartDialog = ({
     open={open}
     title="API quickstart"
   >
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <TransactionalCurlBlock
         defaultFromEmail={defaultFromEmail}
         organizationId={organizationId}

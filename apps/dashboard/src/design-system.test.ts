@@ -26,8 +26,14 @@ const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
 const KUMO_INPUT_TAG_START = /<Input(?=\s|>)/gu;
 const BUTTON_TAG_START = /<(?:Button|BusyButton|LinkButton)(?=\s|>)/gu;
 const DROPDOWN_ITEM_START = /<DropdownMenu\.Item(?=\s|>)/gu;
+const PRE_TAG_START = /<pre(?=\s|>)/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
 const RENDER_PROP = /\brender\s*=/u;
+const MIN_W_0 = /\bmin-w-0\b/u;
+const MAX_W_FULL = /\bmax-w-full\b/u;
+
+const PRE_OVERFLOW_CONTAINMENT =
+  /\b(?:overflow-x-auto|overflow-auto|overflow-hidden)\b/u;
 
 const SMALL_INPUT_SIZE =
   /\bsize\s*=\s*(?:"(?:sm|xs)"|'(?:sm|xs)'|\{\s*["'](?:sm|xs)["']\s*\})/u;
@@ -44,6 +50,11 @@ const PIXEL_WIDTH_MEDIA_QUERY =
 
 const POPUP_ABOVE_DIALOG_RULE =
   /:has\((?<selectors>[^)]*)\)\s*\[data-base-ui-portal\]\s*>\s*\[data-side\]\[data-align\]\s*\{\s*z-index:\s*62;/gu;
+
+const DIALOG_SCROLL_CONTENT_RULE =
+  /\[role="presentation"\]:has\(\s*>\s*\.mq-dialog-body\s*\)\s*\{(?<body>[^{}]*)\}/gu;
+
+const DIALOG_BODY_RULE = /\.mq-dialog-body\s*\{(?<body>[^{}]*)\}/gu;
 
 const MOBILE_INSPECTOR_Z_INDEX =
   /\.mq-auto-inspector\s*\{[^}]*position:\s*fixed;[^}]*z-index:\s*(?<zIndex>\d+);/gu;
@@ -355,6 +366,56 @@ describe("Dashboard design-system invariants", () => {
         checked += 1;
 
         if (!MAX_SM_JUSTIFY_CENTER.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("constrains Kumo LayerDialog ScrollArea.Content and .mq-dialog-body horizontally so wide children never clip dialog edges", () => {
+    const stylesCss = readFileSync(
+      path.join(SRC_DIR, "styles.css"),
+      "utf-8"
+    ).replaceAll(CSS_COMMENTS, "");
+
+    const scrollContentBodies = [
+      ...stylesCss.matchAll(DIALOG_SCROLL_CONTENT_RULE),
+    ]
+      .map((match) => match.groups?.body ?? "")
+      .join("\n");
+
+    expect(scrollContentBodies).toContain("width: 100%");
+    expect(scrollContentBodies).toContain("min-width: 0 !important");
+    expect(scrollContentBodies).toContain("max-width: 100%");
+
+    const dialogBodyRules = [...stylesCss.matchAll(DIALOG_BODY_RULE)]
+      .map((match) => match.groups?.body ?? "")
+      .join("\n");
+
+    expect(dialogBodyRules).toContain("min-width: 0");
+    expect(dialogBodyRules).toContain("max-width: 100%");
+  });
+
+  it("bounds every <pre> block with min-w-0, max-w-full, and horizontal overflow containment", () => {
+    const violations: string[] = [];
+    let checked = 0;
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, PRE_TAG_START)) {
+        checked += 1;
+
+        if (
+          !(
+            MIN_W_0.test(tag) &&
+            MAX_W_FULL.test(tag) &&
+            PRE_OVERFLOW_CONTAINMENT.test(tag)
+          )
+        ) {
           violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
         }
       }

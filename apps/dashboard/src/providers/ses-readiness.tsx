@@ -661,7 +661,7 @@ export const SesProductionReadinessCard = ({
             <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
               Preview 5-part AWS brief (for another region)
             </summary>
-            <div className="mt-3 flex flex-col gap-3">
+            <div className="mt-3 flex min-w-0 flex-col gap-3">
               <p className="text-sm text-pretty text-kumo-subtle">
                 Production access is already active in {connection.ses.region}.
                 If you request access in another AWS region, switch AWS’s
@@ -669,7 +669,7 @@ export const SesProductionReadinessCard = ({
                 not need VDM, and allow up to 96 hours for review.
               </p>
               {briefActions}
-              <pre className="overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+              <pre className="max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
                 {template}
               </pre>
             </div>
@@ -696,7 +696,7 @@ export const SesProductionReadinessCard = ({
               <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
                 Preview 5-part AWS brief
               </summary>
-              <pre className="mt-3 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+              <pre className="mt-3 max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
                 {template}
               </pre>
             </details>

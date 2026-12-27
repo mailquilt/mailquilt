@@ -992,7 +992,7 @@ const SesSandboxBanner = ({
             })}
           </fieldset>
         ) : null}
-        <pre className="mt-3 overflow-x-auto rounded-lg border border-(--mq-warning-border) bg-kumo-base p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+        <pre className="mt-3 max-w-full min-w-0 overflow-x-auto rounded-lg border border-(--mq-warning-border) bg-kumo-base p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
           {template}
         </pre>
       </details>
