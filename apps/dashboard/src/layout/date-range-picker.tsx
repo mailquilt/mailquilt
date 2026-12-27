@@ -546,7 +546,7 @@ export const DateRangePicker = ({
   });
 
   const triggerClasses = [
-    "mq-picker-button inline-flex h-9 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11 max-sm:w-full max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base",
+    "mq-picker-button inline-flex h-9 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11 max-sm:w-full max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg",
     triggerClassName ?? "",
   ]
     .filter(Boolean)
@@ -611,45 +611,50 @@ export const DateRangePicker = ({
           <Popover.Positioner align={align} side="bottom" sideOffset={6}>
             <Popover.Popup
               aria-label={label}
-              className="w-[428px] max-w-[calc(100vw-2rem)] overflow-hidden p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+              className="flex max-h-[min(32rem,var(--available-height))] w-[428px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+              finalFocus={() => resolveFinalFocus(triggerRef.current)}
             >
-              <div className="flex">
-                <fieldset
-                  aria-label="Quick ranges"
-                  className="m-0 flex w-[152px] shrink-0 flex-col gap-0.5 border-0 border-r border-kumo-hairline p-2"
-                >
-                  {DATE_RANGE_PRESETS.map((item) => {
-                    const active = draftPreset === item.id;
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <div className="flex">
+                  <fieldset
+                    aria-label="Quick ranges"
+                    className="m-0 flex w-[152px] shrink-0 flex-col gap-0.5 border-0 border-r border-kumo-hairline p-2"
+                  >
+                    {DATE_RANGE_PRESETS.map((item) => {
+                      const active = draftPreset === item.id;
 
-                    return (
-                      <button
-                        aria-pressed={active}
-                        className={[
-                          "flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm",
-                          active
-                            ? "bg-kumo-tint font-medium text-kumo-strong ring-1 ring-kumo-line ring-inset"
-                            : "text-kumo-default hover:bg-kumo-tint hover:text-kumo-strong",
-                        ].join(" ")}
-                        key={item.id}
-                        onClick={() => handleSelectPreset(item.id)}
-                        type="button"
-                      >
-                        <span className="truncate">{item.label}</span>
-                        {active ? (
-                          <CheckIcon
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 text-kumo-strong"
-                          />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </fieldset>
+                      return (
+                        <button
+                          aria-pressed={active}
+                          className={[
+                            "flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm",
+                            active
+                              ? "bg-kumo-tint font-medium text-kumo-strong ring-1 ring-kumo-line ring-inset"
+                              : "text-kumo-default hover:bg-kumo-tint hover:text-kumo-strong",
+                          ].join(" ")}
+                          key={item.id}
+                          onClick={() => handleSelectPreset(item.id)}
+                          type="button"
+                        >
+                          <span className="truncate">{item.label}</span>
+                          {active ? (
+                            <CheckIcon
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 text-kumo-strong"
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </fieldset>
 
-                <div className="flex flex-1 justify-center p-3">{calendar}</div>
+                  <div className="flex flex-1 justify-center p-3">
+                    {calendar}
+                  </div>
+                </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-base px-3 py-2.5">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-base px-3 py-2.5">
                 <span
                   className="min-w-0 truncate text-xs text-kumo-subtle tabular-nums"
                   title={summaryText}

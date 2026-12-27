@@ -10,6 +10,7 @@ import { SqlClient } from "effect/sql";
 import {
   clientWithCookie,
   signedInClient,
+  signedInPerson,
   uniqueEmail,
   uniqueIp,
 } from "./accounts.ts";
@@ -283,7 +284,8 @@ layer(TestApp, { timeout: 60_000 })(
       "supports custom from/to historical ranges, upper-bound filtering, historical growthRate baseline, non-UTC tz bucketing, and 400 rejections",
       () =>
         Effect.gen(function* testCustomRangeAndTimezone() {
-          const client = yield* signedInClient;
+          const cookie = yield* signedInPerson;
+          const client = yield* clientWithCookie(cookie);
           const fetch = yield* AppFetch;
           const sql = yield* SqlClient.SqlClient;
 
@@ -522,11 +524,52 @@ layer(TestApp, { timeout: 60_000 })(
 
           const badTzRes = yield* Effect.promise(() =>
             fetch(
-              `${APP_URL}/api/organizations/${org.id}/analytics/growth?tz=Mars%2FOlympus_Mons`
+              `${APP_URL}/api/organizations/${org.id}/analytics/growth?tz=Mars%2FOlympus_Mons`,
+              { headers: { cookie } }
             )
           );
 
           assert.strictEqual(badTzRes.status, 400);
+
+          const icuOnlyTzRes = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/api/organizations/${org.id}/analytics/growth?tz=US%2FPacific-New`,
+              { headers: { cookie } }
+            )
+          );
+
+          assert.strictEqual(icuOnlyTzRes.status, 400);
+
+          const icuOnlyTzErr = yield* client.analytics
+            .growth({
+              params: { organizationId: org.id },
+              query: { tz: "US/Pacific-New" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(icuOnlyTzErr._tag, "InvalidGrowthAnalyticsRange");
+
+          const lowerCaseTzRes = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/api/organizations/${org.id}/analytics/growth?from=${windowStart}&to=${windowEnd}&tz=asia%2Fkolkata`,
+              { headers: { cookie } }
+            )
+          );
+
+          assert.strictEqual(lowerCaseTzRes.status, 200);
+
+          const lowerCaseIst = yield* client.analytics.growth({
+            params: { organizationId: org.id },
+            query: { from: windowStart, to: windowEnd, tz: "asia/kolkata" },
+          });
+
+          assert.strictEqual(lowerCaseIst.timeZone, "Asia/Kolkata");
+          assert.strictEqual(lowerCaseIst.summary.newContacts, 2);
+          assert.strictEqual(
+            lowerCaseIst.growthSeries.find((b) => b.date === nextBoundaryDay)
+              ?.newContacts,
+            1
+          );
         })
     );
 

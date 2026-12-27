@@ -3,6 +3,7 @@ import type {
   GrowthAnalytics,
   GrowthAnalyticsWindowParam,
   IanaTimeZone,
+  InvalidGrowthAnalyticsRange,
   ListId,
   ListNotFound,
   ResolvedGrowthAnalyticsRange,
@@ -39,7 +40,11 @@ export class GrowthAnalyticsPort extends Context.Service<
      */
     readonly getGrowthAnalytics: (
       query: GrowthAnalyticsRepositoryQuery
-    ) => Effect.Effect<GrowthAnalytics, ListNotFound, CurrentOrganization>;
+    ) => Effect.Effect<
+      GrowthAnalytics,
+      InvalidGrowthAnalyticsRange | ListNotFound,
+      CurrentOrganization
+    >;
   }
 >()("@repo/core/GrowthAnalyticsPort") {}
 
