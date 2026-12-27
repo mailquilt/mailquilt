@@ -1215,12 +1215,13 @@ export const OutboundWebhooksLive = Layer.effect(
                   );
 
                   if (input.expectedUpdatedAt !== undefined) {
+                    const expectedUpdatedIso = DateTime.formatIso(
+                      input.expectedUpdatedAt
+                    );
+
                     const pendingGuard = or(
                       ne(outboundWebhookDeliveries.status, "pending"),
-                      eq(
-                        outboundWebhookDeliveries.updatedAt,
-                        DateTime.toDateUtc(input.expectedUpdatedAt)
-                      )
+                      sql`date_trunc('milliseconds', ${outboundWebhookDeliveries.updatedAt}) = date_trunc('milliseconds', ${expectedUpdatedIso}::timestamptz)`
                     );
 
                     if (pendingGuard !== undefined) {
@@ -1401,7 +1402,7 @@ export const OutboundWebhooksLive = Layer.effect(
                     nextRetryAt: null,
                     responseSnippet: null,
                     status: "pending",
-                    updatedAt: sql`now()`,
+                    updatedAt: sql`greatest(now(), ${outboundWebhookDeliveries.updatedAt} + interval '1 millisecond')`,
                   })
                   .where(
                     and(
