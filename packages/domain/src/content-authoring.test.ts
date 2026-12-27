@@ -444,4 +444,20 @@ describe(analyzeEmailPreflight, () => {
     assert.isFalse(codes.has("malformed_url"));
     assert.strictEqual(report.summary.linkCount, 3);
   });
+
+  it("treats Liquid control-tag hrefs as dynamic links without false malformed-URL errors", () => {
+    const report = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: [
+        '<p><a href="{% if vip %}https://vip.example{% else %}https://std.example{% endif %}">Portal</a></p>',
+        '<p><a href="http://example.com/{% if vip %}vip{% endif %}">Legacy</a></p>',
+      ].join("\n"),
+      preheader: "Update",
+      subject: "Quick update",
+    });
+
+    const codes = new Set(report.issues.map((item) => item.code));
+    assert.isFalse(codes.has("malformed_url"));
+    assert.isTrue(codes.has("insecure_http_link"));
+  });
 });

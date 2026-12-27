@@ -992,9 +992,7 @@ describe("campaign sending and resume reliability", () => {
             fields: testCase.fields,
           };
 
-          let expectedBody = testCase.html.includes("{{")
-            ? renderMergeTagsHtml(testCase.html, mergeContext)
-            : testCase.html;
+          let expectedBody = renderMergeTagsHtml(testCase.html, mergeContext);
 
           const expectedText = withFooterText(plainTextOf(expectedBody), {
             addressLine,

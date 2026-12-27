@@ -23,6 +23,7 @@ import {
   ContactIdSchema,
   evaluateDeliveryHealth,
   evaluateSampleHealth,
+  hasLiquidSyntax,
   normalizeSenderName,
   ProviderConnectionIdSchema,
   resolveRecipientLocale,
@@ -391,6 +392,19 @@ const isWaitingOnSampleOrWarmupHold = (locked: {
   (locked.sampleSize !== null &&
     locked.sampleEvaluatedAt === null &&
     locked.sampleEvaluateAt !== null);
+
+/**
+ * Returns `true` when any Campaign content field uses Liquid syntax and a
+ * dispatch batch must load `contact_field_values`.
+ */
+export const campaignNeedsContactFields = (campaign: {
+  readonly html: string;
+  readonly preheader: string | null;
+  readonly subject: string;
+}) =>
+  hasLiquidSyntax(campaign.html) ||
+  hasLiquidSyntax(campaign.subject) ||
+  (campaign.preheader !== null && hasLiquidSyntax(campaign.preheader));
 
 export const makeCampaignDispatchMethods = (deps: {
   readonly db: EffectPgDatabase;
@@ -1173,10 +1187,7 @@ export const makeCampaignDispatchMethods = (deps: {
           .orderBy(asc(campaignRecipients.contactId));
 
         const needsContactFields =
-          recipients.length > 0 &&
-          (campaign.html.includes("{{") ||
-            campaign.subject.includes("{{") ||
-            (campaign.preheader?.includes("{{") ?? false));
+          recipients.length > 0 && campaignNeedsContactFields(campaign);
 
         const fieldsByContact = needsContactFields
           ? groupContactFieldValuesByContact(

@@ -7,6 +7,7 @@ import {
   scanHtmlOpenTags,
 } from "../shared/html-scan.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { hasLiquidSyntax } from "./merge-tags.ts";
 
 const MAX_UTM_VALUE_LENGTH = 128;
 
@@ -198,8 +199,7 @@ const parseEligibleHttpUrl = (
   if (
     trimmed.length === 0 ||
     !HTTP_PREFIX.test(trimmed) ||
-    trimmed.includes("{{") ||
-    trimmed.includes("{%")
+    hasLiquidSyntax(trimmed)
   ) {
     return null;
   }

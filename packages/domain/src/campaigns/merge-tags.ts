@@ -76,6 +76,13 @@ const TEXT_LIMITS: MergeTagLimits = {
   maxSubstitutions: MAX_MERGE_TAG_SUBSTITUTIONS,
 };
 
+/**
+ * Returns `true` when `template` contains Liquid output (`{{`) or control-tag
+ * (`{%`) delimiters.
+ */
+export const hasLiquidSyntax = (template: string) =>
+  template.includes("{{") || template.includes("{%");
+
 const usesLiquidProgramPath = (template: string) =>
   template.includes("{%") ||
   template.includes("{{-") ||
@@ -268,7 +275,7 @@ const renderMergeTags = (
   limits: MergeTagLimits,
   trackHtmlState = false
 ) => {
-  if (!template.includes("{{") && !template.includes("{%")) {
+  if (!hasLiquidSyntax(template)) {
     return template;
   }
 
@@ -360,7 +367,7 @@ export interface CompiledHtmlMergeTemplate {
  * per-recipient rendering avoids re-scanning HTML5 states and tag syntax.
  */
 export const compileHtmlMergeTags = (template: string) => {
-  if (!template.includes("{{") && !template.includes("{%")) {
+  if (!hasLiquidSyntax(template)) {
     return {
       hasLiquid: false,
       stateInvariant: true,
@@ -544,7 +551,7 @@ export interface CompiledTextMergeTemplate {
 }
 
 const compilePlainMergeTags = (template: string) => {
-  if (!template.includes("{{") && !template.includes("{%")) {
+  if (!hasLiquidSyntax(template)) {
     return { hasLiquid: false, tags: [] };
   }
 

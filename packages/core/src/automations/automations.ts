@@ -15,6 +15,7 @@ import {
   AutomationArchived,
   AutomationInvalidDefinition,
   AutomationNotPublishable,
+  hasLiquidSyntax,
   MAX_AUTOMATION_STEPS,
   MAX_TEMPLATE_CONTENT_BYTES,
   normalizePreheaderText,
@@ -641,9 +642,7 @@ export const sendAutomationStepTest = (
       fields: {},
     };
 
-    const renderedBody = rawHtml.includes("{{")
-      ? renderMergeTagsHtml(rawHtml, mergeContext)
-      : rawHtml;
+    const renderedBody = renderMergeTagsHtml(rawHtml, mergeContext);
 
     const renderedSubject = renderMergeTagsSubject(rawSubject, mergeContext);
 
@@ -1108,10 +1107,10 @@ const executeSendStep = (
           automationId: run.automationId,
           contactId: run.contactId,
           loadContactFields:
-            step.html.includes("{{") ||
-            step.subject.includes("{{") ||
-            (step.preheader?.includes("{{") ?? false) ||
-            (step.text?.includes("{{") ?? false),
+            hasLiquidSyntax(step.html) ||
+            hasLiquidSyntax(step.subject) ||
+            (step.preheader !== null && hasLiquidSyntax(step.preheader)) ||
+            (step.text !== null && hasLiquidSyntax(step.text)),
           runId: run.runId,
           stepId: step.id,
           trigger: run.trigger,

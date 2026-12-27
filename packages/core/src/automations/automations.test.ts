@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  Automation,
   AutomationIdSchema,
   AutomationRunIdSchema,
   AutomationVersionIdSchema,
   ContactIdSchema,
+  Organization,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   SendFailed,
@@ -29,6 +31,7 @@ import {
   PublicPagesUrl,
   PublicUrl,
 } from "../instance/instance-config.ts";
+import { CurrentMembership } from "../organizations/current-membership.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
 import { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
@@ -40,12 +43,13 @@ import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { Scheduler } from "../queue/scheduler.ts";
+import { makeRateLimiterMemoryLive } from "../security/rate-limiter.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
 import { SendingDomains } from "../sending-domains/sending-domains.ts";
 import { AdvanceAutomationRun } from "./advance-automation-run.ts";
 import { Automations } from "./automations-port.ts";
 import type { LoadedAutomationRun } from "./automations-port.ts";
-import { advanceAutomationRun } from "./automations.ts";
+import { advanceAutomationRun, sendAutomationStepTest } from "./automations.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const AUTOMATION_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
@@ -796,6 +800,292 @@ describe("advanceAutomationRun retry semantics", () => {
         assert.isTrue(sawLoadContactFields);
         assert.include(sentText, "Hi Ada & Co <VIP>!");
         assert.notInclude(sentText, "{{");
+      })
+  );
+
+  it.effect.each([
+    {
+      expected: true,
+      field: "html",
+      html: "<p>{% if event.vip %}VIP{% else %}Standard{% endif %}</p>",
+      preheader: null,
+      subject: "Static subject",
+      text: "Static text",
+    },
+    {
+      expected: true,
+      field: "subject",
+      html: "<p>Static HTML</p>",
+      preheader: null,
+      subject: "{% if event.vip %}VIP update{% else %}Update{% endif %}",
+      text: "Static text",
+    },
+    {
+      expected: true,
+      field: "preheader",
+      html: "<p>Static HTML</p>",
+      preheader: "{% if event.vip %}VIP preview{% else %}Preview{% endif %}",
+      subject: "Static subject",
+      text: "Static text",
+    },
+    {
+      expected: true,
+      field: "text",
+      html: "<p>Static HTML</p>",
+      preheader: null,
+      subject: "Static subject",
+      text: "{% if event.vip %}VIP text{% else %}Text{% endif %}",
+    },
+    {
+      expected: false,
+      field: "none",
+      html: "<p>Static HTML</p>",
+      preheader: "Static preview",
+      subject: "Static subject",
+      text: "Static text",
+    },
+  ])(
+    "sets loadContactFields=$expected when only $field contains Liquid control tags",
+    ({ expected, html, preheader, subject, text }) =>
+      Effect.gen(function* testLiquidControlTagFieldLoading() {
+        let sawLoadContactFields: boolean | undefined;
+
+        const run = {
+          ...makeRun(),
+          steps: [
+            {
+              document: null,
+              fromEmail: "news@acme.example",
+              fromName: "Acme",
+              html,
+              id: SEND_STEP_ID,
+              kind: "send" as const,
+              nextStepId: null,
+              preheader,
+              providerConnectionId: CONNECTION_ID,
+              replyTo: null,
+              subject,
+              text,
+              trackClicks: false,
+              trackOpens: false,
+            },
+          ],
+        } satisfies LoadedAutomationRun;
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: (input) => {
+            sawLoadContactFields = input.loadContactFields;
+
+            return Effect.succeed({
+              _tag: "claimed" as const,
+              contactEmail: "ada@example.com",
+              contactFields: {},
+              organizationName: "Acme",
+              postalAddress: "123 Main St",
+              trackingDomain: null,
+              trackingDomainVerifiedAt: null,
+            });
+          },
+          loadRun: () => Effect.succeed(Option.some(run)),
+          preflightSendStep: () => Effect.succeed({ _tag: "ready" as const }),
+          recordSendStepSent: () => Effect.succeed(true),
+        });
+
+        const sesLayer = Layer.mock(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.none()),
+          send: () => Effect.succeed({ messageId: "msg-control-tags" }),
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer))
+        );
+
+        assert.strictEqual(sawLoadContactFields, expected);
+      })
+  );
+
+  it.effect(
+    "renders Liquid control tags in HTML when sending an automation step test email",
+    () =>
+      Effect.gen(function* testAutomationStepTestControlTags() {
+        let sentHtml = "";
+
+        const now = yield* DateTime.now;
+
+        const automationsLayer = Layer.mock(Automations, {
+          get: () =>
+            Effect.succeed(
+              new Automation({
+                createdAt: now,
+                draftDefinition: {
+                  entryStepId: SEND_STEP_ID,
+                  goal: null,
+                  steps: [
+                    {
+                      document: null,
+                      fromEmail: "news@acme.example",
+                      fromName: "Acme",
+                      html: "<p>{% if event.vip %}VIP body{% else %}Standard body{% endif %}</p>",
+                      id: SEND_STEP_ID,
+                      kind: "send",
+                      nextStepId: null,
+                      preheader: null,
+                      providerConnectionId: CONNECTION_ID,
+                      replyTo: null,
+                      subject: "Test control tags",
+                      text: null,
+                      trackClicks: false,
+                      trackOpens: false,
+                    },
+                  ],
+                  trigger: {
+                    eventName: "signed_up",
+                    kind: "event_recorded",
+                    reEntry: "once",
+                  },
+                },
+                id: AUTOMATION_ID,
+                name: "Test automation",
+                providerConnectionId: CONNECTION_ID,
+                publishedVersion: null,
+                publishedVersionId: null,
+                status: "draft",
+                updatedAt: now,
+              })
+            ),
+        });
+
+        const sesLayer = Layer.mock(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.none()),
+          send: (_settings, email) => {
+            sentHtml = email.html ?? "";
+
+            return Effect.succeed({ messageId: "msg-test-control-tags" });
+          },
+        });
+
+        const orgLayer = Layer.mock(Organizations, {
+          current: Effect.succeed(
+            new Organization({
+              brandKit: null,
+              id: ORG_ID,
+              legalFooter: null,
+              name: "Acme",
+              onboardingGoal: null,
+              ownBillingAccount: false,
+              postalAddress: "123 Main St",
+              publicArchiveDescription: null,
+              publicArchiveEnabled: false,
+              publicArchiveSlug: null,
+              publicArchiveTitle: null,
+              recipientLocale: "en",
+              role: "owner",
+              suspendedAt: null,
+              suspendedReason: null,
+              trackingDomain: null,
+              trackingDomainLastCheck: null,
+              trackingDomainVerifiedAt: null,
+              transactionalBodyRetentionDays: 30,
+            })
+          ),
+          isSuspended: Effect.succeed(false),
+        });
+
+        const dnsLayer = Dns.layerStatic({
+          records: {
+            "_dmarc.acme.example": [
+              Dns.makeRecordUnsafe("TXT", { chunks: ["v=DMARC1; p=reject"] }),
+            ],
+            "acme.example": [
+              Dns.makeRecordUnsafe("TXT", {
+                chunks: ["v=spf1 include:_spf.acme.example -all"],
+              }),
+            ],
+            "s1._domainkey.acme.example": [
+              Dns.makeRecordUnsafe("TXT", {
+                chunks: ["v=DKIM1; k=rsa; p=MIGfMA0"],
+              }),
+            ],
+          },
+        });
+
+        const domainsLayer = Layer.mock(SendingDomains, {
+          find: () =>
+            Effect.succeed(
+              Option.some({
+                check: {
+                  checkedAt: now,
+                  dkim: [
+                    {
+                      name: "s1._domainkey.acme.example",
+                      problem: null,
+                      selector: "s1",
+                      status: "pass" as const,
+                    },
+                  ],
+                  dmarc: {
+                    name: "_dmarc.acme.example",
+                    policy: "reject",
+                    problem: null,
+                    record: "v=DMARC1; p=reject",
+                    status: "pass" as const,
+                  },
+                  dnsHost: "cloudflare" as const,
+                  dnsZoneApex: "acme.example",
+                  returnPath: null,
+                  spf: {
+                    name: "acme.example",
+                    problem: null,
+                    record: "v=spf1 include:_spf.acme.example -all",
+                    status: "pass" as const,
+                  },
+                  status: "ready" as const,
+                },
+                createdAt: now,
+                dkimSelectors: ["s1"] as const,
+                domain: "acme.example",
+                id: SendingDomainIdSchema.make(
+                  "sdm_01h455vb4pex5vsknk084sn02q"
+                ),
+                returnPath: null,
+              })
+            ),
+          saveCheck: (_id, check) =>
+            Effect.succeed({
+              check,
+              createdAt: now,
+              dkimSelectors: ["s1"] as const,
+              domain: "acme.example",
+              id: SendingDomainIdSchema.make("sdm_01h455vb4pex5vsknk084sn02q"),
+              returnPath: null,
+            }),
+        });
+
+        const testLayers = Layer.mergeAll(
+          baseLayers(automationsLayer, sesLayer),
+          dnsLayer,
+          domainsLayer,
+          orgLayer,
+          Layer.succeed(CurrentMembership, { actor: "member", role: "owner" }),
+          makeRateLimiterMemoryLive()
+        );
+
+        yield* sendAutomationStepTest(AUTOMATION_ID, {
+          eventProperties: { vip: true },
+          stepId: SEND_STEP_ID,
+          to: "ada@example.com",
+        }).pipe(Effect.provide(testLayers));
+
+        assert.include(sentHtml, "VIP body");
+        assert.notInclude(sentHtml, "Standard body");
+        assert.notInclude(sentHtml, "{%");
       })
   );
 });
