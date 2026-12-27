@@ -430,7 +430,6 @@ export const ScheduleCampaignDialog = ({
             autoComplete="off"
             className={`w-full ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
             error={alertOf(timeMessage, attempt)}
-            inputMode="numeric"
             label="Time (24-hour)"
             onChange={(event) => {
               setTime(event.target.value);

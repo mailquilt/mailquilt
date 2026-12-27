@@ -36,6 +36,7 @@ export const SignUpForm = ({
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [socialPending, setSocialPending] = useState(false);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const turnstileRef = useRef<HTMLDivElement>(null);
@@ -106,11 +107,14 @@ export const SignUpForm = ({
         <SocialButtons
           callbackURL="/"
           compact
+          disabled={signUp.isPending}
           errorCallbackURL="/sign-in"
+          onPendingChange={setSocialPending}
           onRequireTurnstile={requireTurnstile}
           onResetTurnstile={resetTurnstile}
           onStart={() => {
             signUp.reset();
+            setTurnstileToken(null);
           }}
           providers={socialProviders}
           turnstileSiteKey={turnstileSiteKey}
@@ -133,14 +137,21 @@ export const SignUpForm = ({
         busy={signUp.isPending}
         busyLabel="Creating account…"
         compact
+        disabled={socialPending}
         onSubmit={(account) => {
+          if (socialPending) {
+            return;
+          }
+
           if (turnstileSiteKey && !turnstileToken) {
             requireTurnstile();
 
             return;
           }
 
-          signUp.mutate({ account, token: turnstileToken });
+          const token = turnstileToken;
+          setTurnstileToken(null);
+          signUp.mutate({ account, token });
         }}
         problem={problem}
         submitLabel={hosted ? "Start 14-day free trial" : "Create account"}

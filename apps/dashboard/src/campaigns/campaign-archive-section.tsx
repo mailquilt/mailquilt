@@ -95,6 +95,7 @@ export const CampaignArchiveSection = ({
   const publishSwitchLabelId = useId();
   const slugId = useId();
   const slugLabelId = useId();
+  const slugErrorId = useId();
   const canManageOrg = hasRole(organization.role, "admin");
 
   const synced = useSyncedDraft(draftFromCampaign(campaign), {
@@ -126,11 +127,23 @@ export const CampaignArchiveSection = ({
 
     void (async () => {
       if (navigator.clipboard === undefined) {
+        toasts.add({
+          description: "Your browser blocked clipboard access.",
+          title: "Couldn’t copy public issue URL",
+        });
+
         return;
       }
 
-      await navigator.clipboard.writeText(liveIssueUrl);
-      toasts.add({ title: "Copied public issue URL" });
+      try {
+        await navigator.clipboard.writeText(liveIssueUrl);
+        toasts.add({ title: "Copied public issue URL" });
+      } catch {
+        toasts.add({
+          description: "Your browser blocked clipboard access.",
+          title: "Couldn’t copy public issue URL",
+        });
+      }
     })();
   };
 
@@ -159,7 +172,7 @@ export const CampaignArchiveSection = ({
       }
 
       validatedSlug = parsed.value;
-    } else if (campaign.archiveSlug !== null && !published) {
+    } else if (campaign.archiveSlug !== null) {
       validatedSlug = null;
     }
 
@@ -255,6 +268,12 @@ export const CampaignArchiveSection = ({
             Issue slug (optional)
           </label>
           <Input
+            aria-describedby={
+              validationError === null ? undefined : slugErrorId
+            }
+            aria-errormessage={
+              validationError === null ? undefined : slugErrorId
+            }
             aria-invalid={validationError === null ? undefined : true}
             aria-labelledby={slugLabelId}
             autoCapitalize="none"
@@ -314,7 +333,9 @@ export const CampaignArchiveSection = ({
         )}
 
         {validationError === null ? null : (
-          <Banner role="alert" title={validationError} variant="error" />
+          <div id={slugErrorId}>
+            <Banner role="alert" title={validationError} variant="error" />
+          </div>
         )}
 
         {update.isError ? (

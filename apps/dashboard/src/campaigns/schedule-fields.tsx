@@ -126,8 +126,14 @@ export const alertOf = (message: string | undefined, attempt: number) =>
         ),
       };
 
-const ZoneValue = ({ zone }: { readonly zone: Zone }) => (
-  <span className="flex min-w-0 items-baseline gap-2">
+const ZoneValue = ({
+  id,
+  zone,
+}: {
+  readonly id?: string;
+  readonly zone: Zone;
+}) => (
+  <span className="flex min-w-0 items-baseline gap-2" id={id}>
     <span className="shrink-0">{zone.city}</span>
     <span className="min-w-0 truncate text-kumo-subtle">
       {zone.name}, {zone.offset}
@@ -170,6 +176,9 @@ export const ZoneField = ({
   readonly zone: string;
 }) => {
   const [query, setQuery] = useState("");
+  const triggerId = useId();
+  const labelId = useId();
+  const valueId = useId();
   const mine = viewerZone();
   const onDay = new Date(`${day}T12:00:00Z`);
 
@@ -197,65 +206,75 @@ export const ZoneField = ({
         );
 
   return (
-    <Combobox
-      filter={null}
-      inputValue={query}
-      isItemEqualToValue={(item: Zone, value: Zone) => item.id === value.id}
-      items={found}
-      itemToStringLabel={(item: Zone) => item.city}
-      label="Time zone"
-      onInputValueChange={setQuery}
-      onValueChange={(value: Zone | null) => {
-        if (value !== null) {
-          onChange(value.id);
-        }
-      }}
-      value={chosen}
-    >
-      <Combobox.TriggerValue
-        className={`w-full min-w-0 overflow-hidden ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
+    <div className="grid gap-2">
+      <label
+        className="m-0 text-base font-medium text-kumo-default select-none"
+        htmlFor={triggerId}
+        id={labelId}
       >
-        <ZoneValue zone={chosen} />
-      </Combobox.TriggerValue>
-      <Combobox.Content align="start" className="mq-zone-list">
-        <Combobox.Input
-          aria-label="Search time zones"
-          className={`mq-zone-search ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
-          placeholder="Search by city, zone or GMT offset"
-        />
-        <Combobox.List>
-          {sought === "" && yours !== undefined ? (
-            <>
-              <Combobox.Group>
-                <Combobox.GroupLabel>Your time zone</Combobox.GroupLabel>
-                <Combobox.Item value={yours}>
-                  <ZoneOption zone={yours} />
-                </Combobox.Item>
-              </Combobox.Group>
-              <Combobox.Group>
-                <Combobox.GroupLabel>All time zones</Combobox.GroupLabel>
-                {found.slice(1).map((candidate) => (
-                  <Combobox.Item key={candidate.id} value={candidate}>
-                    <ZoneOption zone={candidate} />
+        Time zone
+      </label>
+      <Combobox
+        filter={null}
+        inputValue={query}
+        isItemEqualToValue={(item: Zone, value: Zone) => item.id === value.id}
+        items={found}
+        itemToStringLabel={(item: Zone) => item.city}
+        onInputValueChange={setQuery}
+        onValueChange={(value: Zone | null) => {
+          if (value !== null) {
+            onChange(value.id);
+          }
+        }}
+        value={chosen}
+      >
+        <Combobox.TriggerValue
+          aria-labelledby={`${labelId} ${valueId}`}
+          className={`w-full min-w-0 overflow-hidden ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
+          id={triggerId}
+        >
+          <ZoneValue id={valueId} zone={chosen} />
+        </Combobox.TriggerValue>
+        <Combobox.Content align="start" className="mq-zone-list">
+          <Combobox.Input
+            aria-label="Search time zones"
+            className={`mq-zone-search ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
+            placeholder="Search by city, zone or GMT offset"
+          />
+          <Combobox.List>
+            {sought === "" && yours !== undefined ? (
+              <>
+                <Combobox.Group>
+                  <Combobox.GroupLabel>Your time zone</Combobox.GroupLabel>
+                  <Combobox.Item value={yours}>
+                    <ZoneOption zone={yours} />
                   </Combobox.Item>
-                ))}
-              </Combobox.Group>
-            </>
-          ) : (
-            found.map((candidate) => (
-              <Combobox.Item key={candidate.id} value={candidate}>
-                <ZoneOption zone={candidate} />
-              </Combobox.Item>
-            ))
-          )}
-        </Combobox.List>
-        {found.length === 0 ? (
-          <Combobox.Empty>
-            No time zone matches “{query.trim()}”.
-          </Combobox.Empty>
-        ) : null}
-      </Combobox.Content>
-    </Combobox>
+                </Combobox.Group>
+                <Combobox.Group>
+                  <Combobox.GroupLabel>All time zones</Combobox.GroupLabel>
+                  {found.slice(1).map((candidate) => (
+                    <Combobox.Item key={candidate.id} value={candidate}>
+                      <ZoneOption zone={candidate} />
+                    </Combobox.Item>
+                  ))}
+                </Combobox.Group>
+              </>
+            ) : (
+              found.map((candidate) => (
+                <Combobox.Item key={candidate.id} value={candidate}>
+                  <ZoneOption zone={candidate} />
+                </Combobox.Item>
+              ))
+            )}
+          </Combobox.List>
+          {found.length === 0 ? (
+            <Combobox.Empty>
+              No time zone matches “{query.trim()}”.
+            </Combobox.Empty>
+          ) : null}
+        </Combobox.Content>
+      </Combobox>
+    </div>
   );
 };
 

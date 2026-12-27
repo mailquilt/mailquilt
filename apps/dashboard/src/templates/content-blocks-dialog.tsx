@@ -62,15 +62,19 @@ const decodeContentBlockInput = Schema.decodeUnknownResult(ContentBlockInput);
 const FIELD_CLASS =
   "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
-const blockErrorMessage = (error: Error) =>
+const blockErrorMessage = (error: Error, action: "delete" | "save" = "save") =>
   matchApiError(error, {
     fallback:
-      "Couldn’t save this content block. Check your connection and try again.",
+      action === "delete"
+        ? "Couldn’t delete this content block. Check your connection and try again."
+        : "Couldn’t save this content block. Check your connection and try again.",
     overrides: {
       BillingAccountReadOnly:
         "This billing account is in read-only mode. Reactivate your plan to manage saved blocks.",
       ContentBlockLimitReached:
         "This organization already has 100 saved blocks. Delete an unused block before adding another.",
+      ContentBlockNotFound:
+        "This content block was deleted or no longer exists.",
     },
   });
 
@@ -496,6 +500,13 @@ export const InsertContentBlockButton = ({
   const mutationError =
     createBlock.error ?? updateBlock.error ?? deleteBlock.error;
 
+  const mutationAction =
+    createBlock.error === null &&
+    updateBlock.error === null &&
+    deleteBlock.error !== null
+      ? ("delete" as const)
+      : ("save" as const);
+
   return (
     <>
       <Button
@@ -575,7 +586,7 @@ export const InsertContentBlockButton = ({
           {mutationError === null ? null : (
             <Banner
               role="alert"
-              title={blockErrorMessage(mutationError)}
+              title={blockErrorMessage(mutationError, mutationAction)}
               variant="error"
             />
           )}
@@ -632,6 +643,10 @@ export const InsertContentBlockButton = ({
                 onDelete={(block) => {
                   deleteBlock.mutate(block.id, {
                     onSuccess: () => {
+                      if (editingId === block.id) {
+                        resetForm();
+                      }
+
                       toasts.add({
                         title: `Deleted block “${block.name}”`,
                       });

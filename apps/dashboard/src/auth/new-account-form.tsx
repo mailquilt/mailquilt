@@ -31,6 +31,7 @@ export const NewAccountForm = ({
   busy,
   busyLabel,
   compact = false,
+  disabled = false,
   onSubmit,
   problem,
   submitLabel,
@@ -40,6 +41,7 @@ export const NewAccountForm = ({
   /** The submit button's label while waiting, such as "Creating account…". */
   busyLabel: string;
   compact?: boolean;
+  disabled?: boolean;
   onSubmit: (account: typeof NewAccount.Type) => void;
   problem: string | null;
   submitLabel: string;
@@ -47,16 +49,18 @@ export const NewAccountForm = ({
   const form = useForm({
     defaultValues: { email: "", name: "", password: "" },
     onSubmit: ({ value }) => {
-      if (!busy) {
+      if (!busy && !disabled) {
         onSubmit(Schema.decodeSync(NewAccount)(value));
       }
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(NewAccount) },
   });
 
+  const gapClass = compact ? "gap-3.5" : "gap-5";
+
   return (
     <form
-      className={`flex flex-col ${compact ? "gap-3.5" : "gap-5"}`}
+      className={`flex flex-col ${gapClass}`}
       noValidate
       onSubmit={(event) => submitForm(event, form)}
     >
@@ -68,38 +72,44 @@ export const NewAccountForm = ({
           variant="error"
         />
       ) : null}
-      <form.Field name="name">
-        {(field) => (
-          <FormField
-            autoComplete="name"
-            field={field}
-            label="Your name"
-            required
-          />
-        )}
-      </form.Field>
-      <form.Field name="email">
-        {(field) => (
-          <FormField
-            autoComplete="email"
-            field={field}
-            label="Email"
-            required
-            type="email"
-          />
-        )}
-      </form.Field>
-      <form.Field name="password">
-        {(field) => (
-          <PasswordField
-            autoComplete="new-password"
-            description={`${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`}
-            field={field}
-          />
-        )}
-      </form.Field>
-      {afterFields}
+      <fieldset
+        className={`m-0 flex min-w-0 flex-col border-0 p-0 ${gapClass}`}
+        disabled={busy || disabled}
+      >
+        <form.Field name="name">
+          {(field) => (
+            <FormField
+              autoComplete="name"
+              field={field}
+              label="Your name"
+              required
+            />
+          )}
+        </form.Field>
+        <form.Field name="email">
+          {(field) => (
+            <FormField
+              autoComplete="email"
+              field={field}
+              label="Email"
+              required
+              type="email"
+            />
+          )}
+        </form.Field>
+        <form.Field name="password">
+          {(field) => (
+            <PasswordField
+              autoComplete="new-password"
+              description={`${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`}
+              field={field}
+            />
+          )}
+        </form.Field>
+        {afterFields}
+      </fieldset>
       <BusyButton
+        aria-disabled={disabled ? true : undefined}
         busy={busy}
         busyLabel={busyLabel}
         className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"

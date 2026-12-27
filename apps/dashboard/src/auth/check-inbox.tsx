@@ -6,10 +6,10 @@ import { AuthHeading } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SendLinkForm } from "./send-link-form.tsx";
 import {
-  LINK_NOT_SENT_MESSAGE,
   LINK_SENT_MESSAGE,
   SEND_LINK_LABEL,
   useSendVerificationLink,
+  verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
 import {
   TURNSTILE_REQUIRED_MESSAGE,
@@ -140,7 +140,7 @@ const ResendLink = ({
   let status = "";
 
   if (send.isError) {
-    status = LINK_NOT_SENT_MESSAGE;
+    status = verificationLinkErrorMessage(send.error);
   } else if (send.isSuccess) {
     status = LINK_SENT_MESSAGE(email);
   }

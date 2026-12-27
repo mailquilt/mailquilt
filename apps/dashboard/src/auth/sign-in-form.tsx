@@ -20,10 +20,10 @@ import {
 import type { SignInCallbackError } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
 import {
-  LINK_NOT_SENT_MESSAGE,
   LINK_SENT_MESSAGE,
   SEND_LINK_LABEL,
   useSendVerificationLink,
+  verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
 import { SocialButtons } from "./social-buttons.tsx";
 import type { SocialProvidersCapability } from "./social-buttons.tsx";
@@ -117,7 +117,7 @@ const VerifyFirst = ({
             </p>
             <p className="text-sm leading-snug">
               {send.isError
-                ? LINK_NOT_SENT_MESSAGE
+                ? verificationLinkErrorMessage(send.error)
                 : "Open the link we emailed you to finish signing up."}
             </p>
           </div>
@@ -379,6 +379,10 @@ const MagicLinkStep = ({
         return;
       }
 
+      if (turnstileSiteKey) {
+        onResetTurnstile();
+      }
+
       setSentTo(variables.email);
     },
   });
@@ -624,12 +628,18 @@ export const SignInForm = ({
   const [prevInitialTwoFactor, setPrevInitialTwoFactor] =
     useState(initialTwoFactor);
 
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+
   if (prevInitialTwoFactor !== initialTwoFactor) {
     setPrevInitialTwoFactor(initialTwoFactor);
     const nextMode = reconcileTwoFactorMode(mode, initialTwoFactor);
 
     if (nextMode !== null) {
       setMode(nextMode);
+      setTurnstileToken(null);
+      setTurnstileError(null);
     }
   }
 
@@ -638,15 +648,13 @@ export const SignInForm = ({
   const modeRef = useRef(mode);
   const previousModeRef = useRef(mode);
   const passwordEmailRef = useRef<HTMLInputElement>(null);
-
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [turnstileError, setTurnstileError] = useState<string | null>(null);
-  const [resetSignal, setResetSignal] = useState(0);
+  const signInResetRef = useRef<(() => void) | null>(null);
 
   const switchMode = useCallback(
     (next: "magic-link" | "password" | "two-factor") => {
       setTurnstileToken(null);
       setTurnstileError(null);
+      signInResetRef.current?.();
       modeRef.current = next;
       setMode(next);
     },
@@ -676,6 +684,7 @@ export const SignInForm = ({
   }, []);
 
   const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
     setResetSignal((count) => count + 1);
   }, []);
 
@@ -731,6 +740,17 @@ export const SignInForm = ({
     },
   });
 
+  const { reset: resetSignIn } = signIn;
+
+  useEffect(() => {
+    signInResetRef.current = resetSignIn;
+  }, [resetSignIn]);
+
+  const handleAuthStart = useCallback(() => {
+    dismissInitialError();
+    resetSignIn();
+  }, [dismissInitialError, resetSignIn]);
+
   const form = useForm({
     defaultValues: { email: initialEmail, password: "" },
     onSubmit: ({ value }) => {
@@ -783,7 +803,7 @@ export const SignInForm = ({
       errorCallbackURL={errorCallbackURL}
       onRequireTurnstile={requireTurnstile}
       onResetTurnstile={resetTurnstile}
-      onStart={dismissInitialError}
+      onStart={handleAuthStart}
       providers={socialProviders}
       turnstileSiteKey={turnstileSiteKey}
       turnstileToken={turnstileToken}
@@ -800,7 +820,7 @@ export const SignInForm = ({
           onBackToPassword={() => switchMode("password")}
           onRequireTurnstile={requireTurnstile}
           onResetTurnstile={resetTurnstile}
-          onStart={dismissInitialError}
+          onStart={handleAuthStart}
           onToken={handleToken}
           resetSignal={resetSignal}
           socialButtons={socialButtons}

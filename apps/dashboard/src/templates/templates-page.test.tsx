@@ -1408,7 +1408,7 @@ describe("templates dashboard UI", () => {
       target: { value: "x".repeat(257 * 1024) },
     });
 
-    const overHtmlCap = screen.getByText(/514\.\d \/ 900 KB/u);
+    const overHtmlCap = await screen.findByText(/514\.\d \/ 900 KB/u);
 
     expect({
       overLimit: overHtmlCap.dataset.overLimit,
@@ -1422,7 +1422,7 @@ describe("templates dashboard UI", () => {
       target: { value: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES + 10) },
     });
 
-    const overBudget = screen.getByText(/1800\.\d \/ 900 KB/u);
+    const overBudget = await screen.findByText(/1800\.\d \/ 900 KB/u);
 
     expect(overBudget.dataset.overLimit).toBe("true");
   });

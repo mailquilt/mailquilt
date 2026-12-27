@@ -232,6 +232,11 @@ export const SampleFirstCard = ({
   const remainingWords =
     metrics.remaining === 1 ? "contact sends" : "contacts send";
 
+  const step3Detail =
+    campaign.warmupRamp === null
+      ? `${formatCount(metrics.remaining)} ${remainingWords} automatically if under limits`
+      : "Sends continue up to Day 1’s cap, then remaining recipients follow the warm-up schedule";
+
   return (
     <section
       aria-label="Sample-first check in progress"
@@ -277,7 +282,7 @@ export const SampleFirstCard = ({
           title="30-minute health check"
         />
         <SampleStepItem
-          detail={`${formatCount(metrics.remaining)} ${remainingWords} automatically if under limits`}
+          detail={step3Detail}
           isLast
           label="Step 3: Queued"
           number={3}

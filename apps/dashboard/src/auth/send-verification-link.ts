@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 
 import {
   authClient,
+  authErrorMessage,
   EMAIL_VERIFIED_PATH,
   turnstileFetchOptions,
 } from "./auth-client.ts";
@@ -12,8 +13,40 @@ export const SEND_LINK_LABEL = "Send a new link";
 export const LINK_SENT_MESSAGE = (email: string) =>
   `We sent a new link to ${email}.`;
 
-export const LINK_NOT_SENT_MESSAGE =
+const LINK_NOT_SENT_MESSAGE =
   "The link couldn’t be sent. Wait a minute, then try again.";
+
+class VerificationLinkError extends Error {
+  readonly authError: {
+    readonly code?: string | undefined;
+    readonly status?: number | undefined;
+  };
+
+  constructor(
+    message: string,
+    authError: {
+      readonly code?: string | undefined;
+      readonly status?: number | undefined;
+    }
+  ) {
+    super(message, { cause: authError.status });
+    this.name = "VerificationLinkError";
+    this.authError = authError;
+  }
+}
+
+/** Maps a verification-link failure to plain-English copy while preserving known Better Auth codes. */
+export const verificationLinkErrorMessage = (error: Error) => {
+  if (error instanceof VerificationLinkError) {
+    const mapped = authErrorMessage(error.authError);
+
+    if (mapped !== "Something went wrong. Try again.") {
+      return mapped;
+    }
+  }
+
+  return LINK_NOT_SENT_MESSAGE;
+};
 
 const sendVerificationLink = async (input: {
   readonly email: string;
@@ -26,9 +59,10 @@ const sendVerificationLink = async (input: {
   });
 
   if (error) {
-    throw new Error(error.message ?? LINK_NOT_SENT_MESSAGE, {
-      cause: error.status,
-    });
+    throw new VerificationLinkError(
+      error.message ?? LINK_NOT_SENT_MESSAGE,
+      error
+    );
   }
 
   return input.email;

@@ -7,7 +7,7 @@ import {
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
@@ -137,9 +137,16 @@ export const ResetPasswordPage = ({
     }
   }, [phase]);
 
+  const syncVersionRef = useRef(syncVersion);
+
+  useLayoutEffect(() => {
+    syncVersionRef.current = syncVersion;
+  }, [syncVersion]);
+
   const resetPassword = useMutation({
     mutationFn: async (input: {
       readonly password: string;
+      readonly requestVersion: number;
       readonly token: string;
     }) => {
       const result = await authClient.resetPassword({
@@ -153,7 +160,11 @@ export const ResetPasswordPage = ({
 
       return result;
     },
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
+      if (variables.requestVersion !== syncVersionRef.current) {
+        return;
+      }
+
       if (!result.error) {
         focusStatusOnChangeRef.current = true;
         setPhase({ kind: "succeeded" });
@@ -193,6 +204,7 @@ export const ResetPasswordPage = ({
 
       resetPassword.mutate({
         password: value.password,
+        requestVersion: syncVersionRef.current,
         token: capturedToken,
       });
     },
@@ -279,7 +291,10 @@ export const ResetPasswordPage = ({
     );
   }
 
-  const error = resetPassword.data?.error;
+  const isCurrentAttempt =
+    resetPassword.variables?.requestVersion === syncVersion;
+
+  const error = isCurrentAttempt ? resetPassword.data?.error : undefined;
   let problem: React.ReactNode = null;
 
   if (error) {
@@ -292,7 +307,7 @@ export const ResetPasswordPage = ({
         variant="error"
       />
     );
-  } else if (resetPassword.isError) {
+  } else if (isCurrentAttempt && resetPassword.isError) {
     problem = (
       <Banner
         icon={<WarningCircleIcon />}

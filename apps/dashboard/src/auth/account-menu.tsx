@@ -49,10 +49,13 @@ const COLLAPSED_FOOT_PADDING = 8;
 
 const GAP_FROM_SIDEBAR = 8;
 
+const firstCodePoint = (value: string | undefined) =>
+  value ? ([...value][0] ?? "") : "";
+
 const initialsOf = (account: Account) => {
   const words = account.name.trim().split(/\s+/u).filter(Boolean);
-  const first = words.at(0)?.charAt(0) ?? account.email.charAt(0);
-  const last = words.length > 1 ? (words.at(-1)?.charAt(0) ?? "") : "";
+  const first = firstCodePoint(words.at(0)) || firstCodePoint(account.email);
+  const last = words.length > 1 ? firstCodePoint(words.at(-1)) : "";
 
   return `${first}${last}`.toUpperCase();
 };

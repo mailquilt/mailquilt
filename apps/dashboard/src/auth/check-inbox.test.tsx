@@ -175,9 +175,7 @@ describe("check your inbox", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send a new link" }));
 
     await expect(
-      screen.findByText(
-        "The link couldn’t be sent. Wait a minute, then try again."
-      )
+      screen.findByText("Too many attempts. Try again later.")
     ).resolves.toBeDefined();
 
     const cooldownButton = screen.getByRole("button", {
@@ -240,11 +238,11 @@ describe("check your inbox", () => {
       expect({
         capturedHeader,
         errorText: screen.getByText(
-          "The link couldn’t be sent. Wait a minute, then try again."
+          "Complete the verification challenge and try again."
         ).textContent,
       }).toStrictEqual({
         capturedHeader: "hosted-resend-token-1",
-        errorText: "The link couldn’t be sent. Wait a minute, then try again.",
+        errorText: "Complete the verification challenge and try again.",
       });
 
       turnstile.complete("hosted-resend-token-2");

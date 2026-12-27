@@ -311,7 +311,6 @@ export const TemplatesPage = ({
   const starterDialog = useDialog();
   const { setOpen: setStarterOpen } = starterDialog;
   const isFirstLoad = loadingFirstTime(page);
-  const newTemplateRef = useRef<HTMLAnchorElement>(null);
   const importTemplateRef = useRef<HTMLButtonElement>(null);
   const browseStartersRef = useRef<HTMLButtonElement>(null);
   const deleteTriggerRef = useRef<HTMLElement | null>(null);
@@ -346,11 +345,23 @@ export const TemplatesPage = ({
 
   const handleCopyId = (template: TemplateSummary) => {
     const copy = async () => {
+      if (navigator.clipboard === undefined) {
+        toast.add({
+          description: "Your browser blocked clipboard access.",
+          title: "Couldn’t copy template ID",
+        });
+
+        return;
+      }
+
       try {
         await navigator.clipboard.writeText(template.id);
         toast.add({ title: "Copied template ID." });
       } catch {
-        // WARNING: clipboard writes can fail in restricted browser contexts without breaking the table menu.
+        toast.add({
+          description: "Your browser blocked clipboard access.",
+          title: "Couldn’t copy template ID",
+        });
       }
     };
 
@@ -395,12 +406,7 @@ export const TemplatesPage = ({
   );
 
   const newButton = (
-    <LinkButton
-      href="/templates/new"
-      icon={PlusIcon}
-      ref={newTemplateRef}
-      variant="primary"
-    >
+    <LinkButton href="/templates/new" icon={PlusIcon} variant="primary">
       New template
     </LinkButton>
   );
@@ -519,7 +525,7 @@ export const TemplatesPage = ({
         finalFocus={deleteTriggerRef}
         key={deleteDialog.key}
         onDeleted={() => {
-          deleteTriggerRef.current = newTemplateRef.current;
+          deleteTriggerRef.current = null;
 
           if (deleting !== null) {
             toast.add({ title: `Deleted “${deleting.name}”.` });

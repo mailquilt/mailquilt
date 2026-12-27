@@ -10,7 +10,7 @@ import type {
   CampaignReport,
   Organization,
 } from "@repo/domain";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
@@ -122,9 +122,22 @@ export const ResumeAutoPausedDialog = ({
     }
   }, [autoPaused, isPending, isSuccess, onOutdated, open]);
 
+  const [lastReason, setLastReason] = useState<AutoPauseReason>(() =>
+    isAutoPauseReason(campaign.pauseReason)
+      ? campaign.pauseReason
+      : "complaint-rate"
+  );
+
+  if (
+    isAutoPauseReason(campaign.pauseReason) &&
+    campaign.pauseReason !== lastReason
+  ) {
+    setLastReason(campaign.pauseReason);
+  }
+
   const reason: AutoPauseReason = isAutoPauseReason(campaign.pauseReason)
     ? campaign.pauseReason
-    : "complaint-rate";
+    : lastReason;
 
   const copy = dialogCopyFor(reason, campaign, report);
 

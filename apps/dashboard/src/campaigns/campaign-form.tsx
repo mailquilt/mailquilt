@@ -11,6 +11,7 @@ import {
   CampaignFormatSchema,
   CampaignHtml,
   CampaignPreheader,
+  noNulCharacters,
   CampaignSubject,
   computeSampleSize,
   ExcludedListIds,
@@ -206,6 +207,23 @@ const optionalUtmParamIssue = (enabled: boolean, value: string) => {
 const campaignHtmlValidator =
   Schema.toStandardSchemaV1(CampaignHtml)["~standard"];
 
+const MAX_CAMPAIGN_MARKDOWN_BYTES = 512 * 1024;
+
+const CampaignMarkdownSchema = Schema.String.check(
+  Schema.makeFilter((markdown) => markdown.trim() !== "", {
+    message: "Enter the email’s Markdown.",
+  }),
+  noNulCharacters,
+  Schema.makeFilter(
+    (markdown) => campaignHtmlBytes(markdown) <= MAX_CAMPAIGN_MARKDOWN_BYTES,
+    { message: "The Markdown is too large to save. Keep it under 512 KB." }
+  )
+);
+
+const campaignMarkdownValidator = Schema.toStandardSchemaV1(
+  CampaignMarkdownSchema
+)["~standard"];
+
 const CHECKS = {
   excludedListIds: { onSubmit: Schema.toStandardSchemaV1(ExcludedListIds) },
   excludedSegmentIds: {
@@ -228,23 +246,6 @@ const CHECKS = {
       const result = campaignHtmlValidator.validate(value);
 
       return result instanceof Promise ? undefined : result.issues?.at(0);
-    },
-  },
-  markdown: {
-    onSubmit: ({
-      fieldApi,
-      value,
-    }: {
-      fieldApi: AnyFieldApi;
-      value: string;
-    }) => {
-      if (fieldApi.form.getFieldValue("format") !== "markdown") {
-        return;
-      }
-
-      if (value.trim() === "") {
-        return issue("Enter the email’s Markdown.");
-      }
     },
   },
   listIds: {
@@ -1008,24 +1009,35 @@ const ContentField = ({
 }) => {
   const htmlError = useFieldError(field);
   const mdError = useFieldError(markdownField);
-  const activeField = format === "markdown" ? markdownField : field;
-  const { message, submissions } = format === "markdown" ? mdError : htmlError;
+  const isMarkdownTab = tab === "markdown";
+  const codeTabActive = isCodeTab(tab);
+
+  const activeIsMarkdown = codeTabActive
+    ? isMarkdownTab
+    : format === "markdown";
+
+  const activeField = activeIsMarkdown ? markdownField : field;
+  const { message, submissions } = activeIsMarkdown ? mdError : htmlError;
   const id = useId();
   const hintId = useId();
   const htmlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const rawHtml = String(field.state.value);
   const rawMarkdown = String(markdownField.state.value);
 
-  const effectiveHtml = useMemo(
-    () =>
-      format === "markdown" && rawMarkdown.trim() !== ""
-        ? renderMarkdownEmailHtml(rawMarkdown, {
-            brandKit: organization.brandKit,
-            organizationName: organization.name,
-          })
-        : rawHtml,
-    [format, organization.brandKit, organization.name, rawHtml, rawMarkdown]
-  );
+  const effectiveHtml = useMemo(() => {
+    if (format === "markdown") {
+      if (rawMarkdown.trim() === "") {
+        return "";
+      }
+
+      return renderMarkdownEmailHtml(rawMarkdown, {
+        brandKit: organization.brandKit,
+        organizationName: organization.name,
+      });
+    }
+
+    return rawHtml;
+  }, [format, organization.brandKit, organization.name, rawHtml, rawMarkdown]);
 
   const bytes = campaignHtmlBytes(effectiveHtml);
   const tooLong = bytes > MAX_CAMPAIGN_HTML_BYTES;
@@ -1043,9 +1055,6 @@ const ContentField = ({
       subject={subject}
     />
   );
-
-  const isMarkdownTab = tab === "markdown";
-  const codeTabActive = isCodeTab(tab);
 
   if (codeTabActive) {
     const editorValue = isMarkdownTab ? rawMarkdown : rawHtml;
@@ -1640,13 +1649,71 @@ export const CampaignForm = ({
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
+  const markdownValidator = useMemo(
+    () => ({
+      onSubmit: ({
+        fieldApi,
+        value,
+      }: {
+        fieldApi: AnyFieldApi;
+        value: string;
+      }) => {
+        if (fieldApi.form.getFieldValue("format") !== "markdown") {
+          return;
+        }
+
+        const rawResult = campaignMarkdownValidator.validate(value);
+
+        if (!(rawResult instanceof Promise) && rawResult.issues !== undefined) {
+          return rawResult.issues.at(0);
+        }
+
+        const rendered = renderMarkdownEmailHtml(value, {
+          brandKit: organization.brandKit,
+          organizationName: organization.name,
+        });
+
+        const htmlResult = campaignHtmlValidator.validate(rendered);
+
+        if (
+          !(htmlResult instanceof Promise) &&
+          htmlResult.issues !== undefined
+        ) {
+          return campaignHtmlBytes(rendered) > MAX_CAMPAIGN_HTML_BYTES
+            ? issue(
+                "The rendered Markdown HTML is too large to save. Keep it under 256 KB."
+              )
+            : htmlResult.issues.at(0);
+        }
+      },
+    }),
+    [organization.brandKit, organization.name]
+  );
+
   const handleSyncCampaignDraft = useCallback(
     (nextValues: typeof CampaignFormValues.Encoded, nextSnapshot: string) => {
       form.reset(nextValues);
+      setTab((current) => (isCodeTab(current) ? nextValues.format : current));
       setSavedSnapshot(nextSnapshot);
     },
     [form, setSavedSnapshot]
   );
+
+  const clearSubmitError = (
+    fieldName:
+      | "html"
+      | "markdown"
+      | "warmupCustomLimits"
+      | "warmupIntervalHours"
+  ) => {
+    form.setFieldMeta(fieldName, (prev) => ({
+      ...prev,
+      errorMap: {
+        ...prev.errorMap,
+        onSubmit: undefined,
+      },
+    }));
+  };
 
   useSyncCleanCampaignDraft({
     busy,
@@ -2104,9 +2171,18 @@ export const CampaignForm = ({
                       intervalHoursField={intervalHoursField}
                       onEnabledChange={(checked) => {
                         form.setFieldValue("warmupEnabled", checked);
+
+                        if (!checked) {
+                          clearSubmitError("warmupIntervalHours");
+                          clearSubmitError("warmupCustomLimits");
+                        }
                       }}
                       onPresetChange={(nextPreset) => {
                         form.setFieldValue("warmupPreset", nextPreset);
+
+                        if (nextPreset !== "custom") {
+                          clearSubmitError("warmupCustomLimits");
+                        }
                       }}
                       preset={warmupPreset}
                       recipientCount={recipientCount}
@@ -2406,7 +2482,7 @@ export const CampaignForm = ({
         </form.Field>
         <form.Field name="html" validators={CHECKS.html}>
           {(field) => (
-            <form.Field name="markdown" validators={CHECKS.markdown}>
+            <form.Field name="markdown" validators={markdownValidator}>
               {(markdownField) => (
                 <ContentField
                   field={field}
@@ -2415,9 +2491,12 @@ export const CampaignForm = ({
                   fromName={fromName}
                   markdownField={markdownField}
                   mergeTags={mergeTags}
-                  onChangeFormat={(nextFormat) =>
-                    form.setFieldValue("format", nextFormat)
-                  }
+                  onChangeFormat={(nextFormat) => {
+                    form.setFieldValue("format", nextFormat);
+                    clearSubmitError(
+                      nextFormat === "markdown" ? "html" : "markdown"
+                    );
+                  }}
                   onOpenTemplatePicker={() => templatePicker.setOpen(true)}
                   onTab={setTab}
                   organization={organization}

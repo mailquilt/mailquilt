@@ -259,6 +259,10 @@ const COLUMNS = helper.columns([
         );
       }
 
+      if (campaign.status === "cancelled" && campaign.recipients.total === 0) {
+        return null;
+      }
+
       return startedButNotSent(campaign) ? (
         <span>
           <span className="font-medium text-kumo-strong">
@@ -301,6 +305,11 @@ const COLUMNS = helper.columns([
           campaign.recipients.total > 0
             ? `${formatCount(campaign.recipients.total)} prepared`
             : "Preparing recipients";
+      } else if (
+        campaign.status === "cancelled" &&
+        campaign.recipients.total === 0
+      ) {
+        lead = "Cancelled before sending";
       } else if (startedButNotSent(campaign)) {
         lead = `${sentOfTotal(campaign)} sent`;
       }
@@ -308,7 +317,15 @@ const COLUMNS = helper.columns([
       return (
         <span className="line-clamp-2 text-sm text-kumo-subtle">
           {lead},{" "}
-          <span className={`${date.tone} whitespace-nowrap`}>{date.line}</span>
+          <span
+            className={
+              date.tone === undefined
+                ? "whitespace-nowrap"
+                : `${date.tone} whitespace-nowrap`
+            }
+          >
+            {date.line}
+          </span>
         </span>
       );
     },
