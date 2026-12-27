@@ -36,7 +36,15 @@ import {
   TransactionalMessageNotFailedError,
   TransactionalMessageNotFoundError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { organizationParams, singleCursorFilter } from "./params.ts";
+
+/** Query parameters for listing incoming Provider Webhooks (ADR 0008). */
+export const IncomingWebhooksQuery = Schema.Struct({
+  after: Schema.optionalKey(ProviderWebhookDeliveryIdSchema),
+  before: Schema.optionalKey(ProviderWebhookDeliveryIdSchema),
+  provider: Schema.optionalKey(ProviderWebhookProviderSchema),
+  status: Schema.optionalKey(ProviderWebhookDeliveryStatusSchema),
+}).check(singleCursorFilter);
 
 const providerDeliveryParams = {
   ...organizationParams,
@@ -61,12 +69,7 @@ export class OperationsApi extends HttpApiGroup.make("operations")
           RateLimitedError,
         ],
         params: organizationParams,
-        query: {
-          after: Schema.optionalKey(ProviderWebhookDeliveryIdSchema),
-          before: Schema.optionalKey(ProviderWebhookDeliveryIdSchema),
-          provider: Schema.optionalKey(ProviderWebhookProviderSchema),
-          status: Schema.optionalKey(ProviderWebhookDeliveryStatusSchema),
-        },
+        query: IncomingWebhooksQuery,
         success: ProviderWebhookDeliveryPage,
       }
     )

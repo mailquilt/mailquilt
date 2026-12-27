@@ -25,7 +25,15 @@ import {
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { organizationParams, singleCursorFilter } from "./params.ts";
+
+/** Query parameters for listing Outbound Webhook deliveries (ADR 0008). */
+export const OutboundWebhookDeliveriesQuery = Schema.Struct({
+  after: Schema.optionalKey(OutboundWebhookDeliveryIdSchema),
+  before: Schema.optionalKey(OutboundWebhookDeliveryIdSchema),
+  outboundWebhookId: Schema.optionalKey(OutboundWebhookIdSchema),
+  status: Schema.optionalKey(OutboundWebhookDeliveryStatusSchema),
+}).check(singleCursorFilter);
 
 const outboundWebhookParams = {
   ...organizationParams,
@@ -94,12 +102,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
           RateLimitedError,
         ],
         params: organizationParams,
-        query: {
-          after: Schema.optionalKey(OutboundWebhookDeliveryIdSchema),
-          before: Schema.optionalKey(OutboundWebhookDeliveryIdSchema),
-          outboundWebhookId: Schema.optionalKey(OutboundWebhookIdSchema),
-          status: Schema.optionalKey(OutboundWebhookDeliveryStatusSchema),
-        },
+        query: OutboundWebhookDeliveriesQuery,
         success: OutboundWebhookDeliveryPage,
       }
     )

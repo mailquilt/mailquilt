@@ -11,7 +11,10 @@ import {
   ProcessProviderFeedbackJson,
 } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
-import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
+import {
+  recordIncomingProviderWebhook,
+  recordRejectedIncomingProviderWebhook,
+} from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -126,16 +129,27 @@ export const receiveSendGridNotification = (
               )
             );
 
+    const recordRejection = (detail: string) =>
+      recordRejectedIncomingProviderWebhook({
+        detail,
+        httpStatus: 403,
+        provider: "sendgrid",
+        providerConnectionId: target.providerConnectionId,
+      }).pipe(inOrganizationOf(target));
+
     const keyOption = yield* loadWebhookKey.pipe(
       inOrganizationOf(target),
       Effect.catchTags({
-        CredentialsUnreadable: () =>
-          Effect.fail(
-            new InvalidSendGridWebhook({
-              detail:
-                "SendGrid connection credentials could not be opened to verify webhook.",
-            })
-          ),
+        CredentialsUnreadable: () => {
+          const error = new InvalidSendGridWebhook({
+            detail:
+              "SendGrid connection credentials could not be opened to verify webhook.",
+          });
+
+          return recordRejection(error.detail).pipe(
+            Effect.andThen(Effect.fail(error))
+          );
+        },
         ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
       })
     );
@@ -147,19 +161,29 @@ export const receiveSendGridNotification = (
     const webhookPublicKey = keyOption.value;
 
     if (webhookPublicKey === undefined) {
-      return yield* new InvalidSendGridWebhook({
+      const error = new InvalidSendGridWebhook({
         detail:
           "SendGrid connection has no Event Webhook verification key configured.",
       });
+
+      yield* recordRejection(error.detail);
+
+      return yield* error;
     }
 
-    const verified = yield* sendgrid.verifyWebhook({
-      now,
-      publicKeyBase64: webhookPublicKey,
-      rawBodyBytes: input.rawBodyBytes,
-      signatureHeader: input.signatureHeader,
-      timestampHeader: input.timestampHeader,
-    });
+    const verified = yield* sendgrid
+      .verifyWebhook({
+        now,
+        publicKeyBase64: webhookPublicKey,
+        rawBodyBytes: input.rawBodyBytes,
+        signatureHeader: input.signatureHeader,
+        timestampHeader: input.timestampHeader,
+      })
+      .pipe(
+        Effect.catchTag("InvalidSendGridWebhook", (error) =>
+          recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+        )
+      );
 
     if (verified.items.length === 0) {
       return;

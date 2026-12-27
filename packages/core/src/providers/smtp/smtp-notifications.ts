@@ -18,7 +18,10 @@ import {
   ProcessProviderFeedbackJson,
 } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
-import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
+import {
+  recordIncomingProviderWebhook,
+  recordRejectedIncomingProviderWebhook,
+} from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { verifyHmacSha256 } from "../../security/hmac-sha256.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
@@ -365,26 +368,41 @@ export const receiveSmtpNotification = (
     const queue = yield* Queue;
     const now = yield* DateTime.now;
 
+    const recordRejection = (detail: string) =>
+      recordRejectedIncomingProviderWebhook({
+        detail,
+        httpStatus: 403,
+        provider: "smtp",
+        providerConnectionId: target.providerConnectionId,
+      }).pipe(inOrganizationOf(target));
+
     const secretOption = yield* connections
       .withSmtpWebhookSecret(target.providerConnectionId)
       .pipe(
         inOrganizationOf(target),
         Effect.catchTags({
-          CredentialsUnreadable: () =>
-            Effect.fail(
-              new InvalidSmtpWebhook({
-                detail:
-                  "SMTP connection webhook secret could not be opened to verify webhook.",
-              })
-            ),
+          CredentialsUnreadable: () => {
+            const error = new InvalidSmtpWebhook({
+              detail:
+                "SMTP connection webhook secret could not be opened to verify webhook.",
+            });
+
+            return recordRejection(error.detail).pipe(
+              Effect.andThen(Effect.fail(error))
+            );
+          },
           ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
         })
       );
 
     if (Option.isNone(secretOption)) {
-      return yield* new InvalidSmtpWebhook({
+      const error = new InvalidSmtpWebhook({
         detail: "SMTP connection has no feedback webhook secret configured.",
       });
+
+      yield* recordRejection(error.detail);
+
+      return yield* error;
     }
 
     yield* verifySmtpWebhookSignature({
@@ -393,9 +411,18 @@ export const receiveSmtpNotification = (
       signatureHeader: input.signatureHeader,
       signingSecret: secretOption.value,
       timestampHeader: input.timestampHeader,
-    });
+    }).pipe(
+      Effect.catchTag("InvalidSmtpWebhook", (error) =>
+        recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+      )
+    );
 
-    const events = yield* parseSmtpWebhookPayload(input.rawBody);
+    const events = yield* parseSmtpWebhookPayload(input.rawBody).pipe(
+      Effect.catchTag("InvalidSmtpWebhook", (error) =>
+        recordRejection(error.detail).pipe(Effect.andThen(Effect.fail(error)))
+      )
+    );
+
     const expiresAt = DateTime.addDuration(now, SMTP_WEBHOOK_REPLAY_LIFETIME);
     const batchItems: DeliveryFeedbackBatchItem[] = [];
 

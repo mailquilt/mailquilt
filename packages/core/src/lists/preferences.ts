@@ -191,11 +191,11 @@ export const stopAllFromPreferences = (
     const target = yield* targetOf(token);
     const unsubscribes = yield* Unsubscribes;
 
-    const found = yield* unsubscribes
+    const result = yield* unsubscribes
       .optOut(target.contactId, undefined, { proof, source: "preferences" })
       .pipe(inOrganizationOf(target));
 
-    if (!found) {
+    if (!result.found) {
       return yield* new InvalidToken();
     }
   });

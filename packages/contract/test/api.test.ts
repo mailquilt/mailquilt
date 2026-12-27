@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { ContactExportQuery } from "../src/contacts.ts";
 import { MailquiltApi } from "../src/index.ts";
+import { IncomingWebhooksQuery } from "../src/operations.ts";
+import { OutboundWebhookDeliveriesQuery } from "../src/outbound-webhooks.ts";
 import {
   CreateProviderConnectionPayload,
   InspectProviderConnectionPayload,
@@ -27,6 +29,33 @@ const pathsOutsideApi = () => {
 describe("public API", () => {
   it("serves every endpoint except /health under /api", () => {
     expect(pathsOutsideApi()).toStrictEqual([]);
+  });
+
+  it("rejects combining after and before cursors on webhook list queries", () => {
+    const decodeIncoming = Schema.decodeUnknownOption(IncomingWebhooksQuery);
+
+    const decodeOutbound = Schema.decodeUnknownOption(
+      OutboundWebhookDeliveriesQuery
+    );
+
+    const pwdA = "pwd_01h455vb4pex5vsknk084sn02q";
+    const pwdB = "pwd_01h455vb4pex5vsknk084sn02r";
+    const owdA = "owd_01h455vb4pex5vsknk084sn02q";
+    const owdB = "owd_01h455vb4pex5vsknk084sn02r";
+
+    expect([
+      decodeIncoming({})._tag,
+      decodeIncoming({ after: pwdA })._tag,
+      decodeIncoming({ before: pwdB })._tag,
+      decodeIncoming({ after: pwdA, before: pwdB })._tag,
+    ]).toStrictEqual(["Some", "Some", "Some", "None"]);
+
+    expect([
+      decodeOutbound({})._tag,
+      decodeOutbound({ after: owdA })._tag,
+      decodeOutbound({ before: owdB })._tag,
+      decodeOutbound({ after: owdA, before: owdB })._tag,
+    ]).toStrictEqual(["Some", "Some", "Some", "None"]);
   });
 
   it("accepts listId and legacy list alias on ContactExportQuery", () => {

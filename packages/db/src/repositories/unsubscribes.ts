@@ -296,7 +296,7 @@ export const UnsubscribesLive = Layer.effect(
                 .for("no key update");
 
               if (contact === undefined) {
-                return false;
+                return { found: false } as const;
               }
 
               if (campaignId !== undefined) {
@@ -310,11 +310,13 @@ export const UnsubscribesLive = Layer.effect(
                 `);
 
                 if (campaignRows.length === 0) {
-                  return false;
+                  return { found: false } as const;
                 }
               }
 
-              if (contact.optedOutAt === null) {
+              const changed = contact.optedOutAt === null;
+
+              if (changed) {
                 yield* db.execute(sql`
                   update contacts set opted_out_at = now(), updated_at = now()
                   where organization_id = ${organization}
@@ -337,7 +339,7 @@ export const UnsubscribesLive = Layer.effect(
                 yield* recordUnsubscribed(organization, campaignId, contactId);
               }
 
-              return true;
+              return { action: "opt-out", changed, found: true } as const;
             })
           )
           .pipe(Effect.orDie),
@@ -363,7 +365,7 @@ export const UnsubscribesLive = Layer.effect(
                 .for("no key update");
 
               if (contact === undefined) {
-                return false;
+                return { found: false } as const;
               }
 
               const { rows: boundaryRows } = yield* db.execute<{
@@ -386,10 +388,15 @@ export const UnsubscribesLive = Layer.effect(
               const [boundary] = boundaryRows;
 
               if (boundary === undefined) {
-                return false;
+                return { found: false } as const;
               }
 
+              let action: "list-unsubscribe" | "opt-out";
+              let changed: boolean;
+
               if (boundary.opt_out_on_unsubscribe) {
+                action = "opt-out";
+
                 const { rows } = yield* db.execute<{ readonly id: string }>(
                   sql`
                     update contacts set opted_out_at = now(), updated_at = now()
@@ -400,7 +407,9 @@ export const UnsubscribesLive = Layer.effect(
                   `
                 );
 
-                if (rows.length > 0) {
+                changed = rows.length > 0;
+
+                if (changed) {
                   yield* db.insert(contactConsentEvents).values({
                     action: "opted_out",
                     contactId,
@@ -412,6 +421,8 @@ export const UnsubscribesLive = Layer.effect(
                   });
                 }
               } else {
+                action = "list-unsubscribe";
+
                 const { rows } = yield* db.execute<{
                   readonly list_id: string;
                 }>(
@@ -430,7 +441,9 @@ export const UnsubscribesLive = Layer.effect(
                   `
                 );
 
-                if (rows.length > 0) {
+                changed = rows.length > 0;
+
+                if (changed) {
                   const listIds = rows.map((row) => row.list_id).toSorted();
 
                   yield* db.insert(contactConsentEvents).values(
@@ -449,7 +462,7 @@ export const UnsubscribesLive = Layer.effect(
 
               yield* recordUnsubscribed(organization, campaignId, contactId);
 
-              return true;
+              return { action, changed, found: true } as const;
             })
           )
           .pipe(Effect.orDie),
@@ -506,7 +519,7 @@ export const UnsubscribesLive = Layer.effect(
                 .for("no key update");
 
               if (contact === undefined) {
-                return false;
+                return { found: false } as const;
               }
 
               const { rows } = yield* queryAutomationUnsubscription(
@@ -519,14 +532,19 @@ export const UnsubscribesLive = Layer.effect(
               const [row] = rows;
 
               if (row === undefined) {
-                return false;
+                return { found: false } as const;
               }
 
               const isListTriggered =
                 row.trigger_list_id !== null &&
                 row.trigger_subscription_status !== null;
 
+              let action: "list-unsubscribe" | "opt-out";
+              let changed: boolean;
+
               if (isListTriggered) {
+                action = "list-unsubscribe";
+
                 const { rows: updated } = yield* db.execute<{
                   readonly list_id: string;
                 }>(sql`
@@ -539,7 +557,9 @@ export const UnsubscribesLive = Layer.effect(
                   returning list_id
                 `);
 
-                if (updated.length > 0) {
+                changed = updated.length > 0;
+
+                if (changed) {
                   yield* db.insert(contactConsentEvents).values({
                     action: "unsubscribed",
                     contactId,
@@ -551,6 +571,8 @@ export const UnsubscribesLive = Layer.effect(
                   });
                 }
               } else {
+                action = "opt-out";
+
                 const { rows: optedOutRows } = yield* db.execute<{
                   readonly id: string;
                 }>(sql`
@@ -561,7 +583,9 @@ export const UnsubscribesLive = Layer.effect(
                   returning id
                 `);
 
-                if (optedOutRows.length > 0) {
+                changed = optedOutRows.length > 0;
+
+                if (changed) {
                   yield* db.insert(contactConsentEvents).values({
                     action: "opted_out",
                     contactId,
@@ -581,7 +605,7 @@ export const UnsubscribesLive = Layer.effect(
                 contactId
               );
 
-              return true;
+              return { action, changed, found: true } as const;
             })
           )
           .pipe(Effect.orDie),
@@ -610,7 +634,7 @@ export const UnsubscribesLive = Layer.effect(
                 .for("no key update");
 
               if (contact === undefined) {
-                return false;
+                return { found: false } as const;
               }
 
               const { rows: deliveryRows } = yield* db.execute<{
@@ -629,10 +653,12 @@ export const UnsubscribesLive = Layer.effect(
               `);
 
               if (deliveryRows.length === 0) {
-                return false;
+                return { found: false } as const;
               }
 
-              if (contact.optedOutAt === null) {
+              const changed = contact.optedOutAt === null;
+
+              if (changed) {
                 yield* db.execute(sql`
                   update contacts set opted_out_at = now(), updated_at = now()
                   where organization_id = ${organization}
@@ -658,7 +684,7 @@ export const UnsubscribesLive = Layer.effect(
                 contactId
               );
 
-              return true;
+              return { action: "opt-out", changed, found: true } as const;
             })
           )
           .pipe(Effect.orDie),
