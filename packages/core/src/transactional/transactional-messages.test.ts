@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  SendFailed,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Fiber, Layer, Option, Redacted, Ref } from "effect";
@@ -10,15 +11,19 @@ import { TestClock } from "effect/testing";
 import { BillingAccounts } from "../billing/billing.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import { RecordingLettermintProviderLive } from "../providers/lettermint/lettermint-outbox.ts";
 import { RecordingMailgunProviderLive } from "../providers/mailgun/mailgun-outbox.ts";
 import { RecordingPostmarkProviderLive } from "../providers/postmark/postmark-outbox.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
+import { SendBounced } from "../providers/send-errors.ts";
+import type { RejectedRecipient } from "../providers/send-errors.ts";
 import { RecordingSendGridProviderLive } from "../providers/sendgrid/sendgrid-outbox.ts";
 import { RecordingSesProviderLive } from "../providers/ses/ses-outbox.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { RecordingSmtpProviderLive } from "../providers/smtp/smtp-outbox.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
+import { Queue } from "../queue/queue.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
 import { SendTransactionalMessage } from "./send-transactional-message.ts";
 import {
@@ -529,6 +534,277 @@ describe("Transactional Messages review regressions", () => {
         ).pipe(Effect.provide(env));
 
         assert.deepStrictEqual(yield* Ref.get(meteredCounts), [4]);
+      })
+  );
+
+  it.effect(
+    "forwards partial SMTP rejectedRecipients to recordSent, adjusts hosted metering, and emits transactional.bounced only for bounced rejections",
+    () =>
+      Effect.gen(function* forwardsPartialSmtpRejections() {
+        const meteredCounts = yield* Ref.make<readonly number[]>([]);
+
+        const recordedRejections = yield* Ref.make<
+          readonly (readonly RejectedRecipient[] | undefined)[]
+        >([]);
+
+        const emittedEvents = yield* Ref.make<
+          readonly { readonly event: string; readonly payload: unknown }[]
+        >([]);
+
+        const rejectedRecipients: readonly RejectedRecipient[] = [
+          {
+            bounceKind: "hard-bounce",
+            detail: "550 5.1.1 User unknown",
+            email: "bad-cc@example.com",
+          },
+          {
+            bounceKind: null,
+            detail: "550 5.7.1 Policy blocked",
+            email: "policy-bcc@example.com",
+          },
+        ];
+
+        const messagesLayer = Layer.mock(TransactionalMessages, {
+          claim: () => Effect.succeed("claimed" as const),
+          loadForDelivery: () =>
+            Effect.succeed(
+              Option.some({
+                attachments: null,
+                bccEmails: ["policy-bcc@example.com"],
+                ccEmails: ["bad-cc@example.com"],
+                claimedAt: null,
+                customHeaders: {},
+                fromEmail: "noreply@acme.example",
+                fromName: "Acme",
+                html: "<p>Receipt</p>",
+                id: MSG_ID,
+                providerConnectionId: CONN_ID,
+                replyTo: null,
+                sandbox: false,
+                scheduledFor: null,
+                status: "queued" as const,
+                subject: "Receipt",
+                text: "Receipt",
+                toEmail: "alice@example.com",
+              })
+            ),
+          recordFailed: () => Effect.die("Should not fail on partial accept"),
+          recordSent: (_id, _messageId, _at, rejected) =>
+            Ref.update(recordedRejections, (list) => [...list, rejected]),
+        });
+
+        const connectionsLayer = Layer.mock(ProviderConnections, {
+          takeSendSlot: (_id, _interval, now) =>
+            Effect.succeed(Option.some(now)),
+          withCredentials: () =>
+            Effect.succeed({
+              connection: {
+                bounceMailbox: null,
+                createdAt: NOW,
+                defaultForCampaigns: false,
+                defaultForTransactional: true,
+                emailsPerMinute: 60,
+                from: { email: "noreply@acme.example", name: "Acme" },
+                id: CONN_ID,
+                name: "SMTP",
+                provider: "smtp" as const,
+                signsIn: false,
+                smtp: {
+                  host: "smtp.acme.example",
+                  port: 587,
+                  security: "starttls" as const,
+                },
+                webhookConfigured: false,
+              },
+              credentials: Option.none(),
+              provider: "smtp" as const,
+            }),
+        });
+
+        const smtpLayer = Layer.mock(SmtpProvider, {
+          send: () =>
+            Effect.succeed({
+              messageId: "msg-partial@acme.example",
+              rejectedRecipients,
+            }),
+        });
+
+        const webhooksLayer = Layer.mock(OutboundWebhooks, {
+          createDeliveriesForEvent: (event, payload) =>
+            Ref.update(emittedEvents, (list) => [
+              ...list,
+              { event, payload },
+            ]).pipe(Effect.as(1)),
+        });
+
+        const queueLayer = Layer.mock(Queue, {
+          enqueue: () => Effect.void,
+        });
+
+        const env = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.mock(BillingAccounts, {
+            checkSendVolume: () => Effect.void,
+            isCurrentOrganizationReadOnly: Effect.succeed(false),
+            recordAcceptedSends: (count) =>
+              Ref.update(meteredCounts, (list) => [...list, count]).pipe(
+                Effect.as(Option.none())
+              ),
+          }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("signed-feedback-token"),
+          }),
+          messagesLayer,
+          connectionsLayer,
+          webhooksLayer,
+          queueLayer,
+          smtpLayer,
+          RecordingSesProviderLive,
+          RecordingMailgunProviderLive,
+          RecordingLettermintProviderLive,
+          RecordingPostmarkProviderLive,
+          RecordingSendGridProviderLive
+        );
+
+        yield* deliverTransactionalMessage(
+          new SendTransactionalMessage({
+            messageId: MSG_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(Effect.provide(env));
+
+        assert.deepStrictEqual(yield* Ref.get(recordedRejections), [
+          rejectedRecipients,
+        ]);
+        assert.deepStrictEqual(yield* Ref.get(meteredCounts), [1]);
+
+        const events = yield* Ref.get(emittedEvents);
+
+        assert.deepStrictEqual(
+          events.map((item) => item.event),
+          ["transactional.sent", "transactional.bounced"]
+        );
+      })
+  );
+
+  it.effect(
+    "forwards SendBounced rejectedRecipients to recordFailed on multi-recipient all-rejected SMTP send",
+    () =>
+      Effect.gen(function* forwardsAllRejectedSmtpBounce() {
+        const recorded = yield* Ref.make<
+          readonly (readonly RejectedRecipient[] | undefined)[]
+        >([]);
+
+        const rejectedRecipients: readonly RejectedRecipient[] = [
+          {
+            bounceKind: "hard-bounce",
+            detail: "550 5.1.1 User unknown",
+            email: "alice@example.com",
+          },
+          {
+            bounceKind: "hard-bounce",
+            detail: "550 5.1.1 User unknown",
+            email: "bob@example.com",
+          },
+        ];
+
+        const messagesLayer = Layer.mock(TransactionalMessages, {
+          claim: () => Effect.succeed("claimed" as const),
+          loadForDelivery: () =>
+            Effect.succeed(
+              Option.some({
+                attachments: null,
+                bccEmails: [],
+                ccEmails: ["bob@example.com"],
+                claimedAt: null,
+                customHeaders: {},
+                fromEmail: "noreply@acme.example",
+                fromName: "Acme",
+                html: "<p>Receipt</p>",
+                id: MSG_ID,
+                providerConnectionId: CONN_ID,
+                replyTo: null,
+                sandbox: false,
+                scheduledFor: null,
+                status: "queued" as const,
+                subject: "Receipt",
+                text: "Receipt",
+                toEmail: "alice@example.com",
+              })
+            ),
+          recordFailed: (_id, _failure, _at, _syncBounce, rejected) =>
+            Ref.update(recorded, (list) => [...list, rejected]),
+          recordSent: () => Effect.die("Should not mark sent"),
+        });
+
+        const connectionsLayer = Layer.mock(ProviderConnections, {
+          takeSendSlot: (_id, _interval, now) =>
+            Effect.succeed(Option.some(now)),
+          withCredentials: () =>
+            Effect.succeed({
+              connection: {
+                bounceMailbox: null,
+                createdAt: NOW,
+                defaultForCampaigns: false,
+                defaultForTransactional: true,
+                emailsPerMinute: 60,
+                from: { email: "noreply@acme.example", name: "Acme" },
+                id: CONN_ID,
+                name: "SMTP",
+                provider: "smtp" as const,
+                signsIn: false,
+                smtp: {
+                  host: "smtp.acme.example",
+                  port: 587,
+                  security: "starttls" as const,
+                },
+                webhookConfigured: false,
+              },
+              credentials: Option.none(),
+              provider: "smtp" as const,
+            }),
+        });
+
+        const smtpLayer = Layer.mock(SmtpProvider, {
+          send: () =>
+            Effect.fail(
+              new SendBounced({
+                failed: new SendFailed({
+                  detail: "550 5.1.1 All recipients rejected",
+                  reason: "rejected",
+                }),
+                kind: "hard-bounce",
+                rejectedRecipients,
+              })
+            ),
+        });
+
+        const env = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("signed-feedback-token"),
+          }),
+          messagesLayer,
+          connectionsLayer,
+          smtpLayer,
+          RecordingSesProviderLive,
+          RecordingMailgunProviderLive,
+          RecordingLettermintProviderLive,
+          RecordingPostmarkProviderLive,
+          RecordingSendGridProviderLive
+        );
+
+        yield* deliverTransactionalMessage(
+          new SendTransactionalMessage({
+            messageId: MSG_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(Effect.provide(env));
+
+        assert.deepStrictEqual(yield* Ref.get(recorded), [rejectedRecipients]);
       })
   );
 });

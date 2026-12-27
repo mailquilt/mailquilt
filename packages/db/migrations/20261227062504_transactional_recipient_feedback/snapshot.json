@@ -1,0 +1,344 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a20c5d9b-f022-47cf-8296-6310fbc02414",
+  "prevIds": ["1ecbb4c0-cfbe-4d09-ad40-03c59c7ce04e"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "transactional_recipient_feedback"
+      ],
+      "writes": [
+        "s|tbl|public.transactional_recipient_feedback",
+        "n|tbl|public.transactional_recipient_feedback",
+        "e|tbl|public.transactional_recipient_feedback",
+        "n|rel|public.transactional_recipient_feedback",
+        "n|type|public.transactional_recipient_feedback",
+        "n|rel|public.transactional_recipient_feedback_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_recipient_feedback",
+        "transactional_recipient_feedback_soft_bounces_idx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_recipient_feedback_soft_bounces_idx",
+        "n|idx|public.transactional_recipient_feedback_soft_bounces_idx",
+        "e|idx|public.transactional_recipient_feedback_soft_bounces_idx",
+        "n|rel|public.transactional_recipient_feedback_soft_bounces_idx"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_recipient_feedback",
+        "n|sch|public",
+        "n|col|public.transactional_recipient_feedback.organization_id",
+        "n|col|public.transactional_recipient_feedback.email_lower",
+        "n|col|public.transactional_recipient_feedback.soft_bounced_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_recipient_feedback",
+        "transactional_recipient_feedback_org_email_idx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_recipient_feedback_org_email_idx",
+        "n|idx|public.transactional_recipient_feedback_org_email_idx",
+        "e|idx|public.transactional_recipient_feedback_org_email_idx",
+        "n|rel|public.transactional_recipient_feedback_org_email_idx"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_recipient_feedback",
+        "n|sch|public",
+        "n|col|public.transactional_recipient_feedback.organization_id",
+        "n|col|public.transactional_recipient_feedback.email_lower"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "transactional_recipient_feedback"
+      ],
+      "writes": [
+        "s|fk|public.transactional_recipient_feedback.transactional_recipient_feedback_organization_fkey",
+        "n|fk|public.transactional_recipient_feedback.transactional_recipient_feedback_organization_fkey",
+        "e|fk|public.transactional_recipient_feedback.transactional_recipient_feedback_organization_fkey",
+        "n|con|public.transactional_recipient_feedback.transactional_recipient_feedback_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_recipient_feedback",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.transactional_recipient_feedback.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "transactional_recipient_feedback"
+      ],
+      "writes": [
+        "s|fk|public.transactional_recipient_feedback.transactional_recipient_feedback_message_fkey",
+        "n|fk|public.transactional_recipient_feedback.transactional_recipient_feedback_message_fkey",
+        "e|fk|public.transactional_recipient_feedback.transactional_recipient_feedback_message_fkey",
+        "n|con|public.transactional_recipient_feedback.transactional_recipient_feedback_message_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_recipient_feedback",
+        "n|sch|public",
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_recipient_feedback.organization_id",
+        "n|col|public.transactional_recipient_feedback.message_id",
+        "n|col|public.transactional_messages.organization_id",
+        "n|col|public.transactional_messages.id",
+        "e|uniqueness|public.transactional_messages.id.organization_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "transactional_recipient_feedback",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "message_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "email_lower",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "hard_bounced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "soft_bounced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "complained_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "transactional_recipient_feedback_soft_bounces_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "email_lower",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "soft_bounced_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"soft_bounced_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "transactional_recipient_feedback_org_email_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "email_lower",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "transactional_recipient_feedback_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "transactional_recipient_feedback_message_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "message_id"],
+        "schemaTo": "public",
+        "tableTo": "transactional_messages",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "transactional_recipient_feedback_pkey",
+        "columns": ["organization_id", "message_id", "email_lower"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_recipient_feedback",
+        "name": "transactional_recipient_feedback_email_lower_check",
+        "value": "\"email_lower\" = lower(\"email_lower\")",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

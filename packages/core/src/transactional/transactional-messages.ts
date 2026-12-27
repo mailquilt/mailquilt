@@ -47,7 +47,10 @@ import {
   sendThrough,
 } from "../providers/provider.ts";
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
-import type { SyncBounceKind } from "../providers/send-errors.ts";
+import type {
+  RejectedRecipient,
+  SyncBounceKind,
+} from "../providers/send-errors.ts";
 import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
@@ -370,18 +373,20 @@ export class TransactionalMessages extends Context.Service<
       never,
       CurrentOrganization
     >;
-    /** Marks a claimed message `sent` with the Provider's message ID, immediately redacting bodies when `body_retention_days = 0`. */
+    /** Marks a claimed message `sent` with the Provider's message ID, immediately redacting bodies when `body_retention_days = 0`, and recording any partial SMTP recipient rejections. */
     readonly recordSent: (
       id: TransactionalMessageId,
       providerMessageId: string,
-      at: DateTime.Utc
+      at: DateTime.Utc,
+      rejectedRecipients?: readonly RejectedRecipient[]
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /** Marks a queued or claimed message `failed` with its failure reason and detail, applying `body_retention_days`. */
     readonly recordFailed: (
       id: TransactionalMessageId,
       failure: SendFailed,
       at: DateTime.Utc,
-      syncBounce?: SyncBounceKind
+      syncBounce?: SyncBounceKind,
+      rejectedRecipients?: readonly RejectedRecipient[]
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /** Returns a claimed message to `queued` so pg-boss can retry after a transient deferral. */
     readonly putBack: (
@@ -889,7 +894,13 @@ export const deliverTransactionalMessage = (
           if (error._tag === "SendBounced") {
             return DateTime.now.pipe(
               Effect.flatMap((at) =>
-                messages.recordFailed(row.id, error.failed, at, error.kind)
+                messages.recordFailed(
+                  row.id,
+                  error.failed,
+                  at,
+                  error.kind,
+                  error.rejectedRecipients
+                )
               ),
               Effect.andThen(
                 enqueueOutboundWebhookEvent("transactional.failed", {
@@ -914,10 +925,33 @@ export const deliverTransactionalMessage = (
             )
           );
         },
-        onSuccess: (sent) =>
-          DateTime.now.pipe(
+        onSuccess: (sent) => {
+          const rejectedRecipients = sent.rejectedRecipients ?? [];
+
+          const bouncedRejections = rejectedRecipients.filter(
+            (
+              item
+            ): item is RejectedRecipient & {
+              readonly bounceKind: SyncBounceKind;
+            } => item.bounceKind !== null
+          );
+
+          const acceptedCount = Math.max(
+            0,
+            1 +
+              row.ccEmails.length +
+              row.bccEmails.length -
+              rejectedRecipients.length
+          );
+
+          return DateTime.now.pipe(
             Effect.flatMap((at) =>
-              messages.recordSent(row.id, sent.messageId, at)
+              messages.recordSent(
+                row.id,
+                sent.messageId,
+                at,
+                rejectedRecipients.length > 0 ? rejectedRecipients : undefined
+              )
             ),
             Effect.andThen(
               enqueueOutboundWebhookEvent("transactional.sent", {
@@ -929,20 +963,32 @@ export const deliverTransactionalMessage = (
               })
             ),
             Effect.andThen(
-              recordHostedAcceptedSends(
-                1 + row.ccEmails.length + row.bccEmails.length
-              ).pipe(
-                catchNonInterruptCause((cause) =>
-                  Effect.logWarning(
-                    "Failed to record hosted send usage after transactional message committed",
-                    {
-                      cause: scrubLogText(Cause.pretty(cause)),
-                      messageId: row.id,
-                      organizationId: message.organizationId,
-                    }
+              Effect.gen(function* emitBouncedRejections() {
+                for (const rejected of bouncedRejections) {
+                  yield* enqueueOutboundWebhookEvent("transactional.bounced", {
+                    kind: rejected.bounceKind,
+                    messageId: row.id,
+                    recipient: rejected.email,
+                    source: "transactional",
+                  });
+                }
+              })
+            ),
+            Effect.andThen(
+              acceptedCount > 0
+                ? recordHostedAcceptedSends(acceptedCount).pipe(
+                    catchNonInterruptCause((cause) =>
+                      Effect.logWarning(
+                        "Failed to record hosted send usage after transactional message committed",
+                        {
+                          cause: scrubLogText(Cause.pretty(cause)),
+                          messageId: row.id,
+                          organizationId: message.organizationId,
+                        }
+                      )
+                    )
                   )
-                )
-              )
+                : Effect.void
             ),
             Effect.andThen(
               captureTelemetry({
@@ -952,7 +998,8 @@ export const deliverTransactionalMessage = (
                 properties: { provider: active.provider },
               })
             )
-          ),
+          );
+        },
       })
     );
   }).pipe(asQueuedFor(message));

@@ -561,37 +561,81 @@ const loadTransactionalFeedbackCandidates = (
     cursor === null
       ? sql``
       : sql`
-          and fb.occurred_at <= ${cursor.occurredAtIso}::timestamptz
+          and occurred_at <= ${cursor.occurredAtIso}::timestamptz
           and (
-            fb.occurred_at < ${cursor.occurredAtIso}::timestamptz
-            or ((fb.prefix || ':' || tm.id) collate "C" < ${cursor.id} collate "C")
+            occurred_at < ${cursor.occurredAtIso}::timestamptz
+            or ((prefix || ':' || id) collate "C" < ${cursor.id} collate "C")
           )
         `;
 
   return db
     .execute<TransactionalFeedbackTimelineRow>(sql`
+      with tx_feedback as (
+        select
+          tm.id,
+          tm.subject,
+          fb.prefix,
+          fb.kind,
+          fb.occurred_at
+        from transactional_recipient_feedback trf
+        inner join transactional_messages tm
+          on tm.organization_id = trf.organization_id
+         and tm.id = trf.message_id
+        cross join lateral (
+          values
+            ('txhb', 'hard', trf.hard_bounced_at),
+            ('txsb', 'soft', trf.soft_bounced_at),
+            ('txcm', 'complained', trf.complained_at)
+        ) as fb(prefix, kind, occurred_at)
+        where trf.organization_id = ${organization}
+          and trf.email_lower = lower(${contactEmail})
+          and fb.occurred_at is not null
+        union all
+        select
+          tm.id,
+          tm.subject,
+          fb.prefix,
+          fb.kind,
+          fb.occurred_at
+        from transactional_messages tm
+        cross join lateral (
+          values
+            ('txhb', 'hard', tm.hard_bounced_at),
+            ('txsb', 'soft', tm.soft_bounced_at),
+            ('txcm', 'complained', tm.complained_at)
+        ) as fb(prefix, kind, occurred_at)
+        where tm.organization_id = ${organization}
+          and lower(tm.to_email) = lower(${contactEmail})
+          and cardinality(tm.cc_emails) = 0
+          and cardinality(tm.bcc_emails) = 0
+          and fb.occurred_at is not null
+          and not exists (
+            select 1
+            from transactional_recipient_feedback trf
+            where trf.organization_id = tm.organization_id
+              and trf.message_id = tm.id
+              and trf.email_lower = lower(tm.to_email)
+              and (
+                (fb.kind = 'hard' and trf.hard_bounced_at is not null)
+                or (fb.kind = 'soft' and trf.soft_bounced_at is not null)
+                or (fb.kind = 'complained' and trf.complained_at is not null)
+              )
+          )
+      )
       select
-        tm.id,
-        tm.subject,
-        fb.prefix,
-        fb.kind,
-        fb.occurred_at,
+        id,
+        subject,
+        prefix,
+        kind,
+        occurred_at,
         to_char(
-          fb.occurred_at at time zone 'UTC',
+          occurred_at at time zone 'UTC',
           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
         ) as occurred_at_iso
-      from transactional_messages tm
-      cross join lateral (
-        values
-          ('txhb', 'hard', tm.hard_bounced_at),
-          ('txsb', 'soft', tm.soft_bounced_at),
-          ('txcm', 'complained', tm.complained_at)
-      ) as fb(prefix, kind, occurred_at)
-      where tm.organization_id = ${organization}
-        and lower(tm.to_email) = lower(${contactEmail})
-        and fb.occurred_at is not null
+      from tx_feedback
+      where true
         ${cursorClause}
-      order by fb.occurred_at desc, (fb.prefix || ':' || tm.id) collate "C" desc
+      order by occurred_at desc, (prefix || ':' || id) collate "C" desc
       limit ${sourceLimit}
     `)
     .pipe(

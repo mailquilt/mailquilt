@@ -257,13 +257,31 @@ export const suppressAddressesForFeedbackBatch = (
             and d.soft_bounced_at is not null
             and d.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
           union all
+          select trf.email_lower
+          from transactional_recipient_feedback as trf
+          inner join candidates as c
+            on trf.email_lower = c.email_lower
+          where trf.organization_id = ${organization}
+            and trf.soft_bounced_at is not null
+            and trf.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+          union all
           select lower(t.to_email) as email_lower
           from transactional_messages as t
           inner join candidates as c
             on lower(t.to_email) = c.email_lower
           where t.organization_id = ${organization}
+            and cardinality(t.cc_emails) = 0
+            and cardinality(t.bcc_emails) = 0
             and t.soft_bounced_at is not null
             and t.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+            and not exists (
+              select 1
+              from transactional_recipient_feedback as trf
+              where trf.organization_id = t.organization_id
+                and trf.message_id = t.id
+                and trf.email_lower = lower(t.to_email)
+                and trf.soft_bounced_at is not null
+            )
           union all
           select lower(a.email) as email_lower
           from automation_deliveries as a

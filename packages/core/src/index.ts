@@ -266,6 +266,8 @@ export type { QueueMessage } from "./queue/queue.ts";
 
 export { SendBounced, SendDeferred } from "./providers/send-errors.ts";
 
+export type { RejectedRecipient } from "./providers/send-errors.ts";
+
 export type { SyncBounceKind } from "./providers/send-errors.ts";
 
 export {

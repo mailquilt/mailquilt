@@ -4,6 +4,7 @@ import {
   ContactIdSchema,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  TransactionalMessageIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { Base64 } from "effect/encoding";
@@ -33,6 +34,10 @@ import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
 } from "./smtp-feedback-token.ts";
+import {
+  buildSmtpBounceEnvelope,
+  extractVerpTokenFromAddress,
+} from "./smtp-verp.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
@@ -539,6 +544,192 @@ describe("SMTP IMAP bounce mailbox polling and due-poll pagination", () => {
         assert.isTrue(capped.hasMore);
         assert.lengthOf(scheduled, 1);
         assert.lengthOf(enqueued, 0);
+      }).pipe(Effect.provide(TOKENS_LAYER))
+  );
+
+  it.effect(
+    "marks IMAP DSN feedback items as unauthenticated across VERP, header token, and Message-ID fallback",
+    () =>
+      Effect.gen(function* marksImapFeedbackUnauthenticated() {
+        const txId = TransactionalMessageIdSchema.make(
+          "trx_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const headerToken = yield* signSmtpFeedbackToken(ORG_ID, {
+          kind: "transactional",
+          messageId: txId,
+        });
+
+        const envelope = yield* buildSmtpBounceEnvelope(
+          ORG_ID,
+          {
+            bounceMailbox: {
+              consecutiveFailures: 0,
+              createdAt: DateTime.makeUnsafe("2026-12-20T00:00:00Z"),
+              folder: "INBOX",
+              host: "imap.acme.example",
+              lastError: null,
+              lastPolledAt: null,
+              nextPollAt: null,
+              port: 993,
+              returnPath: "bounces@acme.example",
+              security: "tls" as const,
+              updatedAt: DateTime.makeUnsafe("2026-12-20T00:00:00Z"),
+              useVerp: true,
+            },
+            createdAt: DateTime.makeUnsafe("2026-12-20T00:00:00Z"),
+            defaultForCampaigns: false,
+            defaultForTransactional: true,
+            emailsPerMinute: 60,
+            from: { email: "noreply@acme.example", name: "Acme" },
+            id: CONN_ID,
+            name: "SMTP",
+            provider: "smtp" as const,
+            signsIn: false,
+            smtp: {
+              host: "smtp.acme.example",
+              port: 587,
+              security: "starttls" as const,
+            },
+            webhookConfigured: false,
+          },
+          { kind: "transactional", messageId: txId }
+        );
+
+        assert.isDefined(envelope);
+        assert.isNotNull(
+          extractVerpTokenFromAddress(envelope ?? "", "bounces@acme.example")
+        );
+
+        const verpDsn = encodeUtf8(
+          [
+            "From: Mail Delivery Subsystem <mailer-daemon@mx.example.com>",
+            `To: ${envelope}`,
+            "Subject: Delivery Status Notification (Failure)",
+            'Content-Type: multipart/report; report-type=delivery-status; boundary="b1"',
+            "",
+            "--b1",
+            "Content-Type: text/plain",
+            "",
+            "Delivery failed.",
+            "--b1",
+            "Content-Type: message/delivery-status",
+            "",
+            "Reporting-MTA: dns; mx.example.com",
+            "",
+            "Final-Recipient: rfc822; victim@a.example",
+            "Action: failed",
+            "Status: 5.1.1",
+            "",
+            "--b1--",
+            "",
+          ].join("\r\n")
+        );
+
+        const messageIdOnlyDsn = encodeUtf8(
+          [
+            "From: Mail Delivery Subsystem <mailer-daemon@mx.example.com>",
+            "To: bounces@acme.example",
+            "Subject: Delivery Status Notification (Failure)",
+            'Content-Type: multipart/report; report-type=delivery-status; boundary="b1"',
+            "",
+            "--b1",
+            "Content-Type: text/plain",
+            "",
+            "Delivery failed.",
+            "--b1",
+            "Content-Type: message/delivery-status",
+            "",
+            "Reporting-MTA: dns; mx.example.com",
+            "",
+            "Final-Recipient: rfc822; victim@a.example",
+            "Action: failed",
+            "Status: 5.1.1",
+            "",
+            "--b1",
+            "Content-Type: text/rfc822-headers",
+            "",
+            "Message-ID: <shared-multi@acme.example>",
+            "",
+            "--b1--",
+            "",
+          ].join("\r\n")
+        );
+
+        const recordedBatches: (readonly DeliveryFeedbackBatchItem[])[] = [];
+
+        yield* pollSmtpBounceMailbox(CONN_ID).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.mock(Organizations, {
+                isSuspended: Effect.succeed(false),
+                ownerEmails: Effect.succeed({
+                  organizationName: "Acme",
+                  ownerEmails: [],
+                }),
+              }),
+              Layer.mock(SmtpBounceMailboxes, {
+                loadWithCredentials: () =>
+                  Effect.succeed(
+                    Option.some({
+                      consecutiveFailures: 0,
+                      credentials: {
+                        password: Redacted.make("pw"),
+                        username: Redacted.make("user"),
+                      },
+                      folder: "INBOX",
+                      host: "imap.acme.example",
+                      lastUid: 0,
+                      port: 993,
+                      returnPath: "bounces@acme.example",
+                      security: "tls" as const,
+                      uidValidity: 12,
+                      useVerp: true,
+                    })
+                  ),
+                recordPollSuccess: () => Effect.void,
+              }),
+              Layer.mock(ImapClient, {
+                fetchNew: () =>
+                  Effect.succeed({
+                    hasMore: false,
+                    highestSeenUid: 3,
+                    messages: [
+                      { oversized: false, raw: verpDsn, uid: 1 },
+                      {
+                        oversized: false,
+                        raw: makeDsnBytes("victim@a.example", headerToken),
+                        uid: 2,
+                      },
+                      { oversized: false, raw: messageIdOnlyDsn, uid: 3 },
+                    ],
+                    uidValidity: 12,
+                  }),
+              }),
+              Layer.mock(DeliveryFeedback, {
+                recordBatch: (items) =>
+                  Effect.sync(() => {
+                    recordedBatches.push(items);
+
+                    return [];
+                  }),
+              }),
+              Layer.mock(ProviderConnections, {}),
+              Layer.mock(Queue, { enqueue: () => Effect.void }),
+              Layer.mock(SystemMailer, { send: () => Effect.void })
+            )
+          )
+        );
+
+        assert.lengthOf(recordedBatches, 1);
+
+        const items = recordedBatches[0] ?? [];
+
+        assert.lengthOf(items, 3);
+        assert.isTrue(
+          items.every((item) => item.feedback.unauthenticated === true)
+        );
       }).pipe(Effect.provide(TOKENS_LAYER))
   );
 });

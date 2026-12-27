@@ -481,6 +481,7 @@ const correlateFeedbackItem = (
             expectedRecipient: item.recipient,
             kind: item.kind,
             target: verified.value,
+            unauthenticated: true,
           };
         }
       }
@@ -499,6 +500,7 @@ const correlateFeedbackItem = (
           expectedRecipient: item.recipient,
           kind: item.kind,
           target: verified.value.target,
+          unauthenticated: true,
         };
       }
     }
@@ -511,6 +513,7 @@ const correlateFeedbackItem = (
           expectedRecipient: item.recipient,
           kind: item.kind,
           providerMessageId: normalized,
+          unauthenticated: true,
         };
       }
     }

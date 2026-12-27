@@ -15,6 +15,7 @@ import type {
   HostNotFound,
   OutboundBlocked,
   OutgoingEmail,
+  RejectedRecipient,
   SmtpSettings,
   SyncBounceKind,
 } from "@repo/core";
@@ -86,6 +87,9 @@ const NodemailerError = Schema.Struct({
   command: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
   originalCode: Schema.optionalKey(Schema.String),
+  recipient: Schema.optionalKey(Schema.String),
+  rejected: Schema.optionalKey(Schema.Array(Schema.String)),
+  rejectedErrors: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   response: Schema.optionalKey(Schema.String),
   responseCode: Schema.optionalKey(Schema.Number),
   syscall: Schema.optionalKey(Schema.String),
@@ -275,6 +279,68 @@ const toSendFailed = (
   });
 };
 
+const extractRejectedRecipients = (
+  rejected: readonly string[] | undefined,
+  rejectedErrors: readonly unknown[] | undefined,
+  secrets: readonly string[]
+) => {
+  if (rejected === undefined || rejected.length === 0) {
+    const empty: readonly RejectedRecipient[] = [];
+
+    return empty;
+  }
+
+  const errorsByLower = new Map<string, typeof NodemailerError.Type>();
+
+  for (const raw of rejectedErrors ?? []) {
+    const parsed = parseNodemailerError(raw);
+
+    if (Option.isSome(parsed) && parsed.value.recipient !== undefined) {
+      const lower = parsed.value.recipient.toLowerCase();
+
+      if (!errorsByLower.has(lower)) {
+        errorsByLower.set(lower, parsed.value);
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  const results: RejectedRecipient[] = [];
+
+  for (const email of rejected) {
+    const lower = email.toLowerCase();
+
+    if (seen.has(lower)) {
+      continue;
+    }
+
+    seen.add(lower);
+
+    const error = errorsByLower.get(lower);
+
+    if (error === undefined) {
+      results.push({
+        bounceKind: null,
+        detail: "The SMTP server rejected this recipient.",
+        email,
+      });
+      continue;
+    }
+
+    results.push({
+      bounceKind: classifySmtpSyncBounce(error),
+      detail: formatFailureDetail(
+        error.response ?? error.message,
+        "The SMTP server rejected this recipient.",
+        secrets
+      ),
+      email,
+    });
+  }
+
+  return results;
+};
+
 const toSendFailure = (
   parsed: Option.Option<typeof NodemailerError.Type>,
   secrets: readonly string[] = []
@@ -292,8 +358,27 @@ const toSendFailure = (
   const kind = classifySmtpSyncBounce(error);
 
   if (kind !== null) {
+    const rejectedRecipients = extractRejectedRecipients(
+      error.rejected,
+      error.rejectedErrors,
+      secrets
+    );
+
+    const bouncedFailed = new SendFailed({
+      detail: failed.detail,
+      reason: "rejected",
+    });
+
+    if (rejectedRecipients.length > 0) {
+      return new SendBounced({
+        failed: bouncedFailed,
+        kind,
+        rejectedRecipients,
+      });
+    }
+
     return new SendBounced({
-      failed: new SendFailed({ detail: failed.detail, reason: "rejected" }),
+      failed: bouncedFailed,
       kind,
     });
   }
@@ -966,7 +1051,15 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
 
               entry.lastUsedAtMs = yield* Clock.currentTimeMillis;
 
-              return { messageId: sent.messageId };
+              const rejectedRecipients = extractRejectedRecipients(
+                sent.rejected,
+                sent.rejectedErrors,
+                secrets
+              );
+
+              return rejectedRecipients.length > 0
+                ? { messageId: sent.messageId, rejectedRecipients }
+                : { messageId: sent.messageId };
             }).pipe(
               Effect.onInterrupt(() =>
                 Effect.sync(() => retirePool(key, entry))

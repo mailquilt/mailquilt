@@ -47,11 +47,13 @@ const ProviderFeedbackPayloadSchema = Schema.Union([
     expectedRecipient: Schema.optionalKey(Schema.String),
     kind: ProviderFeedbackKindSchema,
     providerMessageId: Schema.String,
+    unauthenticated: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     expectedRecipient: Schema.String,
     kind: ProviderFeedbackKindSchema,
     target: DeliveryFeedbackTargetSchema,
+    unauthenticated: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 

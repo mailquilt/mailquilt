@@ -3,7 +3,9 @@ import type {
   NewTransactionalMessageRecord,
   QueuedTransactionalMessage,
   QueuedTransactionalMessageMetadata,
+  RejectedRecipient,
   ReplayableTransactionalMessage,
+  SyncBounceKind,
   TransactionalClaimResult,
   TransactionalClaimWithPayloadResult,
 } from "@repo/core";
@@ -42,9 +44,10 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { compareAscii } from "../helpers/compare-ascii.ts";
 import { escapeLikePattern } from "../helpers/like-pattern.ts";
 import { newestFirstPage } from "../helpers/newest-first-page.ts";
-import { suppressAddressForFeedback } from "../helpers/suppression-rules.ts";
+import { suppressAddressesForFeedbackBatch } from "../helpers/suppression-rules.ts";
 import { transactionalMessages } from "../schema.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
@@ -369,6 +372,91 @@ const prepareTransactionalInsertValues = (
     storedHtml: redactImmediately ? null : record.html,
     storedText: redactImmediately ? null : record.text,
   };
+};
+
+const toBouncedEntries = (
+  rejectedRecipients: readonly RejectedRecipient[] | undefined
+) => {
+  const entries: {
+    readonly email: string;
+    readonly kind: SyncBounceKind;
+  }[] = [];
+
+  for (const item of rejectedRecipients ?? []) {
+    if (item.bounceKind !== null) {
+      entries.push({ email: item.email, kind: item.bounceKind });
+    }
+  }
+
+  return entries;
+};
+
+const upsertTransactionalRecipientBounces = (
+  db: Database["Service"],
+  organization: OrganizationId,
+  messageId: TransactionalMessageId,
+  atDate: Date,
+  entries: readonly {
+    readonly email: string;
+    readonly kind: SyncBounceKind;
+  }[]
+) => {
+  if (entries.length === 0) {
+    return Effect.void;
+  }
+
+  const byLower = new Map<string, SyncBounceKind>();
+
+  for (const entry of entries) {
+    const lower = entry.email.toLowerCase();
+    const existing = byLower.get(lower);
+
+    if (existing === undefined || entry.kind === "hard-bounce") {
+      byLower.set(lower, entry.kind);
+    }
+  }
+
+  const rows = [...byLower.entries()]
+    .toSorted(([a], [b]) => compareAscii(a, b))
+    .map(([emailLower, kind]) => ({
+      email_lower: emailLower,
+      set_hard: kind === "hard-bounce",
+      set_soft: kind === "soft-bounce",
+    }));
+
+  return db.execute(sql`
+    insert into transactional_recipient_feedback (
+      organization_id,
+      message_id,
+      email_lower,
+      hard_bounced_at,
+      soft_bounced_at
+    )
+    select
+      ${organization},
+      ${messageId},
+      u.email_lower,
+      case when u.set_hard then ${atDate}::timestamptz else null end,
+      case when u.set_soft then ${atDate}::timestamptz else null end
+    from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as u(
+      email_lower text,
+      set_hard boolean,
+      set_soft boolean
+    )
+    order by u.email_lower asc
+    on conflict (organization_id, message_id, email_lower) do update
+      set
+        hard_bounced_at = case
+          when excluded.hard_bounced_at is not null
+            then coalesce(transactional_recipient_feedback.hard_bounced_at, excluded.hard_bounced_at)
+          else transactional_recipient_feedback.hard_bounced_at
+        end,
+        soft_bounced_at = case
+          when excluded.soft_bounced_at is not null
+            then coalesce(transactional_recipient_feedback.soft_bounced_at, excluded.soft_bounced_at)
+          else transactional_recipient_feedback.soft_bounced_at
+        end
+  `);
 };
 
 /**
@@ -1511,7 +1599,7 @@ export const TransactionalMessagesLive = Layer.effect(
             );
         }).pipe(Effect.orDie),
 
-      recordFailed: (id, failure, at, syncBounce) => {
+      recordFailed: (id, failure, at, syncBounce, rejectedRecipients) => {
         const atDate = DateTime.toDateUtc(at);
 
         const bodyRetentionSet = {
@@ -1546,15 +1634,20 @@ export const TransactionalMessagesLive = Layer.effect(
           }).pipe(Effect.orDie);
         }
 
+        const rejectedBounces = toBouncedEntries(rejectedRecipients);
+
         return db
           .transaction(() =>
             Effect.gen(function* recordTransactionalSyncBounce() {
               const organization = yield* currentOrganizationId;
 
-              const bounceTimestamps =
-                syncBounce === "hard-bounce"
-                  ? { hardBouncedAt: atDate }
-                  : { softBouncedAt: atDate };
+              const hasHardBounce =
+                syncBounce === "hard-bounce" ||
+                rejectedBounces.some((entry) => entry.kind === "hard-bounce");
+
+              const hasSoftBounce =
+                syncBounce === "soft-bounce" ||
+                rejectedBounces.some((entry) => entry.kind === "soft-bounce");
 
               const [updated] = yield* db
                 .update(transactionalMessages)
@@ -1564,9 +1657,14 @@ export const TransactionalMessagesLive = Layer.effect(
                   failedAt: atDate,
                   failureDetail: failure.detail,
                   failureReason: failure.reason,
+                  hardBouncedAt: hasHardBounce
+                    ? atDate
+                    : transactionalMessages.hardBouncedAt,
+                  softBouncedAt: hasSoftBounce
+                    ? atDate
+                    : transactionalMessages.softBouncedAt,
                   status: "failed",
                   updatedAt: atDate,
-                  ...bounceTimestamps,
                 })
                 .where(
                   and(
@@ -1580,17 +1678,38 @@ export const TransactionalMessagesLive = Layer.effect(
                   toEmail: transactionalMessages.toEmail,
                 });
 
-              if (
-                updated !== undefined &&
-                updated.ccEmails.length === 0 &&
-                updated.bccEmails.length === 0
-              ) {
-                yield* suppressAddressForFeedback(
+              if (updated === undefined) {
+                return;
+              }
+
+              const isSingleRecipient =
+                updated.ccEmails.length === 0 && updated.bccEmails.length === 0;
+
+              let targetEntries: readonly {
+                readonly email: string;
+                readonly kind: SyncBounceKind;
+              }[] = [];
+
+              if (rejectedBounces.length > 0) {
+                targetEntries = rejectedBounces;
+              } else if (isSingleRecipient) {
+                targetEntries = [{ email: updated.toEmail, kind: syncBounce }];
+              }
+
+              if (targetEntries.length > 0) {
+                yield* upsertTransactionalRecipientBounces(
+                  db,
+                  organization,
+                  id,
+                  atDate,
+                  targetEntries
+                );
+
+                yield* suppressAddressesForFeedbackBatch(
                   db,
                   random,
                   organization,
-                  updated.toEmail,
-                  syncBounce
+                  targetEntries
                 );
               }
             })
@@ -1598,34 +1717,95 @@ export const TransactionalMessagesLive = Layer.effect(
           .pipe(Effect.orDie);
       },
 
-      recordSent: (id, providerMessageId, at) =>
-        Effect.gen(function* recordTransactionalSent() {
-          const organization = yield* currentOrganizationId;
-          const atDate = DateTime.toDateUtc(at);
+      recordSent: (id, providerMessageId, at, rejectedRecipients) => {
+        const atDate = DateTime.toDateUtc(at);
+        const bouncedEntries = toBouncedEntries(rejectedRecipients);
 
-          // WARNING: when `body_retention_days = 0`, immediately wipes `html`, `text`, and `attachments` to `null` and stamps `body_redacted_at` in the same transaction; otherwise schedules `body_redact_after` while keeping all delivery metadata intact.
-          yield* db
-            .update(transactionalMessages)
-            .set({
-              attachments: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then null else ${transactionalMessages.attachments} end`,
-              bodyRedactAfter: sql`case when ${transactionalMessages.bodyRetentionDays} > 0 then ${atDate}::timestamptz + make_interval(days => ${transactionalMessages.bodyRetentionDays}) else null end`,
-              bodyRedactedAt: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then ${atDate}::timestamptz else null end`,
-              claimedAt: null,
-              html: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then null else ${transactionalMessages.html} end`,
-              providerMessageId:
-                providerMessageId.length > 0 ? providerMessageId : null,
-              sentAt: atDate,
-              status: "sent",
-              text: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then null else ${transactionalMessages.text} end`,
-              updatedAt: atDate,
+        const baseSet = {
+          attachments: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then null else ${transactionalMessages.attachments} end`,
+          bodyRedactAfter: sql`case when ${transactionalMessages.bodyRetentionDays} > 0 then ${atDate}::timestamptz + make_interval(days => ${transactionalMessages.bodyRetentionDays}) else null end`,
+          bodyRedactedAt: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then ${atDate}::timestamptz else null end`,
+          claimedAt: null,
+          html: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then null else ${transactionalMessages.html} end`,
+          providerMessageId:
+            providerMessageId.length > 0 ? providerMessageId : null,
+          sentAt: atDate,
+          status: "sent",
+          text: sql`case when ${transactionalMessages.bodyRetentionDays} = 0 then null else ${transactionalMessages.text} end`,
+          updatedAt: atDate,
+        };
+
+        if (bouncedEntries.length === 0) {
+          return Effect.gen(function* recordTransactionalSent() {
+            const organization = yield* currentOrganizationId;
+
+            // WARNING: when `body_retention_days = 0`, immediately wipes `html`, `text`, and `attachments` to `null` and stamps `body_redacted_at` in the same transaction; otherwise schedules `body_redact_after` while keeping all delivery metadata intact.
+            yield* db
+              .update(transactionalMessages)
+              .set(baseSet)
+              .where(
+                and(
+                  inOrganization(organization, id),
+                  eq(transactionalMessages.status, "sending")
+                )
+              );
+          }).pipe(Effect.orDie);
+        }
+
+        const hasHardBounce = bouncedEntries.some(
+          (entry) => entry.kind === "hard-bounce"
+        );
+
+        const hasSoftBounce = bouncedEntries.some(
+          (entry) => entry.kind === "soft-bounce"
+        );
+
+        return db
+          .transaction(() =>
+            Effect.gen(function* recordTransactionalSentWithBounces() {
+              const organization = yield* currentOrganizationId;
+
+              const [updated] = yield* db
+                .update(transactionalMessages)
+                .set({
+                  ...baseSet,
+                  hardBouncedAt: hasHardBounce
+                    ? atDate
+                    : transactionalMessages.hardBouncedAt,
+                  softBouncedAt: hasSoftBounce
+                    ? atDate
+                    : transactionalMessages.softBouncedAt,
+                })
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    eq(transactionalMessages.status, "sending")
+                  )
+                )
+                .returning({ id: transactionalMessages.id });
+
+              if (updated === undefined) {
+                return;
+              }
+
+              yield* upsertTransactionalRecipientBounces(
+                db,
+                organization,
+                id,
+                atDate,
+                bouncedEntries
+              );
+
+              yield* suppressAddressesForFeedbackBatch(
+                db,
+                random,
+                organization,
+                bouncedEntries
+              );
             })
-            .where(
-              and(
-                inOrganization(organization, id),
-                eq(transactionalMessages.status, "sending")
-              )
-            );
-        }).pipe(Effect.orDie),
+          )
+          .pipe(Effect.orDie);
+      },
 
       redactExpiredBodies: (now) =>
         Effect.gen(function* redactExpiredBodiesChunks() {

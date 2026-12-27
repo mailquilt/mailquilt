@@ -75,6 +75,11 @@ interface TransactionalMessageRow extends FeedbackTimestamps {
   readonly to_email: string;
 }
 
+interface TransactionalRecipientFeedbackRow extends FeedbackTimestamps {
+  readonly email_lower: string;
+  readonly message_id: string;
+}
+
 interface AutomationDeliveryRow extends FeedbackTimestamps {
   readonly run_id: string;
   readonly step_id: string;
@@ -130,6 +135,7 @@ type ResolvedFeedbackItem =
       readonly id: string;
       readonly kind: ProviderFeedbackKind;
       readonly source: "transactional";
+      readonly unauthenticated: boolean | undefined;
     }
   | {
       readonly expectedContactId: string | undefined;
@@ -166,6 +172,7 @@ interface TransactionalState extends MutableFeedbackFlags {
   readonly bccEmails: readonly string[];
   readonly ccEmails: readonly string[];
   readonly id: string;
+  readonly recipientFeedback: Map<string, MutableFeedbackFlags>;
   readonly toEmail: string;
 }
 
@@ -362,6 +369,7 @@ const resolveItemList = (
           id: target.messageId,
           kind,
           source: "transactional",
+          unauthenticated: feedback.unauthenticated,
         });
       } else {
         const candidates = confirmationTargets.get(
@@ -428,6 +436,7 @@ const resolveItemList = (
         id: hit.k1,
         kind: feedback.kind,
         source: "transactional",
+        unauthenticated: feedback.unauthenticated,
       });
     } else {
       resolved.push({
@@ -542,7 +551,6 @@ interface BatchEffectAccumulator {
   readonly contactEngagementDeltas: Map<string, ContactEngagementDelta>;
   readonly outcomes: AppliedDeliveryFeedbackOutcome[];
   recordedCount: number;
-  readonly seenTransactionalRecipients: Set<string>;
   readonly suppressionEntries: {
     readonly email: string;
     readonly kind: ProviderFeedbackKind;
@@ -653,6 +661,40 @@ const findMatchedTransactionalRecipient = (
   return recipients.find((address) => address.toLowerCase() === lowered);
 };
 
+const getOrCreateTransactionalRecipientFlags = (
+  state: TransactionalState,
+  emailLower: string,
+  isMultiRecipient: boolean
+) => {
+  const existing = state.recipientFeedback.get(emailLower);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const created: MutableFeedbackFlags = isMultiRecipient
+    ? {
+        complained: false,
+        dirtyComplaint: false,
+        dirtyHard: false,
+        dirtySoft: false,
+        hardBounced: false,
+        softBounced: false,
+      }
+    : {
+        complained: state.complained,
+        dirtyComplaint: false,
+        dirtyHard: false,
+        dirtySoft: false,
+        hardBounced: state.hardBounced,
+        softBounced: state.softBounced,
+      };
+
+  state.recipientFeedback.set(emailLower, created);
+
+  return created;
+};
+
 const applyTransactionalItem = (
   item: Extract<ResolvedFeedbackItem, { readonly source: "transactional" }>,
   transactionals: ReadonlyMap<string, TransactionalState>,
@@ -667,6 +709,11 @@ const applyTransactionalItem = (
   const isMultiRecipient =
     state.ccEmails.length > 0 || state.bccEmails.length > 0;
 
+  // WARNING: Co-recipients on multi-recipient transactional messages share `X-Mailquilt-Feedback`, `Message-ID`, and `Return-Path`, so unauthenticated IMAP DSN/ARF reports must never suppress or mark feedback on them (F4-2).
+  if (isMultiRecipient && item.unauthenticated === true) {
+    return;
+  }
+
   if (item.expectedRecipient !== undefined) {
     const matchedRecipient = findMatchedTransactionalRecipient(
       state,
@@ -677,35 +724,13 @@ const applyTransactionalItem = (
       return;
     }
 
-    if (isMultiRecipient) {
-      const recipientKey = `${state.id}\0${item.kind}\0${matchedRecipient.toLowerCase()}`;
+    const recipientFlags = getOrCreateTransactionalRecipientFlags(
+      state,
+      matchedRecipient.toLowerCase(),
+      isMultiRecipient
+    );
 
-      if (acc.seenTransactionalRecipients.has(recipientKey)) {
-        return;
-      }
-
-      acc.seenTransactionalRecipients.add(recipientKey);
-      acc.recordedCount += 1;
-      acc.outcomes.push({
-        kind: item.kind,
-        messageId: state.id,
-        recipientEmail: matchedRecipient,
-        source: "transactional",
-      });
-
-      if (!alreadyRecordedFlags(state, item.kind)) {
-        applyFlag(state, item.kind);
-      }
-
-      acc.suppressionEntries.push({
-        email: matchedRecipient,
-        kind: item.kind,
-      });
-
-      return;
-    }
-
-    if (alreadyRecordedFlags(state, item.kind)) {
+    if (alreadyRecordedFlags(recipientFlags, item.kind)) {
       return;
     }
 
@@ -716,7 +741,12 @@ const applyTransactionalItem = (
       recipientEmail: matchedRecipient,
       source: "transactional",
     });
-    applyFlag(state, item.kind);
+    applyFlag(recipientFlags, item.kind);
+
+    if (!alreadyRecordedFlags(state, item.kind)) {
+      applyFlag(state, item.kind);
+    }
+
     acc.suppressionEntries.push({
       email: matchedRecipient,
       kind: item.kind,
@@ -739,6 +769,16 @@ const applyTransactionalItem = (
   applyFlag(state, item.kind);
 
   if (!isMultiRecipient) {
+    const recipientFlags = getOrCreateTransactionalRecipientFlags(
+      state,
+      state.toEmail.toLowerCase(),
+      false
+    );
+
+    if (!alreadyRecordedFlags(recipientFlags, item.kind)) {
+      applyFlag(recipientFlags, item.kind);
+    }
+
     acc.suppressionEntries.push({ email: state.toEmail, kind: item.kind });
   }
 };
@@ -808,7 +848,6 @@ const computeBatchEffects = (
     contactEngagementDeltas: new Map(),
     outcomes: [],
     recordedCount: 0,
-    seenTransactionalRecipients: new Set(),
     suppressionEntries: [],
   };
 
@@ -1046,6 +1085,37 @@ export const DeliveryFeedbackLive = Layer.effect(
         return result;
       });
 
+    const loadTransactionalRecipientFeedback = (
+      organization: OrganizationId,
+      sorted: readonly string[],
+      transactionals: ReadonlyMap<string, TransactionalState>
+    ) =>
+      Effect.gen(function* loadRecipientFeedback() {
+        const { rows: recipientFeedbackRows } =
+          yield* db.execute<TransactionalRecipientFeedbackRow>(sql`
+            select
+              trf.message_id,
+              trf.email_lower,
+              trf.hard_bounced_at,
+              trf.soft_bounced_at,
+              trf.complained_at
+            from transactional_recipient_feedback as trf
+            inner join jsonb_array_elements_text(${JSON.stringify(sorted)}::jsonb) as k(id)
+              on trf.message_id = k.id
+            where trf.organization_id = ${organization}
+            order by trf.message_id asc, trf.email_lower asc
+            for no key update of trf
+          `);
+
+        for (const row of recipientFeedbackRows) {
+          const state = transactionals.get(row.message_id);
+
+          if (state !== undefined) {
+            state.recipientFeedback.set(row.email_lower, makeFlags(row));
+          }
+        }
+      });
+
     const lockMatchedRows = (
       organization: OrganizationId,
       resolved: readonly ResolvedFeedbackItem[]
@@ -1213,9 +1283,16 @@ export const DeliveryFeedbackLive = Layer.effect(
               bccEmails: row.bcc_emails ?? [],
               ccEmails: row.cc_emails ?? [],
               id: row.id,
+              recipientFeedback: new Map(),
               toEmail: row.to_email,
             });
           }
+
+          yield* loadTransactionalRecipientFeedback(
+            organization,
+            sorted,
+            transactionals
+          );
         }
 
         const automations = new Map<string, AutomationState>();
@@ -1401,6 +1478,79 @@ export const DeliveryFeedbackLive = Layer.effect(
             )
             where t.organization_id = ${organization}
               and t.id = u.id
+          `);
+        }
+
+        const dirtyTransactionalRecipients: {
+          readonly email_lower: string;
+          readonly message_id: string;
+          readonly set_complaint: boolean;
+          readonly set_hard: boolean;
+          readonly set_soft: boolean;
+        }[] = [];
+
+        for (const state of locked.transactionals.values()) {
+          for (const [emailLower, flags] of state.recipientFeedback) {
+            if (isDirtyFlags(flags)) {
+              dirtyTransactionalRecipients.push({
+                email_lower: emailLower,
+                message_id: state.id,
+                set_complaint: flags.dirtyComplaint,
+                set_hard: flags.dirtyHard,
+                set_soft: flags.dirtySoft,
+              });
+            }
+          }
+        }
+
+        if (dirtyTransactionalRecipients.length > 0) {
+          dirtyTransactionalRecipients.sort(
+            (a, b) =>
+              compareAscii(a.message_id, b.message_id) ||
+              compareAscii(a.email_lower, b.email_lower)
+          );
+
+          yield* db.execute(sql`
+            insert into transactional_recipient_feedback (
+              organization_id,
+              message_id,
+              email_lower,
+              hard_bounced_at,
+              soft_bounced_at,
+              complained_at
+            )
+            select
+              ${organization},
+              u.message_id,
+              u.email_lower,
+              case when u.set_hard then now() else null end,
+              case when u.set_soft then now() else null end,
+              case when u.set_complaint then now() else null end
+            from jsonb_to_recordset(${JSON.stringify(dirtyTransactionalRecipients)}::jsonb) as u(
+              message_id text,
+              email_lower text,
+              set_hard boolean,
+              set_soft boolean,
+              set_complaint boolean
+            )
+            order by u.message_id asc, u.email_lower asc
+            on conflict (organization_id, message_id, email_lower) do update
+              set
+                hard_bounced_at = case
+                  when excluded.hard_bounced_at is not null
+                    then coalesce(transactional_recipient_feedback.hard_bounced_at, excluded.hard_bounced_at)
+                  else transactional_recipient_feedback.hard_bounced_at
+                end,
+                soft_bounced_at = case
+                  when excluded.soft_bounced_at is not null
+                    then coalesce(transactional_recipient_feedback.soft_bounced_at, excluded.soft_bounced_at)
+                  else transactional_recipient_feedback.soft_bounced_at
+                end,
+                complained_at = case
+                  when excluded.complained_at is not null
+                    then coalesce(transactional_recipient_feedback.complained_at, excluded.complained_at)
+                  else transactional_recipient_feedback.complained_at
+                end
           `);
         }
 
