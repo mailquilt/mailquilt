@@ -370,45 +370,37 @@ const buildBrandKitCandidate = (draft: BrandKitDraft) => {
 
 const BrandKitFormFooter = ({
   busy,
-  canManage,
   formId,
   hasBrandKit,
   onReset,
 }: {
   readonly busy: boolean;
-  readonly canManage: boolean;
   readonly formId: string;
   readonly hasBrandKit: boolean;
   readonly onReset: () => void;
-}) => {
-  if (!canManage) {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      {hasBrandKit ? (
-        <Button
-          disabled={busy}
-          onClick={onReset}
-          type="button"
-          variant="secondary"
-        >
-          Reset defaults
-        </Button>
-      ) : null}
-      <BusyButton
-        busy={busy}
-        busyLabel="Saving…"
-        form={formId}
-        type="submit"
-        variant="primary"
+}) => (
+  <>
+    {hasBrandKit ? (
+      <Button
+        disabled={busy}
+        onClick={onReset}
+        type="button"
+        variant="secondary"
       >
-        Save brand kit
-      </BusyButton>
-    </div>
-  );
-};
+        Reset defaults
+      </Button>
+    ) : null}
+    <BusyButton
+      busy={busy}
+      busyLabel="Saving…"
+      form={formId}
+      type="submit"
+      variant="primary"
+    >
+      Save brand kit
+    </BusyButton>
+  </>
+);
 
 /**
  * Organization Settings Brand Kit tab: configures logo, hex color tokens,
@@ -610,13 +602,14 @@ export const BrandKitTab = ({
       <SettingsSection
         about="Applied automatically as defaults in Markdown emails and visual starters. Every color must be a 6-digit hex value and links must use https://."
         footer={
-          <BrandKitFormFooter
-            busy={update.isPending}
-            canManage={canManage}
-            formId={formId}
-            hasBrandKit={organization.brandKit !== null}
-            onReset={handleReset}
-          />
+          canManage ? (
+            <BrandKitFormFooter
+              busy={update.isPending}
+              formId={formId}
+              hasBrandKit={organization.brandKit !== null}
+              onReset={handleReset}
+            />
+          ) : undefined
         }
         title="Brand identity"
       >
@@ -711,6 +704,7 @@ export const BrandKitTab = ({
           </div>
 
           <LabeledSelect
+            className="w-full"
             disabled={!canManage}
             items={BRAND_KIT_FONT_LABELS}
             label="Email font stack"
@@ -726,6 +720,7 @@ export const BrandKitTab = ({
                 }));
               }
             }}
+            touchTall
             value={draft.fontFamily}
           >
             {BRAND_KIT_FONT_FAMILIES.map((family) => (

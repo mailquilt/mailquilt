@@ -1322,6 +1322,17 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   max-width: min(var(--container-md), var(--available-width));
 }
 
+/* Keep Kumo Select field wrappers bounded to their container when option labels are long. */
+[data-theme="mailquilt"]
+  :is(
+    div.grid.gap-2[class="grid gap-2"],
+    div.grid.gap-2[class*="has-[input[type=checkbox]]:grid-cols-[auto_1fr]"]
+  ):has(> [data-kumo-component="Select"][data-kumo-part="trigger"]) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+}
+
 [data-theme="mailquilt"] [data-side]:has(> [role="listbox"]),
 [data-theme="mailquilt"]
   [data-kumo-component="DropdownMenu"][data-kumo-part="popup"]:not(

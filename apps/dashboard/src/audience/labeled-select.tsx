@@ -7,7 +7,13 @@ type KumoSelectProps = ComponentProps<typeof Select>;
 type TriggerAriaProps = Pick<
   AriaAttributes,
   "aria-describedby" | "aria-invalid"
->;
+> & {
+  /** Opt in to 44px height and 16px text on phones and coarse pointers. */
+  readonly touchTall?: boolean;
+};
+
+const TOUCH_TALL_CLASSES =
+  "max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
 type LabeledSelectWithItems = Omit<KumoSelectProps, "items"> &
   TriggerAriaProps & {
@@ -45,11 +51,21 @@ const mergeDescribedBy = (
 const LabeledSelectRoot = ({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
+  className,
   render,
+  touchTall = false,
   ...rest
 }: LabeledSelectProps) => {
   const hasTriggerAria =
     ariaDescribedBy !== undefined || ariaInvalid !== undefined;
+
+  const mergedClassName = [
+    "min-w-0 max-w-full",
+    touchTall ? TOUCH_TALL_CLASSES : "",
+    className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const mergedRender: KumoSelectProps["render"] = hasTriggerAria
     ? (triggerProps, state) => {
@@ -76,7 +92,7 @@ const LabeledSelectRoot = ({
       }
     : render;
 
-  return <Select {...rest} render={mergedRender} />;
+  return <Select {...rest} className={mergedClassName} render={mergedRender} />;
 };
 
 /**

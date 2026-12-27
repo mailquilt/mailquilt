@@ -327,7 +327,7 @@ export const McpSettingsTab = ({
 
               <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
                 <Button
-                  className="max-sm:h-11 max-sm:w-full"
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
                   icon={<XIcon />}
                   onClick={(event) => {
                     dialogTriggerRef.current = event.currentTarget;
@@ -342,7 +342,7 @@ export const McpSettingsTab = ({
                   Reject
                 </Button>
                 <Button
-                  className="max-sm:h-11 max-sm:w-full"
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
                   icon={<CheckIcon />}
                   onClick={(event) => {
                     dialogTriggerRef.current = event.currentTarget;
@@ -427,7 +427,7 @@ export const McpSettingsTab = ({
 
               {revoked ? null : (
                 <Button
-                  className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+                  className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                   onClick={(event) => {
                     dialogTriggerRef.current = event.currentTarget;
                     setSelectedGrant(grant);

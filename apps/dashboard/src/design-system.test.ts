@@ -48,6 +48,9 @@ const MOBILE_INSPECTOR_Z_INDEX =
 const KICKER_MIDDOT =
   /\bkicker\s*:\s*(?:"[^"]*·[^"]*"|'[^']*·[^']*'|`[^`]*·[^`]*`)/gu;
 
+const RAW_KUMO_SELECT_IMPORT =
+  /import\s*\{[^}]*\bSelect\b[^}]*\}\s*from\s*["']@cloudflare\/kumo["']/u;
+
 const readDashboardSourceFiles = () => {
   const entries = readdirSync(SRC_DIR, {
     encoding: "utf-8",
@@ -312,6 +315,24 @@ describe("Dashboard design-system invariants", () => {
     const violations = [...blueprintsSource.matchAll(KICKER_MIDDOT)].map(
       (match) => match[0]
     );
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("imports Kumo Select only through LabeledSelect", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      if (file.relativePath === "audience/labeled-select.tsx") {
+        continue;
+      }
+
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      if (RAW_KUMO_SELECT_IMPORT.test(code)) {
+        violations.push(file.relativePath);
+      }
+    }
 
     expect(violations).toStrictEqual([]);
   });
