@@ -12,6 +12,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { formatCount } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import {
+  CheckIcon,
   ClockIcon,
   EnvelopeSimpleIcon,
   GitBranchStepIcon,
@@ -37,6 +38,7 @@ import {
   findAutomationBlueprint,
   FLAT_AUTOMATION_BLUEPRINTS,
   getBlueprintDescription,
+  prepareAutomationBlueprintDraft,
   resolveBlueprintDefaults,
 } from "./automation-blueprints.ts";
 import type {
@@ -75,6 +77,10 @@ const BlueprintStepIcon = ({
 
   if (kind === "exit") {
     return <SignOutIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "goal") {
+    return <CheckIcon aria-hidden="true" className="size-4" />;
   }
 
   return <TagIcon aria-hidden="true" className="size-4" />;
@@ -155,6 +161,15 @@ const BlueprintFlowPreview = ({
       >
         <PreviewNodeCard card={preview.trigger} />
       </div>
+
+      {preview.goal === undefined ? null : (
+        <div
+          className={`mt-2 w-full ${isDesktop ? "max-w-[392px]" : ""}`}
+          data-preview-card="goal"
+        >
+          <PreviewNodeCard card={preview.goal} />
+        </div>
+      )}
 
       {preview.steps.map((step, index) => (
         <div
@@ -922,6 +937,8 @@ export const AutomationBlueprintsDialog = ({
   const [tagId, setTagId] = useState(defaults.defaultTriggerTagId);
   const [targetTagId, setTargetTagId] = useState(defaults.defaultTargetTagId);
   const [eventName, setEventName] = useState(DEFAULT_ONBOARDING_EVENT_NAME);
+  const [preparing, setPreparing] = useState(false);
+  const [prepareError, setPrepareError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | undefined>();
   const [eventError, setEventError] = useState<string | undefined>();
   const [targetError, setTargetError] = useState<string | undefined>();
@@ -1006,14 +1023,16 @@ export const AutomationBlueprintsDialog = ({
     eventName
   );
 
-  const busy = create.isPending;
+  const busy = preparing || create.isPending;
 
-  const apiError = create.isError
-    ? automationErrorMessage(
-        create.error,
-        "Mailquilt couldn’t create this draft. Check your connection, then try again."
-      )
-    : null;
+  let apiError: string | null = prepareError;
+
+  if (apiError === null && create.isError) {
+    apiError = automationErrorMessage(
+      create.error,
+      "Mailquilt couldn’t create this draft. Check your connection, then try again."
+    );
+  }
 
   const handleSelect = (nextId: AutomationBlueprintId) => {
     if (busy) {
@@ -1023,6 +1042,12 @@ export const AutomationBlueprintsDialog = ({
     const next = findAutomationBlueprint(nextId);
     setSelectedId(nextId);
     setName(next.name);
+
+    if (next.defaultEventName !== undefined) {
+      setEventName(next.defaultEventName);
+    }
+
+    setPrepareError(null);
     setNameError(undefined);
     setEventError(undefined);
     setTargetError(undefined);
@@ -1042,6 +1067,70 @@ export const AutomationBlueprintsDialog = ({
     void navigate({ to });
   };
 
+  const reportDraftError = (result: {
+    readonly error: string;
+    readonly field: "name" | "target" | "targetTag";
+  }) => {
+    if (result.field === "name") {
+      setNameError(result.error);
+      nameInputRef.current?.focus();
+      nameInputRef.current?.scrollIntoView({ block: "center" });
+    } else if (result.field === "targetTag") {
+      setTargetTagError(result.error);
+      targetTagPickerRef.current?.focus();
+      targetTagPickerRef.current?.scrollIntoView({ block: "center" });
+    } else if (selected.triggerKind === "event_recorded") {
+      setEventError(result.error);
+      eventInputRef.current?.focus();
+      eventInputRef.current?.scrollIntoView({ block: "center" });
+    } else {
+      setTargetError(result.error);
+      targetPickerRef.current?.focus();
+      targetPickerRef.current?.scrollIntoView({ block: "center" });
+    }
+  };
+
+  const submitBlueprint = async (draftInput: {
+    readonly blueprintId: AutomationBlueprintId;
+    readonly eventName: string;
+    readonly listId: string;
+    readonly name: string;
+    readonly organizationName: string;
+    readonly providerConnection: ProviderConnection | null;
+    readonly tagId: string;
+    readonly targetTagId: string;
+  }) => {
+    setPreparing(true);
+    setPrepareError(null);
+
+    try {
+      const result = await prepareAutomationBlueprintDraft(draftInput);
+
+      if (!result.ok) {
+        setPreparing(false);
+        reportDraftError(result);
+
+        return;
+      }
+
+      create.mutate(result.draft, {
+        onError: () => {
+          setPreparing(false);
+        },
+        onSuccess: (created) => {
+          setPreparing(false);
+          toasts.add({ title: `Created ${created.name}` });
+          onCreated({ id: created.id, name: created.name });
+        },
+      });
+    } catch {
+      setPreparing(false);
+      setPrepareError(
+        "Mailquilt couldn’t prepare this starter email. Try again."
+      );
+    }
+  };
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -1049,7 +1138,7 @@ export const AutomationBlueprintsDialog = ({
       return;
     }
 
-    const result = buildAutomationBlueprintDraft({
+    const draftInput = {
       blueprintId: selected.id,
       eventName,
       listId: resolvedListId,
@@ -1058,26 +1147,12 @@ export const AutomationBlueprintsDialog = ({
       providerConnection: defaults.defaultProvider,
       tagId: resolvedTagId,
       targetTagId: resolvedTargetTagId,
-    });
+    };
 
-    if (!result.ok) {
-      if (result.field === "name") {
-        setNameError(result.error);
-        nameInputRef.current?.focus();
-        nameInputRef.current?.scrollIntoView({ block: "center" });
-      } else if (result.field === "targetTag") {
-        setTargetTagError(result.error);
-        targetTagPickerRef.current?.focus();
-        targetTagPickerRef.current?.scrollIntoView({ block: "center" });
-      } else if (selected.triggerKind === "event_recorded") {
-        setEventError(result.error);
-        eventInputRef.current?.focus();
-        eventInputRef.current?.scrollIntoView({ block: "center" });
-      } else {
-        setTargetError(result.error);
-        targetPickerRef.current?.focus();
-        targetPickerRef.current?.scrollIntoView({ block: "center" });
-      }
+    const precheck = buildAutomationBlueprintDraft(draftInput);
+
+    if (!precheck.ok) {
+      reportDraftError(precheck);
 
       return;
     }
@@ -1087,12 +1162,7 @@ export const AutomationBlueprintsDialog = ({
     setTargetError(undefined);
     setTargetTagError(undefined);
 
-    create.mutate(result.draft, {
-      onSuccess: (created) => {
-        toasts.add({ title: `Created ${created.name}` });
-        onCreated({ id: created.id, name: created.name });
-      },
-    });
+    void submitBlueprint(draftInput);
   };
 
   const missingBanner = (

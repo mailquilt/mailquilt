@@ -156,7 +156,12 @@ const collectKnownEventNames = (
   segments: readonly Segment[] | undefined,
   webhooks:
     | readonly {
-        readonly mapping: { readonly event: { readonly name: string } | null };
+        readonly mapping: {
+          readonly event: { readonly name: string } | null;
+          readonly eventRouting: {
+            readonly rules: readonly { readonly mailquiltEvent: string }[];
+          } | null;
+        };
       }[]
     | undefined
 ) => {
@@ -182,6 +187,12 @@ const collectKnownEventNames = (
     for (const webhook of webhooks) {
       if (webhook.mapping.event !== null) {
         names.add(webhook.mapping.event.name);
+      }
+
+      if (webhook.mapping.eventRouting !== null) {
+        for (const rule of webhook.mapping.eventRouting.rules) {
+          names.add(rule.mailquiltEvent);
+        }
       }
     }
   }

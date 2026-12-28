@@ -1,8 +1,10 @@
 import type {
+  CreateIncomingWebhookInput,
   IncomingWebhook,
   IncomingWebhookAuthMode,
   IncomingWebhookId,
   IncomingWebhookMapping,
+  IncomingWebhookMappingInput,
   OrganizationId,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -163,20 +165,37 @@ export const useCreateIncomingWebhook = (organizationId: OrganizationId) => {
     mutationFn: (input: {
       readonly authHeader?: string | null;
       readonly authMode: IncomingWebhookAuthMode;
+      readonly captureMode?: boolean;
+      readonly enabled?: boolean;
+      readonly mapping?: IncomingWebhookMappingInput;
       readonly name: string;
       readonly secret: string;
-    }) =>
-      callApi((client) =>
+    }) => {
+      const base = {
+        authMode: input.authMode,
+        name: input.name,
+        secret: Redacted.make(input.secret),
+      };
+
+      const payload = Object.assign(
+        base,
+        input.authHeader === undefined
+          ? undefined
+          : { authHeader: input.authHeader },
+        input.captureMode === undefined
+          ? undefined
+          : { captureMode: input.captureMode },
+        input.enabled === undefined ? undefined : { enabled: input.enabled },
+        input.mapping === undefined ? undefined : { mapping: input.mapping }
+      ) satisfies typeof CreateIncomingWebhookInput.Type;
+
+      return callApi((client) =>
         client.incomingWebhooks.create({
           params: { organizationId },
-          payload: {
-            authHeader: input.authHeader,
-            authMode: input.authMode,
-            name: input.name,
-            secret: Redacted.make(input.secret),
-          },
+          payload,
         })
-      ),
+      );
+    },
     onSuccess: async (created) => {
       await syncWebhookCaches(queryClient, organizationId, created);
       void queryClient.invalidateQueries({

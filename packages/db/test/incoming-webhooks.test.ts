@@ -498,17 +498,128 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             );
 
           const first = yield* apply("starter");
-          assert.deepStrictEqual(first?.changedFields, [
+          assert.isFalse(first.duplicate);
+          assert.deepStrictEqual(first.outcome?.changedFields, [
             { key: "plan", value: "starter" },
           ]);
 
           const unchanged = yield* apply("starter");
-          assert.deepStrictEqual(unchanged?.changedFields, []);
+          assert.isFalse(unchanged.duplicate);
+          assert.deepStrictEqual(unchanged.outcome?.changedFields, []);
 
           const updated = yield* apply("pro");
-          assert.deepStrictEqual(updated?.changedFields, [
+          assert.isFalse(updated.duplicate);
+          assert.deepStrictEqual(updated.outcome?.changedFields, [
             { key: "plan", value: "pro" },
           ]);
+        })
+    );
+
+    test.effect(
+      "deduplicates live keys, re-claims expired keys, and prunes expired deduplication entries in maintenance",
+      () =>
+        Effect.gen(function* verifyDedupLifecycleAndPruning() {
+          const { pg, repos } = yield* setupDatabase;
+
+          const webhook = yield* Effect.gen(function* createWebhook() {
+            const webhooks = yield* IncomingWebhooks;
+
+            return yield* webhooks.create({
+              authHeader: null,
+              authMode: "hmac-stripe",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                deduplication: { path: "id", source: "body" },
+                emailPath: "email",
+              },
+              name: "Dedup Lifecycle Hook",
+              secret: Redacted.make("dedup-secret"),
+            });
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          const applyDedup = (deduplicationId: string) =>
+            Effect.gen(function* applyWithDedup() {
+              const webhooks = yield* IncomingWebhooks;
+
+              return yield* webhooks.applyMapping({
+                customFields: {},
+                deduplicationId,
+                delivery: {
+                  detail: "ok",
+                  httpStatus: 200,
+                  outcome: "processed",
+                },
+                dynamicTagName: null,
+                email: "dedup@example.com",
+                event: null,
+                listId: null,
+                onPending: () => Effect.void,
+                tagIds: [],
+                webhookId: webhook.id,
+              });
+            }).pipe(
+              asMemberOf(ORG_ID, "admin"),
+              asSignedIn(),
+              Effect.provide(repos)
+            );
+
+          const first = yield* applyDedup("evt_live_1");
+          assert.isFalse(first.duplicate);
+
+          const second = yield* applyDedup("evt_live_1");
+          assert.isTrue(second.duplicate);
+
+          const expiredKey = yield* applyDedup("evt_expire_1");
+          assert.isFalse(expiredKey.duplicate);
+
+          yield* Effect.gen(function* ageDedupRows() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              update incoming_webhook_deduplications
+              set expires_at = now() - interval '1 hour'
+              where organization_id = ${ORG_ID}
+                and webhook_id = ${webhook.id}
+                and deduplication_id = 'evt_expire_1'
+            `;
+
+            yield* sql`
+              insert into incoming_webhook_deduplications (organization_id, webhook_id, deduplication_id, expires_at)
+              values (${ORG_ID}, ${webhook.id}, 'evt_prune_me', now() - interval '1 day')
+            `;
+          }).pipe(Effect.provide(pg));
+
+          const reclaimed = yield* applyDedup("evt_expire_1");
+          assert.isFalse(reclaimed.duplicate);
+
+          yield* Effect.gen(function* runPrune() {
+            const webhooks = yield* IncomingWebhooks;
+
+            return yield* webhooks.pruneExpiredSamples(DateTime.nowUnsafe());
+          }).pipe(Effect.provide(repos));
+
+          const remaining = yield* Effect.gen(function* inspectDedupRows() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{ readonly deduplication_id: string }>`
+              select deduplication_id
+              from incoming_webhook_deduplications
+              where organization_id = ${ORG_ID}
+                and webhook_id = ${webhook.id}
+              order by deduplication_id asc
+            `;
+          }).pipe(Effect.provide(pg));
+
+          assert.deepStrictEqual(
+            remaining.map((row) => row.deduplication_id),
+            ["evt_expire_1", "evt_live_1"]
+          );
         })
     );
 

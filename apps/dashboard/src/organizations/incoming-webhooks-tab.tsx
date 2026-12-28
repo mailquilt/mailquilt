@@ -6,26 +6,18 @@ import {
   LayerCard,
   Switch,
 } from "@cloudflare/kumo";
-import {
-  INCOMING_WEBHOOK_AUTH_MODES,
-  IncomingWebhookAuthModeSchema,
-  MAX_INCOMING_WEBHOOK_SECRET_LENGTH,
-  hasRole,
-} from "@repo/domain";
+import { MAX_INCOMING_WEBHOOK_SECRET_LENGTH, hasRole } from "@repo/domain";
 import type {
   IncomingWebhook,
-  IncomingWebhookAuthMode,
   Organization,
   OrganizationId,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Predicate, Schema } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
-import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { StatusBlock } from "../audience/subscription-status.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import {
@@ -38,6 +30,8 @@ import {
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
@@ -48,18 +42,27 @@ import {
   useUpdateIncomingWebhook,
 } from "./incoming-webhooks-api.ts";
 import {
+  DEFAULT_WEBHOOK_PRESET_ID,
   defaultHeaderPlaceholder,
   describeWebhookMapping,
+  findWebhookPreset,
   formatWebhookDateTime,
   incomingWebhookErrorMessage,
   supportsCustomAuthHeader,
   validateIncomingWebhookAuthHeader,
   validateIncomingWebhookName,
-  WEBHOOK_AUTH_MODE_SELECT_ITEMS,
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
+  WEBHOOK_PRESET_CATALOG,
 } from "./incoming-webhooks-shared.ts";
 
-const decodeAuthMode = Schema.decodeUnknownSync(IncomingWebhookAuthModeSchema);
+const WEBHOOK_PRESET_OPTIONS: readonly SearchablePickerOption[] =
+  WEBHOOK_PRESET_CATALOG.map((preset) => ({
+    detail: preset.detail,
+    group: preset.group,
+    id: preset.id,
+    label: preset.label,
+    searchText: preset.searchText,
+  }));
 
 interface CreateWebhookFormErrors {
   authHeader?: string;
@@ -242,6 +245,126 @@ export const RotateSecretDialog = ({
   );
 };
 
+const validateCreateWebhookForm = (input: {
+  readonly authHeader: string;
+  readonly name: string;
+  readonly secret: string;
+  readonly showHeaderField: boolean;
+}) => {
+  const nextErrors: CreateWebhookFormErrors = {};
+  const nameResult = validateIncomingWebhookName(input.name);
+
+  if (!nameResult.ok) {
+    nextErrors.name = nameResult.error;
+  }
+
+  let parsedHeader: string | null = null;
+
+  if (input.showHeaderField && input.authHeader.trim().length > 0) {
+    const checkedHeader = validateIncomingWebhookAuthHeader(input.authHeader);
+
+    if (checkedHeader.ok) {
+      parsedHeader = checkedHeader.value;
+    } else {
+      nextErrors.authHeader = checkedHeader.error;
+    }
+  }
+
+  const secretErr = validateSecretInput(input.secret);
+
+  if (secretErr !== undefined) {
+    nextErrors.secret = secretErr;
+  }
+
+  const hasErrors =
+    nextErrors.name !== undefined ||
+    nextErrors.authHeader !== undefined ||
+    nextErrors.secret !== undefined;
+
+  if (hasErrors || !nameResult.ok) {
+    return { errors: nextErrors, ok: false as const };
+  }
+
+  return {
+    authHeader: parsedHeader,
+    name: nameResult.value,
+    ok: true as const,
+    secret: input.secret.trim(),
+  };
+};
+
+const CreateWebhookSecretField = ({
+  error,
+  helpText,
+  inputRef,
+  onChange,
+  onToggleReveal,
+  revealed,
+  value,
+}: {
+  readonly error: string | undefined;
+  readonly helpText: string;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly onChange: (value: string) => void;
+  readonly onToggleReveal: () => void;
+  readonly revealed: boolean;
+  readonly value: string;
+}) => {
+  const secretId = useId();
+  const secretErrorId = useId();
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label
+        className="text-sm font-medium text-kumo-strong"
+        htmlFor={secretId}
+        id={`${secretId}-label`}
+      >
+        Signing secret
+      </label>
+      <div className="relative">
+        <LockSimpleIcon
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+        />
+        <Input
+          aria-describedby={error ? secretErrorId : undefined}
+          aria-invalid={error ? true : undefined}
+          aria-labelledby={`${secretId}-label`}
+          autoComplete="off"
+          className={`w-full pr-10 pl-9 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${error ? "!ring-kumo-danger" : ""}`}
+          id={secretId}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="Paste signing secret"
+          ref={inputRef}
+          spellCheck={false}
+          type={revealed ? "text" : "password"}
+          value={value}
+        />
+        <button
+          aria-label={revealed ? "Hide secret" : "Show secret"}
+          className="mq-press absolute top-1/2 right-1 flex size-7.5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-9 pointer-coarse:size-9"
+          onClick={onToggleReveal}
+          type="button"
+        >
+          {revealed ? (
+            <EyeSlashIcon aria-hidden="true" className="size-4" />
+          ) : (
+            <EyeIcon aria-hidden="true" className="size-4" />
+          )}
+        </button>
+      </div>
+      {error ? (
+        <p className="text-sm text-kumo-danger" id={secretErrorId} role="alert">
+          {error}
+        </p>
+      ) : (
+        <p className="text-sm text-kumo-subtle">{helpText}</p>
+      )}
+    </div>
+  );
+};
+
 const CreateIncomingWebhookDialog = ({
   finalFocus,
   onCreated,
@@ -262,20 +385,27 @@ const CreateIncomingWebhookDialog = ({
   const formId = useId();
   const nameId = useId();
   const nameErrorId = useId();
+  const presetId = useId();
+  const presetLabelId = `${presetId}-label`;
   const headerId = useId();
   const headerErrorId = useId();
-  const secretId = useId();
-  const secretErrorId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const headerRef = useRef<HTMLInputElement>(null);
   const secretRef = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState("");
 
-  const [authMode, setAuthMode] =
-    useState<IncomingWebhookAuthMode>("hmac-typeform");
+  const [selectedPresetId, setSelectedPresetId] = useState(
+    DEFAULT_WEBHOOK_PRESET_ID
+  );
 
-  const [authHeader, setAuthHeader] = useState("");
+  const selectedPreset = findWebhookPreset(selectedPresetId);
+  const authMode = selectedPreset?.authMode ?? "standard-webhooks";
+
+  const [authHeader, setAuthHeader] = useState(
+    () => selectedPreset?.authHeader ?? ""
+  );
+
   const [secret, setSecret] = useState("");
   const [revealed, setRevealed] = useState(false);
 
@@ -283,11 +413,66 @@ const CreateIncomingWebhookDialog = ({
 
   const showHeaderField = supportsCustomAuthHeader(authMode);
 
+  const clearCreateError = () => {
+    if (create.isError) {
+      create.reset();
+    }
+  };
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (create.isPending) {
+      return;
+    }
+
+    const validated = validateCreateWebhookForm({
+      authHeader,
+      name,
+      secret,
+      showHeaderField,
+    });
+
+    if (!validated.ok) {
+      setErrors(validated.errors);
+
+      const focusTarget =
+        (validated.errors.name === undefined ? null : nameRef.current) ??
+        (validated.errors.authHeader === undefined
+          ? null
+          : headerRef.current) ??
+        secretRef.current;
+
+      focusTarget?.focus();
+
+      return;
+    }
+
+    create.mutate(
+      {
+        authHeader: validated.authHeader,
+        authMode,
+        captureMode: true,
+        enabled: false,
+        mapping: selectedPreset?.mapping,
+        name: validated.name,
+        secret: validated.secret,
+      },
+      {
+        onSuccess: (created) => {
+          toasts.add({ title: `Created ${created.name}` });
+          onOpenChange(false);
+          onCreated(created);
+        },
+      }
+    );
+  };
+
   return (
     <ActionDialog
-      actionLabel="Add webhook"
+      actionLabel="Create webhook"
       busy={create.isPending}
-      description="Choose a verification preset and paste your provider’s signing secret. You’ll map its JSON fields next."
+      description="Connect any tool that sends HTTP webhooks. Pick a signature standard or provider preset."
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={nameRef}
@@ -300,77 +485,7 @@ const CreateIncomingWebhookDialog = ({
         className="flex flex-col gap-4"
         id={formId}
         noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-
-          if (create.isPending) {
-            return;
-          }
-
-          const nextErrors: CreateWebhookFormErrors = {};
-
-          const nameResult = validateIncomingWebhookName(name);
-
-          if (!nameResult.ok) {
-            nextErrors.name = nameResult.error;
-          }
-
-          let parsedHeader: string | null = null;
-
-          if (showHeaderField && authHeader.trim().length > 0) {
-            const checkedHeader = validateIncomingWebhookAuthHeader(authHeader);
-
-            if (checkedHeader.ok) {
-              parsedHeader = checkedHeader.value;
-            } else {
-              nextErrors.authHeader = checkedHeader.error;
-            }
-          }
-
-          const secretErr = validateSecretInput(secret);
-
-          if (secretErr !== undefined) {
-            nextErrors.secret = secretErr;
-          }
-
-          if (
-            nextErrors.name !== undefined ||
-            nextErrors.authHeader !== undefined ||
-            nextErrors.secret !== undefined
-          ) {
-            setErrors(nextErrors);
-
-            if (nextErrors.name !== undefined) {
-              nameRef.current?.focus();
-            } else if (nextErrors.authHeader === undefined) {
-              secretRef.current?.focus();
-            } else {
-              headerRef.current?.focus();
-            }
-
-            return;
-          }
-
-          if (!nameResult.ok) {
-            return;
-          }
-
-          create.mutate(
-            {
-              authHeader: parsedHeader,
-              authMode,
-              name: nameResult.value,
-              secret: secret.trim(),
-            },
-            {
-              onSuccess: (created) => {
-                toasts.add({ title: `Created ${created.name}` });
-                onOpenChange(false);
-                onCreated(created);
-              },
-            }
-          );
-        }}
+        onSubmit={handleSubmit}
       >
         <div className="flex flex-col gap-1.5">
           <label
@@ -389,16 +504,10 @@ const CreateIncomingWebhookDialog = ({
             id={nameId}
             onChange={(event) => {
               setName(event.target.value);
-
-              if (errors.name !== undefined) {
-                setErrors((prev) => ({ ...prev, name: undefined }));
-              }
-
-              if (create.isError) {
-                create.reset();
-              }
+              setErrors((prev) => ({ ...prev, name: undefined }));
+              clearCreateError();
             }}
-            placeholder="Typeform waitlist signup"
+            placeholder="Product & billing events"
             ref={nameRef}
             value={name}
           />
@@ -414,35 +523,35 @@ const CreateIncomingWebhookDialog = ({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <LabeledSelect
-            className="w-full"
-            items={WEBHOOK_AUTH_MODE_SELECT_ITEMS}
-            label="Signature verification"
-            onValueChange={(value) => {
-              if (Predicate.isString(value)) {
-                const nextMode = decodeAuthMode(value);
-                setAuthMode(nextMode);
-
-                if (
-                  !supportsCustomAuthHeader(nextMode) &&
-                  errors.authHeader !== undefined
-                ) {
-                  setErrors((prev) => ({ ...prev, authHeader: undefined }));
-                }
-
-                if (create.isError) {
-                  create.reset();
-                }
-              }
-            }}
-            value={authMode}
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={presetId}
+            id={presetLabelId}
           >
-            {INCOMING_WEBHOOK_AUTH_MODES.map((mode) => (
-              <LabeledSelect.Option key={mode} value={mode}>
-                {WEBHOOK_AUTH_MODE_SELECT_ITEMS[mode]}
-              </LabeledSelect.Option>
-            ))}
-          </LabeledSelect>
+            Source / preset
+          </label>
+          <SearchablePicker
+            aria-labelledby={presetLabelId}
+            contentClassName="w-[var(--anchor-width)]"
+            emptyMessage="No matching standards or providers"
+            id={presetId}
+            itemPlural="presets"
+            itemSingular="preset"
+            label="Source / preset"
+            mode="single"
+            onSelect={(nextPresetId) => {
+              const nextPreset = findWebhookPreset(nextPresetId);
+              setSelectedPresetId(nextPresetId);
+              setAuthHeader(nextPreset?.authHeader ?? "");
+              setErrors((prev) => ({ ...prev, authHeader: undefined }));
+              clearCreateError();
+            }}
+            options={WEBHOOK_PRESET_OPTIONS}
+            searchPlaceholder="Search standards or providers..."
+            triggerClassName="w-full max-sm:h-11 pointer-coarse:h-11"
+            triggerValue={selectedPreset?.label ?? "Standard Webhooks (Svix)"}
+            value={selectedPresetId}
+          />
         </div>
 
         {showHeaderField ? (
@@ -466,14 +575,8 @@ const CreateIncomingWebhookDialog = ({
               id={headerId}
               onChange={(event) => {
                 setAuthHeader(event.target.value);
-
-                if (errors.authHeader !== undefined) {
-                  setErrors((prev) => ({ ...prev, authHeader: undefined }));
-                }
-
-                if (create.isError) {
-                  create.reset();
-                }
+                setErrors((prev) => ({ ...prev, authHeader: undefined }));
+                clearCreateError();
               }}
               placeholder={defaultHeaderPlaceholder(authMode)}
               ref={headerRef}
@@ -496,68 +599,22 @@ const CreateIncomingWebhookDialog = ({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-1.5">
-          <label
-            className="text-sm font-medium text-kumo-strong"
-            htmlFor={secretId}
-            id={`${secretId}-label`}
-          >
-            Signing secret
-          </label>
-          <div className="flex items-stretch gap-2">
-            <Input
-              aria-describedby={errors.secret ? secretErrorId : undefined}
-              aria-invalid={errors.secret ? true : undefined}
-              aria-labelledby={`${secretId}-label`}
-              autoComplete="off"
-              className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${errors.secret ? "!ring-kumo-danger" : ""}`}
-              id={secretId}
-              onChange={(event) => {
-                setSecret(event.target.value);
-
-                if (errors.secret !== undefined) {
-                  setErrors((prev) => ({ ...prev, secret: undefined }));
-                }
-
-                if (create.isError) {
-                  create.reset();
-                }
-              }}
-              placeholder="Paste signing secret"
-              ref={secretRef}
-              spellCheck={false}
-              type={revealed ? "text" : "password"}
-              value={secret}
-            />
-            <Button
-              aria-label={revealed ? "Hide secret" : "Show secret"}
-              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
-              onClick={() => setRevealed((prev) => !prev)}
-              type="button"
-              variant="secondary"
-            >
-              {revealed ? (
-                <EyeSlashIcon aria-hidden="true" className="size-4" />
-              ) : (
-                <EyeIcon aria-hidden="true" className="size-4" />
-              )}
-              <span>{revealed ? "Hide" : "Show"}</span>
-            </Button>
-          </div>
-          {errors.secret ? (
-            <p
-              className="text-sm text-kumo-danger"
-              id={secretErrorId}
-              role="alert"
-            >
-              {errors.secret}
-            </p>
-          ) : (
-            <p className="text-sm text-kumo-subtle">
-              Stored encrypted and never shown again after you save.
-            </p>
-          )}
-        </div>
+        <CreateWebhookSecretField
+          error={errors.secret}
+          helpText={
+            selectedPreset?.secretHelp ??
+            "Stored encrypted and never shown again after you save."
+          }
+          inputRef={secretRef}
+          onChange={(value) => {
+            setSecret(value);
+            setErrors((prev) => ({ ...prev, secret: undefined }));
+            clearCreateError();
+          }}
+          onToggleReveal={() => setRevealed((prev) => !prev)}
+          revealed={revealed}
+          value={secret}
+        />
 
         {create.isError ? (
           <Banner

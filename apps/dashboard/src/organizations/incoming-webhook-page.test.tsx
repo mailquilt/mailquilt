@@ -38,9 +38,12 @@ const SAMPLE_WEBHOOK = {
   lastReceivedAt: "2026-12-19T09:58:00.000Z",
   mapping: {
     customFields: {},
+    deduplication: null,
     dynamicTagPath: null,
     emailPath: "form_response.answers[0].email",
     event: null,
+    eventRouting: null,
+    fallbackEmailPaths: [],
     listId: null,
     tagIds: [],
   },
@@ -65,7 +68,7 @@ const CAPTURED_SAMPLES = [
 ];
 
 const clickHeaderSave = () => {
-  const [headerSave] = screen.getAllByRole("button", { name: "Save webhook" });
+  const [headerSave] = screen.getAllByRole("button", { name: "Save changes" });
 
   expect(headerSave).toBeDefined();
 
@@ -129,7 +132,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     fireEvent.click(screen.getByRole("button", { name: "Add custom field" }));
 
     const contactSection = screen.getByRole("region", {
-      name: "Contact fields",
+      name: "Contact email",
     });
 
     const browseButtons = within(contactSection).getAllByRole("button", {
@@ -331,13 +334,13 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       screen.findByText("Incoming webhook details didn’t load")
     ).resolves.toBeDefined();
     expect(
-      screen.queryAllByRole("button", { name: "Save webhook" })
+      screen.queryAllByRole("button", { name: "Save changes" })
     ).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await expect(
-      screen.findAllByRole("button", { name: "Save webhook" })
+      screen.findAllByRole("button", { name: "Save changes" })
     ).resolves.toHaveLength(1);
     expect(screen.getByText("Wholesale waitlist")).toBeDefined();
   });
@@ -681,11 +684,11 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     fireEvent.change(secondPath, { target: { value: "data.tier" } });
 
     const [saveButton] = screen.getAllByRole("button", {
-      name: "Save webhook",
+      name: "Save changes",
     });
 
     if (saveButton === undefined) {
-      throw new Error("Expected Save webhook button");
+      throw new Error("Expected Save changes button");
     }
 
     fireEvent.click(saveButton);
@@ -739,11 +742,11 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     fireEvent.change(emailInput, { target: { value: "" } });
 
     const [saveButton] = screen.getAllByRole("button", {
-      name: "Save webhook",
+      name: "Save changes",
     });
 
     if (saveButton === undefined) {
-      throw new Error("Expected Save webhook button");
+      throw new Error("Expected Save changes button");
     }
 
     fireEvent.click(saveButton);
@@ -866,11 +869,11 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     fireEvent.click(companyOption);
 
     const [saveButton] = screen.getAllByRole("button", {
-      name: "Save webhook",
+      name: "Save changes",
     });
 
     if (saveButton === undefined) {
-      throw new Error("Expected Save webhook button");
+      throw new Error("Expected Save changes button");
     }
 
     fireEvent.click(saveButton);
@@ -927,5 +930,107 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       expect(savedPayloads).toHaveLength(1);
     });
     expect(savedPayloads[0]).toMatchObject({ enabled: true });
+  });
+
+  it("configures multi-event routing rules, deduplication ID, and fallback email paths while rejecting sensitive headers", async () => {
+    const savedPayloads: unknown[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          authMode: "standard-webhooks",
+        })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([])),
+      http.put(WEBHOOK_URL, async ({ request }) => {
+        const body = decodeJsonObject(await request.json());
+        savedPayloads.push(body);
+
+        return HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          authMode: "standard-webhooks",
+          ...body,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Typeform waitlist signup" });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Route by event type" }));
+
+    fireEvent.change(screen.getByLabelText("Event type"), {
+      target: { value: "event_type" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Deduplication ID"), {
+      target: { value: "Authorization" },
+    });
+
+    clickHeaderSave();
+
+    await expect(
+      screen.findByText(
+        "Auth, cookie, API key, and signature headers cannot be used for event routing or deduplication."
+      )
+    ).resolves.toBeDefined();
+    expect(savedPayloads).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText("Deduplication ID"), {
+      target: { value: "webhook-id" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add event rule" }));
+
+    fireEvent.change(screen.getByLabelText("Incoming event 1"), {
+      target: { value: "transaction.payment_failed" },
+    });
+    fireEvent.change(screen.getByLabelText("Mailquilt event 1"), {
+      target: { value: "payment_failed" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Fallback email paths"), {
+      target: { value: "data.billing_details.email, data.customer.email" },
+    });
+
+    clickHeaderSave();
+
+    await waitFor(() => {
+      expect(savedPayloads).toHaveLength(1);
+    });
+
+    expect(savedPayloads[0]).toMatchObject({
+      mapping: {
+        deduplication: { header: "webhook-id", source: "header" },
+        event: null,
+        eventRouting: {
+          path: "event_type",
+          properties: {},
+          rules: [
+            {
+              incomingEvent: "transaction.payment_failed",
+              mailquiltEvent: "payment_failed",
+            },
+          ],
+          source: "body",
+        },
+        fallbackEmailPaths: [
+          "data.billing_details.email",
+          "data.customer.email",
+        ],
+      },
+    });
   });
 });

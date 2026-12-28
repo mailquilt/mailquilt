@@ -15,6 +15,7 @@ import {
   DEFAULT_ONBOARDING_EVENT_NAME,
   FLAT_AUTOMATION_BLUEPRINTS,
   getBlueprintDescription,
+  prepareAutomationBlueprintDraft,
   resolveBlueprintDefaults,
 } from "./automation-blueprints.ts";
 
@@ -317,6 +318,108 @@ describe("automation blueprints catalog", () => {
       defaultProvider: null,
       defaultTargetTagId: TAG_INACTIVE.id,
       defaultTriggerTagId: TAG_INACTIVE.id,
+    });
+  });
+
+  it("prepares all 3 SaaS lifecycle blueprints with @mailquilt/templates starter emails and dunning Exit-on-Event goal", async () => {
+    const trial = await prepareAutomationBlueprintDraft({
+      blueprintId: "trial-onboarding",
+      eventName: "trial_started",
+      listId: "",
+      name: "Trial onboarding sequence",
+      organizationName: "Northstar Studio",
+      providerConnection: DEFAULT_PROVIDER,
+      tagId: "",
+      targetTagId: "",
+    });
+
+    const dunning = await prepareAutomationBlueprintDraft({
+      blueprintId: "dunning-recovery",
+      eventName: "payment_failed",
+      listId: "",
+      name: "Failed-payment dunning recovery",
+      organizationName: "Northstar Studio",
+      providerConnection: DEFAULT_PROVIDER,
+      tagId: "",
+      targetTagId: "",
+    });
+
+    const winback = await prepareAutomationBlueprintDraft({
+      blueprintId: "cancellation-winback",
+      eventName: "subscription_canceled",
+      listId: "",
+      name: "Cancellation win-back",
+      organizationName: "Northstar Studio",
+      providerConnection: DEFAULT_PROVIDER,
+      tagId: "",
+      targetTagId: "",
+    });
+
+    expect(trial.ok).toBeTruthy();
+    expect(dunning.ok).toBeTruthy();
+    expect(winback.ok).toBeTruthy();
+
+    if (!(trial.ok && dunning.ok && winback.ok)) {
+      return;
+    }
+
+    const trialDef = decodeDefinition(trial.draft.definition);
+    const dunningDef = decodeDefinition(dunning.draft.definition);
+    const winbackDef = decodeDefinition(winback.draft.definition);
+
+    const trialEndingStep = trialDef.steps.find((s) => s.id === "send_3");
+    const dunningFirstStep = dunningDef.steps.find((s) => s.id === "send_1");
+    const winbackFirstStep = winbackDef.steps.find((s) => s.id === "send_1");
+
+    expect({
+      dunningGoalEvent: dunningDef.goal?.conditions[0]?.eventName,
+      dunningHasStarterDoc:
+        dunningFirstStep?.kind === "send" &&
+        dunningFirstStep.document !== null &&
+        dunningFirstStep.html.includes("Northstar Studio"),
+      dunningTrigger: dunningDef.trigger,
+      dunningValid: validateAutomationDefinition(dunningDef, {
+        requireSteps: true,
+      }),
+      trialEndingHasStarterDoc:
+        trialEndingStep?.kind === "send" &&
+        trialEndingStep.document !== null &&
+        trialEndingStep.subject.includes("trial"),
+      trialTrigger: trialDef.trigger,
+      trialValid: validateAutomationDefinition(trialDef, {
+        requireSteps: true,
+      }),
+      winbackHasStarterDoc:
+        winbackFirstStep?.kind === "send" &&
+        winbackFirstStep.document !== null &&
+        winbackFirstStep.html.includes("Northstar Studio"),
+      winbackTrigger: winbackDef.trigger,
+      winbackValid: validateAutomationDefinition(winbackDef, {
+        requireSteps: true,
+      }),
+    }).toStrictEqual({
+      dunningGoalEvent: "invoice_paid",
+      dunningHasStarterDoc: true,
+      dunningTrigger: {
+        eventName: "payment_failed",
+        kind: "event_recorded",
+        reEntry: "when_not_active",
+      },
+      dunningValid: { ok: true },
+      trialEndingHasStarterDoc: true,
+      trialTrigger: {
+        eventName: "trial_started",
+        kind: "event_recorded",
+        reEntry: "once",
+      },
+      trialValid: { ok: true },
+      winbackHasStarterDoc: true,
+      winbackTrigger: {
+        eventName: "subscription_canceled",
+        kind: "event_recorded",
+        reEntry: "when_not_active",
+      },
+      winbackValid: { ok: true },
     });
   });
 

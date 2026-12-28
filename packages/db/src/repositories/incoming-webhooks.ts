@@ -6,18 +6,20 @@ import {
 } from "@repo/core";
 import type {
   AppliedIncomingWebhookOutcome,
+  ApplyIncomingWebhookResult,
   IncomingWebhookWithSecret,
   StoredIncomingWebhook,
 } from "@repo/core";
 import {
   ContactFieldTypeSchema,
   ContactIdSchema,
+  INCOMING_WEBHOOK_DEDUP_TTL_DAYS,
   INCOMING_WEBHOOK_SAMPLE_TTL_HOURS,
   IncomingWebhookAuthModeSchema,
   IncomingWebhookDelivery,
   IncomingWebhookIdSchema,
+  IncomingWebhookMappingInputSchema,
   IncomingWebhookMappingRequired,
-  IncomingWebhookMappingSchema,
   IncomingWebhookNotFound,
   IncomingWebhookSample,
   isValidIsoDate,
@@ -33,6 +35,7 @@ import {
   newIncomingWebhookSampleId,
   newSubscriptionId,
   newTagId,
+  normalizeIncomingWebhookMapping,
   TagIdSchema,
   TagName,
   TagNotFound,
@@ -102,7 +105,14 @@ const decodeAuthMode = Schema.decodeUnknownEffect(
   IncomingWebhookAuthModeSchema
 );
 
-const decodeMapping = Schema.decodeUnknownEffect(IncomingWebhookMappingSchema);
+const decodeMappingInput = Schema.decodeUnknownEffect(
+  IncomingWebhookMappingInputSchema
+);
+
+/** Decodes stored `incoming_webhooks.mapping` JSONB, normalizing legacy v1 rows. */
+export const decodeStoredIncomingWebhookMapping = (
+  raw: IncomingWebhookMapping | Schema.Json
+) => decodeMappingInput(raw).pipe(Effect.map(normalizeIncomingWebhookMapping));
 
 const decodeSample = Schema.decodeUnknownEffect(IncomingWebhookSample);
 
@@ -259,7 +269,7 @@ interface WebhookRow {
   readonly enabled: boolean;
   readonly id: string;
   readonly lastReceivedAt: Date | null;
-  readonly mapping: unknown;
+  readonly mapping: IncomingWebhookMapping;
   readonly name: string;
   readonly updatedAt: Date;
 }
@@ -267,7 +277,10 @@ interface WebhookRow {
 const toStoredWebhook = (row: WebhookRow, sampleCount: number) =>
   Effect.gen(function* decodeStoredWebhook() {
     const authMode = yield* decodeAuthMode(row.authMode).pipe(Effect.orDie);
-    const mapping = yield* decodeMapping(row.mapping).pipe(Effect.orDie);
+
+    const mapping = yield* decodeStoredIncomingWebhookMapping(row.mapping).pipe(
+      Effect.orDie
+    );
 
     return {
       authHeader: row.authHeader,
@@ -872,9 +885,69 @@ export const IncomingWebhooksLive = Layer.effect(
               ? undefined
               : yield* withRandom(newIncomingWebhookDeliveryId);
 
+          const deduplicationId = input.deduplicationId ?? null;
+
           return yield* db
             .transaction(() =>
               Effect.gen(function* applyInsideTransaction() {
+                if (deduplicationId !== null) {
+                  const { rows: claimed } = yield* db
+                    .execute<{ readonly deduplication_id: string }>(sql`
+                      insert into incoming_webhook_deduplications (
+                        organization_id,
+                        webhook_id,
+                        deduplication_id,
+                        expires_at
+                      )
+                      values (
+                        ${organization},
+                        ${input.webhookId},
+                        ${deduplicationId},
+                        now() + make_interval(days => ${INCOMING_WEBHOOK_DEDUP_TTL_DAYS})
+                      )
+                      on conflict (organization_id, webhook_id, deduplication_id)
+                      do update set
+                        received_at = now(),
+                        expires_at = excluded.expires_at
+                      where incoming_webhook_deduplications.expires_at <= now()
+                      returning deduplication_id
+                    `)
+                    .pipe(Effect.orDie);
+
+                  if (claimed.length === 0) {
+                    if (deliveryId !== undefined) {
+                      yield* db
+                        .insert(incomingWebhookDeliveries)
+                        .values({
+                          detail: "Duplicate delivery ID already processed.",
+                          httpStatus: 200,
+                          id: deliveryId,
+                          organizationId: organization,
+                          outcome: "duplicate",
+                          webhookId: input.webhookId,
+                        })
+                        .pipe(Effect.orDie);
+                    }
+
+                    yield* db
+                      .update(incomingWebhooks)
+                      .set({ lastReceivedAt: sql`now()` })
+                      .where(
+                        and(
+                          eq(incomingWebhooks.organizationId, organization),
+                          eq(incomingWebhooks.id, input.webhookId),
+                          lastReceivedNeedsUpdate()
+                        )
+                      )
+                      .pipe(Effect.orDie);
+
+                    return {
+                      duplicate: true,
+                      outcome: null,
+                    } satisfies ApplyIncomingWebhookResult;
+                  }
+                }
+
                 yield* lockOrganizationForDynamicTag(
                   organization,
                   input.dynamicTagName
@@ -993,7 +1066,10 @@ export const IncomingWebhooksLive = Layer.effect(
                   )
                   .pipe(Effect.orDie);
 
-                return outcome;
+                return {
+                  duplicate: false,
+                  outcome,
+                } satisfies ApplyIncomingWebhookResult;
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -1265,7 +1341,9 @@ export const IncomingWebhooksLive = Layer.effect(
             Effect.orDie
           );
 
-          const mapping = yield* decodeMapping(row.mapping).pipe(Effect.orDie);
+          const mapping = yield* decodeStoredIncomingWebhookMapping(
+            row.mapping
+          ).pipe(Effect.orDie);
 
           return Option.some<IncomingWebhookWithSecret>({
             authHeader: row.authHeader,
@@ -1306,6 +1384,36 @@ export const IncomingWebhooksLive = Layer.effect(
 
             const deleted = rows[0]?.deleted ?? 0;
             totalDeleted += deleted;
+
+            if (deleted < PRUNE_BATCH_SIZE) {
+              break;
+            }
+          }
+
+          for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
+            const { rows } = yield* db
+              .execute<{ readonly deleted: number }>(sql`
+                with doomed as (
+                  select organization_id, webhook_id, deduplication_id
+                  from incoming_webhook_deduplications
+                  where expires_at <= ${cutoffDate}
+                  order by expires_at asc
+                  limit ${PRUNE_BATCH_SIZE}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from incoming_webhook_deduplications as d
+                  using doomed
+                  where d.organization_id = doomed.organization_id
+                    and d.webhook_id = doomed.webhook_id
+                    and d.deduplication_id = doomed.deduplication_id
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `)
+              .pipe(Effect.orDie);
+
+            const deleted = rows[0]?.deleted ?? 0;
 
             if (deleted < PRUNE_BATCH_SIZE) {
               break;
@@ -1590,9 +1698,10 @@ export const IncomingWebhooksLive = Layer.effect(
                   return yield* new IncomingWebhookNotFound();
                 }
 
-                const existingMapping = yield* decodeMapping(
-                  existing.mapping
-                ).pipe(Effect.orDie);
+                const existingMapping =
+                  yield* decodeStoredIncomingWebhookMapping(
+                    existing.mapping
+                  ).pipe(Effect.orDie);
 
                 const nextMapping = changes.mapping ?? existingMapping;
 

@@ -716,9 +716,12 @@ describe("Segment builder pages", () => {
             lastReceivedAt: null,
             mapping: {
               customFields: {},
+              deduplication: null,
               dynamicTagPath: null,
               emailPath: "email",
               event: { name: "signup_completed", properties: {} },
+              eventRouting: null,
+              fallbackEmailPaths: [],
               listId: null,
               tagIds: [],
             },

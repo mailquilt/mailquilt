@@ -1,6 +1,6 @@
 ---
 title: Events API & Incoming Webhooks
-description: Report Contact Events with 24-hour idempotency or ingest signed webhooks from Typeform, Tally, Cal.com, Calendly, and custom tools via JSON-path maps.
+description: Report Contact Events with 24-hour idempotency or ingest signed webhooks from Standard Webhooks (Svix), Stripe, Paddle, Creem, Polar, Lemon Squeezy, GitHub, Clerk, Supabase, Typeform, Tally, Cal.com, and Calendly.
 ---
 
 Mailquilt gives you two ways to feed external activity into your audience:
@@ -73,24 +73,38 @@ POST <APP_URL>/api/webhooks/incoming/<signed-token>
 
 ### Supported signature modes
 
-Mailquilt verifies every request in constant time before parsing JSON or writing data (invalid signatures return `401`):
+Mailquilt verifies every request in constant time on raw request bytes before parsing JSON or writing data (invalid signatures return `401`):
 
 | Auth mode | Header checked | Expected format |
 | --- | --- | --- |
+| `standard-webhooks` | `webhook-id`, `webhook-timestamp`, `webhook-signature` (or `svix-id`, `svix-timestamp`, `svix-signature`) | Standard Webhooks / Svix (`whsec_<base64>`, `v1,whsec_<base64>`, bare base64, or raw secret such as `polar_whs_…`; `v1,<base64>` over `${id}.${timestamp}.${rawBody}`; supports multiple rotated signatures and a **5-minute** replay window) |
+| `hmac-stripe` | `Stripe-Signature` | `t=<unix-seconds>,v1=<hex-hmac-sha256("${t}.${rawBody}")>` (supports multiple `v1=` signatures, **5-minute** replay window) |
+| `hmac-paddle` | `Paddle-Signature` | `ts=<unix-seconds>;h1=<hex-hmac-sha256("${ts}:${rawBody}")>` (supports multiple `h1=` signatures, **5-minute** replay window) |
 | `hmac-typeform` | `Typeform-Signature` | `sha256=<base64-hmac-sha256(rawBody)>` |
 | `hmac-tally` | `Tally-Signature` | `<base64-hmac-sha256(rawBody)>` |
 | `hmac-calcom` | `X-Cal-Signature-256` | `<hex-hmac-sha256(rawBody)>` |
-| `hmac-calendly` | `Calendly-Webhook-Signature` | `t=<unix-seconds>,v1=<hex-hmac-sha256("${t}.${rawBody}")>` (enforces a **5-minute** replay window) |
-| `hmac-custom` | Configured `authHeader` (defaults to `X-Webhook-Signature`) | `<hex-hmac-sha256(rawBody)>` or `sha256=<hex>` |
+| `hmac-calendly` | `Calendly-Webhook-Signature` | `t=<unix-seconds>,v1=<hex-hmac-sha256("${t}.${rawBody}")>` (**5-minute** replay window) |
+| `hmac-custom` | Configured `authHeader` (defaults to `X-Webhook-Signature`; e.g., `creem-signature`, `X-Signature`, `X-Hub-Signature-256`) | `<hex-hmac-sha256(rawBody)>` or `sha256=<hex>` |
 | `shared-secret` | Configured `authHeader`, else `X-Mailquilt-Secret`, else `Authorization: Bearer <secret>` | Exact shared secret compared in constant time |
+
+### Multi-event routing, fallback emails, and deduplication
+
+Each Incoming Webhook can run in **Single event** mode (recording one static Event name) or **Route by event type** mode:
+
+- **Event type source (Body or Header):** Extract the incoming event string from a JSON body path (such as `type`, `event_type`, `eventType`, or `meta.event_name`) or a non-sensitive HTTP header (such as `X-GitHub-Event`).
+- **Event routing rules:** Map up to **50** incoming event names to Mailquilt Event names (for example `invoice.payment_failed` → `payment_failed` or `invoice.paid` → `invoice_paid`). When rules are configured, unmapped events return `200 OK` with outcome `ignored` so providers do not retry indefinitely.
+- **Fallback email paths:** Configure up to **4** fallback JSON paths checked in order whenever the primary `emailPath` is missing, null, or empty.
+- **Deduplication ID (Body or Header):** Extract a retry deduplication key from a JSON body path (such as `id` or `event_id`) or a non-sensitive HTTP header (such as `webhook-id` or `X-GitHub-Delivery`). Verified retries with an already-processed deduplication ID for the same webhook (retained for **7 days**) return `200 OK` with outcome `duplicate` without mutating Contacts, inserting duplicate Events, or re-triggering Automations.
+- **Sensitive header guardrail:** Auth, cookie, API key, signature headers, and the webhook's own configured `authHeader` are blocked for event routing and deduplication at both validation time and runtime.
+- **Consent invariant:** Incoming Webhooks respect List double opt-in and never re-subscribe opted-out, unsubscribed, or suppressed Contacts.
 
 ### Capture mode and visual JSON-path mapping
 
 <Steps>
   <Step title="Create the webhook in capture mode">
     Under **Settings → Incoming webhooks**, click **Add incoming webhook**, give
-    the webhook a name, pick a signature mode, paste the signing secret from
-    your external tool, and click **Add webhook**. New webhooks without an
+    the webhook a name, pick a signature standard or provider preset, paste the signing secret from
+    your external tool, and click **Create webhook**. New webhooks without an
     `emailPath` start with **Capture mode** enabled.
   </Step>
 
@@ -123,7 +137,9 @@ Mailquilt keeps a rolling **20-entry delivery diagnostics log** (`whd_…`) for 
 | --- | --- |
 | `processed` | Signature verified, JSON parsed, and mapped Contact/List/Tag/Event updates applied. |
 | `captured` | Signature verified and payload saved as a capture sample (while capture mode is on, while the webhook is disabled, or before an email path is configured). |
-| `skipped` | Signature verified, JSON parsed, and mapping is active, but the mapped email path did not resolve to a valid email address. |
+| `skipped` | Signature verified, JSON parsed, and mapping is active, but neither the primary nor fallback email paths resolved to a valid email address. |
+| `duplicate` | Signature verified, but the extracted deduplication ID was already processed for this webhook (`200` idempotent no-op; no duplicate Event or Automation trigger). |
+| `ignored` | Signature verified in `Route by event type` mode, but the incoming event was not matched by the configured event routing rules (or was not a valid Event name). |
 | `auth_failed` | Signature or shared-secret verification failed (`401`). |
 | `invalid_json` | Request body could not be parsed as a valid JSON object or array (`400`). |
 

@@ -1916,6 +1916,7 @@ export const createDefaultCaptureFixtures = ({
           customFields: {
             roast_preference: "data.roast_preference",
           },
+          deduplication: null,
           dynamicTagPath: null,
           emailPath: "data.email",
           event: {
@@ -1924,6 +1925,8 @@ export const createDefaultCaptureFixtures = ({
               plan: "data.plan",
             },
           },
+          eventRouting: null,
+          fallbackEmailPaths: [],
           listId: DEFAULT_LIST_ID,
           tagIds: [DEFAULT_TAG_ID],
         },

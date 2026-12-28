@@ -332,6 +332,10 @@ const seedTenantTables = (
       values (${`whs_${prefix}_1`}, ${organizationId}, ${`whk_${prefix}_1`}, '{"email":"a@example.com"}'::jsonb, 25, now() + interval '24 hours')
     `;
     yield* sql`
+      insert into incoming_webhook_deduplications (organization_id, webhook_id, deduplication_id, expires_at)
+      values (${organizationId}, ${`whk_${prefix}_1`}, ${`dedup_${prefix}_1`}, now() + interval '7 days')
+    `;
+    yield* sql`
       insert into outbound_webhooks (id, organization_id, url, description, events, enabled, secret_sealed, secret_key_version)
       values (${`owh_${prefix}_1`}, ${organizationId}, 'https://hooks.example.com/events', 'CRM sync', array['contact.created'], true, 'sealed-secret', 1)
     `;
@@ -600,6 +604,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly templates: number;
                 readonly transactional_messages: number;
                 readonly incoming_webhooks: number;
+                readonly incoming_webhook_deduplications: number;
                 readonly incoming_webhook_samples: number;
                 readonly outbound_webhooks: number;
                 readonly outbound_webhook_deliveries: number;
@@ -648,6 +653,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from templates where organization_id = ${ORG_ID}) as templates,
                 (select count(*)::int from transactional_messages where organization_id = ${ORG_ID}) as transactional_messages,
                 (select count(*)::int from incoming_webhooks where organization_id = ${ORG_ID}) as incoming_webhooks,
+                (select count(*)::int from incoming_webhook_deduplications where organization_id = ${ORG_ID}) as incoming_webhook_deduplications,
                 (select count(*)::int from incoming_webhook_samples where organization_id = ${ORG_ID}) as incoming_webhook_samples,
                 (select count(*)::int from outbound_webhooks where organization_id = ${ORG_ID}) as outbound_webhooks,
                 (select count(*)::int from outbound_webhook_deliveries where organization_id = ${ORG_ID}) as outbound_webhook_deliveries,
@@ -671,6 +677,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly contact_import_rows: number;
                 readonly transactional_messages: number;
                 readonly incoming_webhooks: number;
+                readonly incoming_webhook_deduplications: number;
                 readonly incoming_webhook_samples: number;
                 readonly outbound_webhooks: number;
                 readonly outbound_webhook_deliveries: number;
@@ -693,6 +700,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from contact_import_rows where organization_id = ${OTHER_ORG_ID}) as contact_import_rows,
                 (select count(*)::int from transactional_messages where organization_id = ${OTHER_ORG_ID}) as transactional_messages,
                 (select count(*)::int from incoming_webhooks where organization_id = ${OTHER_ORG_ID}) as incoming_webhooks,
+                (select count(*)::int from incoming_webhook_deduplications where organization_id = ${OTHER_ORG_ID}) as incoming_webhook_deduplications,
                 (select count(*)::int from incoming_webhook_samples where organization_id = ${OTHER_ORG_ID}) as incoming_webhook_samples,
                 (select count(*)::int from outbound_webhooks where organization_id = ${OTHER_ORG_ID}) as outbound_webhooks,
                 (select count(*)::int from outbound_webhook_deliveries where organization_id = ${OTHER_ORG_ID}) as outbound_webhook_deliveries,
@@ -751,6 +759,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             content_blocks: 0,
             delivery_events: 0,
             images: 0,
+            incoming_webhook_deduplications: 0,
             incoming_webhook_samples: 0,
             incoming_webhooks: 0,
             invitations: 0,
@@ -786,6 +795,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             content_blocks: 1,
             delivery_events: 3,
             images: 2,
+            incoming_webhook_deduplications: 1,
             incoming_webhook_samples: 1,
             incoming_webhooks: 1,
             organizations: 1,

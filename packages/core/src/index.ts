@@ -1070,6 +1070,7 @@ export {
 
 export type {
   AppliedIncomingWebhookOutcome,
+  ApplyIncomingWebhookResult,
   IncomingWebhookWithSecret,
   StoredIncomingWebhook,
 } from "./incoming-webhooks/incoming-webhooks.ts";

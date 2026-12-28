@@ -132,6 +132,38 @@ const hmacKeyFor = (secret: Redacted.Redacted<string>) =>
   }).pipe(Effect.orDie);
 
 /**
+ * Verifies an HMAC-SHA-256 `tag` over `payload` using raw `keyBytes` via a
+ * synchronous `Bun.CryptoHasher` fast path with constant-time comparison on
+ * Bun, falling back to the shared WebCrypto `Mac` service elsewhere.
+ */
+export const verifyHmacSha256Bytes = (
+  keyBytes: Uint8Array,
+  payload: string,
+  tag: Uint8Array
+) => {
+  if (keyBytes.byteLength === 0) {
+    return Effect.succeed(false);
+  }
+
+  if (bunCryptoHasher !== undefined) {
+    const Hasher = bunCryptoHasher;
+
+    return Effect.sync(() => {
+      const computed = new Hasher("sha256", keyBytes).update(payload).digest();
+
+      return constantTimeEqual(computed, tag);
+    });
+  }
+
+  return Effect.gen(function* verifyHmacBytes() {
+    const mac = getMacService();
+    const key = yield* Mac.key(Mac.hmacSha256, keyBytes);
+
+    return yield* mac.verify(key, tag, encodeUtf8(payload));
+  }).pipe(Effect.orDie);
+};
+
+/**
  * Verifies an HMAC-SHA-256 `tag` over `payload` using a synchronous
  * `Bun.CryptoHasher` fast path with constant-time comparison on Bun, falling
  * back to a shared hoisted WebCrypto `Mac` service and `WeakMap`-cached

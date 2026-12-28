@@ -1,15 +1,22 @@
-import { IncomingWebhook } from "@repo/domain";
-import { Schema } from "effect";
+import {
+  CreateIncomingWebhookInput,
+  EMPTY_INCOMING_WEBHOOK_MAPPING,
+  IncomingWebhook,
+} from "@repo/domain";
+import { Redacted, Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
   defaultHeaderPlaceholder,
   describeWebhookMapping,
+  findWebhookPreset,
   formatPayloadBytes,
   supportsCustomAuthHeader,
   validateIncomingWebhookAuthHeader,
   validateIncomingWebhookEventName,
   validateIncomingWebhookName,
+  validateIncomingWebhookSafeHeader,
+  WEBHOOK_PRESET_CATALOG,
 } from "./incoming-webhooks-shared.ts";
 
 const decodeWebhook = Schema.decodeUnknownSync(
@@ -26,14 +33,7 @@ const makeWebhook = (overrides: Partial<typeof IncomingWebhook.Encoded> = {}) =>
     endpointUrl: "https://mail.fernhill.co/api/webhooks/incoming/1.tok.sig",
     id: "whk_01h455vb4pex5vsknk084sn02q",
     lastReceivedAt: null,
-    mapping: {
-      customFields: {},
-      dynamicTagPath: null,
-      emailPath: null,
-      event: null,
-      listId: null,
-      tagIds: [],
-    },
+    mapping: EMPTY_INCOMING_WEBHOOK_MAPPING,
     name: "Signup hook",
     sampleCount: 0,
     updatedAt: "2026-12-19T08:00:00.000Z",
@@ -56,23 +56,97 @@ describe("incoming-webhooks-shared", () => {
     });
   });
 
-  it("validates custom signature header names for allowed characters and max length", () => {
-    expect(validateIncomingWebhookAuthHeader("X-Custom-Sig-256")).toStrictEqual(
-      {
+  it("validates custom signature header names and blocks sensitive headers for routing/deduplication", () => {
+    expect({
+      authBad: validateIncomingWebhookAuthHeader("bad header!"),
+      authLong: validateIncomingWebhookAuthHeader(`X-${"A".repeat(64)}`),
+      authOk: validateIncomingWebhookAuthHeader("X-Custom-Sig-256"),
+      safeAuthBlocked: validateIncomingWebhookSafeHeader("Authorization").ok,
+      safeOk: validateIncomingWebhookSafeHeader("webhook-id"),
+      safeStripeBlocked:
+        validateIncomingWebhookSafeHeader("stripe-signature").ok,
+    }).toStrictEqual({
+      authBad: {
+        error: "Header names can contain only letters, numbers, and hyphens.",
+        ok: false,
+      },
+      authLong: {
+        error: "Use at most 64 characters.",
+        ok: false,
+      },
+      authOk: {
         ok: true,
         value: "X-Custom-Sig-256",
-      }
-    );
-    expect(validateIncomingWebhookAuthHeader("bad header!")).toStrictEqual({
-      error: "Header names can contain only letters, numbers, and hyphens.",
-      ok: false,
+      },
+      safeAuthBlocked: false,
+      safeOk: {
+        ok: true,
+        value: "webhook-id",
+      },
+      safeStripeBlocked: false,
     });
-    expect(
-      validateIncomingWebhookAuthHeader(`X-${"A".repeat(64)}`)
-    ).toStrictEqual({
-      error: "Use at most 64 characters.",
-      ok: false,
+  });
+
+  it("exposes all 16 grouped standards and provider presets with pre-filled mappings", () => {
+    expect(WEBHOOK_PRESET_CATALOG).toHaveLength(16);
+
+    const groups = [...new Set(WEBHOOK_PRESET_CATALOG.map((p) => p.group))];
+
+    expect(groups).toStrictEqual([
+      "Standards",
+      "Forms & scheduling",
+      "Checkout & billing",
+      "Auth & dev tools",
+    ]);
+
+    const stripe = findWebhookPreset("stripe");
+    const github = findWebhookPreset("github");
+    const creem = findWebhookPreset("creem");
+    const clerk = findWebhookPreset("clerk");
+    const custom = findWebhookPreset("hmac-custom");
+
+    expect({
+      clerkDedup: clerk?.mapping?.deduplication,
+      clerkDetail: clerk?.detail,
+      creemHeader: creem?.authHeader,
+      customDetail: custom?.detail,
+      githubDedup: github?.mapping?.deduplication,
+      githubRoutingSource: github?.mapping?.eventRouting?.source,
+      stripeAuthMode: stripe?.authMode,
+      stripeFallbacks: stripe?.mapping?.fallbackEmailPaths.length,
+    }).toStrictEqual({
+      clerkDedup: { header: "svix-id", source: "header" },
+      clerkDetail: "svix-signature",
+      creemHeader: "creem-signature",
+      customDetail: "X-Webhook-Signature",
+      githubDedup: { header: "X-GitHub-Delivery", source: "header" },
+      githubRoutingSource: "header",
+      stripeAuthMode: "hmac-stripe",
+      stripeFallbacks: 3,
     });
+
+    const decodeCreate = Schema.decodeUnknownResult(CreateIncomingWebhookInput);
+
+    for (const preset of WEBHOOK_PRESET_CATALOG) {
+      const decoded = decodeCreate(
+        preset.mapping === undefined
+          ? {
+              authHeader: preset.authHeader,
+              authMode: preset.authMode,
+              name: preset.label,
+              secret: Redacted.make("whsec_test_preset_secret"),
+            }
+          : {
+              authHeader: preset.authHeader,
+              authMode: preset.authMode,
+              mapping: preset.mapping,
+              name: preset.label,
+              secret: Redacted.make("whsec_test_preset_secret"),
+            }
+      );
+
+      expect(Result.isSuccess(decoded)).toBeTruthy();
+    }
   });
 
   it("validates event names for allowed characters and max length", () => {
@@ -102,6 +176,7 @@ describe("incoming-webhooks-shared", () => {
       sharedSecret: supportsCustomAuthHeader("shared-secret"),
       sharedSecretPlaceholder: defaultHeaderPlaceholder("shared-secret"),
       smallBytes: formatPayloadBytes(512),
+      standardWebhooksCustom: supportsCustomAuthHeader("standard-webhooks"),
     }).toStrictEqual({
       calcomCustom: false,
       customHmac: true,
@@ -110,10 +185,11 @@ describe("incoming-webhooks-shared", () => {
       sharedSecret: true,
       sharedSecretPlaceholder: "X-Mailquilt-Secret",
       smallBytes: "512 B",
+      standardWebhooksCustom: false,
     });
   });
 
-  it("summarizes unmapped, list/event, custom-field, tag, and bare contact mappings", () => {
+  it("summarizes unmapped, list/event, routed events, custom-field, tag, and bare contact mappings", () => {
     const listNames = new Map([
       ["lst_01h455vb4pex5vsknk084sn02q", "Wholesale waitlist"],
     ]);
@@ -122,12 +198,8 @@ describe("incoming-webhooks-shared", () => {
       bare: describeWebhookMapping(
         makeWebhook({
           mapping: {
-            customFields: {},
-            dynamicTagPath: null,
+            ...EMPTY_INCOMING_WEBHOOK_MAPPING,
             emailPath: "email",
-            event: null,
-            listId: null,
-            tagIds: [],
           },
         }),
         listNames
@@ -135,12 +207,9 @@ describe("incoming-webhooks-shared", () => {
       customFields: describeWebhookMapping(
         makeWebhook({
           mapping: {
+            ...EMPTY_INCOMING_WEBHOOK_MAPPING,
             customFields: { city: "address.city" },
-            dynamicTagPath: null,
             emailPath: "email",
-            event: null,
-            listId: null,
-            tagIds: [],
           },
         }),
         listNames
@@ -148,12 +217,34 @@ describe("incoming-webhooks-shared", () => {
       listAndEvent: describeWebhookMapping(
         makeWebhook({
           mapping: {
-            customFields: {},
-            dynamicTagPath: null,
+            ...EMPTY_INCOMING_WEBHOOK_MAPPING,
             emailPath: "email",
             event: { name: "booking_confirmed", properties: {} },
             listId: "lst_01h455vb4pex5vsknk084sn02q",
-            tagIds: [],
+          },
+        }),
+        listNames
+      ),
+      routed: describeWebhookMapping(
+        makeWebhook({
+          mapping: {
+            ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+            emailPath: "data.customer.email",
+            eventRouting: {
+              path: "event_type",
+              properties: {},
+              rules: [
+                {
+                  incomingEvent: "transaction.paid",
+                  mailquiltEvent: "invoice_paid",
+                },
+                {
+                  incomingEvent: "transaction.payment_failed",
+                  mailquiltEvent: "payment_failed",
+                },
+              ],
+              source: "body",
+            },
           },
         }),
         listNames
@@ -165,12 +256,9 @@ describe("incoming-webhooks-shared", () => {
       tagsOnly: describeWebhookMapping(
         makeWebhook({
           mapping: {
-            customFields: {},
+            ...EMPTY_INCOMING_WEBHOOK_MAPPING,
             dynamicTagPath: "tags",
             emailPath: "email",
-            event: null,
-            listId: null,
-            tagIds: [],
           },
         }),
         listNames
@@ -181,6 +269,7 @@ describe("incoming-webhooks-shared", () => {
       customFields: "Updates contacts (1 custom field)",
       listAndEvent:
         "Subscribes to Wholesale waitlist and records booking_confirmed",
+      routed: "Routes 2 events",
       samplesWaiting: "2 samples captured, email field not mapped yet",
       tagsOnly: "Updates contacts and applies tags",
       waiting: "Waiting for a sample payload",
