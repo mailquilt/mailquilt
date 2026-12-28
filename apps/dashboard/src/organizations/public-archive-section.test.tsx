@@ -80,9 +80,7 @@ describe(PublicArchiveSection, () => {
       )
     ).toBeDefined();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save archive settings" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await expect(
       screen.findByText("Saved public archive settings")
@@ -109,9 +107,7 @@ describe(PublicArchiveSection, () => {
     await expect(
       screen.findByText("Enabled at /archive/acme-dispatch")
     ).resolves.toBeDefined();
-    expect(
-      screen.queryByRole("button", { name: "Save archive settings" })
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   });
 
   it("reconciles clean drafts with background organization refetches while preserving dirty edits", async () => {
@@ -199,9 +195,7 @@ describe(PublicArchiveSection, () => {
       })
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save archive settings" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const slugInput = screen.getByLabelText("Archive slug");
     const errorId = slugInput.getAttribute("aria-describedby");

@@ -175,7 +175,7 @@ export const CampaignArchiveSection = ({
           type="submit"
           variant="secondary"
         >
-          Save archive setting
+          Save changes
         </BusyButton>
       }
       title="Public web archive"

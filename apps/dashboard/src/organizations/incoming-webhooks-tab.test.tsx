@@ -447,7 +447,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     });
   });
 
-  it("clears a webhook's toggle error banner when that webhook is deleted", async () => {
+  it("surfaces toggle errors via problem toast without inline banners, omits duplicate edit menu item, and clears the toast on delete", async () => {
     let deleted = false;
 
     server.use(
@@ -482,12 +482,16 @@ describe("Organization settings: Incoming webhooks tab", () => {
     await expect(
       screen.findByText("Mailquilt couldn’t update that webhook. Try again.")
     ).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
 
     fireEvent.click(
       screen.getByRole("button", {
         name: "More actions for Typeform waitlist signup",
       })
     );
+    expect(
+      screen.queryByRole("menuitem", { name: "Edit and map fields" })
+    ).toBeNull();
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "Delete webhook" })
     );
@@ -503,8 +507,10 @@ describe("Organization settings: Incoming webhooks tab", () => {
     await expect(
       screen.findByText("No incoming webhooks yet")
     ).resolves.toBeDefined();
-    expect(
-      screen.queryByText("Mailquilt couldn’t update that webhook. Try again.")
-    ).toBeNull();
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Mailquilt couldn’t update that webhook. Try again.")
+      ).toBeNull();
+    });
   });
 });

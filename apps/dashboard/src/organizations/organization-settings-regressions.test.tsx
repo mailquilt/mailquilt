@@ -76,7 +76,7 @@ describe("Organization settings regressions", () => {
     const accentInput = await screen.findByLabelText("Accent color");
 
     fireEvent.change(accentInput, { target: { value: "nothex" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save brand kit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const alert = await screen.findByRole("alert");
 
@@ -108,7 +108,7 @@ describe("Organization settings regressions", () => {
     fireEvent.change(secondUrl, {
       target: { value: "http://insecure.test" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save brand kit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const alert = await screen.findByRole("alert");
 

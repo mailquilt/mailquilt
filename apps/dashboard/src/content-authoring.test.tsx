@@ -54,7 +54,7 @@ describe("Content authoring UI", () => {
     fireEvent.change(screen.getByLabelText("Brand footer line (optional)"), {
       target: { value: "Acme Co., Austin, TX" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save brand kit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await expect(screen.findByText("Saved brand kit")).resolves.toBeDefined();
     expect(savedPayload).toMatchObject({

@@ -114,9 +114,7 @@ describe("campaigns regressions", () => {
 
     const slugInput = await screen.findByLabelText("Issue slug (optional)");
     fireEvent.change(slugInput, { target: { value: "" } });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save archive setting" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => {
       expect(payload).toStrictEqual({
@@ -139,9 +137,7 @@ describe("campaigns regressions", () => {
 
     const slugInput = await screen.findByLabelText("Issue slug (optional)");
     fireEvent.change(slugInput, { target: { value: "x" } });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save archive setting" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const alert = await screen.findByRole("alert");
     const describedBy = slugInput.getAttribute("aria-describedby") ?? "";

@@ -96,9 +96,7 @@ describe(CampaignArchiveSection, () => {
     fireEvent.change(screen.getByLabelText("Issue slug (optional)"), {
       target: { value: "custom-issue" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save archive setting" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await expect(
       screen.findByText("Published campaign to public web archive")

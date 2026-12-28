@@ -435,7 +435,7 @@ export const PublicArchiveSection = ({
           type="submit"
           variant="primary"
         >
-          Save archive settings
+          Save changes
         </BusyButton>
       }
       title="Public web archive"
