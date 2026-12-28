@@ -265,12 +265,6 @@ describe("writing and editing a campaign", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Add list or segment/u })
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Roast of the month/u })
-    );
 
     await expect(screen.findByText("Couldn’t count")).resolves.toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

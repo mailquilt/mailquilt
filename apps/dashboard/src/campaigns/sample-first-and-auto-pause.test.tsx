@@ -165,12 +165,6 @@ describe("sample-first sending and auto-pause UI", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Add list or segment/u })
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Q4 Imported Leads/u })
-    );
 
     const toggle = await screen.findByRole("switch", {
       name: "Sample-first sending",
@@ -247,12 +241,6 @@ describe("sample-first sending and auto-pause UI", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Add list or segment/u })
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Q4 Imported Leads/u })
-    );
 
     const toggle = await screen.findByRole("switch", {
       name: "Sample-first sending",

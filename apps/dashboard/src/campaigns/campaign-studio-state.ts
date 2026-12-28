@@ -23,6 +23,7 @@ import type {
   Campaign,
   CampaignFormat,
   CampaignWarmupRampInput,
+  List,
   ListId,
   Organization,
   ProviderConnection,
@@ -243,11 +244,16 @@ export const initialCampaignStudioDraft = ({
   campaign,
   connections,
   initialSegmentId,
+  lists,
   template,
 }: {
   readonly campaign?: Campaign | null;
   readonly connections: readonly ProviderConnection[];
   readonly initialSegmentId?: SegmentId | undefined;
+  readonly lists?: readonly Pick<
+    List,
+    "id" | "lastImportedAt" | "lastSentAt"
+  >[];
   readonly template?: Template | null;
 }) => {
   if (campaign !== undefined && campaign !== null) {
@@ -256,6 +262,21 @@ export const initialCampaignStudioDraft = ({
 
   const pickedConnection = defaultCampaignConnection(connections);
   const content = initialContentFromTemplate(template);
+
+  const defaultList =
+    initialSegmentId === undefined && lists?.length === 1
+      ? lists[0]
+      : undefined;
+
+  const defaultListIds: readonly ListId[] =
+    defaultList === undefined ? [] : [defaultList.id];
+
+  const defaultSampleFirst =
+    defaultList !== undefined &&
+    defaultList.lastImportedAt !== null &&
+    defaultList.lastSentAt === null &&
+    pickedConnection !== undefined &&
+    isFeedbackCapableConnection(pickedConnection);
 
   return {
     documentOk: true,
@@ -267,12 +288,12 @@ export const initialCampaignStudioDraft = ({
       fromEmail: pickedConnection?.from.email ?? "",
       fromName: pickedConnection?.from.name ?? "",
       html: content.html,
-      listIds: [],
+      listIds: defaultListIds,
       markdown: content.markdown,
       preheader: "",
       providerConnectionId: pickedConnection?.id ?? null,
       replyTo: "",
-      sampleFirst: false,
+      sampleFirst: defaultSampleFirst,
       segmentIds: initialSegmentId === undefined ? [] : [initialSegmentId],
       subject: content.subject,
       trackClicks: false,

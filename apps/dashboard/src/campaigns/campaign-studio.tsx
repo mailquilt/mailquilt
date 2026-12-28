@@ -1227,9 +1227,10 @@ export const CampaignStudio = ({
         campaign: initialCampaign,
         connections,
         initialSegmentId,
+        lists,
         template,
       }),
-    [connections, initialCampaign, initialSegmentId, template]
+    [connections, initialCampaign, initialSegmentId, lists, template]
   );
 
   const [savedCampaign, setSavedCampaign] = useState<Campaign | null>(
