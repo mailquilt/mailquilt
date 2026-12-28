@@ -3430,20 +3430,6 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   min-width: 0;
 }
 
-.mq-runs-workspace {
-  flex: 1;
-  display: grid;
-  min-height: 0;
-}
-
-.mq-runs-workspace[data-inspector="open"] {
-  grid-template-columns: minmax(0, 1fr) 396px;
-}
-
-.mq-runs-workspace[data-inspector="closed"] {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .mq-run-row[data-selected="true"] {
   background: var(--color-kumo-tint);
   box-shadow: inset 0 0 0 1px var(--color-kumo-line);
@@ -3521,8 +3507,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 }
 
 @media (max-width: 79.999rem) {
-  .mq-auto-workspace[data-inspector="open"],
-  .mq-runs-workspace[data-inspector="open"] {
+  .mq-auto-workspace[data-inspector="open"] {
     grid-template-columns: minmax(0, 1fr);
   }
 

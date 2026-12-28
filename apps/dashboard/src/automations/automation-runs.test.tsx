@@ -165,43 +165,56 @@ describe("automation runs tab", () => {
       />
     );
 
-    const runButton = await screen.findByRole("button", {
+    const tableBefore = await screen.findByRole("table", {
+      name: "Automation runs",
+    });
+
+    const runButton = screen.getByRole("button", {
       name: /tomasz\.nowak@espresso\.pl/u,
     });
 
     fireEvent.click(runButton);
 
-    const historyPanel = await screen.findByRole("complementary", {
+    const historyPanel = await screen.findByRole("dialog", {
       name: "Run step history",
     });
 
-    expect(seenSearches.at(-1)).toMatchObject({
-      runId: RUN_FAILED.id,
-      tab: "runs",
-    });
     await expect(
       within(historyPanel).findByText(
         "Provider returned 454 temporary TLS failure after 3 retries."
       )
     ).resolves.toBeTruthy();
-    expect(
-      within(historyPanel).getAllByText("Failed").length
-    ).toBeGreaterThanOrEqual(2);
 
-    expect(
-      within(historyPanel)
+    expect({
+      contactHref: within(historyPanel)
         .getByRole("link", { name: "View contact profile" })
-        .getAttribute("href")
-    ).toBe(`/contacts/${RUN_FAILED.contactId}`);
+        .getAttribute("href"),
+      failedLabels: within(historyPanel).getAllByText("Failed").length >= 2,
+      runId: seenSearches.at(-1)?.runId,
+      swipeDirection: historyPanel.dataset.swipeDirection,
+      tableRetained:
+        screen.getByRole("table", {
+          hidden: true,
+          name: "Automation runs",
+        }) === tableBefore,
+    }).toStrictEqual({
+      contactHref: `/contacts/${RUN_FAILED.contactId}`,
+      failedLabels: true,
+      runId: RUN_FAILED.id,
+      swipeDirection: "right",
+      tableRetained: true,
+    });
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "Escape" });
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("complementary", { name: "Run step history" })
+        screen.queryByRole("dialog", { name: "Run step history" })
       ).toBeNull();
     });
-    expect(document.activeElement).toBe(runButton);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(runButton);
+    });
   });
 
   it("supports cursor paging and contact email search on runs", async () => {
@@ -386,7 +399,7 @@ describe("automation runs tab", () => {
 
     fireEvent.click(failedRow);
 
-    const failedInspector = await screen.findByRole("complementary", {
+    const failedInspector = await screen.findByRole("dialog", {
       name: "Run step history",
     });
 
@@ -401,10 +414,22 @@ describe("automation runs tab", () => {
     });
 
     fireEvent.click(
+      within(failedInspector).getByRole("button", {
+        name: "Close step history",
+      })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Run step history" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(
       screen.getByRole("button", { name: /diego\.morales@sunbelt\.io/u })
     );
 
-    const waitingInspector = await screen.findByRole("complementary", {
+    const waitingInspector = await screen.findByRole("dialog", {
       name: "Run step history",
     });
 
@@ -462,10 +487,6 @@ describe("automation runs tab", () => {
 
     renderWithOrganizations(
       <RunsHarness
-        initialSearch={{
-          runId: AutomationRunIdSchema.make(RUN_FAILED.id),
-          tab: "runs",
-        }}
         onSearch={(next) => {
           seenSearches.push(next);
         }}
@@ -557,7 +578,7 @@ describe("automation runs tab", () => {
       </div>
     );
 
-    const inspector = await screen.findByRole("complementary", {
+    const inspector = await screen.findByRole("dialog", {
       name: "Run step history",
     });
 
@@ -565,18 +586,107 @@ describe("automation runs tab", () => {
       within(inspector).findByText("Deep-linked step recorded.")
     ).resolves.toBeTruthy();
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "Escape" });
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("complementary", { name: "Run step history" })
+        screen.queryByRole("dialog", { name: "Run step history" })
       ).toBeNull();
     });
     expect(seenSearches.at(-1)).toMatchObject({
       runId: undefined,
       tab: "runs",
     });
-    expect(document.activeElement?.id).toBe("main");
+    await waitFor(() => {
+      const main = document.querySelector("#main");
+      expect(main?.contains(document.activeElement)).toBeTruthy();
+      expect(document.activeElement).not.toBe(document.body);
+    });
+  });
+
+  it("steps between runs with Previous/Next, hands off focus at boundaries, and restores focus to stepped row", async () => {
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_FAILED, RUN_WAITING],
+            start: 0,
+            total: 2,
+            versions: [],
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/:runId/steps`,
+        () => HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    const tableBefore = await screen.findByRole("table", {
+      name: "Automation runs",
+    });
+
+    const firstRow = screen.getByRole("button", {
+      name: /tomasz\.nowak@espresso\.pl/u,
+    });
+
+    const secondRow = screen.getByRole("button", {
+      name: /diego\.morales@sunbelt\.io/u,
+    });
+
+    fireEvent.click(firstRow);
+
+    const inspector = await screen.findByRole("dialog", {
+      name: "Run step history",
+    });
+
+    expect(
+      screen.getByRole("table", {
+        hidden: true,
+        name: "Automation runs",
+      })
+    ).toBe(tableBefore);
+
+    const prev = within(inspector).getByRole("button", {
+      name: "Previous run",
+    });
+
+    const next = within(inspector).getByRole("button", { name: "Next run" });
+
+    expect([
+      prev.hasAttribute("disabled"),
+      next.hasAttribute("disabled"),
+    ]).toStrictEqual([true, false]);
+
+    next.focus();
+    fireEvent.click(next);
+
+    await waitFor(() => {
+      expect(
+        within(inspector).getByRole("heading", { level: 2 }).textContent
+      ).toContain("diego.morales@sunbelt.io");
+    });
+    expect([
+      document.activeElement === prev,
+      prev.hasAttribute("disabled"),
+      next.hasAttribute("disabled"),
+    ]).toStrictEqual([true, false, true]);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Run step history" })
+      ).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(secondRow);
+    });
   });
 });
 
@@ -916,7 +1026,7 @@ describe("step inspector event suggestions", () => {
     await expect(screen.findByText("Waiting")).resolves.toBeTruthy();
   });
 
-  it("keeps focus inside RunHistoryInspector when retrying a failed step history load and uses dialog element on mobile", async () => {
+  it("keeps focus inside RunHistoryInspector when retrying a failed step history load and renders swipeable bottom sheet on phone", async () => {
     let failSteps = true;
     window.happyDOM?.setViewport({ height: 844, width: 390 });
 
@@ -968,8 +1078,7 @@ describe("step inspector event suggestions", () => {
         name: "Run step history",
       });
 
-      expect(dialog.tagName).toBe("DIALOG");
-      expect(dialog.getAttribute("aria-modal")).toBe("true");
+      expect(dialog.dataset.swipeDirection).toBe("down");
 
       const retryBtn = await within(dialog).findByRole("button", {
         name: "Try again",
@@ -1021,10 +1130,7 @@ describe("step inspector event suggestions", () => {
 
     renderWithOrganizations(
       <RunsHarness
-        initialSearch={{
-          runId: AutomationRunIdSchema.make(RUN_FAILED.id),
-          tab: "runs",
-        }}
+        initialSearch={{ tab: "runs" }}
         onSearch={(next) => {
           searchUpdates.push(next);
         }}

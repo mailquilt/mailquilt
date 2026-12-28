@@ -248,6 +248,17 @@ export const ACTIVE_AUTOMATION = {
   updatedAt: "2026-11-10T10:00:00.000Z",
 };
 
+/** Clones `ACTIVE_AUTOMATION` with an unpublished draft subject change on `send_1`. */
+export const withActiveDraftSubject = (subject: string) => ({
+  ...ACTIVE_AUTOMATION,
+  draftDefinition: {
+    ...ACTIVE_AUTOMATION.draftDefinition,
+    steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+      step.id === "send_1" ? { ...step, subject } : step
+    ),
+  },
+});
+
 /** Default supporting MSW handlers for automation detail and builder tests. */
 export const commonAutomationHandlers = (automationId: string = AUT_ID) => [
   http.get("*/api/instance", () =>

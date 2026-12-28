@@ -1001,13 +1001,12 @@ const DetailHeaderActions = ({
               Duplicate
             </DropdownMenu.Item>
             {status === "active" ? (
-              <DropdownMenu.Item icon={PauseIcon} onClick={onPause}>
+              <DropdownMenu.Item
+                className="sm:hidden"
+                icon={PauseIcon}
+                onClick={onPause}
+              >
                 Pause
-              </DropdownMenu.Item>
-            ) : null}
-            {status === "paused" ? (
-              <DropdownMenu.Item icon={PlayIcon} onClick={onResume}>
-                Resume
               </DropdownMenu.Item>
             ) : null}
             <DropdownMenu.Separator />

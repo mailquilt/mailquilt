@@ -34,6 +34,7 @@ import {
   makeNearCombinedCapDocument,
   TAG_ENGAGED,
   TEMPLATE_WELCOME,
+  withActiveDraftSubject,
 } from "./test-automations.ts";
 
 const decodeDraft = Schema.decodeUnknownSync(AutomationDraftSchema);
@@ -2057,7 +2058,7 @@ describe("automation flowchart builder", () => {
     server.use(
       http.get(
         `*/api/organizations/:organizationId/automations/${AUT_ID}`,
-        () => HttpResponse.json(ACTIVE_AUTOMATION)
+        () => HttpResponse.json(withActiveDraftSubject("Updated draft welcome"))
       ),
       http.get("*/api/organizations/:organizationId/contacts", () =>
         HttpResponse.json({
@@ -2305,7 +2306,7 @@ describe("automation flowchart builder", () => {
 
     expect(
       within(dialog).getByText(
-        "Simulates the last saved draft. Save draft first to include unsaved edits."
+        "Simulates live v2. Save draft first to include unsaved edits."
       )
     ).toBeTruthy();
 

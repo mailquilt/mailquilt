@@ -19,6 +19,7 @@ import {
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { hasUnpublishedVersionChanges } from "./automation-dag.ts";
 import { RunStepStatusBlock } from "./automation-status.tsx";
 import {
   automationErrorMessage,
@@ -573,11 +574,24 @@ const resolveSimulationView = (
     automation.publishedVersion?.versionNumber ?? null;
 
   const hasPublishedVersion = publishedVersionNumber !== null;
+
+  const hasDistinctSavedDraft = hasUnpublishedVersionChanges(
+    automation,
+    automation.draftDefinition
+  );
+
+  const showVersionTabs = hasPublishedVersion && hasDistinctSavedDraft;
   const nextVersionNumber = (publishedVersionNumber ?? 0) + 1;
 
-  const effectiveVersion: SimulationVersion = hasPublishedVersion
-    ? version
-    : "draft";
+  let effectiveVersion: SimulationVersion;
+
+  if (!hasPublishedVersion) {
+    effectiveVersion = "draft";
+  } else if (hasDistinctSavedDraft) {
+    effectiveVersion = version;
+  } else {
+    effectiveVersion = "live";
+  }
 
   const activeDefinition =
     effectiveVersion === "live" && automation.publishedVersion !== null
@@ -618,12 +632,13 @@ const resolveSimulationView = (
 
   return {
     effectiveVersion,
+    hasDistinctSavedDraft,
     hasGoal,
-    hasPublishedVersion,
     hasWaitForEvent,
     nextVersionNumber,
     publishedVersionNumber,
     showEventPropsInput,
+    showVersionTabs,
     versionLabel,
   };
 };
@@ -664,12 +679,13 @@ export const AutomationSimulateDialog = ({
 
   const {
     effectiveVersion,
+    hasDistinctSavedDraft,
     hasGoal,
-    hasPublishedVersion,
     hasWaitForEvent,
     nextVersionNumber,
     publishedVersionNumber,
     showEventPropsInput,
+    showVersionTabs,
     versionLabel,
   } = resolveSimulationView(automation, version);
 
@@ -699,7 +715,13 @@ export const AutomationSimulateDialog = ({
   const isError =
     selectedContact !== undefined && failedWithoutRealData(simulationQuery);
 
-  const showUnsavedNote = isDirty && effectiveVersion === "draft";
+  const showUnsavedNote =
+    isDirty && (effectiveVersion === "draft" || !hasDistinctSavedDraft);
+
+  const unsavedNoteCopy =
+    effectiveVersion === "draft"
+      ? "Simulates the last saved draft. Save draft first to include unsaved edits."
+      : `Simulates ${versionLabel}. Save draft first to include unsaved edits.`;
 
   return (
     <ActionDialog
@@ -729,7 +751,7 @@ export const AutomationSimulateDialog = ({
               <ContactPickerStatus picker={picker} />
             </div>
 
-            {hasPublishedVersion && publishedVersionNumber !== null ? (
+            {showVersionTabs && publishedVersionNumber !== null ? (
               <SimulationVersionTabs
                 effectiveVersion={effectiveVersion}
                 nextVersionNumber={nextVersionNumber}
@@ -754,8 +776,7 @@ export const AutomationSimulateDialog = ({
 
           {showUnsavedNote ? (
             <p className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-xs text-kumo-subtle">
-              Simulates the last saved draft. Save draft first to include
-              unsaved edits.
+              {unsavedNoteCopy}
             </p>
           ) : null}
         </div>
