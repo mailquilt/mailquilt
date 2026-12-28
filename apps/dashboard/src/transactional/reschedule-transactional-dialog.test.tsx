@@ -153,7 +153,7 @@ const mockSupport = () => {
 };
 
 const openRescheduleDialog = async () => {
-  const inspector = await screen.findByRole("complementary", {
+  const inspector = await screen.findByRole("dialog", {
     name: "Message details",
   });
 
@@ -300,7 +300,7 @@ describe("Transactional message reschedule dialog", () => {
 
     expect({
       feedUpdated: screen
-        .getByRole("table", { name: "Transactional messages" })
+        .getByRole("table", { hidden: true, name: "Transactional messages" })
         .textContent?.includes("Nov 29"),
       inspectorUpdated: inspector.textContent?.includes("Nov 29, 2026"),
       payloads,
@@ -670,7 +670,7 @@ describe("Transactional message reschedule dialog", () => {
         <StatefulPage initialSearch={{ messageId: id }} />
       );
 
-      const inspector = await screen.findByRole("complementary", {
+      const inspector = await screen.findByRole("dialog", {
         name: "Message details",
       });
 

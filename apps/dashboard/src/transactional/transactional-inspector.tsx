@@ -1,4 +1,5 @@
 import { Banner, Button, InlineCopyText } from "@cloudflare/kumo";
+import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import type {
   OrganizationId,
   ProviderConnectionId,
@@ -12,13 +13,21 @@ import type {
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { DateTime } from "effect";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import {
   CalendarIcon,
+  CaretDownIcon,
+  CaretUpIcon,
   LockSimpleIcon,
   WarningCircleIcon,
   XIcon,
@@ -26,16 +35,35 @@ import {
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import {
+  DESKTOP,
+  isDesktopNow,
+  isReachableFocusTarget,
+} from "../layout/dialog-helpers.ts";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
-import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { MAX_BELOW_XL_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { RescheduleTransactionalDialog } from "./reschedule-transactional-dialog.tsx";
 import type { RescheduleTarget } from "./reschedule-transactional-dialog.tsx";
 import {
   useCancelTransactionalMessage,
   useReplayTransactionalMessage,
 } from "./transactional-api.ts";
+
+const SHEET_MOTION = "mq-sheet-motion";
+
+const subscribeToDesktop = (onChange: () => void) => {
+  const query = window.matchMedia(DESKTOP);
+  query.addEventListener("change", onChange);
+
+  return () => query.removeEventListener("change", onChange);
+};
+
+const isFalseWhilePrerendering = () => false;
+
+const resolveFinalFocus = (target: HTMLElement | null) =>
+  isReachableFocusTarget(target)
+    ? target
+    : document.querySelector<HTMLElement>("#main");
 
 /** Display labels for transactional delivery statuses. */
 export const TRANSACTIONAL_STATUS_LABELS: Record<
@@ -525,6 +553,7 @@ const InspectorDetails = ({
       <InspectorActions
         cancelButtonRef={cancelButtonRef}
         cancelPending={cancelPending}
+        key={message.id}
         message={message}
         onOpenCancelDialog={onOpenCancelDialog}
         onOpenRescheduleDialog={onOpenRescheduleDialog}
@@ -578,7 +607,7 @@ const InspectorDetails = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 border-t border-kumo-hairline pt-4 sm:grid-cols-2 xl:grid-cols-1">
+        <div className="grid grid-cols-1 gap-4 border-t border-kumo-hairline pt-4">
           <div>
             <dt className="text-sm font-medium text-kumo-subtle">To</dt>
             <dd className="mt-0.5 font-medium text-kumo-strong">
@@ -758,33 +787,218 @@ const InspectorDetails = ({
   );
 };
 
-const focusReturnOrMain = (target: HTMLElement | null) => {
-  if (
-    target !== null &&
-    target.isConnected &&
-    target.closest("[inert]") === null &&
-    !target.matches(":disabled")
-  ) {
-    target.focus();
+const InspectorHeader = ({
+  closeRef,
+  displayedMessage,
+  nextButtonRef,
+  nextMessageId,
+  onStep,
+  previousButtonRef,
+  previousMessageId,
+}: {
+  readonly closeRef: React.RefObject<HTMLButtonElement | null>;
+  readonly displayedMessage: TransactionalMessage | null | undefined;
+  readonly nextButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly nextMessageId: TransactionalMessageId | undefined;
+  readonly onStep: (
+    direction: "next" | "previous",
+    targetId: TransactionalMessageId
+  ) => void;
+  readonly previousButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly previousMessageId: TransactionalMessageId | undefined;
+}) => {
+  const showRowStepper =
+    previousMessageId !== undefined || nextMessageId !== undefined;
 
-    return;
+  return (
+    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
+      <div className="min-w-0 flex-1">
+        {displayedMessage ? (
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <TransactionalStatusLabel status={displayedMessage.status} />
+            {displayedMessage.bodyRedactedAt === null ? null : (
+              <SquareChip>Redacted</SquareChip>
+            )}
+          </div>
+        ) : null}
+        <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
+          {displayedMessage ? displayedMessage.subject : "Message details"}
+        </h2>
+      </div>
+
+      <div className="-mt-0.5 -mr-1 flex shrink-0 items-center gap-1">
+        {showRowStepper ? (
+          <>
+            <button
+              aria-label="Previous message"
+              className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-kumo-subtle max-sm:size-10 pointer-coarse:size-10"
+              disabled={previousMessageId === undefined}
+              onClick={() => {
+                if (previousMessageId !== undefined) {
+                  onStep("previous", previousMessageId);
+                }
+              }}
+              ref={previousButtonRef}
+              title="Previous message"
+              type="button"
+            >
+              <CaretUpIcon aria-hidden="true" className="size-4" />
+            </button>
+            <button
+              aria-label="Next message"
+              className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-kumo-subtle max-sm:size-10 pointer-coarse:size-10"
+              disabled={nextMessageId === undefined}
+              onClick={() => {
+                if (nextMessageId !== undefined) {
+                  onStep("next", nextMessageId);
+                }
+              }}
+              ref={nextButtonRef}
+              title="Next message"
+              type="button"
+            >
+              <CaretDownIcon aria-hidden="true" className="size-4" />
+            </button>
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-4 w-px bg-kumo-hairline"
+            />
+          </>
+        ) : null}
+
+        <Drawer.Close
+          aria-label="Close message details"
+          className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
+          ref={closeRef}
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </Drawer.Close>
+      </div>
+    </div>
+  );
+};
+
+const InspectorBody = ({
+  cancelButtonRef,
+  cancelPending,
+  displayedMessage,
+  onOpenCancelDialog,
+  onOpenRescheduleDialog,
+  onSelectMessage,
+  open,
+  organizationId,
+  providersById,
+  providersLoaded,
+  query,
+  rescheduleButtonRef,
+  retainedMessage,
+  templatesById,
+}: {
+  readonly cancelButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly cancelPending: boolean;
+  readonly displayedMessage: TransactionalMessage | null | undefined;
+  readonly onOpenCancelDialog: (message: TransactionalMessage) => void;
+  readonly onOpenRescheduleDialog: (message: TransactionalMessage) => void;
+  readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
+  readonly open: boolean;
+  readonly organizationId: OrganizationId;
+  readonly providersById: ReadonlyMap<ProviderConnectionId, string>;
+  readonly providersLoaded: boolean;
+  readonly query: UseQueryResult<TransactionalMessage | null>;
+  readonly rescheduleButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly retainedMessage: TransactionalMessage | null;
+  readonly templatesById: ReadonlyMap<TemplateId, string>;
+}) => {
+  if (!open && retainedMessage !== null) {
+    return (
+      <InspectorDetails
+        cancelButtonRef={cancelButtonRef}
+        cancelPending={cancelPending}
+        message={retainedMessage}
+        onOpenCancelDialog={onOpenCancelDialog}
+        onOpenRescheduleDialog={onOpenRescheduleDialog}
+        onSelectMessage={onSelectMessage}
+        organizationId={organizationId}
+        providersById={providersById}
+        providersLoaded={providersLoaded}
+        rescheduleButtonRef={rescheduleButtonRef}
+        templatesById={templatesById}
+      />
+    );
   }
 
-  document.querySelector<HTMLElement>("#main")?.focus({ preventScroll: true });
+  if (loadingFirstTime(query)) {
+    return (
+      <div className="flex flex-col items-center justify-center py-10">
+        <PatchLoader />
+        <span className="sr-only">Loading message details</span>
+      </div>
+    );
+  }
+
+  if (
+    failedWithoutRealData({
+      data: query.data,
+      errorUpdatedAt: query.errorUpdatedAt,
+      isError: query.isError,
+      isPlaceholderData: query.isPlaceholderData,
+    })
+  ) {
+    return (
+      <LoadFailed
+        onRetry={() => {
+          void query.refetch();
+        }}
+        retrying={query.isFetching}
+        title="Message details didn’t load"
+      />
+    );
+  }
+
+  if (displayedMessage === null || displayedMessage === undefined) {
+    return (
+      <EmptyState
+        description="No transactional message with that ID exists in this organization."
+        icon="slot"
+        title="Message not found"
+      />
+    );
+  }
+
+  return (
+    <InspectorDetails
+      cancelButtonRef={cancelButtonRef}
+      cancelPending={cancelPending}
+      message={displayedMessage}
+      onOpenCancelDialog={onOpenCancelDialog}
+      onOpenRescheduleDialog={onOpenRescheduleDialog}
+      onSelectMessage={onSelectMessage}
+      organizationId={organizationId}
+      providersById={providersById}
+      providersLoaded={providersLoaded}
+      rescheduleButtonRef={rescheduleButtonRef}
+      templatesById={templatesById}
+    />
+  );
 };
 
 /**
- * Docked desktop inspector pane / mobile bottom sheet showing full metadata,
- * copyable IDs, attachment/header details, body redaction status, schedule
- * cancel and failed replay actions, failure remediation, and delivery
- * timestamps for one Transactional Message. Polls every 3 seconds while queued
- * or sending.
+ * Responsive overlay sheet (`Drawer.Root`) showing full metadata, copyable IDs,
+ * attachment/header details, body redaction status, schedule reschedule/cancel
+ * and failed replay actions, failure remediation, row-by-row triage stepping,
+ * and delivery timestamps for one Transactional Message without shifting the
+ * underlying table. Flush-right side sheet on `>= 40rem` desktop and swipeable
+ * bottom sheet on `< 40rem` phones; polls every 3 seconds while queued or
+ * sending.
  */
 export const TransactionalInspector = ({
   blockedByDialog = false,
+  nextMessageId,
   onClose,
   onSelectMessage,
+  open,
   organizationId,
+  previousMessageId,
   providersById,
   providersLoaded,
   query,
@@ -792,17 +1006,23 @@ export const TransactionalInspector = ({
   templatesById,
 }: {
   readonly blockedByDialog?: boolean;
+  readonly nextMessageId?: TransactionalMessageId | undefined;
   readonly onClose: () => void;
   readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
+  readonly open: boolean;
   readonly organizationId: OrganizationId;
+  readonly previousMessageId?: TransactionalMessageId | undefined;
   readonly providersById: ReadonlyMap<ProviderConnectionId, string>;
   readonly providersLoaded: boolean;
   readonly query: UseQueryResult<TransactionalMessage | null>;
   readonly returnFocusRef: React.RefObject<HTMLElement | null>;
   readonly templatesById: ReadonlyMap<TemplateId, string>;
 }) => {
-  const asideRef = useRef<HTMLElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const previousButtonRef = useRef<HTMLButtonElement>(null);
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
+  const lastStepDirectionRef = useRef<"next" | "previous" | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const cancelFinalFocusRef = useRef<HTMLElement | null>(null);
   const cancelledSuccessfullyRef = useRef(false);
@@ -824,7 +1044,31 @@ export const TransactionalInspector = ({
   const [rescheduleTarget, setRescheduleTarget] =
     useState<RescheduleTarget | null>(null);
 
-  const isMobileSheet = useMediaQuery(MAX_BELOW_XL_QUERY, false);
+  const [retainedMessage, setRetainedMessage] =
+    useState<TransactionalMessage | null>(null);
+
+  const isDesktopWidth = useSyncExternalStore(
+    subscribeToDesktop,
+    isDesktopNow,
+    isFalseWhilePrerendering
+  );
+
+  const [openedOnDesktop, setOpenedOnDesktop] = useState<boolean | null>(null);
+
+  if (open && openedOnDesktop === null) {
+    setOpenedOnDesktop(isDesktopWidth);
+  }
+
+  if (
+    open &&
+    query.data !== undefined &&
+    query.data !== null &&
+    retainedMessage !== query.data
+  ) {
+    setRetainedMessage(query.data);
+  }
+
+  const isDesktop = openedOnDesktop ?? isDesktopWidth;
 
   useEffect(() => {
     cancelDialogOpenRef.current = cancelDialog.open;
@@ -846,6 +1090,20 @@ export const TransactionalInspector = ({
     };
   }, [rescheduleDialog.open]);
 
+  const { setOpen: setCancelDialogOpen } = cancelDialog;
+  const { setOpen: setRescheduleDialogOpen } = rescheduleDialog;
+
+  useEffect(() => {
+    if (open) {
+      return;
+    }
+
+    cancelDialogOpenRef.current = false;
+    rescheduleDialogOpenRef.current = false;
+    setCancelDialogOpen(false);
+    setRescheduleDialogOpen(false);
+  }, [open, setCancelDialogOpen, setRescheduleDialogOpen]);
+
   const currentStatus = query.data?.status;
 
   useEffect(() => {
@@ -859,65 +1117,39 @@ export const TransactionalInspector = ({
   }, [currentStatus, rescheduleDialog.open]);
 
   useEffect(() => {
-    if (isMobileSheet) {
-      closeRef.current?.focus();
-    }
-  }, [isMobileSheet]);
+    const direction = lastStepDirectionRef.current;
 
-  useEffect(() => {
-    if (!isMobileSheet) {
+    if (!open || direction === null) {
       return;
     }
 
-    const previousOverflow = document.body.style.overflow;
+    lastStepDirectionRef.current = null;
 
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [isMobileSheet]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        blockedByDialog ||
-        cancelDialogOpenRef.current ||
-        rescheduleDialogOpenRef.current ||
-        event.defaultPrevented
-      ) {
-        return;
-      }
-
-      if (
-        event.key === "Escape" &&
-        document.querySelector("[data-popup-open]") === null
-      ) {
-        event.preventDefault();
-        onClose();
-        focusReturnOrMain(returnFocusRef.current);
-
-        return;
-      }
-
-      trapMobileInspectorTab(event, asideRef.current);
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [blockedByDialog, onClose, returnFocusRef]);
+    if (direction === "previous" && previousMessageId === undefined) {
+      (nextMessageId === undefined
+        ? closeRef.current
+        : nextButtonRef.current
+      )?.focus();
+    } else if (direction === "next" && nextMessageId === undefined) {
+      (previousMessageId === undefined
+        ? closeRef.current
+        : previousButtonRef.current
+      )?.focus();
+    }
+  }, [nextMessageId, open, previousMessageId]);
 
   const openCancelDialog = (target: TransactionalMessage) => {
     cancelMutation.reset();
     cancelledSuccessfullyRef.current = false;
     cancelFinalFocusRef.current = cancelButtonRef.current;
+    cancelDialogOpenRef.current = true;
     setCancelTarget({ id: target.id, scheduledFor: target.scheduledFor });
     cancelDialog.setOpen(true);
   };
 
   const openRescheduleDialog = (target: TransactionalMessage) => {
     rescheduleFinalFocusRef.current = rescheduleButtonRef.current;
+    rescheduleDialogOpenRef.current = true;
     setRescheduleTarget({
       id: target.id,
       scheduledFor: target.scheduledFor,
@@ -926,136 +1158,121 @@ export const TransactionalInspector = ({
     rescheduleDialog.setOpen(true);
   };
 
-  const handleClose = () => {
-    onClose();
-    focusReturnOrMain(returnFocusRef.current);
+  const handleStep = (
+    direction: "next" | "previous",
+    targetId: TransactionalMessageId
+  ) => {
+    lastStepDirectionRef.current = direction;
+    onSelectMessage(targetId);
   };
 
-  const message = query.data;
-
-  const renderBody = () => {
-    if (loadingFirstTime(query)) {
-      return (
-        <div className="flex flex-col items-center justify-center py-10">
-          <PatchLoader />
-          <span className="sr-only">Loading message details</span>
-        </div>
-      );
+  const handleDrawerOpenChange = (
+    nextOpen: boolean,
+    details: {
+      readonly cancel: () => void;
+      readonly event?: { readonly defaultPrevented?: boolean };
+      readonly reason: string;
     }
+  ) => {
+    const blockedByEscape =
+      details.reason === "escape-key" &&
+      details.event?.defaultPrevented === true;
 
     if (
-      failedWithoutRealData({
-        data: query.data,
-        errorUpdatedAt: query.errorUpdatedAt,
-        isError: query.isError,
-        isPlaceholderData: query.isPlaceholderData,
-      })
+      !nextOpen &&
+      (blockedByDialog ||
+        cancelDialogOpenRef.current ||
+        rescheduleDialogOpenRef.current ||
+        blockedByEscape)
     ) {
-      return (
-        <LoadFailed
-          onRetry={() => {
-            void query.refetch();
-          }}
-          retrying={query.isFetching}
-          title="Message details didn’t load"
-        />
-      );
+      details.cancel();
+
+      return;
     }
 
-    if (message === null || message === undefined) {
-      return (
-        <EmptyState
-          description="No transactional message with that ID exists in this organization."
-          icon="slot"
-          title="Message not found"
-        />
-      );
+    if (!nextOpen) {
+      onClose();
     }
-
-    return (
-      <InspectorDetails
-        cancelButtonRef={cancelButtonRef}
-        cancelPending={cancelMutation.isPending}
-        message={message}
-        onOpenCancelDialog={openCancelDialog}
-        onOpenRescheduleDialog={openRescheduleDialog}
-        onSelectMessage={onSelectMessage}
-        organizationId={organizationId}
-        providersById={providersById}
-        providersLoaded={providersLoaded}
-        rescheduleButtonRef={rescheduleButtonRef}
-        templatesById={templatesById}
-      />
-    );
   };
+
+  const displayedMessage = open ? query.data : retainedMessage;
 
   return (
     <>
-      {isMobileSheet ? (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-55 bg-(--mq-scrim)"
-          onClick={handleClose}
-        />
-      ) : null}
-      <aside
-        aria-label="Message details"
-        aria-modal={isMobileSheet || undefined}
-        className="mq-auto-inspector"
-        ref={asideRef}
-        role={isMobileSheet ? "dialog" : undefined}
+      <Drawer.Root
+        onOpenChange={handleDrawerOpenChange}
+        onOpenChangeComplete={(isOpen) => {
+          if (!isOpen) {
+            setOpenedOnDesktop(null);
+            setRetainedMessage(null);
+          }
+        }}
+        open={open}
+        swipeDirection={isDesktop ? "right" : "down"}
       >
-        {isMobileSheet ? (
-          <span
-            aria-hidden="true"
-            className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+        <Drawer.Portal>
+          <Drawer.Backdrop
+            className={`fixed inset-0 z-55 bg-(--mq-scrim) transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 ${SHEET_MOTION}`}
           />
-        ) : null}
-
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
-          <div className="min-w-0 flex-1">
-            {message ? (
-              <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                <TransactionalStatusLabel status={message.status} />
-                {message.bodyRedactedAt === null ? null : (
-                  <SquareChip>Redacted</SquareChip>
-                )}
-              </div>
-            ) : null}
-            <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
-              {message ? message.subject : "Message details"}
-            </h2>
-          </div>
-
-          <Button
-            aria-label="Close message details"
-            onClick={handleClose}
-            ref={closeRef}
-            size="sm"
-            type="button"
-            variant="ghost"
+          <Drawer.Viewport
+            className={
+              isDesktop
+                ? "fixed inset-0 z-56 flex justify-end"
+                : "fixed inset-0 z-56 flex items-end"
+            }
           >
-            <XIcon aria-hidden="true" className="size-4" />
-          </Button>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
-          {renderBody()}
-        </div>
-
-        {isMobileSheet ? (
-          <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
-            <Button
-              className="h-11 w-full justify-center text-base"
-              onClick={handleClose}
-              type="button"
-              variant="secondary"
+            <Drawer.Popup
+              aria-label="Message details"
+              className={
+                isDesktop
+                  ? `mq-sheet-popup fixed inset-y-0 right-0 flex w-[min(480px,100vw)] [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] flex-col border-l border-kumo-line bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(100%,0,0)] data-[starting-style]:[transform:translate3d(100%,0,0)] ${SHEET_MOTION}`
+                  : `mq-sheet-popup flex max-h-[86dvh] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col overflow-hidden rounded-t-2xl bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`
+              }
+              finalFocus={() => resolveFinalFocus(returnFocusRef.current)}
+              initialFocus={() =>
+                isDesktop ? closeRef.current : popupRef.current
+              }
+              ref={popupRef}
             >
-              Close
-            </Button>
-          </div>
-        ) : null}
-      </aside>
+              {isDesktop ? null : (
+                <span
+                  aria-hidden="true"
+                  className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+                />
+              )}
+
+              <InspectorHeader
+                closeRef={closeRef}
+                displayedMessage={displayedMessage}
+                nextButtonRef={nextButtonRef}
+                nextMessageId={nextMessageId}
+                onStep={handleStep}
+                previousButtonRef={previousButtonRef}
+                previousMessageId={previousMessageId}
+              />
+
+              <Drawer.Content className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 pt-4 pb-6 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-sheet-bottom">
+                <InspectorBody
+                  cancelButtonRef={cancelButtonRef}
+                  cancelPending={cancelMutation.isPending}
+                  displayedMessage={displayedMessage}
+                  onOpenCancelDialog={openCancelDialog}
+                  onOpenRescheduleDialog={openRescheduleDialog}
+                  onSelectMessage={onSelectMessage}
+                  open={open}
+                  organizationId={organizationId}
+                  providersById={providersById}
+                  providersLoaded={providersLoaded}
+                  query={query}
+                  rescheduleButtonRef={rescheduleButtonRef}
+                  retainedMessage={retainedMessage}
+                  templatesById={templatesById}
+                />
+              </Drawer.Content>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
 
       <ActionDialog
         actionLabel="Cancel schedule"

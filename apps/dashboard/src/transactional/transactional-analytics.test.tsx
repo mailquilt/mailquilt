@@ -2,6 +2,7 @@ import {
   Organization,
   TemplateIdSchema,
   TransactionalDailyBucket,
+  TransactionalMessageIdSchema,
 } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
@@ -549,6 +550,75 @@ describe("Transactional Analytics tab UI", () => {
 
     await waitFor(() => {
       expect(screen.queryByText("Loading transactional messages")).toBeNull();
+    });
+  });
+
+  it("closes the open Message details sheet cleanly when switching to Analytics", async () => {
+    const messageId = TransactionalMessageIdSchema.make(
+      "trx_01h455vb4pex5vsknk084sn02q"
+    );
+
+    const sampleMessage = {
+      attachments: [],
+      bcc: [],
+      bodyRedactedAt: null,
+      bodyRetentionDays: 30,
+      cancelledAt: null,
+      cc: [],
+      complainedAt: null,
+      createdAt: "2026-03-29T10:00:00.000Z",
+      failedAt: null,
+      failureDetail: null,
+      failureReason: null,
+      from: { email: "receipts@fernhill.co", name: "Fernhill" },
+      hardBouncedAt: null,
+      headers: {},
+      id: messageId,
+      providerConnectionId: null,
+      providerMessageId: null,
+      replayedFromMessageId: null,
+      replyTo: null,
+      sandbox: false,
+      scheduledFor: null,
+      sentAt: "2026-03-29T10:00:01.000Z",
+      softBouncedAt: null,
+      status: "sent",
+      subject: "Reset your password",
+      templateId: TEMPLATE_RESET,
+      to: "ada@example.com",
+      updatedAt: "2026-03-29T10:00:01.000Z",
+    };
+
+    mockBaseHandlers();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [sampleMessage],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${messageId}`, () =>
+        HttpResponse.json(sampleMessage)
+      )
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ messageId }} />
+    );
+
+    await screen.findByRole("dialog", { name: "Message details" });
+
+    fireEvent.click(
+      screen.getByRole("tab", { hidden: true, name: "Analytics" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Message details" })
+      ).toBeNull();
     });
   });
 });
