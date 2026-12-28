@@ -113,7 +113,7 @@ const ConsoleLink = ({
   href: string;
 }) => (
   <a
-    className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+    className="inline-flex min-h-6 w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
     href={href}
     rel="noopener noreferrer"
     target="_blank"
@@ -949,7 +949,7 @@ const MailgunBounces = ({
     <div className={WEBHOOK_FOCUS_CONTAINER} ref={containerRef} tabIndex={-1}>
       <section
         aria-labelledby="mailgun-manual-setup"
-        className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+        className="flex flex-col gap-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
@@ -1233,7 +1233,7 @@ const PostmarkBounces = ({
     <div className={WEBHOOK_FOCUS_CONTAINER} ref={containerRef} tabIndex={-1}>
       <section
         aria-labelledby="postmark-manual-setup"
-        className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+        className="flex flex-col gap-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
@@ -1502,7 +1502,7 @@ const SendGridBounces = ({
     <div className={WEBHOOK_FOCUS_CONTAINER} ref={containerRef} tabIndex={-1}>
       <section
         aria-labelledby="sendgrid-manual-setup"
-        className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+        className="flex flex-col gap-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
@@ -1761,7 +1761,7 @@ const LettermintBounces = ({
       ) : (
         <section
           aria-labelledby="lettermint-manual-setup"
-          className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+          className="flex flex-col gap-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2
