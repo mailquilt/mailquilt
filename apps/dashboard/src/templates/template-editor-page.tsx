@@ -5,21 +5,14 @@ import {
   Input,
   LinkButton,
 } from "@cloudflare/kumo";
-import {
-  createEmail,
-  isBlocksDocument,
-  loadBlocksDocument,
-} from "@mailquilt/core";
+import { createEmail, loadBlocksDocument } from "@mailquilt/core";
 import type {
   BlocksDocument,
   CheckRule,
-  MailquiltChangeEvent,
   MailquiltEditor,
-  MailquiltErrorEvent,
   MailquiltStrings,
   MediaLibraryProvider,
 } from "@mailquilt/editor";
-import "@mailquilt/editor/react";
 import {
   campaignHtmlBytes,
   CampaignSubject,
@@ -57,7 +50,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 
 import { matchApiError } from "../api-errors.ts";
@@ -93,7 +85,7 @@ import {
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import {
   BANNER_SINGLE_ACTION_CLASS,
   NoticeBanner,
@@ -110,9 +102,9 @@ import {
 import { MAX_BELOW_LG_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
 import {
-  isEditorElementDefined,
-  loadMailquiltEditor,
-} from "./mailquilt-editor.ts";
+  MailquiltEditorHost,
+  useResolvedEditorMode,
+} from "./mailquilt-editor-host.tsx";
 import {
   buildMergeTagOptions,
   insertTokenAtCursor,
@@ -413,32 +405,7 @@ export const TEMPLATE_CHECK_RULES: readonly CheckRule[] = [
   checkAppleIntelligenceOpening,
 ];
 
-const readMode = () => {
-  if (typeof document === "undefined") {
-    return "light" as const;
-  }
-
-  return document.documentElement.dataset.mode === "dark"
-    ? ("dark" as const)
-    : ("light" as const);
-};
-
-const subscribeToMode = (onChange: () => void) => {
-  const observer =
-    typeof document === "undefined" ? null : new MutationObserver(onChange);
-
-  if (observer !== null) {
-    observer.observe(document.documentElement, {
-      attributeFilter: ["data-mode"],
-      attributes: true,
-    });
-  }
-
-  return () => observer?.disconnect();
-};
-
-const useResolvedMode = () =>
-  useSyncExternalStore(subscribeToMode, readMode, () => "light" as const);
+const useResolvedMode = useResolvedEditorMode;
 
 const formatLabel = (format: TemplateFormat) => {
   if (format === "visual") {
@@ -1754,7 +1721,7 @@ const MailquiltEditorSurface = ({
   onClearError,
   onError,
   onMountMeasure,
-  organizationName,
+  organization,
   subject,
   uploadImage,
 }: {
@@ -1768,7 +1735,7 @@ const MailquiltEditorSurface = ({
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
-  readonly organizationName: string;
+  readonly organization: Organization;
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -1776,154 +1743,26 @@ const MailquiltEditorSurface = ({
         options: { readonly signal: AbortSignal }
       ) => Promise<{ readonly url: string }>)
     | undefined;
-}) => {
-  const [loaded, setLoaded] = useState(isEditorElementDefined);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const localRef = useRef<MailquiltEditor | null>(null);
-  const onChangeRef = useRef(onChangeDocument);
-  const onErrorRef = useRef(onError);
-  const onMountMeasureRef = useRef(onMountMeasure);
-
-  useEffect(() => {
-    onChangeRef.current = onChangeDocument;
-  }, [onChangeDocument]);
-
-  useEffect(() => {
-    onErrorRef.current = onError;
-  }, [onError]);
-
-  useEffect(() => {
-    onMountMeasureRef.current = onMountMeasure;
-  }, [onMountMeasure]);
-
-  useEffect(() => {
-    if (loaded || loadError !== null) {
-      return;
-    }
-
-    let cancelled = false;
-
-    const load = async () => {
-      try {
-        await loadMailquiltEditor();
-
-        if (!cancelled) {
-          setLoaded(true);
-        }
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-
-        const reason = error instanceof Error ? error.message : String(error);
-        const message = `The visual editor couldn’t load: ${reason}`;
-        setLoadError(message);
-      }
-    };
-
-    void load();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [loadError, loaded]);
-
-  const setEditorNode = useCallback(
-    (node: MailquiltEditor | null) => {
-      localRef.current = node;
-      editorRef.current = node;
-      setMounted(node !== null);
-    },
-    [editorRef]
-  );
-
-  // WARNING: attach mq-error before assigning value so initial load refusals are never missed.
-  useLayoutEffect(() => {
-    const node = localRef.current;
-
-    if (!mounted || node === null) {
-      return;
-    }
-
-    const handleChange = (event: MailquiltChangeEvent) => {
-      if (isBlocksDocument(event.detail.document)) {
-        onChangeRef.current(event.detail.document);
-      }
-    };
-
-    const handleError = (event: MailquiltErrorEvent) => {
-      onErrorRef.current(event.detail.reason);
-    };
-
-    node.addEventListener("mq-change", handleChange);
-    node.addEventListener("mq-error", handleError);
-
-    return () => {
-      node.removeEventListener("mq-change", handleChange);
-      node.removeEventListener("mq-error", handleError);
-    };
-  }, [mounted]);
-
-  useLayoutEffect(() => {
-    const node = localRef.current;
-
-    if (mounted && node !== null) {
-      node.value = documentValue;
-    }
-  }, [documentValue, mounted]);
-
-  useEffect(() => {
-    if (mounted) {
-      onMountMeasureRef.current?.();
-    }
-  }, [mounted]);
-
-  if (loadError !== null) {
-    return (
-      <div className="flex min-h-[600px] flex-1 items-center justify-center px-5 py-4">
-        <LoadFailed
-          description={loadError}
-          onRetry={() => {
-            onClearError();
-            setLoadError(null);
-          }}
-          retrying={false}
-          title="The visual editor didn’t load"
-        />
-      </div>
-    );
-  }
-
-  if (!loaded || instanceLoading) {
-    return (
-      <output
-        aria-label="Loading visual editor"
-        className="flex min-h-[600px] flex-1 flex-col items-center justify-center gap-2 px-5 py-4"
-      >
-        <PatchLoader />
-        <span className="text-sm text-kumo-subtle">Loading visual editor…</span>
-      </output>
-    );
-  }
-
-  return (
-    <mailquilt-editor
-      checkRules={TEMPLATE_CHECK_RULES}
-      chrome="docked"
-      className="block min-h-[600px] w-full flex-1"
-      media={media}
-      mergeTagSyntax="liquid"
-      mergeTags={mergeTags}
-      ref={setEditorNode}
-      sender={organizationName}
-      strings={EDITOR_STRINGS}
-      subject={subject === "" ? undefined : subject}
-      theme={mode}
-      uploadImage={uploadImage}
-    />
-  );
-};
+}) => (
+  <MailquiltEditorHost
+    checkRules={TEMPLATE_CHECK_RULES}
+    chrome="docked"
+    documentValue={documentValue}
+    editorRef={editorRef}
+    instanceLoading={instanceLoading}
+    media={media}
+    mergeTags={mergeTags}
+    mode={mode}
+    onChangeDocument={onChangeDocument}
+    onClearError={onClearError}
+    onError={onError}
+    onMountMeasure={onMountMeasure}
+    organization={organization}
+    strings={EDITOR_STRINGS}
+    subject={subject}
+    uploadImage={uploadImage}
+  />
+);
 
 const VisualTemplatePane = ({
   documentValue,
@@ -1936,7 +1775,7 @@ const VisualTemplatePane = ({
   onClearError,
   onError,
   onMountMeasure,
-  organizationName,
+  organization,
   subject,
   uploadImage,
 }: {
@@ -1950,7 +1789,7 @@ const VisualTemplatePane = ({
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
-  readonly organizationName: string;
+  readonly organization: Organization;
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -1972,7 +1811,7 @@ const VisualTemplatePane = ({
         onClearError={onClearError}
         onError={onError}
         onMountMeasure={onMountMeasure}
-        organizationName={organizationName}
+        organization={organization}
         subject={subject}
         uploadImage={uploadImage}
       />
@@ -2764,7 +2603,7 @@ const VisualTemplateWorkspace = ({
   onError,
   onMountMeasure,
   onVariablesOpenChange,
-  organizationName,
+  organization,
   overCap,
   requiredVariables,
   showVariableValidation,
@@ -2789,7 +2628,7 @@ const VisualTemplateWorkspace = ({
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
   readonly onVariablesOpenChange: (open: boolean) => void;
-  readonly organizationName: string;
+  readonly organization: Organization;
   readonly overCap: boolean;
   readonly requiredVariables: readonly EditableTemplateVariable[];
   readonly showVariableValidation: boolean;
@@ -2839,7 +2678,7 @@ const VisualTemplateWorkspace = ({
         onClearError={onClearError}
         onError={onError}
         onMountMeasure={onMountMeasure}
-        organizationName={organizationName}
+        organization={organization}
         subject={subject}
         uploadImage={uploadImage}
       />
@@ -3421,7 +3260,7 @@ const TemplateStudio = ({
           onError={(reason) => setLocalError(reason)}
           onMountMeasure={initial === null ? budget.measureNow : undefined}
           onVariablesOpenChange={setVariablesOpen}
-          organizationName={organization.name}
+          organization={organization}
           overCap={budget.overCap}
           requiredVariables={requiredVariables}
           showVariableValidation={showVariableValidation}

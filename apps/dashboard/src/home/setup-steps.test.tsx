@@ -5,6 +5,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DRAFT } from "../campaigns/test-campaigns.ts";
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import { SignedInApp } from "../layout/signed-in-app.tsx";
 import { useOrganizations } from "../organizations/organizations.tsx";
@@ -81,36 +82,9 @@ const SwitchToBoltButton = () => {
 };
 
 const CAMPAIGN_SUMMARY_BASE = {
-  excludedListIds: [],
-  excludedSegmentIds: [],
-  format: "html",
+  ...DRAFT,
   from: { email: "news@acme.example", name: null },
-  listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
-  pauseDetail: null,
-  pauseReason: null,
-  preheader: null,
   providerConnectionId: POSTMARK.id,
-  recipients: { failed: 0, sent: 0, total: 0 },
-  replyTo: null,
-  sampleEvaluateAt: null,
-  sampleEvaluatedAt: null,
-  sampleFirst: false,
-  sampleSize: null,
-  schedule: null,
-  segmentIds: [],
-  sendingStartedAt: null,
-  sentAt: null,
-  archiveSlug: null,
-  archivedAt: null,
-  publishedToArchive: false,
-  trackClicks: false,
-  trackOpens: false,
-  utmConfig: null,
-  warmupCurrentDayLimit: null,
-  warmupDay: null,
-  warmupDaySentCount: 0,
-  warmupNextSliceAt: null,
-  warmupRamp: null,
 };
 
 describe("setup steps", () => {

@@ -1,0 +1,776 @@
+import { Banner, Button, Input } from "@cloudflare/kumo";
+import { Drawer } from "@cloudflare/kumo/primitives/drawer";
+import {
+  isFeedbackCapableConnection,
+  MailAddress,
+  RateLimited,
+  SendFailed,
+  TEST_EMAIL_LIMIT,
+} from "@repo/domain";
+import type {
+  Campaign,
+  List,
+  Organization,
+  OrganizationBilling,
+  ProviderConnection,
+  Segment,
+  SendingDomain,
+} from "@repo/domain";
+import { Result, Schema } from "effect";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import { matchApiError } from "../api-errors.ts";
+import { formatCount } from "../audience/format.ts";
+import { domainOf } from "../domains/dns-records.ts";
+import { XIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
+import {
+  DESKTOP,
+  isDesktopNow,
+  isReachableFocusTarget,
+} from "../layout/dialog-helpers.ts";
+import { useAccount } from "../layout/session-gates.tsx";
+import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
+import { CampaignPreflight, resolveTrialCap } from "./campaign-preflight.tsx";
+import type { Problem } from "./campaign-preflight.tsx";
+import type { useRecipientCount } from "./campaigns-api.ts";
+import { useSendCampaignTest } from "./campaigns-api.ts";
+import {
+  EmailClipMeter,
+  estimateForOrganization,
+  formatClipKiB,
+} from "./email-clip-meter.tsx";
+import type { SendRefusal } from "./send-campaign-dialog.tsx";
+
+const SHEET_MOTION = "mq-sheet-motion";
+const SECONDS_PER_MINUTE = 60;
+
+const FIELD =
+  "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+
+const decodeMailAddress = Schema.decodeUnknownResult(MailAddress);
+
+const subscribeToDesktop = (onChange: () => void) => {
+  const query = window.matchMedia(DESKTOP);
+  query.addEventListener("change", onChange);
+
+  return () => query.removeEventListener("change", onChange);
+};
+
+const isFalseWhilePrerendering = () => false;
+
+const resolveFinalFocus = (target: HTMLElement | null) =>
+  isReachableFocusTarget(target)
+    ? target
+    : document.querySelector<HTMLElement>("#main");
+
+const reviewDeliveryProblemOf = ({
+  campaign,
+  connection,
+  organization,
+  refusal,
+  trackingDomainRequired,
+}: {
+  readonly campaign: Campaign;
+  readonly connection: ProviderConnection | undefined;
+  readonly organization: Organization;
+  readonly refusal: SendRefusal | undefined;
+  readonly trackingDomainRequired: boolean;
+}) => {
+  if (refusal === "already") {
+    return "already" satisfies Problem;
+  }
+
+  if (organization.suspendedAt !== null || refusal === "suspended") {
+    return "suspended" satisfies Problem;
+  }
+
+  const tracked = campaign.trackOpens || campaign.trackClicks;
+
+  const hasVerifiedTracking =
+    organization.trackingDomain !== null &&
+    organization.trackingDomainVerifiedAt !== null;
+
+  if (
+    refusal === "tracking-domain" ||
+    (trackingDomainRequired && tracked && !hasVerifiedTracking)
+  ) {
+    return "tracking-domain" satisfies Problem;
+  }
+
+  if (connection === undefined || refusal === "connection") {
+    return "connection" satisfies Problem;
+  }
+
+  if (
+    connection.provider === "lettermint" &&
+    connection.lettermint.broadcastRoute === null
+  ) {
+    return "lettermint-broadcast-route" satisfies Problem;
+  }
+
+  if (organization.postalAddress === null || refusal === "address") {
+    return "address" satisfies Problem;
+  }
+};
+
+const reviewProblemOf = ({
+  campaign,
+  connection,
+  counted,
+  domain,
+  organization,
+  refusal,
+  trackingDomainRequired,
+  trialCap,
+}: {
+  readonly campaign: Campaign;
+  readonly connection: ProviderConnection | undefined;
+  readonly counted: number | undefined;
+  readonly domain: SendingDomain | undefined;
+  readonly organization: Organization;
+  readonly refusal: SendRefusal | undefined;
+  readonly trackingDomainRequired: boolean;
+  readonly trialCap: ReturnType<typeof resolveTrialCap>;
+}) => {
+  const deliveryProblem = reviewDeliveryProblemOf({
+    campaign,
+    connection,
+    organization,
+    refusal,
+    trackingDomainRequired,
+  });
+
+  if (deliveryProblem !== undefined) {
+    return deliveryProblem;
+  }
+
+  if (campaign.from === null || refusal === "sender") {
+    return "sender" satisfies Problem;
+  }
+
+  if (domain === undefined || refusal === "domain") {
+    return "domain" satisfies Problem;
+  }
+
+  if (refusal === "domain-held") {
+    return "domain-held" satisfies Problem;
+  }
+
+  if (
+    (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) ||
+    refusal === "audience"
+  ) {
+    return "audience" satisfies Problem;
+  }
+
+  if (counted === 0 || refusal === "nobody") {
+    return "nobody" satisfies Problem;
+  }
+
+  if (
+    trialCap !== undefined &&
+    counted !== undefined &&
+    counted > trialCap.remaining
+  ) {
+    return "trial-cap" satisfies Problem;
+  }
+};
+
+const formatClipSizeSummary = (
+  clipEstimate: ReturnType<typeof estimateForOrganization> | null
+) => {
+  if (clipEstimate === null) {
+    return "—";
+  }
+
+  const size = `~${formatClipKiB(clipEstimate.totalBytes)}`;
+
+  if (clipEstimate.status === "ok") {
+    return `${size} (within 102 KB Gmail limit)`;
+  }
+
+  if (clipEstimate.status === "warning") {
+    return `${size} (near 102 KB Gmail limit)`;
+  }
+
+  return `${size} (clips in Gmail)`;
+};
+
+const formatFromSummary = (campaign: Campaign | null) => {
+  if (campaign?.from === null || campaign?.from === undefined) {
+    return "Not set yet";
+  }
+
+  if (campaign.from.name === null || campaign.from.name.trim() === "") {
+    return campaign.from.email;
+  }
+
+  return `${campaign.from.name} <${campaign.from.email}>`;
+};
+
+const formatAudienceSummary = ({
+  campaign,
+  counted,
+  lists,
+  segments,
+}: {
+  readonly campaign: Campaign | null;
+  readonly counted: number | undefined;
+  readonly lists: readonly List[];
+  readonly segments: readonly Segment[];
+}) => {
+  if (campaign === null) {
+    return "Not chosen yet";
+  }
+
+  const names = audienceNamesOf(
+    campaign.listIds,
+    campaign.segmentIds,
+    lists,
+    segments
+  );
+
+  if (names.length === 0) {
+    return "Not chosen yet";
+  }
+
+  const label = listsInWords(names);
+
+  if (counted === undefined) {
+    return label;
+  }
+
+  return `${label} (${formatCount(counted)} ${counted === 1 ? "recipient" : "recipients"})`;
+};
+
+const formatDeliveryParts = (
+  campaign: Campaign | null,
+  connection: ProviderConnection | undefined
+) => {
+  if (campaign === null) {
+    return [];
+  }
+
+  const parts: string[] = [];
+
+  if (
+    campaign.sampleFirst &&
+    connection !== undefined &&
+    isFeedbackCapableConnection(connection)
+  ) {
+    parts.push("5% sample first");
+  }
+
+  if (campaign.warmupRamp !== null) {
+    parts.push("Warm-up ramp");
+  }
+
+  if (campaign.trackOpens) {
+    parts.push("Opens");
+  }
+
+  if (campaign.trackClicks) {
+    parts.push("Clicks");
+  }
+
+  if (campaign.utmConfig?.enabled === true) {
+    parts.push("UTM tags");
+  }
+
+  return parts;
+};
+
+const canSendReviewTest = ({
+  campaign,
+  connection,
+  domain,
+  organization,
+  savingBeforeReview,
+}: {
+  readonly campaign: Campaign | null;
+  readonly connection: ProviderConnection | undefined;
+  readonly domain: SendingDomain | undefined;
+  readonly organization: Organization;
+  readonly savingBeforeReview: boolean;
+}) => {
+  if (campaign === null || savingBeforeReview) {
+    return false;
+  }
+
+  if (organization.suspendedAt !== null || connection === undefined) {
+    return false;
+  }
+
+  if (
+    connection.provider === "lettermint" &&
+    connection.lettermint.broadcastRoute === null
+  ) {
+    return false;
+  }
+
+  return campaign.from !== null && domain !== undefined;
+};
+
+const testSendErrorText = (error: Error, campaign: Campaign) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t send that test email. Check your connection and try again.",
+    overrides: {
+      CampaignNotFound: "This draft was deleted.",
+      CampaignSenderRequired:
+        "Choose a From email address in Settings before sending a test.",
+      OrganizationSuspended:
+        "Sending for this organization is suspended by an administrator.",
+      ProviderConnectionNotFound:
+        "Choose a provider connection in Settings before sending a test.",
+      RateLimited: (failure) => {
+        if (failure instanceof RateLimited) {
+          const minutes = Math.max(
+            1,
+            Math.ceil(failure.retryAfterSeconds / SECONDS_PER_MINUTE)
+          );
+
+          return `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+        }
+
+        return "Too many test emails sent recently. Wait a moment and try again.";
+      },
+      SendFailed: (failure) =>
+        failure instanceof SendFailed
+          ? failure.detail
+          : "The provider rejected the test email.",
+      SendingDomainNotReady:
+        campaign.from === null
+          ? "Verify your sending domain’s DKIM and DMARC records first."
+          : `${domainOf(campaign.from.email)} hasn’t passed DKIM and DMARC checks yet.`,
+      SendingDomainRequired:
+        campaign.from === null
+          ? "Add a sending domain first."
+          : `Add ${domainOf(campaign.from.email)} as a sending domain first.`,
+    },
+  });
+
+const InlineTestSend = ({
+  campaign,
+  canSendTest,
+  organization,
+}: {
+  readonly campaign: Campaign;
+  readonly canSendTest: boolean;
+  readonly organization: Organization;
+}) => {
+  const account = useAccount();
+  const [recipient, setRecipient] = useState(account?.email ?? "");
+  const [recipientError, setRecipientError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const sendTest = useSendCampaignTest(organization.id, campaign.id);
+
+  const handleSendTest = (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (sendTest.isPending || !canSendTest) {
+      return;
+    }
+
+    const trimmed = recipient.trim();
+    const decoded = decodeMailAddress(trimmed);
+
+    if (Result.isFailure(decoded)) {
+      setRecipientError("Enter a valid email address.");
+
+      return;
+    }
+
+    setRecipientError(null);
+    setSentTo(null);
+
+    sendTest.mutate(
+      { to: decoded.success },
+      {
+        onSuccess: () => {
+          setSentTo(decoded.success);
+        },
+      }
+    );
+  };
+
+  return (
+    <form className="flex flex-col gap-2" noValidate onSubmit={handleSendTest}>
+      <label
+        className="text-sm font-medium text-kumo-strong"
+        htmlFor="review-test-email"
+      >
+        Send a test email
+      </label>
+      <div className="flex items-start gap-2 max-sm:flex-col">
+        <div className="min-w-0 flex-1 max-sm:w-full">
+          <Input
+            aria-invalid={recipientError === null ? undefined : true}
+            aria-label="Send a test email"
+            className={FIELD}
+            disabled={!canSendTest}
+            id="review-test-email"
+            inputMode="email"
+            onChange={(event) => {
+              setRecipient(event.target.value);
+              setRecipientError(null);
+            }}
+            placeholder="you@example.com"
+            type="email"
+            value={recipient}
+          />
+        </div>
+        <BusyButton
+          busy={sendTest.isPending}
+          busyLabel="Sending test…"
+          className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          disabled={!canSendTest}
+          type="submit"
+          variant="secondary"
+        >
+          Send test
+        </BusyButton>
+      </div>
+      {recipientError === null ? null : (
+        <p className="text-xs text-kumo-danger" role="alert">
+          {recipientError}
+        </p>
+      )}
+      {sendTest.error === null ? null : (
+        <p className="text-xs text-kumo-danger" role="alert">
+          {testSendErrorText(sendTest.error, campaign)}
+        </p>
+      )}
+      {sentTo === null ? null : (
+        <output className="block text-xs text-kumo-subtle">
+          Test email sent to {sentTo}.
+        </output>
+      )}
+    </form>
+  );
+};
+
+/**
+ * Flush-right desktop (`480px`) / swipeable phone bottom sheet (`86dvh`) for
+ * reviewing a Campaign draft before sending or scheduling: summary list,
+ * `CampaignPreflight` readiness checklist, full Gmail clip warning banner when
+ * over threshold, inline `Send test`, `Schedule`, and primary ink `Send now`.
+ */
+export const CampaignReviewDrawer = ({
+  billing,
+  campaign,
+  connections,
+  domains,
+  lists,
+  onOpenChange,
+  onOpenSchedule,
+  onOpenSend,
+  onOpenSettings,
+  open,
+  organization,
+  publicPagesOrigin,
+  recipientCount,
+  refusal,
+  savingBeforeReview,
+  segments,
+  trackingDomainRequired,
+  triggerRef,
+}: {
+  readonly billing: OrganizationBilling | undefined;
+  readonly campaign: Campaign | null;
+  readonly connections: readonly ProviderConnection[];
+  readonly domains: readonly SendingDomain[];
+  readonly lists: readonly List[];
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenSchedule: () => void;
+  readonly onOpenSend: () => void;
+  readonly onOpenSettings: () => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+  readonly publicPagesOrigin: string | null | undefined;
+  readonly recipientCount: ReturnType<typeof useRecipientCount>;
+  readonly refusal: SendRefusal | undefined;
+  readonly savingBeforeReview: boolean;
+  readonly segments: readonly Segment[];
+  readonly trackingDomainRequired: boolean;
+  readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
+}) => {
+  const isDesktopMedia = useSyncExternalStore(
+    subscribeToDesktop,
+    isDesktopNow,
+    isFalseWhilePrerendering
+  );
+
+  const [openedOnDesktop, setOpenedOnDesktop] = useState<boolean | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
+
+  if (open && openedOnDesktop === null) {
+    setOpenedOnDesktop(isDesktopMedia);
+  }
+
+  const isDesktop = openedOnDesktop ?? isDesktopMedia;
+
+  const connection = useMemo(
+    () =>
+      campaign === null
+        ? undefined
+        : connections.find((item) => item.id === campaign.providerConnectionId),
+    [campaign, connections]
+  );
+
+  const transactionalDefault = useMemo(
+    () => connections.find((item) => item.defaultForTransactional),
+    [connections]
+  );
+
+  const domain = useMemo(() => {
+    const fromEmail = campaign?.from?.email;
+
+    if (fromEmail === undefined) {
+      return;
+    }
+
+    const name = domainOf(fromEmail);
+
+    return domains.find((item) => item.domain === name);
+  }, [campaign, domains]);
+
+  const trialCap = resolveTrialCap(billing);
+
+  const counted =
+    recipientCount.isPlaceholderData || recipientCount.isError
+      ? undefined
+      : recipientCount.data;
+
+  const problem =
+    campaign === null
+      ? undefined
+      : reviewProblemOf({
+          campaign,
+          connection,
+          counted,
+          domain,
+          organization,
+          refusal,
+          trackingDomainRequired,
+          trialCap,
+        });
+
+  const clipEstimate = useMemo(
+    () =>
+      campaign === null || campaign.html.trim() === ""
+        ? null
+        : estimateForOrganization({
+            html: campaign.html,
+            organization,
+            preheader: campaign.preheader,
+            publicPagesOrigin,
+            targetKind: "campaign",
+            trackClicks: campaign.trackClicks,
+            trackOpens: campaign.trackOpens,
+          }),
+    [campaign, organization, publicPagesOrigin]
+  );
+
+  const audienceSummary = useMemo(
+    () => formatAudienceSummary({ campaign, counted, lists, segments }),
+    [campaign, counted, lists, segments]
+  );
+
+  const fromSummary = useMemo(() => formatFromSummary(campaign), [campaign]);
+
+  const deliveryParts = useMemo(
+    () => formatDeliveryParts(campaign, connection),
+    [campaign, connection]
+  );
+
+  const canDeliver =
+    campaign !== null && !savingBeforeReview && problem === undefined;
+
+  const canSendTest = canSendReviewTest({
+    campaign,
+    connection,
+    domain,
+    organization,
+    savingBeforeReview,
+  });
+
+  const sizeSummary = formatClipSizeSummary(clipEstimate);
+
+  return (
+    <Drawer.Root
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) {
+          setOpenedOnDesktop(null);
+        }
+      }}
+      open={open}
+      swipeDirection={isDesktop ? "right" : "down"}
+    >
+      <Drawer.Portal>
+        <Drawer.Backdrop
+          className={`fixed inset-0 z-55 bg-(--mq-scrim) transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 ${SHEET_MOTION}`}
+        />
+        <Drawer.Viewport
+          className={
+            isDesktop
+              ? "fixed inset-0 z-56 flex justify-end"
+              : "fixed inset-0 z-56 flex items-end"
+          }
+        >
+          <Drawer.Popup
+            className={
+              isDesktop
+                ? `mq-sheet-popup fixed inset-y-0 right-0 flex w-[min(480px,100vw)] [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] flex-col border-l border-kumo-line bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(100%,0,0)] data-[starting-style]:[transform:translate3d(100%,0,0)] ${SHEET_MOTION}`
+                : `mq-sheet-popup flex max-h-[86dvh] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col overflow-hidden rounded-t-2xl bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`
+            }
+            finalFocus={() => resolveFinalFocus(triggerRef.current)}
+            initialFocus={() => (isDesktop ? true : popupRef.current)}
+            ref={popupRef}
+          >
+            {isDesktop ? null : (
+              <span
+                aria-hidden="true"
+                className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+              />
+            )}
+
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
+              <div className="min-w-0 flex-1">
+                <Drawer.Title className="font-display text-display-xs font-semibold text-kumo-strong">
+                  Review &amp; send
+                </Drawer.Title>
+                <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
+                  Confirm details and run a test before delivering.
+                </Drawer.Description>
+              </div>
+              <Drawer.Close
+                aria-label="Close"
+                className="mq-press -mt-0.5 -mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
+              >
+                <XIcon aria-hidden="true" className="size-4" />
+              </Drawer.Close>
+            </div>
+
+            <Drawer.Content className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pt-4 pb-6 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-6">
+              {campaign === null ? (
+                <Banner
+                  description="Save your draft before reviewing delivery checks or sending."
+                  title="Draft not saved yet"
+                  variant="default"
+                />
+              ) : (
+                <>
+                  <dl className="divide-y divide-kumo-hairline text-sm">
+                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 first:pt-0 max-sm:grid-cols-1 max-sm:gap-0.5">
+                      <dt className="text-kumo-subtle">Subject</dt>
+                      <dd className="font-medium break-words text-kumo-strong">
+                        {campaign.subject}
+                      </dd>
+                    </div>
+                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+                      <dt className="text-kumo-subtle">From</dt>
+                      <dd className="break-words text-kumo-strong">
+                        {fromSummary}
+                      </dd>
+                    </div>
+                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+                      <dt className="text-kumo-subtle">Audience</dt>
+                      <dd className="break-words text-kumo-strong">
+                        {audienceSummary}
+                      </dd>
+                    </div>
+                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+                      <dt className="text-kumo-subtle">Provider</dt>
+                      <dd className="break-words text-kumo-strong">
+                        {connection?.name ?? "Not chosen yet"}
+                      </dd>
+                    </div>
+                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+                      <dt className="text-kumo-subtle">Message size</dt>
+                      <dd className="text-kumo-strong tabular-nums">
+                        {sizeSummary}
+                      </dd>
+                    </div>
+                    {deliveryParts.length === 0 ? null : (
+                      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+                        <dt className="text-kumo-subtle">Delivery</dt>
+                        <dd className="break-words text-kumo-strong">
+                          {deliveryParts.join(", ")}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  {clipEstimate !== null && clipEstimate.status !== "ok" ? (
+                    <EmailClipMeter
+                      html={campaign.html}
+                      organization={organization}
+                      preheader={campaign.preheader}
+                      publicPagesOrigin={publicPagesOrigin}
+                      trackClicks={campaign.trackClicks}
+                      trackOpens={campaign.trackOpens}
+                    />
+                  ) : null}
+
+                  <CampaignPreflight
+                    campaign={campaign}
+                    connection={connection}
+                    connectionsCount={connections.length}
+                    count={recipientCount}
+                    counted={counted}
+                    defaultExpanded
+                    domain={domain}
+                    editHref={`/campaigns/${campaign.id}/edit`}
+                    lists={lists}
+                    onOpenSettings={() => {
+                      onOpenChange(false);
+                      onOpenSettings();
+                    }}
+                    organization={organization}
+                    problem={problem}
+                    publicPagesOrigin={publicPagesOrigin}
+                    refusal={refusal}
+                    segments={segments}
+                    trackingDomainRequired={trackingDomainRequired}
+                    transactionalDefault={transactionalDefault}
+                    trialCap={trialCap}
+                  />
+
+                  <InlineTestSend
+                    campaign={campaign}
+                    canSendTest={canSendTest}
+                    organization={organization}
+                  />
+                </>
+              )}
+            </Drawer.Content>
+
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-sm:flex-col-reverse max-sm:items-stretch max-sm:px-4 max-sm:pt-3 max-sm:pb-sheet-bottom">
+              <Button
+                className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+                disabled={!canDeliver}
+                onClick={onOpenSchedule}
+                type="button"
+                variant="secondary"
+              >
+                Schedule
+              </Button>
+              <Button
+                className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+                disabled={!canDeliver}
+                onClick={onOpenSend}
+                type="button"
+                variant="primary"
+              >
+                Send now
+              </Button>
+            </div>
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+};

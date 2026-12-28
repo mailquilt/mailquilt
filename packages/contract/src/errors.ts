@@ -19,9 +19,12 @@ import {
   BillingNotConfigured,
   BillingPlanChangeNotAllowed,
   BillingProviderUnavailable,
+  CampaignAudienceRequired,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
+  CampaignRevisionConflict,
+  CampaignSenderRequired,
   CaptchaFailed,
   ContactAlreadyExists,
   ContactFieldAlreadyExists,
@@ -350,6 +353,21 @@ export const CampaignNotFoundError = CampaignNotFound.pipe(
 );
 
 export const CampaignNotDraftError = CampaignNotDraft.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The Campaign draft's revision changed since the caller last read it. */
+export const CampaignRevisionConflictError = CampaignRevisionConflict.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** Sending or scheduling a Campaign requires a configured `from` email address. */
+export const CampaignSenderRequiredError = CampaignSenderRequired.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** Sending or scheduling a Campaign requires at least one targeted List or Segment. */
+export const CampaignAudienceRequiredError = CampaignAudienceRequired.pipe(
   HttpApiSchema.status(409)
 );
 

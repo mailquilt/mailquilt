@@ -549,10 +549,25 @@ export const createCampaignFromTemplate = (
       });
     }
 
+    if (template.format === "visual" && template.document !== null) {
+      return yield* createCampaignWithOrigin(
+        {
+          ...draft,
+          document: template.document,
+          format: "visual",
+          html: template.html,
+          markdown: null,
+          subject,
+        },
+        { fromTemplate: true, templateFormat: template.format }
+      );
+    }
+
     return yield* createCampaignWithOrigin(
       template.format === "markdown" && template.markdown !== null
         ? {
             ...draft,
+            document: null,
             format: "markdown",
             html: template.html,
             markdown: template.markdown,
@@ -560,6 +575,7 @@ export const createCampaignFromTemplate = (
           }
         : {
             ...draft,
+            document: null,
             format: "html",
             html: template.html,
             markdown: null,

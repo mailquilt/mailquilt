@@ -166,8 +166,14 @@ export const ResumeAutoPausedDialog = ({
           overrides: {
             RateLimited: (error) =>
               `${rateLimitedMessage(error)} It’s still paused.`,
-            SendingDomainNotReady: `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
-            SendingDomainRequired: `Add ${domainOf(campaign.from.email)} as a sending domain before resuming this campaign.`,
+            SendingDomainNotReady:
+              campaign.from === null
+                ? "The campaign’s sending domain hasn’t passed its DKIM and DMARC checks yet."
+                : `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
+            SendingDomainRequired:
+              campaign.from === null
+                ? "Add a sending domain before resuming this campaign."
+                : `Add ${domainOf(campaign.from.email)} as a sending domain before resuming this campaign.`,
             SignInRequired:
               "You’ve been signed out. Sign in again, then resume it. It’s still paused.",
             TrackingDomainRequired:

@@ -9,6 +9,7 @@ import type {
   CampaignPreviewRequest,
   CampaignSummary,
   CampaignTestSendRequest,
+  CampaignUpdateDraft,
   ContactId,
   ListId,
   OrganizationId,
@@ -517,15 +518,18 @@ export const useCreateCampaign = (organizationId: OrganizationId) => {
   });
 };
 
-/** Replaces a draft's content. */
-export const useUpdateCampaign = (
-  organizationId: OrganizationId,
-  campaignId: CampaignId
-) => {
+/** Replaces a draft's content, optionally enforcing `expectedRevision`. */
+export const useUpdateCampaign = (organizationId: OrganizationId) => {
   const keep = useKeepCampaign(organizationId);
 
   return useMutation({
-    mutationFn: (draft: typeof CampaignDraft.Type) =>
+    mutationFn: ({
+      campaignId,
+      draft,
+    }: {
+      readonly campaignId: CampaignId;
+      readonly draft: typeof CampaignUpdateDraft.Type;
+    }) =>
       callApi((client) =>
         client.campaigns.update({
           params: { campaignId, organizationId },

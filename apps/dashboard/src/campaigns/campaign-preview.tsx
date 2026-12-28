@@ -416,12 +416,13 @@ export const InboxHeader = ({
   preheader,
   subject,
 }: {
-  from: Pick<typeof Sender.Type, "email" | "name">;
+  from: Pick<typeof Sender.Type, "email" | "name"> | null;
   preheader?: string | null;
   subject: string;
 }) => {
-  const email = from.email || "news@example.com";
-  const hasName = from.name !== null && from.name.trim() !== "";
+  const email = from?.email || "news@example.com";
+  const senderName = from?.name ?? null;
+  const hasName = senderName !== null && senderName.trim() !== "";
   const trimmedPreheader = preheader?.trim() ?? "";
 
   return (
@@ -431,7 +432,7 @@ export const InboxHeader = ({
           From:{" "}
           {hasName ? (
             <>
-              <strong className="mq-preview-head-strong">{from.name}</strong>{" "}
+              <strong className="mq-preview-head-strong">{senderName}</strong>{" "}
               &lt;{email}&gt;
             </>
           ) : (
@@ -470,7 +471,7 @@ export const CampaignPreviewFrame = ({
   campaignId?: CampaignId;
   className?: string;
   fit?: boolean;
-  from: Pick<typeof Sender.Type, "email" | "name">;
+  from: Pick<typeof Sender.Type, "email" | "name"> | null;
   html: string;
   organization: Organization;
   preheader?: string | null;

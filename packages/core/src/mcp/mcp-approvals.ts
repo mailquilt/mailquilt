@@ -50,13 +50,17 @@ const constantTimeEqualDigest = (a: string, b: string) => {
 export const computeCampaignApprovalDigest = (campaign: Campaign) =>
   sha256Hex(
     JSON.stringify({
+      document: campaign.document,
       excludedListIds: [...campaign.excludedListIds].toSorted(),
       excludedSegmentIds: [...campaign.excludedSegmentIds].toSorted(),
       format: campaign.format,
-      from: {
-        email: campaign.from.email,
-        name: campaign.from.name,
-      },
+      from:
+        campaign.from === null
+          ? null
+          : {
+              email: campaign.from.email,
+              name: campaign.from.name,
+            },
       html: campaign.html,
       listIds: [...campaign.listIds].toSorted(),
       markdown: campaign.markdown,

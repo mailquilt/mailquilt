@@ -149,6 +149,7 @@ const makeCampaign = (
 ) =>
   new Campaign({
     createdAt: CREATED_AT,
+    document: null,
     excludedListIds: [],
     excludedSegmentIds: [],
     format: "html",
@@ -163,6 +164,7 @@ const makeCampaign = (
     providerConnectionId: CONN_ID,
     recipients: { failed: 0, sent: 0, total: 2 },
     replyTo: null,
+    revision: 1,
     sampleEvaluateAt: null,
     sampleEvaluatedAt: null,
     sampleFirst: false,

@@ -52,16 +52,18 @@ import { failedToCount } from "./list-choice.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 
 export type Problem =
-  | "connection"
-  | "lettermint-broadcast-route"
-  | "nobody"
   | "address"
+  | "already"
+  | "audience"
+  | "connection"
   | "domain"
   | "domain-held"
+  | "lettermint-broadcast-route"
+  | "nobody"
+  | "sender"
   | "suspended"
   | "tracking-domain"
-  | "trial-cap"
-  | "already";
+  | "trial-cap";
 
 /** Remaining trial send capacity derived from a hosted trialing Billing Account. */
 export interface TrialCapInfo {
@@ -105,6 +107,10 @@ type CheckAction =
     }
   | {
       readonly dialog: "postal-address";
+      readonly label: string;
+    }
+  | {
+      readonly kind: "open-settings";
       readonly label: string;
     }
   | {
@@ -303,12 +309,22 @@ const buildTrackingCheck = ({
   } satisfies PreflightCheck;
 };
 
+const editOrSettingsAction = (
+  editHref: string,
+  hasSettingsHandler: boolean,
+  label: string
+) =>
+  (hasSettingsHandler
+    ? { kind: "open-settings", label }
+    : { href: editHref, label }) satisfies CheckAction;
+
 const buildConnectionCheck = ({
   campaign,
   canManage,
   connection,
   connectionsCount,
   editHref,
+  hasSettingsHandler,
   refusal,
 }: {
   readonly campaign: Campaign;
@@ -316,15 +332,17 @@ const buildConnectionCheck = ({
   readonly connection: ProviderConnection | undefined;
   readonly connectionsCount: number;
   readonly editHref: string;
+  readonly hasSettingsHandler: boolean;
   readonly refusal: SendRefusal | undefined;
 }) => {
   if (campaign.providerConnectionId === null) {
     const noConnections = connectionsCount === 0;
 
-    let action: CheckAction | undefined = {
-      href: editHref,
-      label: "Edit draft",
-    };
+    let action: CheckAction | undefined = editOrSettingsAction(
+      editHref,
+      hasSettingsHandler,
+      hasSettingsHandler ? "Open settings" : "Edit draft"
+    );
 
     if (noConnections) {
       action = canManage
@@ -337,7 +355,7 @@ const buildConnectionCheck = ({
       adminOnly: noConnections && !canManage,
       description: noConnections
         ? "Connect a sending provider before sending this campaign."
-        : "Choose a sending provider in the draft before sending this campaign.",
+        : "Choose a sending provider before sending this campaign.",
       id: "connection",
       mark: "fail",
       title: noConnections
@@ -349,10 +367,11 @@ const buildConnectionCheck = ({
   if (connection === undefined || refusal === "connection") {
     const noConnections = connectionsCount === 0;
 
-    let action: CheckAction | undefined = {
-      href: editHref,
-      label: "Choose connection",
-    };
+    let action: CheckAction | undefined = editOrSettingsAction(
+      editHref,
+      hasSettingsHandler,
+      "Choose connection"
+    );
 
     if (noConnections) {
       action = canManage
@@ -382,10 +401,11 @@ const buildConnectionCheck = ({
             href: `/providers/${connection.id}/edit`,
             label: "Configure Broadcast route",
           }
-        : {
-            href: editHref,
-            label: "Choose another provider",
-          },
+        : editOrSettingsAction(
+            editHref,
+            hasSettingsHandler,
+            "Choose another provider"
+          ),
       description: `${connection.name} has no Broadcast route configured. Lettermint marketing Campaigns require a dedicated Broadcast route separate from your Transactional route.`,
       id: "lettermint-broadcast-route",
       mark: "fail",
@@ -444,15 +464,34 @@ const buildDomainCheck = ({
   campaign,
   canManage,
   domain,
+  editHref,
+  hasSettingsHandler,
   refusal,
   returnQuery,
 }: {
   readonly campaign: Campaign;
   readonly canManage: boolean;
   readonly domain: SendingDomain | undefined;
+  readonly editHref: string;
+  readonly hasSettingsHandler: boolean;
   readonly refusal: SendRefusal | undefined;
   readonly returnQuery: string;
 }) => {
+  if (campaign.from === null || refusal === "sender") {
+    return {
+      action: editOrSettingsAction(
+        editHref,
+        hasSettingsHandler,
+        "Choose sender"
+      ),
+      description:
+        "Choose a From email address on a verified sending domain before sending this campaign.",
+      id: "domain",
+      mark: "fail",
+      title: "Add a From address before sending",
+    } satisfies PreflightCheck;
+  }
+
   const name = domainOf(campaign.from.email);
 
   if (domain === undefined || refusal === "domain") {
@@ -593,9 +632,11 @@ const buildSpfBulkCheck = ({
 const buildTransactionalOnlyProviderCheck = ({
   connection,
   editHref,
+  hasSettingsHandler,
 }: {
   readonly connection: ProviderConnection | undefined;
   readonly editHref: string;
+  readonly hasSettingsHandler: boolean;
 }) => {
   if (connection?.provider !== "smtp") {
     return;
@@ -608,7 +649,11 @@ const buildTransactionalOnlyProviderCheck = ({
   }
 
   return {
-    action: { href: editHref, label: "Choose another provider" },
+    action: editOrSettingsAction(
+      editHref,
+      hasSettingsHandler,
+      "Choose another provider"
+    ),
     description: `${connection.name} uses ${preset.label} (${preset.host}). ${preset.transactionalOnlyReason ?? "This relay is transactional only."}`,
     id: "transactional-only-provider",
     mark: "warn",
@@ -619,13 +664,15 @@ const buildTransactionalOnlyProviderCheck = ({
 const buildSharedDomainCheck = ({
   campaign,
   editHref,
+  hasSettingsHandler,
   transactionalDefault,
 }: {
   readonly campaign: Campaign;
   readonly editHref: string;
+  readonly hasSettingsHandler: boolean;
   readonly transactionalDefault: ProviderConnection | undefined;
 }) => {
-  if (transactionalDefault === undefined) {
+  if (transactionalDefault === undefined || campaign.from === null) {
     return;
   }
 
@@ -644,7 +691,11 @@ const buildSharedDomainCheck = ({
       : `Same From domain as transactional mail (${overlap.domain})`;
 
   return {
-    action: { href: editHref, label: "Edit draft" },
+    action: editOrSettingsAction(
+      editHref,
+      hasSettingsHandler,
+      hasSettingsHandler ? "Open settings" : "Edit draft"
+    ),
     description: `Your transactional default (${transactionalDefault.name}, ${transactionalDefault.from.email}) also sends from ${overlap.domain}. ${separateSubdomainPhrase(overlap.domain)} protects transactional receipts and password resets from Gmail’s Manage Subscriptions unsubscribes.`,
     id: "shared-domain",
     mark: "warn",
@@ -657,6 +708,7 @@ const buildAudienceCheck = ({
   count,
   counted,
   editHref,
+  hasSettingsHandler,
   lists,
   refusal,
   segments,
@@ -665,13 +717,36 @@ const buildAudienceCheck = ({
   readonly count: UseQueryResult<number>;
   readonly counted: number | undefined;
   readonly editHref: string;
+  readonly hasSettingsHandler: boolean;
   readonly lists: readonly List[];
   readonly refusal: SendRefusal | undefined;
   readonly segments: readonly Segment[];
 }) => {
+  if (
+    (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) ||
+    refusal === "audience"
+  ) {
+    return {
+      action: editOrSettingsAction(
+        editHref,
+        hasSettingsHandler,
+        "Choose audience"
+      ),
+      description:
+        "Choose at least one list or segment in Settings before sending this campaign.",
+      id: "audience",
+      mark: "fail",
+      title: "Choose an audience before sending",
+    } satisfies PreflightCheck;
+  }
+
   if (counted === 0 || refusal === "nobody") {
     return {
-      action: { href: editHref, label: "Choose audience" },
+      action: editOrSettingsAction(
+        editHref,
+        hasSettingsHandler,
+        "Choose audience"
+      ),
       description: nobodyWhy(campaign, lists, segments),
       id: "audience",
       mark: "fail",
@@ -703,12 +778,14 @@ const buildSampleRecommendation = ({
   connection,
   counted,
   editHref,
+  hasSettingsHandler,
   lists,
 }: {
   readonly campaign: Campaign;
   readonly connection: ProviderConnection | undefined;
   readonly counted: number | undefined;
   readonly editHref: string;
+  readonly hasSettingsHandler: boolean;
   readonly lists: readonly List[];
 }) => {
   if (
@@ -728,7 +805,11 @@ const buildSampleRecommendation = ({
   }
 
   return {
-    action: { href: editHref, label: "Enable in Edit" },
+    action: editOrSettingsAction(
+      editHref,
+      hasSettingsHandler,
+      hasSettingsHandler ? "Enable in Settings" : "Enable in Edit"
+    ),
     description:
       "A targeted list was imported since your last send. Sending a 5% sample first protects your sender reputation.",
     id: "sample-first",
@@ -786,7 +867,7 @@ const buildSesSandboxCheck = ({
   readonly connection: ProviderConnection | undefined;
   readonly organization: Organization;
 }) => {
-  if (!isSesSandboxConnection(connection)) {
+  if (!isSesSandboxConnection(connection) || campaign.from === null) {
     return;
   }
 
@@ -916,6 +997,7 @@ const buildPreflightChecks = ({
   domain,
   editHref,
   lists,
+  onOpenSettings,
   organization,
   publicPagesOrigin,
   refusal,
@@ -948,6 +1030,8 @@ const buildPreflightChecks = ({
     checks.push(tracking);
   }
 
+  const hasSettingsHandler = onOpenSettings !== undefined;
+
   checks.push(
     buildConnectionCheck({
       campaign,
@@ -955,15 +1039,25 @@ const buildPreflightChecks = ({
       connection,
       connectionsCount,
       editHref,
+      hasSettingsHandler,
       refusal,
     }),
     buildAddressCheck({ canManage, organization, refusal }),
-    buildDomainCheck({ campaign, canManage, domain, refusal, returnQuery }),
+    buildDomainCheck({
+      campaign,
+      canManage,
+      domain,
+      editHref,
+      hasSettingsHandler,
+      refusal,
+      returnQuery,
+    }),
     buildAudienceCheck({
       campaign,
       count,
       counted,
       editHref,
+      hasSettingsHandler,
       lists,
       refusal,
       segments,
@@ -990,6 +1084,7 @@ const buildPreflightChecks = ({
   const transactionalOnlyCheck = buildTransactionalOnlyProviderCheck({
     connection,
     editHref,
+    hasSettingsHandler,
   });
 
   if (transactionalOnlyCheck !== undefined) {
@@ -999,6 +1094,7 @@ const buildPreflightChecks = ({
   const sharedDomainCheck = buildSharedDomainCheck({
     campaign,
     editHref,
+    hasSettingsHandler,
     transactionalDefault,
   });
 
@@ -1021,6 +1117,7 @@ const buildPreflightChecks = ({
     connection,
     counted,
     editHref,
+    hasSettingsHandler,
     lists,
   });
 
@@ -1151,14 +1248,30 @@ const PreflightActionButton = ({
   action,
   mark,
   onAddPostalAddress,
+  onOpenSettings,
   postalTriggerRef,
 }: {
   readonly action: CheckAction;
   readonly mark: CheckMark;
   readonly onAddPostalAddress: () => void;
+  readonly onOpenSettings?: (() => void) | undefined;
   readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   if ("kind" in action) {
+    if (action.kind === "open-settings") {
+      return (
+        <Button
+          className="h-9 max-sm:w-full max-sm:justify-center"
+          onClick={() => onOpenSettings?.()}
+          size="base"
+          type="button"
+          variant={mark === "fail" ? "primary" : "secondary"}
+        >
+          {action.label}
+        </Button>
+      );
+    }
+
     return <CopySesTemplateButton {...action} />;
   }
 
@@ -1212,10 +1325,12 @@ const PreflightActionButton = ({
 const PreflightRow = ({
   check,
   onAddPostalAddress,
+  onOpenSettings,
   postalTriggerRef,
 }: {
   readonly check: PreflightCheck;
   readonly onAddPostalAddress: () => void;
+  readonly onOpenSettings?: (() => void) | undefined;
   readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const actionList =
@@ -1232,6 +1347,7 @@ const PreflightRow = ({
             key={action.label}
             mark={check.mark}
             onAddPostalAddress={onAddPostalAddress}
+            onOpenSettings={onOpenSettings}
             postalTriggerRef={postalTriggerRef}
           />
         ))}
@@ -1284,9 +1400,11 @@ interface CampaignPreflightProps {
   readonly connectionsCount: number;
   readonly count: UseQueryResult<number>;
   readonly counted: number | undefined;
+  readonly defaultExpanded?: boolean | undefined;
   readonly domain: SendingDomain | undefined;
   readonly editHref: string;
   readonly lists: readonly List[];
+  readonly onOpenSettings?: (() => void) | undefined;
   readonly organization: Organization;
   readonly problem: Problem | undefined;
   readonly publicPagesOrigin?: string | null;
@@ -1327,10 +1445,12 @@ const showPassedLabel = (passed: number, expanded: boolean) => {
  * whenever blockers or notes are shown.
  */
 export const CampaignPreflight = ({
+  defaultExpanded = false,
+  onOpenSettings,
   problem,
   ...rest
 }: CampaignPreflightProps) => {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const postalDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -1338,7 +1458,7 @@ export const CampaignPreflight = ({
     return null;
   }
 
-  const checks = buildPreflightChecks(rest);
+  const checks = buildPreflightChecks({ ...rest, onOpenSettings });
   const handleAddPostalAddress = () => postalDialog.setOpen(true);
 
   const nonPassingChecks: PreflightCheck[] = [];
@@ -1414,6 +1534,7 @@ export const CampaignPreflight = ({
                   check={check}
                   key={check.id}
                   onAddPostalAddress={handleAddPostalAddress}
+                  onOpenSettings={onOpenSettings}
                   postalTriggerRef={postalTriggerRef}
                 />
               ))}
@@ -1463,6 +1584,7 @@ export const CampaignPreflight = ({
                   check={check}
                   key={check.id}
                   onAddPostalAddress={handleAddPostalAddress}
+                  onOpenSettings={onOpenSettings}
                   postalTriggerRef={postalTriggerRef}
                 />
               ))}
@@ -1507,6 +1629,7 @@ export const CampaignPreflight = ({
                   check={check}
                   key={check.id}
                   onAddPostalAddress={handleAddPostalAddress}
+                  onOpenSettings={onOpenSettings}
                   postalTriggerRef={postalTriggerRef}
                 />
               ))}

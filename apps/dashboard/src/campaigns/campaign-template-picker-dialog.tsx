@@ -142,6 +142,7 @@ export const CampaignTemplatePickerDialog = ({
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPicked: (picked: {
+    readonly document: Template["document"];
     readonly format: Template["format"];
     readonly html: string;
     readonly markdown: Template["markdown"];
@@ -193,6 +194,7 @@ export const CampaignTemplatePickerDialog = ({
     },
     onSuccess: (full: Template) => {
       onPicked({
+        document: full.document,
         format: full.format,
         html: full.html,
         markdown: full.markdown,
@@ -240,7 +242,7 @@ export const CampaignTemplatePickerDialog = ({
   return (
     <ActionDialog
       busy={pickTemplate.isPending}
-      description="Copy a saved template’s rendered HTML into this draft. Editing the template later won’t change this campaign."
+      description="Copy a saved template into this draft. Editing the template later won’t change this campaign."
       dismissLabel="Close"
       finalFocus={finalFocus}
       initialFocus={searchRef}
@@ -257,7 +259,7 @@ export const CampaignTemplatePickerDialog = ({
         {hasExistingHtml ? (
           <Banner
             description="Your subject line stays as it is unless it’s empty."
-            title="Choosing a template replaces your current HTML."
+            title="Choosing a template replaces your current email content."
             variant="alert"
           />
         ) : null}

@@ -1,7 +1,9 @@
 import { Banner, LinkButton } from "@cloudflare/kumo";
 import {
+  CampaignAudienceRequired,
   CampaignNotDraft,
   CampaignNotFound,
+  CampaignSenderRequired,
   computeSampleSize,
   DnsLookupFailed,
   effectiveWarmupSampleSize,
@@ -30,11 +32,13 @@ import { useSendCampaign } from "./campaigns-api.ts";
 export type SendRefusal =
   | "address"
   | "already"
+  | "audience"
   | "connection"
   | "domain"
   | "domain-held"
   | "gone"
   | "nobody"
+  | "sender"
   | "suspended"
   | "tracking-domain";
 
@@ -42,6 +46,14 @@ export type SendRefusal =
 export const refusalOf = (failure: Error) => {
   if (failure instanceof CampaignNotDraft) {
     return "already" satisfies SendRefusal;
+  }
+
+  if (failure instanceof CampaignSenderRequired) {
+    return "sender" satisfies SendRefusal;
+  }
+
+  if (failure instanceof CampaignAudienceRequired) {
+    return "audience" satisfies SendRefusal;
   }
 
   if (failure instanceof ProviderConnectionNotFound) {
@@ -145,6 +157,19 @@ const sendDialogDescription = ({
   }
 
   return `It goes now, through ${connectionName}, to everyone subscribed to its lists, except anyone who is or was on a list it leaves out, stopped all marketing email or has a suppressed address. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
+};
+
+const SenderValue = ({ from }: { readonly from: Campaign["from"] }) => {
+  if (from === null) {
+    return <span className="text-kumo-subtle">Not set yet</span>;
+  }
+
+  return (
+    <>
+      {from.name === null ? null : <>{from.name} </>}
+      <span className="text-kumo-subtle">{from.email}</span>
+    </>
+  );
 };
 
 /**
@@ -285,8 +310,7 @@ export const SendCampaignDialog = ({
           </dd>
           <dt className="text-kumo-subtle">From</dt>
           <dd className="break-words text-kumo-default">
-            {campaign.from.name === null ? null : <>{campaign.from.name} </>}
-            <span className="text-kumo-subtle">{campaign.from.email}</span>
+            <SenderValue from={campaign.from} />
           </dd>
           <dt className="text-kumo-subtle">Sends to</dt>
           <dd className="text-kumo-default">

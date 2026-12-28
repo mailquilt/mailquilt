@@ -355,22 +355,14 @@ describe("templates dashboard UI", () => {
     );
 
     await expect(
-      screen.findByText("Starting from “Spring Roast Dispatch”")
+      screen.findByDisplayValue("Spring roast is here")
     ).resolves.toBeDefined();
-    expect(screen.getByLabelText<HTMLInputElement>("Subject").value).toBe(
-      "Spring roast is here"
-    );
-    expect(
-      screen.getByRole("tab", { name: "Preview" }).getAttribute("aria-selected")
-    ).toBe("true");
     expect(
       screen.getByTitle("Preview of the email").getAttribute("srcdoc")
     ).toContain("<p>Copied template HTML</p>");
-
-    fireEvent.click(screen.getByRole("tab", { name: "HTML" }));
-    expect(
-      screen.getByPlaceholderText<HTMLTextAreaElement>("<!doctype html>").value
-    ).toBe("<p>Copied template HTML</p>");
+    expect(screen.getByLabelText<HTMLTextAreaElement>("HTML").value).toBe(
+      "<p>Copied template HTML</p>"
+    );
   });
 
   it("shows a missing-template state when creating a Campaign from a deleted Template", async () => {

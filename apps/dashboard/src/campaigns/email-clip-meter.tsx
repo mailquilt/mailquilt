@@ -1,4 +1,4 @@
-import { Banner } from "@cloudflare/kumo";
+import { Banner, Popover } from "@cloudflare/kumo";
 import {
   estimateDeliveredEmailSize,
   GMAIL_CLIP_LIMIT_BYTES,
@@ -6,6 +6,8 @@ import {
 } from "@repo/domain";
 import type { Organization } from "@repo/domain";
 import { useMemo, useState } from "react";
+
+import { WarningCircleIcon } from "../icons/icons.tsx";
 
 const KIB = 1024;
 const LIMIT_KIB = Math.round(GMAIL_CLIP_LIMIT_BYTES / KIB);
@@ -316,5 +318,105 @@ export const EmailClipMeter = ({
         />
       )}
     </div>
+  );
+};
+
+/**
+ * Single-surface Gmail clip readout for Campaign Studio's top bar:
+ * renders quiet tabular text (`~14.2 KB`) when healthy and escalates in place
+ * to a compact alert/danger trigger button (`! ~108.4 KB (clips in Gmail)`)
+ * with an anchored Kumo `Popover` showing tracked-link overhead and guidance —
+ * 0px layout shift while typing.
+ */
+export const StudioEmailClipMeter = ({
+  html,
+  organization,
+  preheader,
+  publicPagesOrigin,
+  trackClicks,
+  trackOpens,
+}: {
+  readonly html: string;
+  readonly organization: Organization;
+  readonly preheader?: string | null;
+  readonly publicPagesOrigin?: string | null;
+  readonly trackClicks: boolean;
+  readonly trackOpens: boolean;
+}) => {
+  const [open, setOpen] = useState(false);
+
+  const estimate = useMemo(
+    () =>
+      html.trim() === ""
+        ? null
+        : estimateForOrganization({
+            html,
+            organization,
+            preheader,
+            publicPagesOrigin,
+            targetKind: "campaign",
+            trackClicks,
+            trackOpens,
+          }),
+    [html, organization, preheader, publicPagesOrigin, trackClicks, trackOpens]
+  );
+
+  if (estimate === null) {
+    return null;
+  }
+
+  const sizeLabel = `~${formatClipKiB(estimate.totalBytes)}`;
+
+  if (estimate.status === "ok") {
+    return (
+      <span
+        className="shrink-0 text-xs text-kumo-subtle tabular-nums"
+        title={`Estimated delivered size (${LIMIT_KIB} KB Gmail clip limit)`}
+      >
+        {sizeLabel}
+      </span>
+    );
+  }
+
+  const isClipping = estimate.status === "clipping";
+
+  const triggerLabel = isClipping
+    ? `${sizeLabel} (clips in Gmail)`
+    : `${sizeLabel} (near Gmail limit)`;
+
+  const triggerClasses = isClipping
+    ? "border-kumo-danger/40 bg-kumo-danger-tint text-kumo-danger hover:bg-kumo-danger-tint"
+    : "border-(--mq-warning-border) bg-(--mq-warning-tint) text-(--mq-warning-text)";
+
+  const trackingSummary =
+    estimate.clickTrackingDeltaBytes > 0
+      ? `Includes ~${formatClipKiB(estimate.clickTrackingDeltaBytes)} for ${estimate.trackedLinkCount} tracked ${estimate.trackedLinkCount === 1 ? "link" : "links"}. `
+      : "";
+
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <Popover.Trigger
+        aria-label={clipBannerTitle(estimate.status, estimate.totalBytes)}
+        className={`mq-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${triggerClasses}`}
+        type="button"
+      >
+        <WarningCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        <span>{triggerLabel}</span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner align="start" side="bottom" sideOffset={6}>
+          <Popover.Popup className="z-62 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-kumo-line bg-kumo-base p-3.5 shadow-lg outline-none">
+            <p
+              className={`text-sm font-semibold ${isClipping ? "text-kumo-danger" : "text-(--mq-warning-text)"}`}
+            >
+              {clipBannerTitle(estimate.status, estimate.totalBytes)}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-kumo-subtle">
+              {`${trackingSummary}Gmail hides footers over ${LIMIT_KIB} KB. Full preflight details also appear in Review & send.`}
+            </p>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover>
   );
 };

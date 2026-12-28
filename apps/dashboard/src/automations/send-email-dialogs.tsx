@@ -1,17 +1,6 @@
 import { Banner, Button, Input, Textarea } from "@cloudflare/kumo";
-import {
-  createEmail,
-  isBlocksDocument,
-  loadBlocksDocument,
-} from "@mailquilt/core";
-import type {
-  BlocksDocument,
-  MailquiltChangeEvent,
-  MailquiltEditor,
-  MailquiltErrorEvent,
-  MediaLibraryProvider,
-} from "@mailquilt/editor";
-import "@mailquilt/editor/react";
+import { createEmail, loadBlocksDocument } from "@mailquilt/core";
+import type { BlocksDocument, MailquiltEditor } from "@mailquilt/editor";
 import {
   AutomationSendStepMarkdown,
   CampaignHtml,
@@ -46,16 +35,7 @@ import type {
 } from "@repo/domain";
 import { useMutation } from "@tanstack/react-query";
 import { Option, Predicate, Schema } from "effect";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { callApi, failedWithoutRealData } from "../api.ts";
@@ -84,44 +64,13 @@ import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import {
-  isEditorElementDefined,
-  loadMailquiltEditor,
-} from "../templates/mailquilt-editor.ts";
+  MailquiltEditorHost,
+  useResolvedEditorMode,
+} from "../templates/mailquilt-editor-host.tsx";
 import { TEMPLATE_CHECK_RULES } from "../templates/template-editor-page.tsx";
 import type { TemplateSearch } from "../templates/template-search.ts";
-import {
-  listEditorImages,
-  uploadEditorImage,
-  useTemplatePage,
-} from "../templates/templates-api.ts";
+import { useTemplatePage } from "../templates/templates-api.ts";
 import { useTestSendAutomationStep } from "./automations-api.ts";
-
-const readMode = () => {
-  if (typeof document === "undefined") {
-    return "light" as const;
-  }
-
-  return document.documentElement.dataset.mode === "dark"
-    ? ("dark" as const)
-    : ("light" as const);
-};
-
-const subscribeToMode = (onChange: () => void) => {
-  const observer =
-    typeof document === "undefined" ? null : new MutationObserver(onChange);
-
-  if (observer !== null) {
-    observer.observe(document.documentElement, {
-      attributeFilter: ["data-mode"],
-      attributes: true,
-    });
-  }
-
-  return () => observer?.disconnect();
-};
-
-const useResolvedMode = () =>
-  useSyncExternalStore(subscribeToMode, readMode, () => "light" as const);
 
 const sampleForField = (field: ContactField) => {
   if (field.type === "number") {
@@ -1500,95 +1449,9 @@ const VisualSurface = ({
   readonly organization: Organization;
   readonly subject: string;
 }) => {
-  const mode = useResolvedMode();
-  const [loaded, setLoaded] = useState(isEditorElementDefined);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const localRef = useRef<MailquiltEditor | null>(null);
-  const onChangeRef = useRef(onChangeDocument);
-  const onErrorRef = useRef(onError);
-
-  useEffect(() => {
-    onChangeRef.current = onChangeDocument;
-  }, [onChangeDocument]);
-
-  useEffect(() => {
-    onErrorRef.current = onError;
-  }, [onError]);
-
-  useEffect(() => {
-    if (loaded || loadError !== null) {
-      return;
-    }
-
-    let cancelled = false;
-
-    const load = async () => {
-      try {
-        await loadMailquiltEditor();
-
-        if (!cancelled) {
-          setLoaded(true);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          const reason = error instanceof Error ? error.message : String(error);
-          const msg = `The visual editor couldn’t load: ${reason}`;
-          setLoadError(msg);
-          onErrorRef.current(msg);
-        }
-      }
-    };
-
-    void load();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [loadError, loaded]);
-
-  const setNode = useCallback(
-    (node: MailquiltEditor | null) => {
-      localRef.current = node;
-      editorRef.current = node;
-      setMounted(node !== null);
-    },
-    [editorRef]
-  );
-
-  useLayoutEffect(() => {
-    const node = localRef.current;
-
-    if (!mounted || node === null) {
-      return;
-    }
-
-    const handleChange = (event: MailquiltChangeEvent) => {
-      if (isBlocksDocument(event.detail.document)) {
-        onChangeRef.current(event.detail.document);
-      }
-    };
-
-    const handleError = (event: MailquiltErrorEvent) => {
-      onErrorRef.current(event.detail.reason);
-    };
-
-    node.addEventListener("mq-change", handleChange);
-    node.addEventListener("mq-error", handleError);
-
-    return () => {
-      node.removeEventListener("mq-change", handleChange);
-      node.removeEventListener("mq-error", handleError);
-    };
-  }, [mounted]);
-
-  useLayoutEffect(() => {
-    const node = localRef.current;
-
-    if (mounted && node !== null) {
-      node.value = documentValue;
-    }
-  }, [documentValue, mounted]);
+  const mode = useResolvedEditorMode();
+  const instanceStatus = useInstanceStatus();
+  const imageUploadsEnabled = instanceStatus.data?.imageUploadsEnabled === true;
 
   const mergeTags = useMemo(
     () => [
@@ -1608,63 +1471,22 @@ const VisualSurface = ({
     [fields]
   );
 
-  const instanceStatus = useInstanceStatus();
-  const imageUploadsEnabled = instanceStatus.data?.imageUploadsEnabled === true;
-
-  const media = useMemo<MediaLibraryProvider>(
-    () => ({
-      list: (query) => listEditorImages(organization.id, query),
-    }),
-    [organization.id]
-  );
-
-  const uploadImage = useMemo(
-    () =>
-      imageUploadsEnabled
-        ? (file: File, options: { readonly signal: AbortSignal }) =>
-            uploadEditorImage(organization.id, file, options)
-        : undefined,
-    [imageUploadsEnabled, organization.id]
-  );
-
-  if (loadError !== null) {
-    return (
-      <div className="flex min-h-96 items-center justify-center px-5 py-4">
-        <LoadFailed
-          description={loadError}
-          onRetry={() => {
-            onClearError();
-            setLoadError(null);
-          }}
-          retrying={false}
-          title="The visual editor didn’t load"
-        />
-      </div>
-    );
-  }
-
-  if (!loaded) {
-    return (
-      <div className="flex min-h-96 flex-col items-center justify-center">
-        <PatchLoader />
-        <span className="sr-only">Loading visual editor</span>
-      </div>
-    );
-  }
-
   return (
-    <mailquilt-editor
+    <MailquiltEditorHost
       checkRules={TEMPLATE_CHECK_RULES}
       chrome="docked"
-      className="block min-h-[540px] w-full flex-1"
-      media={media}
-      mergeTagSyntax="liquid"
+      className="mq-editor-host block min-h-[540px] w-full flex-1"
+      documentValue={documentValue}
+      editorRef={editorRef}
+      imageUploadsEnabled={imageUploadsEnabled}
+      loadingMinHeightClass="min-h-96"
       mergeTags={mergeTags}
-      ref={setNode}
-      sender={organization.name}
-      subject={subject === "" ? undefined : subject}
-      theme={mode}
-      uploadImage={uploadImage}
+      mode={mode}
+      onChangeDocument={onChangeDocument}
+      onClearError={onClearError}
+      onError={onError}
+      organization={organization}
+      subject={subject}
     />
   );
 };

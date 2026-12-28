@@ -183,18 +183,21 @@ const addSubscribedContact = async (
 
 const sendCampaign = async (page: Page) => {
   await page.goto("/campaigns/new");
-  // WARNING: NewCampaignPage pre-selects the organization's sole List automatically; clicking it in the picker would deselect it.
-  await expect(page.getByText(WEEKLY_LIST)).toBeVisible();
-
   await page.getByLabel("Subject", { exact: true }).fill(CAMPAIGN_SUBJECT);
+  await page.getByRole("tab", { name: "HTML" }).click();
   await page
-    .getByLabel("Content", { exact: true })
+    .getByLabel("HTML", { exact: true })
     .fill(`<h1>${CAMPAIGN_SUBJECT}</h1><p>${CAMPAIGN_BODY_TEXT}</p>`);
-  await page.getByRole("button", { name: "Save draft" }).click();
 
-  await page.getByRole("button", { name: "Send now" }).click();
+  await page.getByRole("button", { name: "Review & send" }).click();
+
+  const reviewDrawer = page.getByRole("dialog", { name: "Review & send" });
+  // WARNING: NewCampaignPage pre-selects the organization's sole List automatically.
+  await expect(reviewDrawer.getByText(WEEKLY_LIST)).toBeVisible();
+  await reviewDrawer.getByRole("button", { name: "Send now" }).click();
+
   await page
-    .getByRole("dialog")
+    .getByRole("dialog", { name: "Send this campaign now?" })
     .getByRole("button", { name: "Send now" })
     .click();
 

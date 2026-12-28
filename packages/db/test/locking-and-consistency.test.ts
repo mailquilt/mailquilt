@@ -800,7 +800,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
               assert.strictEqual(failure._tag, "SendingDomainRequired");
               assert.strictEqual(after.status, "draft");
-              assert.strictEqual(after.from.email, "news@unverified.example");
+              assert.strictEqual(after.from?.email, "news@unverified.example");
               assert.strictEqual(enqueued, 0);
               assert.strictEqual(recipientCount?.count, 0);
             }).pipe(
@@ -1054,7 +1054,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               const sent = yield* Fiber.join(sendFiber);
 
               assert.strictEqual(sent.status, "sending");
-              assert.strictEqual(sent.from.email, "news@other-ready.example");
+              assert.strictEqual(sent.from?.email, "news@other-ready.example");
               assert.strictEqual(enqueued, 1);
               assert.include(queriedHosts, "s1._domainkey.other-ready.example");
             }).pipe(

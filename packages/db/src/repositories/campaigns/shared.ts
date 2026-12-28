@@ -94,6 +94,7 @@ export const summaryColumns = {
   preheader: campaigns.preheader,
   providerConnectionId: campaigns.providerConnectionId,
   replyTo: campaigns.replyTo,
+  revision: campaigns.revision,
   sampleEvaluateAt: campaigns.sampleEvaluateAt,
   sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
   sampleFirst: campaigns.sampleFirst,
@@ -122,6 +123,7 @@ export const summaryColumns = {
 
 const campaignColumns = {
   ...summaryColumns,
+  document: campaigns.document,
   html: campaigns.html,
   markdown: campaigns.markdown,
 };
@@ -132,8 +134,9 @@ interface SummaryRow {
   readonly preheader: string | null;
   readonly format: string;
   readonly fromName: string | null;
-  readonly fromEmail: string;
+  readonly fromEmail: string | null;
   readonly replyTo: string | null;
+  readonly revision: number;
   readonly listIds: readonly string[];
   readonly excludedListIds: readonly string[];
   readonly segmentIds: readonly string[];
@@ -181,7 +184,10 @@ export const toSummary = (row: SummaryRow) => {
     archivedAt: optionalDate(row.archivedAt),
     createdAt: DateTime.fromDateUnsafe(row.createdAt),
     format: row.format,
-    from: { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
+    from:
+      row.fromEmail === null
+        ? null
+        : { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
     excludedListIds: row.excludedListIds,
     excludedSegmentIds: row.excludedSegmentIds,
     id: row.id,
@@ -193,6 +199,7 @@ export const toSummary = (row: SummaryRow) => {
     publishedToArchive: row.publishedToArchive,
     recipients: { failed: row.failed, sent: row.sent, total: row.total },
     replyTo: row.replyTo,
+    revision: row.revision,
     sampleEvaluateAt: optionalDate(row.sampleEvaluateAt),
     sampleEvaluatedAt: optionalDate(row.sampleEvaluatedAt),
     sampleFirst: row.sampleFirst,
@@ -223,11 +230,13 @@ export const toSummary = (row: SummaryRow) => {
 
 const toCampaign = (
   row: SummaryRow & {
+    readonly document: unknown;
     readonly html: string;
     readonly markdown: string | null;
   }
 ) => ({
   ...toSummary(row),
+  document: row.document === null ? null : row.document,
   html: row.html,
   markdown: row.markdown,
 });

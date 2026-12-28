@@ -3556,3 +3556,15 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
     max-width: 100%;
   }
 }
+
+/* Full-height visual email editor host: fills studio viewport cleanly with no blank bottom slab. */
+.mq-editor-host {
+  display: flex;
+  flex-direction: column;
+}
+
+.mq-editor-host::part(frame) {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 100%;
+}

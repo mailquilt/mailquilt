@@ -1,0 +1,204 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9fb7144a-dd8d-4e17-a64f-3ef4585eedc2",
+  "prevIds": ["877bef6b-e7e9-4fc1-8fb0-e870fe85cc22"],
+  "footprints": [
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_markdown_source_check",
+        "n|ck|public.campaigns.campaigns_markdown_source_check",
+        "e|ck|public.campaigns.campaigns_markdown_source_check",
+        "n|con|public.campaigns.campaigns_markdown_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "e|col|public.campaigns.format",
+        "e|col|public.campaigns.html",
+        "e|col|public.campaigns.markdown"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "document"],
+      "writes": [
+        "s|col|public.campaigns.document",
+        "n|col|public.campaigns.document",
+        "e|col|public.campaigns.document"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "revision"],
+      "writes": [
+        "s|col|public.campaigns.revision",
+        "n|col|public.campaigns.revision",
+        "e|col|public.campaigns.revision"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "campaigns", "from_email"],
+      "writes": ["s|colprop|public.campaigns.from_email.notNull"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.from_email"
+      ],
+      "sqlHash": "076ed9cb33206640"
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_source_check",
+        "n|ck|public.campaigns.campaigns_source_check",
+        "e|ck|public.campaigns.campaigns_source_check",
+        "n|con|public.campaigns.campaigns_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.format",
+        "n|col|public.campaigns.document",
+        "n|col|public.campaigns.markdown",
+        "n|col|public.campaigns.html"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_revision_check",
+        "n|ck|public.campaigns.campaigns_revision_check",
+        "e|ck|public.campaigns.campaigns_revision_check",
+        "n|con|public.campaigns.campaigns_revision_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.revision"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_from_email_required_check",
+        "n|ck|public.campaigns.campaigns_from_email_required_check",
+        "e|ck|public.campaigns.campaigns_from_email_required_check",
+        "n|con|public.campaigns.campaigns_from_email_required_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.status",
+        "n|col|public.campaigns.from_email"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_format_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.format",
+        "n|col|public.campaigns.html",
+        "n|col|public.campaigns.markdown",
+        "e|col|public.campaigns.format",
+        "e|col|public.campaigns.html",
+        "e|col|public.campaigns.markdown"
+      ],
+      "sqlHash": "abf2aa68ea9117b2"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "document",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_source_check",
+        "value": "(\"format\" = 'visual' and \"document\" is not null and \"markdown\" is null)\n        or (\"format\" = 'markdown' and \"markdown\" is not null and \"document\" is null)\n        or (\"format\" = 'html' and \"document\" is null and \"markdown\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_revision_check",
+        "value": "\"revision\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_from_email_required_check",
+        "value": "\"status\" in ('draft', 'cancelled') or \"from_email\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_markdown_source_check\"]"
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"campaigns\",\"from_email\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_format_check\"]",
+      "set": {
+        "value": "\"format\" in ('visual', 'html', 'markdown')"
+      }
+    }
+  ]
+}

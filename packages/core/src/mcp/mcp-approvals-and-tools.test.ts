@@ -121,6 +121,7 @@ const makeCampaign = (overrides?: Partial<Campaign>) =>
     archiveSlug: null,
     archivedAt: null,
     createdAt: NOW,
+    document: null,
     excludedListIds: [],
     excludedSegmentIds: [],
     format: "html",
@@ -136,6 +137,7 @@ const makeCampaign = (overrides?: Partial<Campaign>) =>
     publishedToArchive: false,
     recipients: { failed: 0, sent: 0, total: 0 },
     replyTo: "replies@alpha.example",
+    revision: 1,
     sampleEvaluateAt: null,
     sampleEvaluatedAt: null,
     sampleFirst: false,
@@ -377,7 +379,7 @@ describe("MCP approval TOCTOU protection", () => {
 
         const approval = makeApproval("campaign_start", CAMPAIGN_ID, {
           campaignName: currentCampaign.subject,
-          fromEmail: currentCampaign.from.email,
+          fromEmail: currentCampaign.from?.email ?? "news@alpha.example",
           kind: "campaign_start",
           preflightSummary: "Ready",
           recipientCount: 1,
@@ -480,7 +482,7 @@ describe("MCP approval TOCTOU protection", () => {
 
         const approval = makeApproval("campaign_schedule", CAMPAIGN_ID, {
           campaignName: original.subject,
-          fromEmail: original.from.email,
+          fromEmail: original.from?.email ?? "news@alpha.example",
           kind: "campaign_schedule",
           preflightSummary: "Ready",
           recipientCount: 1,
@@ -1054,14 +1056,17 @@ describe("MCP draft validation and field preservation", () => {
               ),
             update: (_id, draft) =>
               Effect.sync(() => {
-                updatedFromName = draft.from.name;
+                updatedFromName = draft.from?.name;
                 updatedPreheader = draft.preheader ?? null;
 
                 return makeCampaign({
-                  from: {
-                    email: draft.from.email,
-                    name: draft.from.name ?? null,
-                  },
+                  from:
+                    draft.from === undefined || draft.from === null
+                      ? null
+                      : {
+                          email: draft.from.email,
+                          name: draft.from.name ?? null,
+                        },
                   preheader: draft.preheader ?? null,
                   status: "draft",
                 });

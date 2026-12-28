@@ -78,7 +78,7 @@ const REGISTERED_SCHEMA_RECORDS = {
     expectedCount: 1,
     expectedKeyArg: "Schema.String",
   },
-  "templates/template-content.ts": {
+  "templates/template-document.ts": {
     expectedCount: 1,
     expectedKeyArg: "Schema.String",
   },

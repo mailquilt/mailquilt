@@ -1,3 +1,4 @@
+import { loadBlocksDocument } from "@mailquilt/core";
 import type {
   ArchiveSlugTaken,
   BrandKit,
@@ -14,8 +15,10 @@ import type {
   CampaignPreflightRequest,
   CampaignPreviewRequest,
   CampaignReport,
+  CampaignRevisionConflict,
   CampaignStatus,
   CampaignTestSendRequest,
+  CampaignUpdateDraft,
   ContactFields,
   ContactId,
   ListNotFound,
@@ -30,18 +33,22 @@ import type {
   SegmentNotFound,
   SendFailureReason,
   Sender,
+  TemplateDocumentValue,
   TemplateFormat,
   UtmConfig,
 } from "@repo/domain";
 import {
   analyzeEmailPreflight,
   applyUtmParametersToHtml,
+  CampaignAudienceRequired,
   campaignHtmlBytes,
   CampaignNotDraft,
   CampaignNotSending,
   CampaignPreview,
+  CampaignSenderRequired,
   InvalidTemplateContent,
   MAX_CAMPAIGN_HTML_BYTES,
+  MAX_TEMPLATE_CONTENT_BYTES,
   normalizePreheaderText,
   normalizeUtmConfig,
   postalAddressLine,
@@ -53,6 +60,8 @@ import {
   ScheduleInPast,
   scheduledInstant,
   SendFailed,
+  TemplateDocument,
+  templateDocumentBytes,
   TEST_EMAIL_LIMIT,
   TestEmailSent,
   TrackingDomainRequired,
@@ -68,6 +77,7 @@ import {
   Effect,
   Option,
   Ref,
+  Schema,
   Semaphore,
 } from "effect";
 import type { Types } from "effect";
@@ -300,14 +310,16 @@ export class Campaigns extends Context.Service<
       ListNotFound | SegmentNotFound | ProviderConnectionNotFound,
       CurrentOrganization
     >;
-    /** Replaces a draft's content. A Campaign that started sending can't change. */
+    /** Replaces a draft's content, optionally enforcing `expectedRevision`. A Campaign that started sending can't change. */
     readonly update: (
       id: CampaignId,
-      draft: typeof CampaignDraft.Type
+      draft: typeof CampaignDraft.Type,
+      expectedRevision?: number
     ) => Effect.Effect<
       Campaign,
       | CampaignNotFound
       | CampaignNotDraft
+      | CampaignRevisionConflict
       | ListNotFound
       | SegmentNotFound
       | ProviderConnectionNotFound,
@@ -395,6 +407,7 @@ export class Campaigns extends Context.Service<
       approval?: ApprovalCommitGuard<Campaign, E>
     ) => Effect.Effect<
       Campaign,
+      | CampaignAudienceRequired
       | CampaignChanged
       | CampaignNotFound
       | CampaignNotDraft
@@ -439,6 +452,7 @@ export class Campaigns extends Context.Service<
       approval?: ApprovalCommitGuard<Campaign, E>
     ) => Effect.Effect<
       Campaign,
+      | CampaignAudienceRequired
       | CampaignChanged
       | CampaignNotFound
       | CampaignNotDraft
@@ -750,25 +764,43 @@ const requireTrackingDomainIfHosted = (
 
 const MAX_SEND_CHECK_ATTEMPTS = 3;
 
-const checkedSendOf = (
-  campaign: Pick<Campaign, "from" | "trackClicks" | "trackOpens">
-) =>
-  ({
-    fromEmail: campaign.from.email,
-    trackClicks: campaign.trackClicks,
-    trackOpens: campaign.trackOpens,
-  }) satisfies CheckedCampaignSend;
+const requireCampaignSender = (campaign: Pick<Campaign, "from">) =>
+  campaign.from === null
+    ? Effect.fail(new CampaignSenderRequired())
+    : Effect.succeed(campaign.from);
 
-const requireCampaignReadyToSend = (
+const requireCampaignDeliveryReady = (
   campaign: Pick<Campaign, "from" | "trackClicks" | "trackOpens">
 ) =>
-  Effect.gen(function* checkCampaignReadyToSend() {
+  Effect.gen(function* checkCampaignDeliveryReady() {
+    const from = yield* requireCampaignSender(campaign);
+
     yield* requireOrganizationNotSuspended;
     yield* requireTrackingDomainIfHosted(
       campaign.trackOpens,
       campaign.trackClicks
     );
-    yield* requireReadySendingDomain(campaign.from.email);
+    yield* requireReadySendingDomain(from.email);
+
+    return {
+      fromEmail: from.email,
+      trackClicks: campaign.trackClicks,
+      trackOpens: campaign.trackOpens,
+    } satisfies CheckedCampaignSend;
+  });
+
+const requireCampaignReadyToSend = (
+  campaign: Pick<
+    Campaign,
+    "from" | "listIds" | "segmentIds" | "trackClicks" | "trackOpens"
+  >
+) =>
+  Effect.gen(function* checkCampaignReadyToSend() {
+    if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
+      return yield* new CampaignAudienceRequired();
+    }
+
+    return yield* requireCampaignDeliveryReady(campaign);
   });
 
 interface CampaignBrandKitState {
@@ -801,6 +833,8 @@ const loadOptionalCampaignBrandKit = Effect.gen(
   }
 );
 
+const decodeCampaignDocument = Schema.decodeUnknownOption(TemplateDocument);
+
 const ensureCampaignHtmlWithinLimit = (html: string) =>
   campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES
     ? Effect.fail(
@@ -811,10 +845,76 @@ const ensureCampaignHtmlWithinLimit = (html: string) =>
       )
     : Effect.succeed(html);
 
+const prepareVisualCampaignDraft = (
+  draft: typeof CampaignDraft.Type,
+  utmConfig: UtmConfig | null
+) =>
+  Effect.gen(function* normalizeVisualDraft() {
+    if (draft.document === undefined || draft.document === null) {
+      return yield* new InvalidTemplateContent({
+        detail: "Visual campaigns require a Mailquilt editor document.",
+      });
+    }
+
+    const loaded = loadBlocksDocument(draft.document);
+
+    if (!loaded.ok) {
+      return yield* new InvalidTemplateContent({
+        detail: `Invalid Mailquilt editor document: ${loaded.reason}`,
+      });
+    }
+
+    const decoded = decodeCampaignDocument(loaded.document);
+
+    if (Option.isNone(decoded)) {
+      return yield* new InvalidTemplateContent({
+        detail: "Invalid Mailquilt editor document.",
+      });
+    }
+
+    const document: TemplateDocumentValue = decoded.value;
+    const html = draft.html ?? "";
+
+    if (html === "") {
+      return yield* new InvalidTemplateContent({
+        detail: "Rendered email HTML cannot be empty.",
+      });
+    }
+
+    if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: "The HTML is too large to save. Keep it under 256 KB.",
+      });
+    }
+
+    if (
+      templateDocumentBytes(document) + campaignHtmlBytes(html) >
+      MAX_TEMPLATE_CONTENT_BYTES
+    ) {
+      return yield* new InvalidTemplateContent({
+        detail:
+          "The visual campaign content is too large to save. Keep the combined document and HTML under 900 KB.",
+      });
+    }
+
+    return {
+      ...draft,
+      document,
+      format: "visual" as const,
+      html,
+      markdown: null,
+      utmConfig,
+    } satisfies typeof CampaignDraft.Type;
+  });
+
 const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
   Effect.gen(function* normalizeCampaignDraft() {
     const format = draft.format ?? "html";
     const utmConfig = normalizeUtmConfig(draft.utmConfig);
+
+    if (format === "visual") {
+      return yield* prepareVisualCampaignDraft(draft, utmConfig);
+    }
 
     if (
       format === "markdown" &&
@@ -832,6 +932,7 @@ const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
 
       return {
         ...draft,
+        document: null,
         format: "markdown" as const,
         html,
         markdown: draft.markdown,
@@ -841,6 +942,7 @@ const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
 
     return {
       ...draft,
+      document: null,
       format: "html" as const,
       markdown: null,
       utmConfig,
@@ -884,20 +986,21 @@ export const createCampaign = (draft: typeof CampaignDraft.Type) =>
     templateFormat: "none",
   });
 
-/** Replaces a draft Campaign's content. */
+/** Replaces a draft Campaign's content, optionally enforcing `expectedRevision`. */
 export const updateCampaign = (
   id: CampaignId,
-  draft: typeof CampaignDraft.Type
+  draft: typeof CampaignUpdateDraft.Type
 ) =>
   Effect.gen(function* updateOrganizationCampaign() {
     yield* requireTrackingDomainIfHosted(
       draft.trackOpens ?? false,
       draft.trackClicks ?? false
     );
-    const prepared = yield* prepareCampaignDraft(draft);
+    const { expectedRevision, ...draftFields } = draft;
+    const prepared = yield* prepareCampaignDraft(draftFields);
     const campaigns = yield* Campaigns;
 
-    return yield* campaigns.update(id, prepared);
+    return yield* campaigns.update(id, prepared, expectedRevision);
   });
 
 /** Deletes a draft Campaign in the Organization this request acts in. */
@@ -1186,8 +1289,9 @@ export const sendCampaignTest = (
     const recipient = request.to ?? user.email;
     const campaign = yield* campaigns.get(id);
     const context = yield* resolvePreviewContext(request, recipient);
+    const from = yield* requireCampaignSender(campaign);
 
-    yield* requireReadySendingDomain(campaign.from.email);
+    yield* requireReadySendingDomain(from.email);
 
     if (campaign.providerConnectionId === null) {
       return yield* new ProviderConnectionNotFound();
@@ -1217,7 +1321,7 @@ export const sendCampaignTest = (
       : `[Test] ${rendered.subject}`;
 
     const email: Types.Mutable<OutgoingEmail> = {
-      from: campaign.from,
+      from,
       html: rendered.html,
       stream: "broadcast",
       subject,
@@ -1304,14 +1408,14 @@ export const scheduleCampaignAtInstant = <E = never>(
       }
 
       yield* requireCampaignVolumeAvailable;
-      yield* requireCampaignReadyToSend(campaign);
+      const checkedSend = yield* requireCampaignReadyToSend(campaign);
 
       const scheduled = yield* campaigns
         .schedule(
           id,
           at,
           timeZone,
-          checkedSendOf(campaign),
+          checkedSend,
           scheduler.schedule(
             new StartScheduledCampaign({
               at,
@@ -1416,13 +1520,13 @@ export const sendCampaign = <E = never>(
       }
 
       yield* requireCampaignVolumeAvailable;
-      yield* requireCampaignReadyToSend(campaign);
+      const checkedSend = yield* requireCampaignReadyToSend(campaign);
 
       const started = yield* campaigns
         .startSending(
           id,
           SEND_BATCH_SIZE,
-          checkedSendOf(campaign),
+          checkedSend,
           (batches) =>
             queue.enqueue(batchMessages(organization.id, id, batches, lane)),
           undefined,
@@ -1545,7 +1649,9 @@ export const resumeCampaign = (id: CampaignId) =>
       return yield* new CampaignNotSending();
     }
 
-    yield* requireCampaignReadyToSend(campaign);
+    yield* requireCampaignDeliveryReady(campaign).pipe(
+      Effect.catchTag("CampaignSenderRequired", (error) => Effect.die(error))
+    );
 
     const now = yield* DateTime.now;
     const lane = yield* resolveCampaignDispatchLane(organization.id);
@@ -1657,23 +1763,29 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
         return;
       }
 
-      const ready = yield* requireCampaignReadyToSend(campaign.value).pipe(
-        Effect.as(true),
+      const checkedSend = yield* requireCampaignReadyToSend(
+        campaign.value
+      ).pipe(
+        Effect.map(Option.some),
         Effect.catchTags({
+          CampaignAudienceRequired: () =>
+            missed("no-subscribed-contacts")().pipe(Effect.as(Option.none())),
+          CampaignSenderRequired: () =>
+            missed("no-sending-domain")().pipe(Effect.as(Option.none())),
           OrganizationSuspended: () =>
-            missed("organization-suspended")().pipe(Effect.as(false)),
+            missed("organization-suspended")().pipe(Effect.as(Option.none())),
           SendingDomainNotReady: () =>
-            missed("sending-domain-not-ready")().pipe(Effect.as(false)),
+            missed("sending-domain-not-ready")().pipe(Effect.as(Option.none())),
           SendingDomainRequired: () =>
-            missed("no-sending-domain")().pipe(Effect.as(false)),
+            missed("no-sending-domain")().pipe(Effect.as(Option.none())),
           TrackingDomainRequired: () =>
-            missed("tracking-domain-required")().pipe(Effect.as(false)),
+            missed("tracking-domain-required")().pipe(Effect.as(Option.none())),
         }),
         // WARNING: a lookup that failed, such as a DNS timeout, is a defect here, so the queue delivers the message again rather than the Campaign missing its time.
         Effect.orDie
       );
 
-      if (!ready) {
+      if (Option.isNone(checkedSend)) {
         return;
       }
 
@@ -1681,7 +1793,7 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
         .startSending(
           message.campaignId,
           SEND_BATCH_SIZE,
-          checkedSendOf(campaign.value),
+          checkedSend.value,
           (batches) =>
             queue.enqueue(
               batchMessages(
@@ -1706,6 +1818,10 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
         .pipe(
           Effect.map((started) => ({ _tag: "started" as const, started })),
           Effect.catchTags({
+            CampaignAudienceRequired: () =>
+              missed("no-subscribed-contacts")().pipe(
+                Effect.as({ _tag: "done" as const })
+              ),
             CampaignChanged: () => Effect.succeed({ _tag: "retry" as const }),
             CampaignNotDraft: () => Effect.succeed({ _tag: "done" as const }),
             CampaignNotFound: () => Effect.succeed({ _tag: "done" as const }),

@@ -21,8 +21,7 @@ const WARMUP_RAMP_MIN_INTERVAL_HOURS = 12;
 
 const WARMUP_RAMP_MAX_INTERVAL_HOURS = 48;
 
-/** Warm-up ramp preset identifier. */
-export const WarmupRampPresetSchema = Schema.Literals([
+const WarmupRampPresetSchema = Schema.Literals([
   "conservative",
   "standard",
   "aggressive",

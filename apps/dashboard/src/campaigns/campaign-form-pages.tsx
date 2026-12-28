@@ -1,11 +1,8 @@
-import { Banner, LinkButton } from "@cloudflare/kumo";
+import { LinkButton } from "@cloudflare/kumo";
 import {
-  CampaignNotDraft,
-  CampaignNotFound,
   ListNotFound,
   ProviderConnectionNotFound,
   SegmentNotFound,
-  TrackingDomainRequired,
 } from "@repo/domain";
 import type {
   Campaign,
@@ -16,36 +13,21 @@ import type {
   Template,
   TemplateId,
 } from "@repo/domain";
-import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import {
-  failedWithoutRealData,
-  loadingFirstTime,
-  updateQueryData,
-} from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { useInstanceStatus } from "../instance/instance-api.ts";
-import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useTemplate } from "../templates/templates-api.ts";
-import { CampaignForm } from "./campaign-form.tsx";
-import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
-import {
-  campaignKey,
-  useCampaign,
-  useCreateCampaign,
-  useUpdateCampaign,
-} from "./campaigns-api.ts";
-import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
+import { CampaignStudio } from "./campaign-studio.tsx";
+import { useCampaign } from "./campaigns-api.ts";
 
 interface Crumb {
   readonly href: string;
@@ -56,7 +38,7 @@ const CAMPAIGNS: Crumb = { href: "/campaigns", label: "Campaigns" };
 
 const UNDER_CAMPAIGNS = [CAMPAIGNS] as const;
 
-const FormPage = ({
+const FallbackPage = ({
   children,
   crumbs = UNDER_CAMPAIGNS,
   description,
@@ -71,14 +53,10 @@ const FormPage = ({
     <div className="mq-capped">
       <PageHeader crumbs={crumbs} description={description} title={title} />
     </div>
-    {children}
+    <div className="mq-capped">
+      <TableRegion label="Campaign">{children}</TableRegion>
+    </div>
   </PageFrame>
-);
-
-const InPlaceOfForm = ({ children }: { children: React.ReactNode }) => (
-  <div className="mq-capped">
-    <TableRegion label="Campaign">{children}</TableRegion>
-  </div>
 );
 
 /** Maps campaign create/update failures to plain-English copy. */
@@ -93,6 +71,8 @@ export const saveFailureMessage = (failure: Error | null, saving: string) => {
       CampaignNotDraft:
         "This campaign was scheduled or has started sending, so it can’t be changed now.",
       CampaignNotFound: "This campaign was deleted, so it can’t be saved.",
+      CampaignRevisionConflict:
+        "This draft was updated in another tab. Reload the latest version or keep your draft.",
       ListNotFound: "A list you chose was deleted. Choose another.",
       ProviderConnectionNotFound:
         "The provider connection you chose was deleted. Choose another.",
@@ -113,8 +93,7 @@ const useChoices = (organization: Organization) => {
     !formWasReady &&
     lists.data !== undefined &&
     segments.data !== undefined &&
-    connections.data !== undefined &&
-    isReadyToWrite(lists.data, segments.data)
+    connections.data !== undefined
   ) {
     setFormWasReady(true);
   }
@@ -122,19 +101,22 @@ const useChoices = (organization: Organization) => {
   const loading =
     !formWasReady && [lists, segments, connections].some(loadingFirstTime);
 
-  const refetchDeleted = (failure: Error) => {
-    if (failure instanceof ListNotFound) {
-      lists.refetch();
-    }
+  const handleRefetchDeleted = useCallback(
+    (failure: Error) => {
+      if (failure instanceof ListNotFound) {
+        void lists.refetch();
+      }
 
-    if (failure instanceof SegmentNotFound) {
-      segments.refetch();
-    }
+      if (failure instanceof SegmentNotFound) {
+        void segments.refetch();
+      }
 
-    if (failure instanceof ProviderConnectionNotFound) {
-      connections.refetch();
-    }
-  };
+      if (failure instanceof ProviderConnectionNotFound) {
+        void connections.refetch();
+      }
+    },
+    [connections, lists, segments]
+  );
 
   const unavailable = () => {
     if (formWasReady) {
@@ -147,29 +129,19 @@ const useChoices = (organization: Organization) => {
       connections.data === undefined
     ) {
       return (
-        <InPlaceOfForm>
-          <LoadFailed
-            onRetry={() => {
-              for (const query of [lists, segments, connections]) {
-                if (query.isError) {
-                  query.refetch();
-                }
+        <LoadFailed
+          onRetry={() => {
+            for (const query of [lists, segments, connections]) {
+              if (query.isError) {
+                void query.refetch();
               }
-            }}
-            retrying={
-              lists.isFetching || segments.isFetching || connections.isFetching
             }
-            title="Your lists and connections didn’t load"
-          />
-        </InPlaceOfForm>
-      );
-    }
-
-    if (!isReadyToWrite(lists.data, segments.data)) {
-      return (
-        <InPlaceOfForm>
-          <CampaignSetupNeeded lists={lists.data} segments={segments.data} />
-        </InPlaceOfForm>
+          }}
+          retrying={
+            lists.isFetching || segments.isFetching || connections.isFetching
+          }
+          title="Your lists and connections didn’t load"
+        />
       );
     }
 
@@ -178,9 +150,9 @@ const useChoices = (organization: Organization) => {
 
   return {
     connections: connections.data ?? [],
+    handleRefetchDeleted,
     lists: lists.data ?? [],
     loading,
-    refetchDeleted,
     segments: segments.data ?? [],
     unavailable,
   };
@@ -195,88 +167,55 @@ const TemplateUnavailable = ({
   readonly onRetry: () => void;
   readonly state: "failed" | "missing";
 }) => (
-  <FormPage
+  <FallbackPage
     description="Write the email, choose who gets it, and save it as a draft."
     title="New campaign"
   >
-    <InPlaceOfForm>
-      {state === "failed" ? (
-        <LoadFailed
-          onRetry={onRetry}
-          retrying={isFetching}
-          title="The template didn’t load"
-        />
-      ) : (
-        <EmptyState
-          actions={
-            <div className="flex flex-wrap justify-center gap-2">
-              <LinkButton href="/templates" variant="primary">
-                Choose a template
-              </LinkButton>
-              <LinkButton href="/campaigns/new" variant="secondary">
-                Start blank campaign
-              </LinkButton>
-            </div>
-          }
-          description="This template may have been deleted. Choose another template or start a blank campaign."
-          title="Template not found"
-        />
-      )}
-    </InPlaceOfForm>
-  </FormPage>
-);
-
-const SegmentUnavailable = () => (
-  <FormPage
-    description="Write the email, choose who gets it, and save it as a draft."
-    title="New campaign"
-  >
-    <InPlaceOfForm>
+    {state === "failed" ? (
+      <LoadFailed
+        onRetry={onRetry}
+        retrying={isFetching}
+        title="The template didn’t load"
+      />
+    ) : (
       <EmptyState
         actions={
           <div className="flex flex-wrap justify-center gap-2">
-            <LinkButton href="/segments" variant="primary">
-              Go to Segments
+            <LinkButton href="/templates" variant="primary">
+              Choose a template
             </LinkButton>
             <LinkButton href="/campaigns/new" variant="secondary">
               Start blank campaign
             </LinkButton>
           </div>
         }
-        description="This segment may have been deleted. Choose another segment or start a blank campaign."
-        title="Segment not found"
+        description="This template may have been deleted. Choose another template or start a blank campaign."
+        title="Template not found"
       />
-    </InPlaceOfForm>
-  </FormPage>
+    )}
+  </FallbackPage>
 );
 
-const NewCampaignBanners = ({
-  copiedTemplate,
-  selectedSegment,
-}: {
-  readonly copiedTemplate: Template | null;
-  readonly selectedSegment: Segment | null;
-}) => (
-  <>
-    {copiedTemplate === null ? null : (
-      <div className="mq-capped mb-5">
-        <Banner
-          description="Mailquilt copied this template’s rendered HTML into the draft below. Editing or deleting the template later won’t change this campaign."
-          title={`Starting from “${copiedTemplate.name}”`}
-          variant="default"
-        />
-      </div>
-    )}
-    {selectedSegment === null ? null : (
-      <div className="mq-capped mb-5">
-        <Banner
-          description="This saved segment is preselected as your audience. You can add more lists or segments below."
-          title={`Starting with segment “${selectedSegment.name}”`}
-          variant="default"
-        />
-      </div>
-    )}
-  </>
+const SegmentUnavailable = () => (
+  <FallbackPage
+    description="Write the email, choose who gets it, and save it as a draft."
+    title="New campaign"
+  >
+    <EmptyState
+      actions={
+        <div className="flex flex-wrap justify-center gap-2">
+          <LinkButton href="/segments" variant="primary">
+            Go to Segments
+          </LinkButton>
+          <LinkButton href="/campaigns/new" variant="secondary">
+            Start blank campaign
+          </LinkButton>
+        </div>
+      }
+      description="This segment may have been deleted. Choose another segment or start a blank campaign."
+      title="Segment not found"
+    />
+  </FallbackPage>
 );
 
 const templateUnavailableState = (
@@ -325,7 +264,7 @@ const shouldLockTemplate = (
   data !== undefined &&
   data !== null;
 
-/** Writes a new Campaign and saves it as a draft, then opens its page to check and send it. */
+/** Opens Campaign Studio directly for a new Campaign (even with 0 lists or 0 providers). */
 export const NewCampaignPage = ({
   organization,
   segmentId,
@@ -340,10 +279,6 @@ export const NewCampaignPage = ({
   const template = useTemplate(organization.id, templateId);
   const [lockedTemplate, setLockedTemplate] = useState<Template | null>(null);
   const [lockedSegment, setLockedSegment] = useState<Segment | null>(null);
-  const create = useCreateCampaign(organization.id);
-  const navigate = useNavigate();
-  const toasts = useConfirmationToast();
-  const [savingAction, setSavingAction] = useState<"save" | "test">("save");
 
   if (shouldLockTemplate(templateId, lockedTemplate, template.data)) {
     setLockedTemplate(template.data);
@@ -359,19 +294,19 @@ export const NewCampaignPage = ({
       loadingFirstTime(template));
 
   if (isLoading) {
-    return <PageAreaLoading label="Loading the form" />;
+    return <PageAreaLoading label="Loading campaign studio" />;
   }
 
   const unavailable = choices.unavailable();
 
   if (unavailable !== null) {
     return (
-      <FormPage
+      <FallbackPage
         description="Write the email, choose who gets it, and save it as a draft."
         title="New campaign"
       >
         {unavailable}
-      </FormPage>
+      </FallbackPage>
     );
   }
 
@@ -385,7 +320,9 @@ export const NewCampaignPage = ({
     return (
       <TemplateUnavailable
         isFetching={template.isFetching}
-        onRetry={() => template.refetch()}
+        onRetry={() => {
+          void template.refetch();
+        }}
         state={missingTemplate}
       />
     );
@@ -405,71 +342,17 @@ export const NewCampaignPage = ({
     return <SegmentUnavailable />;
   }
 
-  const publicPagesOrigin = instanceStatus.data?.publicPagesOrigin;
-
   return (
-    <FormPage
-      description="Save it as a draft. You’ll check it and send it from the next page."
-      title="New campaign"
-    >
-      <NewCampaignBanners
-        copiedTemplate={copiedTemplate}
-        selectedSegment={selectedSegment}
-      />
-      <CampaignForm
-        busy={create.isPending}
-        busyLabel="Saving draft…"
-        cancelHref="/campaigns"
-        connections={choices.connections}
-        failureMessage={saveFailureMessage(create.error, "the draft")}
-        initialSegmentId={selectedSegment?.id}
-        key={`${templateId ?? "blank"}:${segmentId ?? ""}`}
-        lists={choices.lists}
-        onSaveAndTest={
-          choices.connections.length === 0
-            ? undefined
-            : (draft, { allowNextNavigation }) => {
-                setSavingAction("test");
-                create.mutate(draft, {
-                  onError: choices.refetchDeleted,
-                  onSuccess: (campaign) => {
-                    allowNextNavigation();
-                    toasts.add({ title: "Draft saved" });
-                    void navigate({
-                      params: { campaignId: campaign.id },
-                      search: { sendTest: 1 },
-                      to: "/campaigns/$campaignId",
-                    });
-                  },
-                });
-              }
-        }
-        onSubmit={(draft, { allowNextNavigation }) => {
-          setSavingAction("save");
-          create.mutate(draft, {
-            onError: choices.refetchDeleted,
-            onSuccess: (campaign) => {
-              allowNextNavigation();
-              toasts.add({ title: "Draft saved" });
-              void navigate({
-                params: { campaignId: campaign.id },
-                to: "/campaigns/$campaignId",
-              });
-            },
-          });
-        }}
-        organization={organization}
-        publicPagesOrigin={publicPagesOrigin}
-        savingAction={savingAction}
-        segments={choices.segments}
-        submitLabel="Save draft"
-        template={copiedTemplate}
-        trackingDomainRequired={
-          instanceStatus.data?.hosted === true ||
-          create.error instanceof TrackingDomainRequired
-        }
-      />
-    </FormPage>
+    <CampaignStudio
+      connections={choices.connections}
+      initialSegmentId={selectedSegment?.id}
+      key={`${templateId ?? "blank"}:${segmentId ?? ""}`}
+      lists={choices.lists}
+      onRefetchDeleted={choices.handleRefetchDeleted}
+      organization={organization}
+      segments={choices.segments}
+      template={copiedTemplate}
+    />
   );
 };
 
@@ -495,7 +378,7 @@ const shouldClearLastKnown = (
   currentLastKnown !== null &&
   (data === null || (data !== undefined && data.status !== "draft"));
 
-/** Changes a draft, then goes back to its page. */
+/** Opens Campaign Studio for editing an existing draft Campaign. */
 export const EditCampaignPage = ({
   campaignId,
   organization,
@@ -506,14 +389,6 @@ export const EditCampaignPage = ({
   const campaign = useCampaign(organization.id, campaignId);
   const choices = useChoices(organization);
   const instanceStatus = useInstanceStatus();
-  const update = useUpdateCampaign(organization.id, campaignId);
-  const navigate = useNavigate();
-  const toasts = useConfirmationToast();
-  const queryClient = useQueryClient();
-  const [savingAction, setSavingAction] = useState<"save" | "test">("save");
-  const testing = useDialog();
-  const saveAndTestButton = useRef<HTMLButtonElement>(null);
-  const staleDraft = useRef(false);
   const targetKey = `${organization.id}:${campaignId}`;
   const [dirtyKey, setDirtyKey] = useState<string | null>(null);
   const isDirty = dirtyKey === targetKey;
@@ -552,17 +427,6 @@ export const EditCampaignPage = ({
 
   const draft = resolveEditDraft(campaign.data, currentLastKnown, isDirty);
 
-  useEffect(
-    () => () => {
-      if (staleDraft.current) {
-        void queryClient.invalidateQueries({
-          queryKey: ["organizations", organization.id, "campaigns"],
-        });
-      }
-    },
-    [organization.id, queryClient]
-  );
-
   if (
     choices.loading ||
     loadingFirstTime(instanceStatus) ||
@@ -578,166 +442,96 @@ export const EditCampaignPage = ({
       ? UNDER_CAMPAIGNS
       : [CAMPAIGNS, { href: ownPage, label: draft.subject }];
 
-  const body = () => {
-    if (draft === undefined) {
-      return (
-        <InPlaceOfForm>
-          <LoadFailed
-            onRetry={() => campaign.refetch()}
-            retrying={campaign.isFetching}
-            title="This draft didn’t load"
-          />
-        </InPlaceOfForm>
-      );
-    }
-
-    if (draft === null) {
-      return (
-        <InPlaceOfForm>
-          <EmptyState
-            actions={
-              <LinkButton href="/campaigns" variant="primary">
-                Go to Campaigns
-              </LinkButton>
-            }
-            description={`${organization.name} has no such campaign. It may belong to another organization, or the link is out of date.`}
-            title="This campaign isn’t here"
-          />
-        </InPlaceOfForm>
-      );
-    }
-
-    if (draft.status !== "draft") {
-      return (
-        <InPlaceOfForm>
-          <EmptyState
-            actions={
-              <LinkButton href={ownPage} variant="primary">
-                Go to the campaign
-              </LinkButton>
-            }
-            description={
-              draft.status === "scheduled"
-                ? "It’s scheduled. Cancel its schedule on its page to change it."
-                : "A campaign can be changed only while it’s a draft. Once it starts sending, it stays as it went out."
-            }
-            title={
-              draft.status === "scheduled"
-                ? "This campaign is scheduled"
-                : "This campaign can’t be changed"
-            }
-          />
-        </InPlaceOfForm>
-      );
-    }
-
-    const unavailable = choices.unavailable();
-
-    if (unavailable !== null) {
-      return unavailable;
-    }
-
-    const testConnectionName =
-      choices.connections.find(
-        (candidate) => candidate.id === draft.providerConnectionId
-      )?.name ?? "the provider";
-
+  if (draft === undefined) {
     return (
-      <>
-        <CampaignForm
-          busy={update.isPending}
-          busyLabel="Saving changes…"
-          campaign={draft}
-          cancelHref={ownPage}
-          connections={choices.connections}
-          failureMessage={saveFailureMessage(update.error, "your changes")}
-          key={targetKey}
-          lists={choices.lists}
-          onDirtyChange={handleDirtyChange}
-          onSaveAndTest={
-            choices.connections.length === 0
-              ? undefined
-              : (changed, { markSaved }) => {
-                  setSavingAction("test");
-                  update.mutate(changed, {
-                    onError: (failure) => {
-                      choices.refetchDeleted(failure);
-
-                      if (
-                        failure instanceof CampaignNotDraft ||
-                        failure instanceof CampaignNotFound
-                      ) {
-                        staleDraft.current = true;
-                      }
-                    },
-                    onSuccess: async (saved) => {
-                      await updateQueryData(
-                        queryClient,
-                        campaignKey(organization.id, campaignId),
-                        () => saved
-                      );
-                      markSaved();
-                      toasts.add({ title: "Changes saved" });
-                      testing.setOpen(true);
-                    },
-                  });
-                }
-          }
-          onSubmit={(changed, { allowNextNavigation }) => {
-            setSavingAction("save");
-            update.mutate(changed, {
-              onError: (failure) => {
-                choices.refetchDeleted(failure);
-
-                if (
-                  failure instanceof CampaignNotDraft ||
-                  failure instanceof CampaignNotFound
-                ) {
-                  staleDraft.current = true;
-                }
-              },
-              onSuccess: () => {
-                allowNextNavigation();
-                toasts.add({ title: "Changes saved" });
-                void navigate({
-                  params: { campaignId },
-                  to: "/campaigns/$campaignId",
-                });
-              },
-            });
+      <FallbackPage
+        crumbs={crumbs}
+        description="Change what goes out, then review and send it."
+        title="Edit draft"
+      >
+        <LoadFailed
+          onRetry={() => {
+            void campaign.refetch();
           }}
-          organization={organization}
-          publicPagesOrigin={instanceStatus.data?.publicPagesOrigin ?? null}
-          saveAndTestButtonRef={saveAndTestButton}
-          savingAction={savingAction}
-          segments={choices.segments}
-          submitLabel="Save changes"
-          trackingDomainRequired={
-            instanceStatus.data?.hosted === true ||
-            update.error instanceof TrackingDomainRequired
+          retrying={campaign.isFetching}
+          title="This draft didn’t load"
+        />
+      </FallbackPage>
+    );
+  }
+
+  if (draft === null) {
+    return (
+      <FallbackPage
+        crumbs={crumbs}
+        description="Change what goes out, then review and send it."
+        title="Edit draft"
+      >
+        <EmptyState
+          actions={
+            <LinkButton href="/campaigns" variant="primary">
+              Go to Campaigns
+            </LinkButton>
+          }
+          description={`${organization.name} has no such campaign. It may belong to another organization, or the link is out of date.`}
+          title="This campaign isn’t here"
+        />
+      </FallbackPage>
+    );
+  }
+
+  if (draft.status !== "draft") {
+    return (
+      <FallbackPage
+        crumbs={crumbs}
+        description="Change what goes out, then review and send it."
+        title="Edit draft"
+      >
+        <EmptyState
+          actions={
+            <LinkButton href={ownPage} variant="primary">
+              Go to the campaign
+            </LinkButton>
+          }
+          description={
+            draft.status === "scheduled"
+              ? "It’s scheduled. Cancel its schedule on its page to change it."
+              : "A campaign can be changed only while it’s a draft. Once it starts sending, it stays as it went out."
+          }
+          title={
+            draft.status === "scheduled"
+              ? "This campaign is scheduled"
+              : "This campaign can’t be changed"
           }
         />
-        <SendTestCampaignDialog
-          campaign={draft}
-          connectionName={testConnectionName}
-          finalFocus={saveAndTestButton}
-          key={testing.key}
-          onExited={testing.handleExited}
-          onOpenChange={testing.handleOpenChange}
-          open={testing.open}
-          organization={organization}
-        />
-      </>
+      </FallbackPage>
     );
-  };
+  }
+
+  const unavailable = choices.unavailable();
+
+  if (unavailable !== null) {
+    return (
+      <FallbackPage
+        crumbs={crumbs}
+        description="Change what goes out, then review and send it."
+        title="Edit draft"
+      >
+        {unavailable}
+      </FallbackPage>
+    );
+  }
 
   return (
-    <FormPage
-      crumbs={crumbs}
-      description="Change what goes out, then check it and send it from its page."
-      title="Edit draft"
-    >
-      {body()}
-    </FormPage>
+    <CampaignStudio
+      connections={choices.connections}
+      initialCampaign={draft}
+      key={targetKey}
+      lists={choices.lists}
+      onDirtyChange={handleDirtyChange}
+      onRefetchDeleted={choices.handleRefetchDeleted}
+      organization={organization}
+      segments={choices.segments}
+    />
   );
 };

@@ -267,6 +267,14 @@ const JSONB_COLUMN_REGISTRY = {
       assert.isTrue(JSON.stringify(encoded).includes(TIMESTAMP_ISO));
     }),
   },
+  "campaigns.document": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(TemplateDocument), {
+        blocks: [{ id: "b1", text: "Welcome", type: "text" }],
+        version: 1,
+      })
+    ),
+  },
   "campaigns.utm_config_json": {
     roundTrip: Effect.asVoid(
       roundTripSchema(UtmConfigSchema, {

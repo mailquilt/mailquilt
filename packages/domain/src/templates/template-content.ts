@@ -9,17 +9,29 @@ import {
   campaignHtmlBytes,
   neverBothCampaignLists,
   neverBothCampaignSegments,
-  utf8ByteLength,
 } from "../campaigns/campaign-content.ts";
 import { CampaignWarmupRampInput } from "../campaigns/campaign-warmup.ts";
 import { UtmConfigInputSchema } from "../campaigns/utm-config.ts";
 import { ProviderConnectionIdSchema } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
+import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import {
-  noNulCharacters,
-  noNulCharactersInJson,
-} from "../shared/no-nul-characters.ts";
+  MAX_TEMPLATE_CONTENT_BYTES as MAX_COMBINED_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_SOURCE_BYTES as MAX_TEMPLATE_SOURCE_LIMIT,
+  TemplateDocument as TemplateDocumentSchema,
+  templateDocumentBytes as measureTemplateDocumentBytes,
+} from "./template-document.ts";
+import type { TemplateDocumentValue as TemplateDocValue } from "./template-document.ts";
 import { TemplateVariableInputs } from "./template-variables.ts";
+
+export {
+  MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_SOURCE_BYTES,
+  TemplateDocument,
+  templateDocumentBytes,
+} from "./template-document.ts";
+
+export type { TemplateDocumentValue } from "./template-document.ts";
 
 const MAX_TEMPLATE_NAME_LENGTH = 100;
 
@@ -45,24 +57,10 @@ export const TemplateVersionNote = Schema.Trim.check(
 );
 
 /**
- * Maximum UTF-8 JSON byte size of a Template's authoring source (`document`
- * JSON for visual templates, or `mjml` source for MJML templates): 512 KiB.
- */
-export const MAX_TEMPLATE_SOURCE_BYTES = 512 * 1024;
-
-/**
  * Maximum UTF-8 JSON byte size of a Template's or Automation Send Step's
  * plain-text representation: 256 KiB.
  */
 export const MAX_TEMPLATE_TEXT_BYTES = 256 * 1024;
-
-/**
- * Maximum combined UTF-8 JSON byte size of a Template's or Automation Send
- * Step's content fields (`document`, `mjml`, `html`, `text`): 900 KiB. Keeps
- * every template create/update request safely under the 1 MiB content-route
- * JSON body limit while allowing visual and MJML newsletters to exceed 60 KiB.
- */
-export const MAX_TEMPLATE_CONTENT_BYTES = 900 * 1024;
 
 const TEMPLATE_FORMATS = ["visual", "html", "mjml", "markdown"] as const;
 
@@ -87,7 +85,7 @@ export const TemplateMjml = Schema.String.check(
   Schema.isNonEmpty({ message: "Enter the template’s MJML." }),
   noNulCharacters,
   Schema.makeFilter(
-    (mjml) => campaignHtmlBytes(mjml) <= MAX_TEMPLATE_SOURCE_BYTES,
+    (mjml) => campaignHtmlBytes(mjml) <= MAX_TEMPLATE_SOURCE_LIMIT,
     { message: "The MJML is too large to save. Keep it under 512 KB." }
   )
 );
@@ -97,7 +95,7 @@ export const TemplateMarkdown = Schema.String.check(
   Schema.isNonEmpty({ message: "Enter the email’s Markdown." }),
   noNulCharacters,
   Schema.makeFilter(
-    (markdown) => campaignHtmlBytes(markdown) <= MAX_TEMPLATE_SOURCE_BYTES,
+    (markdown) => campaignHtmlBytes(markdown) <= MAX_TEMPLATE_SOURCE_LIMIT,
     { message: "The Markdown is too large to save. Keep it under 512 KB." }
   )
 );
@@ -111,40 +109,9 @@ export const TemplateText = Schema.String.check(
   )
 );
 
-const RawTemplateDocument = Schema.Record(Schema.String, Schema.Unknown);
-
-type RawTemplateDocumentValue = typeof RawTemplateDocument.Type;
-
-const serializedJsonBytes = (value: RawTemplateDocumentValue) => {
-  const serialized = JSON.stringify(value);
-
-  return serialized === undefined ? 0 : utf8ByteLength(serialized);
-};
-
-/**
- * Serialized `@mailquilt/editor` `BlocksDocument` JSON object. Structural
- * validation against `@mailquilt/core`'s `loadBlocksDocument` runs in `@repo/core`.
- */
-export const TemplateDocument = RawTemplateDocument.check(
-  noNulCharactersInJson,
-  Schema.makeFilter(
-    (document) => serializedJsonBytes(document) <= MAX_TEMPLATE_SOURCE_BYTES,
-    {
-      message:
-        "The visual document is too large to save. Keep it under 512 KB.",
-    }
-  )
-);
-
-export type TemplateDocumentValue = typeof TemplateDocument.Type;
-
-/** Serialized UTF-8 JSON byte size of a visual editor `BlocksDocument`. */
-export const templateDocumentBytes = (value: TemplateDocumentValue) =>
-  serializedJsonBytes(value);
-
 /** Combined serialized JSON byte size of a Template's content fields. */
 export const templateContentBytes = (content: {
-  readonly document?: TemplateDocumentValue | null | undefined;
+  readonly document?: TemplateDocValue | null | undefined;
   readonly html?: string | null | undefined;
   readonly markdown?: string | null | undefined;
   readonly mjml?: string | null | undefined;
@@ -152,7 +119,7 @@ export const templateContentBytes = (content: {
 }) =>
   (content.document === undefined || content.document === null
     ? 0
-    : templateDocumentBytes(content.document)) +
+    : measureTemplateDocumentBytes(content.document)) +
   (content.mjml === undefined || content.mjml === null
     ? 0
     : campaignHtmlBytes(content.mjml)) +
@@ -167,7 +134,7 @@ export const templateContentBytes = (content: {
     : campaignHtmlBytes(content.text));
 
 const templateDraftFields = {
-  document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
+  document: Schema.optionalKey(Schema.NullOr(TemplateDocumentSchema)),
   format: TemplateFormatSchema,
   fromStarter: Schema.optionalKey(Schema.Boolean),
   html: Schema.optionalKey(TemplateHtml),
@@ -181,7 +148,7 @@ const templateDraftFields = {
 
 const templateFormatSourceMatch = Schema.makeFilter(
   (draft: {
-    readonly document?: TemplateDocumentValue | null | undefined;
+    readonly document?: TemplateDocValue | null | undefined;
     readonly format: TemplateFormat;
     readonly html?: string | undefined;
     readonly markdown?: string | null | undefined;
@@ -214,12 +181,12 @@ const templateFormatSourceMatch = Schema.makeFilter(
 
 const templateContentBudgetCheck = Schema.makeFilter(
   (draft: {
-    readonly document?: TemplateDocumentValue | null | undefined;
+    readonly document?: TemplateDocValue | null | undefined;
     readonly html?: string | undefined;
     readonly markdown?: string | null | undefined;
     readonly mjml?: string | null | undefined;
     readonly text?: string | null | undefined;
-  }) => templateContentBytes(draft) <= MAX_TEMPLATE_CONTENT_BYTES,
+  }) => templateContentBytes(draft) <= MAX_COMBINED_TEMPLATE_CONTENT_BYTES,
   {
     message:
       "The template content is too large to save. Keep the combined content under 900 KB.",
