@@ -120,6 +120,7 @@ const installDeferredAnimations = () => {
 interface TestDialogProps {
   readonly open?: boolean;
   readonly busy?: boolean;
+  readonly busyLabel?: string;
   readonly destructive?: boolean;
   readonly initialFocus?: React.RefObject<HTMLElement | null>;
   readonly finalFocus?: React.RefObject<HTMLElement | null>;
@@ -129,6 +130,7 @@ interface TestDialogProps {
 
 const TestDialog = ({
   busy = false,
+  busyLabel,
   children,
   destructive = false,
   finalFocus = EMPTY_REF,
@@ -139,6 +141,7 @@ const TestDialog = ({
   <ActionDialog
     actionLabel="Delete item"
     busy={busy}
+    busyLabel={busyLabel}
     description="This cannot be undone."
     destructive={destructive}
     finalFocus={finalFocus}
@@ -636,4 +639,67 @@ describe(ActionDialog, () => {
       animations.restore();
     }
   });
+
+  it.each([
+    { desktop: true, label: "desktop" },
+    { desktop: false, label: "phone" },
+  ])(
+    "renders a width-stable busy spinner without Loading name pollution and suppresses double submits on $label",
+    ({ desktop }) => {
+      setViewport(desktop);
+      const onSubmit = vi.fn<(event: React.FormEvent) => void>();
+
+      const view = render(
+        <TestDialog busy={false} busyLabel="Deleting…" open>
+          <form
+            id="test-action-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onSubmit(event);
+            }}
+          />
+        </TestDialog>
+      );
+
+      const submit = screen.getByRole("button", { name: "Delete item" });
+
+      expect({
+        ariaBusy: submit.getAttribute("aria-busy"),
+        spinner: submit.querySelector("svg"),
+      }).toStrictEqual({
+        ariaBusy: "false",
+        spinner: null,
+      });
+
+      view.rerender(
+        <TestDialog busy busyLabel="Deleting…" open>
+          <form
+            id="test-action-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onSubmit(event);
+            }}
+          />
+        </TestDialog>
+      );
+
+      const busySubmit = screen.getByRole("button", { name: "Deleting…" });
+      const spinner = busySubmit.querySelector("svg");
+
+      expect({
+        ariaBusy: busySubmit.getAttribute("aria-busy"),
+        loadingStatus: screen.queryByRole("status", { name: "Loading" }),
+        sameButton: busySubmit === submit,
+        spinnerAriaHidden: spinner?.getAttribute("aria-hidden"),
+      }).toStrictEqual({
+        ariaBusy: "true",
+        loadingStatus: null,
+        sameButton: true,
+        spinnerAriaHidden: "true",
+      });
+
+      fireEvent.click(busySubmit);
+      expect(onSubmit).not.toHaveBeenCalled();
+    }
+  );
 });

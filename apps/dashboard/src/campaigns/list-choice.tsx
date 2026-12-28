@@ -19,6 +19,7 @@ import { failedWithoutRealData } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { PlusIcon, XIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { useRecipientCount } from "./campaigns-api.ts";
@@ -87,21 +88,18 @@ export const TryAgain = ({
   }, []);
 
   return (
-    <Button
-      aria-disabled={retrying || undefined}
+    <BusyButton
+      busy={retrying}
+      busyLabel="Trying again…"
       className={className}
-      onClick={() => {
-        if (!retrying) {
-          onRetry();
-        }
-      }}
+      onClick={onRetry}
       ref={button}
       size={size}
       type="button"
       variant="secondary"
     >
-      {retrying ? "Trying again…" : "Try again"}
-    </Button>
+      Try again
+    </BusyButton>
   );
 };
 

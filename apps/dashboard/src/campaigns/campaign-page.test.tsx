@@ -1199,12 +1199,13 @@ describe("one campaign's page", () => {
       .poll(() => ({
         active: document.activeElement === button,
         busy: button.getAttribute("aria-busy"),
-        label: button.textContent,
+        namedBusy:
+          screen.queryByRole("button", { name: "Duplicating…" }) === button,
       }))
       .toStrictEqual({
         active: true,
         busy: "true",
-        label: "Duplicating…",
+        namedBusy: true,
       });
 
     fireEvent.click(button);

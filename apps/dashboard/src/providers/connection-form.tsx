@@ -1,4 +1,3 @@
-import { Button } from "@cloudflare/kumo";
 import type {
   MailgunAccountInspection,
   OrganizationId,
@@ -17,6 +16,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import {
   LettermintSections,
   MailgunSections,
@@ -446,9 +446,14 @@ export const ConnectionForm = ({
   };
 
   const submit = (
-    <Button aria-busy={busy} type="submit" variant="primary">
-      {busy ? busyLabel : submitLabel}
-    </Button>
+    <BusyButton
+      busy={busy}
+      busyLabel={busyLabel}
+      type="submit"
+      variant="primary"
+    >
+      {submitLabel}
+    </BusyButton>
   );
 
   const failure = (provider: Provider) => (

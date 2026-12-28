@@ -194,18 +194,16 @@ const AddressFailed = ({
         {failure.message}
       </span>
       {failure.canRetry ? (
-        <Button
-          aria-disabled={retrying || undefined}
-          onClick={() => {
-            if (!retrying) {
-              onRetry();
-            }
-          }}
+        <BusyButton
+          busy={retrying}
+          busyLabel="Trying again…"
+          onClick={onRetry}
           size="sm"
+          type="button"
           variant="secondary"
         >
-          {retrying ? "Trying again…" : "Try again"}
-        </Button>
+          Try again
+        </BusyButton>
       ) : null}
     </div>
   );
@@ -437,19 +435,6 @@ const NotificationsAddress = ({
       )}
     </div>
   );
-};
-
-const webhookSubmitLabel = (
-  pending: boolean,
-  mode: "initial" | "rotate",
-  initialLabel: string,
-  rotateLabel: string
-) => {
-  if (pending) {
-    return "Saving…";
-  }
-
-  return mode === "rotate" ? rotateLabel : initialLabel;
 };
 
 const ManualWebhookKeyDrawer = ({
@@ -863,32 +848,27 @@ const MailgunBounces = ({
                 Open Mailgun webhooks
               </ConsoleLink>
             </p>
-            <Button
-              aria-busy={configure.isPending || undefined}
-              aria-disabled={anyPending || undefined}
+            <BusyButton
+              aria-disabled={(anyPending && !configure.isPending) || undefined}
+              busy={configure.isPending}
+              busyLabel="Setting up webhooks…"
               onClick={handleAutoSetup}
               type="button"
               variant="secondary"
             >
-              {configure.isPending
-                ? "Setting up webhooks…"
-                : "Try automatic setup"}
-            </Button>
+              Try automatic setup
+            </BusyButton>
           </>
         ) : null}
-        <Button
-          aria-busy={saveKey.isPending || undefined}
-          aria-disabled={anyPending || undefined}
+        <BusyButton
+          aria-disabled={(anyPending && !saveKey.isPending) || undefined}
+          busy={saveKey.isPending}
+          busyLabel="Saving…"
           type="submit"
           variant="primary"
         >
-          {webhookSubmitLabel(
-            saveKey.isPending,
-            mode,
-            "Save signing key",
-            "Update signing key"
-          )}
-        </Button>
+          {mode === "rotate" ? "Update signing key" : "Save signing key"}
+        </BusyButton>
       </div>
     </form>
   );
@@ -921,18 +901,17 @@ const MailgunBounces = ({
             recording it.
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-            <Button
-              aria-busy={configure.isPending || undefined}
-              aria-disabled={anyPending || undefined}
+            <BusyButton
+              aria-disabled={(anyPending && !configure.isPending) || undefined}
+              busy={configure.isPending}
+              busyLabel="Checking webhooks…"
               onClick={handleAutoSetup}
               size="sm"
               type="button"
               variant="secondary"
             >
-              {configure.isPending
-                ? "Checking webhooks…"
-                : "Re-check or repair webhooks"}
-            </Button>
+              Re-check or repair webhooks
+            </BusyButton>
             <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
           </div>
           <RecentSignInDisclosure action="Repairing Mailgun webhooks" />
@@ -1140,32 +1119,27 @@ const PostmarkBounces = ({
                 Open Postmark Servers
               </ConsoleLink>
             </p>
-            <Button
-              aria-busy={configure.isPending || undefined}
-              aria-disabled={anyPending || undefined}
+            <BusyButton
+              aria-disabled={(anyPending && !configure.isPending) || undefined}
+              busy={configure.isPending}
+              busyLabel="Setting up webhook…"
               onClick={handleAutoSetup}
               type="button"
               variant="secondary"
             >
-              {configure.isPending
-                ? "Setting up webhook…"
-                : "Try automatic setup"}
-            </Button>
+              Try automatic setup
+            </BusyButton>
           </>
         ) : null}
-        <Button
-          aria-busy={saveSecret.isPending || undefined}
-          aria-disabled={anyPending || undefined}
+        <BusyButton
+          aria-disabled={(anyPending && !saveSecret.isPending) || undefined}
+          busy={saveSecret.isPending}
+          busyLabel="Saving…"
           type="submit"
           variant="primary"
         >
-          {webhookSubmitLabel(
-            saveSecret.isPending,
-            mode,
-            "Save webhook secret",
-            "Update webhook secret"
-          )}
-        </Button>
+          {mode === "rotate" ? "Update webhook secret" : "Save webhook secret"}
+        </BusyButton>
       </div>
     </form>
   );
@@ -1200,18 +1174,17 @@ const PostmarkBounces = ({
             header in constant time before recording any event.
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-            <Button
-              aria-busy={configure.isPending || undefined}
-              aria-disabled={anyPending || undefined}
+            <BusyButton
+              aria-disabled={(anyPending && !configure.isPending) || undefined}
+              busy={configure.isPending}
+              busyLabel="Checking webhook…"
               onClick={handleAutoSetup}
               size="sm"
               type="button"
               variant="secondary"
             >
-              {configure.isPending
-                ? "Checking webhook…"
-                : "Re-check or repair webhook"}
-            </Button>
+              Re-check or repair webhook
+            </BusyButton>
             <ConsoleLink href={POSTMARK_SERVERS_URL}>
               Open Postmark Servers
             </ConsoleLink>
@@ -1428,32 +1401,29 @@ const SendGridBounces = ({
                 Open SendGrid Event Webhooks
               </ConsoleLink>
             </p>
-            <Button
-              aria-busy={configure.isPending || undefined}
-              aria-disabled={anyPending || undefined}
+            <BusyButton
+              aria-disabled={(anyPending && !configure.isPending) || undefined}
+              busy={configure.isPending}
+              busyLabel="Setting up webhook…"
               onClick={handleAutoSetup}
               type="button"
               variant="secondary"
             >
-              {configure.isPending
-                ? "Setting up webhook…"
-                : "Try automatic setup"}
-            </Button>
+              Try automatic setup
+            </BusyButton>
           </>
         ) : null}
-        <Button
-          aria-busy={saveKey.isPending || undefined}
-          aria-disabled={anyPending || undefined}
+        <BusyButton
+          aria-disabled={(anyPending && !saveKey.isPending) || undefined}
+          busy={saveKey.isPending}
+          busyLabel="Saving…"
           type="submit"
           variant="primary"
         >
-          {webhookSubmitLabel(
-            saveKey.isPending,
-            mode,
-            "Save verification key",
-            "Update verification key"
-          )}
-        </Button>
+          {mode === "rotate"
+            ? "Update verification key"
+            : "Save verification key"}
+        </BusyButton>
       </div>
     </form>
   );
@@ -1482,18 +1452,17 @@ const SendGridBounces = ({
             ECDSA P-256 signature and timestamp before recording it.
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-            <Button
-              aria-busy={configure.isPending || undefined}
-              aria-disabled={anyPending || undefined}
+            <BusyButton
+              aria-disabled={(anyPending && !configure.isPending) || undefined}
+              busy={configure.isPending}
+              busyLabel="Checking webhook…"
               onClick={handleAutoSetup}
               size="sm"
               type="button"
               variant="secondary"
             >
-              {configure.isPending
-                ? "Checking webhook…"
-                : "Re-check or repair webhook"}
-            </Button>
+              Re-check or repair webhook
+            </BusyButton>
             <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
               Open SendGrid Event Webhooks
             </ConsoleLink>
@@ -1691,19 +1660,15 @@ const LettermintBounces = ({
             Remove signing secret
           </Button>
         ) : null}
-        <Button
-          aria-busy={saveSecret.isPending || undefined}
-          aria-disabled={anyPending || undefined}
+        <BusyButton
+          aria-disabled={(anyPending && !saveSecret.isPending) || undefined}
+          busy={saveSecret.isPending}
+          busyLabel="Saving…"
           type="submit"
           variant={mode === "initial" ? "primary" : "secondary"}
         >
-          {webhookSubmitLabel(
-            saveSecret.isPending,
-            mode,
-            "Save signing secret",
-            "Rotate signing secret"
-          )}
-        </Button>
+          {mode === "rotate" ? "Rotate signing secret" : "Save signing secret"}
+        </BusyButton>
       </div>
     </form>
   );

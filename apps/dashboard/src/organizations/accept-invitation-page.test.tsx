@@ -467,14 +467,15 @@ describe("Accept invitation page", () => {
       .poll(() => ({
         active: document.activeElement === retry,
         busy: retry.getAttribute("aria-busy"),
-        label: retry.textContent,
         loader: screen.queryByRole("status", { name: "Loading" }),
+        namedBusy:
+          screen.queryByRole("button", { name: "Trying again…" }) === retry,
       }))
       .toStrictEqual({
         active: true,
         busy: "true",
-        label: "Trying again…",
         loader: null,
+        namedBusy: true,
       });
 
     Effect.runSync(Deferred.succeed(releaseRetry, undefined));

@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import { ContactEmail } from "@repo/domain";
 import type { List, ListId, Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
@@ -15,6 +15,7 @@ import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 
@@ -217,19 +218,18 @@ export const TestContactDialog = ({
             description={
               <div className="flex flex-col items-start gap-2">
                 <span>Check your connection, then try again.</span>
-                <Button
-                  aria-disabled={listsQuery.isFetching || undefined}
+                <BusyButton
+                  busy={listsQuery.isFetching}
+                  busyLabel="Trying again…"
                   onClick={() => {
-                    if (!listsQuery.isFetching) {
-                      void listsQuery.refetch();
-                    }
+                    void listsQuery.refetch();
                   }}
                   size="sm"
                   type="button"
                   variant="secondary"
                 >
-                  {listsQuery.isFetching ? "Trying again…" : "Try again"}
-                </Button>
+                  Try again
+                </BusyButton>
               </div>
             }
             role="alert"

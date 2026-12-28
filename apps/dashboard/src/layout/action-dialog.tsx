@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { BusyButton, BusyButtonContent } from "./busy-button.tsx";
 import {
   DESKTOP,
   isDesktopNow,
@@ -174,13 +175,20 @@ const DesktopActionDialog = ({
         {hasAction ? (
           <LayerDialog.Actions dismissLabel={dismissLabel}>
             <LayerDialog.Action
+              aria-busy={busy}
               disabled={actionDisabled}
               form={formId}
-              loading={busy}
+              onClick={(event) => {
+                if (busy) {
+                  event.preventDefault();
+                }
+              }}
               type="submit"
               variant={buttonVariant}
             >
-              {busy && busyLabel !== undefined ? busyLabel : actionLabel}
+              <BusyButtonContent busy={busy} busyLabel={busyLabel}>
+                {actionLabel}
+              </BusyButtonContent>
             </LayerDialog.Action>
           </LayerDialog.Actions>
         ) : null}
@@ -312,7 +320,7 @@ export const ActionDialog = ({
   const insideDialog = useRef<HTMLDivElement>(null);
   const wasBusy = useRef(false);
 
-  // WARNING: Kumo's loading Button disables itself, and the browser then drops keyboard focus to the page behind the dialog, a moment after this effect runs. So focus moves off the action onto the dialog first, while busy, and back to the action afterwards if nothing else took it (a failure, or Send again).
+  // WARNING: park focus on the dialog frame while busy so keyboard users stay inside the dialog and don't lose focus or re-trigger while a submission is in flight, then return focus to the action if the dialog stays open after busy finishes.
   useEffect(() => {
     const previouslyBusy = wasBusy.current;
     wasBusy.current = busy;
@@ -425,16 +433,17 @@ export const ActionDialog = ({
             </Drawer.Content>
             <div className="flex flex-col gap-2 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
               {actionLabel === undefined ? null : (
-                <Button
+                <BusyButton
+                  busy={busy}
+                  busyLabel={busyLabel}
                   className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
                   disabled={actionDisabled}
                   form={formId}
-                  loading={busy}
                   type="submit"
                   variant={destructive ? "destructive" : "primary"}
                 >
-                  {busy && busyLabel !== undefined ? busyLabel : actionLabel}
-                </Button>
+                  {actionLabel}
+                </BusyButton>
               )}
               <Drawer.Close
                 disabled={busy}

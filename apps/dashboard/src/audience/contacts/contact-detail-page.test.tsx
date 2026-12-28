@@ -1241,15 +1241,16 @@ describe("Contact detail page", () => {
 
     expect({
       flashBusy: flashButton.getAttribute("aria-busy"),
-      flashLabel: flashButton.textContent,
       wholesaleBusy: wholesaleButton.getAttribute("aria-busy"),
-      wholesaleLabel: wholesaleButton.textContent,
-    }).toStrictEqual({
-      flashBusy: "false",
-      flashLabel: "Resend confirmation for Flash sales",
-      wholesaleBusy: "true",
-      wholesaleLabel: "Sending…",
-    });
+    }).toStrictEqual({ flashBusy: "false", wholesaleBusy: "true" });
+    expect(screen.getByRole("button", { name: "Sending…" })).toBe(
+      wholesaleButton
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Resend confirmation for Flash sales",
+      })
+    ).toBe(flashButton);
 
     Effect.runSync(Deferred.succeed(releaseRequest, undefined));
 

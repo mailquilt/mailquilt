@@ -447,14 +447,15 @@ describe("campaigns page", () => {
         active: document.activeElement === retry,
         busy: retry.getAttribute("aria-busy"),
         heading: screen.getByRole("heading", { level: 1 }).textContent,
-        label: retry.textContent,
+        namedBusy:
+          screen.queryByRole("button", { name: "Trying again…" }) === retry,
         staleRow: screen.queryByText(DRAFT.subject),
       }))
       .toStrictEqual({
         active: true,
         busy: "true",
         heading: "Campaigns",
-        label: "Trying again…",
+        namedBusy: true,
         staleRow: null,
       });
 

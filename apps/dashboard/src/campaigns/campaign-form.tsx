@@ -75,6 +75,7 @@ import {
   WarningIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
@@ -1333,24 +1334,26 @@ const CampaignFormActions = ({
       Cancel
     </LinkButton>
     {onSaveAndTest === undefined ? null : (
-      <Button
-        aria-busy={busy && savingAction === "test"}
+      <BusyButton
+        busy={busy && savingAction === "test"}
+        busyLabel="Saving…"
         onClick={onSaveAndTest}
         ref={saveAndTestButtonRef}
         type="button"
         variant="secondary"
       >
-        {busy && savingAction === "test" ? "Saving…" : "Save & send test"}
-      </Button>
+        Save & send test
+      </BusyButton>
     )}
-    <Button
-      aria-busy={busy && savingAction === "save"}
+    <BusyButton
+      busy={busy && savingAction === "save"}
+      busyLabel={busyLabel}
       onClick={onSubmitClick}
       type="submit"
       variant="primary"
     >
-      {busy && savingAction === "save" ? busyLabel : submitLabel}
-    </Button>
+      {submitLabel}
+    </BusyButton>
   </>
 );
 
