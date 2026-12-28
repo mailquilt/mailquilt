@@ -1,5 +1,6 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid tables use explicit table/rowgroup/row/columnheader/cell ARIA roles so mobile restacking preserves table semantics in Safari. */
 import { Button, Input } from "@cloudflare/kumo";
+import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
   ContactSearch,
   MAX_AUTOMATION_HOP_DEPTH,
@@ -27,7 +28,14 @@ import {
   Predicate,
   Schema,
 } from "effect";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatDateTime, formatDay } from "../audience/format.ts";
@@ -35,21 +43,42 @@ import { LabeledSelect } from "../audience/labeled-select.tsx";
 import {
   ArrowsClockwise,
   ArrowSquareOutIcon,
+  CaretDownIcon,
   CaretRightIcon,
+  CaretUpIcon,
   XIcon,
 } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
+import {
+  DESKTOP,
+  isDesktopNow,
+  isReachableFocusTarget,
+} from "../layout/dialog-helpers.ts";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
-import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
 import { TableRegion } from "../layout/table-region.tsx";
-import { MAX_BELOW_XL_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { describeStep, STEP_KIND_LABELS } from "./automation-dag.ts";
 import type { AutomationLookup } from "./automation-dag.ts";
 import type { AutomationDetailSearch } from "./automation-search.ts";
 import { RunStatusLabel, RunStepStatusBlock } from "./automation-status.tsx";
 import { useAutomationRuns, useAutomationRunSteps } from "./automations-api.ts";
+
+const SHEET_MOTION = "mq-sheet-motion";
+
+const subscribeToDesktop = (onChange: () => void) => {
+  const query = window.matchMedia(DESKTOP);
+  query.addEventListener("change", onChange);
+
+  return () => query.removeEventListener("change", onChange);
+};
+
+const isFalseWhilePrerendering = () => false;
+
+const resolveFinalFocus = (target: HTMLElement | null) =>
+  isReachableFocusTarget(target)
+    ? target
+    : document.querySelector<HTMLElement>("#main");
 
 const decodeContactSearch = Schema.decodeUnknownOption(ContactSearch);
 
@@ -264,91 +293,235 @@ const runTimingLabel = (run: AutomationRun) => {
   return null;
 };
 
-const focusReturnOrMain = (target: HTMLElement | null) => {
-  if (
-    target !== null &&
-    target.isConnected &&
-    target.closest("[inert]") === null &&
-    !target.matches(":disabled")
-  ) {
-    target.focus();
-
-    return;
-  }
-
-  document.querySelector<HTMLElement>("#main")?.focus({ preventScroll: true });
-};
-
 const RunInspectorHeader = ({
+  closeRef,
+  nextButtonRef,
+  nextRunId,
+  onStep,
+  previousButtonRef,
+  previousRunId,
   run,
   runId,
 }: {
+  readonly closeRef: React.RefObject<HTMLButtonElement | null>;
+  readonly nextButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly nextRunId: AutomationRunId | undefined;
+  readonly onStep: (
+    direction: "next" | "previous",
+    targetId: AutomationRunId
+  ) => void;
+  readonly previousButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly previousRunId: AutomationRunId | undefined;
   readonly run: AutomationRun | null;
-  readonly runId: AutomationRunId;
+  readonly runId: AutomationRunId | null;
 }) => {
-  if (run === null) {
-    return (
-      <div className="min-w-0 flex-1">
-        <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-          Run details
-        </h2>
-        <p className="mq-inline-mono mt-1 text-xs break-all text-kumo-subtle">
-          {runId}
-        </p>
-      </div>
-    );
-  }
+  const showRowStepper = previousRunId !== undefined || nextRunId !== undefined;
 
   return (
-    <div className="min-w-0 flex-1">
-      <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
-        <Breakable value={run.contactEmail} />
-      </h2>
-      <Link
-        className="mt-1 inline-flex min-h-6 items-center gap-1 text-xs font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
-        params={{ contactId: run.contactId }}
-        to="/contacts/$contactId"
-      >
-        <span>View contact profile</span>
-        <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
-      </Link>
-      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
-        <RunStatusLabel exitReason={run.exitReason} status={run.status} />
-        <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
-          v{run.versionNumber}
-        </span>
-        {run.hopDepth > 0 ? (
-          <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
-            Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
-          </span>
-        ) : null}
-      </div>
-      {run.exitDetail === null || run.exitDetail === undefined ? null : (
-        <p className="mt-1.5 text-xs leading-relaxed break-words text-kumo-subtle">
-          {run.exitDetail}
-        </p>
+    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
+      {run === null ? (
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+            Run details
+          </h2>
+          {runId === null ? null : (
+            <p className="mq-inline-mono mt-1 text-xs break-all text-kumo-subtle">
+              {runId}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
+            <Breakable value={run.contactEmail} />
+          </h2>
+          <Link
+            className="mt-1 inline-flex min-h-6 items-center gap-1 text-xs font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            params={{ contactId: run.contactId }}
+            to="/contacts/$contactId"
+          >
+            <span>View contact profile</span>
+            <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+          </Link>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
+            <RunStatusLabel exitReason={run.exitReason} status={run.status} />
+            <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
+              v{run.versionNumber}
+            </span>
+            {run.hopDepth > 0 ? (
+              <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
+                Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
+              </span>
+            ) : null}
+          </div>
+          {run.exitDetail === null || run.exitDetail === undefined ? null : (
+            <p className="mt-1.5 text-xs leading-relaxed break-words text-kumo-subtle">
+              {run.exitDetail}
+            </p>
+          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-kumo-subtle tabular-nums">
+            <span>Started {formatDay(run.startedAt)}</span>
+            {run.status === "waiting" && run.wakeAt !== null ? (
+              <span>Resumes {formatDateTime(run.wakeAt)}</span>
+            ) : null}
+            {run.completedAt === null ? null : (
+              <span>
+                {runStatusText(run)} {formatDateTime(run.completedAt)}
+              </span>
+            )}
+          </div>
+        </div>
       )}
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-kumo-subtle tabular-nums">
-        <span>Started {formatDay(run.startedAt)}</span>
-        {run.status === "waiting" && run.wakeAt !== null ? (
-          <span>Resumes {formatDateTime(run.wakeAt)}</span>
+
+      <div className="-mt-0.5 -mr-1 flex shrink-0 items-center gap-1">
+        {showRowStepper ? (
+          <>
+            <button
+              aria-label="Previous run"
+              className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-kumo-subtle max-sm:size-10 pointer-coarse:size-10"
+              disabled={previousRunId === undefined}
+              onClick={() => {
+                if (previousRunId !== undefined) {
+                  onStep("previous", previousRunId);
+                }
+              }}
+              ref={previousButtonRef}
+              title="Previous run"
+              type="button"
+            >
+              <CaretUpIcon aria-hidden="true" className="size-4" />
+            </button>
+            <button
+              aria-label="Next run"
+              className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-kumo-subtle max-sm:size-10 pointer-coarse:size-10"
+              disabled={nextRunId === undefined}
+              onClick={() => {
+                if (nextRunId !== undefined) {
+                  onStep("next", nextRunId);
+                }
+              }}
+              ref={nextButtonRef}
+              title="Next run"
+              type="button"
+            >
+              <CaretDownIcon aria-hidden="true" className="size-4" />
+            </button>
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-4 w-px bg-kumo-hairline"
+            />
+          </>
         ) : null}
-        {run.completedAt === null ? null : (
-          <span>
-            {runStatusText(run)} {formatDateTime(run.completedAt)}
-          </span>
-        )}
+
+        <Drawer.Close
+          aria-label="Close step history"
+          className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
+          ref={closeRef}
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </Drawer.Close>
       </div>
     </div>
   );
+};
+
+interface RetainedRunState {
+  readonly run: AutomationRun | null;
+  readonly runId: AutomationRunId | null;
+  readonly steps: readonly AutomationRunStep[] | null;
+}
+
+const EMPTY_RETAINED_RUN: RetainedRunState = {
+  run: null,
+  runId: null,
+  steps: null,
+};
+
+const nextRetainedRunState = (
+  current: RetainedRunState,
+  open: boolean,
+  runId: AutomationRunId | undefined,
+  run: AutomationRun | null,
+  steps: readonly AutomationRunStep[] | undefined
+) => {
+  if (!open || runId === undefined) {
+    return current;
+  }
+
+  if (current.runId !== runId) {
+    return { run, runId, steps: steps ?? null };
+  }
+
+  if (current.run !== run || (steps !== undefined && current.steps !== steps)) {
+    return { run, runId, steps: steps ?? current.steps };
+  }
+
+  return current;
+};
+
+const resolveHistoryView = (
+  open: boolean,
+  retainedSteps: readonly AutomationRunStep[] | null,
+  stepsQuery: ReturnType<typeof useAutomationRunSteps>
+) => {
+  if (!open && retainedSteps !== null) {
+    return {
+      history: retainedSteps,
+      state: "ready" as const,
+    };
+  }
+
+  if (loadingFirstTime(stepsQuery)) {
+    return {
+      history: stepsQuery.data ?? [],
+      state: "loading" as const,
+    };
+  }
+
+  if (failedWithoutRealData(stepsQuery)) {
+    return {
+      history: stepsQuery.data ?? [],
+      state: "error" as const,
+    };
+  }
+
+  return {
+    history: stepsQuery.data ?? [],
+    state: "ready" as const,
+  };
+};
+
+const resolveBoundaryFocusTarget = (
+  direction: "next" | "previous",
+  previousRunId: AutomationRunId | undefined,
+  nextRunId: AutomationRunId | undefined,
+  refs: {
+    readonly close: HTMLButtonElement | null;
+    readonly next: HTMLButtonElement | null;
+    readonly previous: HTMLButtonElement | null;
+  }
+) => {
+  if (direction === "previous" && previousRunId === undefined) {
+    return nextRunId === undefined ? refs.close : refs.next;
+  }
+
+  if (direction === "next" && nextRunId === undefined) {
+    return previousRunId === undefined ? refs.close : refs.previous;
+  }
+
+  return null;
 };
 
 const RunHistoryInspector = ({
   allSteps,
   automation,
   lookup,
+  nextRunId,
   onClose,
+  onSelectRun,
+  open,
   organization,
+  previousRunId,
   returnFocusRef,
   run,
   runId,
@@ -357,163 +530,184 @@ const RunHistoryInspector = ({
   readonly allSteps: readonly AutomationStep[];
   readonly automation: Automation;
   readonly lookup: AutomationLookup;
+  readonly nextRunId: AutomationRunId | undefined;
   readonly onClose: () => void;
+  readonly onSelectRun: (runId: AutomationRunId) => void;
+  readonly open: boolean;
   readonly organization: Organization;
+  readonly previousRunId: AutomationRunId | undefined;
   readonly returnFocusRef: React.RefObject<HTMLElement | null>;
   readonly run: AutomationRun | null;
-  readonly runId: AutomationRunId;
+  readonly runId: AutomationRunId | undefined;
   readonly suppressEscape?: boolean;
 }) => {
-  const asideRef = useRef<HTMLElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const isMobileSheet = useMediaQuery(MAX_BELOW_XL_QUERY, false);
+  const previousButtonRef = useRef<HTMLButtonElement>(null);
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
+  const lastStepDirectionRef = useRef<"next" | "previous" | null>(null);
+
+  const isDesktopWidth = useSyncExternalStore(
+    subscribeToDesktop,
+    isDesktopNow,
+    isFalseWhilePrerendering
+  );
+
+  const [openedOnDesktop, setOpenedOnDesktop] = useState<boolean | null>(null);
+
+  const [retained, setRetained] =
+    useState<RetainedRunState>(EMPTY_RETAINED_RUN);
 
   const stepsQuery = useAutomationRunSteps(
     organization.id,
     automation.id,
-    runId
+    open ? runId : undefined
   );
 
-  useEffect(() => {
-    closeRef.current?.focus();
-  }, []);
+  if (open && openedOnDesktop === null) {
+    setOpenedOnDesktop(isDesktopWidth);
+  }
+
+  const syncedRetained = nextRetainedRunState(
+    retained,
+    open,
+    runId,
+    run,
+    stepsQuery.data
+  );
+
+  if (syncedRetained !== retained) {
+    setRetained(syncedRetained);
+  }
+
+  const isDesktop = openedOnDesktop ?? isDesktopWidth;
 
   useEffect(() => {
-    if (!isMobileSheet) {
+    const direction = lastStepDirectionRef.current;
+
+    if (!open || direction === null) {
       return;
     }
 
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lastStepDirectionRef.current = null;
+    resolveBoundaryFocusTarget(direction, previousRunId, nextRunId, {
+      close: closeRef.current,
+      next: nextButtonRef.current,
+      previous: previousButtonRef.current,
+    })?.focus();
+  }, [nextRunId, open, previousRunId]);
 
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [isMobileSheet]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        suppressEscape ||
-        event.defaultPrevented ||
-        document.querySelector("[data-popup-open]") !== null
-      ) {
-        return;
-      }
-
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        focusReturnOrMain(returnFocusRef.current);
-
-        return;
-      }
-
-      trapMobileInspectorTab(event, asideRef.current);
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, returnFocusRef, suppressEscape]);
-
-  const handleClose = () => {
-    onClose();
-    focusReturnOrMain(returnFocusRef.current);
+  const handleStep = (
+    direction: "next" | "previous",
+    targetId: AutomationRunId
+  ) => {
+    lastStepDirectionRef.current = direction;
+    onSelectRun(targetId);
   };
 
-  let historyState: "error" | "loading" | "ready" = "ready";
+  const handleDrawerOpenChange = (
+    nextOpen: boolean,
+    details: {
+      readonly cancel: () => void;
+      readonly event?: { readonly defaultPrevented?: boolean };
+      readonly reason: string;
+    }
+  ) => {
+    const blockedByEscape =
+      details.reason === "escape-key" &&
+      details.event?.defaultPrevented === true;
 
-  if (loadingFirstTime(stepsQuery)) {
-    historyState = "loading";
-  } else if (failedWithoutRealData(stepsQuery)) {
-    historyState = "error";
-  }
+    if (!nextOpen && (suppressEscape || blockedByEscape)) {
+      details.cancel();
 
-  const inspectorBody = (
-    <>
-      {isMobileSheet ? (
-        <span
-          aria-hidden="true"
-          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
-        />
-      ) : null}
+      return;
+    }
 
-      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
-        <RunInspectorHeader run={run} runId={runId} />
+    if (!nextOpen) {
+      onClose();
+    }
+  };
 
-        <Button
-          aria-label="Close step history"
-          onClick={handleClose}
-          ref={closeRef}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          <XIcon aria-hidden="true" className="size-4" />
-        </Button>
-      </div>
+  const displayedRun = open ? run : retained.run;
+  const displayedRunId = open ? (runId ?? null) : retained.runId;
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
-        <RunStepHistoryList
-          allSteps={allSteps}
-          history={stepsQuery.data ?? []}
-          isFetching={stepsQuery.isFetching}
-          lookup={lookup}
-          onRetry={() => {
-            void stepsQuery.refetch();
-          }}
-          restoreFocusTo={closeRef}
-          state={historyState}
-        />
-      </div>
-
-      {isMobileSheet ? (
-        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
-          <Button
-            className="h-11 w-full justify-center text-base"
-            onClick={handleClose}
-            type="button"
-            variant="secondary"
-          >
-            Close
-          </Button>
-        </div>
-      ) : null}
-    </>
+  const { history: displayedHistory, state: historyState } = resolveHistoryView(
+    open,
+    retained.steps,
+    stepsQuery
   );
 
   return (
-    <>
-      {isMobileSheet ? (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-55 bg-(--mq-scrim)"
-          onClick={handleClose}
+    <Drawer.Root
+      onOpenChange={handleDrawerOpenChange}
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) {
+          setOpenedOnDesktop(null);
+          setRetained(EMPTY_RETAINED_RUN);
+        }
+      }}
+      open={open}
+      swipeDirection={isDesktop ? "right" : "down"}
+    >
+      <Drawer.Portal>
+        <Drawer.Backdrop
+          className={`fixed inset-0 z-55 bg-(--mq-scrim) transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 ${SHEET_MOTION}`}
         />
-      ) : null}
-      {isMobileSheet ? (
-        <dialog
-          aria-label="Run step history"
-          aria-modal="true"
-          className="mq-auto-inspector m-0 w-full max-w-none border-0 p-0 text-kumo-default"
-          open
-          ref={(node) => {
-            asideRef.current = node;
-          }}
+        <Drawer.Viewport
+          className={
+            isDesktop
+              ? "fixed inset-0 z-56 flex justify-end"
+              : "fixed inset-0 z-56 flex items-end"
+          }
         >
-          {inspectorBody}
-        </dialog>
-      ) : (
-        <aside
-          aria-label="Run step history"
-          className="mq-auto-inspector"
-          ref={asideRef}
-        >
-          {inspectorBody}
-        </aside>
-      )}
-    </>
+          <Drawer.Popup
+            aria-label="Run step history"
+            className={
+              isDesktop
+                ? `mq-sheet-popup fixed inset-y-0 right-0 flex w-[min(480px,100vw)] [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] flex-col border-l border-kumo-line bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(100%,0,0)] data-[starting-style]:[transform:translate3d(100%,0,0)] ${SHEET_MOTION}`
+                : `mq-sheet-popup flex max-h-[86dvh] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col overflow-hidden rounded-t-2xl bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`
+            }
+            finalFocus={() => resolveFinalFocus(returnFocusRef.current)}
+            initialFocus={() =>
+              isDesktop ? closeRef.current : popupRef.current
+            }
+            ref={popupRef}
+          >
+            {isDesktop ? null : (
+              <span
+                aria-hidden="true"
+                className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+              />
+            )}
+
+            <RunInspectorHeader
+              closeRef={closeRef}
+              nextButtonRef={nextButtonRef}
+              nextRunId={nextRunId}
+              onStep={handleStep}
+              previousButtonRef={previousButtonRef}
+              previousRunId={previousRunId}
+              run={displayedRun}
+              runId={displayedRunId}
+            />
+
+            <Drawer.Content className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 pt-4 pb-6 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-sheet-bottom">
+              <RunStepHistoryList
+                allSteps={allSteps}
+                history={displayedHistory}
+                isFetching={stepsQuery.isFetching}
+                lookup={lookup}
+                onRetry={() => {
+                  void stepsQuery.refetch();
+                }}
+                restoreFocusTo={closeRef}
+                state={historyState}
+              />
+            </Drawer.Content>
+          </Drawer.Popup>
+        </Drawer.Viewport>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 };
 
@@ -900,6 +1094,26 @@ const findActiveRun = (
 ) =>
   runId === undefined ? null : (runs.find((run) => run.id === runId) ?? null);
 
+const findAdjacentRunIds = (
+  runs: readonly AutomationRun[],
+  runId: AutomationRunId | undefined
+) => {
+  if (runId === undefined) {
+    return { nextRunId: undefined, previousRunId: undefined };
+  }
+
+  const index = runs.findIndex((row) => row.id === runId);
+
+  if (index === -1) {
+    return { nextRunId: undefined, previousRunId: undefined };
+  }
+
+  return {
+    nextRunId: index < runs.length - 1 ? runs[index + 1]?.id : undefined,
+    previousRunId: index > 0 ? runs[index - 1]?.id : undefined,
+  };
+};
+
 const RunsEmptyView = ({
   isDraft,
   isRefreshing,
@@ -977,6 +1191,46 @@ export const AutomationRunsView = ({
   >({});
 
   const selectedRowRef = useRef<HTMLElement | null>(null);
+  const rowButtonsRef = useRef(new Map<AutomationRunId, HTMLButtonElement>());
+
+  useEffect(() => {
+    if (search.runId === undefined) {
+      return;
+    }
+
+    const rowButton = rowButtonsRef.current.get(search.runId);
+
+    if (rowButton !== undefined) {
+      selectedRowRef.current = rowButton;
+    }
+  }, [search.runId]);
+
+  const setRowButtonNode = (
+    runId: AutomationRunId,
+    node: HTMLButtonElement | null
+  ) => {
+    if (node === null) {
+      rowButtonsRef.current.delete(runId);
+    } else {
+      rowButtonsRef.current.set(runId, node);
+
+      if (runId === search.runId) {
+        selectedRowRef.current = node;
+      }
+    }
+  };
+
+  const selectRun = (nextId: AutomationRunId | undefined) => {
+    if (nextId !== undefined) {
+      const rowButton = rowButtonsRef.current.get(nextId);
+
+      if (rowButton !== undefined) {
+        selectedRowRef.current = rowButton;
+      }
+    }
+
+    onSearchChange({ ...search, runId: nextId });
+  };
 
   if (prevSearchEmail !== search.email) {
     setPrevSearchEmail(search.email);
@@ -1082,6 +1336,11 @@ export const AutomationRunsView = ({
   const page = runsQuery.data;
   const activeRun = findActiveRun(page.runs, search.runId);
 
+  const { nextRunId, previousRunId } = findAdjacentRunIds(
+    page.runs,
+    search.runId
+  );
+
   if (!runsQuery.isPlaceholderData && isEmptyRunsPage(page.total, search)) {
     return (
       <RunsEmptyView
@@ -1131,11 +1390,8 @@ export const AutomationRunsView = ({
   };
 
   return (
-    <div
-      className="mq-runs-workspace"
-      data-inspector={search.runId === undefined ? "closed" : "open"}
-    >
-      <div className="min-w-0 px-4 py-3 pb-12 sm:px-6 sm:py-5">
+    <>
+      <div className="min-w-0 flex-1 px-4 py-3 pb-12 sm:px-6 sm:py-5">
         <RunsFiltersForm
           allSteps={allSteps}
           emailError={emailError}
@@ -1269,7 +1525,10 @@ export const AutomationRunsView = ({
                           className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
                           onClick={(event) => {
                             selectedRowRef.current = event.currentTarget;
-                            onSearchChange({ ...search, runId: run.id });
+                            selectRun(run.id);
+                          }}
+                          ref={(node) => {
+                            setRowButtonNode(run.id, node);
                           }}
                           type="button"
                         >
@@ -1354,20 +1613,21 @@ export const AutomationRunsView = ({
         </TableRegion>
       </div>
 
-      {search.runId === undefined ? null : (
-        <RunHistoryInspector
-          allSteps={allSteps}
-          automation={automation}
-          key={search.runId}
-          lookup={lookup}
-          onClose={() => onSearchChange({ ...search, runId: undefined })}
-          organization={organization}
-          returnFocusRef={selectedRowRef}
-          run={activeRun}
-          runId={search.runId}
-          suppressEscape={suppressEscape}
-        />
-      )}
-    </div>
+      <RunHistoryInspector
+        allSteps={allSteps}
+        automation={automation}
+        lookup={lookup}
+        nextRunId={nextRunId}
+        onClose={() => selectRun(undefined)}
+        onSelectRun={(id) => selectRun(id)}
+        open={search.runId !== undefined}
+        organization={organization}
+        previousRunId={previousRunId}
+        returnFocusRef={selectedRowRef}
+        run={activeRun}
+        runId={search.runId}
+        suppressEscape={suppressEscape}
+      />
+    </>
   );
 };

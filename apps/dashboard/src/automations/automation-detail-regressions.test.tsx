@@ -25,6 +25,7 @@ import {
   AUTOMATION_ORGANIZATION as organization,
   commonAutomationHandlers,
   CONNECTION_SES,
+  withActiveDraftSubject,
 } from "./test-automations.ts";
 
 const decodeDraft = Schema.decodeUnknownSync(AutomationDraftSchema);
@@ -385,5 +386,182 @@ describe("AutomationDetailPage regressions", () => {
     expect(describeStep(branchStep, def.steps, emptyLookup).detail).toContain(
       "verified human clicks"
     );
+  });
+
+  it("hides SimulationVersionTabs and simulates live on a clean published automation, and shows Draft/Live when saved draft differs", async () => {
+    const contact = {
+      addressFlags: [],
+      addressVerificationStatus: null,
+      addressVerifiedAt: null,
+      createdAt: "2026-11-01T09:00:00.000Z",
+      email: "ada@fernhillcoffee.com",
+      engagement: {
+        bounced: 0,
+        clicked: 0,
+        complained: 0,
+        lastClickedAt: null,
+        lastOpenedAt: null,
+        lastSentAt: null,
+        opened: 0,
+        sent: 0,
+        unsubscribed: 0,
+      },
+      fields: {},
+      id: "cnt_01h455vb4pex5vsknk084sn02q",
+      optedOutAt: null,
+      subscriptions: [],
+      suppression: null,
+      tags: [],
+    };
+
+    const requestedVersions: string[] = [];
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json({
+          contacts: [contact],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/simulate`,
+        async ({ request }) => {
+          const payload = Schema.decodeUnknownSync(
+            Schema.Struct({
+              contactId: Schema.String,
+              version: Schema.Literals(["draft", "live"]),
+            })
+          )(await request.json());
+
+          requestedVersions.push(payload.version);
+
+          return HttpResponse.json({
+            contactEmail: contact.email,
+            contactId: contact.id,
+            eligible: true,
+            optedOut: false,
+            steps: [],
+            stopReason: null,
+            suppressedReason: null,
+            version: payload.version,
+            versionNumber: payload.version === "live" ? 2 : null,
+          });
+        }
+      ),
+      ...commonAutomationHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Simulate" }));
+
+    const cleanDialog = await screen.findByRole("dialog", {
+      name: "Simulate with a contact",
+    });
+
+    expect(
+      within(cleanDialog).queryByRole("tablist", {
+        name: "Simulation version",
+      })
+    ).toBeNull();
+    expect(within(cleanDialog).getByText(/through live v2/u)).toBeTruthy();
+
+    fireEvent.click(
+      within(cleanDialog).getByRole("combobox", { name: /^Contact\b/u })
+    );
+
+    const option = await screen.findByRole("option", { name: contact.email });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.pointerUp(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+
+    await within(cleanDialog).findByText(/Read-only trace against/u);
+    expect(requestedVersions).toStrictEqual(["live"]);
+
+    cleanup();
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json(withActiveDraftSubject("Saved unpublished change"))
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Simulate" }));
+
+    const draftDialog = await screen.findByRole("dialog", {
+      name: "Simulate with a contact",
+    });
+
+    const versionTabs = within(draftDialog).getByRole("tablist", {
+      name: "Simulation version",
+    });
+
+    expect(
+      within(versionTabs).getByRole("tab", { name: "Draft (v3)" })
+    ).toBeTruthy();
+    expect(
+      within(versionTabs).getByRole("tab", { name: "Live (v2)" })
+    ).toBeTruthy();
+  });
+
+  it("omits duplicate Resume from the More actions menu on paused automations", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json({ ...ACTIVE_AUTOMATION, status: "paused" })
+      ),
+      ...commonAutomationHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByRole("button", { name: "Resume" });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More automation actions" })
+    );
+
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu).queryByRole("menuitem", { name: /Resume/u })
+    ).toBeNull();
+    expect(
+      within(menu).getByRole("menuitem", { name: /Rename/u })
+    ).toBeTruthy();
+    expect(
+      within(menu).getByRole("menuitem", { name: /Archive/u })
+    ).toBeTruthy();
   });
 });
