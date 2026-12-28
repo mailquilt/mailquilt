@@ -41,6 +41,7 @@ const SECOND_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02r";
 const THIRD_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02s";
 const DEFAULT_DOMAIN_ID = "sdm_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_BILLING_ACCOUNT_ID = "bac_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_INCOMING_WEBHOOK_ID = "whk_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_USER_ID = "usr_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_FIXTURE_NOW = "2026-04-01T12:00:00.000Z";
 const DEFAULT_FIXTURE_PERIOD_END = "2026-05-01T00:00:00.000Z";
@@ -1854,6 +1855,81 @@ export const createDefaultCaptureFixtures = ({
         },
       ],
     },
+    incomingWebhookDeliveries: [
+      {
+        detail: "Subscribed marta.lindqvist@example.com to Weekly Dispatch and recorded form_submitted.",
+        httpStatus: 200,
+        id: "whd_01h455vb4pex5vsknk084sn02q",
+        outcome: "processed",
+        receivedAt: nowIso,
+        webhookId: DEFAULT_INCOMING_WEBHOOK_ID,
+      },
+      {
+        detail:
+          "Signature verification failed: X-Tally-Signature header did not match the configured signing secret for request payload digest sha256=9f8e7d6c5b4a392817160504030201ffeeddccbbaa99887766.",
+        httpStatus: 401,
+        id: "whd_01h455vb4pex5vsknk084sn02r",
+        outcome: "auth_failed",
+        receivedAt: nowIso,
+        webhookId: DEFAULT_INCOMING_WEBHOOK_ID,
+      },
+      {
+        detail: "Request body could not be parsed as JSON.",
+        httpStatus: 400,
+        id: "whd_01h455vb4pex5vsknk084sn02s",
+        outcome: "invalid_json",
+        receivedAt: nowIso,
+        webhookId: DEFAULT_INCOMING_WEBHOOK_ID,
+      },
+    ],
+    incomingWebhookSamples: [
+      {
+        expiresAt: periodEndIso,
+        id: "whs_01h455vb4pex5vsknk084sn02q",
+        payload: {
+          data: {
+            email: "marta.lindqvist@example.com",
+            plan: "Roaster Club",
+            roast_preference: "Light single origin",
+          },
+          eventType: "FORM_RESPONSE",
+        },
+        receivedAt: nowIso,
+        sizeBytes: 184,
+        webhookId: DEFAULT_INCOMING_WEBHOOK_ID,
+      },
+    ],
+    incomingWebhooks: [
+      {
+        authHeader: null,
+        authMode: "hmac-tally",
+        captureMode: false,
+        createdAt: nowIso,
+        enabled: true,
+        endpointUrl:
+          "https://mail.mailquilt.app/api/webhooks/incoming/whk_01h455vb4pex5vsknk084sn02q",
+        id: DEFAULT_INCOMING_WEBHOOK_ID,
+        lastReceivedAt: nowIso,
+        mapping: {
+          customFields: {
+            roast_preference: "data.roast_preference",
+          },
+          dynamicTagPath: null,
+          emailPath: "data.email",
+          event: {
+            name: "form_submitted",
+            properties: {
+              plan: "data.plan",
+            },
+          },
+          listId: DEFAULT_LIST_ID,
+          tagIds: [DEFAULT_TAG_ID],
+        },
+        name: "Tally waitlist form",
+        sampleCount: 1,
+        updatedAt: nowIso,
+      },
+    ],
   };
 };
 
@@ -2359,6 +2435,18 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       return json(route, fixtures.providerConnections);
     }
 
+    const providerConnectionMatch =
+      /\/provider-connections\/(pcn_[a-z0-9]+)$/u.exec(p);
+
+    if (providerConnectionMatch) {
+      const found =
+        fixtures.providerConnections.find(
+          (item) => item.id === providerConnectionMatch[1]
+        ) ?? fixtures.providerConnections[0];
+
+      return json(route, found);
+    }
+
     if (
       p.endsWith("/ses-notifications-url") ||
       p.endsWith("/smtp-notifications-url") ||
@@ -2522,6 +2610,36 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       return json(route, fixtures.providerWebhookDeliveries);
     }
 
+    if (p.endsWith("/incoming-webhooks")) {
+      return json(route, fixtures.incomingWebhooks);
+    }
+
+    const incomingWebhookSamplesMatch =
+      /\/incoming-webhooks\/(whk_[a-z0-9]+)\/samples$/u.exec(p);
+
+    if (incomingWebhookSamplesMatch) {
+      return json(route, fixtures.incomingWebhookSamples);
+    }
+
+    const incomingWebhookDeliveriesMatch =
+      /\/incoming-webhooks\/(whk_[a-z0-9]+)\/deliveries$/u.exec(p);
+
+    if (incomingWebhookDeliveriesMatch) {
+      return json(route, fixtures.incomingWebhookDeliveries);
+    }
+
+    const incomingWebhookDetailMatch =
+      /\/incoming-webhooks\/(whk_[a-z0-9]+)$/u.exec(p);
+
+    if (incomingWebhookDetailMatch) {
+      const requestedId = incomingWebhookDetailMatch[1];
+      const found =
+        fixtures.incomingWebhooks.find((item) => item.id === requestedId) ??
+        fixtures.incomingWebhooks[0];
+
+      return json(route, found);
+    }
+
     if (p.endsWith("/operations/failed-jobs")) {
       return json(route, fixtures.failedJobs);
     }
@@ -2542,7 +2660,6 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       p.endsWith("/members") ||
       p.endsWith("/invitations") ||
       p.endsWith("/api-keys") ||
-      p.endsWith("/incoming-webhooks") ||
       p.endsWith("/events") ||
       p.endsWith("/events/names") ||
       p.endsWith("/images") ||
@@ -2559,6 +2676,8 @@ const formatAuditLine = (audit) => {
   const parts = [];
 
   if (audit.overflowPx > 0) parts.push(`overflow=${audit.overflowPx}px`);
+  if ((audit.overlayOverflows?.length ?? 0) > 0)
+    parts.push(`overlay-overflow=${audit.overlayOverflows.length}`);
   if (audit.contrastIssues.length > 0) parts.push(`contrast=${audit.contrastIssues.length}`);
   if (audit.smallInputs.length > 0) parts.push(`inputs<16px=${audit.smallInputs.length}`);
   if ((audit.smallTouchButtons?.length ?? 0) > 0)
@@ -2568,11 +2687,126 @@ const formatAuditLine = (audit) => {
   if ((audit.rowWidthGaps?.length ?? 0) > 0)
     parts.push(`row-gap=${audit.rowWidthGaps.length}`);
   if (audit.heightMismatches.length > 0) parts.push(`height=${audit.heightMismatches.length}`);
+  if ((audit.iconRowMisalignments?.length ?? 0) > 0)
+    parts.push(`icon-row=${audit.iconRowMisalignments.length}`);
   if (audit.dualBorders.length > 0) parts.push(`dual-border=${audit.dualBorders.length}`);
   if (audit.pillBadges.length > 0) parts.push(`pills=${audit.pillBadges.length}`);
   if (audit.slopSignals.length > 0) parts.push(`slop=${audit.slopSignals.length}`);
 
   return parts.length === 0 ? "CLEAN" : parts.join(", ");
+};
+
+const verifyTargetsInViewport = async (page, expectVisible) => {
+  const targets = Array.isArray(expectVisible)
+    ? expectVisible
+    : String(expectVisible)
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+  if (targets.length === 0) {
+    return undefined;
+  }
+
+  for (const target of targets) {
+    const locator = target.startsWith("text=")
+      ? page.getByText(target.slice(5))
+      : page.locator(target);
+    const count = await locator.count();
+    let matchedInFrame = false;
+
+    for (let index = 0; index < count; index += 1) {
+      const box = await locator.nth(index).boundingBox();
+
+      if (!box || box.width <= 0 || box.height <= 0) {
+        continue;
+      }
+
+      const vp = page.viewportSize();
+
+      if (
+        vp &&
+        box.y + box.height > 0 &&
+        box.y < vp.height &&
+        box.x + box.width > 0 &&
+        box.x < vp.width
+      ) {
+        matchedInFrame = true;
+        break;
+      }
+    }
+
+    if (!matchedInFrame) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const runInteractiveProbes = async (page) => {
+  const issues = [];
+  const canvases = page.locator("canvas");
+  const canvasCount = await canvases.count();
+
+  for (let index = 0; index < canvasCount; index += 1) {
+    const canvas = canvases.nth(index);
+    const box = await canvas.boundingBox();
+
+    if (!box || box.width < 80 || box.height < 60) {
+      continue;
+    }
+
+    const measureOpaquePixels = () =>
+      canvas.evaluate((el) => {
+        const ctx = el.getContext("2d");
+
+        if (!ctx) {
+          return -1;
+        }
+
+        const { data } = ctx.getImageData(0, 0, el.width, el.height);
+        let nonZero = 0;
+
+        for (let i = 3; i < data.length; i += 16) {
+          if (data[i] > 20) {
+            nonZero += 1;
+          }
+        }
+
+        return nonZero;
+      });
+
+    const baseline = await measureOpaquePixels();
+
+    if (baseline <= 0) {
+      continue;
+    }
+
+    let minHoverPixels = baseline;
+
+    for (const ratio of [0.25, 0.4, 0.55, 0.7, 0.85]) {
+      await page.mouse.move(box.x + box.width * ratio, box.y + box.height * 0.6);
+      await page.waitForTimeout(80);
+      const duringHover = await measureOpaquePixels();
+
+      if (duringHover >= 0 && duringHover < minHoverPixels) {
+        minHoverPixels = duringHover;
+      }
+    }
+
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(50);
+
+    if (minHoverPixels < baseline * 0.6) {
+      issues.push({
+        detail: `Canvas #${index + 1} dropped opaque pixels on hover (${baseline} -> ${minHoverPixels}); check ZRender/oklch color normalization.`,
+        kind: "chart-hover-vanish",
+      });
+    }
+  }
+
+  return issues;
 };
 
 export const captureBuiltDashboard = async ({
@@ -2583,6 +2817,8 @@ export const captureBuiltDashboard = async ({
   hosted = true,
   signedOut = false,
   fixturesPath,
+  expectVisible,
+  interact = false,
   buildStudio = false,
   title = "Mailquilt Built Dashboard Review Studio",
   distDir = DIST_CLIENT_DIR,
@@ -2678,6 +2914,13 @@ export const captureBuiltDashboard = async ({
           await page.waitForTimeout(250);
 
           const audit = await page.evaluate(auditDomInPage);
+          const verifiedInFrame =
+            expectVisible === undefined
+              ? undefined
+              : await verifyTargetsInViewport(page, expectVisible);
+          const interactionIssues = interact
+            ? await runInteractiveProbes(page)
+            : [];
           const relFile = `screenshots/${screenId}__default__${vp.key}__${theme}.png`;
 
           await page.screenshot({
@@ -2687,15 +2930,19 @@ export const captureBuiltDashboard = async ({
 
           const issueCount =
             (audit.overflowPx > 0 ? 1 : 0) +
+            (audit.overlayOverflows?.length ?? 0) +
             audit.contrastIssues.length +
             audit.smallInputs.length +
             (audit.smallTouchButtons?.length ?? 0) +
             (audit.tableHeaderIssues?.length ?? 0) +
             (audit.rowWidthGaps?.length ?? 0) +
             audit.heightMismatches.length +
+            (audit.iconRowMisalignments?.length ?? 0) +
             audit.dualBorders.length +
             audit.pillBadges.length +
             audit.slopSignals.length +
+            (verifiedInFrame === false ? 1 : 0) +
+            interactionIssues.length +
             pageErrors.length;
 
           totalIssues += issueCount;
@@ -2704,16 +2951,24 @@ export const captureBuiltDashboard = async ({
             audit,
             engine: "chromium",
             file: relFile,
+            interactionIssues,
             pageErrors,
             state: "default",
             stateLabel: "Default",
             theme,
+            ...(verifiedInFrame === undefined ? {} : { verifiedInFrame }),
             viewport: vp.key,
             viewportLabel: vp.label,
           });
 
-          const errSuffix =
-            pageErrors.length > 0 ? `  pageErrors=${pageErrors.length}` : "";
+          const extra = [];
+
+          if (verifiedInFrame === false) extra.push("not-in-frame=1");
+          if (interactionIssues.length > 0)
+            extra.push(`interact=${interactionIssues.length}`);
+          if (pageErrors.length > 0) extra.push(`pageErrors=${pageErrors.length}`);
+
+          const errSuffix = extra.length > 0 ? `  ${extra.join(" ")}` : "";
 
           console.log(
             `${relFile}  ${formatAuditLine(audit)}${errSuffix}`
@@ -2768,7 +3023,7 @@ const runCli = async () => {
 
   if (!args.out) {
     console.error(
-      "Usage: node capture-built.mjs --out <dir> [--routes /,/providers/new,/templates] [--widths 390,1440] [--themes light,dark] [--mode hosted|selfhosted] [--signed-out] [--fixtures <routes.mjs>] [--studio] [--title <title>] [--fail-on-issues]"
+      "Usage: node capture-built.mjs --out <dir> [--routes /,/providers/new,/templates] [--widths 390,1440] [--themes light,dark] [--mode hosted|selfhosted] [--signed-out] [--fixtures <routes.mjs>] [--expect-visible <selector-or-text>] [--interact] [--studio] [--title <title>] [--fail-on-issues]"
     );
     process.exit(1);
   }
@@ -2787,8 +3042,10 @@ const runCli = async () => {
 
   const { totalIssues } = await captureBuiltDashboard({
     buildStudio: args.studio === "true" || args.studio === "1",
+    expectVisible: args["expect-visible"],
     fixturesPath: args.fixtures,
     hosted: (args.mode ?? "hosted") !== "selfhosted",
+    interact: args.interact === "true" || args.interact === "1",
     outDir: args.out,
     routes,
     signedOut: args["signed-out"] === "true" || args["signed-out"] === "1",

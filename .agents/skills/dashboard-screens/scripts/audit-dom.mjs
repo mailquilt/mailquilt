@@ -197,6 +197,8 @@ export const auditDomInPage = () => {
   const slopSignals = [];
   const heightMismatches = [];
   const dualBorders = [];
+  const overlayOverflows = [];
+  const iconRowMisalignments = [];
 
   const visibleTextOf = (node) => {
     if (node.nodeType === 3) {
@@ -784,11 +786,233 @@ export const auditDomInPage = () => {
     }
   }
 
+  // 10. Scoped horizontal overflow inside open dialogs, sheets, and inspectors
+  const isInsideHorizontalScroller = (element, stopAt) => {
+    let current = element.parentElement;
+
+    while (current && current !== stopAt && current.nodeType === 1) {
+      const cs = getComputedStyle(current);
+
+      if (cs.overflowX === "auto" || cs.overflowX === "scroll") {
+        return true;
+      }
+
+      current = current.parentElement;
+    }
+
+    return false;
+  };
+
+  const seenOverlayIssues = new Set();
+  const overlayContainers = [
+    ...document.querySelectorAll(
+      "[role='dialog'], [role='alertdialog'], .mq-dialog-body, .mq-auto-inspector"
+    ),
+  ].filter((el) => isVisible(el) && !isDisabledOrInert(el));
+
+  for (const container of overlayContainers) {
+    const cRect = container.getBoundingClientRect();
+    const cs = getComputedStyle(container);
+    const label = (
+      container.getAttribute("aria-label") ||
+      container.querySelector("h1, h2, h3")?.textContent ||
+      container.className ||
+      container.getAttribute("role") ||
+      container.tagName
+    )
+      .toString()
+      .trim()
+      .slice(0, 40);
+
+    const containerOverflow = Math.round(container.scrollWidth - container.clientWidth);
+
+    if (
+      containerOverflow > 1 &&
+      cs.overflowX !== "auto" &&
+      cs.overflowX !== "scroll"
+    ) {
+      const key = `container|${label}|${containerOverflow}`;
+
+      if (!seenOverlayIssues.has(key) && overlayOverflows.length < 15) {
+        seenOverlayIssues.add(key);
+        overlayOverflows.push({
+          container: label,
+          overflowPx: containerOverflow,
+          target: container.matches(".mq-dialog-body") ? ".mq-dialog-body" : container.tagName.toLowerCase(),
+        });
+      }
+    }
+
+    if (container.matches(".mq-dialog-body")) {
+      const dialogAncestor = container.closest("[role='dialog'], [role='alertdialog']");
+
+      if (dialogAncestor && isVisible(dialogAncestor)) {
+        const dRect = dialogAncestor.getBoundingClientRect();
+        const clipRight = Math.round(cRect.right - dRect.right);
+
+        if (clipRight > 1) {
+          const key = `dialog-body|${label}|${clipRight}`;
+
+          if (!seenOverlayIssues.has(key) && overlayOverflows.length < 15) {
+            seenOverlayIssues.add(key);
+            overlayOverflows.push({
+              container: label,
+              overflowPx: clipRight,
+              target: ".mq-dialog-body",
+            });
+          }
+        }
+      }
+    }
+
+    for (const ctrl of container.querySelectorAll(
+      "button, input:not([type='hidden']), select, textarea"
+    )) {
+      if (
+        !isVisible(ctrl) ||
+        isDisabledOrInert(ctrl) ||
+        isInsideHorizontalScroller(ctrl, container)
+      ) {
+        continue;
+      }
+
+      const r = ctrl.getBoundingClientRect();
+      const overRight = Math.round(r.right - cRect.right);
+      const overLeft = Math.round(cRect.left - r.left);
+      const excess = Math.max(overRight, overLeft);
+
+      if (excess > 1.5) {
+        const ctrlLabel = (
+          ctrl.getAttribute("aria-label") ||
+          ctrl.getAttribute("placeholder") ||
+          visibleTextOf(ctrl) ||
+          ctrl.tagName
+        )
+          .trim()
+          .slice(0, 32);
+        const key = `ctrl|${label}|${ctrlLabel}`;
+
+        if (!seenOverlayIssues.has(key) && overlayOverflows.length < 15) {
+          seenOverlayIssues.add(key);
+          overlayOverflows.push({
+            container: label,
+            overflowPx: excess,
+            target: `${ctrl.tagName.toLowerCase()} "${ctrlLabel}"`,
+          });
+        }
+      }
+    }
+  }
+
+  // 11. Icon-only action buttons (e.g. row remove '×') vertically misaligned or height-mismatched beside inputs/selects
+  const formFields = [
+    ...document.querySelectorAll(
+      "input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']), select, [role='combobox']"
+    ),
+  ].filter((el) => {
+    if (!isVisible(el) || isDisabledOrInert(el)) {
+      return false;
+    }
+
+    const r = el.getBoundingClientRect();
+
+    return r.height >= 28 && r.height <= 56 && r.width >= 48;
+  });
+
+  const iconButtons = [...document.querySelectorAll("button")].filter((btn) => {
+    if (
+      !isVisible(btn) ||
+      isDisabledOrInert(btn) ||
+      btn.closest("thead, nav, header, [role='tablist'], [data-slot='input-group']")
+    ) {
+      return false;
+    }
+
+    if (visibleTextOf(btn).trim().length > 0 || !btn.querySelector("svg")) {
+      return false;
+    }
+
+    const r = btn.getBoundingClientRect();
+
+    return r.width >= 20 && r.width <= 48 && r.height >= 20 && r.height <= 48;
+  });
+
+  const seenIconPairs = new Set();
+
+  for (const btn of iconButtons) {
+    const rb = btn.getBoundingClientRect();
+    const hb = paintedHeight(btn, rb);
+    const cyB = rb.top + rb.height / 2;
+    const btnParent = btn.parentElement;
+
+    for (const field of formFields) {
+      if (btn.contains(field) || field.contains(btn)) {
+        continue;
+      }
+
+      const rf = field.getBoundingClientRect();
+      const fieldParent = field.parentElement;
+      const sameRowContainer =
+        btnParent === fieldParent ||
+        (btnParent &&
+          fieldParent &&
+          btnParent.parentElement === fieldParent.parentElement &&
+          (btnParent.parentElement?.getBoundingClientRect().height ?? 999) <= 84);
+
+      if (!sameRowContainer) {
+        continue;
+      }
+
+      const horizontalGap = Math.max(rb.left - rf.right, rf.left - rb.right);
+      const verticalOverlap =
+        Math.min(rb.bottom, rf.bottom) - Math.max(rb.top, rf.top);
+
+      if (horizontalGap < -1 || horizontalGap > 32 || verticalOverlap < 12) {
+        continue;
+      }
+
+      const hf = paintedHeight(field, rf);
+      const cyF = rf.top + rf.height / 2;
+      const centerDelta = Math.abs(cyB - cyF);
+      const heightDelta = Math.abs(hb - hf);
+
+      if (centerDelta > 3.5 || heightDelta >= 3) {
+        const btnLabel = (
+          btn.getAttribute("aria-label") ||
+          btn.getAttribute("title") ||
+          "icon-button"
+        )
+          .trim()
+          .slice(0, 32);
+        const fieldLabel = (
+          field.getAttribute("aria-label") ||
+          field.getAttribute("placeholder") ||
+          field.tagName
+        )
+          .trim()
+          .slice(0, 28);
+        const key = `${btnLabel}|${fieldLabel}`;
+
+        if (!seenIconPairs.has(key) && iconRowMisalignments.length < 15) {
+          seenIconPairs.add(key);
+          iconRowMisalignments.push({
+            button: `${btnLabel} (${Math.round(hb)}px)`,
+            centerDeltaPx: Number(centerDelta.toFixed(1)),
+            field: `${fieldLabel} (${Math.round(hf)}px)`,
+            heightDeltaPx: Math.round(heightDelta),
+          });
+        }
+      }
+    }
+  }
+
   return {
     contrastIssues,
     dualBorders,
     heightMismatches,
+    iconRowMisalignments,
     overflowPx,
+    overlayOverflows,
     pillBadges,
     rowWidthGaps,
     slopSignals,

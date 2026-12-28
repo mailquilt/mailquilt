@@ -24,10 +24,23 @@ const BANNED_UTILITY_CLASS =
 
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
 const KUMO_INPUT_TAG_START = /<Input(?=\s|>)/gu;
+const RAW_KUMO_BUTTON_TAG_START = /<Button(?=\s|>)/gu;
 const BUTTON_TAG_START = /<(?:Button|BusyButton|LinkButton)(?=\s|>)/gu;
+const PICKER_TAG_START = /<(?:SearchablePicker|LabeledSelect)(?=\s|>)/gu;
+const DIV_TAG_START = /<div(?=\s|>)/gu;
 const DROPDOWN_ITEM_START = /<DropdownMenu\.Item(?=\s|>)/gu;
 const PRE_TAG_START = /<pre(?=\s|>)/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
+const LOADING_PROP = /\bloading(?:\s*=|\s|\/?>)/u;
+const MAX_W_XS_TOKEN = /\bmax-w-xs\b/u;
+
+const IMMEDIATELY_FOLLOWED_BY_PICKER =
+  /^\s*<(?:SearchablePicker|LabeledSelect)\b/u;
+
+const CHART_LIBRARY_IMPORT =
+  /from\s+["'](?:@cloudflare\/kumo\/components\/chart|echarts(?:\/[^"']+)?)["']/u;
+
+const RAW_CSS_PROPERTY_READ = /\.getPropertyValue\s*\(/u;
 const RENDER_PROP = /\brender\s*=/u;
 const MIN_W_0 = /\bmin-w-0\b/u;
 const MAX_W_FULL = /\bmax-w-full\b/u;
@@ -422,6 +435,68 @@ describe("Dashboard design-system invariants", () => {
     }
 
     expect(checked).toBeGreaterThan(0);
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("never passes Kumo's loading prop to <Button> (use BusyButton for width-stable, focus-safe spinners)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(
+        code,
+        RAW_KUMO_BUTTON_TAG_START
+      )) {
+        if (LOADING_PROP.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("normalizes CSS color tokens through analytics/chart-colors.ts in chart modules instead of raw getPropertyValue", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      if (file.relativePath === "analytics/chart-colors.ts") {
+        continue;
+      }
+
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      if (CHART_LIBRARY_IMPORT.test(code) && RAW_CSS_PROPERTY_READ.test(code)) {
+        violations.push(file.relativePath);
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("never artificially caps <SearchablePicker> or <LabeledSelect> width with max-w-xs", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, PICKER_TAG_START)) {
+        if (MAX_W_XS_TOKEN.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+
+      for (const { endIndex, tag } of extractOpeningTags(code, DIV_TAG_START)) {
+        if (
+          MAX_W_XS_TOKEN.test(tag) &&
+          IMMEDIATELY_FOLLOWED_BY_PICKER.test(code.slice(endIndex))
+        ) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
     expect(violations).toStrictEqual([]);
   });
 });
