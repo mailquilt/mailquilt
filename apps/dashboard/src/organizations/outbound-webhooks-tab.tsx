@@ -61,7 +61,7 @@ import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { Table } from "../layout/table.tsx";
 import { Tabs } from "../layout/tabs.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useCreateOutboundWebhook,
   useDeleteOutboundWebhook,
@@ -1022,8 +1022,13 @@ const EndpointRow = ({
   const update = useUpdateOutboundWebhook(organization.id);
   const sendTest = useSendTestOutboundWebhook(organization.id);
   const toasts = useConfirmationToast();
+
+  const rowProblem = useProblemToast(
+    `outbound-webhook-row-${webhook.id}`,
+    `${organization.id}:${webhook.id}`
+  );
+
   const menuRef = useRef<HTMLButtonElement>(null);
-  const [rowError, setRowError] = useState<string | null>(null);
 
   const visibleEvents = webhook.events.slice(0, MAX_VISIBLE_EVENT_CHIPS);
   const hiddenCount = webhook.events.length - visibleEvents.length;
@@ -1076,19 +1081,20 @@ const EndpointRow = ({
                 return;
               }
 
-              setRowError(null);
+              rowProblem.clear();
               update.mutate(
                 { enabled: checked, outboundWebhookId: webhook.id },
                 {
                   onError: (error) => {
-                    setRowError(
-                      webhookErrorMessage(
+                    rowProblem.show({
+                      title: webhookErrorMessage(
                         error,
                         "Mailquilt couldn’t update that endpoint. Try again."
-                      )
-                    );
+                      ),
+                    });
                   },
                   onSuccess: () => {
+                    rowProblem.clear();
                     toasts.add({
                       title: checked
                         ? "Enabled outbound webhook"
@@ -1117,17 +1123,18 @@ const EndpointRow = ({
                   return;
                 }
 
-                setRowError(null);
+                rowProblem.clear();
                 sendTest.mutate(webhook.id, {
                   onError: (error) => {
-                    setRowError(
-                      webhookErrorMessage(
+                    rowProblem.show({
+                      title: webhookErrorMessage(
                         error,
                         "Mailquilt couldn’t queue the test ping. Try again."
-                      )
-                    );
+                      ),
+                    });
                   },
                   onSuccess: () => {
+                    rowProblem.clear();
                     toasts.add({
                       description:
                         "Check Outbound deliveries to inspect the HTTP response.",
@@ -1188,15 +1195,6 @@ const EndpointRow = ({
           </div>
         </div>
       </div>
-
-      {rowError ? (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={rowError}
-          variant="error"
-        />
-      ) : null}
     </div>
   );
 };
@@ -1237,6 +1235,31 @@ const OutboundDeliveriesView = ({
   const query = useOutboundWebhookDeliveries(organization.id, filter, true);
   const retry = useRetryOutboundWebhookDelivery(organization.id);
   const toasts = useConfirmationToast();
+
+  const retryProblem = useProblemToast(
+    `outbound-delivery-retry-${organization.id}`,
+    `${organization.id}:${selectedEndpoint}:${selectedStatus}`
+  );
+
+  const handleRetryDelivery = (deliveryId: OutboundWebhookDeliveryId) => {
+    retryProblem.clear();
+    retry.mutate(deliveryId, {
+      onError: (error) => {
+        retryProblem.show({
+          title: webhookErrorMessage(
+            error,
+            "Mailquilt couldn’t retry that delivery. Try again."
+          ),
+        });
+      },
+      onSuccess: () => {
+        retryProblem.clear();
+        toasts.add({
+          title: "Queued outbound webhook retry",
+        });
+      },
+    });
+  };
 
   const endpointItems = useMemo(
     () =>
@@ -1336,18 +1359,6 @@ const OutboundDeliveriesView = ({
           </LabeledSelect>
         </div>
       </div>
-
-      {retry.isError ? (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={webhookErrorMessage(
-            retry.error,
-            "Mailquilt couldn’t retry that delivery. Try again."
-          )}
-          variant="error"
-        />
-      ) : null}
 
       {page.deliveries.length === 0 ? (
         <TableRegion label="Outbound webhook deliveries">
@@ -1472,15 +1483,7 @@ const OutboundDeliveriesView = ({
                               busy={retryingThis}
                               busyLabel="Retrying…"
                               className="h-8"
-                              onClick={() => {
-                                retry.mutate(delivery.id, {
-                                  onSuccess: () => {
-                                    toasts.add({
-                                      title: "Queued outbound webhook retry",
-                                    });
-                                  },
-                                });
-                              }}
+                              onClick={() => handleRetryDelivery(delivery.id)}
                               size="sm"
                               type="button"
                               variant="secondary"
@@ -1578,15 +1581,7 @@ const OutboundDeliveriesView = ({
                         busy={retryingThis}
                         busyLabel="Retrying…"
                         className="h-10 w-full justify-center text-base max-sm:h-11 pointer-coarse:h-11"
-                        onClick={() => {
-                          retry.mutate(delivery.id, {
-                            onSuccess: () => {
-                              toasts.add({
-                                title: "Queued outbound webhook retry",
-                              });
-                            },
-                          });
-                        }}
+                        onClick={() => handleRetryDelivery(delivery.id)}
                         size="sm"
                         type="button"
                         variant="secondary"
@@ -1645,6 +1640,33 @@ const ProviderWebhooksView = ({
   const query = useProviderWebhookDeliveries(organization.id, filter, true);
   const retry = useRetryProviderWebhookDelivery(organization.id);
   const toasts = useConfirmationToast();
+
+  const retryProblem = useProblemToast(
+    `provider-webhook-retry-${organization.id}`,
+    `${organization.id}:${selectedProvider}:${selectedStatus}`
+  );
+
+  const handleRetryProviderWebhook = (
+    deliveryId: ProviderWebhookDeliveryId
+  ) => {
+    retryProblem.clear();
+    retry.mutate(deliveryId, {
+      onError: (error) => {
+        retryProblem.show({
+          title: webhookErrorMessage(
+            error,
+            "Mailquilt couldn’t retry that provider webhook. Try again."
+          ),
+        });
+      },
+      onSuccess: () => {
+        retryProblem.clear();
+        toasts.add({
+          title: "Re-queued provider webhook",
+        });
+      },
+    });
+  };
 
   const providerItems = useMemo(
     () =>
@@ -1746,18 +1768,6 @@ const ProviderWebhooksView = ({
           </LabeledSelect>
         </div>
       </div>
-
-      {retry.isError ? (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={webhookErrorMessage(
-            retry.error,
-            "Mailquilt couldn’t retry that provider webhook. Try again."
-          )}
-          variant="error"
-        />
-      ) : null}
 
       {page.deliveries.length === 0 ? (
         <TableRegion label="Incoming provider webhooks">
@@ -1865,15 +1875,9 @@ const ProviderWebhooksView = ({
                               busy={retryingThis}
                               busyLabel="Retrying…"
                               className="h-8"
-                              onClick={() => {
-                                retry.mutate(delivery.id, {
-                                  onSuccess: () => {
-                                    toasts.add({
-                                      title: "Re-queued provider webhook",
-                                    });
-                                  },
-                                });
-                              }}
+                              onClick={() =>
+                                handleRetryProviderWebhook(delivery.id)
+                              }
                               size="sm"
                               type="button"
                               variant="secondary"
@@ -1954,15 +1958,7 @@ const ProviderWebhooksView = ({
                         busy={retryingThis}
                         busyLabel="Retrying…"
                         className="h-10 w-full justify-center text-base max-sm:h-11 pointer-coarse:h-11"
-                        onClick={() => {
-                          retry.mutate(delivery.id, {
-                            onSuccess: () => {
-                              toasts.add({
-                                title: "Re-queued provider webhook",
-                              });
-                            },
-                          });
-                        }}
+                        onClick={() => handleRetryProviderWebhook(delivery.id)}
                         size="sm"
                         type="button"
                         variant="secondary"
@@ -2068,6 +2064,12 @@ const FailedJobsView = ({
   const query = useFailedJobs(organization.id, true);
   const retry = useRetryFailedJob(organization.id);
   const toasts = useConfirmationToast();
+
+  const retryProblem = useProblemToast(
+    `failed-job-retry-${organization.id}`,
+    organization.id
+  );
+
   const reasonIdPrefix = useId();
   const resumeDialog = useDialog();
   const resumeTriggerRef = useRef<HTMLElement | null>(null);
@@ -2076,10 +2078,23 @@ const FailedJobsView = ({
     useState<FailedJobSummary | null>(null);
 
   const runRetry = (job: FailedJobSummary, closeDialogOnSuccess = false) => {
+    retryProblem.clear();
     retry.mutate(
       { id: job.id, kind: job.kind },
       {
+        onError: (error) => {
+          if (!closeDialogOnSuccess) {
+            retryProblem.show({
+              title: webhookErrorMessage(
+                error,
+                "Mailquilt couldn’t retry that job. Check its details and try again."
+              ),
+            });
+          }
+        },
         onSuccess: (res) => {
+          retryProblem.clear();
+
           if (closeDialogOnSuccess) {
             resumeDialog.handleOpenChange(false);
           }
@@ -2118,18 +2133,6 @@ const FailedJobsView = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {retry.isError && !resumeDialog.open ? (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={webhookErrorMessage(
-            retry.error,
-            "Mailquilt couldn’t retry that job. Check its details and try again."
-          )}
-          variant="error"
-        />
-      ) : null}
-
       {jobs.length === 0 ? (
         <TableRegion label="Failed jobs">
           <EmptyState
@@ -2198,6 +2201,7 @@ const FailedJobsView = ({
 
                           if (requiresAutoPauseConfirm) {
                             resumeTriggerRef.current = event.currentTarget;
+                            retryProblem.clear();
                             retry.reset();
                             setConfirmingCampaignJob(job);
                             resumeDialog.setOpen(true);

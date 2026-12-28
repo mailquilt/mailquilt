@@ -57,7 +57,7 @@ describe("Pending invitations home section", () => {
     ).resolves.toBeDefined();
   });
 
-  it("shows an error banner when accepting an expired pending invitation fails", async () => {
+  it("shows a problem toast when accepting an expired pending invitation fails", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([])),
       http.post(`*/api/invitations/pending/${PENDING_INVITE.id}/accept`, () =>
@@ -84,5 +84,6 @@ describe("Pending invitations home section", () => {
     await expect(
       screen.findByText("This invitation has expired or been revoked.")
     ).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

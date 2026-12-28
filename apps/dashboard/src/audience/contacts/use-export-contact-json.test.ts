@@ -1,6 +1,6 @@
 import { Toasty } from "@cloudflare/kumo";
 import { ContactIdSchema } from "@repo/domain";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { createElement } from "react";
 import type { ReactNode } from "react";
@@ -17,7 +17,7 @@ const wrapper = ({ children }: { readonly children: ReactNode }) =>
   createElement(Toasty, null, children);
 
 describe(useExportContactJson, () => {
-  it("notifies session signal on 401 SignInRequired and sets error message", async () => {
+  it("notifies session signal on 401 SignInRequired and shows a problem toast", async () => {
     let notified = false;
 
     const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
@@ -41,9 +41,15 @@ describe(useExportContactJson, () => {
     });
 
     expect(notified).toBeTruthy();
-    expect(result.current.error).toBe(
-      "You’ve been signed out. Sign in again to export contact data."
-    );
+    await expect(
+      screen.findByText("Couldn’t export contact data")
+    ).resolves.toBeDefined();
+    await expect(
+      screen.findByText(
+        "You’ve been signed out. Sign in again to export contact data."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(result.current.busy).toBeFalsy();
 
     unsubscribe?.();

@@ -878,7 +878,7 @@ describe("Contact detail page", () => {
     });
   });
 
-  it("downloads GDPR JSON from the header menu and surfaces an error banner when export fails", async () => {
+  it("downloads GDPR JSON from the header menu and surfaces a problem toast when export fails", async () => {
     let failExport = true;
     let exportRequests = 0;
 
@@ -932,15 +932,11 @@ describe("Contact detail page", () => {
         screen.getByRole("button", { name: "More contact actions" })
       );
 
-      const exportMenuItem = await screen.findByRole("menuitem", {
-        name: "Export data (JSON)",
-      });
-
-      fireEvent.click(exportMenuItem);
-
-      await expect(
-        screen.findByText("Couldn’t export contact data")
-      ).resolves.toBeTruthy();
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Export data (JSON)" })
+      );
+      await screen.findByText("Couldn’t export contact data");
+      expect(screen.queryByRole("alert")).toBeNull();
 
       failExport = false;
       fireEvent.click(screen.getByRole("tab", { name: /Consent/u }));

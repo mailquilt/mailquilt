@@ -748,9 +748,9 @@ describe("Instance settings", () => {
 
   it("lists organizations and lets an instance admin suspend and unsuspend them", async () => {
     let suspendPayload: unknown;
-    let unsuspended = false;
+    let unsuspendCalls = 0;
 
-    const activeOrg = {
+    const org = {
       createdAt: "2026-12-01T10:00:00.000Z",
       id: "org_01h455vb4pex5vsknk084sn02q",
       name: "Fernhill Coffee",
@@ -760,60 +760,61 @@ describe("Instance settings", () => {
       trackingDomain: "track.fernhillcoffee.com",
     };
 
-    const suspendedOrg = {
-      ...activeOrg,
-      suspendedAt: "2026-12-04T10:00:00.000Z",
-      suspendedReason: "High spam complaint rate",
-    };
+    const orgUrl = `*/api/instance/organizations/${org.id}`;
 
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
     server.use(
-      http.get("*/api/instance/organizations", () =>
-        HttpResponse.json([activeOrg])
-      ),
-      http.post(
-        `*/api/instance/organizations/${activeOrg.id}/suspend`,
-        async ({ request }) => {
-          suspendPayload = await request.json();
+      http.get("*/api/instance/organizations", () => HttpResponse.json([org])),
+      http.post(`${orgUrl}/suspend`, async ({ request }) => {
+        suspendPayload = await request.json();
 
-          return HttpResponse.json(suspendedOrg);
-        }
-      ),
-      http.post(
-        `*/api/instance/organizations/${activeOrg.id}/unsuspend`,
-        () => {
-          unsuspended = true;
+        return HttpResponse.json({
+          ...org,
+          suspendedAt: "2026-12-04T10:00:00.000Z",
+          suspendedReason: "High spam complaint rate",
+        });
+      }),
+      http.post(`${orgUrl}/unsuspend`, () => {
+        unsuspendCalls += 1;
 
-          return HttpResponse.json(activeOrg);
-        }
-      )
+        return unsuspendCalls === 1
+          ? HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+          : HttpResponse.json(org);
+      })
     );
 
     renderPage();
+    await screen.findByText("Fernhill Coffee");
 
-    await expect(screen.findByText("Fernhill Coffee")).resolves.toBeDefined();
+    const suspendBtn = screen.getByRole("button", {
+      name: "Suspend Fernhill Coffee",
+    });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Suspend Fernhill Coffee" })
-    );
+    fireEvent.click(suspendBtn);
     fireEvent.change(await screen.findByLabelText("Suspension reason"), {
       target: { value: "High spam complaint rate" },
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Suspend organization" })
     );
-
     await screen.findByText("Suspended");
-    expect(suspendPayload).toStrictEqual({
-      reason: "High spam complaint rate",
+
+    const unsuspendBtn = screen.getByRole("button", {
+      name: "Unsuspend Fernhill Coffee",
     });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Unsuspend Fernhill Coffee" })
+    fireEvent.click(unsuspendBtn);
+    await screen.findByText(
+      "Mailquilt couldn’t unsuspend that organization. Check your connection, then try again."
     );
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(unsuspendBtn);
     await screen.findByRole("button", { name: "Suspend Fernhill Coffee" });
-    expect(unsuspended).toBeTruthy();
-    expect(screen.queryByText("Suspended")).toBeNull();
+    expect([
+      suspendPayload,
+      unsuspendCalls,
+      screen.queryByText("Suspended"),
+    ]).toStrictEqual([{ reason: "High spam complaint rate" }, 2, null]);
   });
 
   it("shows an error when saving who can sign up fails", async () => {

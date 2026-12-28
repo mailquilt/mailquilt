@@ -541,6 +541,7 @@ describe("Account security page", () => {
         "Mailquilt couldn’t revoke that session. Check your connection, then try again."
       )
     ).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Revoke other sessions" })

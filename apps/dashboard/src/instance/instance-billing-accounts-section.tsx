@@ -34,7 +34,7 @@ import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useInstanceBillingAccounts,
   useSetBillingAccountBeta,
@@ -537,8 +537,8 @@ const BillingAccountRow = ({
   readonly account: InstanceBillingAccount;
   readonly isExpanded: boolean;
   readonly manageButtonRef: (node: HTMLButtonElement | null) => void;
-  readonly onApproveError: (accountId: BillingAccountId, error: Error) => void;
-  readonly onApproveStart: (accountId: BillingAccountId) => void;
+  readonly onApproveError: () => void;
+  readonly onApproveStart: () => void;
   readonly onCloseEditor: () => void;
   readonly onRequestEndBeta: (trigger: HTMLElement | null) => void;
   readonly onRequestRevoke: (trigger: HTMLElement | null) => void;
@@ -547,6 +547,12 @@ const BillingAccountRow = ({
 }) => {
   const verify = useSetBillingAccountHighVolumeVerification();
   const toasts = useConfirmationToast();
+
+  const verifyProblem = useProblemToast(
+    `billing-account-verify-${account.id}`,
+    account.highVolumeVerifiedAt !== null
+  );
+
   const editorId = `billing-account-editor-${account.id}`;
   const switchId = `billing-account-hv-${account.id}`;
   const label = accountPrimaryLabel(account);
@@ -600,7 +606,8 @@ const BillingAccountRow = ({
                   return;
                 }
 
-                onApproveStart(account.id);
+                verifyProblem.clear();
+                onApproveStart();
                 verify.mutate(
                   {
                     billingAccountId: account.id,
@@ -608,9 +615,17 @@ const BillingAccountRow = ({
                   },
                   {
                     onError: (error) => {
-                      onApproveError(account.id, error);
+                      onApproveError();
+                      verifyProblem.show({
+                        description: instanceBillingErrorMessage(
+                          error,
+                          "Mailquilt couldn’t update high-volume verification. Check your connection, then try again."
+                        ),
+                        title: `Couldn’t verify ${label}`,
+                      });
                     },
                     onSuccess: () => {
+                      verifyProblem.clear();
                       toasts.add({
                         title: `Approved >10M volume for ${label}`,
                       });
@@ -683,10 +698,6 @@ export const InstanceBillingAccountsSection = () => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<BillingAccountId | null>(null);
-
-  const [verifyErrors, setVerifyErrors] = useState(
-    () => new Map<string, Error>()
-  );
 
   const [endBetaTarget, setEndBetaTarget] =
     useState<InstanceBillingAccount | null>(null);
@@ -899,19 +910,6 @@ export const InstanceBillingAccountsSection = () => {
           </div>
         </div>
 
-        {[...verifyErrors.entries()].map(([accountId, error]) => (
-          <Banner
-            icon={<WarningCircleIcon />}
-            key={accountId}
-            role="alert"
-            title={instanceBillingErrorMessage(
-              error,
-              "Mailquilt couldn’t update high-volume verification. Check your connection, then try again."
-            )}
-            variant="error"
-          />
-        ))}
-
         {filtered.length === 0 ? (
           <TableRegion bordered label="Billing accounts">
             <EmptyState
@@ -947,27 +945,10 @@ export const InstanceBillingAccountsSection = () => {
                     manageButtonRef={(node) => {
                       manageButtonRefs.current.set(account.id, node);
                     }}
-                    onApproveError={(accountId, error) => {
+                    onApproveError={() => {
                       focusSearchWhenBelowRef.current = null;
-                      setVerifyErrors((current) => {
-                        const updated = new Map(current);
-                        updated.set(accountId, error);
-
-                        return updated;
-                      });
                     }}
-                    onApproveStart={(accountId) => {
-                      setVerifyErrors((current) => {
-                        if (!current.has(accountId)) {
-                          return current;
-                        }
-
-                        const updated = new Map(current);
-                        updated.delete(accountId);
-
-                        return updated;
-                      });
-
+                    onApproveStart={() => {
                       focusSearchWhenBelowRef.current =
                         statusFilter === "verification_requested" ||
                         normalizedQuery !== ""

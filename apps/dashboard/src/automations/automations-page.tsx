@@ -55,7 +55,7 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../layout/table-region.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { AutomationBlueprintsDialog } from "./automation-blueprints-dialog.tsx";
 import { TRIGGER_KIND_LABELS } from "./automation-dag.ts";
@@ -1241,6 +1241,11 @@ export const AutomationsPage = ({
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
 
+  const actionProblem = useProblemToast(
+    `automation-row-action-${organization.id}`,
+    organization.id
+  );
+
   const automations = useAutomations(organization.id);
   const lists = useLists(organization.id);
   const tags = useTags(organization.id);
@@ -1253,7 +1258,6 @@ export const AutomationsPage = ({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchText, setSearchText] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const [busyActionIds, setBusyActionIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -1372,15 +1376,18 @@ export const AutomationsPage = ({
       return;
     }
 
-    setActionError(null);
+    actionProblem.clear();
     void runRowMutation({
       action: async () => {
         await pause.mutateAsync(item.id);
       },
       clearBusy: () => clearRowBusy(item.id),
       fallbackError: `Mailquilt couldn’t pause ${item.name}. Try again.`,
-      onError: setActionError,
+      onError: (message) => {
+        actionProblem.show({ title: message });
+      },
       onSuccess: () => {
+        actionProblem.clear();
         toasts.add({ title: `Paused ${item.name}` });
       },
     });
@@ -1391,15 +1398,18 @@ export const AutomationsPage = ({
       return;
     }
 
-    setActionError(null);
+    actionProblem.clear();
     void runRowMutation({
       action: async () => {
         await resume.mutateAsync(item.id);
       },
       clearBusy: () => clearRowBusy(item.id),
       fallbackError: `Mailquilt couldn’t resume ${item.name}. Try again.`,
-      onError: setActionError,
+      onError: (message) => {
+        actionProblem.show({ title: message });
+      },
       onSuccess: () => {
+        actionProblem.clear();
         toasts.add({ title: `Resumed ${item.name}` });
       },
     });
@@ -1509,16 +1519,6 @@ export const AutomationsPage = ({
     return (
       <>
         {supportingFailureBanner}
-        {actionError === null ? null : (
-          <div className="mb-3">
-            <Banner
-              icon={<WarningCircleIcon />}
-              role="alert"
-              title={actionError}
-              variant="error"
-            />
-          </div>
-        )}
 
         <Toolbar>
           <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-60">

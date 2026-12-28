@@ -594,8 +594,12 @@ describe("Organization settings tabs (Direction A)", () => {
       name: "Revoke invite for invitee@example.com",
     });
 
+    const inviteErr =
+      "Mailquilt couldn’t update that invitation. Check your connection, then try again.";
+
     fireEvent.click(revokeButton);
-    await expect(screen.findByRole("alert")).resolves.toBeDefined();
+    await screen.findByText(inviteErr);
+    const alertOnRevokeError = screen.queryByRole("alert") !== null;
 
     fireEvent.click(
       screen.getByRole("button", {
@@ -603,23 +607,16 @@ describe("Organization settings tabs (Direction A)", () => {
       })
     );
 
-    await expect(
-      screen.findByText("Resent invitation to invitee@example.com")
-    ).resolves.toBeDefined();
-    expect(screen.queryByRole("alert")).toBeNull();
+    await screen.findByText("Resent invitation to invitee@example.com");
+    expect({
+      alertOnRevokeError,
+      staleToastCleared: screen.queryByText(inviteErr) === null,
+    }).toStrictEqual({ alertOnRevokeError: false, staleToastCleared: true });
 
     shouldFailRevoke = false;
-
-    const revokeAgain = screen.getByRole("button", {
-      name: "Revoke invite for invitee@example.com",
-    });
-
-    revokeAgain.focus();
-    fireEvent.click(revokeAgain);
-
-    await expect(
-      screen.findByText("Revoked invitation to invitee@example.com")
-    ).resolves.toBeDefined();
+    revokeButton.focus();
+    fireEvent.click(revokeButton);
+    await screen.findByText("Revoked invitation to invitee@example.com");
     expect(document.activeElement?.textContent).toContain(
       "Pending invitations"
     );
@@ -1190,10 +1187,6 @@ describe("Organization settings tabs (Direction A)", () => {
     cleanup();
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
-        HttpResponse.json([])
-      ),
       http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
         HttpResponse.json([pendingInvite])
       ),
@@ -1218,6 +1211,7 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect(
       screen.findByText("Only an organization owner can manage members.")
     ).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps LoadFailed mounted and focused without flashing stale rows when retrying a failed Security log page", async () => {

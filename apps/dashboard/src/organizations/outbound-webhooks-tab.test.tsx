@@ -599,4 +599,175 @@ describe(OutboundWebhooksTab, () => {
       providerHasToggle: true,
     });
   });
+
+  it("surfaces row-action failures as problem toasts without inline alert banners across all four sub-views", async () => {
+    const endpointId = "owh_01h455vb4pex5vsknk084sn02q";
+
+    const delivery = {
+      ...makeTestOutboundDelivery(1),
+      deliveredAt: null,
+      errorMessage: "HTTP 503",
+      failedAt: NOW_ISO,
+      httpStatus: 503,
+      status: "failed",
+    };
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(WEBHOOKS_URL, () =>
+        HttpResponse.json([
+          {
+            createdAt: NOW_ISO,
+            description: "CRM sync",
+            enabled: true,
+            events: ["contact.created"],
+            id: endpointId,
+            lastDeliveredAt: NOW_ISO,
+            lastDeliveryStatus: "delivered",
+            updatedAt: NOW_ISO,
+            url: "https://hooks.fernhill.example/mailquilt",
+          },
+        ])
+      ),
+      http.put(`${WEBHOOKS_URL}/${endpointId}`, () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.post(`${WEBHOOKS_URL}/${endpointId}/test`, () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.get(`${WEBHOOKS_URL}/deliveries`, () =>
+        HttpResponse.json({
+          deliveries: [delivery],
+          nextCursor: null,
+          prevCursor: null,
+          total: 1,
+          totalCapped: false,
+        })
+      ),
+      http.post(`${WEBHOOKS_URL}/deliveries/${delivery.id}/retry`, () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.get(
+        `*/api/organizations/${ADMIN_ORG.id}/operations/incoming-webhooks`,
+        () =>
+          HttpResponse.json({
+            deliveries: [
+              {
+                detail: "Temporary timeout",
+                eventCount: 1,
+                httpStatus: 503,
+                id: "pwd_01h455vb4pex5vsknk084sn02q",
+                processedAt: NOW_ISO,
+                provider: "ses",
+                providerConnectionId: "pcn_01h455vb4pex5vsknk084sn02q",
+                providerConnectionName: "Amazon SES",
+                receivedAt: NOW_ISO,
+                retryable: true,
+                status: "failed",
+              },
+            ],
+            nextCursor: null,
+            prevCursor: null,
+            total: 1,
+            totalCapped: false,
+          })
+      ),
+      http.post(
+        `*/api/organizations/${ADMIN_ORG.id}/operations/incoming-webhooks/pwd_01h455vb4pex5vsknk084sn02q/retry`,
+        () => HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.get(FAILED_JOBS_URL, () =>
+        HttpResponse.json({
+          jobs: [
+            {
+              detail: "Endpoint answered with HTTP 503.",
+              id: "owd_01h455vb4pex5vsknk084sn02r",
+              kind: "outbound_webhook_delivery",
+              nonRetryableReason: null,
+              occurredAt: NOW_ISO,
+              retryable: true,
+              status: "failed",
+              title: "campaign.paused to https://ops.fernhill.example/alerts",
+            },
+          ],
+        })
+      ),
+      http.post(RETRY_JOB_URL, () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    renderWithOrganizations(<OutboundWebhooksTab organization={ADMIN_ORG} />);
+
+    fireEvent.click(
+      await screen.findByRole("switch", {
+        name: "Enable https://hooks.fernhill.example/mailquilt",
+      })
+    );
+    await screen.findByText(
+      "Mailquilt couldn’t update that endpoint. Try again."
+    );
+    const toggleHadAlert = screen.queryByRole("alert") !== null;
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Send test to https://hooks.fernhill.example/mailquilt",
+      })
+    );
+    await screen.findByText(
+      "Mailquilt couldn’t queue the test ping. Try again."
+    );
+    const sendTestHadAlert = screen.queryByRole("alert") !== null;
+
+    fireEvent.click(screen.getByRole("tab", { name: /Outbound deliveries/u }));
+
+    const [deliveryRetry] = await screen.findAllByRole("button", {
+      name: "Retry",
+    });
+
+    if (deliveryRetry !== undefined) {
+      fireEvent.click(deliveryRetry);
+    }
+
+    await screen.findByText(
+      "Mailquilt couldn’t retry that delivery. Try again."
+    );
+    const deliveryHadAlert = screen.queryByRole("alert") !== null;
+
+    fireEvent.click(screen.getByRole("tab", { name: /Provider/u }));
+
+    const [providerRetry] = await screen.findAllByRole("button", {
+      name: "Retry",
+    });
+
+    if (providerRetry !== undefined) {
+      fireEvent.click(providerRetry);
+    }
+
+    await screen.findByText(
+      "Mailquilt couldn’t retry that provider webhook. Try again."
+    );
+    const providerHadAlert = screen.queryByRole("alert") !== null;
+
+    fireEvent.click(screen.getByRole("tab", { name: /Failed/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await screen.findByText(
+      "Mailquilt couldn’t retry that job. Check its details and try again."
+    );
+    const failedJobHadAlert = screen.queryByRole("alert") !== null;
+
+    expect({
+      deliveryHadAlert,
+      failedJobHadAlert,
+      providerHadAlert,
+      sendTestHadAlert,
+      toggleHadAlert,
+    }).toStrictEqual({
+      deliveryHadAlert: false,
+      failedJobHadAlert: false,
+      providerHadAlert: false,
+      sendTestHadAlert: false,
+      toggleHadAlert: false,
+    });
+  });
 });
