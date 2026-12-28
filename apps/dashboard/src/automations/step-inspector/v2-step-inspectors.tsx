@@ -1181,7 +1181,7 @@ const GoalConditionRow = ({
         {!readOnly && canRemove ? (
           <Button
             aria-label={`Remove goal event ${index + 1}`}
-            className="justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
+            className="size-6.5 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
             onClick={onRemove}
             size="sm"
             type="button"
