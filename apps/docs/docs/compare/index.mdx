@@ -1,19 +1,19 @@
 ---
 title: Compare Mailquilt
-description: Factual, side-by-side comparisons of Mailquilt v0.9.0 against listmonk, Mautic, Mailchimp, Klaviyo, Kit, Beehiiv, Notifuse, Plunk, and useSend.
+description: Factual, side-by-side comparisons of Mailquilt v0.10.0 against listmonk, Mautic, Mailchimp, Klaviyo, Kit, Beehiiv, Notifuse, Plunk, and useSend.
 sidebar:
   label: Overview
 ---
 
-Every comparison below is grounded in **Mailquilt `v0.9.0`** as it ships today—clearly separating shipped capabilities from planned roadmap work—and states plainly where each alternative is the stronger choice.
+Every comparison below is grounded in **Mailquilt `v0.10.0`** as it ships today—clearly separating shipped capabilities from planned roadmap work—and states plainly where each alternative is the stronger choice.
 
-Mailquilt is an **AGPL-3.0** email platform for Campaigns, Automations, and Transactional Messages that runs on Docker and PostgreSQL (or on Mailquilt Cloud with flat capacity pricing) and sends through your own **Amazon SES, Mailgun, Postmark, SendGrid, or SMTP** Provider Connection.
+Mailquilt is an **AGPL-3.0** email platform for Campaigns, Automations, and Transactional Messages that runs on Docker and PostgreSQL (or on Mailquilt Cloud with flat capacity pricing) and sends through your own **Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP** Provider Connection.
 
 ## At-a-glance comparison
 
 | Platform | License / Model | Sending infrastructure | Pricing model | Visual automations | Managed Cloud |
 | --- | --- | --- | --- | --- | --- |
-| **Mailquilt (`v0.9.0`)** | **AGPL-3.0** core + Cloud | BYO (SES, Mailgun, Postmark, SendGrid, SMTP) | Flat send-volume tiers ($19–$249/mo), unlimited Contacts, $0 self-hosted | Yes (acyclic DAG, `wait_for_event`, Exit Goals, A/B split) | Yes (EU) |
+| **Mailquilt (`v0.10.0`)** | **AGPL-3.0** core + Cloud | BYO (SES, Lettermint, Mailgun, Postmark, SendGrid, SMTP) | Flat send-volume tiers ($19–$249/mo), unlimited Contacts, $0 self-hosted | Yes (acyclic DAG, `wait_for_event`, Exit Goals, A/B split) | Yes (EU) |
 | **[listmonk](/compare/listmonk)** | AGPL-3.0 | BYO SMTP / webhooks | Free self-hosted only | No built-in visual workflow builder | No official Cloud |
 | **[Mautic](/compare/mautic)** | GPL-3.0 | BYO SMTP / transport plugins | Free self-hosted (paid third-party hosts) | Yes (Campaign Builder) | Third-party / agency hosts |
 | **[Mailchimp](/compare/mailchimp)** | Proprietary SaaS | Managed by Mailchimp | Per-Contact tiers + send limits | Yes (Customer Journeys) | Cloud only |
@@ -78,4 +78,4 @@ Mailquilt is an **AGPL-3.0** email platform for Campaigns, Automations, and Tran
 
 ## Notes on accuracy
 
-Vendor pricing, free tiers, and feature sets change frequently. We describe structural differences (pricing axis, license, sending architecture, and shipped capabilities) rather than speculative projections. If a Mailquilt capability is on the [public roadmap](https://mailquilt.com/roadmap) rather than shipped in `v0.9.0`, every page calls that out explicitly.
+Vendor pricing, free tiers, and feature sets change frequently. We describe structural differences (pricing axis, license, sending architecture, and shipped capabilities) rather than speculative projections. If a Mailquilt capability is on the [public roadmap](https://mailquilt.com/roadmap) rather than shipped in `v0.10.0`, every page calls that out explicitly.

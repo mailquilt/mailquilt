@@ -174,7 +174,7 @@ jobs:
           cli_pkg_version="$(bun -e 'console.log((await Bun.file("packages/cli/package.json").json()).version)')"
           sdk_pkg_version="$(bun -e 'console.log((await Bun.file("packages/sdk/package.json").json()).version)')"
           if [ "$cli_pkg_version" != "$expected_version" ] || [ "$sdk_pkg_version" != "$expected_version" ]; then
-            echo "Package versions (@mailquilt/cli=${cli_pkg_version}, @mailquilt/sdk=${sdk_pkg_version}) do not match release tag (${expected_version})" >&2
+            echo "Package versions (mailquilt=${cli_pkg_version}, @mailquilt/sdk=${sdk_pkg_version}) do not match release tag (${expected_version})" >&2
             exit 1
           fi
 
@@ -470,13 +470,29 @@ jobs:
           - \`linux/amd64\`: \`${IMAGE}@${AOT_AMD64_DIGEST}\`
           - \`linux/arm64\`: \`${IMAGE}@${AOT_ARM64_DIGEST}\`
 
-          ### Mailquilt CLI (standalone binaries)
+          ### Mailquilt CLI
+
+          \`\`\`sh
+          # npm / npx (Node 20+ or Bun)
+          npm install -g mailquilt@${RELEASE_TAG#v}
+
+          # Standalone binary (macOS & Linux, SHA-256 verified)
+          MAILQUILT_CLI_VERSION=${RELEASE_TAG} curl -fsSL https://mailquilt.com/install.sh | sh
+          \`\`\`
+
+          Standalone binaries:
 
           - \`mailquilt-cli-${RELEASE_TAG}-linux-x64\`
           - \`mailquilt-cli-${RELEASE_TAG}-linux-arm64\`
           - \`mailquilt-cli-${RELEASE_TAG}-darwin-arm64\`
           - \`mailquilt-cli-${RELEASE_TAG}-darwin-x64\`
           - \`mailquilt-cli-${RELEASE_TAG}-windows-x64.exe\`
+
+          ### TypeScript SDK (npm)
+
+          \`\`\`sh
+          npm install @mailquilt/sdk@${RELEASE_TAG#v}
+          \`\`\`
 
           ### Verify image signature
 
@@ -529,3 +545,70 @@ jobs:
               --notes-file "$notes_file" \
               "${prerelease_flag[@]}"
           fi
+
+  publish-npm:
+    name: Publish @mailquilt/sdk and mailquilt CLI to npm
+    needs: [release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build and verify @mailquilt/sdk and mailquilt CLI
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          expected_version="${RELEASE_TAG#v}"
+          sdk_version="$(bun -e 'console.log((await Bun.file("packages/sdk/package.json").json()).version)')"
+          cli_version="$(bun -e 'console.log((await Bun.file("packages/cli/package.json").json()).version)')"
+          if [ "$sdk_version" != "$expected_version" ] || [ "$cli_version" != "$expected_version" ]; then
+            echo "Package versions (@mailquilt/sdk=${sdk_version}, mailquilt=${cli_version}) do not match release tag (${expected_version})" >&2
+            exit 1
+          fi
+          bun --filter @mailquilt/sdk test
+          bun --filter mailquilt build
+          bun --filter mailquilt test
+          node packages/cli/dist/mailquilt.mjs --version
+
+      - name: Publish packages via npm Trusted Publishing (OIDC)
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          expected_version="${RELEASE_TAG#v}"
+          dist_tag="latest"
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            dist_tag="next"
+          fi
+          npm --version
+
+          publish_pkg() {
+            local dir="$1"
+            local name="$2"
+            if npm view "${name}@${expected_version}" version >/dev/null 2>&1; then
+              echo "${name}@${expected_version} is already published on npm; skipping."
+              return 0
+            fi
+            (cd "$dir" && npm publish --provenance --access public --tag "$dist_tag")
+          }
+
+          publish_pkg packages/sdk "@mailquilt/sdk"
+          publish_pkg packages/cli "mailquilt"

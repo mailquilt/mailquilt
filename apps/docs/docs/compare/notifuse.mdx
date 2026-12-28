@@ -1,17 +1,17 @@
 ---
 title: Mailquilt vs Notifuse
-description: Honest side-by-side comparison of Mailquilt v0.9.0 and Notifuse covering AGPL-3.0 vs. BSL-1.1 licensing, Cloud pricing (flat send volume vs. active contacts), workspaces, and deliverability guardrails.
+description: Honest side-by-side comparison of Mailquilt v0.10.0 and Notifuse covering AGPL-3.0 vs. BSL-1.1 licensing, Cloud pricing (flat send volume vs. active contacts), workspaces, and deliverability guardrails.
 ---
 
 **Notifuse** and **Mailquilt** solve a very similar problem: modern newsletters, visual templates, automations, and transactional email on top of your own sending Provider (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP), available both self-hosted on Docker + PostgreSQL and on a managed Cloud. The biggest differences are **licensing** (Mailquilt’s core is permanently OSI-approved **AGPL-3.0**, whereas Notifuse moved to source-available **BSL-1.1** starting at v40), **Cloud pricing structure** (Mailquilt prices by flat monthly send volume with unlimited Contacts, whereas Notifuse Cloud prices by 30-day active contacts), and **deliverability guardrails**.
 
 ## Feature comparison
 
-| Area | Mailquilt (`v0.9.0`) | Notifuse |
+| Area | Mailquilt (`v0.10.0`) | Notifuse |
 | --- | --- | --- |
 | **License** | **AGPL-3.0** core (permanent public pledge; optional `ee/` governance planned in Phase 4) | **BSL-1.1** (source-available from v40.0; converts to AGPL-3.0 four years after each release; free self-host up to 3 workspaces, paid license key for extra workspaces/SSO/audit logs) |
 | **Runtime & database** | Docker (Bun 1.5) + PostgreSQL (`pg-boss` queue, optional Redis/PgBouncer) | Docker (Go/Node stack) + PostgreSQL |
-| **Sending providers** | Native Amazon SES (1-click CloudFormation), Mailgun, Postmark, SendGrid, plus SMTP (with IMAP bounce polling + feedback webhook) | Bring your own Provider (SES, Mailgun, Postmark, SendGrid, Mailjet, SMTP) |
+| **Sending providers** | Native Amazon SES (1-click CloudFormation), EU-sovereign Lettermint, Mailgun, Postmark, SendGrid, plus SMTP (with IMAP bounce polling + feedback webhook) | Bring your own Provider (SES, Mailgun, Postmark, SendGrid, Mailjet, SMTP) |
 | **Cloud pricing model** | Flat send-volume tiers with **unlimited Contacts** ($19/mo 100k, $49/mo 1M, $149/mo Agency 5M pool / 5 Orgs, $249/mo Scale 10M) | Priced by **30-day active contacts** (e.g., Lite $16/mo for 2,500 active, Starter $39/mo for 10k active, Pro $99/mo for 25k active, Business $249/mo for 50k active) with unlimited sends |
 | **Self-hosted workspace / Org limits** | **Unlimited Organizations** on self-hosted AGPL-3.0 with no license key | Free self-hosted tier caps at **3 workspaces** (paid license key unlocks more) |
 | **Email editor** | Visual block editor, MJML, raw HTML, starter gallery, 102 KiB Gmail clip meter, Apple Intelligence lint | Visual MJML/drag-and-drop template studio and HTML |

@@ -203,12 +203,13 @@ const buildAgentContext = () => ({
       type: "boolean",
     },
   ],
+  distribution: "https://github.com/mailquilt/mailquilt/releases",
   name: "mailquilt",
   outputContract: {
     errors: "stderr",
     structuredOutput: "stdout (--json; always JSON for agent-context)",
   },
-  packageName: "@mailquilt/cli",
+  packageName: "mailquilt",
   safetyRules: [
     "Always pass --json when parsing command output programmatically.",
     "Run `mailquilt templates push --dry-run --json` before mutating remote templates.",

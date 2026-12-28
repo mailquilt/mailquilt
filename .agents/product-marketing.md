@@ -45,7 +45,7 @@ Check `ROADMAP.md` and `apps/docs/src/facts.ts` before quoting capabilities. Nev
 
 ### Shipped vs. planned snapshot
 
-- **Shipped (`v0.1.0` – `v0.9.0`, plus Wave 2 on `main` ahead of `v0.10.0`):**
+- **Shipped (`v0.1.0` – `v0.10.0`):**
   - Native Amazon SES (CloudFormation/IAM/STS + SNS), EU-sovereign Lettermint (Broadcast + Transactional routes), Mailgun, Postmark, SendGrid, and SMTP (with transactional-only guidance for Cloudflare Email, Resend, and Brevo presets).
   - Live DKIM/DMARC send gate, SPF bulk checks, `List-Id` headers, Sample-first sending, `2.0%` hard-bounce / `0.08%` complaint auto-pause, per-mailbox-provider deliverability breakdown (Gmail, Outlook, Yahoo, Apple, Other), SES health polling and bounce-loop preflight, progressive multi-day warm-up ramps, and per-event NHI bot-click filtering (Verified Human CTR).
   - Visual (`@mailquilt/editor`), Markdown, MJML, and HTML Templates; Template Draft/Published versioning and rollback; Brand Kit; Saved Reusable Blocks; Preflight Checker; Auto UTM tagging; 256 KiB HTML limit and 102 KiB post-tracking Gmail clip meter; Apple Intelligence opening lint; 50 recipient locales (4 RTL) and customizable legal footer (`§ 5 DDG`).

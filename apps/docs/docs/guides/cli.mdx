@@ -3,7 +3,15 @@ title: Mailquilt CLI
 description: Use the single-binary mailquilt CLI for GitOps Template pull/push with optimistic revision locking, local webhook forwarding and signing, and coding-agent JSON discovery.
 ---
 
-The official **Mailquilt CLI** (`@mailquilt/cli`, binary `mailquilt`) is a zero-dependency Bun 1.5 command-line tool that compiles to a standalone native executable. Use it to version-control Templates in Git, test webhooks locally with HMAC-SHA256 verification, and expose a structured command schema to terminal coding agents.
+The official **Mailquilt CLI** (`mailquilt`) is a zero-dependency command-line tool available via npm (`Node 20+` or `Bun`), a one-line macOS/Linux installer script, or signed standalone native executables on GitHub Releases. Use it to version-control Templates in Git, test webhooks locally with HMAC-SHA256 verification, and expose a structured command schema to terminal coding agents.
+
+<Callout type="note" title="Platform CLI vs. @mailquilt/editor-cli">
+  Install `mailquilt` (this page) to talk to a Mailquilt server (`templates
+  pull`/`push`, `webhooks listen`, `agent-context`). If you are looking for the
+  MIT local visual editor and offline template renderer, use
+  [`@mailquilt/editor-cli`](https://editor.mailquilt.com/docs/cli-and-mcp)
+  (`mailquilt-editor`).
+</Callout>
 
 ## Prerequisites
 
@@ -15,14 +23,41 @@ The official **Mailquilt CLI** (`@mailquilt/cli`, binary `mailquilt`) is a zero-
 
 ## Installing or building the CLI
 
-Download a signed standalone binary for Linux (`x64`/`arm64`), macOS (`arm64`/`x64`), or Windows (`x64`) from [GitHub Releases](https://github.com/mailquilt/mailquilt/releases), verify it against `SHA256SUMS` / Cosign `.sigstore.json`, or build locally from the monorepo workspace:
+### Option 1: npm / npx / bunx (Node 20+ or Bun)
+
+```bash
+npm install -g mailquilt
+# or run without installing globally
+npx mailquilt --version
+```
+
+### Option 2: Standalone native binary (macOS & Linux, no Node or Bun required)
+
+The official installer downloads the release binary for your OS/architecture and verifies its SHA-256 checksum against `SHA256SUMS` before installing to `~/.local/bin/mailquilt` (override with `MAILQUILT_INSTALL_DIR` or `MAILQUILT_CLI_VERSION`):
+
+```bash
+curl -fsSL https://mailquilt.com/install.sh | sh
+mailquilt --version
+```
+
+### Option 3: Manual download & Cosign verification (Linux, macOS, Windows)
+
+Download any platform executable (`linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, or `windows-x64.exe`), `SHA256SUMS`, and Cosign `.sigstore.json` bundles directly from [GitHub Releases](https://github.com/mailquilt/mailquilt/releases):
+
+```bash
+curl -fsSLO https://github.com/mailquilt/mailquilt/releases/download/v0.10.0/mailquilt-cli-v0.10.0-darwin-arm64
+curl -fsSLO https://github.com/mailquilt/mailquilt/releases/download/v0.10.0/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+### Build from source (monorepo)
 
 ```bash
 # Run directly from source
 bun packages/cli/src/main.ts --version
 
 # Compile a single standalone executable at packages/cli/dist/mailquilt
-bun --filter @mailquilt/cli build:binary
+bun --filter mailquilt build:binary
 ./packages/cli/dist/mailquilt --help
 ```
 

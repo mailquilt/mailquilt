@@ -3,7 +3,7 @@
 # keeping the container root filesystem read-only and dropping to non-root uid
 # 1000 (`bun`) via su-exec before starting Mailquilt.
 
-ARG MAILQUILT_VERSION=0.9.0
+ARG MAILQUILT_VERSION=0.10.0
 FROM ghcr.io/mailquilt/mailquilt:${MAILQUILT_VERSION}
 
 USER root

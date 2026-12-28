@@ -28,7 +28,7 @@ To test the exact PikaPods container contract locally before deploying or submit
 
 ```bash
 cat <<EOF > .env
-MAILQUILT_VERSION=0.9.0
+MAILQUILT_VERSION=0.10.0
 APP_URL=http://localhost:3000
 AUTH_SECRET=$(openssl rand -base64 32)
 ENCRYPTION_KEYS=1:$(openssl rand -base64 32)

@@ -1,23 +1,28 @@
 {
-  "name": "@mailquilt/cli",
+  "name": "mailquilt",
   "version": "0.10.0",
-  "description": "Official single-binary CLI for Mailquilt GitOps template sync, local webhook testing, and coding-agent discovery.",
+  "description": "Official CLI for Mailquilt GitOps template sync, local webhook testing, and coding-agent discovery.",
   "homepage": "https://mailquilt.com/docs/guides/cli",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mailquilt/mailquilt.git",
+    "url": "git+https://github.com/mailquilt/mailquilt.git",
     "directory": "packages/cli"
   },
   "bin": {
-    "mailquilt": "./dist/mailquilt.mjs"
+    "mailquilt": "dist/mailquilt.mjs"
   },
   "files": [
-    "dist/mailquilt.mjs"
+    "dist/mailquilt.mjs",
+    "LICENSE",
+    "README.md"
   ],
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "build": "bun build --target=bun src/main.ts --outfile dist/mailquilt.mjs",
+    "build": "bun build --target=node src/main.ts --outfile dist/mailquilt.mjs",
     "build:binary": "bun build --compile src/main.ts --outfile dist/mailquilt",
     "check-types": "bun check --no-script",
     "prepack": "bun run build",
@@ -31,6 +36,6 @@
     "vitest": "catalog:"
   },
   "engines": {
-    "bun": ">=1.3.0"
+    "node": ">=20.0.0"
   }
 }

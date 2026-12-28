@@ -1,5 +1,5 @@
 {
-  "name": "mailquilt",
+  "name": "mailquilt-workspace",
   "private": true,
   "license": "AGPL-3.0-only",
   "workspaces": {
@@ -88,7 +88,7 @@
     "fix": "bun fmt && bun lint --fix",
     "knip": "bun --bun ./node_modules/.bin/knip",
     "test": "turbo run test",
-    "verify:pr": "bun run check && bun run check:regex && bun run knip && bun run check:migrations && ./node_modules/.bin/turbo run check-types --ui=stream && bun --filter dashboard build && bun run check:budgets && bun --filter docs test && bun --filter @repo/domain test && bun --filter @repo/contract test && bun --filter @repo/core test && bun --filter @mailquilt/cli test && bun --filter @mailquilt/sdk build && bun --filter @mailquilt/sdk test && bun --filter server test && bun --filter dashboard test"
+    "verify:pr": "bun run check && bun run check:regex && bun run knip && bun run check:migrations && ./node_modules/.bin/turbo run check-types --ui=stream && bun --filter dashboard build && bun run check:budgets && bun --filter docs test && bun --filter @repo/domain test && bun --filter @repo/contract test && bun --filter @repo/core test && bun --filter mailquilt test && bun --filter @mailquilt/sdk build && bun --filter @mailquilt/sdk test && bun --filter server test && bun --filter dashboard test"
   },
   "devDependencies": {
     "@astrojs/compiler-rs": "catalog:",

@@ -140,7 +140,7 @@ describe("mailquilt webhooks listen & trigger", () => {
     let listenerStderr = "";
     const targetUrl = `http://127.0.0.1:${targetServer.port}/hooks`;
 
-    const listener = startWebhookListener({
+    const listener = await startWebhookListener({
       fetchImpl: fetch,
       forwardUrl: targetUrl,
       host: "127.0.0.1",
@@ -255,7 +255,7 @@ describe("mailquilt webhooks listen & trigger", () => {
 
     let listenerLog = "";
 
-    const listener = startWebhookListener({
+    const listener = await startWebhookListener({
       fetchImpl: fetch,
       host: "127.0.0.1",
       json: true,
@@ -442,7 +442,7 @@ describe("mailquilt webhooks listen & trigger", () => {
   it("rejects cross-origin replay requests and non-digit --port values", async () => {
     const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-wh-replay-sec-"));
 
-    const listener = startWebhookListener({
+    const listener = await startWebhookListener({
       fetchImpl: fetch,
       forwardUrl: "http://127.0.0.1:1/never",
       host: "127.0.0.1",

@@ -7,7 +7,7 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
-export const SITE_LAST_MODIFIED = "2026-12-26";
+export const SITE_LAST_MODIFIED = "2026-12-28";
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 
@@ -541,7 +541,7 @@ export const PRICING_FAQS = [
   },
   {
     answer:
-      "Never. You connect your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider Connection and pay your Provider directly at its published wholesale rate.",
+      "Never. You connect your own Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP Provider Connection and pay your Provider directly at its published wholesale rate.",
     question: "Does email sending cost ever appear on my Mailquilt invoice?",
   },
   {
@@ -756,37 +756,27 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
       {
-        heading: "Providers & Cloud Billing",
+        heading: "Providers, API & Cloud Billing",
         items: [
-          "Native Amazon SES, Mailgun, Postmark & SendGrid with webhooks",
-          "SMTP sync 5xx bounces, IMAP DSN/ARF/VERP polling & feedback webhook",
-          "Separate Campaigns default & Transactional default badges",
-          "Cloud Billing (Starter/Pro/Agency/Scale + 1M bursts), DPA & Subprocessors",
+          "Native Amazon SES, EU Lettermint, Mailgun, Postmark, SendGrid & SMTP",
+          "Progressive warm-up ramps & Domain Connect 1-click DNS setup",
+          "Remote OAuth MCP (/mcp), mailquilt CLI, @mailquilt/sdk & SMTP relay",
+          "Template versioning, Liquid loops, Markdown, Brand Kit, Outbound Webhooks & RSS archive",
         ],
       },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.9.0",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.10.0",
     id: "p2",
     number: "2",
     state: "done",
-    statusLabel: "Phase 2 & Wave 1 · Shipped (v0.2.0 – v0.9.0)",
+    statusLabel: "Phase 2 & Waves 1–2 · Shipped (v0.2.0 – v0.10.0)",
     summary:
-      "Everything a switcher relies on is live in v0.9.0: migration importers, five supported Providers with fast-ack bounce/complaint webhooks and SES health/preflight checks, 2.0%/0.08% guardrails and per-ISP reports, lifted content caps with a 102 KiB Gmail clip meter, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Verified Human CTR, Segments v2, Automations v2, Transactional Messages, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.9",
+      "Everything a switcher relies on is live in v0.10.0: migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Markdown/Brand Kit/Saved Blocks, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.10",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
     columns: [
-      {
-        heading: "Wave 2 · Providers, AI & API",
-        items: [
-          "Native EU Lettermint provider & progressive warm-up ramps",
-          "Remote OAuth MCP server (/mcp), mailquilt CLI & TypeScript SDK",
-          "Transactional parity, 0-day body redaction & drop-in SMTP relay",
-          "Template versioning, Liquid loops, image optimization & RSS archive",
-          "Outbound webhooks, retry UI, Klaviyo/Beehiiv/HTML & PaaS templates",
-        ],
-      },
       {
         heading: "Studio & SaaS UX · v0.11",
         items: [
@@ -798,12 +788,22 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
       {
-        heading: "Wave 3 · v0.12 – v1.0 GA",
+        heading: "Agency & Privacy · v0.12 – v0.13",
         items: [
-          "v0.12 Agency: SES Tenants, Multi-Org Health, proofing & cloning",
-          "v0.13 Privacy: Quebec/CNIL, CASL, DPDPA, keyed-hash & Org 2FA",
-          "v0.14 Retention: Snooze, Link Triggers, sunset, domains & i18n",
-          "v1.0 Cloud GA: EU cutover, trial anti-abuse, SEO & free tools",
+          "v0.12 Agency: AWS SES Tenant Isolation & Multi-Org Health Dashboard",
+          "v0.12 Agency: zero-seat client proofing, live report links & cross-org cloning",
+          "v0.12 Agency: multilingual Template/Campaign variants & 1-click Org transfer",
+          "v0.13 Privacy: Quebec/CNIL default-off tracking, CASL expiry & DPDPA Rule 6",
+          "v0.13 Privacy: keyed-hash opt-outs, provider suppression sync & Org 2FA",
+        ],
+      },
+      {
+        heading: "Retention & Cloud GA · v0.14 – v1.0",
+        items: [
+          "v0.14 Retention: Preference Center Snooze, Link Triggers & Lead Magnets",
+          "v0.14 Retention: automated sunset cleanup, custom public domains & dashboard i18n",
+          "v1.0 Cloud GA: EU cutover (Hetzner Object Storage) & trial anti-abuse",
+          "v1.0 Cloud GA: marketing/SEO relaunch, product pages & free interactive tools",
           "1–2 week v1.0.0-rc.1 Hetzner soak before broad Cloud GA",
         ],
       },
@@ -812,9 +812,9 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     id: "p2b",
     number: "2b",
     state: "next",
-    statusLabel: "Phase 2b · Building next (v0.10 – v1.0)",
+    statusLabel: "Phase 2b · Building next (v0.11 – v1.0)",
     summary:
-      "Wave 1 shipped in v0.9.0; smaller milestones follow — v0.10 (EU providers, MCP/CLI, transactional parity), v0.11 (Studio & SaaS UX), v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
+      "Waves 1 and 2 shipped through v0.10.0; remaining milestones lead into Cloud GA — v0.11 (Studio & SaaS UX), v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
     tabLabel: "Phase 2b · Next",
     title: "Studio UX, integrations, transactional parity & Agency readiness",
   },

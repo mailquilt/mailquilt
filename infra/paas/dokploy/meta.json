@@ -9,5 +9,5 @@
   "logo": "https://mailquilt.com/mailquilt-mark-dark.svg",
   "name": "Mailquilt",
   "tags": ["email", "newsletter", "marketing", "transactional", "smtp", "ses"],
-  "version": "0.9.0"
+  "version": "0.10.0"
 }
