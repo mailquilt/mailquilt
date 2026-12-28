@@ -36,6 +36,7 @@ import { checkedWhen } from "../domains/dns-records.ts";
 import { domainConnectCallbackErrorMessage } from "../domains/domain-search.ts";
 import { CopyValue, MarkBlock } from "../domains/domain-status.tsx";
 import {
+  allowsCloudflareTokenAction,
   dnsHostMeta,
   formatRecordNameForHost,
 } from "../domains/registrar-format.ts";
@@ -929,6 +930,41 @@ const DomainConnectNotice = ({
   );
 };
 
+const trackingDnsHelperCopy = ({
+  detectedHost,
+  hostLabel,
+  hosted,
+}: {
+  readonly detectedHost: Parameters<typeof dnsHostMeta>[0];
+  readonly hostLabel: string;
+  readonly hosted: boolean;
+}) => {
+  if (detectedHost === "cloudflare") {
+    return {
+      description: hosted
+        ? "Add this record automatically with a one-time token, or copy it below."
+        : "Copy the CNAME below (DNS only), or add it with a one-time Cloudflare token.",
+      heading: "DNS hosted on Cloudflare",
+    };
+  }
+
+  if (detectedHost !== undefined && detectedHost !== "unknown") {
+    return {
+      description: hosted
+        ? `Copy the CNAME record below into your ${hostLabel} DNS settings.`
+        : `Copy the CNAME below into your ${hostLabel} DNS settings (DNS only).`,
+      heading: `DNS hosted on ${hostLabel}`,
+    };
+  }
+
+  return {
+    description: hosted
+      ? "Copy the CNAME record below into your DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token."
+      : "Copy the CNAME below (DNS only), or add it with a one-time Cloudflare token.",
+    heading: "Using Cloudflare DNS?",
+  };
+};
+
 const TrackingDnsHelperCard = ({
   canShorten,
   cloudflareButtonRef,
@@ -956,6 +992,7 @@ const TrackingDnsHelperCard = ({
 }) => {
   const hostMeta = dnsHostMeta(detectedHost);
   const isCloudflare = detectedHost === "cloudflare";
+  const showCloudflareAction = allowsCloudflareTokenAction(detectedHost);
 
   if (domainConnectProvider !== null) {
     return (
@@ -1004,23 +1041,11 @@ const TrackingDnsHelperCard = ({
     );
   }
 
-  let dnsHostHeading = "Using Cloudflare DNS?";
-
-  let dnsHostDescription = hosted
-    ? "Copy the CNAME record below into your DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token."
-    : "Copy the CNAME below (DNS only), or add it with a one-time Cloudflare token.";
-
-  if (isCloudflare) {
-    dnsHostHeading = "DNS hosted on Cloudflare";
-    dnsHostDescription = hosted
-      ? "Add this record automatically with a one-time token, or copy it below."
-      : "Copy the CNAME below (DNS only), or add it with a one-time Cloudflare token.";
-  } else if (detectedHost !== undefined && detectedHost !== "unknown") {
-    dnsHostHeading = `DNS hosted on ${hostMeta.label}`;
-    dnsHostDescription = hosted
-      ? `Copy the CNAME record below into your ${hostMeta.label} DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token.`
-      : `Copy the CNAME below into your ${hostMeta.label} DNS settings (DNS only), or add it with a one-time Cloudflare token.`;
-  }
+  const copy = trackingDnsHelperCopy({
+    detectedHost,
+    hostLabel: hostMeta.label,
+    hosted,
+  });
 
   const cloudflareLabel = hosted
     ? "Add CNAME to Cloudflare"
@@ -1029,37 +1054,43 @@ const TrackingDnsHelperCard = ({
   const cloudflareVariant =
     hosted && isCloudflare && !isWrongTarget ? "primary" : "secondary";
 
+  const hasActions = showCloudflareAction || canShorten;
+
   return (
     <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline md:flex-row md:items-center md:justify-between">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-sm font-medium text-kumo-strong">{dnsHostHeading}</p>
+        <p className="text-sm font-medium text-kumo-strong">{copy.heading}</p>
         <p className="text-sm text-pretty text-kumo-subtle">
-          {dnsHostDescription}
+          {copy.description}
         </p>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {canShorten ? (
-          <Button
-            onClick={onToggleFullName}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {showFullName
-              ? `Shorten for ${hostMeta.label}`
-              : "Show full host name"}
-          </Button>
-        ) : null}
-        <Button
-          onClick={onOpenCloudflare}
-          ref={cloudflareButtonRef}
-          size="sm"
-          type="button"
-          variant={cloudflareVariant}
-        >
-          {cloudflareLabel}
-        </Button>
-      </div>
+      {hasActions ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {canShorten ? (
+            <Button
+              onClick={onToggleFullName}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {showFullName
+                ? `Shorten for ${hostMeta.label}`
+                : "Show full host name"}
+            </Button>
+          ) : null}
+          {showCloudflareAction ? (
+            <Button
+              onClick={onOpenCloudflare}
+              ref={cloudflareButtonRef}
+              size="sm"
+              type="button"
+              variant={cloudflareVariant}
+            >
+              {cloudflareLabel}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -1691,6 +1722,29 @@ const TrackingDomainHeaderActions = ({
     </LinkButton>
   );
 
+const resolveCloudflareFinalFocusTarget = ({
+  detectedHost,
+  domainConnectProvider,
+  verified,
+}: {
+  readonly detectedHost: Parameters<typeof dnsHostMeta>[0];
+  readonly domainConnectProvider: string | null;
+  readonly verified: boolean;
+}) => {
+  if (verified) {
+    return "verified" as const;
+  }
+
+  if (
+    domainConnectProvider === null &&
+    allowsCloudflareTokenAction(detectedHost)
+  ) {
+    return "cloudflare" as const;
+  }
+
+  return "step-2" as const;
+};
+
 /**
  * Dedicated `/settings/tracking-domain` guided setup page: two-step `StepBlock`
  * flow for choosing a tracking hostname and pointing its CNAME record, Domain
@@ -2065,6 +2119,12 @@ export const TrackingDomainPage = ({
     );
   };
 
+  const cloudflareFocusTarget = resolveCloudflareFinalFocusTarget({
+    detectedHost: lastCheck?.dnsHost,
+    domainConnectProvider: domainConnect.provider,
+    verified,
+  });
+
   return (
     <PageFrame>
       <div className="mq-capped">
@@ -2126,7 +2186,13 @@ export const TrackingDomainPage = ({
       />
 
       <TrackingDomainCloudflareDialog
-        finalFocus={verified ? focus.verifiedHeadingRef : cloudflareButtonRef}
+        finalFocus={
+          {
+            cloudflare: cloudflareButtonRef,
+            "step-2": focus.step2HeadingRef,
+            verified: focus.verifiedHeadingRef,
+          }[cloudflareFocusTarget]
+        }
         hosted={hosted}
         key={cloudflareDialog.key}
         onApplied={() => verify.reset()}

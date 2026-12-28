@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -177,5 +177,166 @@ describe("TrackingDomainPage regressions", () => {
       screen.findByText("Tracking domain verified")
     ).resolves.toBeDefined();
     expect(screen.queryByText("DNS check failed")).toBeNull();
+  });
+
+  it.each([
+    {
+      check: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      heading: "DNS hosted on Cloudflare",
+      label: "cloudflare",
+    },
+    {
+      check: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "unknown" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      heading: "Using Cloudflare DNS?",
+      label: "unknown",
+    },
+    {
+      check: null,
+      heading: "Using Cloudflare DNS?",
+      label: "unchecked",
+    },
+  ])(
+    "shows the Cloudflare token button for $label DNS host when Domain Connect is unavailable",
+    async ({ check, heading }) => {
+      server.use(
+        instanceStatusHandler(INSTANCE_STATUS),
+        http.get("*/api/organizations", () =>
+          HttpResponse.json([
+            {
+              ...BOLT,
+              trackingDomain: "track.fernhillcoffee.com",
+              trackingDomainLastCheck: check,
+              trackingDomainVerifiedAt: null,
+            },
+          ])
+        ),
+        http.post(VERIFY_TRACKING_DOMAIN, () =>
+          HttpResponse.json(
+            {
+              _tag: "DnsLookupFailed",
+              detail: "DNS resolver timed out.",
+              name: "track.fernhillcoffee.com",
+            },
+            { status: 502 }
+          )
+        )
+      );
+
+      renderWithOrganizations(<Page />);
+
+      await screen.findByText(heading);
+      expect(
+        screen.getByRole("button", { name: "Add CNAME to Cloudflare" })
+      ).toBeDefined();
+    }
+  );
+
+  it("hides the Cloudflare token button and copy when a non-Cloudflare DNS host is detected", async () => {
+    const godaddyOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "godaddy" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      instanceStatusHandler(INSTANCE_STATUS),
+      http.get("*/api/organizations", () => HttpResponse.json([godaddyOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await screen.findByText("DNS hosted on GoDaddy");
+    expect({
+      cloudflareButton: screen.queryByRole("button", {
+        name: "Add CNAME to Cloudflare",
+      }),
+      hasCloudflareCopy: document.body.textContent.includes("Cloudflare"),
+      hasDescription:
+        screen.queryByText(
+          "Copy the CNAME record below into your GoDaddy DNS settings."
+        ) !== null,
+      hasShortenButton:
+        screen.queryByRole("button", { name: "Show full host name" }) !== null,
+    }).toStrictEqual({
+      cloudflareButton: null,
+      hasCloudflareCopy: false,
+      hasDescription: true,
+      hasShortenButton: true,
+    });
+
+    cleanup();
+
+    const route53SelfHostedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "mail.fernhillcoffee.com",
+        dnsHost: "route53" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      instanceStatusHandler(
+        makeInstanceStatus({
+          hosted: false,
+          signUp: "invite-only",
+          trackingCnameTarget: "mail.fernhillcoffee.com",
+        })
+      ),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([route53SelfHostedOrg])
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await screen.findByText("DNS hosted on Amazon Route 53");
+    expect({
+      hasCloudflareCopy: document.body.textContent.includes("Cloudflare"),
+      hasDescription:
+        screen.queryByText(
+          "Copy the CNAME below into your Amazon Route 53 DNS settings (DNS only)."
+        ) !== null,
+      shortenButton: screen.queryByRole("button", {
+        name: "Show full host name",
+      }),
+      tokenButton: screen.queryByRole("button", { name: "Use one-time token" }),
+    }).toStrictEqual({
+      hasCloudflareCopy: false,
+      hasDescription: true,
+      shortenButton: null,
+      tokenButton: null,
+    });
   });
 });

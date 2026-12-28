@@ -12,6 +12,7 @@ import { Breakable } from "../layout/breakable.tsx";
 import { useUpdateTrackingDomain } from "../organizations/organizations.tsx";
 import { CopyValue, MarkBlock } from "./domain-status.tsx";
 import {
+  allowsCloudflareTokenAction,
   formatRecordNameForHost,
   isTrackingDomainInZone,
   normalizeDnsName,
@@ -436,15 +437,21 @@ const TrackingStepBody = ({
       showFullNames
     );
 
+    const showCloudflareAction = allowsCloudflareTokenAction(dnsHost);
+
     return (
       <>
         {canManage && showDnsHelperBar ? (
           <p className="max-w-[42rem] text-sm text-pretty text-kumo-subtle">
             Included in{" "}
-            <strong className="font-medium text-kumo-strong">
-              Add records to Cloudflare
-            </strong>{" "}
-            and{" "}
+            {showCloudflareAction ? (
+              <>
+                <strong className="font-medium text-kumo-strong">
+                  Add records to Cloudflare
+                </strong>{" "}
+                and{" "}
+              </>
+            ) : null}
             <strong className="font-medium text-kumo-strong">
               Download BIND file
             </strong>{" "}

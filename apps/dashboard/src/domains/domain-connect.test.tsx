@@ -1,5 +1,5 @@
 import { Organization, SendingDomainIdSchema } from "@repo/domain";
-import { fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -393,5 +393,187 @@ describe("Domain Connect DNS setup in dashboard", () => {
       "existing SPF records are never overwritten"
     );
     expect(document.body.textContent).not.toContain("access_denied");
+  });
+
+  it.each([
+    {
+      domain: CLOUDFLARE_SENDING_DOMAIN,
+      heading: "DNS hosted on Cloudflare",
+      label: "cloudflare",
+    },
+    {
+      domain: ACME_DOMAIN_HELD,
+      heading: "DNS setup helpers",
+      label: "unknown",
+    },
+    {
+      domain: { ...ACME_DOMAIN_HELD, check: null },
+      heading: "DNS setup helpers",
+      label: "unchecked",
+    },
+  ])(
+    "shows Add records to Cloudflare for $label DNS host when Domain Connect is unavailable",
+    async ({ domain, heading }) => {
+      const org = Schema.decodeUnknownSync(Organization)(ACME);
+
+      server.use(
+        instanceStatusHandler(
+          makeInstanceStatus({
+            domainConnectEnabled: false,
+            hosted: true,
+            signUp: "open",
+            trackingCnameTarget: null,
+          })
+        ),
+        organizationsHandler([ACME]),
+        http.get(CONNECTIONS_API, () => HttpResponse.json([])),
+        http.get(SENDING_DOMAINS, () => HttpResponse.json([domain])),
+        http.post(`${SENDING_DOMAINS}/${domain.id}/check`, () =>
+          HttpResponse.json(
+            {
+              _tag: "DnsLookupFailed",
+              detail: "NXDOMAIN",
+              name: domain.domain,
+            },
+            { status: 502 }
+          )
+        )
+      );
+
+      renderWithOrganizations(
+        <DomainPage
+          organization={org}
+          sendingDomainId={SendingDomainIdSchema.make(domain.id)}
+        />
+      );
+
+      await screen.findByText(heading);
+      expect(
+        screen.getByRole("button", { name: "Add records to Cloudflare" })
+      ).toBeDefined();
+    }
+  );
+
+  it("hides Add records to Cloudflare and Cloudflare token copy when a non-Cloudflare DNS host is detected", async () => {
+    const orgWithPendingTracking = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainVerifiedAt: null,
+    };
+
+    const route53Domain = {
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dnsHost: "route53" as const,
+        dnsZoneApex: "acme.example",
+      },
+    };
+
+    server.use(
+      instanceStatusHandler(
+        makeInstanceStatus({
+          domainConnectEnabled: false,
+          hosted: true,
+          signUp: "open",
+          trackingCnameTarget: "links.hosted.example",
+        })
+      ),
+      organizationsHandler([orgWithPendingTracking]),
+      http.get(CONNECTIONS_API, () => HttpResponse.json([])),
+      http.get(SENDING_DOMAINS, () => HttpResponse.json([route53Domain]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={Schema.decodeUnknownSync(Organization)(
+          orgWithPendingTracking
+        )}
+        sendingDomainId={SendingDomainIdSchema.make(route53Domain.id)}
+      />
+    );
+
+    await screen.findByText("DNS hosted on Amazon Route 53");
+    expect({
+      cloudflareButton: screen.queryByRole("button", {
+        name: "Add records to Cloudflare",
+      }),
+      hasBindButton:
+        screen.queryByRole("button", { name: "Download BIND file" }) !== null,
+      hasCloudflareCopy: document.body.textContent.includes("Cloudflare"),
+      hasDescription:
+        screen.queryByText(
+          "Copy each record into your Amazon Route 53 DNS settings."
+        ) !== null,
+      hasStep4BindHint: document.body.textContent.includes(
+        "Included in Download BIND file above."
+      ),
+    }).toStrictEqual({
+      cloudflareButton: null,
+      hasBindButton: true,
+      hasCloudflareCopy: false,
+      hasDescription: true,
+      hasStep4BindHint: true,
+    });
+
+    cleanup();
+
+    const godaddyDomain = {
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dnsHost: "godaddy" as const,
+        dnsZoneApex: "acme.example",
+      },
+    };
+
+    server.use(
+      instanceStatusHandler(
+        makeInstanceStatus({
+          domainConnectEnabled: false,
+          hosted: false,
+          signUp: "invite-only",
+          trackingCnameTarget: null,
+        })
+      ),
+      organizationsHandler([ACME]),
+      http.get(CONNECTIONS_API, () => HttpResponse.json([])),
+      http.get(SENDING_DOMAINS, () => HttpResponse.json([godaddyDomain]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={Schema.decodeUnknownSync(Organization)(ACME)}
+        sendingDomainId={SendingDomainIdSchema.make(godaddyDomain.id)}
+      />
+    );
+
+    await screen.findByText("DNS hosted on GoDaddy");
+    expect({
+      cloudflareButton: screen.queryByRole("button", {
+        name: "Add records to Cloudflare",
+      }),
+      hasShortenedDescription:
+        screen.queryByText("Record names below are shortened for GoDaddy.") !==
+        null,
+    }).toStrictEqual({
+      cloudflareButton: null,
+      hasShortenedDescription: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show full host names" })
+    );
+
+    expect({
+      hasCloudflareCopy: document.body.textContent.includes("Cloudflare"),
+      hasFullDescription:
+        screen.queryByText(
+          "Copy each record into your GoDaddy DNS settings."
+        ) !== null,
+    }).toStrictEqual({
+      hasCloudflareCopy: false,
+      hasFullDescription: true,
+    });
   });
 });
