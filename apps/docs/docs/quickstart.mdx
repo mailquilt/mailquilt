@@ -27,7 +27,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
     Open **Deliverability → Providers → Connect a provider** and add your own sending service:
 
     - **[Amazon SES](/providers/amazon-ses)** — 1-click AWS CloudFormation setup, automatic `MaxSendRate` throttling, and automatic SNS bounce and complaint Suppressions.
-    - **[Mailgun](/providers/mailgun)**, **[Postmark](/providers/postmark)**, and **[SendGrid](/providers/sendgrid)** — native API connections with 1-click domain/stream discovery and signed bounce and complaint webhooks.
+    - **[Lettermint](/providers/lettermint)**, **[Mailgun](/providers/mailgun)**, **[Postmark](/providers/postmark)**, and **[SendGrid](/providers/sendgrid)** — native API connections with 1-click domain/route/stream discovery and signed bounce and complaint webhooks.
     - **[SMTP](/providers/smtp)** — one-click presets for Resend, Brevo, Microsoft 365, Cloudflare Email (transactional only), and more, or any custom SMTP relay with immediate `5xx` bounce classification and optional IMAP bounce polling or signed feedback webhooks.
 
     Your first Provider Connection automatically becomes the Organization's **default for Campaigns**. Click **Send test** from **Providers** to confirm credentials work before continuing.
@@ -101,7 +101,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
     Suppressions work.
   </Card>
   <Card title="API Endpoints Reference" href="/reference" icon="code">
-    Browse all 200 OpenAPI 3.1 endpoints with request/response schemas and cURL,
+    Browse all 257 OpenAPI 3.1 endpoints with request/response schemas and cURL,
     JavaScript, and Python samples.
   </Card>
 </CardGroup>

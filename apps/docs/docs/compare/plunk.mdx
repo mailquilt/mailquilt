@@ -1,16 +1,16 @@
 ---
 title: Mailquilt vs Plunk
-description: Honest side-by-side comparison of Mailquilt v0.9.0 and Plunk covering Provider lock-in (multi-Provider vs. SES-only), Cloud pricing at scale, automations, suppressions, and deliverability guardrails.
+description: Honest side-by-side comparison of Mailquilt v0.10.0 and Plunk covering Provider lock-in (multi-Provider vs. SES-only), Cloud pricing at scale, automations, suppressions, and deliverability guardrails.
 ---
 
-**Plunk** is a clean, developer-friendly AGPL-3.0 email platform built on **Amazon SES**—combining transactional sends, broadcasts, and event-triggered workflows with pay-as-you-go EU Cloud pricing (€0.001/email, 1,000 free/month) and a free self-hosted Docker option. **Mailquilt** is also AGPL-3.0 on Docker + PostgreSQL with an EU Cloud, but eliminates **Amazon SES lock-in** (supporting native SES, Mailgun, Postmark, SendGrid, and SMTP), uses **flat capacity pricing** that becomes far cheaper at higher send volumes, and adds deep deliverability guardrails, dynamic SQL Segments, and multi-Organization isolation.
+**Plunk** is a clean, developer-friendly AGPL-3.0 email platform built on **Amazon SES**—combining transactional sends, broadcasts, and event-triggered workflows with pay-as-you-go EU Cloud pricing (€0.001/email, 1,000 free/month) and a free self-hosted Docker option. **Mailquilt** is also AGPL-3.0 on Docker + PostgreSQL with an EU Cloud, but eliminates **Amazon SES lock-in** (supporting native SES, EU-sovereign Lettermint, Mailgun, Postmark, SendGrid, and SMTP), uses **flat capacity pricing** that becomes far cheaper at higher send volumes, and adds deep deliverability guardrails, dynamic SQL Segments, and multi-Organization isolation.
 
 ## Feature comparison
 
-| Area | Mailquilt (`v0.9.0`) | Plunk |
+| Area | Mailquilt (`v0.10.0`) | Plunk |
 | --- | --- | --- |
 | **License** | AGPL-3.0 core + EU Cloud | AGPL-3.0 + EU Cloud |
-| **Sending providers** | **Multi-Provider BYO:** native Amazon SES (1-click CloudFormation), Mailgun, Postmark, SendGrid, plus SMTP (native EU-sovereign **Lettermint** dual-stream adapter added in Phase 2b Wave 2) | **Amazon SES** (managed SES on Plunk Cloud; BYO Amazon SES on self-hosted) |
+| **Sending providers** | **Multi-Provider BYO:** native Amazon SES (1-click CloudFormation), EU-sovereign **Lettermint** (dual-stream Broadcast + Transactional), Mailgun, Postmark, SendGrid, plus SMTP | **Amazon SES** (managed SES on Plunk Cloud; BYO Amazon SES on self-hosted) |
 | **Cloud pricing model** | Flat send-volume tiers ($19/mo 100k, $49/mo 1M, $149/mo Agency 5M pool, $249/mo Scale 10M) + your own Provider rate (e.g., $0.10/1k SES); 14-day cardless trial | Free up to 1,000 emails/mo (with Plunk badge); pay-as-you-go **€0.001/email** (~$1.00/1k) with $0 monthly base fee |
 | **Cloud cost at 1M emails/month** | **$149/mo** (Pro $49 + $100 SES wholesale) | **~€1,000/mo** (~$1,000+ at €0.001/email) |
 | **Cloud cost at 5,000 emails/month** | **$19.50/mo** (Starter $19 + $0.50 SES) or $0 self-hosted | **~€5/mo** (pay-as-you-go) |

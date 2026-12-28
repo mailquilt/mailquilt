@@ -30,8 +30,8 @@ Mailquilt ships an official [Cloudron](https://www.cloudron.io) package definiti
 
     ```bash
     cd infra/paas/cloudron
-    docker build --build-arg MAILQUILT_VERSION=0.9.0 -t registry.example.com/mailquilt-cloudron:0.9.0 .
-    docker push registry.example.com/mailquilt-cloudron:0.9.0
+    docker build --build-arg MAILQUILT_VERSION=0.10.0 -t registry.example.com/mailquilt-cloudron:0.10.0 .
+    docker push registry.example.com/mailquilt-cloudron:0.10.0
     ```
 
   </Step>
@@ -40,7 +40,7 @@ Mailquilt ships an official [Cloudron](https://www.cloudron.io) package definiti
     Install the package onto an HTTPS subdomain managed by Cloudron:
 
     ```bash
-    cloudron install --image registry.example.com/mailquilt-cloudron:0.9.0 --location mail.example.com
+    cloudron install --image registry.example.com/mailquilt-cloudron:0.10.0 --location mail.example.com
     ```
 
     Cloudron provisions a dedicated PostgreSQL database, mounts `/app/data`, configures Let's Encrypt TLS, injects `CLOUDRON_APP_ORIGIN` and `CLOUDRON_POSTGRESQL_URL`, and waits for `GET /health` to pass.

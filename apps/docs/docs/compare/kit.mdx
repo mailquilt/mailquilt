@@ -1,17 +1,17 @@
 ---
 title: Mailquilt vs Kit
-description: Honest side-by-side comparison of Mailquilt v0.9.0 and Kit (formerly ConvertKit) covering subscriber pricing, creator monetization tools, visual automations, transactional email, and migration.
+description: Honest side-by-side comparison of Mailquilt v0.10.0 and Kit (formerly ConvertKit) covering subscriber pricing, creator monetization tools, visual automations, transactional email, and migration.
 ---
 
 **Kit** (formerly ConvertKit) is built specifically for independent creators—bundling email broadcasts and Visual Automations with a Creator Network (cross-recommendations), Sponsor Network, paid newsletters, and digital product sales, priced by subscriber count. **Mailquilt** deliberately skips creator monetization marketplaces (see our [Public Roadmap](https://mailquilt.com/roadmap)) to focus on flat-priced Campaigns, Automations, and Transactional Messages running on your own sending Provider under AGPL-3.0 or Mailquilt Cloud.
 
 ## Feature comparison
 
-| Area | Mailquilt (`v0.9.0`) | Kit |
+| Area | Mailquilt (`v0.10.0`) | Kit |
 | --- | --- | --- |
 | **License & ownership** | AGPL-3.0 core + managed EU Cloud | Proprietary SaaS (Cloud only) |
 | **Pricing model** | Flat send-volume tiers ($19–$249/mo), unlimited Contacts, $0 self-hosted + wholesale Provider | Per-subscriber tiers (with a free Newsletter plan up to 10k subscribers that restricts automation features and adds Kit branding/recommendations) |
-| **Sending infrastructure** | Bring your own Provider (Amazon SES, Mailgun, Postmark, SendGrid, SMTP) | Managed Kit sending infrastructure |
+| **Sending infrastructure** | Bring your own Provider (Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, SMTP) | Managed Kit sending infrastructure |
 | **Tags & Segments** | Flat Organization-scoped Tags (500/Org, 50/Contact) + live SQL-evaluated Segments (25 predicates over fields, Tags, Lists, Campaign activity, Contact dates, engagement, Events) | Tag-centric audience model + Segments |
 | **Automations** | Visual acyclic DAG: 7 Triggers (`list_joined`, `tag_added`, `link_clicked`, `event_recorded`, etc.), 11 Steps (`send`, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field), Exit Goals, dry-run simulator | Visual Automations + Rules + Sequences (paid Creator / Creator Pro plans) |
 | **Email design** | Visual block editor, MJML, raw HTML, starter gallery, 102 KiB Gmail clip meter, dark-mode preview | Clean creator-focused text/minimal newsletter editor + templates |

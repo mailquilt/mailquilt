@@ -11,7 +11,7 @@ Mailquilt maintains the PikaPods pod descriptor and local parity Compose file un
 
 | Setting | Value |
 | --- | --- |
-| Container image | `ghcr.io/mailquilt/mailquilt:0.9.0` (or `0.9.0-aot` for 512 MB pods) |
+| Container image | `ghcr.io/mailquilt/mailquilt:0.10.0` (or `0.10.0-aot` for 512 MB pods) |
 | HTTP port | `3000` |
 | Health check | `GET /health` (10s interval, 5s timeout, 30s start period) |
 | Runtime user | Non-root uid `1000` / gid `1000` |
@@ -39,7 +39,7 @@ You can run the exact PikaPods container contract—single Mailquilt container, 
   <Step title="Generate a local .env file">
     ```bash
     cat <<EOF > .env
-    MAILQUILT_VERSION=0.9.0
+    MAILQUILT_VERSION=0.10.0
     APP_URL=http://localhost:3000
     AUTH_SECRET=$(openssl rand -base64 32)
     ENCRYPTION_KEYS=1:$(openssl rand -base64 32)

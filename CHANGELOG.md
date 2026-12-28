@@ -4,6 +4,72 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-28
+
+Phase 2b Wave 2 release across 77 pull requests (**257 OpenAPI operations**: +57 added, 0 removed; **11 additive database migrations**; **11 new ADRs**: [0036](docs/adr/0036-template-draft-published-versioning-and-required-variables.md)–[0046](docs/adr/0046-domain-connect-one-click-dns-setup.md)): native EU-sovereign Lettermint dual-stream provider, progressive multi-day warm-up send ramps, remote OAuth 2.1 CIMD MCP server with human approval gates, single-binary `mailquilt` CLI, MIT-licensed `@mailquilt/sdk` and Agent Skills, transactional parity with 0-day body redaction and drop-in SMTP relay, Domain Connect 1-click DNS setup, Template Draft/Published versioning with a safe bounded Liquid engine, Markdown authoring, Brand Kit, Saved Reusable Blocks, Preflight Checker, Auto UTM tagging, automatic image optimization, signed Outbound Webhooks with delivery/failed-job retry UI, per-Contact Activity Timeline, Growth & Transactional Analytics, sandboxed Public Web Archive with RSS, official 1-click PaaS templates, live-API and CSV/HTML migration importers, and a comprehensive pre-release security, database, runtime, and dashboard polish sweep.
+
+### Added
+
+- **Native EU-sovereign Lettermint dual-stream Provider & transactional-only SMTP preset guidance ([ADR 0039](docs/adr/0039-lettermint-eu-provider.md); #869)**
+  - Added native `"lettermint"` Provider Connections (`20261226170807_add_lettermint_provider`) supporting isolated Broadcast and Transactional routes, domain discovery, HMAC-SHA256 bounce/complaint/unsubscribe webhooks (`POST /api/webhooks/lettermint`), and Lettermint as a 6th instance System Mailer (`SYSTEM_MAILER_LETTERMINT_*`).
+  - Flagged Cloudflare Email, Resend, and Brevo SMTP presets as transactional-only across presets, dashboard guidance, and documentation.
+
+- **Progressive multi-day Campaign warm-up send ramps ([ADR 0040](docs/adr/0040-campaign-warmup-ramps.md); #875, #882)**
+  - Added optional multi-day `warmupRamp` scheduling on Campaigns (`20261226173307_campaign_warmup_ramps`) with configurable initial volume, daily multiplier, ceiling, and `intervalHours` so migrated audiences warm fresh domains safely without Day-1 volume spikes.
+
+- **Domain Connect 1-click DNS setup ([ADR 0046](docs/adr/0046-domain-connect-one-click-dns-setup.md); #969)**
+  - Added Domain Connect Sync UX endpoints (`.../sending-domains/:sendingDomainId/domain-connect/{start,complete}` and `.../tracking-domain/domain-connect/{start,complete}`) so admins on supported DNS providers (Cloudflare, GoDaddy, IONOS, Porkbun) can approve DKIM, DMARC, SPF, and Tracking CNAME records without sharing API tokens, falling back cleanly to ephemeral Cloudflare tokens or manual records.
+
+- **Transactional Messages parity, 0-day body redaction, drop-in SMTP relay & Transactional Analytics ([ADR 0037](docs/adr/0037-transactional-parity-and-zero-day-body-redaction.md), [ADR 0038](docs/adr/0038-drop-in-smtp-relay.md); #848, #851, #883, #905, #975)**
+  - Added binary attachments and inline CID images, `cc`/`bcc`, safe custom headers (`In-Reply-To`, `References`, `X-Entity-Ref-ID`), batch sending (`POST .../transactional/send-batch`), scheduled sends with reschedule/cancel (`PATCH .../schedule`, `POST .../cancel`), 1-click replay (`POST .../replay`), dry-run `sandbox: true` validation, and configurable `0–365 day` message-body retention (`PUT .../transactional-settings`, `bodyRetentionDays: 0` wiping `html`, `text`, and `attachments` on terminal delivery; `20261226151834_transactional_parity_and_body_redaction`).
+  - Added per-recipient transactional feedback tracking (`20261227062504_transactional_recipient_feedback`), partial SMTP rejection handling, and live Transactional Analytics (`GET .../analytics/transactional` and dashboard Analytics tab; #975).
+  - Added an optional, opt-in authenticated SMTP submission relay (`SMTP_RELAY_PORT`, `STARTTLS`, `AUTH PLAIN`/`AUTH LOGIN` backed by `transactional:send` API keys) in `all` and `api` runtime modes with zero extra dependencies (#851).
+
+- **Remote OAuth 2.1 CIMD MCP server, single-binary CLI, TypeScript SDK & Agent Skills ([ADR 0044](docs/adr/0044-remote-oauth-cimd-mcp-server.md), [ADR 0045](docs/adr/0045-typescript-sdk-and-agent-skills.md); #847, #879, #881, #898, #907)**
+  - Added a stateless Streamable HTTP MCP server at `/mcp` (`20261226193000_mcp_oauth_cimd_and_approvals`) using OAuth 2.1 with Client ID Metadata Documents (CIMD), 9 composite diagnostic/authoring tools, read-only default scopes, and mandatory human approval gates (`GET/POST .../mcp/approvals`, `GET/DELETE .../mcp/grants`) before bulk sends or Automation activation.
+  - Added the **`mailquilt` CLI** (`packages/cli`, published to npm as `mailquilt` for Node 20+/Bun, via `https://mailquilt.com/install.sh`, and as signed standalone Linux/macOS/Windows binaries on GitHub Releases) with GitOps `templates pull`/`push` optimistic revision locking, local `webhooks listen`, and `agent-context` discovery (#847).
+  - Added the MIT-licensed, zero-dependency **`@mailquilt/sdk`** (`packages/sdk`, published to npm via OIDC Trusted Publishing with provenance, covering all 126 `bearerAuth` operations across 16 namespaces, raw binary uploads, idempotency-gated retries, `paginateCursor`, `MailquiltApiError` `_tag` helpers, and Web Crypto `verifyWebhookSignature`) and four validated MIT-licensed **Agent Skills** (`skills/mailquilt-{api,sdk,cli,mcp}`; #881).
+
+- **Template Draft/Published versioning, safe bounded Liquid engine, Markdown authoring, Brand Kit, Saved Blocks, Preflight Checker, Auto UTM & automatic image optimization ([ADR 0036](docs/adr/0036-template-draft-published-versioning-and-required-variables.md), [ADR 0042](docs/adr/0042-content-authoring-brand-kit-blocks-and-utm.md); #841, #842, #843, #876, #901, #902)**
+  - Added immutable Draft vs. Published Template versioning (`tpv_…`), optimistic revision locking, rollback, and `requiredVariables` schema validation (`20261226135437_template_draft_published_versioning`; #843).
+  - Added a safe bounded Liquid engine supporting `{% if %}`/`{% for %}` loops, date/currency formatters, nested `TransactionalVariables` (up to depth 4, 64 KiB JSON), and shared `hasLiquidSyntax` detection across Templates, Campaigns, and Automations (#842, #901).
+  - Added XSS-safe Markdown email authoring across Templates, Campaigns, and Automation Send Steps, Saved Reusable Blocks (`.../blocks`), Organization Brand Kit (`PATCH .../brand-kit`), Campaign Preflight Checker (`POST .../campaigns/:campaignId/preflight`), and automatic UTM tagging (`20261226174653_content_authoring_markdown_blocks_brandkit_utm`; #876, #902).
+  - Added automatic image compression, resizing, and EXIF metadata stripping on upload (#841).
+
+- **Signed Outbound Webhooks, Operations Retry UI, Contact Activity Timeline, Growth Analytics & Public Web Archive with RSS ([ADR 0041](docs/adr/0041-outbound-webhooks-and-ops-retry-ui.md), [ADR 0043](docs/adr/0043-growth-analytics-and-public-web-archive.md); #844, #877, #878, #968, #974)**
+  - Added signed Outbound Webhooks (`owh_…`, `owd_…`, `X-Mailquilt-Signature` HMAC-SHA256, secret rotation, test pings, exponential backoff retries via `OutboundGuard`), Org-scoped Incoming Provider Webhook delivery logs (`pwd_…`), and an admin/owner Operations Failed-Jobs inspection and 1-click safe retry surface (`20261226190000_outbound_webhooks_and_deliveries`; #877).
+  - Added the unified per-Contact Activity Timeline (`GET .../contacts/:contactId/timeline`) and Segment-compatible `/identify` and `/track` aliases (#844).
+  - Added List-Growth & Engagement Analytics (`GET .../analytics/growth` with lazy ECharts v6 charts, Kumo `DateRangePicker`, and user local timezone support) and a sandboxed server-rendered Public Web Archive with RSS 2.0 (`20261226191500_public_web_archive_and_growth_analytics`; #878, #968, #974).
+
+- **Official 1-click PaaS templates, live-API & CSV/HTML importers, and 2026–2027 migration/comparison docs (#839, #840, #845, #846, #849, #908)**
+  - Added official validated 1-click deployment templates and guides for **Coolify**, **Dokploy**, **Cloudron**, **Railway**, and **PikaPods** (`infra/paas/*`; #839).
+  - Added Klaviyo, Beehiiv, and Brevo CSV contact/suppression importers (`20261226164444_contact_imports_klaviyo_beehiiv_brevo`; #849), ephemeral live-API importers for Mailchimp, Kit, and listmonk (`.../contact-imports/live/{lists,pull}`; #845), an HTML/MJML template migration importer for Mailchimp and Klaviyo (`POST .../templates/import`; #846), and server-streamed CSV exports for Suppressions and Contact import skipped rows (#908).
+  - Added migration guides (Mailchimp post-Bending Spoons, Dittofeed Cloud, AWS Pinpoint), 9 side-by-side comparison pages, and automated `llms.txt` / GEO parity tests (#840).
+
+### Security
+
+- **Pre-release security hardening across MCP, public routes, HTML5 sanitization, webhooks, imports & providers (#880, #897, #899, #900, #903, #905, #907, #909–#913, #919, #929)**
+  - Closed MCP human-approval TOCTOU races, `contacts:read` scope bypasses, and draft validation gaps (#907); enforced secret scrubbing across core/MCP/SDK errors (#911, #909).
+  - Hardened shared HTML5 RCDATA/RAWTEXT and long-tag sanitization (`html-scan.ts`) and 63-char archive slugs (#900); capped streaming MIME part splitting (#899); blocked forged multi-recipient IMAP DSNs (#905); enforced Mailgun replay protection and public-route rate limits (#903, #912, #913).
+  - Preserved consent revocations on import field errors and failed closed on empty listmonk lists (#897); scoped transactional placeholder data and gated preflight tracking domains (#929).
+
+### Changed
+
+- **Database, queue `LISTEN`/`NOTIFY`, PgBouncer & shutdown hardening (#899, #904, #915, #960, #962)**
+  - Added zero-downtime indexes, foreign keys, and deterministic webhook ordering (`20261227072615_db_indexes_fks_and_webhook_ordering`; #915), resolved tracking lock deadlocks and ISP bot-click accounting (#904), and hardened state transitions, advisory locking, and graceful shutdown drains (#960).
+  - Enabled PostgreSQL `LISTEN`/`NOTIFY` wakeups with 30s fallback polling on `pg-boss` background queues (`QUEUE_LISTEN_NOTIFY=true`; #962), and required `DATABASE_DIRECT_URL` whenever `DATABASE_PREPARE=false` (#899).
+
+- **Release workflow fix & dashboard UX/visual polish (#850, #906, #914, #916–#920, #963–#967, #970–#973, #976–#987)**
+  - Fixed `.github/workflows/release.yml` so experimental Bun AOT images tag `latest-aot` instead of overwriting `latest` (#850).
+  - Completed two full dashboard bug-fix and UI polish passes across Home, Templates (1-bar 2-pane editor, single-surface `EmailClipMeter`, visual variables side sheet), Campaigns, Transactional (flush-right desktop / bottom phone `Drawer` inspector), Automations (`Drawer` run history inspector, Markdown send steps), Growth Analytics, Audience, Webhooks, Brand Kit, Providers (flattened open-canvas bounce and manual webhook setup forms), Domains (host-gated Cloudflare one-time token action and concentric `CopyValue` geometry), Billing, and Instance updates (update pip moved onto `AccountMenu`), plus width-stable `BusyButton` spinners, `useProblemToast` row-action feedback, shared `CopyableUrlRow`, and hardened visual-audit guardrails.
+
+- **Compatibility & upgrade notes**
+  - **Database migrations:** 11 additive migrations run automatically on boot (`20261226135437_template_draft_published_versioning`, `20261226151834_transactional_parity_and_body_redaction`, `20261226164444_contact_imports_klaviyo_beehiiv_brevo`, `20261226170807_add_lettermint_provider`, `20261226173307_campaign_warmup_ramps`, `20261226174653_content_authoring_markdown_blocks_brandkit_utm`, `20261226190000_outbound_webhooks_and_deliveries`, `20261226191500_public_web_archive_and_growth_analytics`, `20261226193000_mcp_oauth_cimd_and_approvals`, `20261227062504_transactional_recipient_feedback`, `20261227072615_db_indexes_fks_and_webhook_ordering`).
+  - **PgBouncer (`DATABASE_PREPARE=false`):** `DATABASE_DIRECT_URL` is now strictly required across `all`, `api`, and `worker` runtime modes whenever `DATABASE_PREPARE=false` (startup fails fast before boot migrations if unset). Standard Postgres installs (`DATABASE_PREPARE=true`) are unaffected.
+  - **OpenAPI:** **257 operations** (`+57` added, `0` removed; 126 `bearerAuth`, 126 `cookieAuth`, 5 public). All new fields and endpoints are strictly additive.
+  - **Optional SMTP relay & Lettermint System Mailer:** The SMTP submission relay stays disabled until `SMTP_RELAY_PORT` is set. Set `SYSTEM_MAILER_LETTERMINT_API_TOKEN` to use Lettermint for instance account emails.
+  - **0-day transactional body redaction:** Setting `bodyRetentionDays: 0` wipes `html`, `text`, and `attachments` on terminal delivery; `subject` remains in delivery metadata, so never place OTPs, reset tokens, or PHI in `subject`.
+
 ## [0.9.0] - 2026-12-26
 
 Phase 2b Wave 1 release across 27 pull requests (**200 OpenAPI operations**: +2 added, 0 removed; **8 additive database migrations**; **4 new ADRs**: [0032](docs/adr/0032-fast-ack-provider-webhooks-ses-health-polling-and-bounce-preflight.md)–[0035](docs/adr/0035-automations-v2-event-waits-exit-goals-and-steps.md)): deliverability & SES survival hardening, lifted content limits with a 102 KiB Gmail clip meter and preheader support, 50 recipient locales with RTL and customizable legal footers, Signup Form v2 with self-hosted ALTCHA and immutable `consent_artifacts`, per-event NHI bot-click filtering with Verified Human CTR, Automations v2 and Segments v2, updated Cloud pricing tiers with +1M burst packs, dashboard UI/UX primitive guardrails, and an OpenAPI 3.1 docs overhaul.

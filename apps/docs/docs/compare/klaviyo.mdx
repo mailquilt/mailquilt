@@ -1,19 +1,19 @@
 ---
 title: Mailquilt vs Klaviyo
-description: Honest side-by-side comparison of Mailquilt v0.9.0 and Klaviyo covering e-commerce depth, SMS, pricing at scale, bring-your-own Provider sending, and Mailquilt’s Phase 3 commerce roadmap.
+description: Honest side-by-side comparison of Mailquilt v0.10.0 and Klaviyo covering e-commerce depth, SMS, pricing at scale, bring-your-own Provider sending, and Mailquilt’s Phase 3 commerce roadmap.
 ---
 
-**Klaviyo** is the category leader for e-commerce email and SMS marketing, with deep native Shopify/WooCommerce data sync, predictive analytics, dynamic product catalogs, and revenue attribution—priced by active profile tier plus SMS credits. **Mailquilt** is an open-source, flat-price email platform on your own sending Provider that wins decisively on cost, ownership, and transactional/marketing unification, while **native WooCommerce/Shopify commerce features are planned for Phase 3** rather than shipped in `v0.9.0`.
+**Klaviyo** is the category leader for e-commerce email and SMS marketing, with deep native Shopify/WooCommerce data sync, predictive analytics, dynamic product catalogs, and revenue attribution—priced by active profile tier plus SMS credits. **Mailquilt** is an open-source, flat-price email platform on your own sending Provider that wins decisively on cost, ownership, and transactional/marketing unification, while **native WooCommerce/Shopify commerce features are planned for Phase 3** rather than shipped in `v0.10.0`.
 
 ## Feature comparison
 
-| Area | Mailquilt (`v0.9.0`) | Klaviyo |
+| Area | Mailquilt (`v0.10.0`) | Klaviyo |
 | --- | --- | --- |
 | **License & ownership** | AGPL-3.0 core + managed EU Cloud | Proprietary SaaS (Cloud only) |
 | **Pricing model** | Flat send-volume tiers ($19–$249/mo), unlimited Contacts, $0 self-hosted + wholesale Provider | Active-profile tiers (escalating steeply at 50k–500k+ profiles) + separate SMS/MMS credits |
-| **Sending infrastructure** | Bring your own Provider (Amazon SES, Mailgun, Postmark, SendGrid, SMTP) | Managed Klaviyo sending infrastructure (shared or dedicated IPs) |
-| **Native e-commerce sync (Shopify / WooCommerce)** | **Planned in Phase 3** (WooCommerce HPOS first, then Shopify, unique coupon pools, product blocks, holdout attribution). Today (`v0.9.0`), stores can trigger flows via [Events API](/guides/events-and-incoming-webhooks) & Incoming Webhooks | **Shipped & deep:** turnkey 1-click Shopify, WooCommerce, BigCommerce, Magento sync with browse/cart/checkout/order history |
-| **SMS & mobile push** | Email-only in `v0.9.0` (BYO-SMS Automation webhook step planned in Phase 3; native telecom ops out of scope) | Native SMS, MMS, WhatsApp, and mobile push in one platform |
+| **Sending infrastructure** | Bring your own Provider (Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, SMTP) | Managed Klaviyo sending infrastructure (shared or dedicated IPs) |
+| **Native e-commerce sync (Shopify / WooCommerce)** | **Planned in Phase 3** (WooCommerce HPOS first, then Shopify, unique coupon pools, product blocks, holdout attribution). Today (`v0.10.0`), stores can trigger flows via [Events API](/guides/events-and-incoming-webhooks) & Incoming Webhooks | **Shipped & deep:** turnkey 1-click Shopify, WooCommerce, BigCommerce, Magento sync with browse/cart/checkout/order history |
+| **SMS & mobile push** | Email-only in `v0.10.0` (BYO-SMS Automation webhook step planned in Phase 3; native telecom ops out of scope) | Native SMS, MMS, WhatsApp, and mobile push in one platform |
 | **Automations** | Visual acyclic DAG (`event_recorded`, `event.*` merge tags, `wait_for_event`, Exit-on-Event Goals, `branch`, `ab_split`, dry-run simulator) | Mature Flows with e-commerce triggers, conditional splits, smart sending, and built-in revenue attribution |
 | **Transactional email** | First-class Transactional Messages API on a dedicated priority queue (`send-transactional`) | Primarily marketing/lifecycle flows (transactional email requires special flow approval and still runs inside marketing profile billing) |
 | **Click & open honesty** | Per-event NHI bot-click classifier (**Verified Human CTR**) + explicit Apple MPP open disclosure | Tracks opens/clicks with Apple MPP indicators; default revenue attribution historically credited open-window conversions unless manually tightened |

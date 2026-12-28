@@ -1,6 +1,6 @@
 ---
 name: mailquilt-sdk
-description: Use when building TypeScript or JavaScript integrations with the MIT-licensed @mailquilt/sdk, including client setup, all 125 bearerAuth operations across 16 namespaces, binary CSV/image uploads, idempotent retries, sandbox and 0-day redaction, paginateCursor, MailquiltApiError _tag helpers, and verifyWebhookSignature.
+description: Use when building TypeScript or JavaScript integrations with the MIT-licensed @mailquilt/sdk, including client setup, all 126 bearerAuth operations across 16 namespaces, binary CSV/image uploads, idempotent retries, sandbox and 0-day redaction, paginateCursor, MailquiltApiError _tag helpers, and verifyWebhookSignature.
 ---
 
 # Mailquilt TypeScript SDK (`@mailquilt/sdk`)
@@ -10,6 +10,12 @@ Use this skill when writing application or worker code that talks to Mailquilt w
 ## Client Initialization
 
 `@mailquilt/sdk` ships under the **MIT** license with zero external runtime dependencies and runs on Bun, Node 20+, Deno, browsers, and edge runtimes using standard Web APIs.
+
+```bash
+npm install @mailquilt/sdk
+# or
+bun add @mailquilt/sdk
+```
 
 ```ts
 import { createMailquiltClient } from "@mailquilt/sdk";
@@ -26,9 +32,9 @@ const mailquilt = createMailquiltClient({
 - `baseUrl` must be `http://` or `https://` with no embedded credentials, query parameters, or fragments.
 - Setting `organizationId` binds a default Organization for all tenant-scoped operations; pass `{ organizationId: "org_..." }` on any call to override it.
 
-## Scoped Resource Namespaces (16 Tags, 125 `bearerAuth` Operations)
+## Scoped Resource Namespaces (16 Tags, 126 `bearerAuth` Operations)
 
-`@mailquilt/sdk` intentionally generates only the **125 bearer-authenticated operations across 16 namespaces** that accept API keys (cookie-only browser admin routes are excluded):
+`@mailquilt/sdk` intentionally generates only the **126 bearer-authenticated operations across 16 namespaces** that accept API keys (cookie-only browser admin routes are excluded):
 
 - Audience: `contacts`, `lists`, `segments`, `tags`, `contactFields`, `contactImports`, `suppressions`, `events`
 - Authoring & Sending: `templates`, `contentBlocks`, `images`, `campaigns`, `automations`, `transactional`

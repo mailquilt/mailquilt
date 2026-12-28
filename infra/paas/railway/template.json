@@ -19,7 +19,7 @@
         }
       },
       "source": {
-        "image": "ghcr.io/mailquilt/mailquilt:0.9.0"
+        "image": "ghcr.io/mailquilt/mailquilt:0.10.0"
       },
       "variables": {
         "APP_URL": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
@@ -77,5 +77,5 @@
     }
   },
   "source": "https://github.com/mailquilt/mailquilt",
-  "version": "0.9.0"
+  "version": "0.10.0"
 }

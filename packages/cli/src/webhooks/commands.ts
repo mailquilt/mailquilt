@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { getBooleanFlag, getStringFlag } from "../args.ts";
 import {
@@ -81,78 +84,76 @@ const normalizeForwardUrl = (rawUrl: string) => {
   };
 };
 
-type BoundedBodyResult =
-  | { readonly body: string; readonly ok: true }
-  | { readonly ok: false };
+const toWebHeaders = (req: IncomingMessage) => {
+  const headers = new Headers();
 
-interface ByteStreamReader {
-  readonly cancel: () => Promise<void>;
-  readonly read: () => Promise<{
-    readonly done: boolean;
-    readonly value?: Uint8Array;
-  }>;
-}
-
-const readStreamChunksBounded: (
-  reader: ByteStreamReader,
-  maxBytes: number,
-  chunks: Uint8Array[],
-  totalBytes: number
-) => Promise<BoundedBodyResult> = async (
-  reader,
-  maxBytes,
-  chunks,
-  totalBytes
-) => {
-  const { done, value } = await reader.read();
-
-  if (done || value === undefined) {
-    const merged = new Uint8Array(totalBytes);
-    let offset = 0;
-
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value === undefined) {
+      continue;
     }
 
-    return { body: new TextDecoder().decode(merged), ok: true as const };
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        headers.append(key, entry);
+      }
+    } else {
+      headers.set(key, value);
+    }
   }
 
-  const nextTotal = totalBytes + value.byteLength;
-
-  if (nextTotal > maxBytes) {
-    await reader.cancel();
-
-    return { ok: false as const };
-  }
-
-  chunks.push(value);
-
-  return await readStreamChunksBounded(reader, maxBytes, chunks, nextTotal);
+  return headers;
 };
 
-const readBodyWithLimit = async (request: Request, maxBytes: number) => {
-  const contentLengthHeader = request.headers.get("content-length");
+const readNodeBodyWithLimit = async (
+  req: IncomingMessage,
+  headers: Headers,
+  maxBytes: number
+) => {
+  const contentLengthHeader = headers.get("content-length");
 
   if (contentLengthHeader !== null) {
     const declaredLength = Number(contentLengthHeader);
 
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      req.resume();
+
       return { ok: false as const };
     }
   }
 
-  if (request.body === null) {
-    return { body: "", ok: true as const };
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+
+    totalBytes += buf.byteLength;
+
+    if (totalBytes > maxBytes) {
+      req.resume();
+
+      return { ok: false as const };
+    }
+
+    chunks.push(buf);
   }
 
-  const reader = request.body.getReader();
+  return {
+    body: Buffer.concat(chunks, totalBytes).toString("utf-8"),
+    ok: true as const,
+  };
+};
 
-  try {
-    return await readStreamChunksBounded(reader, maxBytes, [], 0);
-  } finally {
-    reader.releaseLock();
+const sendWebResponse = async (res: ServerResponse, response: Response) => {
+  const body = await response.text();
+  const headers: Record<string, string> = {};
+
+  for (const [key, value] of response.headers.entries()) {
+    headers[key] = value;
   }
+
+  res.writeHead(response.status, headers);
+  res.end(body);
 };
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -346,8 +347,8 @@ const handleReplayRequest = async (
   });
 };
 
-const isAllowedReplayRequest = (request: Request, url: URL) => {
-  const rawHost = request.headers.get("host")?.trim();
+const isAllowedReplayRequest = (headers: Headers, url: URL) => {
+  const rawHost = headers.get("host")?.trim();
 
   if (
     rawHost === undefined ||
@@ -372,7 +373,7 @@ const isAllowedReplayRequest = (request: Request, url: URL) => {
     return false;
   }
 
-  const secFetchSite = request.headers.get("sec-fetch-site");
+  const secFetchSite = headers.get("sec-fetch-site");
 
   if (secFetchSite !== null) {
     const normalizedSite = secFetchSite.trim().toLowerCase();
@@ -382,7 +383,7 @@ const isAllowedReplayRequest = (request: Request, url: URL) => {
     }
   }
 
-  const origin = request.headers.get("origin");
+  const origin = headers.get("origin");
 
   if (origin !== null && origin.trim().length > 0) {
     let parsedOrigin: URL;
@@ -406,8 +407,8 @@ const isAllowedReplayRequest = (request: Request, url: URL) => {
   return true;
 };
 
-/** Starts a local Bun HTTP server for receiving, verifying, logging, forwarding, and replaying webhooks. */
-export const startWebhookListener = (options: WebhookListenerOptions) => {
+/** Starts a local HTTP server for receiving, verifying, logging, forwarding, and replaying webhooks. */
+export const startWebhookListener = async (options: WebhookListenerOptions) => {
   const deliveries: CapturedWebhookDelivery[] = [];
   const host = (options.host ?? DEFAULT_WEBHOOK_HOST).trim();
   const replayEnabled = options.replayEnabled ?? false;
@@ -422,135 +423,183 @@ export const startWebhookListener = (options: WebhookListenerOptions) => {
     );
   }
 
-  const server = Bun.serve({
-    async fetch(request) {
-      const url = new URL(request.url);
+  let listenOrigin = `http://${formatListenHost(host)}:${options.port}`;
 
-      if (request.method === "GET" && url.pathname === "/health") {
-        return Response.json({
-          bufferedDeliveries: deliveries.length,
-          ok: true,
-        });
-      }
+  const handleRequest = async (req: IncomingMessage) => {
+    const method = (req.method ?? "GET").toUpperCase();
+    const headers = toWebHeaders(req);
+    const rawTarget = req.url ?? "/";
 
-      if (
-        replayEnabled &&
-        request.method === "POST" &&
-        (url.pathname === "/__mailquilt/replay" ||
-          url.pathname.startsWith("/__mailquilt/replay/"))
-      ) {
-        if (!isAllowedReplayRequest(request, url)) {
-          return Response.json(
-            {
-              error:
-                "Replay endpoint rejected cross-origin or non-loopback request.",
-              ok: false,
-            },
-            { status: 403 }
-          );
-        }
+    let url: URL;
 
-        return await handleReplayRequest(url.pathname, deliveries, options);
-      }
-
-      if (request.method !== "POST") {
-        return Response.json(
-          { error: "Only POST webhook deliveries are accepted.", ok: false },
-          { status: 405 }
-        );
-      }
-
-      const bodyResult = await readBodyWithLimit(
-        request,
-        MAX_WEBHOOK_BODY_BYTES
+    try {
+      url = new URL(rawTarget, listenOrigin);
+    } catch {
+      return Response.json(
+        { error: "Invalid request URL.", ok: false },
+        { status: 400 }
       );
+    }
 
-      if (!bodyResult.ok) {
+    if (method === "GET" && url.pathname === "/health") {
+      return Response.json({
+        bufferedDeliveries: deliveries.length,
+        ok: true,
+      });
+    }
+
+    if (
+      replayEnabled &&
+      method === "POST" &&
+      (url.pathname === "/__mailquilt/replay" ||
+        url.pathname.startsWith("/__mailquilt/replay/"))
+    ) {
+      if (!isAllowedReplayRequest(headers, url)) {
         return Response.json(
           {
-            error: `Webhook payload exceeds maximum size of ${MAX_WEBHOOK_BODY_BYTES} bytes.`,
+            error:
+              "Replay endpoint rejected cross-origin or non-loopback request.",
             ok: false,
           },
-          { status: 413 }
+          { status: 403 }
         );
       }
 
-      const rawBody = bodyResult.body;
-      const rawHeaders = [...request.headers.entries()];
+      return await handleReplayRequest(url.pathname, deliveries, options);
+    }
 
-      const signature = verifyWebhookSignature({
-        headers: request.headers,
-        rawBody,
-        secret: options.secret,
-      });
+    if (method !== "POST") {
+      return Response.json(
+        { error: "Only POST webhook deliveries are accepted.", ok: false },
+        { status: 405 }
+      );
+    }
 
-      const eventType = inferWebhookEventType(request.headers, rawBody);
+    const bodyResult = await readNodeBodyWithLimit(
+      req,
+      headers,
+      MAX_WEBHOOK_BODY_BYTES
+    );
 
-      let forwardStatus: number | null = null;
-      let forwardLatencyMs: number | null = null;
-      let forwardError: string | null = null;
+    if (!bodyResult.ok) {
+      return Response.json(
+        {
+          error: `Webhook payload exceeds maximum size of ${MAX_WEBHOOK_BODY_BYTES} bytes.`,
+          ok: false,
+        },
+        { status: 413 }
+      );
+    }
 
-      if (options.forwardUrl !== undefined) {
-        const forwarded = await forwardDelivery({
-          fetchImpl: options.fetchImpl,
-          forwardUrl: options.forwardUrl,
-          rawBody,
-          rawHeaders,
-        });
+    const rawBody = bodyResult.body;
+    const rawHeaders = [...headers.entries()];
 
-        forwardStatus = forwarded.status;
-        forwardLatencyMs = forwarded.latencyMs;
-        forwardError = forwarded.error;
-      }
+    const signature = verifyWebhookSignature({
+      headers,
+      rawBody,
+      secret: options.secret,
+    });
 
-      const delivery: CapturedWebhookDelivery = {
-        eventType,
-        forwardError,
-        forwardLatencyMs,
-        forwardStatus,
-        headers: redactHeadersForLog(request.headers),
-        id: `whd_local_${randomUUID().replaceAll("-", "").slice(0, 12)}`,
-        method: request.method,
-        path: url.pathname,
+    const eventType = inferWebhookEventType(headers, rawBody);
+
+    let forwardStatus: number | null = null;
+    let forwardLatencyMs: number | null = null;
+    let forwardError: string | null = null;
+
+    if (options.forwardUrl !== undefined) {
+      const forwarded = await forwardDelivery({
+        fetchImpl: options.fetchImpl,
+        forwardUrl: options.forwardUrl,
         rawBody,
         rawHeaders,
-        receivedAt: new Date().toISOString(),
-        signature,
-      };
-
-      deliveries.push(delivery);
-
-      if (deliveries.length > MAX_CAPTURED_DELIVERIES) {
-        deliveries.shift();
-      }
-
-      emitDeliveryLog(options, delivery, false);
-      options.onEvent?.(delivery);
-
-      return Response.json({
-        eventType: delivery.eventType,
-        forwardError: delivery.forwardError,
-        forwardLatencyMs: delivery.forwardLatencyMs,
-        forwardStatus: delivery.forwardStatus,
-        id: delivery.id,
-        ok: true,
-        receivedAt: delivery.receivedAt,
-        signature: delivery.signature.status,
       });
-    },
-    hostname: host,
-    maxRequestBodySize: MAX_WEBHOOK_BODY_BYTES,
-    port: options.port,
+
+      forwardStatus = forwarded.status;
+      forwardLatencyMs = forwarded.latencyMs;
+      forwardError = forwarded.error;
+    }
+
+    const delivery: CapturedWebhookDelivery = {
+      eventType,
+      forwardError,
+      forwardLatencyMs,
+      forwardStatus,
+      headers: redactHeadersForLog(headers),
+      id: `whd_local_${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+      method,
+      path: url.pathname,
+      rawBody,
+      rawHeaders,
+      receivedAt: new Date().toISOString(),
+      signature,
+    };
+
+    deliveries.push(delivery);
+
+    if (deliveries.length > MAX_CAPTURED_DELIVERIES) {
+      deliveries.shift();
+    }
+
+    emitDeliveryLog(options, delivery, false);
+    options.onEvent?.(delivery);
+
+    return Response.json({
+      eventType: delivery.eventType,
+      forwardError: delivery.forwardError,
+      forwardLatencyMs: delivery.forwardLatencyMs,
+      forwardStatus: delivery.forwardStatus,
+      id: delivery.id,
+      ok: true,
+      receivedAt: delivery.receivedAt,
+      signature: delivery.signature.status,
+    });
+  };
+
+  const server = createServer((req, res) => {
+    handleRequest(req)
+      .then((response) => sendWebResponse(res, response))
+      .catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({ error: "Internal listener error.", ok: false })
+          );
+        }
+      });
   });
 
-  const resolvedPort = server.port ?? options.port;
+  const listenDone = Promise.withResolvers<undefined>();
+
+  const onError = (error: Error) => {
+    server.off("listening", onListening);
+    listenDone.reject(error);
+  };
+
+  const onListening = () => {
+    server.off("error", onError);
+    listenDone.resolve(undefined);
+  };
+
+  server.once("error", onError);
+  server.once("listening", onListening);
+  server.listen(options.port, host);
+  await listenDone.promise;
+
+  const address = server.address();
+
+  const resolvedPort = address instanceof Object ? address.port : options.port;
+
   const listenUrl = `http://${formatListenHost(host)}:${resolvedPort}`;
+
+  listenOrigin = listenUrl;
 
   return {
     getDeliveries: () => [...deliveries],
     port: resolvedPort,
     stop: async () => {
-      await server.stop(true);
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
     },
     url: listenUrl,
   };
@@ -629,7 +678,7 @@ export const runWebhooksListen = async (
     return EXIT_CODES.USAGE;
   }
 
-  const listener = startWebhookListener({
+  const listener = await startWebhookListener({
     fetchImpl: io.fetchImpl,
     forwardUrl,
     host,

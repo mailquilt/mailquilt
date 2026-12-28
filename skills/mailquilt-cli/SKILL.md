@@ -1,11 +1,13 @@
 ---
 name: mailquilt-cli
-description: Use when running the official mailquilt CLI (@mailquilt/cli) for GitOps Template pull and push across visual, mjml, html, and markdown formats with optimistic revision locking, local HMAC-SHA256 webhook listening and synthetic triggers, CLI configuration, connectivity checks, or agent-context JSON discovery.
+description: Use when running the official mailquilt Platform CLI (npm package `mailquilt` or standalone binary via `https://mailquilt.com/install.sh`) for GitOps Template pull and push across visual, mjml, html, and markdown formats with optimistic revision locking, local HMAC-SHA256 webhook listening and synthetic triggers, CLI configuration, connectivity checks, or agent-context JSON discovery.
 ---
 
-# Mailquilt CLI (`@mailquilt/cli`)
+# Mailquilt CLI (`mailquilt`)
 
-Use this skill when automating or debugging Mailquilt from a terminal with the `mailquilt` CLI.
+Use this skill when automating or debugging a Mailquilt server from a terminal with the `mailquilt` CLI.
+
+> **Installation:** Install via `npm install -g mailquilt` (or `npx mailquilt`), `curl -fsSL https://mailquilt.com/install.sh | sh`, or signed standalone binaries from `https://github.com/mailquilt/mailquilt/releases`. (For offline visual-editor rendering, use the separate `@mailquilt/editor-cli` package.)
 
 ## Discovery First
 

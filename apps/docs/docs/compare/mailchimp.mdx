@@ -1,16 +1,16 @@
 ---
 title: Mailquilt vs Mailchimp
-description: Honest side-by-side comparison of Mailquilt v0.9.0 and Mailchimp (post-Bending Spoons) covering pricing at scale, contact billing, deliverability, ownership, and migration.
+description: Honest side-by-side comparison of Mailquilt v0.10.0 and Mailchimp (post-Bending Spoons) covering pricing at scale, contact billing, deliverability, ownership, and migration.
 ---
 
-**Mailchimp** is a proprietary SaaS email platform with managed sending infrastructure, priced by contact tier and send caps (with Intuit announcing a $3.68B agreement in November 2026 to sell Mailchimp to Bending Spoons, following 2026 free-tier reductions and legacy-plan price increases). **Mailquilt** separates the email platform from the sending pipe: you pay a flat software fee on Mailquilt Cloud (or **$0** self-hosted under AGPL-3.0) and pay your own **Amazon SES, Mailgun, Postmark, SendGrid, or SMTP** Provider directly at wholesale rates.
+**Mailchimp** is a proprietary SaaS email platform with managed sending infrastructure, priced by contact tier and send caps (with Intuit announcing a $3.68B agreement in November 2026 to sell Mailchimp to Bending Spoons, following 2026 free-tier reductions and legacy-plan price increases). **Mailquilt** separates the email platform from the sending pipe: you pay a flat software fee on Mailquilt Cloud (or **$0** self-hosted under AGPL-3.0) and pay your own **Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP** Provider directly at wholesale rates.
 
 ## Feature comparison
 
-| Area | Mailquilt (`v0.9.0`) | Mailchimp |
+| Area | Mailquilt (`v0.10.0`) | Mailchimp |
 | --- | --- | --- |
 | **Pricing model** | Flat send-volume tiers ($19/mo Starter 100k, $49/mo Pro 1M, $149/mo Agency 5M pool, $249/mo Scale 10M), unlimited Contacts & Members, $0 self-hosted | Per-Contact tier pricing with monthly send multiples; features (journeys, roles, custom branding) gated by plan |
-| **Sending infrastructure** | Bring your own Provider (Amazon SES at $0.10/1k, Mailgun, Postmark, SendGrid, SMTP) | Managed Mailchimp shared IPs (dedicated IPs on higher plans) |
+| **Sending infrastructure** | Bring your own Provider (Amazon SES at $0.10/1k, Lettermint, Mailgun, Postmark, SendGrid, SMTP) | Managed Mailchimp shared IPs (dedicated IPs on higher plans) |
 | **Contact & unsubscribe billing** | Unlimited Contacts; unsubscribed, opted-out, and suppressed Contacts cost **$0** | Historically billed by audience contact count (with separate rules for subscribed vs. unsubscribed/non-subscribed contacts depending on plan) |
 | **Feature gating** | Zero core feature gating across Starter, Pro, Agency, Scale, and self-hosted | Core features (multi-step Customer Journeys, scheduling, role seats, advanced segmentation) vary by Essentials/Standard/Premium plan |
 | **Automations** | Visual acyclic DAG builder (`list_joined`, `tag_added`, `event_recorded`, `link_clicked`, `wait`, `wait_for_event`, `branch`, `ab_split`, Exit Goals, dry-run simulator) | Customer Journeys (multi-step workflows on paid plans, large third-party trigger catalog) |
@@ -43,7 +43,7 @@ _(Self-hosting Mailquilt on Docker removes the Cloud fee completely—you pay on
 ## Where Mailchimp is stronger
 
 - **Zero sending-provider setup:** Mailchimp manages IPs and sending infrastructure out of the box—no AWS SES production-access request or SMTP/relay account to configure.
-- **Massive native app marketplace:** Hundreds of turnkey integrations (Shopify, WooCommerce, Salesforce, Stripe, Zapier, Canva, survey tools) work today. Mailquilt’s native WooCommerce/Shopify integrations are planned for Phase 3, and Zapier/Make/n8n/Stripe connectors are planned for Phase 2b Wave 2.
+- **Massive native app marketplace:** Hundreds of turnkey integrations (Shopify, WooCommerce, Salesforce, Stripe, Zapier, Canva, survey tools) work today. Mailquilt connects today via signed Incoming/Outbound Webhooks, Zapier/Make/n8n/Activepieces webhook recipes, and `@mailquilt/sdk`, while native 1-click Stripe sync is planned for `v0.11.0` and native WooCommerce/Shopify integrations are planned for Phase 3.
 - **Built-in landing pages, postcards, and social ads:** Mailchimp bundles broader SMB marketing channels beyond email.
 
 ## Who should choose which
