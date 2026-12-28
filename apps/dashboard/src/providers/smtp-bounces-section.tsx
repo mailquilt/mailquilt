@@ -36,6 +36,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -144,14 +145,6 @@ const pollSummaryText = (result: typeof SmtpBouncePollResult.Type) => {
       : `Recorded ${formatCount(result.recorded)} ${eventsLabel} from ${formatCount(result.processed)} ${messagesLabel}.`;
 
   return result.hasMore ? `${base} More messages waiting.` : base;
-};
-
-const mailboxSubmitLabel = (pending: boolean, editing: boolean) => {
-  if (pending) {
-    return "Saving…";
-  }
-
-  return editing ? "Save changes" : "Save bounce mailbox";
 };
 
 const hostIssue = (value: string) =>
@@ -541,15 +534,16 @@ const MailboxVerifyAction = ({
 
   return (
     <div className="flex flex-col items-start gap-2.5">
-      <Button
-        aria-disabled={verify.isPending || undefined}
+      <BusyButton
+        busy={verify.isPending}
+        busyLabel="Checking mailbox…"
         onClick={handleVerify}
         size="sm"
         type="button"
         variant="secondary"
       >
-        {verify.isPending ? "Checking mailbox…" : "Verify mailbox"}
-      </Button>
+        Verify mailbox
+      </BusyButton>
       {verifiedSummary === undefined ? null : (
         <DoneLine>{verifiedSummary}</DoneLine>
       )}
@@ -850,9 +844,14 @@ const BounceMailboxForm = ({
         <Button onClick={onCancel} type="button" variant="secondary">
           Cancel
         </Button>
-        <Button aria-busy={save.isPending} type="submit" variant="primary">
-          {mailboxSubmitLabel(save.isPending, editing)}
-        </Button>
+        <BusyButton
+          busy={save.isPending}
+          busyLabel="Saving…"
+          type="submit"
+          variant="primary"
+        >
+          {editing ? "Save changes" : "Save bounce mailbox"}
+        </BusyButton>
       </div>
     </form>
   );
@@ -1039,15 +1038,16 @@ const BounceMailboxSection = ({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Button
-            aria-disabled={poll.isPending || undefined}
+          <BusyButton
+            busy={poll.isPending}
+            busyLabel="Checking…"
             onClick={handlePoll}
             size="sm"
             type="button"
             variant="secondary"
           >
-            {poll.isPending ? "Checking…" : "Check now"}
-          </Button>
+            Check now
+          </BusyButton>
           <Button
             onClick={() => {
               poll.reset();
@@ -1357,13 +1357,14 @@ const WebhookSecretForm = ({
         <Button onClick={onCancel} type="button" variant="secondary">
           Cancel
         </Button>
-        <Button
-          aria-busy={saveSecret.isPending}
+        <BusyButton
+          busy={saveSecret.isPending}
+          busyLabel="Saving…"
           type="submit"
           variant="primary"
         >
-          {saveSecret.isPending ? "Saving…" : submitLabel}
-        </Button>
+          {submitLabel}
+        </BusyButton>
       </div>
     </form>
   );

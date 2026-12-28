@@ -402,14 +402,15 @@ describe("session gates", () => {
       .poll(() => ({
         active: document.activeElement === retry,
         busy: retry.getAttribute("aria-busy"),
-        label: retry.textContent,
         loader: screen.queryByRole("status", { name: "Loading" }),
+        namedBusy:
+          screen.queryByRole("button", { name: "Trying again…" }) === retry,
       }))
       .toStrictEqual({
         active: true,
         busy: "true",
-        label: "Trying again…",
         loader: null,
+        namedBusy: true,
       });
 
     Effect.runSync(Deferred.succeed(releaseSecondAttempt, undefined));
@@ -418,12 +419,13 @@ describe("session gates", () => {
       .poll(() => ({
         active: document.activeElement === retry,
         busy: retry.getAttribute("aria-busy"),
-        label: retry.textContent,
+        namedIdle:
+          screen.queryByRole("button", { name: "Try again" }) === retry,
       }))
       .toStrictEqual({
         active: true,
         busy: "false",
-        label: "Try again",
+        namedIdle: true,
       });
 
     fireEvent.click(retry);

@@ -41,6 +41,7 @@ import {
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon, WarningIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import {
   useCreatePostmarkBroadcastStream,
   useCreateSesSetupSession,
@@ -387,15 +388,16 @@ export const SmtpVerifyControl = ({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          aria-disabled={inspect.isPending || undefined}
+        <BusyButton
+          busy={inspect.isPending}
+          busyLabel="Checking server…"
           onClick={handleVerify}
           size="sm"
           type="button"
           variant="secondary"
         >
-          {inspect.isPending ? "Checking server…" : "Verify server"}
-        </Button>
+          Verify server
+        </BusyButton>
         {verifiedMessage === undefined ? null : (
           <DoneLine>{verifiedMessage}</DoneLine>
         )}
@@ -591,16 +593,17 @@ const SesGuidedSetupBody = ({
 }) => {
   if (setupSession === undefined) {
     return (
-      <Button
-        aria-disabled={isPending || undefined}
+      <BusyButton
+        busy={isPending}
+        busyLabel="Preparing AWS link…"
         onClick={onStart}
         ref={startButtonRef}
         size="sm"
         type="button"
         variant="secondary"
       >
-        {isPending ? "Preparing AWS link…" : "Start 1-click AWS setup"}
-      </Button>
+        Start 1-click AWS setup
+      </BusyButton>
     );
   }
 
@@ -1158,17 +1161,16 @@ export const SesVerifyAndDiscover = ({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          aria-disabled={inspect.isPending || undefined}
+        <BusyButton
+          busy={inspect.isPending}
+          busyLabel="Checking AWS account…"
           onClick={handleInspect}
           size="sm"
           type="button"
           variant="secondary"
         >
-          {inspect.isPending
-            ? "Checking AWS account…"
-            : "Check credentials and discover domains"}
-        </Button>
+          Check credentials and discover domains
+        </BusyButton>
       </div>
 
       {localError === undefined ? null : (
@@ -1423,17 +1425,16 @@ export const MailgunVerifyAndDiscover = ({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button
-          aria-disabled={inspect.isPending || undefined}
+        <BusyButton
+          busy={inspect.isPending}
+          busyLabel="Checking Mailgun key…"
           onClick={handleInspect}
           size="sm"
           type="button"
           variant="secondary"
         >
-          {inspect.isPending
-            ? "Checking Mailgun key…"
-            : "Check key and discover domains"}
-        </Button>
+          Check key and discover domains
+        </BusyButton>
         <ExternalLink href={MAILGUN_API_KEYS_URL}>
           Manage Mailgun API keys
         </ExternalLink>
@@ -1562,17 +1563,16 @@ const PostmarkInspectionSummary = ({
             Broadcast stream for Campaigns and bulk newsletters.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button
-              aria-disabled={creatingStream || undefined}
+            <BusyButton
+              busy={creatingStream}
+              busyLabel="Creating Broadcast stream…"
               onClick={onCreateBroadcastStream}
               size="sm"
               type="button"
               variant="secondary"
             >
-              {creatingStream
-                ? "Creating Broadcast stream…"
-                : "Create Broadcast stream"}
-            </Button>
+              Create Broadcast stream
+            </BusyButton>
           </div>
           {createError === null ? null : (
             <Banner
@@ -1793,17 +1793,16 @@ export const PostmarkVerifyAndDiscover = ({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button
-          aria-disabled={inspect.isPending || undefined}
+        <BusyButton
+          busy={inspect.isPending}
+          busyLabel="Checking Postmark token…"
           onClick={handleInspect}
           size="sm"
           type="button"
           variant="secondary"
         >
-          {inspect.isPending
-            ? "Checking Postmark token…"
-            : "Check token and discover streams"}
-        </Button>
+          Check token and discover streams
+        </BusyButton>
         <ExternalLink href={POSTMARK_SERVERS_URL}>
           Open Postmark Servers
         </ExternalLink>
@@ -2101,17 +2100,16 @@ export const SendGridVerifyAndDiscover = ({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button
-          aria-disabled={inspect.isPending || undefined}
+        <BusyButton
+          busy={inspect.isPending}
+          busyLabel="Checking SendGrid key…"
           onClick={handleInspect}
           size="sm"
           type="button"
           variant="secondary"
         >
-          {inspect.isPending
-            ? "Checking SendGrid key…"
-            : "Check key and discover domains"}
-        </Button>
+          Check key and discover domains
+        </BusyButton>
         <ExternalLink href={SENDGRID_API_KEYS_URL}>
           Create API key in SendGrid
         </ExternalLink>
@@ -2389,17 +2387,16 @@ export const LettermintVerifyAndDiscover = ({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button
-          aria-disabled={inspect.isPending || undefined}
+        <BusyButton
+          busy={inspect.isPending}
+          busyLabel="Checking Lettermint token…"
           onClick={handleInspect}
           size="sm"
           type="button"
           variant="secondary"
         >
-          {inspect.isPending
-            ? "Checking Lettermint token…"
-            : "Check token and discover routes"}
-        </Button>
+          Check token and discover routes
+        </BusyButton>
         <ExternalLink href={LETTERMINT_DASHBOARD_URL}>
           Open Lettermint dashboard
         </ExternalLink>

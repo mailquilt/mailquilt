@@ -607,13 +607,13 @@ describe("contacts page", () => {
     fireEvent.change(email, { target: { value: "ada@example.com" } });
     fireEvent.submit(email.closest("form") ?? document.body);
 
-    await vi.waitFor(() =>
-      expect(submit.hasAttribute("disabled")).toBeTruthy()
-    );
+    const busy = () => submit.getAttribute("aria-busy");
+
+    await vi.waitFor(() => expect(busy()).toBe("true"));
     fireEvent.change(email, { target: { value: "grace@example.com" } });
     edited = true;
 
-    await vi.waitFor(() => expect(submit.hasAttribute("disabled")).toBeFalsy());
+    await vi.waitFor(() => expect(busy()).toBe("false"));
     expect(
       screen.queryByText(
         "Acme Newsletter already has a contact with this address."

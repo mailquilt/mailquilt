@@ -340,8 +340,12 @@ describe("organization switcher", () => {
     const dialog = await screen.findByRole("dialog");
 
     await expect
-      .poll(() => screen.getByRole("button", { name: /Create organization/u }))
-      .toHaveProperty("disabled", true);
+      .poll(() =>
+        screen
+          .getByRole("button", { name: /Create organization/u })
+          .getAttribute("aria-busy")
+      )
+      .toBe("true");
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBe(dialog);
 

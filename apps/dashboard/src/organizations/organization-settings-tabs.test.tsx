@@ -1297,15 +1297,10 @@ describe("Organization settings tabs (Direction A)", () => {
       .poll(() => ({
         active: document.activeElement === retry,
         busy: retry.getAttribute("aria-busy"),
-        label: retry.textContent,
         staleRow: screen.queryByText("Created API key “First page key”."),
       }))
-      .toStrictEqual({
-        active: true,
-        busy: "true",
-        label: "Trying again…",
-        staleRow: null,
-      });
+      .toStrictEqual({ active: true, busy: "true", staleRow: null });
+    expect(screen.getByRole("button", { name: "Trying again…" })).toBe(retry);
 
     Effect.runSync(Deferred.succeed(releaseRetry, undefined));
 
@@ -1626,13 +1621,9 @@ describe("Organization settings tabs (Direction A)", () => {
         .poll(() => ({
           active: document.activeElement === retry,
           busy: retry.getAttribute("aria-busy"),
-          label: retry.textContent,
         }))
-        .toStrictEqual({
-          active: true,
-          busy: "true",
-          label: "Trying again…",
-        });
+        .toStrictEqual({ active: true, busy: "true" });
+      expect(screen.getByRole("button", { name: "Trying again…" })).toBe(retry);
 
       Effect.runSync(Deferred.succeed(releaseRetry, undefined));
 

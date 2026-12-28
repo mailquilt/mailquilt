@@ -1,5 +1,5 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: LinkClicksLedger uses CSS Grid rows to align columns on desktop and restack on phones, which drops native <table> semantics in Safari, so each element keeps its ARIA table role explicitly. */
-import { Button, LayerCard, LinkButton } from "@cloudflare/kumo";
+import { LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
   evaluateIspSpike,
   formatComplaintRate,
@@ -22,6 +22,7 @@ import { formatCount } from "../audience/format.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon, WarningIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
 import { Table } from "../layout/table.tsx";
 import { CampaignDeliveryIssues } from "./campaign-delivery-issues.tsx";
@@ -863,19 +864,16 @@ const ReportLoadFailed = ({
         Mailquilt couldn’t reach the server for delivery counts. The email sent
         to recipients is shown below.
       </p>
-      <Button
-        aria-disabled={retrying || undefined}
-        onClick={() => {
-          if (!retrying) {
-            onRetry();
-          }
-        }}
+      <BusyButton
+        busy={retrying}
+        busyLabel="Trying again…"
+        onClick={onRetry}
         size="sm"
         type="button"
         variant="secondary"
       >
-        {retrying ? "Trying again…" : "Try again"}
-      </Button>
+        Try again
+      </BusyButton>
     </div>
   );
 };

@@ -620,7 +620,7 @@ describe("connecting and editing an SMTP server", () => {
         name: "Checking server…",
       });
 
-      expect(busyButton.getAttribute("aria-disabled")).toBe("true");
+      expect(busyButton.getAttribute("aria-busy")).toBe("true");
 
       fireEvent.change(hostInput, {
         target: { value: "smtp.other.example.com" },
@@ -630,7 +630,7 @@ describe("connecting and editing an SMTP server", () => {
       expect(
         screen
           .getByRole("button", { name: "Checking server…" })
-          .getAttribute("aria-disabled")
+          .getAttribute("aria-busy")
       ).toBe("true");
 
       fireEvent.click(screen.getByRole("button", { name: "Checking server…" }));

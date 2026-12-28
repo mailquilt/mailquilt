@@ -955,12 +955,12 @@ describe("Sending Domains in the dashboard", () => {
       await Effect.runPromise(Deferred.await(applyStarted));
 
       await expect
-        .poll(() => applyButton.hasAttribute("disabled"))
-        .toBeTruthy();
+        .poll(() => applyButton.getAttribute("aria-busy"))
+        .toBe("true");
 
       fireEvent.click(clearPreview);
 
-      expect(applyButton.hasAttribute("disabled")).toBeTruthy();
+      expect(applyButton.getAttribute("aria-busy")).toBe("true");
       expect(
         within(dialog).getByText("Planned changes for zone acme.example")
       ).toBeDefined();

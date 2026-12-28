@@ -385,7 +385,7 @@ describe("step-up re-authentication dialog", () => {
       name: /Confirming…/u,
     });
 
-    expect(confirmingButton.matches(":disabled")).toBeTruthy();
+    expect(confirmingButton.getAttribute("aria-busy")).toBe("true");
     expect(
       screen.getByRole("button", { name: "Cancel" }).matches(":disabled")
     ).toBeTruthy();
