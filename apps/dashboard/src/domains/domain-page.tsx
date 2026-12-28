@@ -61,6 +61,7 @@ import {
 } from "./domains-api.ts";
 import { EditDomainDialog } from "./edit-domain-dialog.tsx";
 import {
+  allowsCloudflareTokenAction,
   buildBindZoneFile,
   dnsHostMeta,
   formatRecordNameForHost,
@@ -677,6 +678,50 @@ const DomainConnectHelperCard = ({
   );
 };
 
+const dnsHelperDescription = ({
+  canDownloadBindZone,
+  detectedHost,
+  hostLabel,
+  isSes,
+  shortening,
+  showCloudflareAction,
+}: {
+  readonly canDownloadBindZone: boolean;
+  readonly detectedHost: Parameters<typeof dnsHostMeta>[0];
+  readonly hostLabel: string;
+  readonly isSes: boolean;
+  readonly shortening: boolean;
+  readonly showCloudflareAction: boolean;
+}) => {
+  if (detectedHost === "cloudflare") {
+    if (shortening) {
+      return isSes
+        ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the shortened names below."
+        : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below (names are shortened for Cloudflare).";
+    }
+
+    return isSes
+      ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the full host names below."
+      : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below.";
+  }
+
+  if (shortening) {
+    return `Record names below are shortened for ${hostLabel}.`;
+  }
+
+  if (isSes) {
+    return canDownloadBindZone
+      ? "Copy each record into your DNS host, or download a BIND zone file."
+      : "Copy each record into your DNS host, or update existing records there.";
+  }
+
+  if (!showCloudflareAction) {
+    return `Copy each record into your ${hostLabel} DNS settings.`;
+  }
+
+  return "Copy each record into your DNS host, or publish DMARC to Cloudflare with a one-time token.";
+};
+
 const DnsHelperBar = ({
   canDownloadBindZone,
   canShorten,
@@ -708,6 +753,7 @@ const DnsHelperBar = ({
 }) => {
   const hostMeta = dnsHostMeta(detectedHost);
   const shortening = canShorten && !showFullNames;
+  const showCloudflareAction = allowsCloudflareTokenAction(detectedHost);
 
   if (domainConnectProvider !== null) {
     return (
@@ -727,28 +773,16 @@ const DnsHelperBar = ({
     );
   }
 
-  let description =
-    "Copy each record into your DNS host, or publish DMARC to Cloudflare with a one-time token.";
+  const description = dnsHelperDescription({
+    canDownloadBindZone,
+    detectedHost,
+    hostLabel: hostMeta.label,
+    isSes,
+    shortening,
+    showCloudflareAction,
+  });
 
-  if (isSes) {
-    description = canDownloadBindZone
-      ? "Copy each record into your DNS host, or download a BIND zone file."
-      : "Copy each record into your DNS host, or update existing records there.";
-  }
-
-  if (detectedHost === "cloudflare") {
-    if (shortening) {
-      description = isSes
-        ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the shortened names below."
-        : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below (names are shortened for Cloudflare).";
-    } else {
-      description = isSes
-        ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the full host names below."
-        : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below.";
-    }
-  } else if (shortening) {
-    description = `Record names below are shortened for ${hostMeta.label}.`;
-  }
+  const hasActions = showCloudflareAction || canShorten || canDownloadBindZone;
 
   return (
     <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
@@ -760,32 +794,36 @@ const DnsHelperBar = ({
         </p>
         <p className="text-sm text-pretty text-kumo-subtle">{description}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          onClick={onOpenCloudflareDns}
-          ref={cloudflareButton}
-          size="sm"
-          variant={
-            detectedHost === "cloudflare" && !hasPrimaryAction
-              ? "primary"
-              : "secondary"
-          }
-        >
-          Add records to Cloudflare
-        </Button>
-        {canShorten ? (
-          <Button onClick={onToggleFullNames} size="sm" variant="secondary">
-            {showFullNames
-              ? `Shorten for ${hostMeta.label}`
-              : "Show full host names"}
-          </Button>
-        ) : null}
-        {canDownloadBindZone ? (
-          <Button onClick={onDownloadBindZone} size="sm" variant="secondary">
-            Download BIND file
-          </Button>
-        ) : null}
-      </div>
+      {hasActions ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {showCloudflareAction ? (
+            <Button
+              onClick={onOpenCloudflareDns}
+              ref={cloudflareButton}
+              size="sm"
+              variant={
+                detectedHost === "cloudflare" && !hasPrimaryAction
+                  ? "primary"
+                  : "secondary"
+              }
+            >
+              Add records to Cloudflare
+            </Button>
+          ) : null}
+          {canShorten ? (
+            <Button onClick={onToggleFullNames} size="sm" variant="secondary">
+              {showFullNames
+                ? `Shorten for ${hostMeta.label}`
+                : "Show full host names"}
+            </Button>
+          ) : null}
+          {canDownloadBindZone ? (
+            <Button onClick={onDownloadBindZone} size="sm" variant="secondary">
+              Download BIND file
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -1073,6 +1111,19 @@ const useSendingDomainConnectFlow = ({
   };
 };
 
+const hasCloudflareReturnFocus = ({
+  detectedHost,
+  domainConnectProvider,
+  showDnsHelperBar,
+}: {
+  readonly detectedHost: Parameters<typeof dnsHostMeta>[0];
+  readonly domainConnectProvider: string | null;
+  readonly showDnsHelperBar: boolean;
+}) =>
+  showDnsHelperBar &&
+  domainConnectProvider === null &&
+  allowsCloudflareTokenAction(detectedHost);
+
 const DomainView = ({
   connections,
   domain,
@@ -1357,7 +1408,15 @@ const DomainView = ({
       <CloudflareDnsDialog
         dmarcPolicy={dmarcPolicy}
         domain={domain}
-        finalFocus={showDnsHelperBar ? cloudflareButton : menuButton}
+        finalFocus={
+          hasCloudflareReturnFocus({
+            detectedHost,
+            domainConnectProvider: domainConnect.provider,
+            showDnsHelperBar,
+          })
+            ? cloudflareButton
+            : menuButton
+        }
         isSes={ses !== undefined}
         key={cloudflareDns.key}
         onApplied={() => check.reset()}

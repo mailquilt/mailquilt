@@ -172,13 +172,13 @@ export const CopyValue = ({ label, text }: { label: string; text: string }) => {
   );
 
   return (
-    <span className="flex min-h-9 min-w-0 items-start gap-1 rounded-lg bg-kumo-base py-1 pr-1 pl-3 ring ring-kumo-line">
-      <span className="mq-inline-mono min-w-0 flex-1 py-1 leading-5 text-kumo-strong">
+    <span className="flex min-h-9 min-w-0 items-start gap-1 rounded-lg bg-kumo-base py-0.5 pr-0.5 pl-3 ring ring-kumo-line">
+      <span className="mq-inline-mono min-w-0 flex-1 py-1.5 leading-5 text-kumo-strong">
         <Breakable value={text} />
       </span>
       <button
         aria-label={`Copy the ${label}`}
-        className={`${ICON_BUTTON_BASE} rounded-sm`}
+        className={`${ICON_BUTTON_BASE} rounded-md`}
         data-copied={copied ? "" : undefined}
         onClick={async () => {
           // WARNING: a page served over plain http, as a self-hosted install reached by its LAN address can be, has no clipboard, so a copy can fail.

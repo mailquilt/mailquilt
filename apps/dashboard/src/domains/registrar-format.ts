@@ -24,6 +24,13 @@ export const dnsHostMeta = (host: DnsHost | undefined) =>
   HOST_META[host ?? "unknown"];
 
 /**
+ * Whether the detected DNS host allows offering the one-time Cloudflare API
+ * token shortcut (Cloudflare itself, unknown, or not yet checked).
+ */
+export const allowsCloudflareTokenAction = (host: DnsHost | undefined) =>
+  host === undefined || host === "cloudflare" || host === "unknown";
+
+/**
  * Formats a record's DNS name for the detected host: strips `.<zoneApex>`
  * (using `@` for the apex) when the host appends the origin automatically
  * and the zone apex is known, unless `showFull` is enabled.

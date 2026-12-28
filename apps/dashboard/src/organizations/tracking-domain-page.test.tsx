@@ -1073,24 +1073,22 @@ describe(TrackingDomainPage, () => {
 
     renderWithOrganizations(<Page />);
 
-    await expect(
-      screen.findByText("DNS hosted on Amazon Route 53")
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        "Copy the CNAME record below into your Amazon Route 53 DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token."
-      )
-    ).toBeDefined();
+    await screen.findByText("DNS hosted on Amazon Route 53");
+    screen.getByText(
+      "Copy the CNAME record below into your Amazon Route 53 DNS settings."
+    );
 
     const guideLink = screen.getByRole("link", {
       name: "Read the guide (opens in a new tab)",
     });
 
     expect({
+      cfButton: screen.queryByRole("button", { name: /Cloudflare/u }),
       href: guideLink.getAttribute("href"),
       rel: guideLink.getAttribute("rel"),
       target: guideLink.getAttribute("target"),
     }).toStrictEqual({
+      cfButton: null,
       href: "https://mailquilt.com/docs/deliverability/tracking-domains",
       rel: "noopener noreferrer",
       target: "_blank",
