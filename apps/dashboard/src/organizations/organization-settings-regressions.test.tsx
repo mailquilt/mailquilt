@@ -1,14 +1,23 @@
 import { Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { instanceStatusHandler } from "../layout/app.fixture.ts";
 import { server } from "../test-setup.ts";
 import { AddressVerificationIntegrationCard } from "./address-verification-integration-card.tsx";
 import { BrandKitTab } from "./brand-kit-tab.tsx";
+import { MembersTab } from "./organization-settings-tabs.tsx";
 import {
   ACME,
+  BOLT,
   organizationsHandler,
   renderWithOrganizations,
 } from "./test-organizations.tsx";
@@ -115,5 +124,88 @@ describe("Organization settings regressions", () => {
     expect(alert.textContent).toContain("Social link 2 URL:");
     expect(secondUrl.getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(secondUrl);
+  });
+
+  it("routes inline member role failures to problem toasts while keeping RecentSignInRequired inline with Confirm sign-in", async () => {
+    const ownerOrg = Schema.decodeUnknownSync(Organization)(BOLT);
+    let failWithRecentSignIn = false;
+
+    const members = [
+      {
+        createdAt: "2026-12-01T10:00:00.000Z",
+        email: "ada@example.com",
+        id: "mem_01h455vb4pex5vsknk084sn02q",
+        name: "Ada Lovelace",
+        role: "owner",
+      },
+      {
+        createdAt: "2026-12-02T10:00:00.000Z",
+        email: "grace@example.com",
+        id: "mem_01h455vb4pex5vsknk084sn02r",
+        name: "Grace Hopper",
+        role: "member",
+      },
+    ];
+
+    server.use(
+      instanceStatusHandler({ magicLinkEnabled: true }),
+      organizationsHandler([BOLT]),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json(members)
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.put(
+        `*/api/organizations/${BOLT.id}/members/mem_01h455vb4pex5vsknk084sn02r/role`,
+        () =>
+          failWithRecentSignIn
+            ? HttpResponse.json(
+                { _tag: "RecentSignInRequired" },
+                { status: 403 }
+              )
+            : HttpResponse.json(
+                { _tag: "InsufficientRole", required: "owner" },
+                { status: 403 }
+              )
+      )
+    );
+
+    renderWithOrganizations(<MembersTab organization={ownerOrg} />);
+
+    const roleSelect = await screen.findByLabelText("Role for Grace Hopper");
+
+    const chooseRole = async (name: string) => {
+      fireEvent.click(roleSelect);
+      const option = await screen.findByRole("option", { name });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.pointerUp(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    };
+
+    await chooseRole("Admin");
+    await expect(
+      screen.findByText("Only an organization owner can manage members.")
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    failWithRecentSignIn = true;
+    await chooseRole("Owner");
+
+    const alert = await screen.findByRole("alert");
+
+    expect({
+      alertText: alert.textContent,
+      hasConfirmButton:
+        within(alert).queryByRole("button", { name: "Confirm sign-in" }) !==
+        null,
+      staleToastCleared:
+        screen.queryByText("Only an organization owner can manage members.") ===
+        null,
+    }).toMatchObject({
+      alertText: expect.stringContaining("last 10 minutes"),
+      hasConfirmButton: true,
+      staleToastCleared: true,
+    });
   });
 });

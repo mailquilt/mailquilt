@@ -234,6 +234,30 @@ describe("automations index page", () => {
 
   it("supports pausing and archiving automations from row actions", async () => {
     let items = [ACTIVE_SUMMARY, PAUSED_SUMMARY];
+    let failFirstPause = true;
+
+    const toDetail = (base: typeof ACTIVE_SUMMARY, status: string) => ({
+      createdAt: base.createdAt,
+      draftDefinition: {
+        entryStepId: null,
+        steps: [],
+        trigger:
+          base.triggerKind === "list_joined"
+            ? { kind: "list_joined", listId: LIST_ROAST.id, reEntry: "once" }
+            : {
+                eventName: "order_placed",
+                kind: "event_recorded",
+                reEntry: "once",
+              },
+      },
+      id: base.id,
+      name: base.name,
+      providerConnectionId: null,
+      publishedVersion: null,
+      publishedVersionId: base.publishedVersionId,
+      status,
+      updatedAt: base.updatedAt,
+    });
 
     server.use(
       ...baseHandlers(),
@@ -243,29 +267,20 @@ describe("automations index page", () => {
       http.post(
         `*/api/organizations/:organizationId/automations/${ACTIVE_SUMMARY.id}/pause`,
         () => {
+          if (failFirstPause) {
+            failFirstPause = false;
+
+            return HttpResponse.json(
+              { message: "Unavailable" },
+              { status: 503 }
+            );
+          }
+
           items = items.map((item) =>
             item.id === ACTIVE_SUMMARY.id ? { ...item, status: "paused" } : item
           );
 
-          return HttpResponse.json({
-            createdAt: ACTIVE_SUMMARY.createdAt,
-            draftDefinition: {
-              entryStepId: null,
-              steps: [],
-              trigger: {
-                kind: "list_joined",
-                listId: LIST_ROAST.id,
-                reEntry: "once",
-              },
-            },
-            id: ACTIVE_SUMMARY.id,
-            name: ACTIVE_SUMMARY.name,
-            providerConnectionId: null,
-            publishedVersion: null,
-            publishedVersionId: ACTIVE_SUMMARY.publishedVersionId,
-            status: "paused",
-            updatedAt: ACTIVE_SUMMARY.updatedAt,
-          });
+          return HttpResponse.json(toDetail(ACTIVE_SUMMARY, "paused"));
         }
       ),
       http.post(
@@ -277,45 +292,38 @@ describe("automations index page", () => {
               : item
           );
 
-          return HttpResponse.json({
-            createdAt: PAUSED_SUMMARY.createdAt,
-            draftDefinition: {
-              entryStepId: null,
-              steps: [],
-              trigger: {
-                eventName: "order_placed",
-                kind: "event_recorded",
-                reEntry: "once",
-              },
-            },
-            id: PAUSED_SUMMARY.id,
-            name: PAUSED_SUMMARY.name,
-            providerConnectionId: null,
-            publishedVersion: null,
-            publishedVersionId: PAUSED_SUMMARY.publishedVersionId,
-            status: "archived",
-            updatedAt: PAUSED_SUMMARY.updatedAt,
-          });
+          return HttpResponse.json(toDetail(PAUSED_SUMMARY, "archived"));
         }
       )
     );
 
     renderWithOrganizations(<AutomationsPage organization={organization} />);
 
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "More actions for New contact welcome",
-      })
-    );
+    const activeActions = await screen.findByRole("button", {
+      name: "More actions for New contact welcome",
+    });
+
+    fireEvent.click(activeActions);
     const editItem = await screen.findByRole("menuitem", { name: "Edit" });
 
     expect(editItem.getAttribute("href")).toBe(
       `/automations/${ACTIVE_SUMMARY.id}`
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Pause" }));
-    await expect(
-      screen.findByText("Paused New contact welcome")
-    ).resolves.toBeTruthy();
+
+    const pauseError =
+      "Mailquilt couldn’t pause New contact welcome. Try again.";
+
+    await screen.findByText(pauseError);
+    const alertOnPauseError = screen.queryByRole("alert") !== null;
+
+    fireEvent.click(activeActions);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pause" }));
+    await screen.findByText("Paused New contact welcome");
+    expect({
+      alertOnPauseError,
+      staleErrorCleared: screen.queryByText(pauseError) === null,
+    }).toStrictEqual({ alertOnPauseError: false, staleErrorCleared: true });
 
     fireEvent.click(
       screen.getByRole("button", {

@@ -1,12 +1,10 @@
-import { Banner } from "@cloudflare/kumo";
 import type { InvitationId, PendingInvitation } from "@repo/domain";
 import { DateTime } from "effect";
 import { useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import { useAcceptPendingInvitation } from "./members-api.ts";
 import { NewPatchSlot, OrganizationPatch } from "./organization-patch.tsx";
@@ -51,11 +49,8 @@ export const PendingInvitationsHome = ({
   const accept = useAcceptPendingInvitation();
   const create = useCreateOrganization();
   const toasts = useConfirmationToast();
+  const acceptProblem = useProblemToast("pending-invitation-accept-home");
   const [acceptingId, setAcceptingId] = useState<InvitationId | null>(null);
-
-  const [failedOrganizationName, setFailedOrganizationName] = useState<
-    string | null
-  >(null);
 
   const count = invitations.length;
 
@@ -71,26 +66,6 @@ export const PendingInvitationsHome = ({
       <p className="mt-3.5 max-w-[36rem] text-base text-pretty text-(--mq-body)">
         Accept to join right away, or create your own organization below.
       </p>
-
-      {accept.isError ? (
-        <div className="mt-5">
-          <Banner
-            description={
-              failedOrganizationName
-                ? pendingAcceptErrorMessage(accept.error)
-                : undefined
-            }
-            icon={<WarningCircleIcon />}
-            role="alert"
-            title={
-              failedOrganizationName
-                ? `Couldn’t join ${failedOrganizationName}`
-                : pendingAcceptErrorMessage(accept.error)
-            }
-            variant="error"
-          />
-        </div>
-      ) : null}
 
       <ul className="mt-6 divide-y divide-kumo-hairline overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
         {invitations.map((invitation) => {
@@ -131,13 +106,17 @@ export const PendingInvitationsHome = ({
                   }
 
                   setAcceptingId(invitation.id);
-                  setFailedOrganizationName(null);
+                  acceptProblem.clear();
                   accept.mutate(invitation.id, {
-                    onError: () => {
-                      setFailedOrganizationName(invitation.organizationName);
+                    onError: (error) => {
+                      acceptProblem.show({
+                        description: pendingAcceptErrorMessage(error),
+                        title: `Couldn’t join ${invitation.organizationName}`,
+                      });
                     },
                     onSettled: () => setAcceptingId(null),
                     onSuccess: (joined) => {
+                      acceptProblem.clear();
                       switchTo(joined.id);
                       focusMain();
                       toasts.add({ title: `Joined ${joined.name}` });

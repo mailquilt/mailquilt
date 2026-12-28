@@ -843,7 +843,7 @@ const SubscriptionsSection = ({
                       onUnsubscribe(subscription, event.currentTarget)
                     }
                     size="sm"
-                    variant="ghost"
+                    variant="secondary"
                   >
                     Unsubscribe
                     <span className="sr-only">
@@ -1329,7 +1329,6 @@ const ContactDetailContent = ({
       <ContactConsentCard
         contact={contact}
         events={consentEvents}
-        exportError={contactExport.error}
         exporting={contactExport.busy}
         onExportJson={() => {
           void contactExport.exportJson();
@@ -1429,17 +1428,6 @@ const ContactDetailContent = ({
             </DropdownMenu>
           </div>
         </header>
-
-        {contactExport.error === undefined || activeTab === "consent" ? null : (
-          <div className="mb-4">
-            <Banner
-              description={contactExport.error}
-              role="alert"
-              title="Couldn’t export contact data"
-              variant="error"
-            />
-          </div>
-        )}
 
         {contact.optedOutAt !== null || contact.suppression !== null ? (
           <div className="mb-4 flex flex-col gap-3">

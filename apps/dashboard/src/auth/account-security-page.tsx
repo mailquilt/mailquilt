@@ -26,7 +26,7 @@ import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { UnderlineTabs } from "../layout/tabs.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   authClient,
   authErrorMessage,
@@ -934,6 +934,13 @@ const SessionsTab = () => {
     queryKey: SESSIONS_QUERY_KEY,
   });
 
+  const revokeProblem = useProblemToast("account-session-revoke");
+  const revokeOthersOpenRef = useRef(false);
+
+  useEffect(() => {
+    revokeOthersOpenRef.current = revokeOthersDialog.open;
+  }, [revokeOthersDialog.open]);
+
   const revokeOne = useMutation({
     mutationFn: async (token: string) => {
       const result = await authClient.revokeSession({ token });
@@ -951,7 +958,11 @@ const SessionsTab = () => {
         );
       }
     },
+    onError: (error) => {
+      revokeProblem.show({ title: sessionRevokeErrorMessage(error) });
+    },
     onSuccess: () => {
+      revokeProblem.clear();
       toasts.add({ title: "Revoked session" });
       sessionsHeadingRef.current?.focus();
       void queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
@@ -975,7 +986,13 @@ const SessionsTab = () => {
         );
       }
     },
+    onError: (error) => {
+      if (!revokeOthersOpenRef.current) {
+        revokeProblem.show({ title: sessionRevokeErrorMessage(error) });
+      }
+    },
     onSuccess: () => {
+      revokeProblem.clear();
       revokeOthersFinalFocusRef.current = sessionsHeadingRef.current;
       revokeOthersDialog.setOpen(false);
       toasts.add({ title: "Revoked all other sessions" });
@@ -991,6 +1008,7 @@ const SessionsTab = () => {
       return;
     }
 
+    revokeProblem.clear();
     revokeOthers.reset();
     revokeOne.mutate(token, {
       onSuccess: () => {
@@ -1006,6 +1024,7 @@ const SessionsTab = () => {
       return;
     }
 
+    revokeProblem.clear();
     revokeOne.reset();
     revokeOthers.mutate(undefined, {
       onSuccess: () => {
@@ -1082,6 +1101,7 @@ const SessionsTab = () => {
                 return;
               }
 
+              revokeProblem.clear();
               revokeOne.reset();
               revokeOthers.reset();
               revokeOthersFinalFocusRef.current = revokeOthersButtonRef.current;
@@ -1095,17 +1115,6 @@ const SessionsTab = () => {
           </BusyButton>
         ) : null}
       </div>
-      {revokeOne.isError ||
-      (revokeOthers.isError && !revokeOthersDialog.open) ? (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={sessionRevokeErrorMessage(
-            revokeOne.error ?? revokeOthers.error
-          )}
-          variant="error"
-        />
-      ) : null}
       <LayerCard className="overflow-hidden">
         <div className="divide-y divide-kumo-hairline">
           {sessions.map((session) => {

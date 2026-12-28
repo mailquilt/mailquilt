@@ -72,7 +72,7 @@ import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { useOptionalOrganizations } from "../organizations/organizations.tsx";
 import {
   ConnectionForm,
@@ -941,6 +941,7 @@ const InstanceOrganizationsSection = () => {
   const orgsQuery = useInstanceOrganizations();
   const unsuspend = useUnsuspendOrganization();
   const toasts = useConfirmationToast();
+  const unsuspendProblem = useProblemToast("instance-unsuspend-organization");
   const [search, setSearch] = useState("");
 
   const [statusFilter, setStatusFilter] =
@@ -1136,14 +1137,6 @@ const InstanceOrganizationsSection = () => {
             </LabeledSelect>
           </div>
         </div>
-        {unsuspend.isError ? (
-          <Banner
-            icon={<WarningCircleIcon />}
-            role="alert"
-            title={unsuspendOrganizationErrorMessage(unsuspend.error)}
-            variant="error"
-          />
-        ) : null}
         {filtered.length === 0 ? (
           <TableRegion bordered label="Organizations">
             <EmptyState
@@ -1211,19 +1204,26 @@ const InstanceOrganizationsSection = () => {
                       onClick={(event) => {
                         if (suspended) {
                           if (!unsuspend.isPending) {
+                            unsuspendProblem.clear();
                             focusSearchWhenBelowRef.current =
                               statusFilter === "suspended" ||
                               normalizedQuery !== ""
                                 ? filtered.length
                                 : null;
                             unsuspend.mutate(org.id, {
-                              onError: () => {
+                              onError: (error) => {
                                 focusSearchWhenBelowRef.current = null;
+                                unsuspendProblem.show({
+                                  title:
+                                    unsuspendOrganizationErrorMessage(error),
+                                });
                               },
-                              onSuccess: () =>
+                              onSuccess: () => {
+                                unsuspendProblem.clear();
                                 toasts.add({
                                   title: `Unsuspended ${org.name}`,
-                                }),
+                                });
+                              },
                             });
                           }
 

@@ -752,6 +752,10 @@ describe("Instance Settings Billing accounts", () => {
     await screen.findByText(
       "Mailquilt couldn’t update high-volume verification. Check your connection, then try again."
     );
+    expect(
+      screen.getByText(`Couldn’t verify ${firstAccount.ownerEmail}`)
+    ).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
 
     second.resolve(
       HttpResponse.json({

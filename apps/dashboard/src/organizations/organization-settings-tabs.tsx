@@ -52,7 +52,7 @@ import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useApiKeys,
   useCreateApiKey,
@@ -608,6 +608,12 @@ const PendingInvitationsSection = ({
   readonly organization: Organization;
 }) => {
   const toasts = useConfirmationToast();
+
+  const invitationProblem = useProblemToast(
+    `pending-invitations-action-${organization.id}`,
+    organization.id
+  );
+
   const invitationsQuery = useInvitations(organization.id, true);
   const revokeInvitation = useRevokeInvitation(organization.id);
   const resendInvitation = useResendInvitation(organization.id);
@@ -695,14 +701,27 @@ const PendingInvitationsSection = ({
                     disabled={accountEmailsUnconfigured}
                     onClick={() => {
                       if (!accountEmailsUnconfigured && !mutatingAny) {
+                        invitationProblem.clear();
                         revokeInvitation.reset();
                         resendInvitation.mutate(invitation.id, {
-                          onSuccess: () =>
+                          onError: (error) => {
+                            if (!isApiErrorTag(error, "RecentSignInRequired")) {
+                              invitationProblem.show({
+                                title: memberErrorMessage(
+                                  error,
+                                  "Mailquilt couldn’t update that invitation. Check your connection, then try again."
+                                ),
+                              });
+                            }
+                          },
+                          onSuccess: () => {
+                            invitationProblem.clear();
                             toasts.add({
                               description:
                                 "The previous invitation link is no longer valid.",
                               title: `Resent invitation to ${invitation.email}`,
-                            }),
+                            });
+                          },
                         });
                       }
                     }}
@@ -724,9 +743,21 @@ const PendingInvitationsSection = ({
                     className="max-sm:h-9 max-sm:px-3"
                     onClick={() => {
                       if (!mutatingAny) {
+                        invitationProblem.clear();
                         resendInvitation.reset();
                         revokeInvitation.mutate(invitation.id, {
+                          onError: (error) => {
+                            if (!isApiErrorTag(error, "RecentSignInRequired")) {
+                              invitationProblem.show({
+                                title: memberErrorMessage(
+                                  error,
+                                  "Mailquilt couldn’t update that invitation. Check your connection, then try again."
+                                ),
+                              });
+                            }
+                          },
                           onSuccess: () => {
+                            invitationProblem.clear();
                             headingRef.current?.focus();
                             toasts.add({
                               title: `Revoked invitation to ${invitation.email}`,
@@ -773,9 +804,8 @@ const PendingInvitationsSection = ({
           </p>
         ) : null}
       </div>
-      {mutationError ? (
-        <ActionErrorBanner
-          error={mutationError}
+      {mutationError && isApiErrorTag(mutationError, "RecentSignInRequired") ? (
+        <RecentSignInErrorBanner
           message={memberErrorMessage(
             mutationError,
             "Mailquilt couldn’t update that invitation. Check your connection, then try again."
@@ -972,6 +1002,16 @@ const MembersListCard = ({
 const isSelfMember = (member: Member | null, accountEmail: string) =>
   member !== null && member.email.toLowerCase() === accountEmail.toLowerCase();
 
+const shouldShowInlineRoleRecentSignIn = (
+  isError: boolean,
+  dialogOpen: boolean,
+  error: Error | null
+): error is Error =>
+  isError &&
+  !dialogOpen &&
+  error !== null &&
+  isApiErrorTag(error, "RecentSignInRequired");
+
 const membersTabInitialContent = ({
   isLoading,
   membersFailed,
@@ -1016,6 +1056,12 @@ export const MembersTab = ({
   const navigate = useNavigate();
   const instanceStatus = useInstanceStatus();
   const toasts = useConfirmationToast();
+
+  const roleProblem = useProblemToast(
+    `member-role-action-${organization.id}`,
+    organization.id
+  );
+
   const isOwner = organization.role === "owner";
 
   const accountEmailsUnconfigured =
@@ -1063,6 +1109,7 @@ export const MembersTab = ({
     }
 
     if (isSelf && member.role === "owner" && role !== "owner") {
+      roleProblem.clear();
       updateRole.reset();
       demotionFinalFocusRef.current = selfRoleTriggerRef.current;
       setPendingDemotion({ displayName, member, role });
@@ -1071,10 +1118,22 @@ export const MembersTab = ({
       return;
     }
 
+    roleProblem.clear();
     updateRole.mutate(
       { memberId: member.id, role },
       {
+        onError: (error) => {
+          if (!isApiErrorTag(error, "RecentSignInRequired")) {
+            roleProblem.show({
+              title: memberErrorMessage(
+                error,
+                "Mailquilt couldn’t update that role. Check your connection, then try again."
+              ),
+            });
+          }
+        },
         onSuccess: () => {
+          roleProblem.clear();
           toasts.add({
             title: `Changed ${displayName} to ${ROLE_LABELS[role]}`,
           });
@@ -1165,9 +1224,12 @@ export const MembersTab = ({
             </Button>
           ) : null}
         </div>
-        {updateRole.isError && !demotionDialog.open ? (
-          <ActionErrorBanner
-            error={updateRole.error}
+        {shouldShowInlineRoleRecentSignIn(
+          updateRole.isError,
+          demotionDialog.open,
+          updateRole.error
+        ) ? (
+          <RecentSignInErrorBanner
             message={memberErrorMessage(
               updateRole.error,
               "Mailquilt couldn’t update that role. Check your connection, then try again."

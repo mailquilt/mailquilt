@@ -1,5 +1,5 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid ledger and VirtualList require div elements with explicit table/row/cell roles so phone restacking and virtualization preserve table semantics. */
-import { Banner, Button } from "@cloudflare/kumo";
+import { Button } from "@cloudflare/kumo";
 import type {
   ConsentEvent,
   ConsentEventAction,
@@ -22,7 +22,7 @@ import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { notifySignInRequired } from "../../auth/auth-client.ts";
 import { QuiltStatusBlock, SquareChip } from "../../brand/quilt-block.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
-import { useConfirmationToast } from "../../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../../layout/toast.tsx";
 import {
   MIN_SM_QUERY,
   useMediaQuery,
@@ -187,8 +187,19 @@ export const useExportContactJson = (
   contactId: ContactId
 ) => {
   const toasts = useConfirmationToast();
+
+  const problemToast = useProblemToast(
+    `contact-export-${organizationId}-${contactId}`,
+    `${organizationId}:${contactId}`
+  );
+
+  const problemToastRef = useRef(problemToast);
+
+  useEffect(() => {
+    problemToastRef.current = problemToast;
+  }, [problemToast]);
+
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
@@ -214,7 +225,7 @@ export const useExportContactJson = (
     busyRef.current = true;
 
     setBusy(true);
-    setError(undefined);
+    problemToastRef.current.clear();
 
     const isCancelled = () => !mountedRef.current || controller.signal.aborted;
 
@@ -263,7 +274,10 @@ export const useExportContactJson = (
         }
 
         if (!isCancelled()) {
-          setError(exportContactFailureMessage(apiError));
+          problemToastRef.current.show({
+            description: exportContactFailureMessage(apiError),
+            title: "Couldn’t export contact data",
+          });
         }
 
         finish();
@@ -287,12 +301,15 @@ export const useExportContactJson = (
 
       triggerDownload(blob, filename);
       finish();
+      problemToastRef.current.clear();
       toasts.add({ title: "Exported contact data (JSON)" });
     } catch {
       if (!isCancelled()) {
-        setError(
-          "Mailquilt couldn’t reach its server. Try downloading the JSON file again."
-        );
+        problemToastRef.current.show({
+          description:
+            "Mailquilt couldn’t reach its server. Try downloading the JSON file again.",
+          title: "Couldn’t export contact data",
+        });
       }
 
       finish();
@@ -301,7 +318,6 @@ export const useExportContactJson = (
 
   return {
     busy,
-    error,
     exportJson,
   };
 };
@@ -419,13 +435,11 @@ const ConsentEventRow = ({
 export const ContactConsentCard = ({
   contact,
   events,
-  exportError,
   exporting,
   onExportJson,
 }: {
   contact: Contact;
   events: readonly ConsentEvent[];
-  exportError?: string;
   exporting: boolean;
   onExportJson: () => void;
 }) => {
@@ -600,15 +614,6 @@ export const ContactConsentCard = ({
           Export JSON
         </BusyButton>
       </div>
-
-      {exportError === undefined ? null : (
-        <Banner
-          description={exportError}
-          role="alert"
-          title="Couldn’t export contact data"
-          variant="error"
-        />
-      )}
 
       <div className="overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
         {ledgerContent}

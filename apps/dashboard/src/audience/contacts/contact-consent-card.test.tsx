@@ -71,25 +71,6 @@ describe(ContactConsentCard, () => {
     expect(screen.queryByText("Recorded internally")).toBeNull();
   });
 
-  it("renders exportError inside the consent card near Export JSON", () => {
-    const contact = makeContact();
-
-    render(
-      <ContactConsentCard
-        contact={contact}
-        events={[makeEvent(1)]}
-        exportError="Server unavailable. Try again."
-        exporting={false}
-        onExportJson={() => {}}
-      />
-    );
-
-    const alert = screen.getByRole("alert");
-
-    expect(alert.textContent).toContain("Couldn’t export contact data");
-    expect(alert.textContent).toContain("Server unavailable. Try again.");
-  });
-
   it("renders virtualized consent history rows as table rows when over threshold", () => {
     const contact = makeContact();
 
