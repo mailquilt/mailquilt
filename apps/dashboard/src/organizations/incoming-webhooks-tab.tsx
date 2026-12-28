@@ -33,14 +33,13 @@ import {
   EyeIcon,
   EyeSlashIcon,
   LockSimpleIcon,
-  PencilSimpleIcon,
   TrashIcon,
   WarningCircleIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useCreateIncomingWebhook,
   useDeleteIncomingWebhook,
@@ -717,7 +716,7 @@ const IncomingWebhookRow = ({
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link
-            className="text-sm font-medium break-words text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            className="inline-flex min-h-6 items-center text-sm font-medium break-words text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             params={detailParams}
             to="/settings/webhooks/$webhookId"
           >
@@ -792,7 +791,7 @@ const IncomingWebhookRow = ({
 
           <DropdownMenu>
             <DropdownMenu.Trigger
-              className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-9"
+              className="mq-press inline-flex size-8.5 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-9.5"
               ref={menuButtonRef}
               render={
                 <button
@@ -808,12 +807,6 @@ const IncomingWebhookRow = ({
               />
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
-              <DropdownMenu.Item
-                icon={PencilSimpleIcon}
-                onClick={() => onEdit(webhook)}
-              >
-                Edit and map fields
-              </DropdownMenu.Item>
               <DropdownMenu.Item
                 icon={LockSimpleIcon}
                 onClick={() => onRotate(webhook, menuButtonRef.current)}
@@ -852,9 +845,12 @@ export const IncomingWebhooksTab = ({
 
   const [deletedSelected, setDeletedSelected] = useState(false);
 
-  const [toggleErrors, setToggleErrors] = useState(
-    () => new Map<string, string>()
+  const toggleProblemToast = useProblemToast(
+    `incoming-webhook-toggle-${organization.id}`,
+    organization.id
   );
+
+  const failedToggleWebhookIdRef = useRef<string | null>(null);
 
   const createDialog = useDialog();
   const rotateDialog = useDialog();
@@ -945,16 +941,6 @@ export const IncomingWebhooksTab = ({
           </Button>
         </div>
 
-        {[...toggleErrors.entries()].map(([webhookId, message]) => (
-          <Banner
-            icon={<WarningCircleIcon />}
-            key={webhookId}
-            role="alert"
-            title={message}
-            variant="error"
-          />
-        ))}
-
         <LayerCard className="overflow-hidden">
           <div className="divide-y divide-kumo-hairline">
             {webhooks.map((webhook) => (
@@ -962,16 +948,10 @@ export const IncomingWebhooksTab = ({
                 key={webhook.id}
                 listNamesById={listNamesById}
                 onClearToggleError={(webhookId) => {
-                  setToggleErrors((current) => {
-                    if (!current.has(webhookId)) {
-                      return current;
-                    }
-
-                    const next = new Map(current);
-                    next.delete(webhookId);
-
-                    return next;
-                  });
+                  if (failedToggleWebhookIdRef.current === webhookId) {
+                    failedToggleWebhookIdRef.current = null;
+                    toggleProblemToast.clear();
+                  }
                 }}
                 onDelete={(item, trigger) => {
                   actionTriggerRef.current = trigger;
@@ -991,12 +971,8 @@ export const IncomingWebhooksTab = ({
                   rotateDialog.setOpen(true);
                 }}
                 onToggleError={(webhookId, message) => {
-                  setToggleErrors((current) => {
-                    const next = new Map(current);
-                    next.set(webhookId, message);
-
-                    return next;
-                  });
+                  failedToggleWebhookIdRef.current = webhookId;
+                  toggleProblemToast.show({ title: message });
                 }}
                 organizationId={organization.id}
                 webhook={webhook}
@@ -1041,19 +1017,12 @@ export const IncomingWebhooksTab = ({
         finalFocus={deletedSelected ? createButtonRef : actionTriggerRef}
         key={deleteDialog.key}
         onDeleted={() => {
-          if (selectedWebhook !== null) {
-            const deletedId = selectedWebhook.id;
-
-            setToggleErrors((current) => {
-              if (!current.has(deletedId)) {
-                return current;
-              }
-
-              const next = new Map(current);
-              next.delete(deletedId);
-
-              return next;
-            });
+          if (
+            selectedWebhook !== null &&
+            failedToggleWebhookIdRef.current === selectedWebhook.id
+          ) {
+            failedToggleWebhookIdRef.current = null;
+            toggleProblemToast.clear();
           }
 
           setDeletedSelected(true);

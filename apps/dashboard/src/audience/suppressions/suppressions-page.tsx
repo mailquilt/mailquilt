@@ -207,10 +207,11 @@ const RemoveAction = ({
   return (
     <span className="flex justify-end">
       <Button
-        className="-mr-3 max-sm:-my-1.5 max-sm:-ml-3"
+        className="max-sm:h-9"
         onClick={() => removing.setOpen(true)}
         ref={button}
-        variant="ghost"
+        size="sm"
+        variant="secondary"
       >
         Remove
         <span className="sr-only"> suppression of {suppression.email}</span>

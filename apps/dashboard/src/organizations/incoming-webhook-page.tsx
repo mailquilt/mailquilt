@@ -1,4 +1,11 @@
-import { Banner, Button, Input, LinkButton, Switch } from "@cloudflare/kumo";
+import {
+  Banner,
+  Button,
+  Input,
+  LayerCard,
+  LinkButton,
+  Switch,
+} from "@cloudflare/kumo";
 import {
   EventPropertyKey,
   evaluateJsonPath,
@@ -39,12 +46,13 @@ import {
   useTags,
 } from "../audience/audience-api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
-import { SquareChip } from "../brand/quilt-block.tsx";
-import type { SquareChipTone } from "../brand/quilt-block.tsx";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
+  LockSimpleIcon,
   PlusIcon,
   WarningCircleIcon,
   XIcon,
@@ -60,6 +68,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { Table } from "../layout/table.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   UnsavedChangesDialog,
@@ -824,7 +833,6 @@ const ConnectionSection = ({
         </span>
         <CopyableUrlRow
           ariaLabelledBy={urlId}
-          breakable
           copyLabel="Copy URL"
           onCopied={onUrlCopied}
           onCopyFailed={onUrlCopyFailed}
@@ -832,7 +840,7 @@ const ConnectionSection = ({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
         <div className="flex flex-col gap-1.5">
           <LabeledSelect
             className="w-full"
@@ -843,6 +851,7 @@ const ConnectionSection = ({
                 onAuthModeChange(decodeAuthMode(value));
               }
             }}
+            touchTall
             value={authMode}
           >
             {INCOMING_WEBHOOK_AUTH_MODES.map((mode) => (
@@ -853,16 +862,25 @@ const ConnectionSection = ({
           </LabeledSelect>
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-kumo-strong">
             Signing secret
           </span>
-          <div className="flex h-9 items-center justify-between gap-2">
-            <span className="text-sm text-kumo-subtle">Secret set</span>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex h-9 min-w-0 items-center gap-2 rounded-lg bg-kumo-recessed px-3 text-sm text-kumo-subtle ring ring-kumo-hairline max-sm:h-11 sm:flex-1 pointer-coarse:h-11">
+              <LockSimpleIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span aria-hidden="true" className="truncate font-mono">
+                ••••••••••••
+              </span>
+              <span className="sr-only">Signing secret set</span>
+            </div>
             <Button
+              className="shrink-0 whitespace-nowrap max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
               onClick={onRotateClick}
               ref={rotateButtonRef}
-              size="sm"
               type="button"
               variant="secondary"
             >
@@ -1070,27 +1088,25 @@ const FixedTagsSelector = ({
     selectedTagCount < MAX_INCOMING_WEBHOOK_TAGS
   ) {
     return (
-      <div className="max-w-xs">
-        <SearchablePicker
-          emptyMessage="No matching tags"
-          itemPlural="tags"
-          itemSingular="tag"
-          label="Add fixed tag"
-          mode="single"
-          onSelect={(value) => {
-            const found = availableTags.find((tag) => tag.id === value);
+      <SearchablePicker
+        emptyMessage="No matching tags"
+        itemPlural="tags"
+        itemSingular="tag"
+        label="Add fixed tag"
+        mode="single"
+        onSelect={(value) => {
+          const found = availableTags.find((tag) => tag.id === value);
 
-            if (found !== undefined) {
-              onAddTag(found.id);
-            }
-          }}
-          options={tagOptions}
-          searchPlaceholder="Search tags"
-          triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-          triggerDataEmpty
-          triggerValue="Add tag…"
-        />
-      </div>
+          if (found !== undefined) {
+            onAddTag(found.id);
+          }
+        }}
+        options={tagOptions}
+        searchPlaceholder="Search tags"
+        triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+        triggerDataEmpty
+        triggerValue="Add tag…"
+      />
     );
   }
 
@@ -1333,9 +1349,8 @@ const ContactFieldsSection = ({
 
             <Button
               aria-label={`Remove ${row.fieldKey || `custom field ${index + 1}`}`}
-              className="shrink-0 justify-self-end"
+              className="size-9.5 shrink-0 justify-center justify-self-end px-0 max-sm:size-11.5 pointer-coarse:size-11.5"
               onClick={() => onRemoveCustomField(row.id)}
-              size="sm"
               type="button"
               variant="ghost"
             >
@@ -1769,9 +1784,8 @@ const EventSection = ({
                 </div>
                 <Button
                   aria-label={`Remove ${row.key || `event property ${index + 1}`}`}
-                  className="shrink-0 justify-self-end"
+                  className="size-9.5 shrink-0 justify-center justify-self-end px-0 max-sm:size-11.5 pointer-coarse:size-11.5"
                   onClick={() => onRemoveProperty(row.id)}
-                  size="sm"
                   type="button"
                   variant="ghost"
                 >
@@ -2248,6 +2262,7 @@ const WebhookEditorForm = ({
                 </BusyButton>
                 <Button
                   aria-expanded={sampleViewerOpen}
+                  className="h-7"
                   onClick={() => setSampleViewerOpen((prev) => !prev)}
                   size="sm"
                   type="button"
@@ -2503,13 +2518,64 @@ const DELIVERY_OUTCOME_LABELS: Record<IncomingWebhookDeliveryOutcome, string> =
 
 const DELIVERY_OUTCOME_TONES: Record<
   IncomingWebhookDeliveryOutcome,
-  SquareChipTone
+  QuiltStatusTone
 > = {
   auth_failed: "danger",
-  captured: "default",
+  captured: "slot",
   invalid_json: "danger",
-  processed: "strong",
-  skipped: "default",
+  processed: "ok",
+  skipped: "grey",
+};
+
+const isErrorOutcome = (outcome: IncomingWebhookDeliveryOutcome) =>
+  outcome === "auth_failed" || outcome === "invalid_json";
+
+const LONG_DELIVERY_DETAIL_THRESHOLD = 140;
+
+const ClampedDeliveryDetail = ({
+  text,
+  tone,
+}: {
+  readonly text: string;
+  readonly tone: "danger" | "subtle";
+}) => {
+  const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
+
+  const isLong =
+    text.length > LONG_DELIVERY_DETAIL_THRESHOLD || text.includes("\n");
+
+  const colorClass =
+    tone === "danger" ? "text-kumo-danger" : "text-kumo-subtle";
+
+  if (!isLong) {
+    return <p className={`text-xs wrap-anywhere ${colorClass}`}>{text}</p>;
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <p
+        className={`w-full text-xs wrap-anywhere ${colorClass} ${
+          expanded
+            ? "max-h-40 overflow-y-auto overscroll-contain rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1.5 whitespace-pre-wrap"
+            : "line-clamp-2"
+        }`}
+        id={contentId}
+        title={expanded ? undefined : text}
+      >
+        {text}
+      </p>
+      <button
+        aria-controls={contentId}
+        aria-expanded={expanded}
+        className="inline-flex min-h-6 cursor-pointer items-center text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        onClick={() => setExpanded((current) => !current)}
+        type="button"
+      >
+        {expanded ? "Hide details" : "Show full details"}
+      </button>
+    </div>
+  );
 };
 
 const RecentDeliveriesSection = ({
@@ -2531,60 +2597,110 @@ const RecentDeliveriesSection = ({
 
   if (isError) {
     body = (
-      <div className="px-4 py-3">
+      <LayerCard className="px-4 py-3">
         <LoadFailed
           onRetry={onRefresh}
           retrying={fetching}
           title="Recent deliveries didn’t load"
         />
-      </div>
+      </LayerCard>
     );
   } else if (isPending || deliveries === undefined) {
     body = (
-      <div className="flex flex-col items-center justify-center py-8">
+      <LayerCard className="flex flex-col items-center justify-center py-8">
         <PatchLoader />
         <span className="sr-only">Loading recent deliveries</span>
-      </div>
+      </LayerCard>
     );
   } else if (deliveries.length === 0) {
     body = (
-      <p className="px-4 py-6 text-center text-sm text-kumo-subtle">
-        No delivery attempts recorded yet.
-      </p>
+      <LayerCard>
+        <EmptyState
+          description="Webhook requests appear here once your provider posts to this endpoint."
+          title="No delivery attempts recorded yet"
+        />
+      </LayerCard>
     );
   } else {
     body = (
-      <ul
-        aria-label="Recent webhook deliveries"
-        className="max-h-80 divide-y divide-kumo-hairline overflow-y-auto"
-      >
-        {deliveries.map((entry) => (
-          <li
-            className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3.5 py-2.5 text-sm"
-            key={entry.id}
-          >
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <SquareChip tone={DELIVERY_OUTCOME_TONES[entry.outcome]}>
-                  {DELIVERY_OUTCOME_LABELS[entry.outcome]}
-                </SquareChip>
-                <span className="mq-inline-mono text-kumo-subtle tabular-nums">
-                  HTTP {entry.httpStatus}
-                </span>
+      <>
+        <LayerCard className="hidden overflow-x-auto sm:block">
+          <Table aria-label="Recent webhook deliveries">
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Outcome</Table.Head>
+                <Table.Head>Detail</Table.Head>
+                <Table.Head className="text-right">Received</Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {deliveries.map((entry) => (
+                <Table.Row key={entry.id}>
+                  <Table.Cell className="whitespace-nowrap">
+                    <div className="flex items-center gap-1.5 text-sm">
+                      <QuiltStatusBlock
+                        tone={DELIVERY_OUTCOME_TONES[entry.outcome]}
+                      />
+                      <span className="text-kumo-strong">
+                        {DELIVERY_OUTCOME_LABELS[entry.outcome]}
+                      </span>
+                      <SquareChip className="mq-inline-mono">
+                        {entry.httpStatus}
+                      </SquareChip>
+                    </div>
+                  </Table.Cell>
+                  <Table.Cell className="min-w-0">
+                    <ClampedDeliveryDetail
+                      text={entry.detail}
+                      tone={isErrorOutcome(entry.outcome) ? "danger" : "subtle"}
+                    />
+                  </Table.Cell>
+                  <Table.Cell className="text-right whitespace-nowrap text-kumo-subtle tabular-nums">
+                    <time dateTime={DateTime.formatIso(entry.receivedAt)}>
+                      {formatWebhookDateTime(entry.receivedAt)}
+                    </time>
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+        </LayerCard>
+
+        <LayerCard className="overflow-hidden sm:hidden">
+          <div className="divide-y divide-kumo-hairline">
+            {deliveries.map((entry) => (
+              <div
+                className="flex min-w-0 flex-col gap-2 px-4 py-3.5"
+                key={entry.id}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-sm">
+                    <QuiltStatusBlock
+                      tone={DELIVERY_OUTCOME_TONES[entry.outcome]}
+                    />
+                    <span className="font-medium text-kumo-strong">
+                      {DELIVERY_OUTCOME_LABELS[entry.outcome]}
+                    </span>
+                    <SquareChip className="mq-inline-mono">
+                      {entry.httpStatus}
+                    </SquareChip>
+                  </div>
+                  <time
+                    className="text-xs whitespace-nowrap text-kumo-subtle tabular-nums"
+                    dateTime={DateTime.formatIso(entry.receivedAt)}
+                  >
+                    {formatWebhookDateTime(entry.receivedAt)}
+                  </time>
+                </div>
+                <ClampedDeliveryDetail
+                  text={entry.detail}
+                  tone={isErrorOutcome(entry.outcome) ? "danger" : "subtle"}
+                />
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-kumo-subtle">
-                {entry.detail}
-              </p>
-            </div>
-            <time
-              className="shrink-0 text-xs text-kumo-subtle tabular-nums"
-              dateTime={DateTime.formatIso(entry.receivedAt)}
-            >
-              {formatWebhookDateTime(entry.receivedAt)}
-            </time>
-          </li>
-        ))}
-      </ul>
+            ))}
+          </div>
+        </LayerCard>
+      </>
     );
   }
 
@@ -2593,23 +2709,17 @@ const RecentDeliveriesSection = ({
       about="Shows the last 20 webhook requests with outcome and HTTP status. Secrets, signatures, and raw payload bodies are never stored."
       title="Recent deliveries"
     >
-      <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-elevated">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-kumo-strong">
-              {deliveries === undefined
-                ? "Delivery log"
-                : `Delivery log (${deliveries.length})`}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {polling ? (
+            <span className="text-xs text-kumo-subtle">
+              Auto-refreshing every 3s
             </span>
-            {polling ? (
-              <span className="text-xs text-kumo-subtle">
-                Auto-refreshing every 3s
-              </span>
-            ) : null}
-          </div>
+          ) : null}
           <BusyButton
             busy={fetching}
             busyLabel="Refreshing…"
+            className="ml-auto h-8 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={onRefresh}
             size="sm"
             type="button"

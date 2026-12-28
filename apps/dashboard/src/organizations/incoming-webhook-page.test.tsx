@@ -504,17 +504,82 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       />
     );
 
-    const logList = await screen.findByRole("list", {
+    const deliveriesTable = await screen.findByRole("table", {
       name: "Recent webhook deliveries",
     });
 
-    expect(within(logList).getByText("Auth failed")).toBeDefined();
-    expect(within(logList).getByText("Skipped")).toBeDefined();
-    expect(within(logList).getByText("HTTP 401")).toBeDefined();
-    expect(screen.getByText("Auto-refreshing every 3s")).toBeDefined();
+    expect({
+      authFailed: within(deliveriesTable).getByText("Auth failed") !== null,
+      http200: within(deliveriesTable).getByText("200") !== null,
+      http401: within(deliveriesTable).getByText("401") !== null,
+      polling: screen.getByText("Auto-refreshing every 3s") !== null,
+      rotateButton:
+        screen.getByRole("button", { name: "Rotate secret" }) !== null,
+      secretSet: screen.getByText("Signing secret set") !== null,
+      skipped: within(deliveriesTable).getByText("Skipped") !== null,
+    }).toStrictEqual({
+      authFailed: true,
+      http200: true,
+      http401: true,
+      polling: true,
+      rotateButton: true,
+      secretSet: true,
+      skipped: true,
+    });
   });
 
-  it("shows a loader without empty-state copy or (0) count while deliveries are still pending", async () => {
+  it("clamps long delivery details behind Show full details and toggles expansion", async () => {
+    const longDetail =
+      "Invalid HMAC signature header received from upstream webhook relay after verifying timestamp tolerance and raw request payload digest over multiple lines.\nExpected sha256=abcdef1234567890.";
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () =>
+        HttpResponse.json([
+          {
+            detail: longDetail,
+            httpStatus: 401,
+            id: "whd_01h455vb4pex5vsknk084sn02s",
+            outcome: "auth_failed",
+            receivedAt: "2026-12-19T10:00:00.000Z",
+            webhookId: WEBHOOK_ID,
+          },
+        ])
+      ),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    const deliveriesTable = await screen.findByRole("table", {
+      name: "Recent webhook deliveries",
+    });
+
+    const toggleButton = within(deliveriesTable).getByRole("button", {
+      name: "Show full details",
+    });
+
+    expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggleButton);
+
+    const hideButton = within(deliveriesTable).getByRole("button", {
+      name: "Hide details",
+    });
+
+    expect(hideButton.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows a loader without empty-state copy while deliveries are still pending", async () => {
     const { promise: deliveriesGate, resolve: releaseDeliveries } =
       Promise.withResolvers<undefined>();
 
@@ -542,23 +607,23 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     await screen.findByRole("heading", { name: "Typeform waitlist signup" });
 
     expect({
-      emptyCopy: screen.queryByText("No delivery attempts recorded yet."),
-      heading: screen.getByText("Delivery log") !== null,
+      emptyCopy: screen.queryByText("No delivery attempts recorded yet"),
+      heading:
+        screen.getByRole("heading", { name: "Recent deliveries" }) !== null,
       loader: screen.getByText("Loading recent deliveries") !== null,
-      zeroHeading: screen.queryByText("Delivery log (0)"),
+      refreshButton: screen.getByRole("button", { name: "Refresh" }) !== null,
     }).toStrictEqual({
       emptyCopy: null,
       heading: true,
       loader: true,
-      zeroHeading: null,
+      refreshButton: true,
     });
 
     releaseDeliveries(undefined);
 
     await expect(
-      screen.findByText("No delivery attempts recorded yet.")
+      screen.findByText("No delivery attempts recorded yet")
     ).resolves.toBeDefined();
-    expect(screen.getByText("Delivery log (0)")).toBeDefined();
   });
 
   it("rejects duplicate event property keys inline instead of silently overwriting on save", async () => {

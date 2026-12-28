@@ -613,9 +613,19 @@ const COLUMNS = helper.columns([
           </span>
           <span className="min-w-0 space-y-1">
             <span className="flex flex-wrap items-center gap-2">
-              <span className="font-medium wrap-anywhere text-kumo-strong">
-                {connection.name}
-              </span>
+              {canManage ? (
+                <Link
+                  className="inline-flex min-h-6 w-fit max-w-full items-center font-medium wrap-anywhere text-kumo-strong underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  params={{ providerConnectionId: connection.id }}
+                  to="/providers/$providerConnectionId/edit"
+                >
+                  {connection.name}
+                </Link>
+              ) : (
+                <span className="font-medium wrap-anywhere text-kumo-strong">
+                  {connection.name}
+                </span>
+              )}
               <ConnectionBadges connection={connection} />
             </span>
             <span className="block text-sm text-kumo-subtle">

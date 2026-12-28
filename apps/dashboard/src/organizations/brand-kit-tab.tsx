@@ -397,7 +397,7 @@ const BrandKitFormFooter = ({
       type="submit"
       variant="primary"
     >
-      Save brand kit
+      Save changes
     </BusyButton>
   </>
 );

@@ -546,6 +546,7 @@ export const CampaignDeliveryIssues = ({
               selectType(value);
             }
           }}
+          touchTall
           value={activeType}
         >
           {ISSUE_TABS.map((tab) => (
@@ -555,38 +556,40 @@ export const CampaignDeliveryIssues = ({
           ))}
         </LabeledSelect>
       ) : (
-        <div
-          aria-label="Delivery issue type"
-          className="mq-auto-tabs h-8"
-          role="tablist"
-        >
-          {ISSUE_TABS.map((tab, index) => {
-            const count = countForType(report, tab.type);
-            const selected = activeType === tab.type;
+        <div className="-m-px w-fit max-w-[calc(100%+2px)] self-start overflow-x-auto p-px">
+          <div
+            aria-label="Delivery issue type"
+            className="mq-auto-tabs h-8 w-fit self-start"
+            role="tablist"
+          >
+            {ISSUE_TABS.map((tab, index) => {
+              const count = countForType(report, tab.type);
+              const selected = activeType === tab.type;
 
-            return (
-              <button
-                aria-controls={`${tabsId}-panel`}
-                aria-selected={selected}
-                className="mq-auto-tab h-full!"
-                id={`${tabsId}-tab-${tab.type}`}
-                key={tab.type}
-                onClick={() => selectType(tab.type)}
-                onKeyDown={(event) => handleTabKeyDown(event, index)}
-                ref={(node) => {
-                  tabRefs.current[tab.type] = node;
-                }}
-                role="tab"
-                tabIndex={selected ? 0 : -1}
-                type="button"
-              >
-                <span>{tab.label}</span>
-                <span className="text-xs font-normal text-kumo-subtle tabular-nums">
-                  {formatCount(count)}
-                </span>
-              </button>
-            );
-          })}
+              return (
+                <button
+                  aria-controls={`${tabsId}-panel`}
+                  aria-selected={selected}
+                  className="mq-auto-tab h-full!"
+                  id={`${tabsId}-tab-${tab.type}`}
+                  key={tab.type}
+                  onClick={() => selectType(tab.type)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  ref={(node) => {
+                    tabRefs.current[tab.type] = node;
+                  }}
+                  role="tab"
+                  tabIndex={selected ? 0 : -1}
+                  type="button"
+                >
+                  <span>{tab.label}</span>
+                  <span className="text-xs font-normal text-kumo-subtle tabular-nums">
+                    {formatCount(count)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
