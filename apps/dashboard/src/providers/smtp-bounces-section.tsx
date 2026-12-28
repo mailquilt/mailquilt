@@ -620,7 +620,7 @@ const BounceMailboxForm = ({
 
   return (
     <form
-      className="flex flex-col gap-5 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+      className="flex flex-col gap-5"
       noValidate
       onSubmit={(event) => submitForm(event, form)}
     >
@@ -1132,8 +1132,8 @@ const BounceMailboxSection = ({
 
 // WARNING: plain <pre> avoids bundling Shiki syntax highlighting for a small static webhook example.
 const WebhookPayloadCollapsible = () => (
-  <Collapsible>
-    <Collapsible.DefaultTrigger>
+  <Collapsible className="border-t border-kumo-hairline pt-3">
+    <Collapsible.DefaultTrigger className="min-h-6 rounded-sm text-sm font-medium text-kumo-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
       Payload and signature format
     </Collapsible.DefaultTrigger>
     <Collapsible.DefaultPanel>
@@ -1155,7 +1155,7 @@ const WebhookPayloadCollapsible = () => (
           </span>
           ).
         </p>
-        <pre className="max-w-full min-w-0 overflow-x-auto rounded-lg bg-kumo-base px-3.5 py-3 font-mono text-xs text-kumo-strong ring ring-kumo-hairline">
+        <pre className="max-w-full min-w-0 overflow-x-auto rounded-lg bg-kumo-recessed px-3.5 py-3 font-mono text-xs text-kumo-strong ring ring-kumo-hairline">
           {WEBHOOK_PAYLOAD_EXAMPLE}
         </pre>
       </div>
@@ -1438,7 +1438,7 @@ const FeedbackWebhookSection = ({
 
     if (!connection.webhookConfigured) {
       return (
-        <div className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
+        <div className="flex flex-col gap-4">
           {address}
           <WebhookSecretForm
             connection={connection}
@@ -1460,7 +1460,13 @@ const FeedbackWebhookSection = ({
     }
 
     return (
-      <div className="flex flex-col gap-3.5 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
+      <div
+        className={
+          mode === "rotate"
+            ? "flex flex-col gap-4"
+            : "flex flex-col gap-3.5 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+        }
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <DoneLine>Feedback webhook configured</DoneLine>
           <SquareChip>HMAC-SHA256 verified</SquareChip>
