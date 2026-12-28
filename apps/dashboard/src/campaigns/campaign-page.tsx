@@ -432,7 +432,15 @@ const Facts = ({ rows }: { rows: FactRows }) => (
 const sendingDomainOf = (
   campaign: Campaign,
   domains: readonly SendingDomain[]
-) => domains.find((domain) => domain.domain === domainOf(campaign.from.email));
+) => {
+  const email = campaign.from?.email;
+
+  if (email === undefined) {
+    return;
+  }
+
+  return domains.find((domain) => domain.domain === domainOf(email));
+};
 
 const isUnsent = (campaign: Campaign) =>
   campaign.status === "draft" || campaign.status === "scheduled";
@@ -556,24 +564,28 @@ const domainFact = (
   campaign: Campaign,
   domain: SendingDomain | undefined,
   canManage: boolean
-) =>
-  domain === undefined ? (
+) => {
+  if (campaign.from === null) {
+    return <Missing>Choose a From address first</Missing>;
+  }
+
+  const emailDomain = domainOf(campaign.from.email);
+
+  return domain === undefined ? (
     <span className="flex flex-col gap-0.5">
       {canManage ? (
         <Link
           className={`${FACT_LINK} w-fit`}
           search={{
-            domain: domainOf(campaign.from.email),
+            domain: emailDomain,
             returnToCampaign: campaign.id,
           }}
           to="/domains/new"
         >
-          Add {domainOf(campaign.from.email)}
+          Add {emailDomain}
         </Link>
       ) : (
-        <span className="font-medium text-kumo-strong">
-          {domainOf(campaign.from.email)}
-        </span>
+        <span className="font-medium text-kumo-strong">{emailDomain}</span>
       )}
       <Missing>Not a sending domain yet</Missing>
     </span>
@@ -593,6 +605,7 @@ const domainFact = (
       />
     </span>
   );
+};
 
 const senderFacts = (
   campaign: Campaign,
@@ -603,18 +616,22 @@ const senderFacts = (
   [
     [
       "From",
-      <span className="block" key="from">
-        {campaign.from.name ?? null}
-        <span
-          className={
-            campaign.from.name === null
-              ? "block"
-              : "block text-sm text-kumo-subtle"
-          }
-        >
-          <Breakable value={campaign.from.email} />
+      campaign.from === null ? (
+        <Missing key="from">Not set yet</Missing>
+      ) : (
+        <span className="block" key="from">
+          {campaign.from.name ?? null}
+          <span
+            className={
+              campaign.from.name === null
+                ? "block"
+                : "block text-sm text-kumo-subtle"
+            }
+          >
+            <Breakable value={campaign.from.email} />
+          </span>
         </span>
-      </span>,
+      ),
     ],
     ...(isUnsent(campaign)
       ? [["Sending domain", domainFact(campaign, domain, canManage)] as const]
@@ -816,6 +833,42 @@ const isMissingLettermintBroadcastRoute = (
   connection?.provider === "lettermint" &&
   connection.lettermint.broadcastRoute === null;
 
+const domainAndAudienceProblemOf = (
+  campaign: Campaign,
+  domain: SendingDomain | undefined,
+  count: number | undefined,
+  refusal: SendRefusal | undefined,
+  trialCap: TrialCapInfo | undefined
+) => {
+  if (campaign.from === null || refusal === "sender") {
+    return "sender" satisfies Problem;
+  }
+
+  if (domain === undefined || refusal === "domain") {
+    return "domain" satisfies Problem;
+  }
+
+  // WARNING: only a fresh server refusal holds the domain client-side; stale stored checks stay advisory so Send/Schedule trigger a live DNS lookup per ADR 0020.
+  if (refusal === "domain-held") {
+    return "domain-held" satisfies Problem;
+  }
+
+  if (
+    (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) ||
+    refusal === "audience"
+  ) {
+    return "audience" satisfies Problem;
+  }
+
+  if (count === 0 || refusal === "nobody") {
+    return "nobody" satisfies Problem;
+  }
+
+  if (exceedsTrialCap(campaign, trialCap, count)) {
+    return "trial-cap" satisfies Problem;
+  }
+};
+
 const problemOf = (
   campaign: Campaign,
   connection: ProviderConnection | undefined,
@@ -865,22 +918,7 @@ const problemOf = (
     return "address" satisfies Problem;
   }
 
-  if (domain === undefined || refusal === "domain") {
-    return "domain" satisfies Problem;
-  }
-
-  // WARNING: only a fresh server refusal holds the domain client-side; stale stored checks stay advisory so Send/Schedule trigger a live DNS lookup per ADR 0020.
-  if (refusal === "domain-held") {
-    return "domain-held" satisfies Problem;
-  }
-
-  if (count === 0 || refusal === "nobody") {
-    return "nobody" satisfies Problem;
-  }
-
-  if (exceedsTrialCap(campaign, trialCap, count)) {
-    return "trial-cap" satisfies Problem;
-  }
+  return domainAndAudienceProblemOf(campaign, domain, count, refusal, trialCap);
 };
 
 const aboutTheAudience = (campaign: Campaign) => {
@@ -1095,6 +1133,26 @@ const MissedBanner = ({
   return <Banner description={`${why} ${now}`} title={title} />;
 };
 
+const scheduledDomainDescription = (
+  from: Campaign["from"],
+  canManage: boolean
+) => {
+  if (from === null) {
+    return "Choose a From address on a verified sending domain before sending.";
+  }
+
+  const host = domainOf(from.email);
+
+  return canManage
+    ? `${host} isn’t a sending domain any more. Add it again, and pass its DNS checks, or it goes back to being a draft at its time.`
+    : `${host} isn’t a sending domain any more. Ask an organization admin or owner to add it again and pass its DNS checks, or it goes back to being a draft at its time.`;
+};
+
+const scheduledDomainHeldDescription = (from: Campaign["from"]) =>
+  from === null
+    ? "Choose a From address on a verified sending domain before sending."
+    : `${domainOf(from.email)} didn’t pass its DKIM or DMARC check when it was last checked. Fix its DNS records, or it goes back to being a draft at its time.`;
+
 const ScheduledProblemBanner = ({
   campaign,
   connection,
@@ -1161,19 +1219,26 @@ const ScheduledProblemBanner = ({
         : `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Ask an organization admin or owner to add it in Organization settings.`,
       title: `It won’t be sent at ${missedWhen(schedule)} without a postal address`,
     },
+    audience: {
+      description:
+        "Choose at least one list or segment in the draft before it can send.",
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
+    },
     connection: {
       description:
         "Its provider connection was deleted. Cancel the schedule, then edit it to choose another, or it goes back to being a draft at its time.",
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     domain: {
-      description: canManage
-        ? `${domainOf(campaign.from.email)} isn’t a sending domain any more. Add it again, and pass its DNS checks, or it goes back to being a draft at its time.`
-        : `${domainOf(campaign.from.email)} isn’t a sending domain any more. Ask an organization admin or owner to add it again and pass its DNS checks, or it goes back to being a draft at its time.`,
+      description: scheduledDomainDescription(campaign.from, canManage),
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     "domain-held": {
-      description: `${domainOf(campaign.from.email)} didn’t pass its DKIM or DMARC check when it was last checked. Fix its DNS records, or it goes back to being a draft at its time.`,
+      description: scheduledDomainHeldDescription(campaign.from),
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
+    },
+    sender: {
+      description: "Choose a From email address before it can send.",
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     "lettermint-broadcast-route": {
@@ -1394,11 +1459,13 @@ const EditLink = ({
 const testSendBlockerOf = ({
   connection,
   domain,
+  from,
   organization,
   refusal,
 }: {
   readonly connection: ProviderConnection | undefined;
   readonly domain: SendingDomain | undefined;
+  readonly from: Campaign["from"];
   readonly organization: Organization;
   readonly refusal: SendRefusal | undefined;
 }) => {
@@ -1412,6 +1479,10 @@ const testSendBlockerOf = ({
 
   if (isMissingLettermintBroadcastRoute(connection)) {
     return "lettermint-broadcast-route" as const;
+  }
+
+  if (from === null || refusal === "sender") {
+    return "sender" as const;
   }
 
   if (domain === undefined || refusal === "domain") {
@@ -1474,6 +1545,10 @@ const stillHolds = (refused: Refused, loaded: Loaded) => {
   if (refused.reason === "domain-held") {
     if (refused.domains === loaded.domains) {
       return true;
+    }
+
+    if (loaded.campaign.from === null) {
+      return false;
     }
 
     const fromEmail = domainOf(loaded.campaign.from.email);
@@ -1926,6 +2001,7 @@ const sendTestBlockedReason = (
     | "domain"
     | "domain-held"
     | "lettermint-broadcast-route"
+    | "sender"
     | "suspended"
     | null
 ) => {
@@ -1945,12 +2021,20 @@ const sendTestBlockedReason = (
     return "Configure a Broadcast route on this Lettermint connection before sending a test email.";
   }
 
+  if (blocker === "sender") {
+    return "Choose a From address before sending a test email.";
+  }
+
   if (blocker === "domain") {
-    return `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`;
+    return campaign.from === null
+      ? "Choose a From address on a verified sending domain before sending a test email."
+      : `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`;
   }
 
   if (blocker === "domain-held") {
-    return `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet, so a test email can’t be sent.`;
+    return campaign.from === null
+      ? "Choose a From address on a verified sending domain before sending a test email."
+      : `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet, so a test email can’t be sent.`;
   }
 
   return "This campaign isn’t ready to send a test email right now.";
@@ -2183,6 +2267,7 @@ const CampaignView = ({
   const testSendBlocker = testSendBlockerOf({
     connection,
     domain: sendingDomain,
+    from: campaign.from,
     organization,
     refusal,
   });
@@ -2313,8 +2398,14 @@ const CampaignView = ({
           dnsProblemOf(failure, "It’s still paused.") ??
           "Mailquilt couldn’t reach its server. Check your connection, then try again.",
         overrides: {
-          SendingDomainNotReady: `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
-          SendingDomainRequired: `Add ${domainOf(campaign.from.email)} as a sending domain before resuming this campaign.`,
+          SendingDomainNotReady:
+            campaign.from === null
+              ? "The campaign’s sending domain hasn’t passed its DKIM and DMARC checks yet."
+              : `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
+          SendingDomainRequired:
+            campaign.from === null
+              ? "Add a sending domain before resuming this campaign."
+              : `Add ${domainOf(campaign.from.email)} as a sending domain before resuming this campaign.`,
           SignInRequired: `You’ve been signed out. Sign in again, then ${tried === "paused" ? "pause" : "resume"} it.`,
         },
       }),

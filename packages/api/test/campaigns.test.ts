@@ -797,7 +797,7 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
   );
 
   test.effect(
-    "refuses a draft that names no List, or names one List both to send to and to leave out",
+    "allows a flexible draft with no List, and refuses a draft naming one List both to send to and to leave out",
     () =>
       Effect.gen(function* listChoiceRefused() {
         const cookie = yield* signedInPerson;
@@ -838,9 +838,9 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
 
         const page = yield* client.campaigns.list({ params, query: {} });
 
-        assert.strictEqual(noList.status, 400);
+        assert.strictEqual(noList.status, 201);
         assert.strictEqual(both.status, 400);
-        assert.strictEqual(page.total, 0);
+        assert.strictEqual(page.total, 1);
       })
   );
 

@@ -7,9 +7,23 @@ import {
 } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { utf8ByteLength as measureUtf8Bytes } from "../shared/utf8-bytes.ts";
 import { renderMarkdownEmailHtml } from "../templates/markdown-email.ts";
+import {
+  MAX_TEMPLATE_CONTENT_BYTES,
+  TemplateDocument,
+  templateDocumentBytes,
+} from "../templates/template-document.ts";
+import type { TemplateDocumentValue } from "../templates/template-document.ts";
 import { CampaignWarmupRampInput } from "./campaign-warmup.ts";
 import { UtmConfigInputSchema } from "./utm-config.ts";
+
+export { utf8ByteLength } from "../shared/utf8-bytes.ts";
+
+/** Optimistic concurrency revision counter on a Campaign draft (starts at 1). */
+export const CampaignRevision = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1)
+);
 
 /** The most UTF-16 code units a Campaign's subject may have. */
 export const MAX_CAMPAIGN_SUBJECT_LENGTH = 200;
@@ -28,38 +42,9 @@ const DUPLICATE_SUBJECT_SUFFIX = " (copy)";
  */
 export const MAX_CAMPAIGN_HTML_BYTES = 256 * 1024;
 
-const ONE_BYTE = 0x80;
-
-const TWO_BYTES = 0x8_00;
-
-const THREE_BYTES = 0x1_00_00;
-
-const utf8Bytes = (codePoint: number) => {
-  if (codePoint < ONE_BYTE) {
-    return 1;
-  }
-
-  if (codePoint < TWO_BYTES) {
-    return 2;
-  }
-
-  return codePoint < THREE_BYTES ? 3 : 4;
-};
-
-/** Raw UTF-8 byte length of `text` (without JSON string encoding overhead). */
-export const utf8ByteLength = (text: string) => {
-  let bytes = 0;
-
-  for (const character of text) {
-    bytes += utf8Bytes(character.codePointAt(0) ?? 0);
-  }
-
-  return bytes;
-};
-
 /** How many bytes `html` takes in a request: as a JSON string, in UTF-8. */
 export const campaignHtmlBytes = (html: string) =>
-  utf8ByteLength(JSON.stringify(html));
+  measureUtf8Bytes(JSON.stringify(html));
 
 const SINGLE_LINE_PATTERN = /^[^\r\n]+$/u;
 
@@ -254,7 +239,11 @@ export const CampaignLists = Schema.Struct({
 );
 
 /** Authoring format supported directly on a Campaign draft. */
-export const CampaignFormatSchema = Schema.Literals(["html", "markdown"]);
+export const CampaignFormatSchema = Schema.Literals([
+  "visual",
+  "html",
+  "markdown",
+]);
 
 export type CampaignFormat = typeof CampaignFormatSchema.Type;
 
@@ -273,23 +262,55 @@ export const CampaignMarkdown = Schema.String.check(
 
 const campaignFormatSourceMatch = Schema.makeFilter(
   (draft: {
+    readonly document?: TemplateDocumentValue | null | undefined;
     readonly format?: CampaignFormat | undefined;
     readonly html?: string | undefined;
     readonly markdown?: string | null | undefined;
   }) => {
     const format = draft.format ?? "html";
+    const hasDocument = draft.document !== undefined && draft.document !== null;
     const hasMarkdown = draft.markdown !== undefined && draft.markdown !== null;
     const hasHtml = draft.html !== undefined;
 
-    if (format === "markdown") {
-      return hasMarkdown;
+    if (format === "visual") {
+      return hasDocument && hasHtml && !hasMarkdown;
     }
 
-    return hasHtml && !hasMarkdown;
+    if (format === "markdown") {
+      return hasMarkdown && !hasDocument;
+    }
+
+    return hasHtml && !hasDocument && !hasMarkdown;
   },
   {
     message:
-      "HTML campaigns require HTML without Markdown source; Markdown campaigns require Markdown source.",
+      "Visual campaigns require an editor document and HTML without Markdown; Markdown campaigns require Markdown source without an editor document; HTML campaigns require HTML without an editor document or Markdown source.",
+  }
+);
+
+const campaignVisualContentBudgetCheck = Schema.makeFilter(
+  (draft: {
+    readonly document?: TemplateDocumentValue | null | undefined;
+    readonly format?: CampaignFormat | undefined;
+    readonly html?: string | undefined;
+  }) => {
+    if (
+      draft.format !== "visual" ||
+      draft.document === undefined ||
+      draft.document === null
+    ) {
+      return true;
+    }
+
+    const totalBytes =
+      templateDocumentBytes(draft.document) +
+      (draft.html === undefined ? 0 : campaignHtmlBytes(draft.html));
+
+    return totalBytes <= MAX_TEMPLATE_CONTENT_BYTES;
+  },
+  {
+    message:
+      "The visual campaign content is too large to save. Keep the combined document and HTML under 900 KB.",
   }
 );
 
@@ -317,23 +338,15 @@ const campaignMarkdownRenderedSizeCheck = Schema.makeFilter(
   }
 );
 
-/**
- * What a member writes into a Campaign: its subject, who it's from and who
- * replies go to, the Lists and Segments it goes to and leaves out
- * (`CampaignLists`), the Provider Connection it's sent through, its HTML (or
- * Markdown source when `format` is `"markdown"`), optional `utmConfig`,
- * whether sample-first sending is enabled (feedback-capable connections only;
- * defaults to `false`), and whether open/click tracking are enabled (both
- * default to `false`).
- */
-export const CampaignDraft = Schema.Struct({
+const campaignDraftFields = {
   subject: CampaignSubject,
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
-  from: SenderInput,
+  from: Schema.optionalKey(Schema.NullOr(SenderInput)),
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   format: Schema.optionalKey(CampaignFormatSchema),
+  document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
   markdown: Schema.optionalKey(Schema.NullOr(CampaignMarkdown)),
   html: Schema.optionalKey(CampaignHtml),
   sampleFirst: Schema.optionalKey(Schema.Boolean),
@@ -341,10 +354,37 @@ export const CampaignDraft = Schema.Struct({
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
   utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigInputSchema)),
-}).check(
-  atLeastOneCampaignTarget,
+};
+
+/**
+ * What a member writes into a Campaign draft: its subject, optional `from`
+ * sender and `replyTo`, optional target/excluded Lists and Segments, optional
+ * Provider Connection, its authoring format (`"visual"`, `"markdown"`, or
+ * `"html"`, defaulting to `"html"`), content (`document` + `html` for visual,
+ * `markdown` for Markdown, `html` for HTML), optional `utmConfig`, and
+ * delivery/tracking flags. Flexible drafts may omit `from` and target lists
+ * until ready to send or schedule.
+ */
+export const CampaignDraft = Schema.Struct(campaignDraftFields).check(
   neverBothCampaignLists,
   neverBothCampaignSegments,
   campaignFormatSourceMatch,
+  campaignVisualContentBudgetCheck,
+  campaignMarkdownRenderedSizeCheck
+);
+
+/**
+ * What a member sends when updating an existing Campaign draft. Accepts an
+ * optional `expectedRevision` for optimistic concurrency control (409
+ * `CampaignRevisionConflict` on mismatch).
+ */
+export const CampaignUpdateDraft = Schema.Struct({
+  ...campaignDraftFields,
+  expectedRevision: Schema.optionalKey(CampaignRevision),
+}).check(
+  neverBothCampaignLists,
+  neverBothCampaignSegments,
+  campaignFormatSourceMatch,
+  campaignVisualContentBudgetCheck,
   campaignMarkdownRenderedSizeCheck
 );

@@ -382,6 +382,7 @@ export const createDefaultCaptureFixtures = ({
       total: 1_240,
     },
     replyTo: null,
+    revision: 1,
     sampleEvaluateAt: null,
     sampleEvaluatedAt: null,
     sampleFirst: false,
@@ -413,6 +414,7 @@ export const createDefaultCaptureFixtures = ({
 
   const campaign = {
     ...campaignSummary,
+    document: null,
     html: "<p>Spring single-origin coffee bags are roasting this week.</p>",
     markdown: null,
   };

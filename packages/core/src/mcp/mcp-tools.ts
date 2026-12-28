@@ -862,10 +862,15 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
     ]);
 
     const { recipients } = recipientCountResult;
-    const fromDomain = extractEmailDomain(campaign.from.email);
+    const fromEmail = campaign.from?.email ?? null;
+
+    const fromDomain =
+      fromEmail === null ? null : extractEmailDomain(fromEmail);
 
     const matchingDomain =
-      domains.find((d) => d.domain.toLowerCase() === fromDomain) ?? null;
+      fromDomain === null
+        ? null
+        : (domains.find((d) => d.domain.toLowerCase() === fromDomain) ?? null);
 
     const provider =
       campaign.providerConnectionId === null
@@ -886,7 +891,11 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
       warnings
     );
 
-    evaluateDomainPreflight(fromDomain, matchingDomain, blockers, warnings);
+    if (fromDomain === null) {
+      blockers.push("Sender From email address is required before sending.");
+    } else {
+      evaluateDomainPreflight(fromDomain, matchingDomain, blockers, warnings);
+    }
 
     const postalConfigured =
       org.postalAddress !== null && org.postalAddress.trim() !== "";
@@ -895,7 +904,11 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
       blockers.push("Organization postal address is required before sending.");
     }
 
-    if (recipients === 0) {
+    if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
+      blockers.push(
+        "Choose at least one target list or segment before sending."
+      );
+    } else if (recipients === 0) {
       blockers.push(
         "No subscribed, non-suppressed Contacts match the Campaign audience."
       );
@@ -906,7 +919,7 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
     return {
       blockers,
       campaign: {
-        fromEmail: campaign.from.email,
+        fromEmail,
         id: campaign.id,
         sampleFirst: campaign.sampleFirst,
         status: campaign.status,
@@ -1237,6 +1250,7 @@ const buildCampaignUpdateCandidate = (
   candidateFields: AllCampaignDraftFields
 ) => {
   const base = {
+    document: candidateFields.document,
     excludedListIds: candidateFields.excludedListIds,
     excludedSegmentIds: candidateFields.excludedSegmentIds,
     format: candidateFields.format,
@@ -1967,6 +1981,28 @@ const resolveOptionalClearedString = (
   return raw === undefined || raw.trim() === "" ? null : raw.trim();
 };
 
+const resolveUpdatedDraftFrom = (
+  args: Schema.JsonObject,
+  existing: Campaign
+) => {
+  const fromEmail =
+    optionalString(args, "fromEmail") ?? existing.from?.email ?? null;
+
+  if (fromEmail === null) {
+    return null;
+  }
+
+  const resolvedFromName = resolveOptionalClearedString(
+    args,
+    "fromName",
+    existing.from?.name ?? null
+  );
+
+  return resolvedFromName === null
+    ? { email: fromEmail }
+    : { email: fromEmail, name: resolvedFromName };
+};
+
 const updateExistingDraftCampaign = (
   rawCampaignId: string,
   parsedTargets: ParsedCampaignTargets,
@@ -2006,13 +2042,7 @@ const updateExistingDraftCampaign = (
       return errorToolResult("invalid_arguments", htmlUpdate.message);
     }
 
-    const fromEmail = optionalString(args, "fromEmail") ?? existing.from.email;
-
-    const resolvedFromName = resolveOptionalClearedString(
-      args,
-      "fromName",
-      existing.from.name
-    );
+    const resolvedFrom = resolveUpdatedDraftFrom(args, existing);
 
     const resolvedPreheader = resolveOptionalClearedString(
       args,
@@ -2021,15 +2051,13 @@ const updateExistingDraftCampaign = (
     );
 
     const candidateFields = {
+      document: existing.document,
       excludedListIds:
         parsedTargets.excludedListIds ?? existing.excludedListIds,
       excludedSegmentIds:
         parsedTargets.excludedSegmentIds ?? existing.excludedSegmentIds,
       format: existing.format,
-      from:
-        resolvedFromName === null
-          ? { email: fromEmail }
-          : { email: fromEmail, name: resolvedFromName },
+      from: resolvedFrom,
       html: htmlUpdate.html,
       listIds: parsedTargets.listIds ?? existing.listIds,
       markdown: existing.markdown,
@@ -2278,6 +2306,16 @@ const runRequestCampaignStartApproval = (
       );
     }
 
+    const preflightFromEmail = preflight.campaign.fromEmail;
+
+    if (preflightFromEmail === null) {
+      return errorToolResult(
+        "preflight_blocked",
+        "Sender From email address is required before sending.",
+        { preflight }
+      );
+    }
+
     const rawSendAt = optionalString(args, "sendAt");
     const rawTimeZone = optionalString(args, "timeZone") ?? "UTC";
     const now = yield* DateTime.now;
@@ -2293,7 +2331,7 @@ const runRequestCampaignStartApproval = (
       actionType = "campaign_start";
       payload = {
         campaignName: preflight.campaign.subject,
-        fromEmail: preflight.campaign.fromEmail,
+        fromEmail: preflightFromEmail,
         kind: "campaign_start",
         preflightSummary: summaryText.slice(0, 400),
         recipientCount: preflight.recipientCount,
@@ -2327,7 +2365,7 @@ const runRequestCampaignStartApproval = (
       actionType = "campaign_schedule";
       payload = {
         campaignName: preflight.campaign.subject,
-        fromEmail: preflight.campaign.fromEmail,
+        fromEmail: preflightFromEmail,
         kind: "campaign_schedule",
         preflightSummary: summaryText.slice(0, 400),
         recipientCount: preflight.recipientCount,

@@ -5,13 +5,10 @@ import {
   WARMUP_RAMP_PRESETS,
 } from "@repo/domain";
 import type { WarmupRampPreset } from "@repo/domain";
-import type { AnyFieldApi } from "@tanstack/react-form";
 import { useId } from "react";
 
 import { formatCount } from "../audience/format.ts";
-import { useFieldError } from "../forms/field-error.tsx";
-import { FormField } from "../forms/form-field.tsx";
-import { Radio } from "../layout/radio.tsx";
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 
 const FIELD =
   "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
@@ -94,23 +91,30 @@ const resolvePreviewLimits = (
 
 /**
  * Progressive multi-day warm-up ramp toggle, preset selector, custom daily
- * limits input, slice interval control, and plain-English schedule preview
- * inside `CampaignForm`.
+ * limits input, slice interval control, and plain-English schedule preview.
  */
 export const WarmupRampFields = ({
-  customLimitsField,
+  customLimits,
+  customLimitsError,
   enabled,
-  intervalHoursField,
+  intervalHours,
+  intervalHoursError,
+  onCustomLimitsChange,
   onEnabledChange,
+  onIntervalHoursChange,
   onPresetChange,
   preset,
   recipientCount,
   sampleFirstActive,
 }: {
-  readonly customLimitsField: AnyFieldApi;
+  readonly customLimits: string;
+  readonly customLimitsError?: string | undefined;
   readonly enabled: boolean;
-  readonly intervalHoursField: AnyFieldApi;
+  readonly intervalHours: string;
+  readonly intervalHoursError?: string | undefined;
+  readonly onCustomLimitsChange: (value: string) => void;
   readonly onEnabledChange: (checked: boolean) => void;
+  readonly onIntervalHoursChange: (value: string) => void;
   readonly onPresetChange: (preset: WarmupRampPreset) => void;
   readonly preset: WarmupRampPreset;
   readonly recipientCount: number | undefined;
@@ -124,17 +128,9 @@ export const WarmupRampFields = ({
   const intervalLabelId = useId();
   const intervalHintId = useId();
 
-  const customLimitsRaw = String(customLimitsField.state.value ?? "");
-  const previewLimits = resolvePreviewLimits(preset, customLimitsRaw);
-
-  const intervalHoursRaw = String(intervalHoursField.state.value ?? "");
-  const parsedIntervalHours = parseWarmupIntervalHours(intervalHoursRaw);
-
-  const { message: intervalErrorMessage, submissions: intervalSubmissions } =
-    useFieldError(intervalHoursField);
-
-  const intervalInvalid = intervalErrorMessage !== undefined;
-
+  const previewLimits = resolvePreviewLimits(preset, customLimits);
+  const parsedIntervalHours = parseWarmupIntervalHours(intervalHours);
+  const intervalInvalid = intervalHoursError !== undefined;
   const day1Cap = previewLimits?.[0];
 
   const fitsInDay1 =
@@ -143,44 +139,56 @@ export const WarmupRampFields = ({
     recipientCount > 0 &&
     recipientCount <= day1Cap;
 
+  const schedulePreview =
+    previewLimits === null
+      ? null
+      : formatWarmupRampSchedule(previewLimits, recipientCount);
+
+  const schedulePreviewHeading =
+    parsedIntervalHours === null
+      ? "Schedule preview"
+      : `Schedule preview (${parsedIntervalHours} hours between slices)`;
+
   return (
-    <div className="py-4">
-      <div className="flex items-start justify-between gap-6">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+    <div className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
           <label
-            className="text-base font-medium text-kumo-strong"
+            className="text-sm font-medium text-kumo-strong"
             htmlFor={toggleId}
             id={labelId}
           >
             Progressive warm-up ramp
           </label>
-          <span className="text-sm text-kumo-subtle" id={descId}>
-            Spread sending across multiple days for newly verified domains or
-            migrated lists. Auto-pause guardrails remain active on every day.
-          </span>
+          <p
+            className="mt-0.5 text-xs leading-snug text-pretty text-kumo-subtle"
+            id={descId}
+          >
+            Spread delivery across scheduled batches to build domain reputation.
+          </p>
         </div>
-        <div className="shrink-0 pt-0.5">
-          <Switch
-            aria-describedby={descId}
-            aria-labelledby={labelId}
-            checked={enabled}
-            id={toggleId}
-            onCheckedChange={onEnabledChange}
-          />
-        </div>
+        <Switch
+          aria-describedby={descId}
+          aria-labelledby={labelId}
+          checked={enabled}
+          id={toggleId}
+          onCheckedChange={onEnabledChange}
+        />
       </div>
 
       {enabled ? (
-        <div className="mt-4 flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <span
-              className="text-sm font-medium text-kumo-strong"
+        <div className="flex flex-col gap-3.5 border-l-2 border-kumo-hairline pl-3.5">
+          <div className="flex flex-col gap-1.5">
+            <p
+              className="text-xs font-medium text-kumo-strong"
               id={presetLegendId}
             >
-              Warm-up pace
-            </span>
-            <Radio.Group
+              Warm-up schedule
+            </p>
+            <CardRadioGroup
               aria-labelledby={presetLegendId}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+              name="warmupPreset"
               onValueChange={(value) => {
                 if (
                   value === "conservative" ||
@@ -193,129 +201,103 @@ export const WarmupRampFields = ({
               }}
               value={preset}
             >
-              <Radio.Legend className="sr-only">Warm-up pace</Radio.Legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-2.5">
-                {PRESET_OPTIONS.map((option) => (
-                  <Radio.Item
-                    appearance="card"
-                    className="rounded-lg border border-kumo-line bg-kumo-base p-3 has-data-checked:border-kumo-brand has-data-checked:bg-kumo-tint max-sm:px-3 max-sm:py-2"
-                    description={option.description}
-                    key={option.value}
-                    label={option.label}
-                    value={option.value}
-                  />
-                ))}
-              </div>
-            </Radio.Group>
+              {PRESET_OPTIONS.map((option) => (
+                <Radio.Item
+                  description={option.description}
+                  key={option.value}
+                  label={option.label}
+                  value={option.value}
+                />
+              ))}
+            </CardRadioGroup>
           </div>
 
           {preset === "custom" ? (
-            <FormField
-              autoComplete="off"
+            <Input
+              aria-invalid={customLimitsError === undefined ? undefined : true}
               className={FIELD}
-              description="Comma-separated daily caps (1 to 14 non-decreasing steps, 50 to 500,000 each). Remaining recipients send on the final day."
-              field={customLimitsField}
+              description="Comma-separated daily caps (1 to 14 ascending numbers). Remaining recipients go on the final day."
+              error={customLimitsError}
               label="Daily limits"
-              placeholder="500, 2000, 10000"
-              size="base"
+              onChange={(event) => onCustomLimitsChange(event.target.value)}
+              placeholder="250, 1000, 3000, 10000"
               type="text"
+              value={customLimits}
             />
           ) : null}
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <label
-              className="text-base font-medium text-kumo-default"
+              className="text-xs font-medium text-kumo-strong"
               htmlFor={intervalInputId}
               id={intervalLabelId}
             >
               Hours between slices
             </label>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-              <Input
-                aria-describedby={intervalHintId}
-                aria-invalid={intervalInvalid}
-                aria-labelledby={intervalLabelId}
-                autoComplete="off"
-                className={`${FIELD} tabular-nums sm:w-28 sm:shrink-0${intervalInvalid ? " !ring-kumo-danger" : ""}`}
-                id={intervalInputId}
-                inputMode="numeric"
-                name={intervalHoursField.name}
-                onBlur={intervalHoursField.handleBlur}
-                onChange={(event) =>
-                  intervalHoursField.handleChange(event.target.value)
-                }
-                placeholder="24"
-                size="base"
-                type="text"
-                value={intervalHoursRaw}
-              />
-              <fieldset className="m-0 w-full min-w-0 border-0 p-0 sm:w-auto">
-                <legend className="sr-only">Quick interval presets</legend>
-                <div className="flex w-full items-center gap-2 sm:w-auto">
-                  {WARMUP_INTERVAL_PRESETS.map((hours) => {
-                    const active = parsedIntervalHours === hours;
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-24">
+                <Input
+                  aria-describedby={intervalHintId}
+                  aria-invalid={intervalInvalid ? true : undefined}
+                  aria-labelledby={intervalLabelId}
+                  className={FIELD}
+                  id={intervalInputId}
+                  inputMode="numeric"
+                  onChange={(event) =>
+                    onIntervalHoursChange(event.target.value)
+                  }
+                  placeholder="24"
+                  type="text"
+                  value={intervalHours}
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WARMUP_INTERVAL_PRESETS.map((hours) => {
+                  const selected = parsedIntervalHours === hours;
 
-                    return (
-                      <Button
-                        aria-pressed={active}
-                        className="w-auto min-w-0 flex-1 justify-center tabular-nums max-sm:h-11 sm:flex-none pointer-coarse:h-11"
-                        key={hours}
-                        onClick={() =>
-                          intervalHoursField.handleChange(String(hours))
-                        }
-                        size="base"
-                        type="button"
-                        variant={active ? "primary" : "secondary"}
-                      >
-                        {hours}h
-                      </Button>
-                    );
-                  })}
-                </div>
-              </fieldset>
+                  return (
+                    <Button
+                      aria-pressed={selected}
+                      className="h-9 tabular-nums max-sm:h-11"
+                      key={hours}
+                      onClick={() => onIntervalHoursChange(String(hours))}
+                      size="sm"
+                      type="button"
+                      variant={selected ? "primary" : "secondary"}
+                    >
+                      {hours}h
+                    </Button>
+                  );
+                })}
+              </div>
             </div>
-            {intervalInvalid ? (
-              <p
-                className="text-sm leading-snug text-kumo-danger"
-                id={intervalHintId}
-                key={intervalSubmissions}
-                role="alert"
-              >
-                {intervalErrorMessage}
-              </p>
-            ) : (
-              <p
-                className="text-sm leading-snug text-kumo-subtle"
-                id={intervalHintId}
-              >
-                Time to wait before sending the next warm-up slice (12 to 48
-                hours; default 24).
+            <p className="text-xs text-kumo-subtle" id={intervalHintId}>
+              Choose 12 to 48 hours between slices (default 24 hours).
+            </p>
+            {intervalHoursError === undefined ? null : (
+              <p className="text-xs text-kumo-danger" role="alert">
+                {intervalHoursError}
               </p>
             )}
           </div>
 
-          {previewLimits === null ? null : (
-            <div className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5">
-              <div className="text-xs font-medium text-kumo-subtle">
-                {parsedIntervalHours === null
-                  ? "Schedule preview"
-                  : `Schedule preview (${parsedIntervalHours} hours between slices)`}
-              </div>
-              <p className="mt-1 text-sm text-kumo-strong tabular-nums">
-                {formatWarmupRampSchedule(previewLimits, recipientCount)}
+          {schedulePreview === null ? null : (
+            <div className="flex flex-col gap-1 text-xs leading-relaxed text-kumo-subtle">
+              <p className="font-medium text-kumo-strong">
+                {schedulePreviewHeading}
               </p>
-              {fitsInDay1 && recipientCount !== undefined ? (
-                <p className="mt-1 text-xs text-kumo-subtle">
-                  All {formatCount(recipientCount)}{" "}
-                  {recipientCount === 1 ? "contact fits" : "contacts fit"} in
-                  Day 1, so this campaign finishes in a single day without
-                  delayed slices.
+              <p>{schedulePreview}</p>
+              {fitsInDay1 ? (
+                <p>
+                  This audience ({formatCount(recipientCount)}) fits inside Day
+                  1’s {formatCount(day1Cap)}-recipient cap, so it will finish on
+                  Day 1.
                 </p>
               ) : null}
               {sampleFirstActive ? (
-                <p className="mt-1 text-xs text-kumo-subtle">
-                  Day 1 starts with your 5% sample, waits 30 minutes, then sends
-                  up to Day 1’s cap if bounce and complaint rates stay healthy.
+                <p>
+                  Sample-first runs before the rest of Day 1 and stays within
+                  Day 1’s cap.
                 </p>
               ) : null}
             </div>

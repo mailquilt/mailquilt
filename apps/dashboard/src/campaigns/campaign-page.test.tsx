@@ -2041,7 +2041,7 @@ describe("one campaign's page", () => {
     await expect(screen.findByText("No one now")).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "The lists or segments this draft targeted were deleted. Edit the draft to choose an audience before sending."
+        "Choose at least one list or segment in Settings before sending this campaign."
       )
     ).toBeDefined();
     expect(

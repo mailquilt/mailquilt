@@ -44,6 +44,7 @@ const SENT_CAMPAIGN = {
   providerConnectionId: null,
   recipients: { failed: 0, sent: 120, total: 120 },
   replyTo: null,
+  revision: 1,
   sampleEvaluateAt: null,
   sampleEvaluatedAt: null,
   sampleFirst: false,
@@ -79,6 +80,7 @@ const DRAFT_CAMPAIGN = {
 
 const OLDER_CAMPAIGN = {
   ...SENT_CAMPAIGN,
+  document: null,
   html: "<p>Older campaign</p>",
   id: "cmp_01h455vb4pex5vsknk084sn02s",
   markdown: null,
@@ -480,6 +482,7 @@ describe("Segment builder campaign activity and contact date rules", () => {
             ? HttpResponse.json({ _tag: "ServiceUnavailable" }, { status: 503 })
             : HttpResponse.json({
                 ...SENT_CAMPAIGN,
+                document: null,
                 html: "<p>Recovered</p>",
                 id: failedCampaignId,
                 markdown: null,

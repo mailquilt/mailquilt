@@ -126,15 +126,14 @@ export {
 
 export {
   CampaignDraft,
-  CampaignFormatSchema,
   CampaignHtml,
   campaignHtmlBytes,
   CampaignLists,
+  CampaignMarkdown,
   CampaignPreheader,
   CampaignSubject,
+  CampaignUpdateDraft,
   duplicateCampaignSubject,
-  ExcludedListIds,
-  ExcludedSegmentIds,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_CAMPAIGN_LISTS,
   MAX_CAMPAIGN_PREHEADER_LENGTH,
@@ -210,7 +209,6 @@ export {
   WARMUP_RAMP_PRESETS,
   warmupCurrentDayLimitFor,
   warmupDayMaxBatch,
-  WarmupRampPresetSchema,
 } from "./campaigns/campaign-warmup.ts";
 
 export type {
@@ -253,9 +251,12 @@ export {
 export type { MissedScheduleReason } from "./campaigns/campaign-schedule.ts";
 
 export {
+  CampaignAudienceRequired,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
+  CampaignRevisionConflict,
+  CampaignSenderRequired,
   NoSubscribedContacts,
   ScheduleInPast,
 } from "./campaigns/campaign-errors.ts";

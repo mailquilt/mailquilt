@@ -1536,12 +1536,14 @@ export const campaigns = pgTable(
     subject: text("subject").notNull(),
     preheader: text("preheader"),
     fromName: text("from_name"),
-    fromEmail: text("from_email").notNull(),
+    fromEmail: text("from_email"),
     replyTo: text("reply_to"),
     providerConnectionId: text("provider_connection_id"),
     format: text("format").notNull().default("html"),
+    document: jsonb("document"),
     markdown: text("markdown"),
     html: text("html").notNull(),
+    revision: integer("revision").notNull().default(1),
     utmConfig: jsonb("utm_config_json"),
     sampleFirst: boolean("sample_first").notNull().default(false),
     sampleSize: integer("sample_size"),
@@ -1688,11 +1690,18 @@ export const campaigns = pgTable(
     ),
     check(
       "campaigns_format_check",
-      sql`${table.format} in ('html', 'markdown')`
+      sql`${table.format} in ('visual', 'html', 'markdown')`
     ),
     check(
-      "campaigns_markdown_source_check",
-      sql`(${table.format} = 'html' and ${table.markdown} is null) or (${table.format} = 'markdown' and ${table.markdown} is not null)`
+      "campaigns_source_check",
+      sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.markdown} is null)
+        or (${table.format} = 'markdown' and ${table.markdown} is not null and ${table.document} is null)
+        or (${table.format} = 'html' and ${table.document} is null and ${table.markdown} is null)`
+    ),
+    check("campaigns_revision_check", sql`${table.revision} >= 1`),
+    check(
+      "campaigns_from_email_required_check",
+      sql`${table.status} in ('draft', 'cancelled') or ${table.fromEmail} is not null`
     ),
     check(
       "campaigns_utm_config_json_check",

@@ -8,7 +8,6 @@ import {
 } from "@repo/domain";
 import type {
   CampaignArchiveUpdateInputValue,
-  CampaignDraft,
   OrganizationId,
 } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -32,8 +31,8 @@ import {
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { CampaignArchiveSection } from "./campaign-archive-section.tsx";
-import { CampaignForm } from "./campaign-form.tsx";
 import { readCampaignSearch } from "./campaign-search.ts";
+import { CampaignStudio } from "./campaign-studio.tsx";
 import { useCampaignPage } from "./campaigns-api.ts";
 import { EmailPreflightCard } from "./email-preflight-card.tsx";
 import { SampleFirstCard } from "./sample-first-card.tsx";
@@ -238,91 +237,146 @@ describe("campaigns regressions", () => {
   });
 
   it("validates oversized Markdown and NUL characters inline instead of submitting (S3A-2)", async () => {
-    const onSubmit = vi.fn<(draft: typeof CampaignDraft.Type) => void>();
+    const saveCalls: unknown[] = [];
 
     server.use(
       organizationsHandler([ORG_WITH_ARCHIVE]),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: false,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: "track.mailquilt.test",
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/segments`, () =>
+        HttpResponse.json([])
+      ),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([])
       ),
+      http.get(`*/api/organizations/${ACME.id}/sending-domains`, () =>
+        HttpResponse.json([])
+      ),
       http.get(`*/api/organizations/${ACME.id}/campaigns/recipient-count`, () =>
-        HttpResponse.json({ count: 100 })
+        HttpResponse.json({ recipients: 100 })
+      ),
+      http.put(
+        `*/api/organizations/${ACME.id}/campaigns/${DRAFT_CAMPAIGN.id}`,
+        async ({ request }) => {
+          saveCalls.push(await request.json());
+
+          return HttpResponse.json(DRAFT_CAMPAIGN);
+        }
       )
     );
 
     renderWithOrganizations(
-      <CampaignForm
-        busy={false}
-        busyLabel="Saving…"
-        campaign={{
+      <CampaignStudio
+        connections={[CONNECTION]}
+        initialCampaign={{
           ...DRAFT_CAMPAIGN,
+          document: null,
           format: "markdown",
           html: "<p>Old HTML</p>",
           markdown: "# Hello",
+          revision: 1,
         }}
-        cancelHref="/campaigns"
-        connections={[CONNECTION]}
-        failureMessage={undefined}
         lists={[LIST_ROAST]}
-        onSubmit={onSubmit}
         organization={ORG_WITH_ARCHIVE}
-        submitLabel="Save draft"
+        segments={[]}
       />
     );
 
-    const textarea = await screen.findByLabelText("Content");
+    const textarea = await screen.findByLabelText("Markdown");
     fireEvent.change(textarea, {
       target: { value: "bad\u0000markdown" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
     await expect(screen.findByRole("alert")).resolves.toBeDefined();
-    expect(onSubmit).not.toHaveBeenCalled();
+    expect(saveCalls).toHaveLength(0);
   });
 
   it("does not fall back to stale raw HTML when Markdown content is cleared (S3A-3)", async () => {
     server.use(
       organizationsHandler([ORG_WITH_ARCHIVE]),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: false,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: "track.mailquilt.test",
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/segments`, () =>
+        HttpResponse.json([])
+      ),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([])
       ),
+      http.get(`*/api/organizations/${ACME.id}/sending-domains`, () =>
+        HttpResponse.json([])
+      ),
       http.get(`*/api/organizations/${ACME.id}/campaigns/recipient-count`, () =>
-        HttpResponse.json({ count: 100 })
+        HttpResponse.json({ recipients: 100 })
       )
     );
 
     const staleHtml = `<p>${"stale-content-".repeat(200)}</p>`;
 
     renderWithOrganizations(
-      <CampaignForm
-        busy={false}
-        busyLabel="Saving…"
-        campaign={{
+      <CampaignStudio
+        connections={[CONNECTION]}
+        initialCampaign={{
           ...DRAFT_CAMPAIGN,
+          document: null,
           format: "markdown",
           html: staleHtml,
           markdown: "# Real markdown",
+          revision: 1,
         }}
-        cancelHref="/campaigns"
-        connections={[CONNECTION]}
-        failureMessage={undefined}
         lists={[LIST_ROAST]}
-        onSubmit={() => {}}
         organization={ORG_WITH_ARCHIVE}
-        submitLabel="Save draft"
+        segments={[]}
       />
     );
 
-    const textarea = await screen.findByLabelText("Content");
+    const textarea = await screen.findByLabelText("Markdown");
     fireEvent.change(textarea, { target: { value: "" } });
 
-    expect(screen.getByText("0 KB of 256 KB")).toBeDefined();
-    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
-    expect(
-      screen.getByText(
-        "Start from a template, paste HTML, or write Markdown to preview it here."
-      )
-    ).toBeDefined();
+    await expect(
+      screen.findByText("Enter the email’s Markdown.")
+    ).resolves.toBeDefined();
   });
 
   it("clears previous-organization placeholder data when switching organizations in useCampaignPage (S10A-3)", async () => {

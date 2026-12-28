@@ -1053,7 +1053,7 @@ export const makeCampaignDispatchMethods = (deps: {
           )
           .where(inOrganization(organization, id));
 
-        if (campaign === undefined) {
+        if (campaign === undefined || campaign.fromEmail === null) {
           return Option.none();
         }
 

@@ -6,6 +6,27 @@ export class CampaignNotDraft extends Schema.TaggedError<CampaignNotDraft>()(
   {}
 ) {}
 
+/** The Campaign draft's optimistic revision counter no longer matches the caller's `expectedRevision`. */
+export class CampaignRevisionConflict extends Schema.TaggedError<CampaignRevisionConflict>()(
+  "CampaignRevisionConflict",
+  {
+    currentRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    expectedRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  }
+) {}
+
+/** Sending or scheduling a Campaign requires a configured `from` email address. */
+export class CampaignSenderRequired extends Schema.TaggedError<CampaignSenderRequired>()(
+  "CampaignSenderRequired",
+  {}
+) {}
+
+/** Sending or scheduling a Campaign requires at least one targeted List or Segment. */
+export class CampaignAudienceRequired extends Schema.TaggedError<CampaignAudienceRequired>()(
+  "CampaignAudienceRequired",
+  {}
+) {}
+
 /** The Campaign doesn't exist in this Organization. */
 export class CampaignNotFound extends Schema.TaggedError<CampaignNotFound>()(
   "CampaignNotFound",

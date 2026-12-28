@@ -97,6 +97,7 @@ const CAMPAIGN_BASE = {
   providerConnectionId: POSTMARK.id,
   recipients: { failed: 0, sent: 0, total: 0 },
   replyTo: null,
+  revision: 1,
   sampleEvaluateAt: null,
   sampleEvaluatedAt: null,
   sampleFirst: false,
@@ -557,6 +558,7 @@ describe(HomeOverview, () => {
         HttpResponse.json(
           {
             ...CAMPAIGNS[1],
+            document: null,
             html: "<p>Hello</p>",
             id: "cmp_01h455vb4pex5vsknk084sn09a",
             markdown: null,

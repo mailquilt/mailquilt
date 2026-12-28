@@ -164,6 +164,14 @@ describe("sample-first sending and auto-pause UI", () => {
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add list or segment/u })
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Q4 Imported Leads/u })
+    );
+
     const toggle = await screen.findByRole("switch", {
       name: "Sample-first sending",
     });
@@ -181,16 +189,11 @@ describe("sample-first sending and auto-pause UI", () => {
     ).toBeDefined();
     expect(screen.getByText(/240 contacts/u)).toBeDefined();
 
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.change(screen.getByLabelText("Subject"), {
       target: { value: DRAFT.subject },
     });
-    fireEvent.change(screen.getByLabelText("Content"), {
-      target: { value: DRAFT.html },
-    });
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Save draft" }).closest("form") ??
-        document.body
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await expect(create.received).resolves.toMatchObject({
       providerConnectionId: SES_CONNECTION.id,
@@ -208,6 +211,8 @@ describe("sample-first sending and auto-pause UI", () => {
     );
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
 
     const smtpToggle = await screen.findByRole("switch", {
       name: "Sample-first sending",
@@ -240,6 +245,14 @@ describe("sample-first sending and auto-pause UI", () => {
     );
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add list or segment/u })
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Q4 Imported Leads/u })
+    );
 
     const toggle = await screen.findByRole("switch", {
       name: "Sample-first sending",

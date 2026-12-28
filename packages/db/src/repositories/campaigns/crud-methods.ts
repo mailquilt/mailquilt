@@ -17,6 +17,7 @@ import type {
 } from "@repo/domain";
 import {
   ArchiveSlugTaken,
+  CampaignAudienceRequired,
   CampaignDeliveryIssuePage,
   CampaignNotDraft,
   CampaignNotFound,
@@ -24,6 +25,7 @@ import {
   CampaignOverview,
   CampaignPage,
   CampaignReport,
+  CampaignRevisionConflict,
   deriveCampaignArchiveSlug,
   duplicateCampaignSubject,
   newCampaignId,
@@ -84,7 +86,7 @@ import {
   decodeWarmupRampJson,
   encodeWarmupRampJson,
   inOrganization,
-  loadCampaignRecipientsSql,
+  loadCampaignRecipientsConfig,
   lockCampaignListsForSend,
   lockCampaignSegmentsForSend,
   lockOrganizationForSend,
@@ -781,22 +783,27 @@ const draftColumns = (
   draft: typeof CampaignDraft.Type,
   feedbackCapable: boolean,
   warmupRampJson: Schema.Json | null
-) => ({
-  format: draft.format ?? "html",
-  fromEmail: draft.from.email,
-  fromName: normalizeSenderName(draft.from.name),
-  html: draft.html ?? "",
-  markdown: draft.format === "markdown" ? (draft.markdown ?? null) : null,
-  preheader: draft.preheader ?? null,
-  providerConnectionId: draft.providerConnectionId,
-  replyTo: draft.replyTo ?? null,
-  sampleFirst: feedbackCapable ? (draft.sampleFirst ?? false) : false,
-  subject: draft.subject,
-  trackClicks: draft.trackClicks ?? false,
-  trackOpens: draft.trackOpens ?? false,
-  utmConfig: normalizeUtmConfig(draft.utmConfig),
-  warmupRampJson,
-});
+) => {
+  const from = draft.from ?? null;
+
+  return {
+    document: draft.format === "visual" ? (draft.document ?? null) : null,
+    format: draft.format ?? "html",
+    fromEmail: from === null ? null : from.email,
+    fromName: from === null ? null : normalizeSenderName(from.name),
+    html: draft.html ?? "",
+    markdown: draft.format === "markdown" ? (draft.markdown ?? null) : null,
+    preheader: draft.preheader ?? null,
+    providerConnectionId: draft.providerConnectionId,
+    replyTo: draft.replyTo ?? null,
+    sampleFirst: feedbackCapable ? (draft.sampleFirst ?? false) : false,
+    subject: draft.subject,
+    trackClicks: draft.trackClicks ?? false,
+    trackOpens: draft.trackOpens ?? false,
+    utmConfig: normalizeUtmConfig(draft.utmConfig),
+    warmupRampJson,
+  };
+};
 
 const encodeDraftWarmupRamp = (draft: typeof CampaignDraft.Type) =>
   draft.warmupRamp === undefined || draft.warmupRamp === null
@@ -1175,6 +1182,7 @@ export const makeCampaignCrudMethods = (deps: {
 
                 const [source] = yield* db
                   .select({
+                    document: campaigns.document,
                     format: campaigns.format,
                     fromEmail: campaigns.fromEmail,
                     fromName: campaigns.fromName,
@@ -1276,6 +1284,7 @@ export const makeCampaignCrudMethods = (deps: {
                   .values({
                     ...NO_SCHEDULE,
                     autoPauseOverriddenAt: null,
+                    document: source.document,
                     format: source.format,
                     fromEmail: source.fromEmail,
                     fromName: source.fromName,
@@ -2018,16 +2027,23 @@ export const makeCampaignCrudMethods = (deps: {
               return yield* new PostalAddressRequired();
             }
 
-            const recipientsQuery = yield* loadCampaignRecipientsSql(
+            const recipientsConfig = yield* loadCampaignRecipientsConfig(
               db,
               organization,
               id,
               { applyExclusions: true }
             );
 
+            if (
+              recipientsConfig.listIds.length === 0 &&
+              recipientsConfig.targetSegments.length === 0
+            ) {
+              return yield* new CampaignAudienceRequired();
+            }
+
             const { rows } = yield* db
               .execute<{ readonly anyone: boolean }>(sql`
-              select exists (${recipientsQuery}) as anyone
+              select exists (${recipientsConfig.query}) as anyone
             `)
               .pipe(Effect.orDie);
 
@@ -2097,7 +2113,7 @@ export const makeCampaignCrudMethods = (deps: {
           );
       }).pipe(Effect.orDie),
 
-    update: (id, draft) =>
+    update: (id, draft, expectedRevision) =>
       db
         .transaction(() =>
           Effect.gen(function* replaceDraft() {
@@ -2138,19 +2154,50 @@ export const makeCampaignCrudMethods = (deps: {
                   connection !== null && connectionSupportsFeedback(connection),
                   warmupRampJson
                 ),
+                revision: sql`${campaigns.revision} + 1`,
                 updatedAt: sql`now()`,
               })
               .where(
                 and(
                   inOrganization(organization, id),
-                  eq(campaigns.status, "draft")
+                  eq(campaigns.status, "draft"),
+                  expectedRevision === undefined
+                    ? undefined
+                    : eq(campaigns.revision, expectedRevision)
                 )
               )
               .returning({ id: campaigns.id })
               .pipe(Effect.orDie);
 
             if (row === undefined) {
-              return yield* lookups.notDraftOrMissing(organization, id);
+              const [existing] = yield* db
+                .select({
+                  revision: campaigns.revision,
+                  status: campaigns.status,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new CampaignNotFound();
+              }
+
+              if (existing.status !== "draft") {
+                return yield* new CampaignNotDraft();
+              }
+
+              if (
+                expectedRevision !== undefined &&
+                existing.revision !== expectedRevision
+              ) {
+                return yield* new CampaignRevisionConflict({
+                  currentRevision: existing.revision,
+                  expectedRevision,
+                });
+              }
+
+              return yield* new CampaignNotDraft();
             }
 
             yield* db

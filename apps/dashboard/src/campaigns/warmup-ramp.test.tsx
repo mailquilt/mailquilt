@@ -41,33 +41,41 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add list or segment/u })
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Roast of the month/u })
+    );
+
     const toggle = await screen.findByRole("switch", {
       name: "Progressive warm-up ramp",
     });
 
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(toggle);
-    expect(
-      screen.getByText("Day 1: 500, Day 2: 2,000, Day 3: 3,500")
-    ).toBeDefined();
+    await expect(
+      screen.findByText("Day 1: 500, Day 2: 2,000, Day 3: 3,500")
+    ).resolves.toBeDefined();
 
     fireEvent.click(screen.getByRole("radio", { name: /Custom/u }));
     fireEvent.change(screen.getByLabelText("Daily limits"), {
       target: { value: "500, 200" },
     });
-    fireEvent.change(screen.getByLabelText("Subject"), {
-      target: { value: "Warm-up launch" },
-    });
-    fireEvent.change(screen.getByLabelText("Content"), {
-      target: { value: "<p>Hello!</p>" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
     await expect(
       screen.findByText(
         "Daily warm-up limits must stay the same or increase each day."
       )
     ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Warm-up launch" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+
     expect(submittedCount).toBe(0);
   });
 
@@ -95,6 +103,14 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add list or segment/u })
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Roast of the month/u })
+    );
+
     fireEvent.click(
       await screen.findByRole("switch", {
         name: "Progressive warm-up ramp",
@@ -108,17 +124,15 @@ describe("Campaign progressive warm-up ramp UI", () => {
     fireEvent.change(dailyLimitsInput, {
       target: { value: "500, 1500, 5000" },
     });
-    expect(
-      screen.getByText("Day 1: 500, Day 2: 1,500, Day 3: 4,000")
-    ).toBeDefined();
+    await expect(
+      screen.findByText("Day 1: 500, Day 2: 1,500, Day 3: 4,000")
+    ).resolves.toBeDefined();
 
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.change(screen.getByLabelText("Subject"), {
       target: { value: "Warm-up launch" },
     });
-    fireEvent.change(screen.getByLabelText("Content"), {
-      target: { value: "<p>Hello!</p>" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await waitFor(() => {
       expect(submitted).toBeDefined();
@@ -277,12 +291,14 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
     server.use(
       ...ready({ recipients: 6000 }),
+      ...campaignPageDefaults,
       http.get(CAMPAIGN, () => HttpResponse.json(customIntervalDraft)),
       http.put(CAMPAIGN, async ({ request }) => {
         submitted = decodeDraft(await request.json());
 
         return HttpResponse.json({
           ...customIntervalDraft,
+          revision: 2,
           warmupRamp: {
             dailyLimits: [500, 2000, 10_000],
             intervalHours: 24,
@@ -298,6 +314,8 @@ describe("Campaign progressive warm-up ramp UI", () => {
         organization={organization}
       />
     );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
 
     await expect(
       screen.findByText("Schedule preview (36 hours between slices)")
@@ -329,7 +347,8 @@ describe("Campaign progressive warm-up ramp UI", () => {
       value: "24",
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await waitFor(() => {
       expect(submitted).toBeDefined();
@@ -364,6 +383,14 @@ describe("Campaign progressive warm-up ramp UI", () => {
     );
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add list or segment/u })
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Roast of the month/u })
+    );
 
     fireEvent.click(
       await screen.findByRole("switch", {
@@ -454,13 +481,11 @@ describe("Campaign progressive warm-up ramp UI", () => {
       },
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.change(screen.getByLabelText("Subject"), {
       target: { value: "Warm-up 36h launch" },
     });
-    fireEvent.change(screen.getByLabelText("Content"), {
-      target: { value: "<p>Hello!</p>" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await waitFor(() => {
       expect(submitted).toBeDefined();
@@ -496,6 +521,14 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add list or segment/u })
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Roast of the month/u })
+    );
+
     fireEvent.click(
       await screen.findByRole("switch", {
         name: "Progressive warm-up ramp",
@@ -512,17 +545,15 @@ describe("Campaign progressive warm-up ramp UI", () => {
       ).toBe("false");
     }
 
-    expect(
-      screen.getByText("Schedule preview (18 hours between slices)")
-    ).toBeDefined();
+    await expect(
+      screen.findByText("Schedule preview (18 hours between slices)")
+    ).resolves.toBeDefined();
 
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.change(screen.getByLabelText("Subject"), {
       target: { value: "Warm-up custom 18h" },
     });
-    fireEvent.change(screen.getByLabelText("Content"), {
-      target: { value: "<p>Hello!</p>" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await waitFor(() => {
       expect(submitted).toBeDefined();
@@ -550,6 +581,7 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
       renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
       fireEvent.click(
         await screen.findByRole("switch", {
           name: "Progressive warm-up ramp",
@@ -558,13 +590,6 @@ describe("Campaign progressive warm-up ramp UI", () => {
       fireEvent.change(screen.getByLabelText("Hours between slices"), {
         target: { value: invalidValue },
       });
-      fireEvent.change(screen.getByLabelText("Subject"), {
-        target: { value: "Warm-up invalid interval" },
-      });
-      fireEvent.change(screen.getByLabelText("Content"), {
-        target: { value: "<p>Hello!</p>" },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
       await expect(
         screen.findByText("Enter a whole number between 12 and 48 hours.")
@@ -576,6 +601,12 @@ describe("Campaign progressive warm-up ramp UI", () => {
       ).toBe("true");
       expect(screen.getByText("Schedule preview")).toBeDefined();
       expect(screen.queryByText(/hours between slices\)/u)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      fireEvent.change(screen.getByLabelText("Subject"), {
+        target: { value: "Warm-up invalid interval" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
       expect(submittedCount).toBe(0);
     }
   );
@@ -612,6 +643,8 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+
     const toggle = await screen.findByRole("switch", {
       name: "Progressive warm-up ramp",
     });
@@ -620,26 +653,23 @@ describe("Campaign progressive warm-up ramp UI", () => {
     fireEvent.change(screen.getByLabelText("Hours between slices"), {
       target: { value: "6" },
     });
-    fireEvent.change(screen.getByLabelText("Subject"), {
-      target: { value: "Disable warmup after invalid interval" },
-    });
-    fireEvent.change(screen.getByLabelText("Content"), {
-      target: { value: "<p>Hello!</p>" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
     await expect(
       screen.findByText("Enter a whole number between 12 and 48 hours.")
     ).resolves.toBeDefined();
 
     fireEvent.click(toggle);
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Disable warmup after invalid interval" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await waitFor(() => {
       expect(submitted).toBeDefined();
     });
 
-    expect(submitted?.warmupRamp).toBeUndefined();
+    expect(submitted?.warmupRamp).toBeNull();
   });
 
   it("tracks dirty state across intervalHours edits and reconciles clean drafts on background refetch", async () => {
@@ -656,6 +686,7 @@ describe("Campaign progressive warm-up ramp UI", () => {
 
     server.use(
       ...ready({ recipients: 6000 }),
+      ...campaignPageDefaults,
       http.get(CAMPAIGN, () => HttpResponse.json(currentDraft))
     );
 
@@ -667,6 +698,7 @@ describe("Campaign progressive warm-up ramp UI", () => {
       { queryClient }
     );
 
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await screen.findByText("Schedule preview (36 hours between slices)");
 
     const intervalInput = screen.getByLabelText<HTMLInputElement>(

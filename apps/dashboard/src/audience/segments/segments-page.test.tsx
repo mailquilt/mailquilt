@@ -77,6 +77,7 @@ const SENT_CAMPAIGN = {
   providerConnectionId: null,
   recipients: { failed: 0, sent: 42, total: 42 },
   replyTo: null,
+  revision: 1,
   sampleEvaluateAt: null,
   sampleEvaluatedAt: null,
   sampleFirst: false,
@@ -406,6 +407,7 @@ describe(SegmentsPage, () => {
         () =>
           HttpResponse.json({
             ...SENT_CAMPAIGN,
+            document: null,
             html: "<p>Archive</p>",
             id: olderCampaignId,
             markdown: null,
@@ -469,6 +471,7 @@ describe(SegmentsPage, () => {
             ? HttpResponse.json({ _tag: "ServiceUnavailable" }, { status: 503 })
             : HttpResponse.json({
                 ...SENT_CAMPAIGN,
+                document: null,
                 html: "<p>Loaded</p>",
                 id: failedCampaignId,
                 markdown: null,

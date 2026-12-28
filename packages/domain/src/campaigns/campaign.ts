@@ -9,11 +9,13 @@ import {
 import { CampaignArchiveSlug } from "../organizations/public-archive.ts";
 import { MailAddress, Sender } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
+import { TemplateDocument } from "../templates/template-document.ts";
 import {
   CampaignFormatSchema,
   CampaignHtml,
   CampaignMarkdown,
   CampaignPreheader,
+  CampaignRevision,
   CampaignStatusSchema,
   CampaignSubject,
   ExcludedListIds,
@@ -54,8 +56,9 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   id: CampaignIdSchema,
   subject: CampaignSubject,
   preheader: Schema.NullOr(CampaignPreheader),
-  from: Sender,
+  from: Schema.NullOr(Sender),
   replyTo: Schema.NullOr(MailAddress),
+  revision: CampaignRevision,
   listIds: StoredCampaignListIds,
   excludedListIds: ExcludedListIds,
   segmentIds: StoredCampaignSegmentIds,
@@ -175,11 +178,13 @@ export const CampaignTestSendRequest = Schema.Struct({
 
 /**
  * One email, holding its own copy of its content, sent once to a List, with
- * its HTML (and Markdown source when `format` is `"markdown"`). See
- * `CampaignSummary` for the other fields.
+ * its HTML (plus its visual `document` when `format` is `"visual"` or
+ * `markdown` source when `format` is `"markdown"`). See `CampaignSummary` for
+ * the other fields.
  */
 export class Campaign extends Schema.Class<Campaign>("Campaign")({
   ...CampaignSummary.fields,
+  document: Schema.NullOr(TemplateDocument),
   html: CampaignHtml,
   markdown: Schema.NullOr(CampaignMarkdown),
 }) {}

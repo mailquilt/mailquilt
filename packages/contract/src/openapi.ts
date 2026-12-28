@@ -1991,7 +1991,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.create",
     {
       description:
-        "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid/Lettermint with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).",
+        "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.",
       summary: "Create a Campaign",
     },
   ],
@@ -2062,7 +2062,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.update",
     {
       description:
-        "Updates a draft Campaign. Campaigns that are scheduled, preparing, sending, paused, sent, or cancelled cannot be edited.",
+        "Updates a draft Campaign (`visual`, `markdown`, or `html`), incrementing its `revision`. Accepts an optional `expectedRevision` for optimistic concurrency control (`409 CampaignRevisionConflict` on mismatch). Campaigns that are scheduled, preparing, sending, paused, sent, or cancelled cannot be edited.",
       summary: "Update a Campaign",
     },
   ],
@@ -2086,7 +2086,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.send",
     {
       description:
-        "Runs live DKIM/DMARC verification on the From domain, verifies the Organization's postal address, snapshots eligible recipients, and starts background delivery.",
+        "Requires at least one target List or Segment (`CampaignAudienceRequired`) and a configured `from` address (`CampaignSenderRequired`), runs live DKIM/DMARC verification on the From domain, verifies the Organization's postal address, snapshots eligible recipients, and starts background delivery.",
       summary: "Send a Campaign now",
     },
   ],
@@ -2094,7 +2094,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.schedule",
     {
       description:
-        "Schedules a draft Campaign for a future minute in an IANA time zone (or reschedules an already scheduled Campaign) after verifying its Sending Domain and prerequisites.",
+        "Schedules a draft Campaign for a future minute in an IANA time zone (or reschedules an already scheduled Campaign) after requiring a target audience (`CampaignAudienceRequired`), `from` address (`CampaignSenderRequired`), Sending Domain, and prerequisites.",
       summary: "Schedule a Campaign",
     },
   ],

@@ -44,6 +44,8 @@ const failureMessageOf = (error: Error, campaign: Campaign) =>
     overrides: {
       CampaignNotFound:
         "This campaign no longer exists. Someone may have deleted it.",
+      CampaignSenderRequired:
+        "Choose a From email address before sending a test email.",
       ContactNotFound:
         "The chosen contact no longer exists. Choose another or use sample values.",
       OrganizationSuspended:
@@ -62,8 +64,14 @@ const failureMessageOf = (error: Error, campaign: Campaign) =>
 
         return "Too many requests. Wait a moment and try again.";
       },
-      SendingDomainNotReady: `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
-      SendingDomainRequired: `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`,
+      SendingDomainNotReady:
+        campaign.from === null
+          ? "The campaign’s sending domain hasn’t passed its DKIM and DMARC checks yet."
+          : `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
+      SendingDomainRequired:
+        campaign.from === null
+          ? "Add a sending domain before sending a test email."
+          : `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`,
       SignInRequired:
         "You’ve been signed out. Sign in again, then send a test email.",
     },

@@ -673,6 +673,14 @@ export type CampaignActivitySegmentPredicate = {
 };
 
 /**
+ * Campaign Audience Required schema.
+ * @public
+ */
+export type CampaignAudienceRequiredEncoded = {
+  readonly _tag: "CampaignAudienceRequired";
+};
+
+/**
  * Recipient-level bounce, complaint, or delivery failure recorded for a Campaign.
  * @public
  */
@@ -706,13 +714,14 @@ export type CampaignEncoded = {
   readonly archiveSlug: string | null;
   readonly archivedAt: string | null;
   readonly createdAt: string;
+  readonly document: Readonly<Record<string, never>> | null;
   readonly excludedListIds: readonly (string)[];
   readonly excludedSegmentIds: readonly (string)[];
-  readonly format: "html" | "markdown";
+  readonly format: "visual" | "html" | "markdown";
   readonly from: {
     readonly email: string;
     readonly name: string | null;
-  };
+  } | null;
   readonly html: string;
   readonly id: string;
   readonly listIds: readonly (string)[];
@@ -728,6 +737,7 @@ export type CampaignEncoded = {
     readonly total: number;
   };
   readonly replyTo: string | null;
+  readonly revision: number;
   readonly sampleEvaluateAt: string | null;
   readonly sampleEvaluatedAt: string | null;
   readonly sampleFirst: boolean;
@@ -886,6 +896,24 @@ export type CampaignReportEncoded = {
 };
 
 /**
+ * Campaign Revision Conflict schema.
+ * @public
+ */
+export type CampaignRevisionConflictEncoded = {
+  readonly _tag: "CampaignRevisionConflict";
+  readonly currentRevision: number;
+  readonly expectedRevision: number;
+};
+
+/**
+ * Campaign Sender Required schema.
+ * @public
+ */
+export type CampaignSenderRequiredEncoded = {
+  readonly _tag: "CampaignSenderRequired";
+};
+
+/**
  * Summary view of a Campaign returned in paginated list responses.
  * @public
  */
@@ -895,11 +923,11 @@ export type CampaignSummaryEncoded = {
   readonly createdAt: string;
   readonly excludedListIds: readonly (string)[];
   readonly excludedSegmentIds: readonly (string)[];
-  readonly format: "html" | "markdown";
+  readonly format: "visual" | "html" | "markdown";
   readonly from: {
     readonly email: string;
     readonly name: string | null;
-  };
+  } | null;
   readonly id: string;
   readonly listIds: readonly (string)[];
   readonly pauseDetail: string | null;
@@ -913,6 +941,7 @@ export type CampaignSummaryEncoded = {
     readonly total: number;
   };
   readonly replyTo: string | null;
+  readonly revision: number;
   readonly sampleEvaluateAt: string | null;
   readonly sampleEvaluatedAt: string | null;
   readonly sampleFirst: boolean;
@@ -3192,9 +3221,12 @@ export type MailquiltErrorTag =
   | "AutomationRunNotFound"
   | "AutomationVersionNotFound"
   | "BillingAccountReadOnly"
+  | "CampaignAudienceRequired"
   | "CampaignNotDraft"
   | "CampaignNotFound"
   | "CampaignNotSending"
+  | "CampaignRevisionConflict"
+  | "CampaignSenderRequired"
   | "ContactAlreadyExists"
   | "ContactFieldAlreadyExists"
   | "ContactFieldLimitReached"
@@ -3505,13 +3537,14 @@ export interface MailquiltOperations {
     readonly params: {
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly excludedListIds?: readonly (string)[] | undefined;
       readonly excludedSegmentIds?: readonly (string)[] | undefined;
-      readonly format?: "html" | "markdown" | undefined;
-      readonly from: {
+      readonly format?: "visual" | "html" | "markdown" | undefined;
+      readonly from?: {
         readonly email: string;
         readonly name?: string | null | undefined;
-      };
+      } | null | undefined;
       readonly html?: string | undefined;
       readonly listIds?: readonly (string)[] | undefined;
       readonly markdown?: string | null | undefined;
@@ -3707,13 +3740,15 @@ export interface MailquiltOperations {
     readonly campaignId: string;
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly excludedListIds?: readonly (string)[] | undefined;
       readonly excludedSegmentIds?: readonly (string)[] | undefined;
-      readonly format?: "html" | "markdown" | undefined;
-      readonly from: {
+      readonly expectedRevision?: number | undefined;
+      readonly format?: "visual" | "html" | "markdown" | undefined;
+      readonly from?: {
         readonly email: string;
         readonly name?: string | null | undefined;
-      };
+      } | null | undefined;
       readonly html?: string | undefined;
       readonly listIds?: readonly (string)[] | undefined;
       readonly markdown?: string | null | undefined;

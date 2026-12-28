@@ -13,6 +13,7 @@ import type {
 } from "@repo/domain";
 import {
   buildWarmupDayBatchPlan,
+  CampaignAudienceRequired,
   CampaignNotDraft,
   CampaignNotFound,
   computeSampleSize,
@@ -43,6 +44,7 @@ import {
   connectionSupportsFeedback,
   decodeWarmupRampJson,
   inOrganization,
+  loadCampaignRecipientsConfig,
   loadCampaignRecipientsSql,
   lockCampaignListsForSend,
   lockCampaignSegmentsForSend,
@@ -74,6 +76,29 @@ interface SnapshotChunkInsertResult {
   readonly lastContactId: string | null;
   readonly nextBatch: number;
 }
+
+const requireCampaignRecipientsSql = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  id: CampaignId
+) =>
+  Effect.gen(function* loadRequiredRecipients() {
+    const recipientsConfig = yield* loadCampaignRecipientsConfig(
+      db,
+      organization,
+      id,
+      { applyExclusions: true }
+    );
+
+    if (
+      recipientsConfig.listIds.length === 0 &&
+      recipientsConfig.targetSegments.length === 0
+    ) {
+      return yield* new CampaignAudienceRequired();
+    }
+
+    return recipientsConfig.query;
+  });
 
 const probeRecipientCount = (
   db: EffectPgDatabase,
@@ -1324,11 +1349,10 @@ export const makeCampaignSnapshotMethods = (deps: {
                       Effect.orDie
                     );
 
-              const recipientsQuery = yield* loadCampaignRecipientsSql(
+              const recipientsQuery = yield* requireCampaignRecipientsSql(
                 db,
                 organization,
-                id,
-                { applyExclusions: true }
+                id
               );
 
               const probeCount = yield* probeRecipientCount(
