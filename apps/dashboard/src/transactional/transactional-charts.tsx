@@ -4,7 +4,7 @@ import type {
   KumoChartOption,
 } from "@cloudflare/kumo/components/chart";
 import type { TransactionalDailyBucket } from "@repo/domain";
-import { BarChart, LineChart } from "echarts/charts";
+import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { readChartColorVar } from "../analytics/chart-colors.ts";
 import {
   formatMediumUtcDay,
   formatShortUtcDay,
@@ -24,13 +25,7 @@ import {
 import { formatCount } from "../audience/format.ts";
 import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 
-echarts.use([
-  BarChart,
-  LineChart,
-  GridComponent,
-  TooltipComponent,
-  CanvasRenderer,
-]);
+echarts.use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 const CHART_HEIGHT = 224;
 const ISSUES_CHART_HEIGHT = 188;
@@ -127,16 +122,6 @@ const useIsDarkMode = () =>
 const useReducedMotion = () =>
   useMediaQuery("(prefers-reduced-motion: reduce)", false);
 
-const readCssVar = (
-  style: CSSStyleDeclaration | null,
-  name: string,
-  fallback: string
-) => {
-  const value = style?.getPropertyValue(name).trim() ?? "";
-
-  return value.length > 0 ? value : fallback;
-};
-
 const resolveChartTokens = (isDarkMode: boolean) => {
   const fallback = isDarkMode ? DARK_FALLBACK_TOKENS : LIGHT_FALLBACK_TOKENS;
 
@@ -150,15 +135,27 @@ const resolveChartTokens = (isDarkMode: boolean) => {
   const style = globalThis.getComputedStyle(document.documentElement);
 
   return {
-    danger: readCssVar(style, "--color-kumo-danger", fallback.danger),
-    hairline: readCssVar(style, "--color-kumo-hairline", fallback.hairline),
-    ink: readCssVar(style, "--mq-block-ink", fallback.ink),
-    line: readCssVar(style, "--color-kumo-line", fallback.line),
+    danger: readChartColorVar(style, "--color-kumo-danger", fallback.danger),
+    hairline: readChartColorVar(
+      style,
+      "--color-kumo-hairline",
+      fallback.hairline
+    ),
+    ink: readChartColorVar(style, "--mq-block-ink", fallback.ink),
+    line: readChartColorVar(style, "--color-kumo-line", fallback.line),
     pointerShadow: fallback.pointerShadow,
-    strong: readCssVar(style, "--text-color-kumo-strong", fallback.strong),
-    subtle: readCssVar(style, "--text-color-kumo-subtle", fallback.subtle),
-    surface: readCssVar(style, "--color-kumo-base", fallback.surface),
-    warn: readCssVar(style, "--mq-warn", fallback.warn),
+    strong: readChartColorVar(
+      style,
+      "--text-color-kumo-strong",
+      fallback.strong
+    ),
+    subtle: readChartColorVar(
+      style,
+      "--text-color-kumo-subtle",
+      fallback.subtle
+    ),
+    surface: readChartColorVar(style, "--color-kumo-base", fallback.surface),
+    warn: readChartColorVar(style, "--mq-warn", fallback.warn),
   } satisfies TransactionalChartTokens;
 };
 
@@ -194,9 +191,6 @@ const escapeHtml = (value: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-
-const formatRollingAverage = (value: number) =>
-  Number.isInteger(value) ? formatCount(value) : value.toFixed(1);
 
 const extractDataIndex = (
   params: TooltipDataParam | readonly TooltipDataParam[]
@@ -297,7 +291,6 @@ const formatVolumeTooltipHtml = (
   const header = escapeHtml(formatMediumUtcDay(point.date));
   const sentText = escapeHtml(formatCount(point.sent));
   const deliveredText = escapeHtml(formatCount(point.delivered));
-  const avgText = escapeHtml(formatRollingAverage(point.rollingAverage7d));
 
   return [
     `<div style="min-width:168px;font-family:${CHART_FONT_FAMILY};font-size:12px;line-height:1.4;color:${tokens.strong};">`,
@@ -308,15 +301,9 @@ const formatVolumeTooltipHtml = (
     `</span>`,
     `<span style="font-weight:600;font-variant-numeric:tabular-nums;color:${tokens.strong};">${sentText}</span>`,
     `</div>`,
-    `<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:3px;">`,
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;">`,
     `<span style="color:${tokens.subtle};">Accepted</span>`,
     `<span style="font-weight:600;font-variant-numeric:tabular-nums;color:${tokens.strong};">${deliveredText}</span>`,
-    `</div>`,
-    `<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:6px;padding-top:6px;border-top:1px solid ${tokens.hairline};">`,
-    `<span style="display:inline-flex;align-items:center;gap:6px;color:${tokens.subtle};">`,
-    `<span style="display:inline-block;width:10px;height:0;border-top:2px dashed ${tokens.subtle};"></span>7-day avg`,
-    `</span>`,
-    `<span style="font-weight:600;font-variant-numeric:tabular-nums;color:${tokens.strong};">${avgText}</span>`,
     `</div>`,
     `</div>`,
   ].join("");
@@ -356,9 +343,7 @@ const formatIssuesTooltipHtml = (
 
 /**
  * Builds the ECharts option object for the daily transactional send volume
- * chart: vertical ink bars paired with a dashed `7-day avg` trend line backed
- * by a subtle 2px canvas-colored halo stroke so crossings stay crisp in both
- * light and dark mode.
+ * chart: vertical monochrome ink bars with explicit hover emphasis colors.
  */
 export const buildDailySendVolumeOption = ({
   daily,
@@ -375,7 +360,6 @@ export const buildDailySendVolumeOption = ({
 }) => {
   const labels = daily.map((point) => formatShortUtcDay(point.date));
   const sentValues = daily.map((point) => point.sent);
-  const rollingValues = daily.map((point) => point.rollingAverage7d);
 
   return {
     animation: !reducedMotion,
@@ -395,7 +379,7 @@ export const buildDailySendVolumeOption = ({
         data: sentValues,
         emphasis: {
           focus: "none",
-          itemStyle: { opacity: 1 },
+          itemStyle: { color: tokens.ink, opacity: 1 },
         },
         itemStyle: {
           borderRadius: [3, 3, 0, 0],
@@ -404,36 +388,6 @@ export const buildDailySendVolumeOption = ({
         name: "Sent",
         type: "bar",
         z: 2,
-      },
-      {
-        data: rollingValues,
-        emphasis: { disabled: true },
-        lineStyle: {
-          cap: "round",
-          color: tokens.surface,
-          width: 6,
-        },
-        name: "7-day avg halo",
-        showSymbol: false,
-        silent: true,
-        tooltip: { show: false },
-        type: "line",
-        z: 3,
-      },
-      {
-        data: rollingValues,
-        itemStyle: { color: tokens.subtle },
-        lineStyle: {
-          color: tokens.subtle,
-          type: [5, 4],
-          width: 2,
-        },
-        name: "7-day avg",
-        showSymbol: false,
-        symbol: "circle",
-        symbolSize: 6,
-        type: "line",
-        z: 4,
       },
     ],
     tooltip: {
@@ -562,7 +516,7 @@ export const buildDeliveryIssuesOption = ({
         data: failedData,
         emphasis: {
           focus: "none",
-          itemStyle: { opacity: 1 },
+          itemStyle: { color: tokens.danger, opacity: 1 },
         },
         itemStyle: { color: tokens.danger },
         name: "Failed",
@@ -575,7 +529,7 @@ export const buildDeliveryIssuesOption = ({
         data: hardBouncedData,
         emphasis: {
           focus: "none",
-          itemStyle: { opacity: 1 },
+          itemStyle: { color: tokens.warn, opacity: 1 },
         },
         itemStyle: { color: tokens.warn },
         name: "Hard bounced",
@@ -657,8 +611,7 @@ export const buildDeliveryIssuesOption = ({
 
 /**
  * Interactive Kumo + ECharts v6 daily transactional send volume bar chart with
- * haloed dashed 7-day rolling average, hover tooltip on desktop, and tap
- * readout bar on phones.
+ * hover tooltip on desktop and tap readout bar on phones.
  */
 export const DailySendVolumeCanvas = ({
   daily,
@@ -710,12 +663,6 @@ export const DailySendVolumeCanvas = ({
               Accepted{" "}
               <strong className="font-semibold text-kumo-strong">
                 {formatCount(activePoint.delivered)}
-              </strong>
-            </span>
-            <span>
-              7d avg{" "}
-              <strong className="font-semibold text-kumo-strong">
-                {formatRollingAverage(activePoint.rollingAverage7d)}
               </strong>
             </span>
           </span>

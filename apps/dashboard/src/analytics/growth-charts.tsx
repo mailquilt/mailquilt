@@ -19,6 +19,7 @@ import {
 
 import { formatCount } from "../audience/format.ts";
 import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import { readChartColorVar } from "./chart-colors.ts";
 import {
   formatMediumUtcDay,
   formatNegativeCount,
@@ -125,16 +126,6 @@ const subscribeToThemeChanges = (onChange: () => void) => {
 const useIsDarkMode = () =>
   useSyncExternalStore(subscribeToThemeChanges, readIsDarkMode, () => false);
 
-const readCssVar = (
-  style: CSSStyleDeclaration | null,
-  name: string,
-  fallback: string
-) => {
-  const value = style?.getPropertyValue(name).trim() ?? "";
-
-  return value.length > 0 ? value : fallback;
-};
-
 const resolveChartTokens = (isDarkMode: boolean) => {
   const fallback = isDarkMode ? DARK_FALLBACK_TOKENS : LIGHT_FALLBACK_TOKENS;
 
@@ -148,15 +139,27 @@ const resolveChartTokens = (isDarkMode: boolean) => {
   const style = globalThis.getComputedStyle(document.documentElement);
 
   return {
-    accent: readCssVar(style, "--mq-accent", fallback.accent),
-    grey: readCssVar(style, "--mq-logo-grey", fallback.grey),
-    hairline: readCssVar(style, "--color-kumo-hairline", fallback.hairline),
-    ink: readCssVar(style, "--mq-block-ink", fallback.ink),
-    line: readCssVar(style, "--color-kumo-line", fallback.line),
+    accent: readChartColorVar(style, "--mq-accent", fallback.accent),
+    grey: readChartColorVar(style, "--mq-logo-grey", fallback.grey),
+    hairline: readChartColorVar(
+      style,
+      "--color-kumo-hairline",
+      fallback.hairline
+    ),
+    ink: readChartColorVar(style, "--mq-block-ink", fallback.ink),
+    line: readChartColorVar(style, "--color-kumo-line", fallback.line),
     pointerShadow: fallback.pointerShadow,
-    strong: readCssVar(style, "--text-color-kumo-strong", fallback.strong),
-    subtle: readCssVar(style, "--text-color-kumo-subtle", fallback.subtle),
-    surface: readCssVar(style, "--color-kumo-base", fallback.surface),
+    strong: readChartColorVar(
+      style,
+      "--text-color-kumo-strong",
+      fallback.strong
+    ),
+    subtle: readChartColorVar(
+      style,
+      "--text-color-kumo-subtle",
+      fallback.subtle
+    ),
+    surface: readChartColorVar(style, "--color-kumo-base", fallback.surface),
   } satisfies ChartTokens;
 };
 
@@ -395,6 +398,7 @@ export const buildSubscriberGrowthOption = ({
         emphasis: {
           focus: "none",
           itemStyle: {
+            color: tokens.ink,
             opacity: 1,
           },
         },
@@ -413,6 +417,7 @@ export const buildSubscriberGrowthOption = ({
         emphasis: {
           focus: "none",
           itemStyle: {
+            color: tokens.accent,
             opacity: 1,
           },
         },

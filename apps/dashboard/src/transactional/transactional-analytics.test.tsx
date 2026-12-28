@@ -10,6 +10,7 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { toZRenderColor } from "../analytics/chart-colors.ts";
 import {
   ACME,
   organizationsHandler,
@@ -286,7 +287,29 @@ describe("Transactional chart option builders", () => {
     Schema.Array(TransactionalDailyBucket)
   )(POPULATED_ANALYTICS.daily);
 
-  it("adds a canvas-colored halo series beneath the dashed 7-day avg line and separates light/dark tokens", () => {
+  it("normalizes CSS Color 4 oklch() and space-separated rgb() values into ZRender-safe colors", () => {
+    expect({
+      classicRgb: toZRenderColor("rgba(17, 17, 19, 0.14)", "#000000"),
+      hex: toZRenderColor("#dc2626", "#000000"),
+      modernPercent: toZRenderColor(
+        "rgb(17 17 19 / 14%)",
+        "rgba(0, 0, 0, 0.14)"
+      ),
+      modernSlash: toZRenderColor(
+        "rgb(17 17 19 / 0.14)",
+        "rgba(0, 0, 0, 0.14)"
+      ),
+      oklch: toZRenderColor("oklch(63.7% 0.237 25.331)", "#dc2626"),
+    }).toStrictEqual({
+      classicRgb: "rgba(17, 17, 19, 0.14)",
+      hex: "#dc2626",
+      modernPercent: "rgba(17, 17, 19, 0.14)",
+      modernSlash: "rgba(17, 17, 19, 0.14)",
+      oklch: "#dc2626",
+    });
+  });
+
+  it("builds monochrome daily send volume bars without a 7-day avg line and sets explicit emphasis colors", () => {
     const lightOption = buildDailySendVolumeOption({
       daily,
       isDarkMode: false,
@@ -309,44 +332,89 @@ describe("Transactional chart option builders", () => {
       ? darkOption.series
       : [];
 
+    const tooltipHtml = lightOption.tooltip.dangerousHtmlFormatter(
+      // SAFETY: ECharts passes an array of series callback items with `dataIndex` at runtime; our formatter only reads `dataIndex`.
+      [{ dataIndex: 0 }] as Parameters<
+        typeof lightOption.tooltip.dangerousHtmlFormatter
+      >[0]
+    );
+
     expect({
       darkAnimation: darkOption.animation,
-      darkHaloColor: darkSeries[1]?.lineStyle?.color,
+      darkEmphasisColor: darkSeries[0]?.emphasis?.itemStyle?.color,
       darkTooltipShowContent: darkOption.tooltip.showContent,
-      lightHaloColor: lightSeries[1]?.lineStyle?.color,
-      lightHaloSilent: lightSeries[1]?.silent,
+      lightEmphasisColor: lightSeries[0]?.emphasis?.itemStyle?.color,
       lightSeriesNames: lightSeries.map((item) => item.name),
       lightTooltipShowContent: lightOption.tooltip.showContent,
+      tooltipMentionsRollingAvg: String(tooltipHtml).includes("7-day avg"),
     }).toStrictEqual({
       darkAnimation: false,
-      darkHaloColor: "#18181b",
+      darkEmphasisColor: "#e4e4e7",
       darkTooltipShowContent: false,
-      lightHaloColor: "#ffffff",
-      lightHaloSilent: true,
-      lightSeriesNames: ["Sent", "7-day avg halo", "7-day avg"],
+      lightEmphasisColor: "#111113",
+      lightSeriesNames: ["Sent"],
       lightTooltipShowContent: true,
+      tooltipMentionsRollingAvg: false,
     });
   });
 
-  it("stacks Failed and Hard bounced on an honest integer Y-axis", () => {
-    const option = buildDeliveryIssuesOption({
-      daily,
-      isDarkMode: false,
-      isPhone: false,
-      reducedMotion: false,
-    });
+  it("stacks Failed and Hard bounced with non-oklch ZRender colors and explicit emphasis.itemStyle.color", () => {
+    const rootStyle = document.documentElement.style;
+    const prevDanger = rootStyle.getPropertyValue("--color-kumo-danger");
+    const prevLine = rootStyle.getPropertyValue("--color-kumo-line");
 
-    const series = Array.isArray(option.series) ? option.series : [];
+    rootStyle.setProperty("--color-kumo-danger", "oklch(63.7% 0.237 25.331)");
+    rootStyle.setProperty("--color-kumo-line", "rgb(17 17 19 / 0.14)");
 
-    expect({
-      seriesNames: series.map((item) => item.name),
-      stacks: series.map((item) => item.stack),
-      yAxisMinInterval: option.yAxis.minInterval,
-    }).toStrictEqual({
-      seriesNames: ["Failed", "Hard bounced"],
-      stacks: ["issues", "issues"],
-      yAxisMinInterval: 1,
-    });
+    try {
+      const option = buildDeliveryIssuesOption({
+        daily,
+        isDarkMode: false,
+        isPhone: false,
+        reducedMotion: false,
+      });
+
+      const series = Array.isArray(option.series) ? option.series : [];
+      const [failedSeries, bouncedSeries] = series;
+
+      expect({
+        axisLineColor: option.xAxis.axisLine.lineStyle.color,
+        bouncedEmphasisColor: bouncedSeries?.emphasis?.itemStyle?.color,
+        bouncedItemColor: bouncedSeries?.itemStyle?.color,
+        failedEmphasisColor: failedSeries?.emphasis?.itemStyle?.color,
+        failedHasOklch: String(failedSeries?.itemStyle?.color).includes(
+          "oklch"
+        ),
+        failedItemColor: failedSeries?.itemStyle?.color,
+        seriesNames: series.map((item) => item.name),
+        stacks: series.map((item) => item.stack),
+        tooltipBorderColor: option.tooltip.borderColor,
+        yAxisMinInterval: option.yAxis.minInterval,
+      }).toStrictEqual({
+        axisLineColor: "rgba(17, 17, 19, 0.14)",
+        bouncedEmphasisColor: "#b45309",
+        bouncedItemColor: "#b45309",
+        failedEmphasisColor: "#dc2626",
+        failedHasOklch: false,
+        failedItemColor: "#dc2626",
+        seriesNames: ["Failed", "Hard bounced"],
+        stacks: ["issues", "issues"],
+        tooltipBorderColor: "rgba(17, 17, 19, 0.14)",
+        yAxisMinInterval: 1,
+      });
+    } finally {
+      if (prevDanger === "") {
+        rootStyle.removeProperty("--color-kumo-danger");
+      } else {
+        rootStyle.setProperty("--color-kumo-danger", prevDanger);
+      }
+
+      if (prevLine === "") {
+        rootStyle.removeProperty("--color-kumo-line");
+      } else {
+        rootStyle.setProperty("--color-kumo-line", prevLine);
+      }
+    }
   });
 });
 
@@ -376,9 +444,12 @@ describe("Transactional Analytics tab UI", () => {
 
     expect({
       analyticsFetchedOnDefault: analyticsRequests.length,
+      datePickerHiddenOnRecent:
+        screen.queryByRole("button", { name: /Date range/u }) === null,
       recentSelected: recentTab.getAttribute("aria-selected"),
     }).toStrictEqual({
       analyticsFetchedOnDefault: 0,
+      datePickerHiddenOnRecent: true,
       recentSelected: "true",
     });
 
@@ -388,25 +459,59 @@ describe("Transactional Analytics tab UI", () => {
       name: "Transactional delivery summary",
     });
 
+    const tabPanel = screen.getByRole("tabpanel");
+
+    const dateRangeButton = screen.getByRole("button", {
+      name: /Date range/u,
+    });
+
+    const inspectFailedButton = screen.getByRole("button", {
+      name: "Inspect failed sends",
+    });
+
+    const issuesHeading = screen.getByRole("heading", {
+      level: 2,
+      name: "Delivery issues",
+    });
+
+    const failedLegendItem = screen.getByText("Failed (14)");
+
     expect({
       avg: within(kpiRegion).getByText("61 / day avg").textContent,
+      datePickerOutsidePanel: !tabPanel.contains(dateRangeButton),
       deliveryRate: within(kpiRegion).getByText("98.9%").textContent,
       deliveryRateLabel:
         within(kpiRegion).getByText("Delivery rate").textContent,
       failedCount: within(kpiRegion).getByText("14").textContent,
       hardBouncedCount: within(kpiRegion).getByText("6").textContent,
+      hasRollingAvgCopy: screen.queryByText(/7-day avg/u) !== null,
+      inspectButtonInHeadingRow:
+        issuesHeading.parentElement?.parentElement?.contains(
+          inspectFailedButton
+        ) ?? false,
+      inspectButtonSeparateFromLegend: !(
+        failedLegendItem.parentElement?.contains(inspectFailedButton) ?? false
+      ),
       sent: within(kpiRegion).getByText("1,842").textContent,
+      tzHintInVolumeSubtitle:
+        screen.getByText(/Live transactional sends per day, .* \(UTC\)\./u) !==
+        null,
       tzParamPresent:
         (analyticsRequests[0]?.searchParams.get("tz")?.length ?? 0) > 0,
       zeroIssueCopy: screen.getByText("22 of 30 days with zero issues")
         .textContent,
     }).toStrictEqual({
       avg: "61 / day avg",
+      datePickerOutsidePanel: true,
       deliveryRate: "98.9%",
       deliveryRateLabel: "Delivery rate",
       failedCount: "14",
       hardBouncedCount: "6",
+      hasRollingAvgCopy: false,
+      inspectButtonInHeadingRow: true,
+      inspectButtonSeparateFromLegend: true,
       sent: "1,842",
+      tzHintInVolumeSubtitle: true,
       tzParamPresent: true,
       zeroIssueCopy: "22 of 30 days with zero issues",
     });
@@ -415,9 +520,7 @@ describe("Transactional Analytics tab UI", () => {
     expect(screen.getByText("Daily issues breakdown (3 days)")).toBeDefined();
     expect(screen.getByText("Inline HTML")).toBeDefined();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Inspect failed sends" })
-    );
+    fireEvent.click(inspectFailedButton);
 
     await waitFor(() => {
       expect(searches.at(-1)).toStrictEqual({ status: "failed" });
