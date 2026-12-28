@@ -100,6 +100,28 @@ const POPULATED_ANALYTICS = {
   windowDays: 30,
 };
 
+const BOUNCES_ONLY_ANALYTICS = {
+  ...POPULATED_ANALYTICS,
+  daily: POPULATED_ANALYTICS.daily.map((day) => ({
+    ...day,
+    delivered: day.sent - day.hardBounced,
+    failed: 0,
+  })),
+  summary: {
+    ...POPULATED_ANALYTICS.summary,
+    delivered: 1836,
+    deliveryRate: 0.9967,
+    failed: 0,
+    hardBounced: 6,
+    zeroIssueDays: 28,
+  },
+  topTemplates: POPULATED_ANALYTICS.topTemplates.map((row) => ({
+    ...row,
+    delivered: row.sent - row.hardBounced,
+    failed: 0,
+  })),
+};
+
 const ZERO_ISSUES_ANALYTICS = {
   ...POPULATED_ANALYTICS,
   daily: POPULATED_ANALYTICS.daily.map((day) => ({
@@ -217,6 +239,9 @@ const mockBaseHandlers = (
     )
   );
 };
+
+const findElementById = (id: string) =>
+  document.querySelector<HTMLElement>(`[id="${id}"]`);
 
 const EMPTY_SEARCH: TransactionalSearch = {};
 
@@ -474,7 +499,15 @@ describe("Transactional Analytics tab UI", () => {
       name: "Delivery issues",
     });
 
+    const issuesHeaderRow = issuesHeading.parentElement?.parentElement;
     const failedLegendItem = screen.getByText("Failed (14)");
+    const hardBouncedLegendItem = screen.getByText("Hard bounced (6)");
+
+    const issuesBreakdownButton = screen.getByRole("button", {
+      name: "Daily issues breakdown (3 days)",
+    });
+
+    const issuesFooterRow = issuesBreakdownButton.parentElement;
 
     expect({
       avg: within(kpiRegion).getByText("61 / day avg").textContent,
@@ -484,14 +517,18 @@ describe("Transactional Analytics tab UI", () => {
         within(kpiRegion).getByText("Delivery rate").textContent,
       failedCount: within(kpiRegion).getByText("14").textContent,
       hardBouncedCount: within(kpiRegion).getByText("6").textContent,
+      hasInlineHtmlRow: screen.queryByText("Inline HTML") !== null,
       hasRollingAvgCopy: screen.queryByText(/7-day avg/u) !== null,
-      inspectButtonInHeadingRow:
-        issuesHeading.parentElement?.parentElement?.contains(
-          inspectFailedButton
-        ) ?? false,
-      inspectButtonSeparateFromLegend: !(
-        failedLegendItem.parentElement?.contains(inspectFailedButton) ?? false
+      hasVolumeBreakdown:
+        screen.queryByText("Daily volume breakdown (3 days)") !== null,
+      inspectButtonInFooterRow:
+        issuesFooterRow?.contains(inspectFailedButton) ?? false,
+      inspectButtonOutsideHeadingRow: !(
+        issuesHeaderRow?.contains(inspectFailedButton) ?? false
       ),
+      legendInHeadingRow:
+        (issuesHeaderRow?.contains(failedLegendItem) ?? false) &&
+        (issuesHeaderRow?.contains(hardBouncedLegendItem) ?? false),
       sent: within(kpiRegion).getByText("1,842").textContent,
       tzHintInVolumeSubtitle:
         screen.getByText(/Live transactional sends per day, .* \(UTC\)\./u) !==
@@ -507,18 +544,17 @@ describe("Transactional Analytics tab UI", () => {
       deliveryRateLabel: "Delivery rate",
       failedCount: "14",
       hardBouncedCount: "6",
+      hasInlineHtmlRow: true,
       hasRollingAvgCopy: false,
-      inspectButtonInHeadingRow: true,
-      inspectButtonSeparateFromLegend: true,
+      hasVolumeBreakdown: true,
+      inspectButtonInFooterRow: true,
+      inspectButtonOutsideHeadingRow: true,
+      legendInHeadingRow: true,
       sent: "1,842",
       tzHintInVolumeSubtitle: true,
       tzParamPresent: true,
       zeroIssueCopy: "22 of 30 days with zero issues",
     });
-
-    expect(screen.getByText("Daily volume breakdown (3 days)")).toBeDefined();
-    expect(screen.getByText("Daily issues breakdown (3 days)")).toBeDefined();
-    expect(screen.getByText("Inline HTML")).toBeDefined();
 
     fireEvent.click(inspectFailedButton);
 
@@ -536,6 +572,124 @@ describe("Transactional Analytics tab UI", () => {
 
     await waitFor(() => {
       expect(searches.at(-1)).toStrictEqual({ templateId: TEMPLATE_RESET });
+    });
+  });
+
+  it("toggles the full-width Daily issues breakdown table while keeping Inspect failed sends clickable", async () => {
+    const searches: TransactionalSearch[] = [];
+
+    mockBaseHandlers();
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage
+        initialSearch={{ tab: "analytics" }}
+        onSearchObserved={(next) => searches.push(next)}
+      />
+    );
+
+    const breakdownButton = await screen.findByRole("button", {
+      name: "Daily issues breakdown (3 days)",
+    });
+
+    const inspectFailedButton = screen.getByRole("button", {
+      name: "Inspect failed sends",
+    });
+
+    const footerRow = breakdownButton.parentElement;
+    const controlsId = breakdownButton.getAttribute("aria-controls") ?? "";
+
+    expect({
+      collapsedByDefault: breakdownButton.getAttribute("aria-expanded"),
+      hasControlsId: controlsId.length > 0,
+      hiddenInitially: findElementById(controlsId) === null,
+    }).toStrictEqual({
+      collapsedByDefault: "false",
+      hasControlsId: true,
+      hiddenInitially: true,
+    });
+
+    fireEvent.click(breakdownButton);
+
+    const breakdownRegion = findElementById(controlsId);
+
+    expect({
+      expanded: breakdownButton.getAttribute("aria-expanded"),
+      outsideFooterActionRow:
+        breakdownRegion !== null &&
+        !(footerRow?.contains(breakdownRegion) ?? false),
+      showsTotalsHeader:
+        breakdownRegion !== null &&
+        within(breakdownRegion).queryByText("Total issues") !== null,
+    }).toStrictEqual({
+      expanded: "true",
+      outsideFooterActionRow: true,
+      showsTotalsHeader: true,
+    });
+
+    fireEvent.click(breakdownButton);
+
+    expect({
+      collapsedAgain: breakdownButton.getAttribute("aria-expanded"),
+      removedOnCollapse: findElementById(controlsId) === null,
+    }).toStrictEqual({
+      collapsedAgain: "false",
+      removedOnCollapse: true,
+    });
+
+    fireEvent.click(breakdownButton);
+    fireEvent.click(inspectFailedButton);
+
+    await waitFor(() => {
+      expect(searches.at(-1)).toStrictEqual({ status: "failed" });
+    });
+  });
+
+  it("keeps the header legend and breakdown disclosure without Inspect failed sends when only hard bounces occurred", async () => {
+    mockBaseHandlers(undefined, undefined, () =>
+      HttpResponse.json(BOUNCES_ONLY_ANALYTICS)
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ tab: "analytics" }} />
+    );
+
+    const issuesHeading = await screen.findByRole("heading", {
+      level: 2,
+      name: "Delivery issues",
+    });
+
+    const issuesHeaderRow = issuesHeading.parentElement?.parentElement;
+    const failedLegendItem = screen.getByText("Failed (0)");
+    const hardBouncedLegendItem = screen.getByText("Hard bounced (6)");
+
+    const breakdownButton = screen.getByRole("button", {
+      name: "Daily issues breakdown (3 days)",
+    });
+
+    const controlsId = breakdownButton.getAttribute("aria-controls") ?? "";
+
+    expect({
+      hasInspectFailedButton:
+        screen.queryByRole("button", { name: "Inspect failed sends" }) !== null,
+      hasZeroIssuesNote:
+        screen.queryByText("Zero delivery issues in this range") !== null,
+      legendInHeaderRow:
+        (issuesHeaderRow?.contains(failedLegendItem) ?? false) &&
+        (issuesHeaderRow?.contains(hardBouncedLegendItem) ?? false),
+    }).toStrictEqual({
+      hasInspectFailedButton: false,
+      hasZeroIssuesNote: false,
+      legendInHeaderRow: true,
+    });
+
+    fireEvent.click(breakdownButton);
+
+    expect({
+      expanded: breakdownButton.getAttribute("aria-expanded"),
+      tableVisible: findElementById(controlsId) !== null,
+    }).toStrictEqual({
+      expanded: "true",
+      tableVisible: true,
     });
   });
 
