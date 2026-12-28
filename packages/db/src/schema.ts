@@ -3220,7 +3220,7 @@ export const incomingWebhooks = pgTable(
     index("incoming_webhooks_organization_id_idx").on(table.organizationId),
     check(
       "incoming_webhooks_auth_mode_check",
-      sql`${table.authMode} in ('hmac-typeform', 'hmac-tally', 'hmac-calcom', 'hmac-calendly', 'hmac-custom', 'shared-secret')`
+      sql`${table.authMode} in ('hmac-typeform', 'hmac-tally', 'hmac-calcom', 'hmac-calendly', 'standard-webhooks', 'hmac-stripe', 'hmac-paddle', 'hmac-custom', 'shared-secret')`
     ),
     check(
       "incoming_webhooks_secret_key_version_check",
@@ -3301,11 +3301,49 @@ export const incomingWebhookDeliveries = pgTable(
     ),
     check(
       "incoming_webhook_deliveries_outcome_check",
-      sql`${table.outcome} in ('processed', 'captured', 'skipped', 'auth_failed', 'invalid_json')`
+      sql`${table.outcome} in ('processed', 'captured', 'skipped', 'duplicate', 'ignored', 'auth_failed', 'invalid_json')`
     ),
     check(
       "incoming_webhook_deliveries_http_status_check",
       sql`${table.httpStatus} between 100 and 599`
+    ),
+  ]
+);
+
+/**
+ * Per-webhook deduplication ledger for verified Incoming Webhook deliveries.
+ * Enforces atomic idempotency across retries and concurrent deliveries via the
+ * composite primary key `(organization_id, webhook_id, deduplication_id)`.
+ */
+export const incomingWebhookDeduplications = pgTable(
+  "incoming_webhook_deduplications",
+  {
+    organizationId: text("organization_id").notNull(),
+    webhookId: text("webhook_id").notNull(),
+    deduplicationId: text("deduplication_id").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.webhookId, table.deduplicationId],
+      name: "incoming_webhook_deduplications_pkey",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.webhookId],
+      foreignColumns: [incomingWebhooks.organizationId, incomingWebhooks.id],
+      name: "incoming_webhook_deduplications_webhook_fkey",
+    }).onDelete("cascade"),
+    index("incoming_webhook_deduplications_webhook_idx").on(
+      table.organizationId,
+      table.webhookId
+    ),
+    index("incoming_webhook_deduplications_expires_at_idx").on(table.expiresAt),
+    check(
+      "incoming_webhook_deduplications_id_length_check",
+      sql`char_length(${table.deduplicationId}) between 1 and 255`
     ),
   ]
 );

@@ -126,7 +126,7 @@ const receive = Effect.gen(function* handleIncomingWebhook() {
  * Signed public ingestion route for Organization Incoming Webhooks
  * (`POST /api/webhooks/incoming/:token`). Enforces a 64 KiB request body limit,
  * per-webhook rate limiting, constant-time signature verification across all
- * 6 modes, sample payload capture, and safe JSON-path mapping.
+ * 9 modes, sample payload capture, and safe JSON-path mapping.
  */
 export const IncomingWebhookIngestionRoutes = HttpRouter.add(
   "POST",

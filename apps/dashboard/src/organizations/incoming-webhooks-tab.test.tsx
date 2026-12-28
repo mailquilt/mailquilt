@@ -35,9 +35,12 @@ const TYPEFORM_HOOK = {
   lastReceivedAt: "2026-12-19T09:58:00.000Z",
   mapping: {
     customFields: {},
+    deduplication: null,
     dynamicTagPath: null,
     emailPath: "form_response.answers[0].email",
     event: null,
+    eventRouting: null,
+    fallbackEmailPaths: [],
     listId: "lst_01h455vb4pex5vsknk084sn02q",
     tagIds: [],
   },
@@ -58,9 +61,12 @@ const UNMAPPED_HOOK = {
   lastReceivedAt: null,
   mapping: {
     customFields: {},
+    deduplication: null,
     dynamicTagPath: null,
     emailPath: null,
     event: null,
+    eventRouting: null,
+    fallbackEmailPaths: [],
     listId: null,
     tagIds: [],
   },
@@ -139,7 +145,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     });
 
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Add webhook" })
+      within(dialog).getByRole("button", { name: "Create webhook" })
     );
 
     await waitFor(() => {
@@ -147,7 +153,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     });
 
     expect(createdPayloads[0]).toMatchObject({
-      authMode: "hmac-typeform",
+      authMode: "standard-webhooks",
       name: "Cal.com tasting bookings",
       secret: "cal_whsec_secret",
     });
@@ -380,18 +386,16 @@ describe("Organization settings: Incoming webhooks tab", () => {
       target: { value: "Signup hook" },
     });
 
-    const presetSelect = within(dialog).getByRole("combobox", {
-      name: "Signature verification",
+    const presetPicker = within(dialog).getByRole("button", {
+      name: /Source \/ preset/u,
     });
 
-    fireEvent.click(presetSelect);
+    fireEvent.click(presetPicker);
 
     const customOption = await screen.findByRole("option", {
-      name: "Custom HMAC (X-Webhook-Signature)",
+      name: /Custom HMAC-SHA256/u,
     });
 
-    fireEvent.pointerDown(customOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(customOption, { pointerType: "mouse" });
     fireEvent.click(customOption);
 
     fireEvent.change(within(dialog).getByLabelText("Header name"), {
@@ -401,21 +405,19 @@ describe("Organization settings: Incoming webhooks tab", () => {
       target: { value: "test-secret-aaaa" },
     });
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Add webhook" })
+      within(dialog).getByRole("button", { name: "Create webhook" })
     );
 
     await within(dialog).findByText(
       "Header names can contain only letters, numbers, and hyphens."
     );
 
-    fireEvent.click(presetSelect);
+    fireEvent.click(presetPicker);
 
     const typeformOption = await screen.findByRole("option", {
-      name: "Typeform (Typeform-Signature)",
+      name: /Typeform/u,
     });
 
-    fireEvent.pointerDown(typeformOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(typeformOption, { pointerType: "mouse" });
     fireEvent.click(typeformOption);
 
     await waitFor(() => {
@@ -427,7 +429,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     });
 
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Add webhook" })
+      within(dialog).getByRole("button", { name: "Create webhook" })
     );
 
     await within(dialog).findByText(

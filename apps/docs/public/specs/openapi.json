@@ -24085,6 +24085,9 @@
                       "hmac-tally",
                       "hmac-calcom",
                       "hmac-calendly",
+                      "standard-webhooks",
+                      "hmac-stripe",
+                      "hmac-paddle",
                       "hmac-custom",
                       "shared-secret"
                     ]
@@ -24103,6 +24106,41 @@
                         "additionalProperties": {
                           "type": "string"
                         }
+                      },
+                      "deduplication": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["body"]
+                              }
+                            },
+                            "required": ["path", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "header": {
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["header"]
+                              }
+                            },
+                            "required": ["header", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "dynamicTagPath": {
                         "anyOf": [
@@ -24149,6 +24187,106 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "eventRouting": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "properties": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "rules": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "incomingEvent": {
+                                      "type": "string"
+                                    },
+                                    "mailquiltEvent": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z0-9._-]{1,64}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "incomingEvent",
+                                    "mailquiltEvent"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "maxItems": 50
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["body"]
+                              }
+                            },
+                            "required": ["path", "rules", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "header": {
+                                "type": "string"
+                              },
+                              "properties": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "rules": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "incomingEvent": {
+                                      "type": "string"
+                                    },
+                                    "mailquiltEvent": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z0-9._-]{1,64}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "incomingEvent",
+                                    "mailquiltEvent"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "maxItems": 50
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["header"]
+                              }
+                            },
+                            "required": ["header", "rules", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "fallbackEmailPaths": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 4
                       },
                       "listId": {
                         "anyOf": [
@@ -24490,6 +24628,9 @@
                       "hmac-tally",
                       "hmac-calcom",
                       "hmac-calendly",
+                      "standard-webhooks",
+                      "hmac-stripe",
+                      "hmac-paddle",
                       "hmac-custom",
                       "shared-secret"
                     ]
@@ -24508,6 +24649,41 @@
                         "additionalProperties": {
                           "type": "string"
                         }
+                      },
+                      "deduplication": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["body"]
+                              }
+                            },
+                            "required": ["path", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "header": {
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["header"]
+                              }
+                            },
+                            "required": ["header", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "dynamicTagPath": {
                         "anyOf": [
@@ -24554,6 +24730,106 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "eventRouting": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "properties": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "rules": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "incomingEvent": {
+                                      "type": "string"
+                                    },
+                                    "mailquiltEvent": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z0-9._-]{1,64}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "incomingEvent",
+                                    "mailquiltEvent"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "maxItems": 50
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["body"]
+                              }
+                            },
+                            "required": ["path", "rules", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "header": {
+                                "type": "string"
+                              },
+                              "properties": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "rules": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "incomingEvent": {
+                                      "type": "string"
+                                    },
+                                    "mailquiltEvent": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z0-9._-]{1,64}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "incomingEvent",
+                                    "mailquiltEvent"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "maxItems": 50
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": ["header"]
+                              }
+                            },
+                            "required": ["header", "rules", "source"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "fallbackEmailPaths": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 4
                       },
                       "listId": {
                         "anyOf": [
@@ -49888,6 +50164,8 @@
               "processed",
               "captured",
               "skipped",
+              "duplicate",
+              "ignored",
               "auth_failed",
               "invalid_json"
             ]
@@ -49966,6 +50244,9 @@
               "hmac-tally",
               "hmac-calcom",
               "hmac-calendly",
+              "standard-webhooks",
+              "hmac-stripe",
+              "hmac-paddle",
               "hmac-custom",
               "shared-secret"
             ]
@@ -50004,6 +50285,41 @@
                 "additionalProperties": {
                   "type": "string"
                 }
+              },
+              "deduplication": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": ["body"]
+                      }
+                    },
+                    "required": ["path", "source"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "header": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": ["header"]
+                      }
+                    },
+                    "required": ["header", "source"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "dynamicTagPath": {
                 "anyOf": [
@@ -50051,6 +50367,100 @@
                   }
                 ]
               },
+              "eventRouting": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "properties": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "rules": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "incomingEvent": {
+                              "type": "string"
+                            },
+                            "mailquiltEvent": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[a-z0-9._-]{1,64}$"
+                            }
+                          },
+                          "required": ["incomingEvent", "mailquiltEvent"],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 50
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": ["body"]
+                      }
+                    },
+                    "required": ["path", "properties", "rules", "source"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "header": {
+                        "type": "string"
+                      },
+                      "properties": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "rules": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "incomingEvent": {
+                              "type": "string"
+                            },
+                            "mailquiltEvent": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[a-z0-9._-]{1,64}$"
+                            }
+                          },
+                          "required": ["incomingEvent", "mailquiltEvent"],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 50
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": ["header"]
+                      }
+                    },
+                    "required": ["header", "properties", "rules", "source"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackEmailPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4
+              },
               "listId": {
                 "anyOf": [
                   {
@@ -50073,9 +50483,12 @@
             },
             "required": [
               "customFields",
+              "deduplication",
               "dynamicTagPath",
               "emailPath",
               "event",
+              "eventRouting",
+              "fallbackEmailPaths",
               "listId",
               "tagIds"
             ],

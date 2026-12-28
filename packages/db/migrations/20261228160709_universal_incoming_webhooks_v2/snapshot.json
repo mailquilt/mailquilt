@@ -1,0 +1,307 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "af0effab-c4c6-4fa2-8389-d26ac3f66e00",
+  "prevIds": ["9fb7144a-dd8d-4e17-a64f-3ef4585eedc2"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "incoming_webhook_deduplications"],
+      "writes": [
+        "s|tbl|public.incoming_webhook_deduplications",
+        "n|tbl|public.incoming_webhook_deduplications",
+        "e|tbl|public.incoming_webhook_deduplications",
+        "n|rel|public.incoming_webhook_deduplications",
+        "n|type|public.incoming_webhook_deduplications",
+        "n|rel|public.incoming_webhook_deduplications_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "incoming_webhook_deduplications",
+        "incoming_webhook_deduplications_webhook_idx"
+      ],
+      "writes": [
+        "s|idx|public.incoming_webhook_deduplications_webhook_idx",
+        "n|idx|public.incoming_webhook_deduplications_webhook_idx",
+        "e|idx|public.incoming_webhook_deduplications_webhook_idx",
+        "n|rel|public.incoming_webhook_deduplications_webhook_idx"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhook_deduplications",
+        "n|sch|public",
+        "n|col|public.incoming_webhook_deduplications.organization_id",
+        "n|col|public.incoming_webhook_deduplications.webhook_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "incoming_webhook_deduplications",
+        "incoming_webhook_deduplications_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.incoming_webhook_deduplications_expires_at_idx",
+        "n|idx|public.incoming_webhook_deduplications_expires_at_idx",
+        "e|idx|public.incoming_webhook_deduplications_expires_at_idx",
+        "n|rel|public.incoming_webhook_deduplications_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhook_deduplications",
+        "n|sch|public",
+        "n|col|public.incoming_webhook_deduplications.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "incoming_webhook_deduplications"],
+      "writes": [
+        "s|fk|public.incoming_webhook_deduplications.incoming_webhook_deduplications_webhook_fkey",
+        "n|fk|public.incoming_webhook_deduplications.incoming_webhook_deduplications_webhook_fkey",
+        "e|fk|public.incoming_webhook_deduplications.incoming_webhook_deduplications_webhook_fkey",
+        "n|con|public.incoming_webhook_deduplications.incoming_webhook_deduplications_webhook_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhook_deduplications",
+        "n|sch|public",
+        "n|tbl|public.incoming_webhooks",
+        "n|sch|public",
+        "n|col|public.incoming_webhook_deduplications.organization_id",
+        "n|col|public.incoming_webhook_deduplications.webhook_id",
+        "n|col|public.incoming_webhooks.organization_id",
+        "n|col|public.incoming_webhooks.id",
+        "e|uniqueness|public.incoming_webhooks.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "incoming_webhooks"],
+      "writes": [
+        "s|ck|public.incoming_webhooks.incoming_webhooks_auth_mode_check"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhooks",
+        "n|sch|public",
+        "n|col|public.incoming_webhooks.auth_mode",
+        "e|col|public.incoming_webhooks.auth_mode"
+      ],
+      "sqlHash": "d0390f004d0ed66a"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "incoming_webhook_deliveries"],
+      "writes": [
+        "s|ck|public.incoming_webhook_deliveries.incoming_webhook_deliveries_outcome_check"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.incoming_webhook_deliveries.outcome",
+        "e|col|public.incoming_webhook_deliveries.outcome"
+      ],
+      "sqlHash": "7bd4dad71e581f47"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "incoming_webhook_deduplications",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "webhook_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "deduplication_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "received_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "incoming_webhook_deduplications_webhook_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "webhook_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "incoming_webhook_deduplications_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "incoming_webhook_deduplications_webhook_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "webhook_id"],
+        "schemaTo": "public",
+        "tableTo": "incoming_webhooks",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "incoming_webhook_deduplications_pkey",
+        "columns": ["organization_id", "webhook_id", "deduplication_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_deduplications",
+        "name": "incoming_webhook_deduplications_id_length_check",
+        "value": "char_length(\"deduplication_id\") between 1 and 255",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"incoming_webhooks\",\"incoming_webhooks_auth_mode_check\"]",
+      "set": {
+        "value": "\"auth_mode\" in ('hmac-typeform', 'hmac-tally', 'hmac-calcom', 'hmac-calendly', 'standard-webhooks', 'hmac-stripe', 'hmac-paddle', 'hmac-custom', 'shared-secret')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"incoming_webhook_deliveries\",\"incoming_webhook_deliveries_outcome_check\"]",
+      "set": {
+        "value": "\"outcome\" in ('processed', 'captured', 'skipped', 'duplicate', 'ignored', 'auth_failed', 'invalid_json')"
+      }
+    }
+  ]
+}

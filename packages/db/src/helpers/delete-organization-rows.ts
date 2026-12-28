@@ -740,6 +740,27 @@ export const deleteOrganizationRows = (
     yield* deleteInBatches(() =>
       executeBatchDelete(sql`
         with doomed as (
+          select organization_id, webhook_id, deduplication_id
+          from incoming_webhook_deduplications
+          where organization_id = ${organizationId}
+          order by webhook_id asc, deduplication_id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from incoming_webhook_deduplications as d
+          using doomed
+          where d.organization_id = doomed.organization_id
+            and d.webhook_id = doomed.webhook_id
+            and d.deduplication_id = doomed.deduplication_id
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
           select id
           from incoming_webhooks
           where organization_id = ${organizationId}

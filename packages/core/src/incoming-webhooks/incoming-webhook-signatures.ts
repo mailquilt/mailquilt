@@ -1,48 +1,49 @@
-import { INCOMING_WEBHOOK_CALENDLY_REPLAY_WINDOW_SECONDS } from "@repo/domain";
+import {
+  INCOMING_WEBHOOK_REPLAY_WINDOW_SECONDS,
+  isSensitiveIncomingWebhookHeader,
+} from "@repo/domain";
 import type { IncomingWebhookAuthMode } from "@repo/domain";
-import { DateTime, Effect, Result } from "effect";
-import type { Redacted } from "effect";
+import { DateTime, Effect, Redacted, Result } from "effect";
 import { Base64, Hex } from "effect/encoding";
 
 import {
   verifyHmacSha256,
+  verifyHmacSha256Bytes,
   verifySharedSecretSha256,
 } from "../security/hmac-sha256.ts";
+import { encodeUtf8 } from "../shared/utf8.ts";
 
 const SHA256_BYTES = 32;
 
+const MAX_SIGNATURE_CANDIDATES = 10;
+
+const MAX_SIGNATURE_HEADER_LENGTH = 4096;
+
+const MAX_SIGNATURE_HEADER_PARTS = 32;
+
 const HEX_SHA256_PATTERN = /^[0-9a-f]{64}$/iu;
 
-const INTEGER_PATTERN = /^\d+$/u;
+const INTEGER_PATTERN = /^(?:0|[1-9]\d*)$/u;
+
+const STRICT_BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/u;
 
 const BEARER_PREFIX_PATTERN = /^Bearer\s+(?<token>.+)$/iu;
+
+const STANDARD_WEBHOOKS_SECRET_PREFIXES = ["v1,whsec_", "whsec_"] as const;
 
 const DEFAULT_CUSTOM_HMAC_HEADER = "x-webhook-signature";
 
 const DEFAULT_SHARED_SECRET_HEADER = "x-mailquilt-secret";
 
-const SENSITIVE_HEADER_NAMES = new Set([
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "set-cookie",
-  "typeform-signature",
-  "tally-signature",
-  "x-cal-signature-256",
-  "calendly-webhook-signature",
-  "x-webhook-signature",
-  "x-mailquilt-secret",
-  "x-api-key",
-]);
-
 const SENSITIVE_HEADER_FRAGMENT =
-  /(?:secret|token|signature|auth|cookie|key)/iu;
+  /(?:secret|token|signature|auth|cookie|key|hmac)/iu;
 
 const MAX_SCRUBBED_HEADER_VALUE_LENGTH = 256;
 
 const MAX_SCRUBBED_HEADERS = 32;
 
-const lookupHeader = (
+/** Case-insensitive lookup for a trimmed HTTP header value. */
+export const lookupIncomingWebhookHeader = (
   headers: Readonly<Record<string, string | undefined>>,
   name: string
 ) => {
@@ -53,6 +54,15 @@ const lookupHeader = (
       return value.trim();
     }
   }
+};
+
+const isWithinReplayWindow = (now: DateTime.Utc, timestampSeconds: number) => {
+  const nowSeconds = Math.floor(DateTime.toEpochMillis(now) / 1000);
+
+  return (
+    Math.abs(nowSeconds - timestampSeconds) <=
+    INCOMING_WEBHOOK_REPLAY_WINDOW_SECONDS
+  );
 };
 
 const decodeHexTag = (raw: string) => {
@@ -74,24 +84,67 @@ const decodeHexTag = (raw: string) => {
   return decoded.success;
 };
 
-const decodeBase64Tag = (raw: string) => {
-  const decoded = Base64.decode(raw.trim());
+const decodeStrictBase64 = (raw: string, allowUnpadded: boolean) => {
+  const cleaned = raw.trim();
 
-  if (
-    Result.isFailure(decoded) ||
-    decoded.success.byteLength !== SHA256_BYTES
-  ) {
+  if (cleaned.length === 0 || !STRICT_BASE64_PATTERN.test(cleaned)) {
+    return null;
+  }
+
+  const hasPadding = cleaned.includes("=");
+  const remainder = cleaned.length % 4;
+
+  if (remainder === 1 || (hasPadding && remainder !== 0)) {
+    return null;
+  }
+
+  if (remainder !== 0 && !allowUnpadded) {
+    return null;
+  }
+
+  const padded =
+    remainder === 0 ? cleaned : `${cleaned}${"=".repeat(4 - remainder)}`;
+
+  const decoded = Base64.decode(padded);
+
+  if (Result.isFailure(decoded)) {
     return null;
   }
 
   return decoded.success;
 };
 
-const parseCalendlyHeader = (raw: string) => {
-  let timestampRaw: string | undefined;
-  let signatureRaw: string | undefined;
+const decodeBase64Tag = (raw: string) => {
+  const decoded = decodeStrictBase64(raw, false);
 
-  for (const part of raw.split(",")) {
+  if (decoded === null || decoded.byteLength !== SHA256_BYTES) {
+    return null;
+  }
+
+  return decoded;
+};
+
+const parseDelimitedTimestampedHexHeader = (
+  raw: string,
+  delimiter: "," | ";",
+  timestampKey: string,
+  signatureKey: string
+) => {
+  if (raw.length > MAX_SIGNATURE_HEADER_LENGTH) {
+    return null;
+  }
+
+  let timestampRaw: string | undefined;
+  const tags: Uint8Array[] = [];
+  let scannedParts = 0;
+
+  for (const part of raw.split(delimiter)) {
+    scannedParts += 1;
+
+    if (scannedParts > MAX_SIGNATURE_HEADER_PARTS) {
+      return null;
+    }
+
     const trimmed = part.trim();
     const separator = trimmed.indexOf("=");
 
@@ -102,16 +155,28 @@ const parseCalendlyHeader = (raw: string) => {
     const key = trimmed.slice(0, separator).trim();
     const value = trimmed.slice(separator + 1).trim();
 
-    if (key === "t") {
+    if (key === timestampKey) {
+      if (timestampRaw !== undefined && timestampRaw !== value) {
+        return null;
+      }
+
       timestampRaw = value;
-    } else if (key === "v1") {
-      signatureRaw = value;
+    } else if (key === signatureKey) {
+      if (tags.length >= MAX_SIGNATURE_CANDIDATES) {
+        continue;
+      }
+
+      const tag = decodeHexTag(value);
+
+      if (tag !== null) {
+        tags.push(tag);
+      }
     }
   }
 
   if (
     timestampRaw === undefined ||
-    signatureRaw === undefined ||
+    tags.length === 0 ||
     !INTEGER_PATTERN.test(timestampRaw)
   ) {
     return null;
@@ -123,14 +188,90 @@ const parseCalendlyHeader = (raw: string) => {
     return null;
   }
 
-  const tag = decodeHexTag(signatureRaw);
+  return { tags, timestampRaw, timestampSeconds };
+};
 
-  if (tag === null) {
-    return null;
+const decodeStandardWebhooksSecretBytes = (
+  secret: Redacted.Redacted<string>
+) => {
+  const raw = Redacted.value(secret);
+
+  for (const prefix of STANDARD_WEBHOOKS_SECRET_PREFIXES) {
+    if (raw.startsWith(prefix)) {
+      const encoded = raw.slice(prefix.length);
+      const decoded = decodeStrictBase64(encoded, true);
+
+      return decoded !== null && decoded.byteLength > 0 ? decoded : null;
+    }
   }
 
-  return { tag, timestampRaw, timestampSeconds };
+  const decoded = decodeStrictBase64(raw, false);
+
+  if (decoded !== null && decoded.byteLength > 0) {
+    return decoded;
+  }
+
+  const utf8 = encodeUtf8(raw);
+
+  return utf8.byteLength > 0 ? utf8 : null;
 };
+
+const parseStandardWebhooksSignatures = (raw: string) => {
+  if (raw.length > MAX_SIGNATURE_HEADER_LENGTH) {
+    return [];
+  }
+
+  const tags: Uint8Array[] = [];
+  let scannedTokens = 0;
+
+  for (const token of raw.split(/\s+/u)) {
+    scannedTokens += 1;
+
+    if (
+      scannedTokens > MAX_SIGNATURE_HEADER_PARTS ||
+      tags.length >= MAX_SIGNATURE_CANDIDATES
+    ) {
+      break;
+    }
+
+    if (!token.startsWith("v1,")) {
+      continue;
+    }
+
+    const candidate = token.slice("v1,".length);
+
+    if (candidate.includes(",")) {
+      continue;
+    }
+
+    const tag = decodeBase64Tag(candidate);
+
+    if (tag !== null) {
+      tags.push(tag);
+    }
+  }
+
+  return tags;
+};
+
+const verifyAnyHmacTag = (
+  secret: Redacted.Redacted<string>,
+  payload: string,
+  tags: readonly Uint8Array[]
+) =>
+  Effect.gen(function* checkCandidateTags() {
+    let matched = false;
+
+    for (const tag of tags) {
+      const valid = yield* verifyHmacSha256(secret, payload, tag);
+
+      if (valid) {
+        matched = true;
+      }
+    }
+
+    return matched;
+  });
 
 interface SignatureCheckContext {
   readonly authHeader: string | null;
@@ -141,7 +282,10 @@ interface SignatureCheckContext {
 }
 
 const verifyTypeform = (context: SignatureCheckContext) => {
-  const header = lookupHeader(context.headers, "typeform-signature");
+  const header = lookupIncomingWebhookHeader(
+    context.headers,
+    "typeform-signature"
+  );
 
   if (header === undefined || !header.startsWith("sha256=")) {
     return Effect.succeed(false);
@@ -157,7 +301,10 @@ const verifyTypeform = (context: SignatureCheckContext) => {
 };
 
 const verifyTally = (context: SignatureCheckContext) => {
-  const header = lookupHeader(context.headers, "tally-signature");
+  const header = lookupIncomingWebhookHeader(
+    context.headers,
+    "tally-signature"
+  );
 
   if (header === undefined) {
     return Effect.succeed(false);
@@ -173,7 +320,10 @@ const verifyTally = (context: SignatureCheckContext) => {
 };
 
 const verifyCalcom = (context: SignatureCheckContext) => {
-  const header = lookupHeader(context.headers, "x-cal-signature-256");
+  const header = lookupIncomingWebhookHeader(
+    context.headers,
+    "x-cal-signature-256"
+  );
 
   if (header === undefined) {
     return Effect.succeed(false);
@@ -189,37 +339,163 @@ const verifyCalcom = (context: SignatureCheckContext) => {
 };
 
 const verifyCalendly = (context: SignatureCheckContext) => {
-  const header = lookupHeader(context.headers, "calendly-webhook-signature");
+  const header = lookupIncomingWebhookHeader(
+    context.headers,
+    "calendly-webhook-signature"
+  );
 
   if (header === undefined) {
     return Effect.succeed(false);
   }
 
-  const parsed = parseCalendlyHeader(header);
-
-  if (parsed === null) {
-    return Effect.succeed(false);
-  }
-
-  const nowSeconds = Math.floor(DateTime.toEpochMillis(context.now) / 1000);
+  const parsed = parseDelimitedTimestampedHexHeader(header, ",", "t", "v1");
 
   if (
-    Math.abs(nowSeconds - parsed.timestampSeconds) >
-    INCOMING_WEBHOOK_CALENDLY_REPLAY_WINDOW_SECONDS
+    parsed === null ||
+    !isWithinReplayWindow(context.now, parsed.timestampSeconds)
   ) {
     return Effect.succeed(false);
   }
 
-  return verifyHmacSha256(
+  return verifyAnyHmacTag(
     context.secret,
     `${parsed.timestampRaw}.${context.rawBody}`,
-    parsed.tag
+    parsed.tags
+  );
+};
+
+const readStandardWebhooksHeaderSet = (
+  headers: Readonly<Record<string, string | undefined>>,
+  prefix: "svix" | "webhook"
+) => {
+  const webhookId = lookupIncomingWebhookHeader(headers, `${prefix}-id`);
+
+  const timestampRaw = lookupIncomingWebhookHeader(
+    headers,
+    `${prefix}-timestamp`
+  );
+
+  const signatureHeader = lookupIncomingWebhookHeader(
+    headers,
+    `${prefix}-signature`
+  );
+
+  if (
+    webhookId === undefined ||
+    webhookId.length === 0 ||
+    timestampRaw === undefined ||
+    signatureHeader === undefined
+  ) {
+    return null;
+  }
+
+  return { signatureHeader, timestampRaw, webhookId };
+};
+
+const verifyStandardWebhooks = (context: SignatureCheckContext) => {
+  const headerSet =
+    readStandardWebhooksHeaderSet(context.headers, "webhook") ??
+    readStandardWebhooksHeaderSet(context.headers, "svix");
+
+  if (headerSet === null || !INTEGER_PATTERN.test(headerSet.timestampRaw)) {
+    return Effect.succeed(false);
+  }
+
+  const { signatureHeader, timestampRaw, webhookId } = headerSet;
+
+  const timestampSeconds = Number(timestampRaw);
+
+  if (
+    !Number.isSafeInteger(timestampSeconds) ||
+    !isWithinReplayWindow(context.now, timestampSeconds)
+  ) {
+    return Effect.succeed(false);
+  }
+
+  const keyBytes = decodeStandardWebhooksSecretBytes(context.secret);
+
+  if (keyBytes === null) {
+    return Effect.succeed(false);
+  }
+
+  const tags = parseStandardWebhooksSignatures(signatureHeader);
+
+  if (tags.length === 0) {
+    return Effect.succeed(false);
+  }
+
+  const signedPayload = `${webhookId}.${timestampRaw}.${context.rawBody}`;
+
+  return Effect.gen(function* checkStandardWebhookTags() {
+    let matched = false;
+
+    for (const tag of tags) {
+      const valid = yield* verifyHmacSha256Bytes(keyBytes, signedPayload, tag);
+
+      if (valid) {
+        matched = true;
+      }
+    }
+
+    return matched;
+  });
+};
+
+const verifyStripe = (context: SignatureCheckContext) => {
+  const header = lookupIncomingWebhookHeader(
+    context.headers,
+    "stripe-signature"
+  );
+
+  if (header === undefined) {
+    return Effect.succeed(false);
+  }
+
+  const parsed = parseDelimitedTimestampedHexHeader(header, ",", "t", "v1");
+
+  if (
+    parsed === null ||
+    !isWithinReplayWindow(context.now, parsed.timestampSeconds)
+  ) {
+    return Effect.succeed(false);
+  }
+
+  return verifyAnyHmacTag(
+    context.secret,
+    `${parsed.timestampRaw}.${context.rawBody}`,
+    parsed.tags
+  );
+};
+
+const verifyPaddle = (context: SignatureCheckContext) => {
+  const header = lookupIncomingWebhookHeader(
+    context.headers,
+    "paddle-signature"
+  );
+
+  if (header === undefined) {
+    return Effect.succeed(false);
+  }
+
+  const parsed = parseDelimitedTimestampedHexHeader(header, ";", "ts", "h1");
+
+  if (
+    parsed === null ||
+    !isWithinReplayWindow(context.now, parsed.timestampSeconds)
+  ) {
+    return Effect.succeed(false);
+  }
+
+  return verifyAnyHmacTag(
+    context.secret,
+    `${parsed.timestampRaw}:${context.rawBody}`,
+    parsed.tags
   );
 };
 
 const verifyCustomHmac = (context: SignatureCheckContext) => {
   const headerName = context.authHeader ?? DEFAULT_CUSTOM_HMAC_HEADER;
-  const header = lookupHeader(context.headers, headerName);
+  const header = lookupIncomingWebhookHeader(context.headers, headerName);
 
   if (header === undefined) {
     return Effect.succeed(false);
@@ -243,16 +519,19 @@ const readSharedSecretCandidate = (
   customHeader: string | null
 ) => {
   if (customHeader !== null && customHeader.trim() !== "") {
-    return lookupHeader(headers, customHeader);
+    return lookupIncomingWebhookHeader(headers, customHeader);
   }
 
-  const headerSecret = lookupHeader(headers, DEFAULT_SHARED_SECRET_HEADER);
+  const headerSecret = lookupIncomingWebhookHeader(
+    headers,
+    DEFAULT_SHARED_SECRET_HEADER
+  );
 
   if (headerSecret !== undefined) {
     return headerSecret;
   }
 
-  const auth = lookupHeader(headers, "authorization");
+  const auth = lookupIncomingWebhookHeader(headers, "authorization");
 
   const bearerMatch =
     auth === undefined ? null : BEARER_PREFIX_PATTERN.exec(auth);
@@ -280,14 +559,17 @@ const VERIFIERS_BY_MODE: Record<
   "hmac-calcom": verifyCalcom,
   "hmac-calendly": verifyCalendly,
   "hmac-custom": verifyCustomHmac,
+  "hmac-paddle": verifyPaddle,
+  "hmac-stripe": verifyStripe,
   "hmac-tally": verifyTally,
   "hmac-typeform": verifyTypeform,
   "shared-secret": verifySharedSecret,
+  "standard-webhooks": verifyStandardWebhooks,
 };
 
 /**
  * Verifies an Incoming Webhook request's signature or shared secret in constant
- * time using WebCrypto HMAC-SHA256 across all 6 supported authentication modes.
+ * time using HMAC-SHA256 across all 9 supported authentication modes.
  */
 export const verifyIncomingWebhookSignature = (input: {
   readonly authHeader: string | null;
@@ -313,7 +595,6 @@ export const scrubIncomingWebhookHeaders = (
   headers: Readonly<Record<string, string | undefined>>,
   authHeader: string | null
 ) => {
-  const configuredLower = authHeader?.trim().toLowerCase() ?? "";
   const scrubbed: Record<string, string> = {};
   let count = 0;
 
@@ -325,8 +606,7 @@ export const scrubIncomingWebhookHeaders = (
     const lowerKey = rawKey.toLowerCase();
 
     if (
-      lowerKey === configuredLower ||
-      SENSITIVE_HEADER_NAMES.has(lowerKey) ||
+      isSensitiveIncomingWebhookHeader(lowerKey, authHeader) ||
       SENSITIVE_HEADER_FRAGMENT.test(lowerKey)
     ) {
       continue;

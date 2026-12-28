@@ -12,8 +12,11 @@ import {
   extractJsonPathEntries,
   INCOMING_WEBHOOK_AUTH_MODES,
   IncomingWebhookAuthModeSchema,
+  isSensitiveIncomingWebhookHeader,
   MAX_EVENT_PROPERTY_KEYS,
   MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS,
+  MAX_INCOMING_WEBHOOK_EVENT_RULES,
+  MAX_INCOMING_WEBHOOK_FALLBACK_EMAIL_PATHS,
   MAX_INCOMING_WEBHOOK_TAGS,
   parseJsonPath,
   hasRole,
@@ -23,18 +26,22 @@ import type {
   ExtractedJsonPathEntry,
   IncomingWebhook,
   IncomingWebhookAuthMode,
+  IncomingWebhookDeduplication,
   IncomingWebhookDelivery,
   IncomingWebhookDeliveryOutcome,
+  IncomingWebhookEventRouting,
+  IncomingWebhookEventRule,
   IncomingWebhookId,
   IncomingWebhookMapping,
   IncomingWebhookSample,
+  IncomingWebhookValueSource,
   JsonValue,
   List,
   Organization,
   Tag,
   TagId,
 } from "@repo/domain";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { DateTime, Option, Predicate, Schema } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
@@ -69,6 +76,7 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { Table } from "../layout/table.tsx";
+import { Tabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   UnsavedChangesDialog,
@@ -89,12 +97,26 @@ import {
   validateIncomingWebhookAuthHeader,
   validateIncomingWebhookEventName,
   validateIncomingWebhookName,
+  validateIncomingWebhookSafeHeader,
+  validateIncomingWebhookSourceEvent,
   WEBHOOK_AUTH_MODE_SELECT_ITEMS,
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
 } from "./incoming-webhooks-shared.ts";
 import { RotateSecretDialog } from "./incoming-webhooks-tab.tsx";
 
 const NO_LIST_VALUE = "__none__";
+
+const VALUE_SOURCE_SELECT_ITEMS: Record<IncomingWebhookValueSource, string> = {
+  body: "Body",
+  header: "Header",
+};
+
+const EVENT_MODE_TABS = [
+  { label: "Single event", value: "single" },
+  { label: "Route by event type", value: "route" },
+];
+
+type EventRoutingMode = "route" | "single";
 
 const decodeAuthMode = Schema.decodeUnknownSync(IncomingWebhookAuthModeSchema);
 const decodeEventPropertyKey = Schema.decodeUnknownOption(EventPropertyKey);
@@ -107,6 +129,17 @@ interface CustomFieldRowError {
 interface EventPropertyRowError {
   readonly field: "key" | "path";
   readonly message: string;
+}
+
+interface EventRuleRowError {
+  readonly field: "incomingEvent" | "mailquiltEvent";
+  readonly message: string;
+}
+
+interface EventRuleRow {
+  readonly id: string;
+  readonly incomingEvent: string;
+  readonly mailquiltEvent: string;
 }
 
 const omitRowError = <T,>(
@@ -164,6 +197,49 @@ const focusFirstCustomFieldError = (
   return true;
 };
 
+const focusFirstRuleError = (
+  eventRules: Readonly<Record<string, EventRuleRowError>>,
+  rows: readonly EventRuleRow[],
+  incoming: ReadonlyMap<string, HTMLInputElement>,
+  mailquilt: ReadonlyMap<string, HTMLInputElement>
+) => {
+  const firstRuleRow = rows.find((row) => eventRules[row.id] !== undefined);
+
+  if (firstRuleRow === undefined) {
+    return false;
+  }
+
+  const ruleError = eventRules[firstRuleRow.id];
+
+  const map = ruleError?.field === "incomingEvent" ? incoming : mailquilt;
+
+  map.get(firstRuleRow.id)?.focus();
+
+  return true;
+};
+
+const focusFirstEventPropertyError = (
+  eventProperties: Readonly<Record<string, EventPropertyRowError>>,
+  rows: readonly EventPropertyRow[],
+  keys: ReadonlyMap<string, HTMLInputElement>,
+  paths: ReadonlyMap<string, HTMLInputElement>
+) => {
+  const firstEventRow = rows.find(
+    (row) => eventProperties[row.id] !== undefined
+  );
+
+  if (firstEventRow === undefined) {
+    return false;
+  }
+
+  const rowError = eventProperties[firstEventRow.id];
+  const map = rowError?.field === "key" ? keys : paths;
+
+  map.get(firstEventRow.id)?.focus();
+
+  return true;
+};
+
 const focusFirstInvalidField = (
   formErrors: Readonly<WebhookFormErrors>,
   refs: {
@@ -171,22 +247,69 @@ const focusFirstInvalidField = (
     readonly customFieldPaths: ReadonlyMap<string, HTMLInputElement>;
     readonly customFieldRows: readonly CustomFieldRow[];
     readonly customFieldTriggers: ReadonlyMap<string, HTMLButtonElement>;
+    readonly deduplicationInput: HTMLInputElement | null;
     readonly dynamicTagPath: HTMLInputElement | null;
     readonly emailPath: HTMLInputElement | null;
     readonly eventName: HTMLInputElement | null;
     readonly eventPropertyKeys: ReadonlyMap<string, HTMLInputElement>;
     readonly eventPropertyPaths: ReadonlyMap<string, HTMLInputElement>;
     readonly eventPropertyRows: readonly EventPropertyRow[];
+    readonly eventRuleIncoming: ReadonlyMap<string, HTMLInputElement>;
+    readonly eventRuleMailquilt: ReadonlyMap<string, HTMLInputElement>;
+    readonly eventRuleRows: readonly EventRuleRow[];
+    readonly eventTypeInput: HTMLInputElement | null;
+    readonly fallbackEmailPaths: HTMLInputElement | null;
     readonly name: HTMLInputElement | null;
   }
 ) => {
-  const directTarget =
-    (formErrors.name === undefined ? null : refs.name) ??
-    (formErrors.authHeader === undefined ? null : refs.authHeader) ??
-    (formErrors.emailPath === undefined ? null : refs.emailPath);
+  const topFields: readonly [unknown, HTMLInputElement | null][] = [
+    [formErrors.name, refs.name],
+    [formErrors.authHeader, refs.authHeader],
+    [formErrors.eventName, refs.eventName],
+    [formErrors.eventType, refs.eventTypeInput],
+    [formErrors.deduplication, refs.deduplicationInput],
+  ];
 
-  if (directTarget !== null) {
-    directTarget.focus();
+  const firstTop = topFields.find(([err]) => err !== undefined)?.[1] ?? null;
+
+  if (firstTop !== null) {
+    firstTop.focus();
+
+    return;
+  }
+
+  if (
+    formErrors.eventRules !== undefined &&
+    focusFirstRuleError(
+      formErrors.eventRules,
+      refs.eventRuleRows,
+      refs.eventRuleIncoming,
+      refs.eventRuleMailquilt
+    )
+  ) {
+    return;
+  }
+
+  if (
+    formErrors.eventProperties !== undefined &&
+    focusFirstEventPropertyError(
+      formErrors.eventProperties,
+      refs.eventPropertyRows,
+      refs.eventPropertyKeys,
+      refs.eventPropertyPaths
+    )
+  ) {
+    return;
+  }
+
+  const contactTarget =
+    (formErrors.emailPath === undefined ? null : refs.emailPath) ??
+    (formErrors.fallbackEmailPaths === undefined
+      ? null
+      : refs.fallbackEmailPaths);
+
+  if (contactTarget !== null) {
+    contactTarget.focus();
 
     return;
   }
@@ -203,36 +326,9 @@ const focusFirstInvalidField = (
     return;
   }
 
-  const lowerTarget =
-    (formErrors.dynamicTagPath === undefined ? null : refs.dynamicTagPath) ??
-    (formErrors.eventName === undefined ? null : refs.eventName);
-
-  if (lowerTarget !== null) {
-    lowerTarget.focus();
-
-    return;
+  if (formErrors.dynamicTagPath !== undefined) {
+    refs.dynamicTagPath?.focus();
   }
-
-  if (formErrors.eventProperties === undefined) {
-    return;
-  }
-
-  const firstEventRow = refs.eventPropertyRows.find(
-    (row) => formErrors.eventProperties?.[row.id] !== undefined
-  );
-
-  if (firstEventRow === undefined) {
-    return;
-  }
-
-  const rowError = formErrors.eventProperties[firstEventRow.id];
-
-  const map =
-    rowError?.field === "key"
-      ? refs.eventPropertyKeys
-      : refs.eventPropertyPaths;
-
-  map.get(firstEventRow.id)?.focus();
 };
 
 interface CustomFieldRow {
@@ -256,10 +352,14 @@ interface PickerTarget {
 interface WebhookFormErrors {
   authHeader?: string;
   customFields?: Record<string, CustomFieldRowError>;
+  deduplication?: string;
   dynamicTagPath?: string;
   emailPath?: string;
   eventName?: string;
   eventProperties?: Record<string, EventPropertyRowError>;
+  eventRules?: Record<string, EventRuleRowError>;
+  eventType?: string;
+  fallbackEmailPaths?: string;
   name?: string;
 }
 
@@ -453,6 +553,10 @@ const countErrors = (errors: Readonly<WebhookFormErrors>) => {
     count += 1;
   }
 
+  if (errors.fallbackEmailPaths) {
+    count += 1;
+  }
+
   if (errors.dynamicTagPath) {
     count += 1;
   }
@@ -461,8 +565,20 @@ const countErrors = (errors: Readonly<WebhookFormErrors>) => {
     count += 1;
   }
 
+  if (errors.eventType) {
+    count += 1;
+  }
+
+  if (errors.deduplication) {
+    count += 1;
+  }
+
   if (errors.customFields) {
     count += Object.keys(errors.customFields).length;
+  }
+
+  if (errors.eventRules) {
+    count += Object.keys(errors.eventRules).length;
   }
 
   if (errors.eventProperties) {
@@ -518,26 +634,7 @@ const validateCustomFieldRows = (rows: readonly CustomFieldRow[]) => {
   return { customFieldErrors, customFieldMap };
 };
 
-const validateEventMapping = (
-  rawEventName: string,
-  rows: readonly EventPropertyRow[]
-) => {
-  const trimmedEventName = rawEventName.trim();
-
-  if (trimmedEventName.length === 0) {
-    return {
-      event: null,
-      eventNameError: undefined,
-      eventPropErrors: {},
-    };
-  }
-
-  const checkedEventName = validateIncomingWebhookEventName(trimmedEventName);
-
-  const eventNameError = checkedEventName.ok
-    ? undefined
-    : checkedEventName.error;
-
+const validateEventPropertyRows = (rows: readonly EventPropertyRow[]) => {
   const eventPropMap: Record<string, string> = {};
   const eventPropErrors: Record<string, EventPropertyRowError> = {};
   const seenPropKeys = new Set<string>();
@@ -590,11 +687,173 @@ const validateEventMapping = (
     eventPropMap[trimmedKey] = trimmedPath;
   }
 
+  return { eventPropErrors, eventPropMap };
+};
+
+const validateEventMapping = (
+  rawEventName: string,
+  rows: readonly EventPropertyRow[]
+) => {
+  const trimmedEventName = rawEventName.trim();
+
+  if (trimmedEventName.length === 0) {
+    return {
+      event: null,
+      eventNameError: undefined,
+      eventPropErrors: {},
+    };
+  }
+
+  const checkedEventName = validateIncomingWebhookEventName(trimmedEventName);
+
+  const eventNameError = checkedEventName.ok
+    ? undefined
+    : checkedEventName.error;
+
+  const { eventPropErrors, eventPropMap } = validateEventPropertyRows(rows);
+
   return {
     event: { name: trimmedEventName, properties: eventPropMap },
     eventNameError,
     eventPropErrors,
   };
+};
+
+const validateSourceTarget = (
+  source: IncomingWebhookValueSource,
+  rawValue: string,
+  configuredAuthHeader: string | null,
+  requiredMessage?: string
+) => {
+  const trimmed = rawValue.trim();
+
+  if (trimmed.length === 0) {
+    return { error: requiredMessage, value: null };
+  }
+
+  if (source === "body") {
+    const parsed = parseJsonPath(trimmed);
+
+    if (!parsed.ok) {
+      return { error: parsed.error, value: null };
+    }
+
+    return { error: undefined, value: trimmed };
+  }
+
+  const checkedHeader = validateIncomingWebhookSafeHeader(trimmed);
+
+  if (!checkedHeader.ok) {
+    return { error: checkedHeader.error, value: null };
+  }
+
+  if (
+    configuredAuthHeader !== null &&
+    isSensitiveIncomingWebhookHeader(checkedHeader.value, configuredAuthHeader)
+  ) {
+    return {
+      error:
+        "This header matches the webhook’s signature header and cannot be used.",
+      value: null,
+    };
+  }
+
+  return { error: undefined, value: checkedHeader.value };
+};
+
+const validateEventRuleRows = (rows: readonly EventRuleRow[]) => {
+  const rules: IncomingWebhookEventRule[] = [];
+  const ruleErrors: Record<string, EventRuleRowError> = {};
+  const seenIncoming = new Set<string>();
+
+  for (const row of rows) {
+    const incoming = row.incomingEvent.trim();
+    const target = row.mailquiltEvent.trim();
+
+    if (incoming === "" && target === "") {
+      continue;
+    }
+
+    const checkedIncoming = validateIncomingWebhookSourceEvent(incoming);
+
+    if (!checkedIncoming.ok) {
+      ruleErrors[row.id] = {
+        field: "incomingEvent",
+        message: checkedIncoming.error,
+      };
+      continue;
+    }
+
+    if (seenIncoming.has(checkedIncoming.value)) {
+      ruleErrors[row.id] = {
+        field: "incomingEvent",
+        message: "This incoming event is already mapped above.",
+      };
+      continue;
+    }
+
+    seenIncoming.add(checkedIncoming.value);
+
+    const checkedTarget = validateIncomingWebhookEventName(target);
+
+    if (!checkedTarget.ok) {
+      ruleErrors[row.id] = {
+        field: "mailquiltEvent",
+        message: checkedTarget.error,
+      };
+      continue;
+    }
+
+    rules.push({
+      incomingEvent: checkedIncoming.value,
+      mailquiltEvent: checkedTarget.value,
+    });
+  }
+
+  return { ruleErrors, rules };
+};
+
+const EMPTY_FALLBACK_PATHS: readonly string[] = [];
+
+const validateFallbackEmailPathsInput = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (trimmed.length === 0) {
+    return { error: undefined, paths: EMPTY_FALLBACK_PATHS };
+  }
+
+  const parts = trimmed
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+
+  if (parts.length > MAX_INCOMING_WEBHOOK_FALLBACK_EMAIL_PATHS) {
+    return {
+      error: `Add at most ${MAX_INCOMING_WEBHOOK_FALLBACK_EMAIL_PATHS} fallback email paths.`,
+      paths: EMPTY_FALLBACK_PATHS,
+    };
+  }
+
+  const seen = new Set<string>();
+
+  for (const part of parts) {
+    if (seen.has(part)) {
+      return {
+        error: "Each fallback email path can only be added once.",
+        paths: EMPTY_FALLBACK_PATHS,
+      };
+    }
+
+    seen.add(part);
+
+    const parsed = parseJsonPath(part);
+
+    if (!parsed.ok) {
+      return { error: parsed.error, paths: EMPTY_FALLBACK_PATHS };
+    }
+  }
+
+  return { error: undefined, paths: parts };
 };
 
 interface ValidatedWebhookSubmission {
@@ -651,15 +910,137 @@ const validateOptionalJsonPath = (
   return { error: undefined, path: trimmed };
 };
 
+const validateEventAndDedupSubmission = (input: {
+  readonly configuredAuthHeader: string | null;
+  readonly deduplicationSource: IncomingWebhookValueSource;
+  readonly deduplicationValue: string;
+  readonly eventMode: EventRoutingMode;
+  readonly eventName: string;
+  readonly eventPropertyRows: readonly EventPropertyRow[];
+  readonly eventRuleRows: readonly EventRuleRow[];
+  readonly eventTypeSource: IncomingWebhookValueSource;
+  readonly eventTypeValue: string;
+}) => {
+  const errors: Pick<
+    WebhookFormErrors,
+    | "deduplication"
+    | "eventName"
+    | "eventProperties"
+    | "eventRules"
+    | "eventType"
+  > = {};
+
+  const dedupResult = validateSourceTarget(
+    input.deduplicationSource,
+    input.deduplicationValue,
+    input.configuredAuthHeader
+  );
+
+  if (dedupResult.error !== undefined) {
+    errors.deduplication = dedupResult.error;
+  }
+
+  let deduplication: IncomingWebhookDeduplication | null = null;
+
+  if (dedupResult.value !== null) {
+    deduplication =
+      input.deduplicationSource === "body"
+        ? { path: dedupResult.value, source: "body" }
+        : { header: dedupResult.value, source: "header" };
+  }
+
+  if (input.eventMode === "single") {
+    const eventResult = validateEventMapping(
+      input.eventName,
+      input.eventPropertyRows
+    );
+
+    if (eventResult.eventNameError !== undefined) {
+      errors.eventName = eventResult.eventNameError;
+    }
+
+    if (Object.keys(eventResult.eventPropErrors).length > 0) {
+      errors.eventProperties = eventResult.eventPropErrors;
+    }
+
+    return {
+      deduplication,
+      errors,
+      eventRouting: null,
+      singleEvent: eventResult.event,
+    };
+  }
+
+  const eventTypeResult = validateSourceTarget(
+    input.eventTypeSource,
+    input.eventTypeValue,
+    input.configuredAuthHeader,
+    input.eventTypeSource === "body"
+      ? "Enter the JSON path for the incoming event type."
+      : "Enter the HTTP header name for the incoming event type."
+  );
+
+  if (eventTypeResult.error !== undefined) {
+    errors.eventType = eventTypeResult.error;
+  }
+
+  const { ruleErrors, rules } = validateEventRuleRows(input.eventRuleRows);
+
+  if (Object.keys(ruleErrors).length > 0) {
+    errors.eventRules = ruleErrors;
+  }
+
+  const { eventPropErrors, eventPropMap } = validateEventPropertyRows(
+    input.eventPropertyRows
+  );
+
+  if (Object.keys(eventPropErrors).length > 0) {
+    errors.eventProperties = eventPropErrors;
+  }
+
+  let eventRouting: IncomingWebhookEventRouting | null = null;
+
+  if (eventTypeResult.value !== null) {
+    eventRouting =
+      input.eventTypeSource === "body"
+        ? {
+            path: eventTypeResult.value,
+            properties: eventPropMap,
+            rules,
+            source: "body",
+          }
+        : {
+            header: eventTypeResult.value,
+            properties: eventPropMap,
+            rules,
+            source: "header",
+          };
+  }
+
+  return {
+    deduplication,
+    errors,
+    eventRouting,
+    singleEvent: null,
+  };
+};
+
 const validateWebhookSubmission = (input: {
   readonly authHeader: string;
   readonly authMode: IncomingWebhookAuthMode;
   readonly customFieldRows: readonly CustomFieldRow[];
+  readonly deduplicationSource: IncomingWebhookValueSource;
+  readonly deduplicationValue: string;
   readonly dynamicTagPath: string;
   readonly emailPath: string;
   readonly enabled: boolean;
+  readonly eventMode: EventRoutingMode;
   readonly eventName: string;
   readonly eventPropertyRows: readonly EventPropertyRow[];
+  readonly eventRuleRows: readonly EventRuleRow[];
+  readonly eventTypeSource: IncomingWebhookValueSource;
+  readonly eventTypeValue: string;
+  readonly fallbackEmailPathsText: string;
   readonly listId: string;
   readonly lists: readonly List[];
   readonly name: string;
@@ -687,6 +1068,14 @@ const validateWebhookSubmission = (input: {
     nextErrors.emailPath = emailResult.error;
   }
 
+  const fallbackResult = validateFallbackEmailPathsInput(
+    input.fallbackEmailPathsText
+  );
+
+  if (fallbackResult.error !== undefined) {
+    nextErrors.fallbackEmailPaths = fallbackResult.error;
+  }
+
   const { customFieldErrors, customFieldMap } = validateCustomFieldRows(
     input.customFieldRows
   );
@@ -701,18 +1090,19 @@ const validateWebhookSubmission = (input: {
     nextErrors.dynamicTagPath = dynamicTagResult.error;
   }
 
-  const eventResult = validateEventMapping(
-    input.eventName,
-    input.eventPropertyRows
-  );
+  const eventAndDedup = validateEventAndDedupSubmission({
+    configuredAuthHeader: headerResult.header,
+    deduplicationSource: input.deduplicationSource,
+    deduplicationValue: input.deduplicationValue,
+    eventMode: input.eventMode,
+    eventName: input.eventName,
+    eventPropertyRows: input.eventPropertyRows,
+    eventRuleRows: input.eventRuleRows,
+    eventTypeSource: input.eventTypeSource,
+    eventTypeValue: input.eventTypeValue,
+  });
 
-  if (eventResult.eventNameError !== undefined) {
-    nextErrors.eventName = eventResult.eventNameError;
-  }
-
-  if (Object.keys(eventResult.eventPropErrors).length > 0) {
-    nextErrors.eventProperties = eventResult.eventPropErrors;
-  }
+  Object.assign(nextErrors, eventAndDedup.errors);
 
   if (countErrors(nextErrors) > 0 || !nameResult.ok) {
     return { errors: nextErrors, ok: false } satisfies WebhookValidationResult;
@@ -731,9 +1121,12 @@ const validateWebhookSubmission = (input: {
       enabled: emailResult.path === null ? false : input.enabled,
       mapping: {
         customFields: customFieldMap,
+        deduplication: eventAndDedup.deduplication,
         dynamicTagPath: dynamicTagResult.path,
         emailPath: emailResult.path,
-        event: eventResult.event,
+        event: eventAndDedup.singleEvent,
+        eventRouting: eventAndDedup.eventRouting,
+        fallbackEmailPaths: fallbackResult.paths,
         listId: resolvedListId,
         tagIds: input.selectedTagIds,
       },
@@ -840,54 +1233,25 @@ const ConnectionSection = ({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
-        <div className="flex flex-col gap-1.5">
-          <LabeledSelect
-            className="w-full"
-            items={WEBHOOK_AUTH_MODE_SELECT_ITEMS}
-            label="Signature preset"
-            onValueChange={(value) => {
-              if (Predicate.isString(value)) {
-                onAuthModeChange(decodeAuthMode(value));
-              }
-            }}
-            touchTall
-            value={authMode}
-          >
-            {INCOMING_WEBHOOK_AUTH_MODES.map((mode) => (
-              <LabeledSelect.Option key={mode} value={mode}>
-                {WEBHOOK_AUTH_MODE_SELECT_ITEMS[mode]}
-              </LabeledSelect.Option>
-            ))}
-          </LabeledSelect>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-kumo-strong">
-            Signing secret
-          </span>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="flex h-9 min-w-0 items-center gap-2 rounded-lg bg-kumo-recessed px-3 text-sm text-kumo-subtle ring ring-kumo-hairline max-sm:h-11 sm:flex-1 pointer-coarse:h-11">
-              <LockSimpleIcon
-                aria-hidden="true"
-                className="size-3.5 shrink-0"
-              />
-              <span aria-hidden="true" className="truncate font-mono">
-                ••••••••••••
-              </span>
-              <span className="sr-only">Signing secret set</span>
-            </div>
-            <Button
-              className="shrink-0 whitespace-nowrap max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
-              onClick={onRotateClick}
-              ref={rotateButtonRef}
-              type="button"
-              variant="secondary"
-            >
-              Rotate secret
-            </Button>
-          </div>
-        </div>
+      <div className="flex flex-col gap-1.5">
+        <LabeledSelect
+          className="w-full"
+          items={WEBHOOK_AUTH_MODE_SELECT_ITEMS}
+          label="Signature preset"
+          onValueChange={(value) => {
+            if (Predicate.isString(value)) {
+              onAuthModeChange(decodeAuthMode(value));
+            }
+          }}
+          touchTall
+          value={authMode}
+        >
+          {INCOMING_WEBHOOK_AUTH_MODES.map((mode) => (
+            <LabeledSelect.Option key={mode} value={mode}>
+              {WEBHOOK_AUTH_MODE_SELECT_ITEMS[mode]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
       </div>
 
       {supportsCustomAuthHeader(authMode) ? (
@@ -930,6 +1294,30 @@ const ConnectionSection = ({
           )}
         </div>
       ) : null}
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-kumo-strong">
+          Signing secret
+        </span>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex h-9 min-w-0 items-center gap-2 rounded-lg bg-kumo-recessed px-3 text-sm text-kumo-subtle ring ring-kumo-hairline max-sm:h-11 sm:flex-1 pointer-coarse:h-11">
+            <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            <span aria-hidden="true" className="truncate font-mono">
+              ••••••••••••••••••••••••••••
+            </span>
+            <span className="sr-only">Signing secret set</span>
+          </div>
+          <Button
+            className="shrink-0 whitespace-nowrap max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+            onClick={onRotateClick}
+            ref={rotateButtonRef}
+            type="button"
+            variant="secondary"
+          >
+            Rotate secret
+          </Button>
+        </div>
+      </div>
 
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2.5">
@@ -1130,9 +1518,13 @@ const ContactFieldsSection = ({
   emailPath,
   emailPathError,
   emailPathRef,
+  fallbackEmailPathsError,
+  fallbackEmailPathsRef,
+  fallbackEmailPathsText,
   hasSamples,
   onAddCustomField,
   onEmailPathChange,
+  onFallbackEmailPathsChange,
   onOpenPicker,
   onRegisterCustomFieldPathRef,
   onRegisterCustomFieldTriggerRef,
@@ -1149,9 +1541,13 @@ const ContactFieldsSection = ({
   readonly emailPath: string;
   readonly emailPathError: string | undefined;
   readonly emailPathRef: React.RefObject<HTMLInputElement | null>;
+  readonly fallbackEmailPathsError: string | undefined;
+  readonly fallbackEmailPathsRef: React.RefObject<HTMLInputElement | null>;
+  readonly fallbackEmailPathsText: string;
   readonly hasSamples: boolean;
   readonly onAddCustomField: () => void;
   readonly onEmailPathChange: (value: string) => void;
+  readonly onFallbackEmailPathsChange: (value: string) => void;
   readonly onOpenPicker: (
     trigger: HTMLElement | null,
     target: PickerTarget
@@ -1172,6 +1568,8 @@ const ContactFieldsSection = ({
 }) => {
   const emailPathId = useId();
   const emailPathErrorId = `${emailPathId}-error`;
+  const fallbackId = useId();
+  const fallbackErrorId = `${fallbackId}-error`;
 
   const fieldOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -1191,8 +1589,8 @@ const ContactFieldsSection = ({
 
   return (
     <SettingsSection
-      about="Choose which JSON paths populate the contact email and custom fields."
-      title="Contact fields"
+      about="Choose the primary and fallback JSON paths used to match or create the contact."
+      title="Contact email"
     >
       <div className="flex flex-col gap-1.5">
         <label
@@ -1211,7 +1609,7 @@ const ContactFieldsSection = ({
             className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${emailPathError ? "!ring-kumo-danger" : ""}`}
             id={emailPathId}
             onChange={(event) => onEmailPathChange(event.target.value)}
-            placeholder="form_response.answers[0].email"
+            placeholder="data.customer.email"
             ref={emailPathRef}
             spellCheck={false}
             value={emailPath}
@@ -1246,6 +1644,47 @@ const ContactFieldsSection = ({
             sample={activeSample}
             sampleIndex={activeSampleIndex}
           />
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline gap-1.5">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={fallbackId}
+            id={`${fallbackId}-label`}
+          >
+            Fallback email paths
+          </label>
+          <span className="text-sm text-kumo-subtle">(optional)</span>
+        </div>
+        <Input
+          aria-describedby={
+            fallbackEmailPathsError ? fallbackErrorId : undefined
+          }
+          aria-invalid={fallbackEmailPathsError ? true : undefined}
+          aria-labelledby={`${fallbackId}-label`}
+          autoComplete="off"
+          className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${fallbackEmailPathsError ? "!ring-kumo-danger" : ""}`}
+          id={fallbackId}
+          onChange={(event) => onFallbackEmailPathsChange(event.target.value)}
+          placeholder="data.billing_details.email"
+          ref={fallbackEmailPathsRef}
+          spellCheck={false}
+          value={fallbackEmailPathsText}
+        />
+        {fallbackEmailPathsError ? (
+          <p
+            className="text-sm text-kumo-danger"
+            id={fallbackErrorId}
+            role="alert"
+          >
+            {fallbackEmailPathsError}
+          </p>
+        ) : (
+          <p className="text-sm text-kumo-subtle">
+            Checked in order if the primary email path is missing or null.
+          </p>
         )}
       </div>
 
@@ -1579,40 +2018,34 @@ const ListAndTagsSection = ({
   );
 };
 
-const EventSection = ({
+const EventPropertiesEditor = ({
   activeSample,
   activeSampleIndex,
   eventName,
   eventNameError,
-  eventNameRef,
+  eventNameId,
   eventPropertyErrors,
   eventPropertyRows,
   hasSamples,
-  isSaving,
   onAddProperty,
-  onCancel,
-  onEventNameChange,
   onOpenPicker,
   onRegisterPropertyKeyRef,
   onRegisterPropertyPathRef,
   onRemoveProperty,
   onUpdateProperty,
-  totalErrorCount,
+  showCreateAutomationLink,
 }: {
   readonly activeSample: IncomingWebhookSample | undefined;
   readonly activeSampleIndex: number;
   readonly eventName: string;
   readonly eventNameError: string | undefined;
-  readonly eventNameRef: React.RefObject<HTMLInputElement | null>;
+  readonly eventNameId: string;
   readonly eventPropertyErrors:
     | Readonly<Record<string, EventPropertyRowError>>
     | undefined;
   readonly eventPropertyRows: readonly EventPropertyRow[];
   readonly hasSamples: boolean;
-  readonly isSaving: boolean;
   readonly onAddProperty: () => void;
-  readonly onCancel: () => void;
-  readonly onEventNameChange: (value: string) => void;
   readonly onOpenPicker: (
     trigger: HTMLElement | null,
     target: PickerTarget
@@ -1630,195 +2063,653 @@ const EventSection = ({
     id: string,
     patch: { readonly key?: string; readonly path?: string }
   ) => void;
-  readonly totalErrorCount: number;
+  readonly showCreateAutomationLink: boolean;
+}) => (
+  <>
+    {eventPropertyRows.map((row, index) => {
+      const rowError = eventPropertyErrors?.[row.id];
+      const keyError = rowError?.field === "key";
+      const pathError = rowError?.field === "path";
+      const rowErrorId = `${eventNameId}-ep-${row.id}-error`;
+
+      return (
+        <div
+          className="grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-start"
+          key={row.id}
+        >
+          <div className="flex min-w-0 flex-col gap-1">
+            <Input
+              aria-describedby={keyError ? rowErrorId : undefined}
+              aria-invalid={keyError ? true : undefined}
+              aria-label={`Event property name ${index + 1}`}
+              autoComplete="off"
+              className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${keyError ? "!ring-kumo-danger" : ""}`}
+              onChange={(event) =>
+                onUpdateProperty(row.id, { key: event.target.value })
+              }
+              placeholder="monthly_kg"
+              ref={(node) => onRegisterPropertyKeyRef(row.id, node)}
+              spellCheck={false}
+              value={row.key}
+            />
+            {keyError ? (
+              <p
+                className="text-sm text-kumo-danger"
+                id={rowErrorId}
+                role="alert"
+              >
+                {rowError.message}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex items-stretch gap-2">
+              <Input
+                aria-describedby={pathError ? rowErrorId : undefined}
+                aria-invalid={pathError ? true : undefined}
+                aria-label={`Path for ${row.key || `event property ${index + 1}`}`}
+                autoComplete="off"
+                className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${pathError ? "!ring-kumo-danger" : ""}`}
+                onChange={(event) =>
+                  onUpdateProperty(row.id, { path: event.target.value })
+                }
+                placeholder="form_response.answers[4].number"
+                ref={(node) => onRegisterPropertyPathRef(row.id, node)}
+                spellCheck={false}
+                value={row.path}
+              />
+              <Button
+                className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
+                disabled={!hasSamples}
+                onClick={(event) =>
+                  onOpenPicker(event.currentTarget, {
+                    currentPath: row.path,
+                    label: row.key || `Event property ${index + 1}`,
+                    onPick: (path) => onUpdateProperty(row.id, { path }),
+                  })
+                }
+                type="button"
+                variant="secondary"
+              >
+                Browse
+              </Button>
+            </div>
+            {pathError ? (
+              <p
+                className="text-sm text-kumo-danger"
+                id={rowErrorId}
+                role="alert"
+              >
+                {rowError.message}
+              </p>
+            ) : (
+              <PathPreviewLine
+                path={row.path}
+                sample={activeSample}
+                sampleIndex={activeSampleIndex}
+              />
+            )}
+          </div>
+          <Button
+            aria-label={`Remove ${row.key || `event property ${index + 1}`}`}
+            className="size-9.5 shrink-0 justify-center justify-self-end px-0 max-sm:size-11.5 pointer-coarse:size-11.5"
+            onClick={() => onRemoveProperty(row.id)}
+            type="button"
+            variant="ghost"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </Button>
+        </div>
+      );
+    })}
+
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        disabled={eventPropertyRows.length >= MAX_EVENT_PROPERTY_KEYS}
+        onClick={onAddProperty}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        <PlusIcon aria-hidden="true" className="size-4" />
+        Add property
+      </Button>
+      {showCreateAutomationLink &&
+      eventNameError === undefined &&
+      validateIncomingWebhookEventName(eventName.trim()).ok ? (
+        <LinkButton
+          href={`/automations?event=${encodeURIComponent(eventName.trim())}`}
+          size="sm"
+          variant="secondary"
+        >
+          Create automation for this event
+        </LinkButton>
+      ) : null}
+    </div>
+  </>
+);
+
+const SourceInputRow = ({
+  browseLabel,
+  error,
+  hasSamples,
+  helper,
+  inputId,
+  inputPlaceholder,
+  inputRef,
+  label,
+  onOpenPicker,
+  onSourceChange,
+  onValueChange,
+  optional = false,
+  source,
+  sourceAriaLabel,
+  value,
+}: {
+  readonly browseLabel?: string;
+  readonly error: string | undefined;
+  readonly hasSamples?: boolean;
+  readonly helper: string;
+  readonly inputId: string;
+  readonly inputPlaceholder: string;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly label: string;
+  readonly onOpenPicker?: (
+    trigger: HTMLElement | null,
+    target: PickerTarget
+  ) => void;
+  readonly onSourceChange: (source: IncomingWebhookValueSource) => void;
+  readonly onValueChange: (value: string) => void;
+  readonly optional?: boolean;
+  readonly source: IncomingWebhookValueSource;
+  readonly sourceAriaLabel: string;
+  readonly value: string;
+}) => {
+  const errorId = `${inputId}-error`;
+  const labelId = `${inputId}-label`;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={inputId}
+          id={labelId}
+        >
+          {label}
+        </label>
+        {optional ? (
+          <span className="text-sm text-kumo-subtle">(optional)</span>
+        ) : null}
+      </div>
+      <div className="flex items-stretch gap-2">
+        <div className="w-28 shrink-0">
+          <LabeledSelect
+            aria-label={sourceAriaLabel}
+            className="w-full"
+            items={VALUE_SOURCE_SELECT_ITEMS}
+            onValueChange={(next) => {
+              if (next === "body" || next === "header") {
+                onSourceChange(next);
+              }
+            }}
+            touchTall
+            value={source}
+          >
+            <LabeledSelect.Option value="body">Body</LabeledSelect.Option>
+            <LabeledSelect.Option value="header">Header</LabeledSelect.Option>
+          </LabeledSelect>
+        </div>
+        <Input
+          aria-describedby={error ? errorId : undefined}
+          aria-invalid={error ? true : undefined}
+          aria-labelledby={labelId}
+          autoComplete="off"
+          className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${error ? "!ring-kumo-danger" : ""}`}
+          id={inputId}
+          onChange={(event) => onValueChange(event.target.value)}
+          placeholder={inputPlaceholder}
+          ref={inputRef}
+          spellCheck={false}
+          value={value}
+        />
+        {source === "body" &&
+        browseLabel !== undefined &&
+        onOpenPicker !== undefined &&
+        hasSamples ? (
+          <Button
+            className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
+            onClick={(event) =>
+              onOpenPicker(event.currentTarget, {
+                currentPath: value,
+                label: browseLabel,
+                onPick: onValueChange,
+              })
+            }
+            type="button"
+            variant="secondary"
+          >
+            Browse
+          </Button>
+        ) : null}
+      </div>
+      {error ? (
+        <p className="text-sm text-kumo-danger" id={errorId} role="alert">
+          {error}
+        </p>
+      ) : (
+        <p className="text-sm text-kumo-subtle">{helper}</p>
+      )}
+    </div>
+  );
+};
+
+const EventRoutingSection = ({
+  activeSample,
+  activeSampleIndex,
+  deduplicationError,
+  deduplicationRef,
+  deduplicationSource,
+  deduplicationValue,
+  eventMode,
+  eventName,
+  eventNameError,
+  eventNameRef,
+  eventPropertyErrors,
+  eventPropertyRows,
+  eventRuleErrors,
+  eventRuleRows,
+  eventTypeError,
+  eventTypeRef,
+  eventTypeSource,
+  eventTypeValue,
+  hasSamples,
+  onAddProperty,
+  onAddRule,
+  onDeduplicationSourceChange,
+  onDeduplicationValueChange,
+  onEventModeChange,
+  onEventNameChange,
+  onEventTypeSourceChange,
+  onEventTypeValueChange,
+  onOpenPicker,
+  onRegisterPropertyKeyRef,
+  onRegisterPropertyPathRef,
+  onRegisterRuleIncomingRef,
+  onRegisterRuleMailquiltRef,
+  onRemoveProperty,
+  onRemoveRule,
+  onUpdateProperty,
+  onUpdateRule,
+}: {
+  readonly activeSample: IncomingWebhookSample | undefined;
+  readonly activeSampleIndex: number;
+  readonly deduplicationError: string | undefined;
+  readonly deduplicationRef: React.RefObject<HTMLInputElement | null>;
+  readonly deduplicationSource: IncomingWebhookValueSource;
+  readonly deduplicationValue: string;
+  readonly eventMode: EventRoutingMode;
+  readonly eventName: string;
+  readonly eventNameError: string | undefined;
+  readonly eventNameRef: React.RefObject<HTMLInputElement | null>;
+  readonly eventPropertyErrors:
+    | Readonly<Record<string, EventPropertyRowError>>
+    | undefined;
+  readonly eventPropertyRows: readonly EventPropertyRow[];
+  readonly eventRuleErrors:
+    | Readonly<Record<string, EventRuleRowError>>
+    | undefined;
+  readonly eventRuleRows: readonly EventRuleRow[];
+  readonly eventTypeError: string | undefined;
+  readonly eventTypeRef: React.RefObject<HTMLInputElement | null>;
+  readonly eventTypeSource: IncomingWebhookValueSource;
+  readonly eventTypeValue: string;
+  readonly hasSamples: boolean;
+  readonly onAddProperty: () => void;
+  readonly onAddRule: () => void;
+  readonly onDeduplicationSourceChange: (
+    source: IncomingWebhookValueSource
+  ) => void;
+  readonly onDeduplicationValueChange: (value: string) => void;
+  readonly onEventModeChange: (mode: EventRoutingMode) => void;
+  readonly onEventNameChange: (value: string) => void;
+  readonly onEventTypeSourceChange: (
+    source: IncomingWebhookValueSource
+  ) => void;
+  readonly onEventTypeValueChange: (value: string) => void;
+  readonly onOpenPicker: (
+    trigger: HTMLElement | null,
+    target: PickerTarget
+  ) => void;
+  readonly onRegisterPropertyKeyRef: (
+    id: string,
+    node: HTMLInputElement | null
+  ) => void;
+  readonly onRegisterPropertyPathRef: (
+    id: string,
+    node: HTMLInputElement | null
+  ) => void;
+  readonly onRegisterRuleIncomingRef: (
+    id: string,
+    node: HTMLInputElement | null
+  ) => void;
+  readonly onRegisterRuleMailquiltRef: (
+    id: string,
+    node: HTMLInputElement | null
+  ) => void;
+  readonly onRemoveProperty: (id: string) => void;
+  readonly onRemoveRule: (id: string) => void;
+  readonly onUpdateProperty: (
+    id: string,
+    patch: { readonly key?: string; readonly path?: string }
+  ) => void;
+  readonly onUpdateRule: (
+    id: string,
+    patch: {
+      readonly incomingEvent?: string;
+      readonly mailquiltEvent?: string;
+    }
+  ) => void;
 }) => {
   const eventNameId = useId();
   const eventNameErrorId = `${eventNameId}-error`;
+  const eventTypeId = useId();
+  const dedupId = useId();
 
   return (
     <SettingsSection
-      about="Record an event with optional mapped properties for each webhook call."
-      footer={
-        <>
-          {totalErrorCount > 0 ? (
-            <p className="mr-auto text-sm text-kumo-danger">
-              Fix {totalErrorCount} {totalErrorCount === 1 ? "field" : "fields"}{" "}
-              to save webhook.
-            </p>
-          ) : null}
-          <Button onClick={onCancel} type="button" variant="secondary">
-            Cancel
-          </Button>
-          <BusyButton
-            busy={isSaving}
-            busyLabel="Saving…"
-            type="submit"
-            variant="primary"
-          >
-            Save webhook
-          </BusyButton>
-        </>
-      }
-      title="Event"
+      about="Map incoming events from JSON body paths or HTTP headers and deduplicate retries."
+      title="Event routing"
     >
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <label
-            className="text-sm font-medium text-kumo-strong"
-            htmlFor={eventNameId}
-            id={`${eventNameId}-label`}
-          >
-            Event name
-          </label>
-          <span className="text-xs text-kumo-subtle">Optional</span>
-        </div>
-        <Input
-          aria-describedby={eventNameError ? eventNameErrorId : undefined}
-          aria-invalid={eventNameError ? true : undefined}
-          aria-labelledby={`${eventNameId}-label`}
-          autoComplete="off"
-          className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${eventNameError ? "!ring-kumo-danger" : ""}`}
-          id={eventNameId}
-          onChange={(event) => onEventNameChange(event.target.value)}
-          placeholder="waitlist_submitted"
-          ref={eventNameRef}
-          spellCheck={false}
-          value={eventName}
+      <div className="-m-px w-fit max-w-[calc(100%+2px)] self-start p-px">
+        <Tabs
+          onValueChange={(next) => {
+            if (next === "single" || next === "route") {
+              onEventModeChange(next);
+            }
+          }}
+          tabs={EVENT_MODE_TABS}
+          value={eventMode}
         />
-        {eventNameError ? (
-          <p
-            className="text-sm text-kumo-danger"
-            id={eventNameErrorId}
-            role="alert"
-          >
-            {eventNameError}
-          </p>
-        ) : null}
       </div>
 
-      {eventName.trim().length > 0 ? (
+      {eventMode === "single" ? (
         <>
-          {eventPropertyRows.map((row, index) => {
-            const rowError = eventPropertyErrors?.[row.id];
-            const keyError = rowError?.field === "key";
-            const pathError = rowError?.field === "path";
-            const rowErrorId = `${eventNameId}-ep-${row.id}-error`;
-
-            return (
-              <div
-                className="grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-start"
-                key={row.id}
+          <div className="flex flex-col gap-1.5">
+            <label
+              className="text-sm font-medium text-kumo-strong"
+              htmlFor={eventNameId}
+              id={`${eventNameId}-label`}
+            >
+              Event name
+            </label>
+            <Input
+              aria-describedby={eventNameError ? eventNameErrorId : undefined}
+              aria-invalid={eventNameError ? true : undefined}
+              aria-labelledby={`${eventNameId}-label`}
+              autoComplete="off"
+              className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${eventNameError ? "!ring-kumo-danger" : ""}`}
+              id={eventNameId}
+              onChange={(event) => onEventNameChange(event.target.value)}
+              placeholder="subscription_created"
+              ref={eventNameRef}
+              spellCheck={false}
+              value={eventName}
+            />
+            {eventNameError ? (
+              <p
+                className="text-sm text-kumo-danger"
+                id={eventNameErrorId}
+                role="alert"
               >
-                <div className="flex min-w-0 flex-col gap-1">
-                  <Input
-                    aria-describedby={keyError ? rowErrorId : undefined}
-                    aria-invalid={keyError ? true : undefined}
-                    aria-label={`Event property name ${index + 1}`}
-                    autoComplete="off"
-                    className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${keyError ? "!ring-kumo-danger" : ""}`}
-                    onChange={(event) =>
-                      onUpdateProperty(row.id, { key: event.target.value })
-                    }
-                    placeholder="monthly_kg"
-                    ref={(node) => onRegisterPropertyKeyRef(row.id, node)}
-                    spellCheck={false}
-                    value={row.key}
-                  />
-                  {keyError ? (
-                    <p
-                      className="text-sm text-kumo-danger"
-                      id={rowErrorId}
-                      role="alert"
-                    >
-                      {rowError.message}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex items-stretch gap-2">
-                    <Input
-                      aria-describedby={pathError ? rowErrorId : undefined}
-                      aria-invalid={pathError ? true : undefined}
-                      aria-label={`Path for ${row.key || `event property ${index + 1}`}`}
-                      autoComplete="off"
-                      className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${pathError ? "!ring-kumo-danger" : ""}`}
-                      onChange={(event) =>
-                        onUpdateProperty(row.id, { path: event.target.value })
-                      }
-                      placeholder="form_response.answers[4].number"
-                      ref={(node) => onRegisterPropertyPathRef(row.id, node)}
-                      spellCheck={false}
-                      value={row.path}
-                    />
-                    <Button
-                      className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
-                      disabled={!hasSamples}
-                      onClick={(event) =>
-                        onOpenPicker(event.currentTarget, {
-                          currentPath: row.path,
-                          label: row.key || `Event property ${index + 1}`,
-                          onPick: (path) => onUpdateProperty(row.id, { path }),
-                        })
-                      }
-                      type="button"
-                      variant="secondary"
-                    >
-                      Browse
-                    </Button>
-                  </div>
-                  {pathError ? (
-                    <p
-                      className="text-sm text-kumo-danger"
-                      id={rowErrorId}
-                      role="alert"
-                    >
-                      {rowError.message}
-                    </p>
-                  ) : (
-                    <PathPreviewLine
-                      path={row.path}
-                      sample={activeSample}
-                      sampleIndex={activeSampleIndex}
-                    />
-                  )}
-                </div>
-                <Button
-                  aria-label={`Remove ${row.key || `event property ${index + 1}`}`}
-                  className="size-9.5 shrink-0 justify-center justify-self-end px-0 max-sm:size-11.5 pointer-coarse:size-11.5"
-                  onClick={() => onRemoveProperty(row.id)}
-                  type="button"
-                  variant="ghost"
-                >
-                  <XIcon aria-hidden="true" className="size-4" />
-                </Button>
-              </div>
-            );
-          })}
+                {eventNameError}
+              </p>
+            ) : (
+              <p className="text-sm text-kumo-subtle">
+                Every verified delivery records this event name for triggering
+                Automations.
+              </p>
+            )}
+          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <SourceInputRow
+            browseLabel="Deduplication ID"
+            error={deduplicationError}
+            hasSamples={hasSamples}
+            helper="Read from a header like webhook-id or X-GitHub-Delivery, or a JSON body path."
+            inputId={dedupId}
+            inputPlaceholder={
+              deduplicationSource === "header" ? "webhook-id" : "id"
+            }
+            inputRef={deduplicationRef}
+            label="Deduplication ID"
+            onOpenPicker={onOpenPicker}
+            onSourceChange={onDeduplicationSourceChange}
+            onValueChange={onDeduplicationValueChange}
+            optional
+            source={deduplicationSource}
+            sourceAriaLabel="Deduplication ID source"
+            value={deduplicationValue}
+          />
+
+          {eventName.trim().length > 0 ? (
+            <EventPropertiesEditor
+              activeSample={activeSample}
+              activeSampleIndex={activeSampleIndex}
+              eventName={eventName}
+              eventNameError={eventNameError}
+              eventNameId={eventNameId}
+              eventPropertyErrors={eventPropertyErrors}
+              eventPropertyRows={eventPropertyRows}
+              hasSamples={hasSamples}
+              onAddProperty={onAddProperty}
+              onOpenPicker={onOpenPicker}
+              onRegisterPropertyKeyRef={onRegisterPropertyKeyRef}
+              onRegisterPropertyPathRef={onRegisterPropertyPathRef}
+              onRemoveProperty={onRemoveProperty}
+              onUpdateProperty={onUpdateProperty}
+              showCreateAutomationLink
+            />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <SourceInputRow
+            browseLabel="Event type"
+            error={eventTypeError}
+            hasSamples={hasSamples}
+            helper="Read from a JSON path or an HTTP header such as X-GitHub-Event."
+            inputId={eventTypeId}
+            inputPlaceholder={
+              eventTypeSource === "header" ? "X-GitHub-Event" : "event_type"
+            }
+            inputRef={eventTypeRef}
+            label="Event type"
+            onOpenPicker={onOpenPicker}
+            onSourceChange={onEventTypeSourceChange}
+            onValueChange={onEventTypeValueChange}
+            source={eventTypeSource}
+            sourceAriaLabel="Event type source"
+            value={eventTypeValue}
+          />
+
+          <SourceInputRow
+            browseLabel="Deduplication ID"
+            error={deduplicationError}
+            hasSamples={hasSamples}
+            helper="Read from a header like webhook-id or X-GitHub-Delivery, or a JSON body path."
+            inputId={dedupId}
+            inputPlaceholder={
+              deduplicationSource === "header" ? "webhook-id" : "id"
+            }
+            inputRef={deduplicationRef}
+            label="Deduplication ID"
+            onOpenPicker={onOpenPicker}
+            onSourceChange={onDeduplicationSourceChange}
+            onValueChange={onDeduplicationValueChange}
+            optional
+            source={deduplicationSource}
+            sourceAriaLabel="Deduplication ID source"
+            value={deduplicationValue}
+          />
+
+          {eventRuleRows.length > 0 ? (
+            <div className="overflow-hidden rounded-lg border border-kumo-line bg-kumo-base">
+              <div className="hidden border-b border-kumo-hairline bg-kumo-elevated px-3 py-2 text-xs font-medium text-kumo-subtle sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_2.25rem] sm:gap-2">
+                <span>Incoming event</span>
+                <span>Mailquilt event</span>
+                <span className="sr-only">Remove rule</span>
+              </div>
+              <div className="divide-y divide-kumo-hairline">
+                {eventRuleRows.map((row, index) => {
+                  const rowError = eventRuleErrors?.[row.id];
+                  const incomingError = rowError?.field === "incomingEvent";
+                  const mailquiltError = rowError?.field === "mailquiltEvent";
+                  const rowErrorId = `${eventTypeId}-rule-${row.id}-error`;
+
+                  return (
+                    <div
+                      className="flex items-center gap-2 px-3 py-2.5 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_2.25rem] sm:items-start"
+                      key={row.id}
+                    >
+                      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:contents">
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <span className="text-xs font-medium text-kumo-subtle sm:hidden">
+                            Incoming event
+                          </span>
+                          <Input
+                            aria-describedby={
+                              incomingError ? rowErrorId : undefined
+                            }
+                            aria-invalid={incomingError ? true : undefined}
+                            aria-label={`Incoming event ${index + 1}`}
+                            autoComplete="off"
+                            className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${incomingError ? "!ring-kumo-danger" : ""}`}
+                            onChange={(event) =>
+                              onUpdateRule(row.id, {
+                                incomingEvent: event.target.value,
+                              })
+                            }
+                            placeholder="invoice.payment_failed"
+                            ref={(node) =>
+                              onRegisterRuleIncomingRef(row.id, node)
+                            }
+                            spellCheck={false}
+                            value={row.incomingEvent}
+                          />
+                          {incomingError ? (
+                            <p
+                              className="text-sm text-kumo-danger"
+                              id={rowErrorId}
+                              role="alert"
+                            >
+                              {rowError.message}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <span className="text-xs font-medium text-kumo-subtle sm:hidden">
+                            Mailquilt event
+                          </span>
+                          <Input
+                            aria-describedby={
+                              mailquiltError ? rowErrorId : undefined
+                            }
+                            aria-invalid={mailquiltError ? true : undefined}
+                            aria-label={`Mailquilt event ${index + 1}`}
+                            autoComplete="off"
+                            className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${mailquiltError ? "!ring-kumo-danger" : ""}`}
+                            onChange={(event) =>
+                              onUpdateRule(row.id, {
+                                mailquiltEvent: event.target.value,
+                              })
+                            }
+                            placeholder="payment_failed"
+                            ref={(node) =>
+                              onRegisterRuleMailquiltRef(row.id, node)
+                            }
+                            spellCheck={false}
+                            value={row.mailquiltEvent}
+                          />
+                          {mailquiltError ? (
+                            <p
+                              className="text-sm text-kumo-danger"
+                              id={rowErrorId}
+                              role="alert"
+                            >
+                              {rowError.message}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <Button
+                        aria-label={`Remove event rule ${row.incomingEvent || index + 1}`}
+                        className="size-9.5 shrink-0 justify-center justify-self-end px-0 max-sm:size-11.5 pointer-coarse:size-11.5"
+                        onClick={() => onRemoveRule(row.id)}
+                        type="button"
+                        variant="ghost"
+                      >
+                        <XIcon aria-hidden="true" className="size-4" />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-kumo-subtle">
+              No routing rules yet. Add rules to map provider events to
+              Mailquilt event names and ignore everything else, or leave empty
+              to forward valid event names directly.
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
-              disabled={eventPropertyRows.length >= MAX_EVENT_PROPERTY_KEYS}
-              onClick={onAddProperty}
+              disabled={
+                eventRuleRows.length >= MAX_INCOMING_WEBHOOK_EVENT_RULES
+              }
+              onClick={onAddRule}
               size="sm"
               type="button"
               variant="secondary"
             >
               <PlusIcon aria-hidden="true" className="size-4" />
-              Add property
+              Add event rule
             </Button>
-            {eventNameError === undefined &&
-            validateIncomingWebhookEventName(eventName.trim()).ok ? (
-              <LinkButton
-                href={`/automations?event=${encodeURIComponent(eventName.trim())}`}
-                size="sm"
-                variant="secondary"
+            <p className="text-sm text-kumo-subtle">
+              Ready for lifecycle blueprints in{" "}
+              <Link
+                className="font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                to="/automations"
               >
-                Create automation for this event
-              </LinkButton>
-            ) : null}
+                Automations
+              </Link>
+              .
+            </p>
           </div>
+
+          <EventPropertiesEditor
+            activeSample={activeSample}
+            activeSampleIndex={activeSampleIndex}
+            eventName=""
+            eventNameError={undefined}
+            eventNameId={eventTypeId}
+            eventPropertyErrors={eventPropertyErrors}
+            eventPropertyRows={eventPropertyRows}
+            hasSamples={hasSamples}
+            onAddProperty={onAddProperty}
+            onOpenPicker={onOpenPicker}
+            onRegisterPropertyKeyRef={onRegisterPropertyKeyRef}
+            onRegisterPropertyPathRef={onRegisterPropertyPathRef}
+            onRemoveProperty={onRemoveProperty}
+            onUpdateProperty={onUpdateProperty}
+            showCreateAutomationLink={false}
+          />
         </>
-      ) : null}
+      )}
     </SettingsSection>
   );
 };
@@ -1827,11 +2718,18 @@ interface WebhookDraft {
   readonly authHeader: string;
   readonly authMode: IncomingWebhookAuthMode;
   readonly customFieldRows: readonly CustomFieldRow[];
+  readonly deduplicationSource: IncomingWebhookValueSource;
+  readonly deduplicationValue: string;
   readonly dynamicTagPath: string;
   readonly emailPath: string;
   readonly enabled: boolean;
+  readonly eventMode: EventRoutingMode;
   readonly eventName: string;
   readonly eventPropertyRows: readonly EventPropertyRow[];
+  readonly eventRuleRows: readonly EventRuleRow[];
+  readonly eventTypeSource: IncomingWebhookValueSource;
+  readonly eventTypeValue: string;
+  readonly fallbackEmailPathsText: string;
   readonly listId: string;
   readonly name: string;
   readonly selectedTagIds: readonly TagId[];
@@ -1845,14 +2743,24 @@ const snapshotOfWebhook = (values: WebhookDraft) =>
       row.fieldKey,
       row.path,
     ]),
+    deduplicationSource: values.deduplicationSource,
+    deduplicationValue: values.deduplicationValue,
     dynamicTagPath: values.dynamicTagPath,
     emailPath: values.emailPath,
     enabled: values.enabled,
+    eventMode: values.eventMode,
     eventName: values.eventName,
     eventPropertyRows: values.eventPropertyRows.map((row) => [
       row.key,
       row.path,
     ]),
+    eventRuleRows: values.eventRuleRows.map((row) => [
+      row.incomingEvent,
+      row.mailquiltEvent,
+    ]),
+    eventTypeSource: values.eventTypeSource,
+    eventTypeValue: values.eventTypeValue,
+    fallbackEmailPathsText: values.fallbackEmailPathsText,
     listId: values.listId,
     name: values.name,
     selectedTagIds: values.selectedTagIds,
@@ -1861,8 +2769,26 @@ const snapshotOfWebhook = (values: WebhookDraft) =>
 const areWebhookDraftsEqual = (left: WebhookDraft, right: WebhookDraft) =>
   snapshotOfWebhook(left) === snapshotOfWebhook(right);
 
-const draftFromWebhook = (webhook: IncomingWebhook) =>
-  ({
+const sourceTargetValue = (
+  target: IncomingWebhookDeduplication | IncomingWebhookEventRouting | null
+) => {
+  if (target === null) {
+    return "";
+  }
+
+  return target.source === "header" ? target.header : target.path;
+};
+
+const draftFromWebhook = (webhook: IncomingWebhook) => {
+  const routing = webhook.mapping.eventRouting;
+  const dedup = webhook.mapping.deduplication;
+
+  const propertySource =
+    routing === null
+      ? (webhook.mapping.event?.properties ?? {})
+      : routing.properties;
+
+  return {
     authHeader: webhook.authHeader ?? "",
     authMode: webhook.authMode,
     customFieldRows: Object.entries(webhook.mapping.customFields).map(
@@ -1872,21 +2798,33 @@ const draftFromWebhook = (webhook: IncomingWebhook) =>
         path,
       })
     ),
+    deduplicationSource: dedup?.source ?? "header",
+    deduplicationValue: sourceTargetValue(dedup),
     dynamicTagPath: webhook.mapping.dynamicTagPath ?? "",
     emailPath: webhook.mapping.emailPath ?? "",
     enabled: webhook.enabled,
+    eventMode: routing === null ? "single" : "route",
     eventName: webhook.mapping.event?.name ?? "",
-    eventPropertyRows: Object.entries(
-      webhook.mapping.event?.properties ?? {}
-    ).map(([key, path], idx) => ({
-      id: `ep-${idx}-${key}`,
-      key,
-      path,
+    eventPropertyRows: Object.entries(propertySource).map(
+      ([key, path], idx) => ({
+        id: `ep-${idx}-${key}`,
+        key,
+        path,
+      })
+    ),
+    eventRuleRows: (routing?.rules ?? []).map((rule, idx) => ({
+      id: `er-${idx}-${rule.incomingEvent}`,
+      incomingEvent: rule.incomingEvent,
+      mailquiltEvent: rule.mailquiltEvent,
     })),
+    eventTypeSource: routing?.source ?? "body",
+    eventTypeValue: sourceTargetValue(routing),
+    fallbackEmailPathsText: webhook.mapping.fallbackEmailPaths.join(", "),
     listId: webhook.mapping.listId ?? NO_LIST_VALUE,
     name: webhook.name,
     selectedTagIds: webhook.mapping.tagIds,
-  }) satisfies WebhookDraft;
+  } satisfies WebhookDraft;
+};
 
 const WebhookEditorForm = ({
   contactFields,
@@ -1920,12 +2858,17 @@ const WebhookEditorForm = ({
   const nameRef = useRef<HTMLInputElement>(null);
   const authHeaderRef = useRef<HTMLInputElement>(null);
   const emailPathRef = useRef<HTMLInputElement>(null);
+  const fallbackEmailPathsRef = useRef<HTMLInputElement>(null);
   const dynamicTagPathRef = useRef<HTMLInputElement>(null);
   const eventNameRef = useRef<HTMLInputElement>(null);
+  const eventTypeRef = useRef<HTMLInputElement>(null);
+  const deduplicationRef = useRef<HTMLInputElement>(null);
   const customFieldPathRefs = useRef(new Map<string, HTMLInputElement>());
   const customFieldTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
   const eventPropertyKeyRefs = useRef(new Map<string, HTMLInputElement>());
   const eventPropertyPathRefs = useRef(new Map<string, HTMLInputElement>());
+  const eventRuleIncomingRefs = useRef(new Map<string, HTMLInputElement>());
+  const eventRuleMailquiltRefs = useRef(new Map<string, HTMLInputElement>());
 
   const sourceDraft = useMemo(() => draftFromWebhook(webhook), [webhook]);
 
@@ -1941,11 +2884,18 @@ const WebhookEditorForm = ({
     authHeader,
     authMode,
     customFieldRows,
+    deduplicationSource,
+    deduplicationValue,
     dynamicTagPath,
     emailPath,
     enabled,
+    eventMode,
     eventName,
     eventPropertyRows,
+    eventRuleRows,
+    eventTypeSource,
+    eventTypeValue,
+    fallbackEmailPathsText,
     listId,
     name,
     selectedTagIds,
@@ -2004,6 +2954,26 @@ const WebhookEditorForm = ({
       map.set(emailPath.trim(), "Contact email");
     }
 
+    for (const part of fallbackEmailPathsText.split(",")) {
+      const trimmed = part.trim();
+
+      if (trimmed !== "" && !map.has(trimmed)) {
+        map.set(trimmed, "Fallback email");
+      }
+    }
+
+    if (
+      eventMode === "route" &&
+      eventTypeSource === "body" &&
+      eventTypeValue.trim() !== ""
+    ) {
+      map.set(eventTypeValue.trim(), "Event type");
+    }
+
+    if (deduplicationSource === "body" && deduplicationValue.trim() !== "") {
+      map.set(deduplicationValue.trim(), "Deduplication ID");
+    }
+
     for (const row of customFieldRows) {
       if (row.path.trim() !== "" && row.fieldKey !== "") {
         map.set(row.path.trim(), row.fieldKey);
@@ -2021,7 +2991,18 @@ const WebhookEditorForm = ({
     }
 
     return map;
-  }, [customFieldRows, dynamicTagPath, emailPath, eventPropertyRows]);
+  }, [
+    customFieldRows,
+    deduplicationSource,
+    deduplicationValue,
+    dynamicTagPath,
+    emailPath,
+    eventMode,
+    eventPropertyRows,
+    eventTypeSource,
+    eventTypeValue,
+    fallbackEmailPathsText,
+  ]);
 
   const tagsById = useMemo(
     () => new Map(tags.map((tag) => [tag.id, tag])),
@@ -2072,11 +3053,18 @@ const WebhookEditorForm = ({
       authHeader,
       authMode,
       customFieldRows,
+      deduplicationSource,
+      deduplicationValue,
       dynamicTagPath,
       emailPath,
       enabled,
+      eventMode,
       eventName,
       eventPropertyRows,
+      eventRuleRows,
+      eventTypeSource,
+      eventTypeValue,
+      fallbackEmailPathsText,
       listId,
       lists,
       name,
@@ -2090,12 +3078,18 @@ const WebhookEditorForm = ({
         customFieldPaths: customFieldPathRefs.current,
         customFieldRows,
         customFieldTriggers: customFieldTriggerRefs.current,
+        deduplicationInput: deduplicationRef.current,
         dynamicTagPath: dynamicTagPathRef.current,
         emailPath: emailPathRef.current,
         eventName: eventNameRef.current,
         eventPropertyKeys: eventPropertyKeyRefs.current,
         eventPropertyPaths: eventPropertyPathRefs.current,
         eventPropertyRows,
+        eventRuleIncoming: eventRuleIncomingRefs.current,
+        eventRuleMailquilt: eventRuleMailquiltRefs.current,
+        eventRuleRows,
+        eventTypeInput: eventTypeRef.current,
+        fallbackEmailPaths: fallbackEmailPathsRef.current,
         name: nameRef.current,
       });
 
@@ -2228,66 +3222,162 @@ const WebhookEditorForm = ({
           rotateButtonRef={rotateButtonRef}
         />
 
-        <SettingsSection
-          about="Recent signed requests are kept for 24 hours (up to 5 samples) so you can inspect keys and preview extracted values."
-          title="Sample payload"
-        >
-          <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-elevated">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5">
-              <span className="text-sm font-semibold text-kumo-strong">
-                Captured samples ({samples.length})
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <BusyButton
-                  busy={isTogglingCapture || isSavingForm}
-                  busyLabel={captureBusyLabel}
-                  onClick={handleToggleCaptureMode}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  {webhook.captureMode
-                    ? "Stop listening"
-                    : "Listen for next payload"}
-                </BusyButton>
-                <BusyButton
-                  busy={samplesFetching}
-                  busyLabel="Checking…"
-                  onClick={onRefreshSamples}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  Refresh
-                </BusyButton>
-                <Button
-                  aria-expanded={sampleViewerOpen}
-                  className="h-7"
-                  onClick={() => setSampleViewerOpen((prev) => !prev)}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {sampleViewerOpen ? "Hide" : "Show"}
-                </Button>
-              </div>
-            </div>
+        <EventRoutingSection
+          activeSample={activeSample}
+          activeSampleIndex={activeSampleIndex}
+          deduplicationError={errors.deduplication}
+          deduplicationRef={deduplicationRef}
+          deduplicationSource={deduplicationSource}
+          deduplicationValue={deduplicationValue}
+          eventMode={eventMode}
+          eventName={eventName}
+          eventNameError={errors.eventName}
+          eventNameRef={eventNameRef}
+          eventPropertyErrors={errors.eventProperties}
+          eventPropertyRows={eventPropertyRows}
+          eventRuleErrors={errors.eventRules}
+          eventRuleRows={eventRuleRows}
+          eventTypeError={errors.eventType}
+          eventTypeRef={eventTypeRef}
+          eventTypeSource={eventTypeSource}
+          eventTypeValue={eventTypeValue}
+          hasSamples={samples.length > 0}
+          onAddProperty={() =>
+            setDraft((current) => ({
+              ...current,
+              eventPropertyRows: [
+                ...current.eventPropertyRows,
+                { id: nextRowId("ep"), key: "", path: "" },
+              ],
+            }))
+          }
+          onAddRule={() =>
+            setDraft((current) => ({
+              ...current,
+              eventRuleRows: [
+                ...current.eventRuleRows,
+                {
+                  id: nextRowId("er"),
+                  incomingEvent: "",
+                  mailquiltEvent: "",
+                },
+              ],
+            }))
+          }
+          onDeduplicationSourceChange={(nextSource) => {
+            updateDraft({ deduplicationSource: nextSource });
 
-            {sampleViewerOpen ? (
-              <SampleViewerBody
-                activeSample={activeSample}
-                authMode={authMode}
-                mappedPathLabels={mappedPathLabels}
-                onRefreshSamples={onRefreshSamples}
-                onSelectSample={setSelectedSampleId}
-                sampleEntries={sampleEntries}
-                sampleSelectItems={sampleSelectItems}
-                samples={samples}
-                samplesFetching={samplesFetching}
-              />
-            ) : null}
-          </div>
-        </SettingsSection>
+            if (errors.deduplication !== undefined) {
+              setErrors((prev) => ({ ...prev, deduplication: undefined }));
+            }
+          }}
+          onDeduplicationValueChange={(value) => {
+            updateDraft({ deduplicationValue: value });
+
+            if (errors.deduplication !== undefined) {
+              setErrors((prev) => ({ ...prev, deduplication: undefined }));
+            }
+          }}
+          onEventModeChange={(nextMode) => {
+            updateDraft({ eventMode: nextMode });
+            setErrors((prev) => ({
+              ...prev,
+              eventName: undefined,
+              eventRules: undefined,
+              eventType: undefined,
+            }));
+          }}
+          onEventNameChange={(value) => {
+            updateDraft({ eventName: value });
+
+            if (
+              errors.eventName !== undefined ||
+              (value.trim() === "" && errors.eventProperties !== undefined)
+            ) {
+              setErrors((prev) => ({
+                ...prev,
+                eventName: undefined,
+                eventProperties:
+                  value.trim() === "" ? undefined : prev.eventProperties,
+              }));
+            }
+          }}
+          onEventTypeSourceChange={(nextSource) => {
+            updateDraft({ eventTypeSource: nextSource });
+
+            if (errors.eventType !== undefined) {
+              setErrors((prev) => ({ ...prev, eventType: undefined }));
+            }
+          }}
+          onEventTypeValueChange={(value) => {
+            updateDraft({ eventTypeValue: value });
+
+            if (errors.eventType !== undefined) {
+              setErrors((prev) => ({ ...prev, eventType: undefined }));
+            }
+          }}
+          onOpenPicker={openPathPicker}
+          onRegisterPropertyKeyRef={(id, node) =>
+            registerMapRef(eventPropertyKeyRefs.current, id, node)
+          }
+          onRegisterPropertyPathRef={(id, node) =>
+            registerMapRef(eventPropertyPathRefs.current, id, node)
+          }
+          onRegisterRuleIncomingRef={(id, node) =>
+            registerMapRef(eventRuleIncomingRefs.current, id, node)
+          }
+          onRegisterRuleMailquiltRef={(id, node) =>
+            registerMapRef(eventRuleMailquiltRefs.current, id, node)
+          }
+          onRemoveProperty={(id) => {
+            setDraft((current) => ({
+              ...current,
+              eventPropertyRows: current.eventPropertyRows.filter(
+                (item) => item.id !== id
+              ),
+            }));
+            setErrors((prev) => ({
+              ...prev,
+              eventProperties: omitRowError(prev.eventProperties, id),
+            }));
+          }}
+          onRemoveRule={(id) => {
+            setDraft((current) => ({
+              ...current,
+              eventRuleRows: current.eventRuleRows.filter(
+                (item) => item.id !== id
+              ),
+            }));
+            setErrors((prev) => ({
+              ...prev,
+              eventRules: omitRowError(prev.eventRules, id),
+            }));
+          }}
+          onUpdateProperty={(id, patch) => {
+            setDraft((current) => ({
+              ...current,
+              eventPropertyRows: current.eventPropertyRows.map((item) =>
+                item.id === id ? { ...item, ...patch } : item
+              ),
+            }));
+            setErrors((prev) => ({
+              ...prev,
+              eventProperties: omitRowError(prev.eventProperties, id),
+            }));
+          }}
+          onUpdateRule={(id, patch) => {
+            setDraft((current) => ({
+              ...current,
+              eventRuleRows: current.eventRuleRows.map((item) =>
+                item.id === id ? { ...item, ...patch } : item
+              ),
+            }));
+            setErrors((prev) => ({
+              ...prev,
+              eventRules: omitRowError(prev.eventRules, id),
+            }));
+          }}
+        />
 
         <ContactFieldsSection
           activeSample={activeSample}
@@ -2298,6 +3388,9 @@ const WebhookEditorForm = ({
           emailPath={emailPath}
           emailPathError={errors.emailPath}
           emailPathRef={emailPathRef}
+          fallbackEmailPathsError={errors.fallbackEmailPaths}
+          fallbackEmailPathsRef={fallbackEmailPathsRef}
+          fallbackEmailPathsText={fallbackEmailPathsText}
           hasSamples={samples.length > 0}
           onAddCustomField={() => {
             const used = new Set(customFieldRows.map((row) => row.fieldKey));
@@ -2330,6 +3423,13 @@ const WebhookEditorForm = ({
 
             if (errors.emailPath) {
               setErrors((prev) => ({ ...prev, emailPath: undefined }));
+            }
+          }}
+          onFallbackEmailPathsChange={(value) => {
+            updateDraft({ fallbackEmailPathsText: value });
+
+            if (errors.fallbackEmailPaths !== undefined) {
+              setErrors((prev) => ({ ...prev, fallbackEmailPaths: undefined }));
             }
           }}
           onOpenPicker={openPathPicker}
@@ -2403,79 +3503,96 @@ const WebhookEditorForm = ({
           totalTagCount={tags.length}
         />
 
-        <EventSection
-          activeSample={activeSample}
-          activeSampleIndex={activeSampleIndex}
-          eventName={eventName}
-          eventNameError={errors.eventName}
-          eventNameRef={eventNameRef}
-          eventPropertyErrors={errors.eventProperties}
-          eventPropertyRows={eventPropertyRows}
-          hasSamples={samples.length > 0}
-          isSaving={isSavingForm}
-          onAddProperty={() =>
-            setDraft((current) => ({
-              ...current,
-              eventPropertyRows: [
-                ...current.eventPropertyRows,
-                { id: nextRowId("ep"), key: "", path: "" },
-              ],
-            }))
+        <SettingsSection
+          about="Recent signed requests are kept for 24 hours (up to 5 samples) so you can inspect keys and preview extracted values."
+          footer={
+            <>
+              {totalErrorCount > 0 ? (
+                <p className="mr-auto text-sm text-kumo-danger">
+                  Fix {totalErrorCount}{" "}
+                  {totalErrorCount === 1 ? "field" : "fields"} to save changes.
+                </p>
+              ) : null}
+              <Button
+                onClick={() => {
+                  void navigate({
+                    search: { tab: "incoming-webhooks" },
+                    to: "/settings",
+                  });
+                }}
+                type="button"
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+              <BusyButton
+                busy={isSavingForm}
+                busyLabel="Saving…"
+                type="submit"
+                variant="primary"
+              >
+                Save changes
+              </BusyButton>
+            </>
           }
-          onCancel={() => {
-            void navigate({
-              search: { tab: "incoming-webhooks" },
-              to: "/settings",
-            });
-          }}
-          onEventNameChange={(value) => {
-            updateDraft({ eventName: value });
+          title="Sample payload"
+        >
+          <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-elevated">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5">
+              <span className="text-sm font-semibold text-kumo-strong">
+                Captured samples ({samples.length})
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <BusyButton
+                  busy={isTogglingCapture || isSavingForm}
+                  busyLabel={captureBusyLabel}
+                  onClick={handleToggleCaptureMode}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  {webhook.captureMode
+                    ? "Stop listening"
+                    : "Listen for next payload"}
+                </BusyButton>
+                <BusyButton
+                  busy={samplesFetching}
+                  busyLabel="Checking…"
+                  onClick={onRefreshSamples}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Refresh
+                </BusyButton>
+                <Button
+                  aria-expanded={sampleViewerOpen}
+                  className="h-7"
+                  onClick={() => setSampleViewerOpen((prev) => !prev)}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {sampleViewerOpen ? "Hide" : "Show"}
+                </Button>
+              </div>
+            </div>
 
-            if (
-              errors.eventName !== undefined ||
-              (value.trim() === "" && errors.eventProperties !== undefined)
-            ) {
-              setErrors((prev) => ({
-                ...prev,
-                eventName: undefined,
-                eventProperties:
-                  value.trim() === "" ? undefined : prev.eventProperties,
-              }));
-            }
-          }}
-          onOpenPicker={openPathPicker}
-          onRegisterPropertyKeyRef={(id, node) =>
-            registerMapRef(eventPropertyKeyRefs.current, id, node)
-          }
-          onRegisterPropertyPathRef={(id, node) =>
-            registerMapRef(eventPropertyPathRefs.current, id, node)
-          }
-          onRemoveProperty={(id) => {
-            setDraft((current) => ({
-              ...current,
-              eventPropertyRows: current.eventPropertyRows.filter(
-                (item) => item.id !== id
-              ),
-            }));
-            setErrors((prev) => ({
-              ...prev,
-              eventProperties: omitRowError(prev.eventProperties, id),
-            }));
-          }}
-          onUpdateProperty={(id, patch) => {
-            setDraft((current) => ({
-              ...current,
-              eventPropertyRows: current.eventPropertyRows.map((item) =>
-                item.id === id ? { ...item, ...patch } : item
-              ),
-            }));
-            setErrors((prev) => ({
-              ...prev,
-              eventProperties: omitRowError(prev.eventProperties, id),
-            }));
-          }}
-          totalErrorCount={totalErrorCount}
-        />
+            {sampleViewerOpen ? (
+              <SampleViewerBody
+                activeSample={activeSample}
+                authMode={authMode}
+                mappedPathLabels={mappedPathLabels}
+                onRefreshSamples={onRefreshSamples}
+                onSelectSample={setSelectedSampleId}
+                sampleEntries={sampleEntries}
+                sampleSelectItems={sampleSelectItems}
+                samples={samples}
+                samplesFetching={samplesFetching}
+              />
+            ) : null}
+          </div>
+        </SettingsSection>
       </form>
 
       <RotateSecretDialog
@@ -2511,6 +3628,8 @@ const DELIVERY_OUTCOME_LABELS: Record<IncomingWebhookDeliveryOutcome, string> =
   {
     auth_failed: "Auth failed",
     captured: "Captured",
+    duplicate: "Duplicate",
+    ignored: "Ignored",
     invalid_json: "Invalid JSON",
     processed: "Processed",
     skipped: "Skipped",
@@ -2522,6 +3641,8 @@ const DELIVERY_OUTCOME_TONES: Record<
 > = {
   auth_failed: "danger",
   captured: "slot",
+  duplicate: "grey",
+  ignored: "grey",
   invalid_json: "danger",
   processed: "ok",
   skipped: "grey",

@@ -55,6 +55,7 @@ import {
   encodeAutomationTriggerJson,
   encodeEventPropertyFilterJson,
 } from "../src/repositories/automations/shared.ts";
+import { decodeStoredIncomingWebhookMapping } from "../src/repositories/incoming-webhooks.ts";
 import {
   decodeTrackingDomainCheck,
   encodeTrackingDomainCheck,
@@ -386,15 +387,49 @@ const JSONB_COLUMN_REGISTRY = {
     }),
   },
   "incoming_webhooks.mapping": {
-    roundTrip: Effect.asVoid(
-      roundTripSchema(IncomingWebhookMappingSchema, {
+    roundTrip: Effect.gen(function* checkIncomingWebhookMapping() {
+      yield* roundTripSchema(IncomingWebhookMappingSchema, {
+        ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+        customFields: { company: "data.company" },
+        deduplication: { header: "webhook-id", source: "header" },
+        emailPath: "data.email",
+        eventRouting: {
+          path: "event_type",
+          properties: { plan: "data.plan" },
+          rules: [
+            {
+              incomingEvent: "transaction.payment_failed",
+              mailquiltEvent: "payment_failed",
+            },
+          ],
+          source: "body",
+        },
+        fallbackEmailPaths: ["data.billing_details.email"],
+        listId: LIST_ID,
+        tagIds: [TAG_ID],
+      });
+
+      const legacyDecoded = yield* decodeStoredIncomingWebhookMapping(
+        parseJson(
+          JSON.stringify({
+            customFields: { company: "data.company" },
+            dynamicTagPath: null,
+            emailPath: "data.email",
+            event: null,
+            listId: LIST_ID,
+            tagIds: [TAG_ID],
+          })
+        )
+      );
+
+      assert.deepStrictEqual(legacyDecoded, {
         ...EMPTY_INCOMING_WEBHOOK_MAPPING,
         customFields: { company: "data.company" },
         emailPath: "data.email",
         listId: LIST_ID,
         tagIds: [TAG_ID],
-      })
-    ),
+      });
+    }),
   },
   "instance.system_mailer_settings": {
     roundTrip: Effect.gen(function* checkSystemMailerSettings() {

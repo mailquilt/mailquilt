@@ -2,12 +2,16 @@ import {
   EmailAddress,
   EMPTY_INCOMING_WEBHOOK_MAPPING,
   evaluateJsonPath,
+  EventName,
   INCOMING_WEBHOOK_RATE_LIMIT,
   IncomingWebhook,
   IncomingWebhookIdSchema,
   IncomingWebhookMappingRequired,
+  isSensitiveIncomingWebhookHeader,
   MAX_EVENT_PROPERTIES_BYTES,
   MAX_EVENT_PROPERTY_KEYS,
+  MAX_INCOMING_WEBHOOK_DEDUP_ID_LENGTH,
+  normalizeIncomingWebhookMapping,
   OrganizationIdSchema,
 } from "@repo/domain";
 import type {
@@ -16,10 +20,13 @@ import type {
   EventId,
   EventPropertiesRecord,
   IncomingWebhookAuthMode,
+  IncomingWebhookDeduplication,
   IncomingWebhookDelivery,
   IncomingWebhookDeliveryOutcome,
+  IncomingWebhookEventRouting,
   IncomingWebhookId,
   IncomingWebhookMapping,
+  IncomingWebhookMappingInput,
   IncomingWebhookNotFound,
   IncomingWebhookSample,
   InsufficientRole,
@@ -60,6 +67,7 @@ import {
   withSecurityEventTransaction,
 } from "../organizations/security-events.ts";
 import { Queue } from "../queue/queue.ts";
+import { sha256HexSync } from "../security/altcha.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import { encodeUtf8 } from "../shared/utf8.ts";
@@ -69,6 +77,7 @@ import {
   InvalidIncomingWebhookSignature,
 } from "./incoming-webhook-errors.ts";
 import {
+  lookupIncomingWebhookHeader,
   scrubIncomingWebhookHeaders,
   verifyIncomingWebhookSignature,
 } from "./incoming-webhook-signatures.ts";
@@ -120,6 +129,12 @@ export interface AppliedIncomingWebhookOutcome {
     readonly properties: EventPropertiesRecord;
   } | null;
   readonly joinedListId: ListId | null;
+}
+
+/** Result of applying a mapped Incoming Webhook payload inside one transaction. */
+export interface ApplyIncomingWebhookResult {
+  readonly duplicate: boolean;
+  readonly outcome: AppliedIncomingWebhookOutcome | null;
 }
 
 /** Port: Organization-scoped Incoming Webhooks and their rolling 5-sample capture buffer. */
@@ -222,6 +237,7 @@ export class IncomingWebhooks extends Context.Service<
     }) => Effect.Effect<void, never, CurrentOrganization>;
     readonly applyMapping: (input: {
       readonly customFields: Readonly<Record<string, JsonValue>>;
+      readonly deduplicationId?: string | null;
       readonly delivery?: {
         readonly detail: string;
         readonly httpStatus: number;
@@ -239,11 +255,7 @@ export class IncomingWebhooks extends Context.Service<
       ) => Effect.Effect<void>;
       readonly tagIds: readonly string[];
       readonly webhookId: IncomingWebhookId;
-    }) => Effect.Effect<
-      AppliedIncomingWebhookOutcome | null,
-      never,
-      CurrentOrganization
-    >;
+    }) => Effect.Effect<ApplyIncomingWebhookResult, never, CurrentOrganization>;
     readonly pruneExpiredSamples: (now: DateTime.Utc) => Effect.Effect<number>;
     readonly pruneOverflowDeliveries: Effect.Effect<number>;
   }
@@ -262,6 +274,8 @@ const TokenTargetSchema = Schema.Tuple([
 const decodeTokenTarget = Schema.decodeUnknownEffect(TokenTargetSchema);
 
 const decodeEmail = Schema.decodeUnknownOption(EmailAddress);
+
+const decodeEventName = Schema.decodeUnknownOption(EventName);
 
 const decodeJson = Schema.decodeUnknownOption(Schema.Json);
 
@@ -334,13 +348,18 @@ export const createIncomingWebhook = (input: {
   readonly authMode: IncomingWebhookAuthMode;
   readonly captureMode?: boolean;
   readonly enabled?: boolean;
-  readonly mapping?: IncomingWebhookMapping;
+  readonly mapping?: IncomingWebhookMappingInput;
   readonly name: string;
   readonly secret: Redacted.Redacted<string>;
 }) =>
   Effect.gen(function* createOrganizationWebhook() {
     const webhooks = yield* IncomingWebhooks;
-    const mapping = input.mapping ?? EMPTY_INCOMING_WEBHOOK_MAPPING;
+
+    const mapping =
+      input.mapping === undefined
+        ? EMPTY_INCOMING_WEBHOOK_MAPPING
+        : normalizeIncomingWebhookMapping(input.mapping);
+
     const hasEmailPath = mapping.emailPath !== null;
 
     if (input.enabled === true && !hasEmailPath) {
@@ -387,13 +406,20 @@ export const updateIncomingWebhook = (
     readonly authMode?: IncomingWebhookAuthMode;
     readonly captureMode?: boolean;
     readonly enabled?: boolean;
-    readonly mapping?: IncomingWebhookMapping;
+    readonly mapping?: IncomingWebhookMappingInput;
     readonly name?: string;
   }
 ) =>
   Effect.gen(function* updateOrganizationWebhook() {
     const webhooks = yield* IncomingWebhooks;
-    const updated = yield* webhooks.update(id, changes);
+    const { mapping, ...rest } = changes;
+
+    const updated = yield* webhooks.update(
+      id,
+      mapping === undefined
+        ? rest
+        : { ...rest, mapping: normalizeIncomingWebhookMapping(mapping) }
+    );
 
     return yield* attachEndpointUrl(updated);
   });
@@ -541,9 +567,188 @@ const parseWebhookJsonBody = (rawBody: string) => {
   return Effect.succeed(decoded.value);
 };
 
-const extractMappedPayload = (
+const MAX_DIAGNOSTIC_EVENT_SNIPPET = 64;
+
+const sanitizeDiagnosticEvent = (raw: string) =>
+  raw
+    .replaceAll(/[\r\n\0]+/gu, " ")
+    .trim()
+    .slice(0, MAX_DIAGNOSTIC_EVENT_SNIPPET);
+
+const readNonSensitiveHeader = (
+  headers: Readonly<Record<string, string | undefined>>,
+  headerName: string,
+  configuredAuthHeader: string | null
+) => {
+  if (isSensitiveIncomingWebhookHeader(headerName, configuredAuthHeader)) {
+    return;
+  }
+
+  return lookupIncomingWebhookHeader(headers, headerName);
+};
+
+const resolveMappedEmail = (
   parsed: JsonValue,
   mapping: IncomingWebhookMapping
+) => {
+  if (mapping.emailPath === null) {
+    return Option.none<typeof EmailAddress.Type>();
+  }
+
+  const candidatePaths = [mapping.emailPath, ...mapping.fallbackEmailPaths];
+
+  for (const path of candidatePaths) {
+    const raw = evaluateJsonPath(parsed, path);
+
+    if (!Predicate.isString(raw)) {
+      continue;
+    }
+
+    const decoded = decodeEmail(raw);
+
+    if (Option.isSome(decoded)) {
+      return decoded;
+    }
+  }
+
+  return Option.none<typeof EmailAddress.Type>();
+};
+
+type RoutedEventResolution =
+  | { readonly kind: "ignored"; readonly detail: string }
+  | {
+      readonly kind: "matched";
+      readonly event: {
+        readonly name: string;
+        readonly properties: EventPropertiesRecord;
+      };
+    };
+
+const resolveRoutedEvent = (
+  parsed: JsonValue,
+  headers: Readonly<Record<string, string | undefined>>,
+  routing: IncomingWebhookEventRouting,
+  configuredAuthHeader: string | null
+) => {
+  let rawEvent: string | undefined;
+
+  if (routing.source === "body") {
+    const extracted = evaluateJsonPath(parsed, routing.path);
+
+    if (Predicate.isString(extracted) && extracted.trim().length > 0) {
+      rawEvent = extracted.trim();
+    }
+  } else {
+    const extracted = readNonSensitiveHeader(
+      headers,
+      routing.header,
+      configuredAuthHeader
+    );
+
+    if (extracted !== undefined && extracted.length > 0) {
+      rawEvent = extracted;
+    }
+  }
+
+  if (rawEvent === undefined) {
+    return {
+      detail:
+        routing.source === "header"
+          ? `Event routing header "${routing.header}" was missing or blocked.`
+          : `Event routing path "${routing.path}" did not resolve to an event name.`,
+      kind: "ignored",
+    } satisfies RoutedEventResolution;
+  }
+
+  if (routing.rules.length > 0) {
+    const matchedRule = routing.rules.find(
+      (rule) => rule.incomingEvent === rawEvent
+    );
+
+    if (matchedRule === undefined) {
+      return {
+        detail: `Incoming event "${sanitizeDiagnosticEvent(rawEvent)}" is not mapped in event routing rules.`,
+        kind: "ignored",
+      } satisfies RoutedEventResolution;
+    }
+
+    return {
+      event: {
+        name: matchedRule.mailquiltEvent,
+        properties: extractEventProperties(parsed, routing.properties),
+      },
+      kind: "matched",
+    } satisfies RoutedEventResolution;
+  }
+
+  const normalized = decodeEventName(rawEvent.toLowerCase());
+
+  if (Option.isNone(normalized)) {
+    return {
+      detail: `Incoming event "${sanitizeDiagnosticEvent(rawEvent)}" is not a valid Mailquilt event name.`,
+      kind: "ignored",
+    } satisfies RoutedEventResolution;
+  }
+
+  return {
+    event: {
+      name: normalized.value,
+      properties: extractEventProperties(parsed, routing.properties),
+    },
+    kind: "matched",
+  } satisfies RoutedEventResolution;
+};
+
+const extractDeduplicationId = (
+  parsed: JsonValue,
+  headers: Readonly<Record<string, string | undefined>>,
+  deduplication: IncomingWebhookDeduplication | null,
+  configuredAuthHeader: string | null
+) => {
+  if (deduplication === null) {
+    return null;
+  }
+
+  let rawValue: string | undefined;
+
+  if (deduplication.source === "body") {
+    const extracted = evaluateJsonPath(parsed, deduplication.path);
+
+    if (Predicate.isString(extracted)) {
+      rawValue = extracted.trim();
+    } else if (Predicate.isNumber(extracted) && Number.isFinite(extracted)) {
+      rawValue = String(extracted);
+    }
+  } else {
+    rawValue = readNonSensitiveHeader(
+      headers,
+      deduplication.header,
+      configuredAuthHeader
+    );
+  }
+
+  if (
+    rawValue === undefined ||
+    rawValue.length === 0 ||
+    rawValue.includes("\0")
+  ) {
+    return null;
+  }
+
+  if (rawValue.length > MAX_INCOMING_WEBHOOK_DEDUP_ID_LENGTH) {
+    return `sha256:${sha256HexSync(rawValue)}`;
+  }
+
+  return rawValue;
+};
+
+const extractMappedPayload = (
+  parsed: JsonValue,
+  mapping: IncomingWebhookMapping,
+  routedEvent: {
+    readonly name: string;
+    readonly properties: EventPropertiesRecord;
+  } | null
 ) => {
   const customFields: Record<string, JsonValue> = {};
 
@@ -565,37 +770,69 @@ const extractMappedPayload = (
     }
   }
 
-  const event =
-    mapping.event === null
-      ? null
-      : {
-          name: mapping.event.name,
-          properties: extractEventProperties(parsed, mapping.event.properties),
-        };
+  let event = routedEvent;
+
+  if (mapping.eventRouting === null) {
+    event =
+      mapping.event === null
+        ? null
+        : {
+            name: mapping.event.name,
+            properties: extractEventProperties(
+              parsed,
+              mapping.event.properties
+            ),
+          };
+  }
 
   return { customFields, dynamicTagName, event };
 };
 
-/**
- * Handles one signed HTTP POST to `/api/webhooks/incoming/:token`: enforces
- * per-webhook rate limits, rejects disabled webhooks and suspended
- * Organizations, verifies the signature in constant time, captures scrubbed
- * samples when capture mode is active or mapping is unconfigured, and applies
- * the saved mapping when configured and enabled.
- */
-export const receiveIncomingWebhook = (
+const emitAppliedWebhookTriggers = (applied: AppliedIncomingWebhookOutcome) =>
+  Effect.gen(function* emitWebhookTriggers() {
+    for (const field of applied.changedFields) {
+      yield* emitAutomationTrigger({
+        contactId: applied.contactId,
+        fieldKey: field.key,
+        kind: "field_changed",
+        value: field.value,
+      });
+    }
+
+    if (applied.joinedListId !== null) {
+      yield* emitAutomationTrigger({
+        contactId: applied.contactId,
+        kind: "list_joined",
+        listId: applied.joinedListId,
+      });
+    }
+
+    for (const tagId of applied.addedTagIds) {
+      yield* emitAutomationTrigger({
+        contactId: applied.contactId,
+        kind: "tag_added",
+        tagId,
+      });
+    }
+
+    if (applied.event !== null) {
+      yield* emitAutomationTrigger({
+        contactId: applied.contactId,
+        eventId: applied.event.id,
+        eventName: applied.event.name,
+        eventProperties: applied.event.properties,
+        kind: "event_recorded",
+      });
+    }
+  });
+
+const loadAndVerifyWebhookRequest = (
   target: WebhookTokenTarget,
   rawBody: string,
   headers: Readonly<Record<string, string | undefined>>
 ) =>
-  Effect.gen(function* receiveWebhook() {
-    yield* consumeRateLimit(
-      `incoming-webhook:${target.webhookId}`,
-      INCOMING_WEBHOOK_RATE_LIMIT_RULE
-    );
-
+  Effect.gen(function* verifyAndParse() {
     const webhooks = yield* IncomingWebhooks;
-    const queue = yield* Queue;
     const now = yield* DateTime.now;
 
     if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
@@ -655,7 +892,35 @@ export const receiveIncomingWebhook = (
       return yield* parsedResult.failure;
     }
 
-    const parsed = parsedResult.success;
+    return { parsed: parsedResult.success, webhook };
+  });
+
+/**
+ * Handles one signed HTTP POST to `/api/webhooks/incoming/:token`: enforces
+ * per-webhook rate limits, rejects disabled webhooks and suspended
+ * Organizations, verifies the signature in constant time, captures scrubbed
+ * samples when capture mode is active or mapping is unconfigured, and applies
+ * the saved mapping when configured and enabled.
+ */
+export const receiveIncomingWebhook = (
+  target: WebhookTokenTarget,
+  rawBody: string,
+  headers: Readonly<Record<string, string | undefined>>
+) =>
+  Effect.gen(function* receiveWebhook() {
+    yield* consumeRateLimit(
+      `incoming-webhook:${target.webhookId}`,
+      INCOMING_WEBHOOK_RATE_LIMIT_RULE
+    );
+
+    const webhooks = yield* IncomingWebhooks;
+    const queue = yield* Queue;
+
+    const { parsed, webhook } = yield* loadAndVerifyWebhookRequest(
+      target,
+      rawBody,
+      headers
+    );
 
     const shouldCapture =
       webhook.captureMode || webhook.mapping.emailPath === null;
@@ -663,16 +928,21 @@ export const receiveIncomingWebhook = (
     const isMappingActive =
       webhook.enabled && webhook.mapping.emailPath !== null;
 
-    const rawEmail =
-      webhook.mapping.emailPath === null
-        ? undefined
-        : evaluateJsonPath(parsed, webhook.mapping.emailPath);
+    const routedResolution =
+      isMappingActive && webhook.mapping.eventRouting !== null
+        ? resolveRoutedEvent(
+            parsed,
+            headers,
+            webhook.mapping.eventRouting,
+            webhook.authHeader
+          )
+        : null;
 
-    const emailOption = Predicate.isString(rawEmail)
-      ? decodeEmail(rawEmail)
-      : Option.none();
+    const emailOption = resolveMappedEmail(parsed, webhook.mapping);
 
-    const willSkip = isMappingActive && Option.isNone(emailOption);
+    const willSkipOrIgnore =
+      isMappingActive &&
+      (routedResolution?.kind === "ignored" || Option.isNone(emailOption));
 
     if (shouldCapture) {
       yield* webhooks
@@ -683,7 +953,7 @@ export const receiveIncomingWebhook = (
           ),
           payload: parsed,
           sizeBytes: encodeUtf8(rawBody).byteLength,
-          updateLastReceived: !willSkip,
+          updateLastReceived: !willSkipOrIgnore,
           webhookId: webhook.id,
         })
         .pipe(inOrganizationOf(target));
@@ -705,6 +975,19 @@ export const receiveIncomingWebhook = (
       return { status: "captured" as const };
     }
 
+    if (routedResolution?.kind === "ignored") {
+      yield* webhooks
+        .recordDelivery({
+          detail: routedResolution.detail,
+          httpStatus: 200,
+          outcome: "ignored",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
+      return { status: "ignored" as const };
+    }
+
     if (Option.isNone(emailOption)) {
       yield* webhooks
         .recordDelivery({
@@ -718,13 +1001,28 @@ export const receiveIncomingWebhook = (
       return { status: "skipped" as const };
     }
 
-    const mapped = extractMappedPayload(parsed, webhook.mapping);
+    const mapped = extractMappedPayload(
+      parsed,
+      webhook.mapping,
+      routedResolution === null ? null : routedResolution.event
+    );
 
-    const applied = yield* webhooks
+    const deduplicationId = extractDeduplicationId(
+      parsed,
+      headers,
+      webhook.mapping.deduplication,
+      webhook.authHeader
+    );
+
+    const applyResult = yield* webhooks
       .applyMapping({
         customFields: mapped.customFields,
+        deduplicationId,
         delivery: {
-          detail: "Mapped payload applied to contact.",
+          detail:
+            mapped.event === null
+              ? "Mapped payload applied to contact."
+              : `Mapped payload applied to contact (${mapped.event.name}).`,
           httpStatus: 200,
           outcome: "processed",
         },
@@ -748,43 +1046,14 @@ export const receiveIncomingWebhook = (
       })
       .pipe(inOrganizationOf(target));
 
-    if (applied !== null) {
-      yield* Effect.gen(function* emitWebhookTriggers() {
-        for (const field of applied.changedFields) {
-          yield* emitAutomationTrigger({
-            contactId: applied.contactId,
-            fieldKey: field.key,
-            kind: "field_changed",
-            value: field.value,
-          });
-        }
+    if (applyResult.duplicate) {
+      return { status: "duplicate" as const };
+    }
 
-        if (applied.joinedListId !== null) {
-          yield* emitAutomationTrigger({
-            contactId: applied.contactId,
-            kind: "list_joined",
-            listId: applied.joinedListId,
-          });
-        }
-
-        for (const tagId of applied.addedTagIds) {
-          yield* emitAutomationTrigger({
-            contactId: applied.contactId,
-            kind: "tag_added",
-            tagId,
-          });
-        }
-
-        if (applied.event !== null) {
-          yield* emitAutomationTrigger({
-            contactId: applied.contactId,
-            eventId: applied.event.id,
-            eventName: applied.event.name,
-            eventProperties: applied.event.properties,
-            kind: "event_recorded",
-          });
-        }
-      }).pipe(inOrganizationOf(target));
+    if (applyResult.outcome !== null) {
+      yield* emitAppliedWebhookTriggers(applyResult.outcome).pipe(
+        inOrganizationOf(target)
+      );
     }
 
     return { status: "processed" as const };
