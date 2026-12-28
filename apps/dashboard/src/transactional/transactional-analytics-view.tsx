@@ -9,7 +9,7 @@ import type {
   TransactionalTemplateBreakdown,
   UtcDateString,
 } from "@repo/domain";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
 import { formatShortUtcDay } from "../analytics/growth-format.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -292,15 +292,18 @@ const DeliveryIssuesSection = ({
   readonly onInspectFailed: () => void;
   readonly timeZoneShort: string;
 }) => {
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const breakdownTableId = useId();
   const { daily, summary, windowDays } = analytics;
   const hasIssues = summary.failed > 0 || summary.hardBounced > 0;
+  const showFooterRow = daily.length > 0 || summary.failed > 0;
 
   return (
     <figure
       aria-label={`Daily transactional delivery issues ${figureRangePhrase}`}
       className="flex flex-col gap-3 border-b border-kumo-hairline pb-7"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-semibold text-kumo-strong">
             Delivery issues
@@ -311,22 +314,8 @@ const DeliveryIssuesSection = ({
           </p>
         </div>
 
-        {summary.failed > 0 ? (
-          <Button
-            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-            onClick={onInspectFailed}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Inspect failed sends
-          </Button>
-        ) : null}
-      </div>
-
-      {hasIssues ? (
-        <>
-          <div className="flex flex-wrap items-center gap-4 text-xs text-kumo-subtle tabular-nums">
+        {hasIssues ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-kumo-subtle tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
@@ -342,19 +331,49 @@ const DeliveryIssuesSection = ({
               Hard bounced ({formatCount(summary.hardBounced)})
             </span>
           </div>
+        ) : null}
+      </div>
 
+      {hasIssues ? (
+        <>
           <Suspense fallback={<ChartCanvasSkeleton heightClass="h-47" />}>
             <LazyDeliveryIssuesCanvas daily={daily} />
           </Suspense>
 
-          {daily.length > 0 ? (
+          {showFooterRow ? (
             <figcaption className="pt-1">
-              <details className="text-xs text-kumo-subtle">
-                <summary className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong hover:underline">
-                  Daily issues breakdown ({daily.length}{" "}
-                  {daily.length === 1 ? "day" : "days"})
-                </summary>
-                <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                {daily.length > 0 ? (
+                  <button
+                    aria-controls={breakdownTableId}
+                    aria-expanded={breakdownOpen}
+                    className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-xs text-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                    onClick={() => setBreakdownOpen((open) => !open)}
+                    type="button"
+                  >
+                    Daily issues breakdown ({daily.length}{" "}
+                    {daily.length === 1 ? "day" : "days"})
+                  </button>
+                ) : null}
+
+                {summary.failed > 0 ? (
+                  <Button
+                    className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base sm:ml-auto pointer-coarse:h-11 pointer-coarse:text-base"
+                    onClick={onInspectFailed}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Inspect failed sends
+                  </Button>
+                ) : null}
+              </div>
+
+              {breakdownOpen && daily.length > 0 ? (
+                <div
+                  className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline"
+                  id={breakdownTableId}
+                >
                   <Table>
                     <Table.Header>
                       <Table.Row>
@@ -400,7 +419,7 @@ const DeliveryIssuesSection = ({
                     </Table.Body>
                   </Table>
                 </div>
-              </details>
+              ) : null}
             </figcaption>
           ) : null}
         </>

@@ -1182,7 +1182,7 @@ export const TransactionalLookupPage = ({
           titleDetail={headerTitleDetail}
         />
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:border-b sm:border-kumo-hairline">
+        <div className="flex flex-col gap-3 sm:min-h-[calc(2.75rem+1px)] sm:flex-row sm:items-end sm:justify-between sm:border-b sm:border-kumo-hairline">
           <UnderlineTabs
             listClassName="sm:border-b-0"
             onValueChange={handleTabChange}
@@ -1192,7 +1192,7 @@ export const TransactionalLookupPage = ({
           />
 
           {isAnalytics ? (
-            <div className="w-full min-w-0 sm:w-auto sm:min-w-44 sm:pb-1">
+            <div className="w-full min-w-0 sm:w-auto sm:min-w-44 sm:pb-2">
               <DateRangePicker
                 align="end"
                 from={analyticsRange.activeFrom}
