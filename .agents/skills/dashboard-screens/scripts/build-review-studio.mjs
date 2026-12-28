@@ -1469,12 +1469,16 @@ const html = `<!doctype html>
 
       const screenHasAuditFlag = (sc) =>
         sc.captures.some((c) => {
+          if (c.verifiedInFrame === false) return true;
+          if ((c.interactionIssues?.length ?? 0) > 0) return true;
           if (!c.audit) return false;
           return (
             (c.audit.overflowPx ?? 0) > 0 ||
+            (c.audit.overlayOverflows?.length ?? 0) > 0 ||
             (c.audit.contrastIssues?.length ?? 0) > 0 ||
             (c.audit.smallInputs?.length ?? 0) > 0 ||
             (c.audit.heightMismatches?.length ?? 0) > 0 ||
+            (c.audit.iconRowMisalignments?.length ?? 0) > 0 ||
             (c.audit.dualBorders?.length ?? 0) > 0 ||
             (c.audit.pillBadges?.length ?? 0) > 0 ||
             (c.audit.slopSignals?.length ?? 0) > 0
@@ -1604,6 +1608,12 @@ const html = `<!doctype html>
         const overflowBadge = cap.audit
           ? (cap.audit.overflowPx > 0 ? ('Overflow +' + cap.audit.overflowPx + 'px') : '0px overflow')
           : 'No audit';
+        const verifiedBadge =
+          cap.verifiedInFrame === true
+            ? '<span class="meta-chip">✓ Verified in frame</span>'
+            : cap.verifiedInFrame === false
+              ? '<span class="meta-chip meta-chip-stress">✗ Target not in frame</span>'
+              : '';
         bar.innerHTML =
           '<div class="shot-card-meta">' +
           variantPrefix +
@@ -1612,6 +1622,7 @@ const html = `<!doctype html>
           '<span class="meta-chip">' + esc(cap.theme) + '</span>' +
           (cap.engine === "webkit" ? '<span class="meta-chip meta-chip-webkit">WebKit</span>' : '') +
           (cap.isStress ? '<span class="meta-chip meta-chip-stress">Stress test</span>' : '') +
+          verifiedBadge +
           '</div>' +
           '<span class="meta-chip">' + overflowBadge + '</span>';
         card.appendChild(bar);
@@ -1844,17 +1855,43 @@ const html = `<!doctype html>
           const pbList = a.pillBadges || [];
           const stList = a.smallTargets || [];
           const hm = a.heightMismatches || [];
+          const oo = a.overlayOverflows || [];
+          const irm = a.iconRowMisalignments || [];
+          const ii = cap.interactionIssues || [];
           const db = a.dualBorders || [];
           const sl = a.slopSignals || [];
           let html =
             '<div class="audit-grid">' +
             '<div class="audit-metric"><div class="audit-metric-label">Horizontal overflow</div><div class="audit-metric-val">' + ((a.overflowPx ?? 0) > 0 ? errBlk : okBlk) + (a.overflowPx ?? 0) + 'px</div></div>' +
+            '<div class="audit-metric"><div class="audit-metric-label">Overlay overflow</div><div class="audit-metric-val">' + (oo.length > 0 ? errBlk : okBlk) + oo.length + '</div></div>' +
             '<div class="audit-metric"><div class="audit-metric-label">Contrast &lt; AA</div><div class="audit-metric-val">' + (ciList.length > 0 ? errBlk : okBlk) + ciList.length + '</div></div>' +
             '<div class="audit-metric"><div class="audit-metric-label">Phone inputs &lt; 16px</div><div class="audit-metric-val">' + (siList.length > 0 ? errBlk : okBlk) + siList.length + '</div></div>' +
-            '<div class="audit-metric"><div class="audit-metric-label">Height mismatches</div><div class="audit-metric-val">' + (hm.length > 0 ? warnBlk : okBlk) + hm.length + '</div></div>' +
+            '<div class="audit-metric"><div class="audit-metric-label">Height / icon parity</div><div class="audit-metric-val">' + (hm.length + irm.length > 0 ? warnBlk : okBlk) + (hm.length + irm.length) + '</div></div>' +
             '<div class="audit-metric"><div class="audit-metric-label">Dual hairlines</div><div class="audit-metric-val">' + (db.length > 0 ? warnBlk : okBlk) + db.length + '</div></div>' +
             '<div class="audit-metric"><div class="audit-metric-label">Pills / AI-slop tells</div><div class="audit-metric-val">' + (pbList.length + sl.length > 0 ? warnBlk : okBlk) + (pbList.length + sl.length) + '</div></div>' +
             '</div>';
+
+          if (oo.length > 0) {
+            html += '<div><div class="section-heading"><span>Overlay / dialog overflow</span></div><ul class="audit-list">';
+            for (const item of oo) {
+              html += '<li><strong>+' + item.overflowPx + 'px</strong> in ' + esc(item.container) + ': <code>' + esc(item.target) + '</code></li>';
+            }
+            html += '</ul></div>';
+          }
+          if (irm.length > 0) {
+            html += '<div><div class="section-heading"><span>Icon button row misalignment</span></div><ul class="audit-list">';
+            for (const item of irm) {
+              html += '<li>' + esc(item.button) + ' beside ' + esc(item.field) + ' (Δh=' + item.heightDeltaPx + 'px, Δy=' + item.centerDeltaPx + 'px)</li>';
+            }
+            html += '</ul></div>';
+          }
+          if (ii.length > 0) {
+            html += '<div><div class="section-heading"><span>Interactive probe issues</span></div><ul class="audit-list">';
+            for (const item of ii) {
+              html += '<li><strong>' + esc(item.kind) + '</strong>: ' + esc(item.detail) + '</li>';
+            }
+            html += '</ul></div>';
+          }
 
           if (ciList.length > 0) {
             html += '<div><div class="section-heading"><span>Contrast below WCAG AA</span></div><ul class="audit-list">';
@@ -1907,12 +1944,16 @@ const html = `<!doctype html>
           }
           if (
             (a.overflowPx ?? 0) === 0 &&
+            oo.length === 0 &&
             ciList.length === 0 &&
             siList.length === 0 &&
             hm.length === 0 &&
+            irm.length === 0 &&
+            ii.length === 0 &&
             db.length === 0 &&
             pbList.length === 0 &&
-            sl.length === 0
+            sl.length === 0 &&
+            cap.verifiedInFrame !== false
           ) {
             html += '<div class="empty-box">Clean automated pass on this capture: 0px overflow, AA contrast clear, 0 AI-slop DOM tells.</div>';
           }

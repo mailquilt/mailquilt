@@ -79,6 +79,14 @@ const formatAuditSummary = (audit) => {
     parts.push(`height-mismatch=${audit.heightMismatches.length}`);
   }
 
+  if ((audit.iconRowMisalignments?.length ?? 0) > 0) {
+    parts.push(`icon-row=${audit.iconRowMisalignments.length}`);
+  }
+
+  if ((audit.overlayOverflows?.length ?? 0) > 0) {
+    parts.push(`overlay-overflow=${audit.overlayOverflows.length}`);
+  }
+
   if (audit.dualBorders.length > 0) {
     parts.push(`dual-border=${audit.dualBorders.length}`);
   }

@@ -158,10 +158,18 @@ const RESTRICT_KUMO_TABLE_IMPORT = {
   name: "@cloudflare/kumo",
 } as const;
 
+const RESTRICT_KUMO_SELECT_IMPORT = {
+  importNames: ["Select"],
+  message:
+    "Use LabeledSelect from src/audience/labeled-select.tsx instead of raw Kumo Select (enforces width bounds and label rendering).",
+  name: "@cloudflare/kumo",
+} as const;
+
 const RESTRICT_DASHBOARD_WRAPPED_KUMO_IMPORTS = [
   RESTRICT_KUMO_RADIO_IMPORT,
   RESTRICT_KUMO_TABS_IMPORT,
   RESTRICT_KUMO_TABLE_IMPORT,
+  RESTRICT_KUMO_SELECT_IMPORT,
 ] as const;
 
 const RESTRICT_BASE_UI_PATTERNS = [
@@ -266,6 +274,7 @@ export default {
     },
     {
       excludeFiles: [
+        "apps/dashboard/src/audience/labeled-select.tsx",
         "apps/dashboard/src/icons/icons.tsx",
         "apps/dashboard/src/layout/radio.tsx",
         "apps/dashboard/src/layout/tabs.tsx",
@@ -279,6 +288,24 @@ export default {
             paths: [
               ...RESTRICT_DASHBOARD_UI_IMPORTS,
               ...RESTRICT_DASHBOARD_WRAPPED_KUMO_IMPORTS,
+              ...RESTRICT_DASHBOARD_ICON_IMPORTS,
+            ],
+            patterns: [...RESTRICT_BASE_UI_PATTERNS],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/audience/labeled-select.tsx"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              RESTRICT_KUMO_RADIO_IMPORT,
+              RESTRICT_KUMO_TABS_IMPORT,
+              RESTRICT_KUMO_TABLE_IMPORT,
               ...RESTRICT_DASHBOARD_ICON_IMPORTS,
             ],
             patterns: [...RESTRICT_BASE_UI_PATTERNS],
@@ -311,6 +338,7 @@ export default {
               ...RESTRICT_DASHBOARD_UI_IMPORTS,
               RESTRICT_KUMO_TABS_IMPORT,
               RESTRICT_KUMO_TABLE_IMPORT,
+              RESTRICT_KUMO_SELECT_IMPORT,
               ...RESTRICT_DASHBOARD_ICON_IMPORTS,
             ],
             patterns: [...RESTRICT_BASE_UI_PATTERNS],
@@ -328,6 +356,7 @@ export default {
               ...RESTRICT_DASHBOARD_UI_IMPORTS,
               RESTRICT_KUMO_RADIO_IMPORT,
               RESTRICT_KUMO_TABLE_IMPORT,
+              RESTRICT_KUMO_SELECT_IMPORT,
               ...RESTRICT_DASHBOARD_ICON_IMPORTS,
             ],
             patterns: [...RESTRICT_BASE_UI_PATTERNS],
@@ -345,6 +374,7 @@ export default {
               ...RESTRICT_DASHBOARD_UI_IMPORTS,
               RESTRICT_KUMO_RADIO_IMPORT,
               RESTRICT_KUMO_TABS_IMPORT,
+              RESTRICT_KUMO_SELECT_IMPORT,
               ...RESTRICT_DASHBOARD_ICON_IMPORTS,
             ],
             patterns: [...RESTRICT_BASE_UI_PATTERNS],
