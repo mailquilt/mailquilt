@@ -1,6 +1,7 @@
 import { Button, LayerCard } from "@cloudflare/kumo";
 import type {
   GrowthAnalyticsWindowParam,
+  IanaTimeZone,
   Organization,
   TemplateId,
   TransactionalAnalytics,
@@ -8,16 +9,13 @@ import type {
   TransactionalTemplateBreakdown,
   UtcDateString,
 } from "@repo/domain";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense } from "react";
 
 import { formatShortUtcDay } from "../analytics/growth-format.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import {
-  currentCalendarDayInTimeZone,
-  DateRangePicker,
-  detectViewerTimeZone,
   formatCalendarDateRange,
   formatTimeZoneShort,
   matchDateRangePreset,
@@ -77,10 +75,7 @@ const formatAveragePerDay = (value: number) => {
   return value.toFixed(1);
 };
 
-const formatRollingAverage = (value: number) =>
-  Number.isInteger(value) ? formatCount(value) : value.toFixed(1);
-
-const buildAnalyticsSearchForRange = (selection: DateRangeSelection) => {
+export const buildAnalyticsSearchForRange = (selection: DateRangeSelection) => {
   if (selection.preset === "last-30d") {
     return { tab: "analytics" } satisfies TransactionalSearch;
   }
@@ -100,7 +95,7 @@ const buildAnalyticsSearchForRange = (selection: DateRangeSelection) => {
   } satisfies TransactionalSearch;
 };
 
-const resolveActiveRangeState = (
+export const resolveActiveRangeState = (
   search: TransactionalSearch,
   todayInTz: UtcDateString
 ) => {
@@ -211,10 +206,12 @@ const TransactionalKpiStrip = ({
 const DailySendVolumeSection = ({
   daily,
   figureRangePhrase,
+  rangeLabel,
   timeZoneShort,
 }: {
   readonly daily: readonly TransactionalDailyBucket[];
   readonly figureRangePhrase: string;
+  readonly rangeLabel: string;
   readonly timeZoneShort: string;
 }) => (
   <figure
@@ -227,8 +224,7 @@ const DailySendVolumeSection = ({
           Daily send volume
         </h2>
         <p className="text-sm text-kumo-subtle">
-          Live transactional sends and 7-day rolling average {figureRangePhrase}
-          .
+          Live transactional sends per day, {rangeLabel} ({timeZoneShort}).
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-kumo-subtle tabular-nums">
@@ -238,24 +234,6 @@ const DailySendVolumeSection = ({
             className="inline-block size-2.5 rounded-xs bg-(--mq-block-ink)"
           />
           Sent
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <svg
-            aria-hidden="true"
-            className="h-1 w-3 shrink-0"
-            viewBox="0 0 12 4"
-          >
-            <line
-              stroke="var(--text-color-kumo-subtle)"
-              strokeDasharray="3 2"
-              strokeWidth="2"
-              x1="0"
-              x2="12"
-              y1="2"
-              y2="2"
-            />
-          </svg>
-          7-day avg
         </span>
       </div>
     </div>
@@ -278,7 +256,6 @@ const DailySendVolumeSection = ({
                   <Table.Head>Date ({timeZoneShort})</Table.Head>
                   <Table.Head className="text-right">Sent</Table.Head>
                   <Table.Head className="text-right">Accepted</Table.Head>
-                  <Table.Head className="text-right">7-day avg</Table.Head>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -292,9 +269,6 @@ const DailySendVolumeSection = ({
                     </Table.Cell>
                     <Table.Cell className="text-right tabular-nums">
                       {formatCount(point.delivered)}
-                    </Table.Cell>
-                    <Table.Cell className="text-right tabular-nums">
-                      {formatRollingAverage(point.rollingAverage7d)}
                     </Table.Cell>
                   </Table.Row>
                 ))}
@@ -326,7 +300,7 @@ const DeliveryIssuesSection = ({
       aria-label={`Daily transactional delivery issues ${figureRangePhrase}`}
       className="flex flex-col gap-3 border-b border-kumo-hairline pb-7"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="font-display text-lg font-semibold text-kumo-strong">
             Delivery issues
@@ -337,42 +311,38 @@ const DeliveryIssuesSection = ({
           </p>
         </div>
 
-        {hasIssues ? (
-          <div className="flex flex-wrap items-center gap-3 max-sm:w-full">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-kumo-subtle tabular-nums">
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="inline-block size-2.5 rounded-xs bg-kumo-danger"
-                />
-                Failed ({formatCount(summary.failed)})
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="inline-block size-2.5 rounded-xs bg-(--mq-warn)"
-                />
-                Hard bounced ({formatCount(summary.hardBounced)})
-              </span>
-            </div>
-
-            {summary.failed > 0 ? (
-              <Button
-                className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-                onClick={onInspectFailed}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Inspect failed sends
-              </Button>
-            ) : null}
-          </div>
+        {summary.failed > 0 ? (
+          <Button
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+            onClick={onInspectFailed}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Inspect failed sends
+          </Button>
         ) : null}
       </div>
 
       {hasIssues ? (
         <>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-kumo-subtle tabular-nums">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="inline-block size-2.5 rounded-xs bg-kumo-danger"
+              />
+              Failed ({formatCount(summary.failed)})
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="inline-block size-2.5 rounded-xs bg-(--mq-warn)"
+              />
+              Hard bounced ({formatCount(summary.hardBounced)})
+            </span>
+          </div>
+
           <Suspense fallback={<ChartCanvasSkeleton heightClass="h-47" />}>
             <LazyDeliveryIssuesCanvas daily={daily} />
           </Suspense>
@@ -635,36 +605,32 @@ const TopTemplatesSection = ({
 };
 
 /**
- * Analytics tab panel for `/transactional`: shared local-timezone date range
- * picker, open 4-metric KPI strip, lazy Kumo ECharts daily send volume and
- * delivery issues charts with accessible tabular breakdowns, and clickable
- * top-template breakdown linking back to `Recent sends`.
+ * Analytics tab panel for `/transactional`: open 4-metric KPI strip, lazy Kumo
+ * ECharts daily send volume and delivery issues charts with accessible tabular
+ * breakdowns, and clickable top-template breakdown linking back to `Recent
+ * sends`.
  */
 export const TransactionalAnalyticsView = ({
+  activeFrom,
+  activePreset,
+  activeTo,
+  days,
   onInspectFailed,
   onInspectTemplate,
-  onSearch,
   organization,
   search,
+  viewerTimeZone,
 }: {
+  readonly activeFrom: UtcDateString;
+  readonly activePreset: DateRangePresetId | undefined;
+  readonly activeTo: UtcDateString;
+  readonly days: GrowthAnalyticsWindowParam | undefined;
   readonly onInspectFailed: () => void;
   readonly onInspectTemplate: (templateId: TemplateId) => void;
-  readonly onSearch: (next: TransactionalSearch) => void;
   readonly organization: Organization;
   readonly search: TransactionalSearch;
+  readonly viewerTimeZone: IanaTimeZone;
 }) => {
-  const viewerTimeZone = useMemo(() => detectViewerTimeZone(), []);
-
-  const todayInTz = useMemo(
-    () => currentCalendarDayInTimeZone(viewerTimeZone),
-    [viewerTimeZone]
-  );
-
-  const { activeFrom, activePreset, activeTo, days } = resolveActiveRangeState(
-    search,
-    todayInTz
-  );
-
   const analyticsQuery = useTransactionalAnalytics(organization.id, {
     days,
     from: search.from,
@@ -680,35 +646,8 @@ export const TransactionalAnalyticsView = ({
     analyticsQuery.data?.to ?? activeTo
   );
 
-  const controlBar = (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-sm text-kumo-subtle">
-        Live sends for {rangeLabel} ({timeZoneShort})
-      </p>
-      <div className="w-full min-w-0 sm:w-auto sm:min-w-44">
-        <DateRangePicker
-          align="end"
-          from={activeFrom}
-          label="Date range"
-          onApply={(selection) => {
-            onSearch(buildAnalyticsSearchForRange(selection));
-          }}
-          preset={activePreset}
-          timeZone={viewerTimeZone}
-          to={activeTo}
-          today={todayInTz}
-        />
-      </div>
-    </div>
-  );
-
   if (loadingFirstTime(analyticsQuery)) {
-    return (
-      <div className="flex flex-col gap-6">
-        {controlBar}
-        <PageAreaLoading label="Loading transactional analytics" />
-      </div>
-    );
+    return <PageAreaLoading label="Loading transactional analytics" />;
   }
 
   if (
@@ -716,18 +655,15 @@ export const TransactionalAnalyticsView = ({
     analyticsQuery.data === undefined
   ) {
     return (
-      <div className="flex flex-col gap-6">
-        {controlBar}
-        <TableRegion bordered label="Transactional analytics">
-          <LoadFailed
-            onRetry={() => {
-              void analyticsQuery.refetch();
-            }}
-            retrying={analyticsQuery.isFetching}
-            title="Transactional analytics didn’t load"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion bordered label="Transactional analytics">
+        <LoadFailed
+          onRetry={() => {
+            void analyticsQuery.refetch();
+          }}
+          retrying={analyticsQuery.isFetching}
+          title="Transactional analytics didn’t load"
+        />
+      </TableRegion>
     );
   }
 
@@ -735,15 +671,12 @@ export const TransactionalAnalyticsView = ({
 
   if (analytics.summary.sent === 0) {
     return (
-      <div className="flex flex-col gap-6">
-        {controlBar}
-        <TableRegion bordered label="Transactional analytics">
-          <EmptyState
-            description="Sandbox dry-runs and unsent scheduled messages are excluded from live analytics."
-            title="No live transactional sends in this range"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion bordered label="Transactional analytics">
+        <EmptyState
+          description={`No live sends recorded for ${rangeLabel} (${timeZoneShort}). Sandbox dry-runs and unsent scheduled messages are excluded.`}
+          title="No live transactional sends in this range"
+        />
+      </TableRegion>
     );
   }
 
@@ -757,12 +690,12 @@ export const TransactionalAnalyticsView = ({
 
   return (
     <div className="flex flex-col gap-6">
-      {controlBar}
       <TransactionalKpiStrip analytics={analytics} />
       <div className="flex flex-col gap-7 pt-1">
         <DailySendVolumeSection
           daily={analytics.daily}
           figureRangePhrase={figureRangePhrase}
+          rangeLabel={rangeLabel}
           timeZoneShort={timeZoneShort}
         />
         <DeliveryIssuesSection

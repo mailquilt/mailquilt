@@ -30,6 +30,11 @@ import {
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
+import {
+  currentCalendarDayInTimeZone,
+  DateRangePicker,
+  detectViewerTimeZone,
+} from "../layout/date-range-picker.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -38,7 +43,11 @@ import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { UnderlineTabs } from "../layout/tabs.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useAllTemplates } from "../templates/templates-api.ts";
-import { TransactionalAnalyticsView } from "./transactional-analytics-view.tsx";
+import {
+  buildAnalyticsSearchForRange,
+  resolveActiveRangeState,
+  TransactionalAnalyticsView,
+} from "./transactional-analytics-view.tsx";
 import {
   useTransactionalMessage,
   useTransactionalPage,
@@ -929,6 +938,14 @@ export const TransactionalLookupPage = ({
   const tabsId = useId();
   const isAnalytics = search.tab === "analytics";
   const activeTab = isAnalytics ? "analytics" : "recent";
+  const viewerTimeZone = useMemo(() => detectViewerTimeZone(), []);
+
+  const todayInTz = useMemo(
+    () => currentCalendarDayInTimeZone(viewerTimeZone),
+    [viewerTimeZone]
+  );
+
+  const analyticsRange = resolveActiveRangeState(search, todayInTz);
   const quickstart = useDialog();
   const quickstartButtonRef = useRef<HTMLButtonElement>(null);
   const selectedRowRef = useRef<HTMLElement | null>(null);
@@ -1091,11 +1108,15 @@ export const TransactionalLookupPage = ({
   if (isAnalytics) {
     tabPanelContent = (
       <TransactionalAnalyticsView
+        activeFrom={analyticsRange.activeFrom}
+        activePreset={analyticsRange.activePreset}
+        activeTo={analyticsRange.activeTo}
+        days={analyticsRange.days}
         onInspectFailed={handleInspectFailed}
         onInspectTemplate={handleInspectTemplate}
-        onSearch={handleSearch}
         organization={organization}
         search={search}
+        viewerTimeZone={viewerTimeZone}
       />
     );
   } else if (recentLoading) {
@@ -1161,11 +1182,32 @@ export const TransactionalLookupPage = ({
           titleDetail={headerTitleDetail}
         />
 
-        <UnderlineTabs
-          onValueChange={handleTabChange}
-          tabs={tabs}
-          value={activeTab}
-        />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:border-b sm:border-kumo-hairline">
+          <UnderlineTabs
+            listClassName="sm:border-b-0"
+            onValueChange={handleTabChange}
+            tabs={tabs}
+            value={activeTab}
+            wrapperClassName="min-w-0"
+          />
+
+          {isAnalytics ? (
+            <div className="w-full min-w-0 sm:w-auto sm:min-w-44 sm:pb-1">
+              <DateRangePicker
+                align="end"
+                from={analyticsRange.activeFrom}
+                label="Date range"
+                onApply={(selection) => {
+                  handleSearch(buildAnalyticsSearchForRange(selection));
+                }}
+                preset={analyticsRange.activePreset}
+                timeZone={viewerTimeZone}
+                to={analyticsRange.activeTo}
+                today={todayInTz}
+              />
+            </div>
+          ) : null}
+        </div>
 
         <div
           aria-labelledby={`${tabsId}-tab-${activeTab}`}

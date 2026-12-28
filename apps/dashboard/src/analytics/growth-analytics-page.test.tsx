@@ -512,6 +512,10 @@ describe("growth chart ECharts option builders", () => {
       {
         barMaxWidth: 22,
         data: [25, 35],
+        emphasis: {
+          focus: "none",
+          itemStyle: { color: "#111113", opacity: 1 },
+        },
         itemStyle: { color: "#111113" },
         name: "New",
         stack: "growth",
@@ -520,6 +524,10 @@ describe("growth chart ECharts option builders", () => {
       {
         barMaxWidth: 22,
         data: [-4, -4],
+        emphasis: {
+          focus: "none",
+          itemStyle: { color: "#d4380f", opacity: 1 },
+        },
         itemStyle: { color: "#d4380f" },
         name: "Churn",
         stack: "growth",
@@ -530,7 +538,10 @@ describe("growth chart ECharts option builders", () => {
       darkNewColor: darkSeries[0],
       hideOverlap: lightXAxis,
     }).toMatchObject({
-      darkNewColor: { itemStyle: { color: "#e4e4e7" } },
+      darkNewColor: {
+        emphasis: { itemStyle: { color: "#e4e4e7", opacity: 1 } },
+        itemStyle: { color: "#e4e4e7" },
+      },
       hideOverlap: { axisLabel: { hideOverlap: true } },
     });
 
