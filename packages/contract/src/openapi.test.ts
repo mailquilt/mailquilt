@@ -683,4 +683,113 @@ describe("OpenAPI security metadata", () => {
       ).toBeTruthy();
     }
   });
+
+  it("matches every error schema description status code to its OpenAPI response statuses", () => {
+    const spec = mailquiltOpenApiDocument();
+    const operations = collectOperations(spec);
+
+    const decodeDescription = Schema.decodeUnknownOption(
+      Schema.Struct({ description: Schema.String })
+    );
+
+    const decodeRefNode = Schema.decodeUnknownOption(
+      Schema.Struct({
+        $ref: Schema.optionalKey(Schema.String),
+        allOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+        anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+        oneOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+      })
+    );
+
+    const collectRefNames = (rawNode: Schema.Json, out: Set<string>) => {
+      const decoded = decodeRefNode(rawNode);
+
+      if (Option.isNone(decoded)) {
+        return;
+      }
+
+      const node = decoded.value;
+
+      if (node.$ref !== undefined) {
+        out.add(node.$ref.replace("#/components/schemas/", ""));
+      }
+
+      for (const branch of [node.anyOf, node.oneOf, node.allOf]) {
+        if (branch === undefined) {
+          continue;
+        }
+
+        for (const item of branch) {
+          collectRefNames(item, out);
+        }
+      }
+    };
+
+    const abVariantDescription = decodeDescription(
+      spec.components.schemas.CampaignAbVariantNotFoundEncoded
+    );
+
+    const abVariantText = Option.isSome(abVariantDescription)
+      ? abVariantDescription.value.description
+      : "";
+
+    expect(abVariantText).toContain("`400`");
+    expect(abVariantText).not.toContain("`404`");
+
+    const returnedStatusPattern = /^Returned with `(?<status>\d{3})`/u;
+    const statusesBySchema = new Map<string, Set<string>>();
+
+    for (const operation of operations.values()) {
+      for (const [status, response] of Object.entries(operation.responses)) {
+        const schema = decodeRefNode(
+          response.content?.["application/json"]?.schema
+        );
+
+        if (Option.isNone(schema)) {
+          continue;
+        }
+
+        const refNames = new Set<string>();
+        collectRefNames(schema.value, refNames);
+
+        for (const refName of refNames) {
+          const existing = statusesBySchema.get(refName) ?? new Set<string>();
+          existing.add(status);
+          statusesBySchema.set(refName, existing);
+        }
+      }
+    }
+
+    const statusMismatches: string[] = [];
+
+    for (const [name, schema] of Object.entries(spec.components.schemas)) {
+      const decoded = decodeDescription(schema);
+
+      if (Option.isNone(decoded)) {
+        continue;
+      }
+
+      const documentedStatus = returnedStatusPattern.exec(
+        decoded.value.description
+      )?.groups?.status;
+
+      if (documentedStatus === undefined) {
+        continue;
+      }
+
+      const actualStatuses = statusesBySchema.get(name);
+
+      if (actualStatuses === undefined) {
+        statusMismatches.push(
+          `${name} documents ${documentedStatus} but is never referenced in any response`
+        );
+      } else if (!actualStatuses.has(documentedStatus)) {
+        statusMismatches.push(
+          `${name} documents ${documentedStatus} but is returned with ${[...actualStatuses].join(", ")}`
+        );
+      }
+    }
+
+    expect(statusMismatches).toStrictEqual([]);
+  });
 });

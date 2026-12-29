@@ -1,10 +1,17 @@
 import { assert, layer } from "@effect/vitest";
 import { AddressVerifierOutbox } from "@repo/core/testing";
+import { INTEGRATION_VERIFY_LIMIT } from "@repo/domain";
 import { Effect, Redacted, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { ownOrganization, uniqueEmail, uniqueIp } from "./accounts.ts";
+import {
+  clientWithCookie,
+  ownOrganization,
+  signedInPerson,
+  uniqueEmail,
+  uniqueIp,
+} from "./accounts.ts";
 import { assertPublicPageHeaders } from "./campaign-emails.ts";
 import {
   APP_URL,
@@ -660,6 +667,110 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(
             validateCalls.map((call) => call.vendor),
             ["millionverifier", "bouncer", "bouncer"]
+          );
+        })
+    );
+
+    test.effect(
+      "returns 429 with INTEGRATION_VERIFY_LIMIT RateLimit-* and Retry-After headers on connect and update",
+      () =>
+        Effect.gen(function* verifyRateLimitHeaders() {
+          const cookie = yield* signedInPerson;
+          const owner = yield* clientWithCookie(cookie);
+          const fetchApp = yield* AppFetch;
+          const verifierOutbox = yield* AddressVerifierOutbox;
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* verifierOutbox.clear;
+
+          const org = yield* owner.organizations.create({
+            payload: { name: "Verify Rate Limit Org" },
+          });
+
+          yield* owner.integrations.connectAddressVerification({
+            params: { organizationId: org.id },
+            payload: {
+              apiKey: Redacted.make("zb_seed_key"),
+              vendor: "zerobounce",
+            },
+          });
+
+          const [memberRow] = yield* sql<{ readonly user_id: string }>`
+            select user_id
+            from members
+            where organization_id = ${org.id}
+            limit 1
+          `;
+
+          assert.isDefined(memberRow);
+
+          yield* sql`
+            insert into rate_limits (key, count, reset_at)
+            values (
+              ${`integration-verify:user:${memberRow.user_id}`},
+              ${INTEGRATION_VERIFY_LIMIT.max},
+              now() + interval '5 minutes'
+            )
+            on conflict (key) do update
+            set count = excluded.count, reset_at = excluded.reset_at
+          `;
+
+          const url = `${APP_URL}/api/organizations/${org.id}/integrations/address-verification`;
+
+          const connectRes = yield* Effect.promise(() =>
+            fetchApp(url, {
+              body: JSON.stringify({
+                apiKey: "zb_limited_connect",
+                vendor: "zerobounce",
+              }),
+              headers: {
+                "content-type": "application/json",
+                cookie,
+                origin: APP_URL,
+              },
+              method: "PUT",
+            })
+          );
+
+          assert.strictEqual(connectRes.status, 429);
+          assert.strictEqual(
+            connectRes.headers.get("ratelimit-limit"),
+            String(INTEGRATION_VERIFY_LIMIT.max)
+          );
+          assert.strictEqual(
+            connectRes.headers.get("ratelimit-remaining"),
+            "0"
+          );
+          assert.isAbove(Number(connectRes.headers.get("retry-after")), 0);
+          assert.strictEqual(
+            connectRes.headers.get("ratelimit-reset"),
+            connectRes.headers.get("retry-after")
+          );
+
+          const updateRes = yield* Effect.promise(() =>
+            fetchApp(url, {
+              body: JSON.stringify({
+                apiKey: "zb_limited_rotate",
+              }),
+              headers: {
+                "content-type": "application/json",
+                cookie,
+                origin: APP_URL,
+              },
+              method: "PATCH",
+            })
+          );
+
+          assert.strictEqual(updateRes.status, 429);
+          assert.strictEqual(
+            updateRes.headers.get("ratelimit-limit"),
+            String(INTEGRATION_VERIFY_LIMIT.max)
+          );
+          assert.strictEqual(updateRes.headers.get("ratelimit-remaining"), "0");
+          assert.isAbove(Number(updateRes.headers.get("retry-after")), 0);
+          assert.strictEqual(
+            updateRes.headers.get("ratelimit-reset"),
+            updateRes.headers.get("retry-after")
           );
         })
     );

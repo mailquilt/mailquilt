@@ -771,7 +771,7 @@ export type CampaignAbVariantEncoded = {
 };
 
 /**
- * Returned with `404` when the requested Campaign Ab Variant does not exist in this scope.
+ * Returned with `400` when the requested variant ID is not part of this A/B Campaign.
  * @public
  */
 export type CampaignAbVariantNotFoundEncoded = {

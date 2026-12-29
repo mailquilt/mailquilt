@@ -34,6 +34,7 @@ import {
   noNulCharacters,
   noNulCharactersInJson,
 } from "../shared/no-nul-characters.ts";
+import { utf8ByteLength } from "../shared/utf8-bytes.ts";
 import { renderMarkdownEmailHtml } from "../templates/markdown-email.ts";
 import {
   MAX_TEMPLATE_CONTENT_BYTES,
@@ -61,6 +62,12 @@ export const MAX_CONCURRENT_RUNS_PER_CONTACT = 10;
 
 /** Maximum chained Trigger propagation hops across Automations before stopping (ADR 0026). */
 export const MAX_AUTOMATION_HOP_DEPTH = 5;
+
+/**
+ * Maximum UTF-8 JSON byte size of an entire Automation draft payload: 4 MiB.
+ * Matches the `POST`/`PUT /api/organizations/:organizationId/automations` route body limit.
+ */
+export const MAX_AUTOMATION_DRAFT_BYTES = 4 * 1024 * 1024;
 
 const MAX_STEP_ID_LENGTH = 64;
 
@@ -706,14 +713,32 @@ export const AutomationDefinitionSchema = Schema.Struct({
 
 export type AutomationDefinition = typeof AutomationDefinitionSchema.Type;
 
-/** Input payload for creating or updating an Automation draft. */
-export const AutomationDraftSchema = Schema.Struct({
+const AutomationDraftFieldsSchema = Schema.Struct({
   definition: AutomationDefinitionDraftSchema,
   name: AutomationName,
   providerConnectionId: Schema.optionalKey(
     Schema.NullOr(ProviderConnectionIdSchema)
   ),
-}).annotate({ identifier: "AutomationDraft" });
+});
+
+const automationDraftBytes = (
+  draft: typeof AutomationDraftFieldsSchema.Type
+) => {
+  const serialized = JSON.stringify(draft);
+
+  return serialized === undefined ? 0 : utf8ByteLength(serialized);
+};
+
+/** Input payload for creating or updating an Automation draft. */
+export const AutomationDraftSchema = AutomationDraftFieldsSchema.check(
+  Schema.makeFilter(
+    (draft) => automationDraftBytes(draft) <= MAX_AUTOMATION_DRAFT_BYTES,
+    {
+      message:
+        "The automation draft is too large to save. Keep the combined definition under 4 MB.",
+    }
+  )
+).annotate({ identifier: "AutomationDraft" });
 
 export type AutomationDraft = typeof AutomationDraftSchema.Type;
 
