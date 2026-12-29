@@ -195,8 +195,27 @@ const initialDraftFromCampaign = (campaign: Campaign) => {
   };
 };
 
-const initialContentFromTemplate = (template: Template | null | undefined) => {
+/** Optional pre-seeded visual starter draft passed into Campaign Studio (e.g. `/campaigns/new?starter=1`). */
+export interface StarterCampaignDraft {
+  readonly document: BlocksDocument;
+  readonly subject: string;
+}
+
+const initialContentFromTemplate = (
+  template: Template | null | undefined,
+  starterDraft?: StarterCampaignDraft | null
+) => {
   if (template === undefined || template === null) {
+    if (starterDraft !== undefined && starterDraft !== null) {
+      return {
+        document: starterDraft.document,
+        format: "visual" as const,
+        html: "",
+        markdown: "",
+        subject: starterDraft.subject,
+      };
+    }
+
     return {
       document: createEmail(),
       format: "visual" as const,
@@ -239,12 +258,13 @@ const initialContentFromTemplate = (template: Template | null | undefined) => {
   };
 };
 
-/** Builds initial `CampaignStudioDraft` state from an existing Campaign, a Template, or a blank start. */
+/** Builds initial `CampaignStudioDraft` state from an existing Campaign, a Template, a starter draft, or a blank start. */
 export const initialCampaignStudioDraft = ({
   campaign,
   connections,
   initialSegmentId,
   lists,
+  starterDraft,
   template,
 }: {
   readonly campaign?: Campaign | null;
@@ -254,6 +274,7 @@ export const initialCampaignStudioDraft = ({
     List,
     "id" | "lastImportedAt" | "lastSentAt"
   >[];
+  readonly starterDraft?: StarterCampaignDraft | null;
   readonly template?: Template | null;
 }) => {
   if (campaign !== undefined && campaign !== null) {
@@ -261,7 +282,7 @@ export const initialCampaignStudioDraft = ({
   }
 
   const pickedConnection = defaultCampaignConnection(connections);
-  const content = initialContentFromTemplate(template);
+  const content = initialContentFromTemplate(template, starterDraft);
 
   const defaultList =
     initialSegmentId === undefined && lists?.length === 1

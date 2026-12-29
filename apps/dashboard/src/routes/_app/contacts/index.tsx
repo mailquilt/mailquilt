@@ -33,7 +33,10 @@ const Contacts = () => {
   return (
     <ContactsPage
       key={active.id}
-      onSearch={(next: ContactSearch) => navigate({ search: next })}
+      onSearch={(
+        next: ContactSearch,
+        options?: { readonly replace?: boolean }
+      ) => navigate({ replace: options?.replace, search: next })}
       organization={active}
       search={search}
     />

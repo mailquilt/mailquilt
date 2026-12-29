@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { consistentSearch, decodeContactSearch } from "./contact-search.ts";
+import {
+  consistentSearch,
+  decodeContactSearch,
+  withoutInspect,
+} from "./contact-search.ts";
 
 const LIST = "lst_01h455vb4pex5vsknk084sn02q";
 const TAG = "tag_01h455vb4pex5vsknk084sn02q";
@@ -86,7 +90,26 @@ describe("the Contacts table's URL", () => {
       },
     ],
     ["drops an invalid tagId", { tagId: LIST }, {}],
+    [
+      "keeps a valid inspect contact ID and drops an invalid one",
+      { inspect: CONTACT, listId: LIST },
+      { inspect: CONTACT, listId: LIST },
+    ],
+    ["drops an invalid inspect ID", { inspect: LIST }, {}],
   ])("%s", (_, search, expected) => {
     expect(read(search)).toStrictEqual(expected);
+  });
+
+  it("strips inspect via withoutInspect while keeping list and filter parameters", () => {
+    const decoded = read({
+      inspect: CONTACT,
+      listId: LIST,
+      search: "ada",
+    });
+
+    expect(withoutInspect(decoded)).toStrictEqual({
+      listId: LIST,
+      search: "ada",
+    });
   });
 });

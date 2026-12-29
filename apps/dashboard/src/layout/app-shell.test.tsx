@@ -1074,4 +1074,30 @@ describe("app shell", () => {
     await expect.poll(() => router.state.location.pathname).toBe("/instance");
     await expect.poll(() => menu.getAttribute("aria-expanded")).toBe("false");
   });
+
+  it("renders the quiet framed + New campaign shortcut in Send and highlights it exclusively on /campaigns/new", async () => {
+    server.use(...signedIn, ...quietOrganization);
+
+    renderShell({ initialEntries: ["/campaigns/new"] });
+
+    const newCampaignLink = await screen.findByRole(
+      "link",
+      { name: "New campaign" },
+      { timeout: 3000 }
+    );
+
+    const campaignsLink = screen.getByRole("link", { name: "Campaigns" });
+
+    expect({
+      campaignsActive: Object.hasOwn(campaignsLink.dataset, "active"),
+      newCampaignActive: Object.hasOwn(newCampaignLink.dataset, "active"),
+      newCampaignHref: newCampaignLink.getAttribute("href"),
+      shortcutAttr: newCampaignLink.getAttribute("aria-keyshortcuts"),
+    }).toStrictEqual({
+      campaignsActive: false,
+      newCampaignActive: true,
+      newCampaignHref: "/campaigns/new",
+      shortcutAttr: "C",
+    });
+  });
 });

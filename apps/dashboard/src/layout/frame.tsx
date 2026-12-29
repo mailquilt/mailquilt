@@ -19,6 +19,7 @@ import {
   MagnifyingGlassIcon,
   MegaphoneIcon,
   PaperPlaneTiltIcon,
+  PlusIcon,
   SidebarSimpleIcon,
   UsersIcon,
 } from "../icons/icons.tsx";
@@ -80,9 +81,12 @@ interface NavSubItem {
 interface NavItem {
   readonly children?: readonly NavSubItem[];
   readonly counted?: CountedPage;
+  readonly framed?: boolean;
   readonly href?: string;
   readonly icon: typeof HouseIcon;
   readonly label: string;
+  readonly match?: (pathname: string) => boolean;
+  readonly shortcut?: string;
 }
 
 const isAllContactsPath = (pathname: string) =>
@@ -90,6 +94,13 @@ const isAllContactsPath = (pathname: string) =>
   (pathname.startsWith("/contacts/") &&
     pathname !== "/contacts/fields" &&
     !pathname.startsWith("/contacts/fields/"));
+
+const isNewCampaignPath = (pathname: string) =>
+  pathname === "/campaigns/new" || pathname.startsWith("/campaigns/new/");
+
+const isCampaignsListOrDetailPath = (pathname: string) =>
+  (pathname === "/campaigns" || pathname.startsWith("/campaigns/")) &&
+  !isNewCampaignPath(pathname);
 
 const NAV: readonly {
   readonly label?: string;
@@ -156,10 +167,19 @@ const NAV: readonly {
   {
     items: [
       {
+        framed: true,
+        href: "/campaigns/new",
+        icon: PlusIcon,
+        label: "New campaign",
+        match: isNewCampaignPath,
+        shortcut: "C",
+      },
+      {
         counted: "campaigns",
         href: "/campaigns",
         icon: MegaphoneIcon,
         label: "Campaigns",
+        match: isCampaignsListOrDetailPath,
       },
       {
         counted: "automations",
@@ -213,6 +233,25 @@ const EMPTY_CAPPED_COUNTS: NavCappedCounts = {};
 
 const isCurrent = (pathname: string, href: string) =>
   href === "/" ? pathname === "/" : pathname.startsWith(href);
+
+const isNavItemCurrent = (item: NavItem, pathname: string) => {
+  if (item.match !== undefined) {
+    return item.match(pathname);
+  }
+
+  if (item.href === undefined) {
+    return false;
+  }
+
+  if (item.children === undefined) {
+    return isCurrent(pathname, item.href);
+  }
+
+  return (
+    item.children.some((child) => child.match(pathname)) ||
+    isCurrent(pathname, item.href)
+  );
+};
 
 const countBadge = (
   count: number | undefined,
@@ -374,33 +413,57 @@ export const Navigation = ({
                 );
               }
 
-              const current =
-                item.children === undefined
-                  ? isCurrent(pathname, item.href)
-                  : item.children.some((child) => child.match(pathname)) ||
-                    isCurrent(pathname, item.href);
+              const current = isNavItemCurrent(item, pathname);
+
+              let trailing: React.ReactNode = null;
+
+              if (item.shortcut !== undefined) {
+                trailing = (
+                  <span
+                    aria-hidden="true"
+                    className="text-xs text-kumo-subtle max-lg:hidden"
+                  >
+                    {item.shortcut}
+                  </span>
+                );
+              } else if (shownCount !== undefined) {
+                trailing = (
+                  <span className="mq-fade-in text-xs text-kumo-subtle tabular-nums">
+                    {shownCount}
+                  </span>
+                );
+              }
+
+              const tooltip =
+                item.shortcut === undefined
+                  ? item.label
+                  : `${item.label} (${item.shortcut})`;
 
               return (
                 <Sidebar.MenuButton
                   active={current}
+                  aria-keyshortcuts={item.shortcut}
                   aria-label={
                     shownCount === undefined
                       ? undefined
                       : `${item.label}, ${shownCount}`
                   }
+                  className={
+                    item.framed
+                      ? "mb-1 rounded-lg ring-1 ring-(--mq-frame-line) ring-inset"
+                      : undefined
+                  }
                   href={item.href}
                   icon={<item.icon className="mq-nav-icon" />}
                   key={item.label}
-                  tooltip={item.label}
+                  tooltip={tooltip}
                 >
-                  {shownCount === undefined ? (
+                  {trailing === null ? (
                     item.label
                   ) : (
                     <span className="flex flex-1 items-center justify-between gap-2">
-                      {item.label}
-                      <span className="mq-fade-in text-xs text-kumo-subtle tabular-nums">
-                        {shownCount}
-                      </span>
+                      <span>{item.label}</span>
+                      {trailing}
                     </span>
                   )}
                 </Sidebar.MenuButton>

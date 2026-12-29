@@ -38,6 +38,7 @@ import { Effect, Schema, Stream } from "effect";
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
 import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
+import { withoutInspect } from "./contacts/contact-search.ts";
 import type { ContactSearch } from "./contacts/contact-search.ts";
 import type { SuppressionSearch } from "./suppressions/suppression-search.ts";
 
@@ -162,15 +163,17 @@ export const useContactPage = (
     readonly refetchOnWindowFocus?: boolean;
     readonly staleTime?: number;
   }
-) =>
-  useQuery({
+) => {
+  const listSearch = withoutInspect(search);
+
+  return useQuery({
     enabled,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       callApi(
         (client) =>
           client.contacts
-            .list({ params: { organizationId }, query: search })
+            .list({ params: { organizationId }, query: listSearch })
             .pipe(
               Effect.map(
                 (page) =>
@@ -202,10 +205,11 @@ export const useContactPage = (
             ),
         signal
       ),
-    queryKey: [...contactsKey(organizationId), search],
+    queryKey: [...contactsKey(organizationId), listSearch],
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
     staleTime: options?.staleTime,
   });
+};
 
 /** Shared query options for one Contact in the Organization, or `null` when missing. */
 export const contactQueryOptions = (
@@ -229,8 +233,13 @@ export const contactQueryOptions = (
 /** One Contact in the Organization, or `null` when it doesn't exist. */
 export const useContact = (
   organizationId: OrganizationId,
-  contactId: ContactId
-) => useQuery(contactQueryOptions(organizationId, contactId));
+  contactId: ContactId,
+  enabled = true
+) =>
+  useQuery({
+    ...contactQueryOptions(organizationId, contactId),
+    enabled,
+  });
 
 /**
  * Append-only consent audit log for one Contact, newest first. Returns an

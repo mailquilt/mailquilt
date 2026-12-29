@@ -48,9 +48,10 @@ const NewCampaign = () => {
 
   return (
     <NewCampaignPage
-      key={`${active.id}:${search.templateId ?? ""}:${search.segmentId ?? ""}`}
+      key={`${active.id}:${search.templateId ?? ""}:${search.segmentId ?? ""}:${search.starter ?? ""}`}
       organization={active}
       segmentId={search.segmentId}
+      starter={search.starter !== undefined}
       templateId={search.templateId}
     />
   );

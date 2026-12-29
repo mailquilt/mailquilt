@@ -13,7 +13,7 @@ import type {
   Template,
   TemplateId,
 } from "@repo/domain";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -25,7 +25,9 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
+import { loadBrandedWelcomeStarter } from "../templates/mailquilt-editor-host.tsx";
 import { useTemplate } from "../templates/templates-api.ts";
+import type { StarterCampaignDraft } from "./campaign-studio-state.ts";
 import { CampaignStudio } from "./campaign-studio.tsx";
 import { useCampaign } from "./campaigns-api.ts";
 
@@ -264,19 +266,72 @@ const shouldLockTemplate = (
   data !== undefined &&
   data !== null;
 
+const useStarterDraft = (organization: Organization, enabled: boolean) => {
+  const [state, setState] = useState<{
+    readonly draft: StarterCampaignDraft | null;
+    readonly loadedFor: Organization["id"] | null;
+  }>({ draft: null, loadedFor: null });
+
+  const alreadyLoaded = state.loadedFor === organization.id;
+
+  useEffect(() => {
+    if (!enabled || alreadyLoaded) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const loaded = await loadBrandedWelcomeStarter(organization);
+
+        if (!cancelled) {
+          setState({ draft: loaded, loadedFor: organization.id });
+        }
+      } catch {
+        if (!cancelled) {
+          setState({ draft: null, loadedFor: organization.id });
+        }
+      }
+    };
+
+    void load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [alreadyLoaded, enabled, organization]);
+
+  if (!enabled) {
+    return { draft: null, ready: true };
+  }
+
+  return alreadyLoaded
+    ? { draft: state.draft, ready: true }
+    : { draft: null, ready: false };
+};
+
 /** Opens Campaign Studio directly for a new Campaign (even with 0 lists or 0 providers). */
 export const NewCampaignPage = ({
   organization,
   segmentId,
+  starter = false,
   templateId,
 }: {
   organization: Organization;
   segmentId?: SegmentId | undefined;
+  starter?: boolean;
   templateId?: TemplateId | undefined;
 }) => {
   const choices = useChoices(organization);
   const instanceStatus = useInstanceStatus();
   const template = useTemplate(organization.id, templateId);
+
+  const starterState = useStarterDraft(
+    organization,
+    starter && templateId === undefined
+  );
+
   const [lockedTemplate, setLockedTemplate] = useState<Template | null>(null);
   const [lockedSegment, setLockedSegment] = useState<Segment | null>(null);
 
@@ -289,6 +344,7 @@ export const NewCampaignPage = ({
   const isLoading =
     choices.loading ||
     loadingFirstTime(instanceStatus) ||
+    !starterState.ready ||
     (templateId !== undefined &&
       copiedTemplate === null &&
       loadingFirstTime(template));
@@ -346,11 +402,12 @@ export const NewCampaignPage = ({
     <CampaignStudio
       connections={choices.connections}
       initialSegmentId={selectedSegment?.id}
-      key={`${templateId ?? "blank"}:${segmentId ?? ""}`}
+      key={`${templateId ?? (starter ? "starter" : "blank")}:${segmentId ?? ""}`}
       lists={choices.lists}
       onRefetchDeleted={choices.handleRefetchDeleted}
       organization={organization}
       segments={choices.segments}
+      starterDraft={starterState.draft}
       template={copiedTemplate}
     />
   );
