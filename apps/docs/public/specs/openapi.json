@@ -30698,7 +30698,7 @@
           "required": true
         },
         "summary": "Create a Campaign",
-        "description": "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 4 MiB Campaign draft JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/overview": {
@@ -34504,7 +34504,7 @@
           "required": true
         },
         "summary": "Create an Automation",
-        "description": "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps across `send`, `wait`, `wait_for_event`, `branch`, `ab_split`, `add_tag`, `remove_tag`, `add_to_list`, `remove_from_list`, `update_field`, and `exit`; optional Exit-on-Event `goal`; per Send Step: optional single-line preheader up to 200 characters, `event.*` and Contact merge tags, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
+        "description": "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps across `send`, `wait`, `wait_for_event`, `branch`, `ab_split`, `add_tag`, `remove_tag`, `add_to_list`, `remove_from_list`, `update_field`, and `exit`; optional Exit-on-Event `goal`; per Send Step: optional single-line preheader up to 200 characters, `event.*` and Contact merge tags, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 4 MiB Automation draft JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
       }
     },
     "/api/organizations/{organizationId}/automations/{automationId}": {
@@ -41319,7 +41319,7 @@
           }
         },
         "summary": "Preview drafts using a synced visual block",
-        "description": "Lists draft Campaigns and draft Templates in the Organization that reference a synced visual block (`kind: \"visual_row\"`). Sent, sending, scheduled, paused, and cancelled Campaigns are never included.\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
+        "description": "Lists draft Campaigns and draft Templates in the Organization that reference a synced visual block (`kind: \"visual_row\"`). Sent, sending, scheduled, paused, and cancelled Campaigns are never included.\n\nRequires a signed-in session or an Organization API key with the `templates:read` and `campaigns:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/blocks/{blockId}/sync": {
@@ -41487,7 +41487,7 @@
           "required": true
         },
         "summary": "Update and propagate a synced visual block across drafts",
-        "description": "Updates a synced visual block (`kind: \"visual_row\"`), increments its version, and propagates the updated Row across every matching draft Campaign and draft Template in the Organization in one transaction, re-rendering HTML and plain text while leaving sent Campaigns and published Template versions untouched.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
+        "description": "Updates a synced visual block (`kind: \"visual_row\"`), increments its version, and propagates the updated Row across every matching draft Campaign and draft Template in the Organization in one transaction, re-rendering HTML and plain text while leaving sent Campaigns and published Template versions untouched.\n\nRequires a signed-in session or an Organization API key with the `templates:write` and `campaigns:write` scopes."
       }
     },
     "/api/organizations/{organizationId}/images": {

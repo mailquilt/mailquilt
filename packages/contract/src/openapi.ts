@@ -162,12 +162,15 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
     "contentBlocks.remove",
     requireAnyScope("templates:write", "campaigns:write"),
   ],
-  ["contentBlocks.sync", requireAnyScope("templates:write", "campaigns:write")],
+  [
+    "contentBlocks.sync",
+    requireAllScopes("templates:write", "campaigns:write"),
+  ],
   [
     "contentBlocks.update",
     requireAnyScope("templates:write", "campaigns:write"),
   ],
-  ["contentBlocks.usage", requireAnyScope("templates:read", "campaigns:read")],
+  ["contentBlocks.usage", requireAllScopes("templates:read", "campaigns:read")],
   ["events.create", requireScope("events:write")],
   ["events.listForContact", requireScope("events:read")],
   ["events.listNames", requireScope("events:read")],
@@ -1396,7 +1399,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "automations.create",
     {
       description:
-        "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps across `send`, `wait`, `wait_for_event`, `branch`, `ab_split`, `add_tag`, `remove_tag`, `add_to_list`, `remove_from_list`, `update_field`, and `exit`; optional Exit-on-Event `goal`; per Send Step: optional single-line preheader up to 200 characters, `event.*` and Contact merge tags, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.",
+        "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps across `send`, `wait`, `wait_for_event`, `branch`, `ab_split`, `add_tag`, `remove_tag`, `add_to_list`, `remove_from_list`, `update_field`, and `exit`; optional Exit-on-Event `goal`; per Send Step: optional single-line preheader up to 200 characters, `event.*` and Contact merge tags, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 4 MiB Automation draft JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.",
       summary: "Create an Automation",
     },
   ],
@@ -2056,7 +2059,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.create",
     {
       description:
-        "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.",
+        "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 4 MiB Campaign draft JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.",
       summary: "Create a Campaign",
     },
   ],

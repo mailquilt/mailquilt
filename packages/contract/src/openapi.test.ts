@@ -692,9 +692,38 @@ describe("OpenAPI security metadata", () => {
       Schema.Struct({ description: Schema.String })
     );
 
-    const decodeRef = Schema.decodeUnknownOption(
-      Schema.Struct({ $ref: Schema.String })
+    const decodeRefNode = Schema.decodeUnknownOption(
+      Schema.Struct({
+        $ref: Schema.optionalKey(Schema.String),
+        allOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+        anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+        oneOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+      })
     );
+
+    const collectRefNames = (rawNode: Schema.Json, out: Set<string>) => {
+      const decoded = decodeRefNode(rawNode);
+
+      if (Option.isNone(decoded)) {
+        return;
+      }
+
+      const node = decoded.value;
+
+      if (node.$ref !== undefined) {
+        out.add(node.$ref.replace("#/components/schemas/", ""));
+      }
+
+      for (const branch of [node.anyOf, node.oneOf, node.allOf]) {
+        if (branch === undefined) {
+          continue;
+        }
+
+        for (const item of branch) {
+          collectRefNames(item, out);
+        }
+      }
+    };
 
     const abVariantDescription = decodeDescription(
       spec.components.schemas.CampaignAbVariantNotFoundEncoded
@@ -712,22 +741,22 @@ describe("OpenAPI security metadata", () => {
 
     for (const operation of operations.values()) {
       for (const [status, response] of Object.entries(operation.responses)) {
-        const decodedRef = decodeRef(
+        const schema = decodeRefNode(
           response.content?.["application/json"]?.schema
         );
 
-        if (Option.isNone(decodedRef)) {
+        if (Option.isNone(schema)) {
           continue;
         }
 
-        const refName = decodedRef.value.$ref.replace(
-          "#/components/schemas/",
-          ""
-        );
+        const refNames = new Set<string>();
+        collectRefNames(schema.value, refNames);
 
-        const existing = statusesBySchema.get(refName) ?? new Set<string>();
-        existing.add(status);
-        statusesBySchema.set(refName, existing);
+        for (const refName of refNames) {
+          const existing = statusesBySchema.get(refName) ?? new Set<string>();
+          existing.add(status);
+          statusesBySchema.set(refName, existing);
+        }
       }
     }
 
@@ -744,13 +773,17 @@ describe("OpenAPI security metadata", () => {
         decoded.value.description
       )?.groups?.status;
 
+      if (documentedStatus === undefined) {
+        continue;
+      }
+
       const actualStatuses = statusesBySchema.get(name);
 
-      if (
-        documentedStatus !== undefined &&
-        actualStatuses !== undefined &&
-        !actualStatuses.has(documentedStatus)
-      ) {
+      if (actualStatuses === undefined) {
+        statusMismatches.push(
+          `${name} documents ${documentedStatus} but is never referenced in any response`
+        );
+      } else if (!actualStatuses.has(documentedStatus)) {
         statusMismatches.push(
           `${name} documents ${documentedStatus} but is returned with ${[...actualStatuses].join(", ")}`
         );
