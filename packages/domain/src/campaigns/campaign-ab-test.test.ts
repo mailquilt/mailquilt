@@ -150,6 +150,78 @@ describe("campaign A/B test domain rules", () => {
       ]),
       "A"
     );
+
+    assert.strictEqual(
+      selectAbTestWinner([
+        {
+          bounced: 0,
+          complained: 0,
+          delivered: 0,
+          humanClicked: 0,
+          sent: 0,
+          syncBounced: 0,
+          variantId: "A",
+        },
+        {
+          bounced: 1,
+          complained: 0,
+          delivered: 9,
+          humanClicked: 0,
+          sent: 10,
+          syncBounced: 0,
+          variantId: "B",
+        },
+      ]),
+      "B"
+    );
+
+    assert.strictEqual(
+      selectAbTestWinner([
+        {
+          bounced: 0,
+          complained: 0,
+          delivered: 0,
+          humanClicked: 0,
+          sent: 0,
+          syncBounced: 0,
+          variantId: "A",
+        },
+        {
+          bounced: 0,
+          complained: 0,
+          delivered: 10,
+          humanClicked: 0,
+          sent: 10,
+          syncBounced: 0,
+          variantId: "B",
+        },
+      ]),
+      "B"
+    );
+
+    assert.strictEqual(
+      selectAbTestWinner([
+        {
+          bounced: 10,
+          complained: 0,
+          delivered: 0,
+          humanClicked: 0,
+          sent: 0,
+          syncBounced: 10,
+          variantId: "B",
+        },
+        {
+          bounced: 0,
+          complained: 0,
+          delivered: 0,
+          humanClicked: 0,
+          sent: 0,
+          syncBounced: 0,
+          variantId: "A",
+        },
+      ]),
+      "B"
+    );
   });
 
   it("enforces mutual exclusion and trackClicks invariants on CampaignDraft", () => {

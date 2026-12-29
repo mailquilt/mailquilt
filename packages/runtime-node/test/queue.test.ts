@@ -520,17 +520,6 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
             ])
           );
 
-          yield* sql.withTransaction(
-            queue.enqueue([
-              new AdvanceCampaignWarmup({
-                campaignId,
-                expectedDay: 1,
-                organizationId: standardOrgId,
-                sliceAt: warmupSliceAt,
-              }),
-            ])
-          );
-
           return yield* sql<{
             readonly name: string;
             readonly groupId: string | null;
@@ -539,6 +528,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           }>`
             select name, group_id as "groupId", singleton_key as "singletonKey", data
             from pgboss.job
+            where singleton_on is null
             order by name asc, data->>'_tag' asc, coalesce((data->>'batch')::int, -1) asc
           `.withoutTransform;
         }).pipe(Effect.provide(queueIn(url)), Effect.provide(laneResolver));
@@ -598,7 +588,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
               batch: undefined,
               groupId: scaleOrgId,
               name: CAMPAIGN_SCALE_QUEUE,
-              singletonKey: null,
+              singletonKey: `ab-eval:${campaignId}:2026-12-25T13:00:00.000Z`,
               tag: "EvaluateCampaignAbTest",
             },
             {

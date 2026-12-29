@@ -70,6 +70,11 @@ const SAMPLE_FIRST_SATURATION_RECIPIENTS = Math.ceil(
   SAMPLE_FIRST_MAX_SIZE / SAMPLE_FIRST_RATE
 );
 
+const AB_HASH_MODULUS = 10_000;
+
+// WARNING: holdout batches start at 1,000,000 during chunked streaming so test batches (starting at 0) always precede holdout batches without a full-table renumber; 1M batches * 500 = 500M test recipients.
+const AB_HOLDOUT_BATCH_OFFSET = 1_000_000;
+
 interface SampleSnapshotResult {
   readonly abHoldoutCount?: number;
   readonly abTestCount?: number;
@@ -930,6 +935,188 @@ const adjustSampleRecipientsToTarget = (
     return { actualSampleCount, nextBatch };
   });
 
+const loadAbTestSliceState = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId,
+  variantIds: readonly string[]
+) =>
+  Effect.gen(function* readAbTestSliceState() {
+    const { rows } = yield* db
+      .execute<{
+        readonly ab_variant_id: string | null;
+        readonly count: number;
+        readonly max_batch: number | null;
+      }>(sql`
+        select
+          ab_variant_id,
+          count(*)::int as count,
+          max(batch)::int as max_batch
+        from ${campaignRecipients}
+        where organization_id = ${organization}
+          and campaign_id = ${campaignId}
+          and ab_phase = 'test'
+        group by ab_variant_id
+      `)
+      .pipe(Effect.orDie);
+
+    const countsByVariant = new Map<string, number>();
+
+    for (const variantId of variantIds) {
+      countsByVariant.set(variantId, 0);
+    }
+
+    let testCount = 0;
+    let maxTestBatch = -1;
+
+    for (const row of rows) {
+      if (row.ab_variant_id !== null) {
+        countsByVariant.set(row.ab_variant_id, row.count);
+      }
+
+      testCount += row.count;
+
+      if (row.max_batch !== null && row.max_batch > maxTestBatch) {
+        maxTestBatch = row.max_batch;
+      }
+    }
+
+    return { countsByVariant, maxTestBatch, testCount };
+  });
+
+const insertSnapshotChunkAbTest = (options: {
+  readonly abTest: CampaignAbTestSummary;
+  readonly batchSize: number;
+  readonly campaignId: CampaignId;
+  readonly chunkSize: number;
+  readonly cursorContactId: string | null;
+  readonly db: EffectPgDatabase;
+  readonly existingTotalCount: number;
+  readonly nextBatch: number;
+  readonly organization: OrganizationId;
+  readonly recipientsQuery: SQL;
+}) =>
+  Effect.gen(function* insertAbTestChunk() {
+    const {
+      abTest,
+      batchSize,
+      campaignId,
+      chunkSize,
+      cursorContactId,
+      db,
+      existingTotalCount,
+      nextBatch,
+      organization,
+      recipientsQuery,
+    } = options;
+
+    const variantIds = abTest.variants.map((variant) => variant.id);
+
+    const sliceState = yield* loadAbTestSliceState(
+      db,
+      organization,
+      campaignId,
+      variantIds
+    );
+
+    const existingTestCount = sliceState.testCount;
+
+    const existingHoldoutCount = Math.max(
+      0,
+      existingTotalCount - existingTestCount
+    );
+
+    const abHashThreshold = abTest.samplePercent * 100;
+
+    const keysetClause: SQL =
+      cursorContactId === null ? sql`` : sql`where r.id > ${cursorContactId}`;
+
+    const variantExpr = abVariantCaseSql(
+      sql`(${existingTestCount} + n.part_rn)`,
+      variantIds
+    );
+
+    const result = yield* db
+      .execute<{
+        readonly fetched_count: number;
+        readonly inserted_count: number;
+        readonly last_contact_id: string | null;
+        readonly max_test_batch: number | null;
+      }>(sql`
+        with fetched as (
+          select r.id, r.email
+          from (${recipientsQuery}) as r
+          ${keysetClause}
+          order by r.id asc
+          limit ${chunkSize + 1}
+        ),
+        chunk as (
+          select
+            f.id,
+            f.email,
+            (
+              (
+                ((hashtextextended(f.id || ':' || ${campaignId}, 0) % ${AB_HASH_MODULUS}) + ${AB_HASH_MODULUS}) % ${AB_HASH_MODULUS}
+              ) < ${abHashThreshold}
+            ) as picked_test
+          from fetched as f
+          order by f.id asc
+          limit ${chunkSize}
+        ),
+        numbered as (
+          select
+            c.id,
+            c.email,
+            c.picked_test,
+            row_number() over (partition by c.picked_test order by c.id asc) as part_rn
+          from chunk as c
+        ),
+        inserted as (
+          insert into ${campaignRecipients} (
+            organization_id,
+            campaign_id,
+            contact_id,
+            email,
+            batch,
+            ab_phase,
+            ab_variant_id
+          )
+          select
+            ${organization},
+            ${campaignId},
+            n.id,
+            n.email,
+            case
+              when n.picked_test then
+                ((${existingTestCount} + n.part_rn - 1) / ${batchSize})::int
+              else
+                (${AB_HOLDOUT_BATCH_OFFSET} + ((${existingHoldoutCount} + n.part_rn - 1) / ${batchSize})::int)
+            end,
+            case when n.picked_test then 'test' else 'holdout' end,
+            case when n.picked_test then ${variantExpr} else null end
+          from numbered as n
+          on conflict (campaign_id, contact_id) do nothing
+          returning ab_phase, batch
+        )
+        select
+          (select count(*)::int from fetched) as fetched_count,
+          (select max(id) from chunk) as last_contact_id,
+          (select count(*)::int from inserted) as inserted_count,
+          (select max(batch) filter (where ab_phase = 'test')::int from inserted) as max_test_batch
+      `)
+      .pipe(Effect.orDie);
+
+    const [row] = result.rows;
+    const maxTestBatch = row?.max_test_batch ?? null;
+
+    return {
+      fetchedCount: row?.fetched_count ?? 0,
+      insertedCount: row?.inserted_count ?? 0,
+      lastContactId: row?.last_contact_id ?? null,
+      nextBatch: maxTestBatch === null ? nextBatch : maxTestBatch + 1,
+    } satisfies SnapshotChunkInsertResult;
+  });
+
 const finalizeAbTestPrepared = (options: {
   readonly abTest: CampaignAbTestSummary;
   readonly batchSize: number;
@@ -982,65 +1169,113 @@ const finalizeAbTestPrepared = (options: {
       return { initialBatches: emptyBatches, started: false };
     }
 
-    const testBatches = Math.ceil(split.testTotal / batchSize);
-    const variantExpr = abVariantCaseSql(sql`r.rn`, variantIds);
-
-    const partitioned = yield* db
-      .execute<{
-        readonly holdout_count: number;
-        readonly max_batch: number | null;
-        readonly test_count: number;
-      }>(sql`
-        with ranked as (
-          select
-            contact_id,
-            row_number() over (
-              order by hashtextextended(contact_id || ':' || ${campaignId}, 0), contact_id
-            ) as rn
-          from ${campaignRecipients}
-          where organization_id = ${organization}
-            and campaign_id = ${campaignId}
-        ),
-        updated as (
-          update ${campaignRecipients} as cr
-          set
-            batch = case
-              when r.rn <= ${split.testTotal}
-                then ((r.rn - 1) / ${batchSize})::int
-              else (${testBatches} + ((r.rn - ${split.testTotal} - 1) / ${batchSize})::int)
-            end,
-            ab_phase = case
-              when r.rn <= ${split.testTotal} then 'test'
-              else 'holdout'
-            end,
-            ab_variant_id = case
-              when r.rn <= ${split.testTotal} then ${variantExpr}
-              else null
-            end
-          from ranked as r
-          where cr.organization_id = ${organization}
-            and cr.campaign_id = ${campaignId}
-            and cr.contact_id = r.contact_id
-          returning cr.batch, cr.ab_phase
-        )
-        select
-          count(*) filter (where ab_phase = 'test')::int as test_count,
-          count(*) filter (where ab_phase = 'holdout')::int as holdout_count,
-          max(batch)::int as max_batch
-        from updated
-      `)
-      .pipe(Effect.orDie);
-
-    const [partRow] = partitioned.rows;
-    const testCount = partRow?.test_count ?? split.testTotal;
-    const holdoutCount = partRow?.holdout_count ?? split.holdoutCount;
-
-    const initialWindowCount = Math.min(windowSize, testBatches);
-
-    const initialBatches = Array.from(
-      { length: initialWindowCount },
-      (_, batch) => batch
+    const sliceState = yield* loadAbTestSliceState(
+      db,
+      organization,
+      campaignId,
+      variantIds
     );
+
+    let { testCount } = sliceState;
+    let holdoutCount = Math.max(0, totalRecipients - testCount);
+
+    let trimHoldoutNextBatch =
+      AB_HOLDOUT_BATCH_OFFSET + Math.ceil(holdoutCount / batchSize);
+
+    let topUpTestNextBatch = Math.max(nextBatch, sliceState.maxTestBatch + 1);
+
+    for (const variantId of variantIds) {
+      const currentCount = sliceState.countsByVariant.get(variantId) ?? 0;
+
+      if (currentCount > split.perVariant) {
+        const excess = currentCount - split.perVariant;
+
+        yield* db
+          .execute(sql`
+            with candidates as (
+              select
+                contact_id,
+                row_number() over (order by batch desc, contact_id desc) as rn
+              from ${campaignRecipients}
+              where organization_id = ${organization}
+                and campaign_id = ${campaignId}
+                and ab_phase = 'test'
+                and ab_variant_id = ${variantId}
+              order by batch desc, contact_id desc
+              limit ${excess}
+            )
+            update ${campaignRecipients} as cr
+            set
+              ab_phase = 'holdout',
+              ab_variant_id = null,
+              batch = (${trimHoldoutNextBatch} + ((c.rn - 1) / ${batchSize})::int)
+            from candidates as c
+            where cr.organization_id = ${organization}
+              and cr.campaign_id = ${campaignId}
+              and cr.contact_id = c.contact_id
+          `)
+          .pipe(Effect.orDie);
+
+        trimHoldoutNextBatch += Math.ceil(excess / batchSize);
+        testCount -= excess;
+        holdoutCount += excess;
+      }
+    }
+
+    for (const variantId of variantIds) {
+      const currentCount = sliceState.countsByVariant.get(variantId) ?? 0;
+
+      if (currentCount < split.perVariant) {
+        const needed = split.perVariant - currentCount;
+
+        yield* db
+          .execute(sql`
+            with candidates as (
+              select
+                contact_id,
+                row_number() over (order by contact_id asc) as rn
+              from ${campaignRecipients}
+              where organization_id = ${organization}
+                and campaign_id = ${campaignId}
+                and ab_phase = 'holdout'
+              order by contact_id asc
+              limit ${needed}
+            )
+            update ${campaignRecipients} as cr
+            set
+              ab_phase = 'test',
+              ab_variant_id = ${variantId},
+              batch = (${topUpTestNextBatch} + ((c.rn - 1) / ${batchSize})::int)
+            from candidates as c
+            where cr.organization_id = ${organization}
+              and cr.campaign_id = ${campaignId}
+              and cr.contact_id = c.contact_id
+          `)
+          .pipe(Effect.orDie);
+
+        topUpTestNextBatch += Math.ceil(needed / batchSize);
+        testCount += needed;
+        holdoutCount -= needed;
+      }
+    }
+
+    const initialBatches = yield* db
+      .selectDistinct({ batch: campaignRecipients.batch })
+      .from(campaignRecipients)
+      .where(
+        and(
+          eq(campaignRecipients.organizationId, organization),
+          eq(campaignRecipients.campaignId, campaignId),
+          eq(campaignRecipients.status, "queued"),
+          eq(campaignRecipients.abPhase, "test")
+        )
+      )
+      .orderBy(asc(campaignRecipients.batch))
+      .limit(windowSize)
+      .pipe(
+        Effect.map((rows) => rows.map((row) => row.batch)),
+        Effect.orDie
+      );
 
     const lastBatch = initialBatches.at(-1);
 
@@ -1059,10 +1294,7 @@ const finalizeAbTestPrepared = (options: {
         sampleFirst: false,
         sampleSize: null,
         snapshotCursorContactId: null,
-        snapshotNextBatch:
-          partRow?.max_batch === null || partRow?.max_batch === undefined
-            ? nextBatch
-            : partRow.max_batch + 1,
+        snapshotNextBatch: topUpTestNextBatch,
         status: "sending",
         updatedAt: sql`now()`,
         warmupDay: null,
@@ -1975,31 +2207,48 @@ export const makeCampaignSnapshotMethods = (deps: {
                     )
                   : null;
 
-              const chunk = locked.sampleFirst
-                ? yield* insertSnapshotChunkSampleFirst(
-                    db,
-                    organization,
-                    id,
-                    recipientsQuery,
-                    batchSize,
-                    chunkSize,
-                    locked.snapshotCursorContactId,
-                    locked.snapshotNextBatch,
-                    locked.recipientsTotal,
-                    warmupRamp
-                  )
-                : yield* insertSnapshotChunkNonSample(
-                    db,
-                    organization,
-                    id,
-                    recipientsQuery,
-                    batchSize,
-                    chunkSize,
-                    locked.snapshotCursorContactId,
-                    locked.snapshotNextBatch,
-                    locked.recipientsTotal,
-                    nonSampleWarmupPlan
-                  );
+              let chunk: SnapshotChunkInsertResult;
+
+              if (abTest !== null) {
+                chunk = yield* insertSnapshotChunkAbTest({
+                  abTest,
+                  batchSize,
+                  campaignId: id,
+                  chunkSize,
+                  cursorContactId: locked.snapshotCursorContactId,
+                  db,
+                  existingTotalCount: locked.recipientsTotal,
+                  nextBatch: locked.snapshotNextBatch,
+                  organization,
+                  recipientsQuery,
+                });
+              } else if (locked.sampleFirst) {
+                chunk = yield* insertSnapshotChunkSampleFirst(
+                  db,
+                  organization,
+                  id,
+                  recipientsQuery,
+                  batchSize,
+                  chunkSize,
+                  locked.snapshotCursorContactId,
+                  locked.snapshotNextBatch,
+                  locked.recipientsTotal,
+                  warmupRamp
+                );
+              } else {
+                chunk = yield* insertSnapshotChunkNonSample(
+                  db,
+                  organization,
+                  id,
+                  recipientsQuery,
+                  batchSize,
+                  chunkSize,
+                  locked.snapshotCursorContactId,
+                  locked.snapshotNextBatch,
+                  locked.recipientsTotal,
+                  nonSampleWarmupPlan
+                );
+              }
 
               const totalRecipients =
                 locked.recipientsTotal + chunk.insertedCount;

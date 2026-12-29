@@ -33,7 +33,7 @@ import {
   UtmConfigSchema,
   warmupCurrentDayLimitFor,
 } from "@repo/domain";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Schema } from "effect";
 
@@ -286,13 +286,18 @@ export const snapshotAbSummaryForCampaign = (
     const [row] = yield* db
       .select({
         abHoldoutCount: campaigns.abHoldoutCount,
+        abSummaryJson: campaigns.abSummaryJson,
         abTestJson: campaigns.abTestJson,
       })
       .from(campaigns)
       .where(inOrganization(organization, campaignId))
       .pipe(Effect.orDie);
 
-    if (row === undefined || row.abTestJson === null) {
+    if (
+      row === undefined ||
+      row.abTestJson === null ||
+      row.abSummaryJson !== null
+    ) {
       return;
     }
 
@@ -319,7 +324,12 @@ export const snapshotAbSummaryForCampaign = (
     yield* db
       .update(campaigns)
       .set({ abSummaryJson: encoded })
-      .where(inOrganization(organization, campaignId))
+      .where(
+        and(
+          inOrganization(organization, campaignId),
+          isNull(campaigns.abSummaryJson)
+        )
+      )
       .pipe(Effect.orDie);
   });
 

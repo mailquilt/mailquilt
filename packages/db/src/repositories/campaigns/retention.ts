@@ -70,6 +70,28 @@ const findExpiredTerminalCampaignWindow = (
     );
 };
 
+const markPruningStarted = (
+  db: EffectPgDatabase,
+  campaignIds: readonly string[]
+) =>
+  campaignIds.length === 0
+    ? Effect.void
+    : db
+        .execute(sql`
+          update campaigns as c
+          set recipients_pruning_started_at = now()
+          where c.id = any(${sqlTextArray(campaignIds)})
+            and c.status in ('sent', 'cancelled')
+            and c.recipients_pruned_at is null
+            and c.recipients_pruning_started_at is null
+            and exists (
+              select 1
+              from campaign_recipients as r
+              where r.campaign_id = c.id
+            )
+        `)
+        .pipe(Effect.asVoid, Effect.orDie);
+
 const markPrunedCampaigns = (
   db: EffectPgDatabase,
   campaignIds: readonly string[]
@@ -152,6 +174,61 @@ const snapshotMissingAbSummaries = (
     }
   });
 
+const pruneCampaignWindowChunks = (options: {
+  readonly chunkSize: number;
+  readonly db: EffectPgDatabase;
+  readonly initialChunksExecuted: number;
+  readonly maxChunks: number;
+  readonly windowCampaignIds: readonly string[];
+}) =>
+  Effect.gen(function* pruneWindow() {
+    const { chunkSize, db, maxChunks, windowCampaignIds } = options;
+    let chunksExecuted = options.initialChunksExecuted;
+    let deletedTotal = 0;
+    let minCampaignId: string | null = null;
+    let markedPruningStarted = false;
+
+    for (;;) {
+      if (chunksExecuted >= maxChunks) {
+        yield* markPrunedCampaigns(db, windowCampaignIds);
+
+        return { chunksExecuted, deletedTotal, reachedLimit: true };
+      }
+
+      if (!markedPruningStarted) {
+        yield* markPruningStarted(db, windowCampaignIds);
+        markedPruningStarted = true;
+      }
+
+      const rows: readonly PruneChunkRow[] = yield* deleteExpiredRecipientChunk(
+        db,
+        windowCampaignIds,
+        minCampaignId,
+        chunkSize
+      );
+
+      const deleted = rows[0]?.deleted ?? 0;
+      const firstCampaignId = rows[0]?.first_campaign_id ?? null;
+      const hasEarlierRows = rows[0]?.has_earlier_rows === true;
+
+      deletedTotal += deleted;
+
+      if (deleted > 0) {
+        chunksExecuted += 1;
+      }
+
+      if (deleted < chunkSize || firstCampaignId === null) {
+        yield* markPrunedCampaigns(db, windowCampaignIds);
+
+        return { chunksExecuted, deletedTotal, reachedLimit: false };
+      }
+
+      if (!hasEarlierRows) {
+        minCampaignId = firstCampaignId;
+      }
+    }
+  });
+
 export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
   ({
     pruneExpiredRecipients: (
@@ -191,43 +268,21 @@ export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
 
           const windowCampaignIds = campaignRows.map((row) => row.id);
           const lastWindowRow = campaignRows.at(-1);
-          let minCampaignId: string | null = null;
 
-          for (;;) {
-            if (chunksExecuted >= maxChunks) {
-              yield* markPrunedCampaigns(db, windowCampaignIds);
+          const windowOutcome = yield* pruneCampaignWindowChunks({
+            chunkSize,
+            db,
+            initialChunksExecuted: chunksExecuted,
+            maxChunks,
+            windowCampaignIds,
+          });
 
-              return { deleted: totalDeleted, reachedLimit: true };
-            }
+          totalDeleted += windowOutcome.deletedTotal;
+          ({ chunksExecuted } = windowOutcome);
 
-            const rows: readonly PruneChunkRow[] =
-              yield* deleteExpiredRecipientChunk(
-                db,
-                windowCampaignIds,
-                minCampaignId,
-                chunkSize
-              );
-
-            const deleted = rows[0]?.deleted ?? 0;
-            const firstCampaignId = rows[0]?.first_campaign_id ?? null;
-            const hasEarlierRows = rows[0]?.has_earlier_rows === true;
-
-            totalDeleted += deleted;
-
-            if (deleted > 0) {
-              chunksExecuted += 1;
-            }
-
-            if (deleted < chunkSize || firstCampaignId === null) {
-              break;
-            }
-
-            if (!hasEarlierRows) {
-              minCampaignId = firstCampaignId;
-            }
+          if (windowOutcome.reachedLimit) {
+            return { deleted: totalDeleted, reachedLimit: true };
           }
-
-          yield* markPrunedCampaigns(db, windowCampaignIds);
 
           if (
             campaignRows.length < EXPIRED_CAMPAIGN_WINDOW_SIZE ||

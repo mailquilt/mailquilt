@@ -390,7 +390,7 @@ export interface AbVariantTieBreakStats {
 
 const variantOrderIndex = (id: AbVariantId) => ORDERED_VARIANT_IDS.indexOf(id);
 
-const compareVariantStatsDesc = (
+const compareByCtrDesc = (
   left: AbVariantTieBreakStats,
   right: AbVariantTieBreakStats
 ) => {
@@ -404,10 +404,56 @@ const compareVariantStatsDesc = (
     if (leftCtr !== rightCtr) {
       return leftCtr > rightCtr ? (-1 as const) : (1 as const);
     }
-  } else if (leftHasDelivered && left.humanClicked > 0) {
+
+    return 0 as const;
+  }
+
+  if (leftHasDelivered && left.humanClicked > 0) {
     return -1 as const;
-  } else if (rightHasDelivered && right.humanClicked > 0) {
+  }
+
+  if (rightHasDelivered && right.humanClicked > 0) {
     return 1 as const;
+  }
+
+  return 0 as const;
+};
+
+const compareByBadRateAsc = (
+  left: AbVariantTieBreakStats,
+  right: AbVariantTieBreakStats
+) => {
+  const leftAttempted = left.sent + left.syncBounced;
+  const rightAttempted = right.sent + right.syncBounced;
+
+  if (leftAttempted === 0 || rightAttempted === 0) {
+    if (leftAttempted !== rightAttempted) {
+      return leftAttempted > rightAttempted ? (-1 as const) : (1 as const);
+    }
+
+    return 0 as const;
+  }
+
+  const leftBad = left.bounced + left.complained;
+  const rightBad = right.bounced + right.complained;
+  const leftBadRate = BigInt(leftBad) * BigInt(rightAttempted);
+  const rightBadRate = BigInt(rightBad) * BigInt(leftAttempted);
+
+  if (leftBadRate !== rightBadRate) {
+    return leftBadRate < rightBadRate ? (-1 as const) : (1 as const);
+  }
+
+  return 0 as const;
+};
+
+const compareVariantStatsDesc = (
+  left: AbVariantTieBreakStats,
+  right: AbVariantTieBreakStats
+) => {
+  const ctrDelta = compareByCtrDesc(left, right);
+
+  if (ctrDelta !== 0) {
+    return ctrDelta;
   }
 
   if (left.humanClicked !== right.humanClicked) {
@@ -416,31 +462,24 @@ const compareVariantStatsDesc = (
       : (1 as const);
   }
 
-  const leftAttempted = left.sent + left.syncBounced;
-  const rightAttempted = right.sent + right.syncBounced;
-  const leftBad = left.bounced + left.complained;
-  const rightBad = right.bounced + right.complained;
+  const leftHasDelivered = left.delivered > 0;
+  const rightHasDelivered = right.delivered > 0;
 
-  if (leftAttempted > 0 && rightAttempted > 0) {
-    const leftBadRate = BigInt(leftBad) * BigInt(rightAttempted);
-    const rightBadRate = BigInt(rightBad) * BigInt(leftAttempted);
+  if (leftHasDelivered !== rightHasDelivered) {
+    return leftHasDelivered ? (-1 as const) : (1 as const);
+  }
 
-    if (leftBadRate !== rightBadRate) {
-      return leftBadRate < rightBadRate ? (-1 as const) : (1 as const);
-    }
-  } else if (leftBad !== rightBad) {
-    return leftBad < rightBad ? (-1 as const) : (1 as const);
+  const badRateDelta = compareByBadRateAsc(left, right);
+
+  if (badRateDelta !== 0) {
+    return badRateDelta;
   }
 
   const orderDelta =
     variantOrderIndex(left.variantId) - variantOrderIndex(right.variantId);
 
-  if (orderDelta < 0) {
-    return -1 as const;
-  }
-
-  if (orderDelta > 0) {
-    return 1 as const;
+  if (orderDelta !== 0) {
+    return orderDelta < 0 ? (-1 as const) : (1 as const);
   }
 
   return 0 as const;

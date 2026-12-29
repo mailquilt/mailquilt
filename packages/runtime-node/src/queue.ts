@@ -182,8 +182,6 @@ export const QUEUE_INSERT_CHUNK_SIZE = 500;
 
 export const BULK_CONFIRMATION_PRIORITY = -10;
 
-const WARMUP_ADVANCE_SINGLETON_SECONDS = 365 * 24 * 60 * 60;
-
 const COMPLETED_JOB_DELETE_AFTER_SECONDS = 300;
 
 const QUEUE_MAINTENANCE_INTERVAL_SECONDS = 300;
@@ -1446,9 +1444,12 @@ export const PgBossQueueLive = Layer.effectContext(
                 payload.singletonKey = message.providerConnectionId;
               }
 
+              if (message._tag === "EvaluateCampaignAbTest") {
+                payload.singletonKey = `ab-eval:${message.campaignId}:${DateTime.formatIso(message.evaluateAt)}`;
+              }
+
               if (message._tag === "AdvanceCampaignWarmup") {
                 payload.singletonKey = `${message.campaignId}:${message.expectedDay}:${DateTime.formatIso(message.sliceAt)}`;
-                payload.singletonSeconds = WARMUP_ADVANCE_SINGLETON_SECONDS;
               }
 
               if (startAfter !== undefined) {

@@ -295,9 +295,9 @@ const resumeFromWarmupHold = (options: {
     readonly sampleSize: number | null;
     readonly warmupDay: number;
     readonly warmupNextSliceAt: Date;
+    readonly warmupNextSliceDue: boolean;
   };
   readonly lookups: CampaignLookups;
-  readonly now: DateTime.Utc;
   readonly organization: OrganizationId;
   readonly plan: ReturnType<typeof resumePlanFor>;
   readonly scheduleWarmupSlice:
@@ -313,7 +313,6 @@ const resumeFromWarmupHold = (options: {
       enqueue,
       locked,
       lookups,
-      now,
       organization,
       plan,
       scheduleWarmupSlice,
@@ -321,7 +320,7 @@ const resumeFromWarmupHold = (options: {
       windowSize,
     } = options;
 
-    if (locked.warmupNextSliceAt.getTime() > DateTime.toEpochMillis(now)) {
+    if (!locked.warmupNextSliceDue) {
       yield* db
         .update(campaigns)
         .set({
@@ -1027,7 +1026,14 @@ const buildCampaignAbReport = (options: {
     let variantReports: readonly CampaignAbVariantReport[];
     let holdoutReport: CampaignAbHoldoutReport;
 
-    if (row.recipientsPrunedAt === null) {
+    if (row.abSummaryJson !== null) {
+      const stored = yield* decodeAbSummaryJson(row.abSummaryJson).pipe(
+        Effect.orDie
+      );
+
+      variantReports = stored.variants;
+      holdoutReport = stored.holdout;
+    } else if (row.recipientsPrunedAt === null) {
       const live = yield* aggregateAbMetricsFromRecipients(
         db,
         organization,
@@ -1036,18 +1042,9 @@ const buildCampaignAbReport = (options: {
         row.abHoldoutCount
       );
 
-      if (live.hasRecipientRows || row.abSummaryJson === null) {
-        variantReports = live.variants;
-        holdoutReport = live.holdout;
-      } else {
-        const stored = yield* decodeAbSummaryJson(row.abSummaryJson).pipe(
-          Effect.orDie
-        );
-
-        variantReports = stored.variants;
-        holdoutReport = stored.holdout;
-      }
-    } else if (row.abSummaryJson === null) {
+      variantReports = live.variants;
+      holdoutReport = live.holdout;
+    } else {
       variantReports = abTest.variants.map(
         (variant) =>
           new CampaignAbVariantReport({
@@ -1080,13 +1077,6 @@ const buildCampaignAbReport = (options: {
         unsubscribed: 0,
         verifiedHumanCtr: 0,
       });
-    } else {
-      const stored = yield* decodeAbSummaryJson(row.abSummaryJson).pipe(
-        Effect.orDie
-      );
-
-      variantReports = stored.variants;
-      holdoutReport = stored.holdout;
     }
 
     return new CampaignAbReport({
@@ -2463,6 +2453,7 @@ export const makeCampaignCrudMethods = (deps: {
                   status: campaigns.status,
                   warmupDay: campaigns.warmupDay,
                   warmupNextSliceAt: campaigns.warmupNextSliceAt,
+                  warmupNextSliceDue: sql<boolean>`coalesce(${campaigns.warmupNextSliceAt} <= now(), false)`,
                   warmupRampJson: campaigns.warmupRampJson,
                 })
                 .from(campaigns)
@@ -2546,9 +2537,9 @@ export const makeCampaignCrudMethods = (deps: {
                     sampleSize: locked.sampleSize,
                     warmupDay: locked.warmupDay,
                     warmupNextSliceAt: locked.warmupNextSliceAt,
+                    warmupNextSliceDue: locked.warmupNextSliceDue,
                   },
                   lookups,
-                  now,
                   organization,
                   plan,
                   scheduleWarmupSlice,
