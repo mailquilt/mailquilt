@@ -535,14 +535,17 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      # Reads bun.lock, so it needs no install. All 27 active reviewed
-      # test/docs/client-only advisories are ignored explicitly until upstream
-      # parents bump majors:
+      # Reads bun.lock, so it needs no install. All 33 active reviewed
+      # test/docs/client-only/unreachable advisories are ignored explicitly until
+      # upstream parents bump majors:
       # - glob@10 (archiver -> @testcontainers/postgresql, test-only): GHSA-3g3m-2fjr-6pw4
       # - tar@7 (@mapbox/node-pre-gyp -> @vercel/nft -> @astrojs/vercel -> blume, apps/docs build-only): 22 advisories
       # - css-what@6/7 (cheerio-select/css-select -> cheerio [dashboard client-only] & epub-gen-memory -> blume / svgo -> astro [apps/docs build-only]):
       #   GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
       # - parse5@7 (cheerio, dashboard client-only): GHSA-wp8c-jm64-5g84
+      # - domutils@2/3 (fixed only in breaking major v4.1.0, which removed isTag/node-guard re-exports required by cheerio@1.2.0 and css-select@4/5;
+      #   cheerio is dashboard client-only, epub-gen-memory/svgo are apps/docs build-only, and html-to-text in @repo/core only calls htmlparser2.parseDocument):
+      #   GHSA-42h4-gpjh-8xhf, GHSA-5pwf-qwq7-cwxj, GHSA-67qx-9g9r-35qr, GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w
       - name: Run bun audit
         run: |
           bun audit \
@@ -572,7 +575,13 @@ jobs:
             --ignore=GHSA-2xp8-p559-r942 \
             --ignore=GHSA-4x64-245j-54h4 \
             --ignore=GHSA-9j36-46c5-8qff \
-            --ignore=GHSA-wp8c-jm64-5g84
+            --ignore=GHSA-wp8c-jm64-5g84 \
+            --ignore=GHSA-42h4-gpjh-8xhf \
+            --ignore=GHSA-5pwf-qwq7-cwxj \
+            --ignore=GHSA-67qx-9g9r-35qr \
+            --ignore=GHSA-f3vc-4w2g-4762 \
+            --ignore=GHSA-pvqx-4ghw-x6gp \
+            --ignore=GHSA-qx47-vpjg-465w
 
   secrets:
     name: Secret scan
