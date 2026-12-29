@@ -6,8 +6,9 @@ import {
   OrganizationIdSchema,
   PlanVolumeLimitReached,
   ProviderConnectionIdSchema,
+  SmtpConnection,
 } from "@repo/domain";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Effect, Layer, Option } from "effect";
 import { Dns } from "effect/net";
 
 import { AddressVerifier } from "../address-checks/address-verifier.ts";
@@ -42,6 +43,7 @@ import { TransactionalMessages } from "../transactional/transactional-messages.t
 import {
   AdvanceCampaignWarmup,
   EvaluateCampaignAbTest,
+  EvaluateCampaignSample,
 } from "./campaign-jobs.ts";
 import { Campaigns, handleQueueMessage } from "./campaigns.ts";
 
@@ -212,7 +214,237 @@ describe("campaign A/B and warmup pause-after-lock delegation", () => {
           1
         ).pipe(Effect.provide(testLayer));
 
-        assert.deepStrictEqual(calls, ["ab:true", "warmup:true"]);
+        yield* handleQueueMessage(
+          new EvaluateCampaignSample({
+            campaignId: CAMPAIGN_ID,
+            evaluateAt: at,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              idleLayers,
+              Layer.succeed(CurrentOrganization, {
+                billingReadOnly: true,
+                id: ORG_ID,
+                suspended: false,
+              }),
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.mock(Organizations, {
+                isSuspended: Effect.succeed(false),
+              }),
+              Layer.mock(BillingAccounts, {
+                isCurrentOrganizationReadOnly: Effect.succeed(true),
+              }),
+              Layer.mock(Campaigns, {
+                evaluateSample: (
+                  _id,
+                  _evaluateAt,
+                  _enqueue,
+                  _window,
+                  _now,
+                  _scheduleWarmup,
+                  pauseInsteadOfDispatch
+                ) =>
+                  Effect.sync(() => {
+                    calls.push(`sample:${String(pauseInsteadOfDispatch)}`);
+
+                    return Option.none();
+                  }),
+                pause: () =>
+                  Effect.sync(() => {
+                    calls.push("pause");
+
+                    return makeCampaign("paused");
+                  }),
+              })
+            )
+          )
+        );
+
+        assert.deepStrictEqual(calls, [
+          "ab:true",
+          "warmup:true",
+          "sample:true",
+        ]);
+      })
+  );
+
+  it.effect(
+    "skips SMTP IMAP bounce polling and evaluateSample when a sample evaluation hold is stale",
+    () =>
+      Effect.gen(function* testStaleSampleNoPoll() {
+        const calls: string[] = [];
+        const at = DateTime.makeUnsafe("2026-12-25T13:00:00.000Z");
+
+        const testLayer = Layer.mergeAll(
+          idleLayers,
+          Layer.succeed(CurrentOrganization, {
+            billingReadOnly: false,
+            id: ORG_ID,
+            suspended: false,
+          }),
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.mock(Organizations, {
+            isSuspended: Effect.succeed(false),
+          }),
+          Layer.mock(ProviderConnections, {
+            get: () =>
+              Effect.sync(() => {
+                calls.push("conn.get");
+
+                return new SmtpConnection({
+                  bounceMailbox: {
+                    consecutiveFailures: 0,
+                    createdAt: CREATED_AT,
+                    folder: "INBOX",
+                    host: "imap.example.com",
+                    lastError: null,
+                    lastPolledAt: null,
+                    nextPollAt: null,
+                    port: 993,
+                    returnPath: null,
+                    security: "tls",
+                    updatedAt: CREATED_AT,
+                    useVerp: false,
+                  },
+                  createdAt: CREATED_AT,
+                  emailsPerMinute: null,
+                  from: { email: "news@acme.example", name: "Acme" },
+                  id: CONN_ID,
+                  defaultForCampaigns: false,
+                  defaultForTransactional: false,
+                  name: "SMTP",
+                  provider: "smtp",
+                  signsIn: false,
+                  smtp: {
+                    host: "smtp.example.com",
+                    port: 587,
+                    security: "starttls",
+                  },
+                  webhookConfigured: false,
+                });
+              }),
+          }),
+          Layer.mock(Campaigns, {
+            evaluateSample: () =>
+              Effect.sync(() => {
+                calls.push("evaluateSample");
+
+                return Option.none();
+              }),
+            get: () =>
+              Effect.succeed({
+                ...makeCampaign("sending"),
+                sampleEvaluateAt: at,
+                sampleEvaluatedAt: CREATED_AT,
+                sampleFirst: true,
+                sampleSize: 10,
+              }),
+          })
+        );
+
+        yield* handleQueueMessage(
+          new EvaluateCampaignSample({
+            campaignId: CAMPAIGN_ID,
+            evaluateAt: at,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(Effect.provide(testLayer));
+
+        assert.deepStrictEqual(calls, []);
+      })
+  );
+
+  it.effect(
+    "propagates fiber interruption from pre-sample IMAP bounce polling without calling evaluateSample",
+    () =>
+      Effect.gen(function* propagatePreSampleInterrupt() {
+        let evaluateCalled = false;
+
+        const evaluateMessage = new EvaluateCampaignSample({
+          campaignId: CAMPAIGN_ID,
+          evaluateAt: DateTime.makeUnsafe("2026-12-25T12:30:00.000Z"),
+          organizationId: ORG_ID,
+        });
+
+        const exit = yield* handleQueueMessage(evaluateMessage, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              idleLayers,
+              Layer.succeed(CurrentOrganization, {
+                billingReadOnly: false,
+                id: ORG_ID,
+                suspended: false,
+              }),
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.mock(Organizations, {
+                isSuspended: Effect.succeed(false),
+              }),
+              Layer.mock(ProviderConnections, {
+                get: () =>
+                  Effect.succeed(
+                    new SmtpConnection({
+                      bounceMailbox: {
+                        consecutiveFailures: 0,
+                        createdAt: CREATED_AT,
+                        folder: "INBOX",
+                        host: "imap.example.com",
+                        lastError: null,
+                        lastPolledAt: null,
+                        nextPollAt: null,
+                        port: 993,
+                        returnPath: null,
+                        security: "tls",
+                        updatedAt: CREATED_AT,
+                        useVerp: false,
+                      },
+                      createdAt: CREATED_AT,
+                      emailsPerMinute: null,
+                      from: { email: "news@acme.example", name: "Acme" },
+                      id: CONN_ID,
+                      defaultForCampaigns: false,
+                      defaultForTransactional: false,
+                      name: "SMTP",
+                      provider: "smtp",
+                      signsIn: false,
+                      smtp: {
+                        host: "smtp.example.com",
+                        port: 587,
+                        security: "starttls",
+                      },
+                      webhookConfigured: false,
+                    })
+                  ),
+              }),
+              Layer.mock(SmtpBounceMailboxes, {
+                loadWithCredentials: () => Effect.interrupt,
+              }),
+              Layer.mock(Campaigns, {
+                evaluateSample: () =>
+                  Effect.sync(() => {
+                    evaluateCalled = true;
+
+                    return Option.none();
+                  }),
+                get: () =>
+                  Effect.succeed({
+                    ...makeCampaign("sending"),
+                    sampleEvaluateAt: evaluateMessage.evaluateAt,
+                    sampleEvaluatedAt: null,
+                    sampleFirst: true,
+                    sampleSize: 10,
+                  }),
+              })
+            )
+          ),
+          Effect.exit
+        );
+
+        assert.strictEqual(exit._tag, "Failure");
+        assert.isFalse(evaluateCalled);
       })
   );
 });

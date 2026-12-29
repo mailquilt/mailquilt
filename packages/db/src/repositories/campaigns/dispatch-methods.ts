@@ -1712,7 +1712,8 @@ export const makeCampaignDispatchMethods = (deps: {
       enqueueRemainder,
       dispatchWindowSize,
       now,
-      scheduleWarmupSlice
+      scheduleWarmupSlice,
+      pauseInsteadOfDispatch
     ) =>
       Effect.gen(function* evaluateCampaignSample() {
         const organization = yield* currentOrganizationId;
@@ -1729,13 +1730,6 @@ export const makeCampaignDispatchMethods = (deps: {
                 .where(eq(organizations.id, organization))
                 .for("share")
                 .pipe(Effect.orDie);
-
-              if (org !== undefined && org.suspendedAt !== null) {
-                return {
-                  autoPaused: Option.none<AutoPausedCampaign>(),
-                  finished: false,
-                };
-              }
 
               const [campaign] = yield* db
                 .select({
@@ -1757,6 +1751,36 @@ export const makeCampaignDispatchMethods = (deps: {
                 .pipe(Effect.orDie);
 
               if (!isWaitingOnSampleEvaluation(campaign, evaluateAt)) {
+                return {
+                  autoPaused: Option.none<AutoPausedCampaign>(),
+                  finished: false,
+                };
+              }
+
+              if (pauseInsteadOfDispatch === true) {
+                if (
+                  campaign.recipientsSent + campaign.recipientsFailed <
+                  campaign.recipientsTotal
+                ) {
+                  yield* db
+                    .update(campaigns)
+                    .set({
+                      pauseDetail: null,
+                      pauseReason: "manual",
+                      status: "paused",
+                      updatedAt: sql`now()`,
+                    })
+                    .where(inOrganization(organization, id))
+                    .pipe(Effect.orDie);
+                }
+
+                return {
+                  autoPaused: Option.none<AutoPausedCampaign>(),
+                  finished: false,
+                };
+              }
+
+              if (org !== undefined && org.suspendedAt !== null) {
                 return {
                   autoPaused: Option.none<AutoPausedCampaign>(),
                   finished: false,

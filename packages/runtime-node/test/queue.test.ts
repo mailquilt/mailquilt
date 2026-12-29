@@ -441,12 +441,24 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
 
         const warmupSliceAt = DateTime.makeUnsafe("2026-12-26T12:00:00.000Z");
         const abEvaluateAt = DateTime.makeUnsafe("2026-12-25T13:00:00.000Z");
+
+        const sampleEvaluateAt = DateTime.makeUnsafe(
+          "2026-12-25T12:00:00.000Z"
+        );
+
         const abSingletonKey = `ab-eval:${campaignId}:${DateTime.formatIso(abEvaluateAt)}`;
+        const sampleSingletonKey = `sample-eval:${campaignId}:${DateTime.formatIso(sampleEvaluateAt)}`;
         const warmupSingletonKey = `${campaignId}:1:${DateTime.formatIso(warmupSliceAt)}`;
 
         const abMessage = new EvaluateCampaignAbTest({
           campaignId,
           evaluateAt: abEvaluateAt,
+          organizationId: scaleOrgId,
+        });
+
+        const sampleMessage = new EvaluateCampaignSample({
+          campaignId,
+          evaluateAt: sampleEvaluateAt,
           organizationId: scaleOrgId,
         });
 
@@ -507,11 +519,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
                   organizationId: standardOrgId,
                 }),
                 abMessage,
-                new EvaluateCampaignSample({
-                  campaignId,
-                  evaluateAt: DateTime.makeUnsafe("2026-12-25T12:00:00.000Z"),
-                  organizationId: scaleOrgId,
-                }),
+                sampleMessage,
                 warmupMessage,
                 new VerifySignupAddress({
                   contactId: ContactIdSchema.make(
@@ -527,7 +535,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
             );
 
             yield* sql.withTransaction(
-              queue.enqueue([abMessage, warmupMessage])
+              queue.enqueue([abMessage, sampleMessage, warmupMessage])
             );
 
             const initialRows = yield* sql<{
@@ -542,9 +550,9 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
             order by name asc, data->>'_tag' asc, coalesce((data->>'batch')::int, -1) asc
           `.withoutTransform;
 
-            yield* sql`update pgboss.job set state = 'completed', completed_on = now() where singleton_key in (${abSingletonKey}, ${warmupSingletonKey})`;
+            yield* sql`update pgboss.job set state = 'completed', completed_on = now() where singleton_key in (${abSingletonKey}, ${sampleSingletonKey}, ${warmupSingletonKey})`;
             yield* sql.withTransaction(
-              queue.enqueue([abMessage, warmupMessage])
+              queue.enqueue([abMessage, sampleMessage, warmupMessage])
             );
 
             const reQueuedRows = yield* sql<{
@@ -553,7 +561,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
             }>`
             select singleton_key as "singletonKey", state::text as state
             from pgboss.job
-            where singleton_key in (${abSingletonKey}, ${warmupSingletonKey})
+            where singleton_key in (${abSingletonKey}, ${sampleSingletonKey}, ${warmupSingletonKey})
             order by singleton_key asc, state asc
           `.withoutTransform;
 
@@ -574,7 +582,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
             `${CAMPAIGN_QUEUE} SendCampaignBatch ${standardOrgId} null 2`,
             `${CAMPAIGN_QUEUE} VerifySignupAddress ${standardOrgId} null undefined`,
             `${CAMPAIGN_SCALE_QUEUE} EvaluateCampaignAbTest ${scaleOrgId} ${abSingletonKey} undefined`,
-            `${CAMPAIGN_SCALE_QUEUE} EvaluateCampaignSample ${scaleOrgId} null undefined`,
+            `${CAMPAIGN_SCALE_QUEUE} EvaluateCampaignSample ${scaleOrgId} ${sampleSingletonKey} undefined`,
             `${CAMPAIGN_SCALE_QUEUE} PrepareCampaignSnapshot ${scaleOrgId} null undefined`,
             `${CAMPAIGN_SCALE_QUEUE} SendCampaignBatch ${standardOrgId} null 0`,
             `${CAMPAIGN_SCALE_QUEUE} SendCampaignBatch ${scaleOrgId} null 1`,
@@ -587,6 +595,8 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           { singletonKey: abSingletonKey, state: "created" },
           { singletonKey: warmupSingletonKey, state: "completed" },
           { singletonKey: warmupSingletonKey, state: "created" },
+          { singletonKey: sampleSingletonKey, state: "completed" },
+          { singletonKey: sampleSingletonKey, state: "created" },
         ]);
       })
   );

@@ -33191,11 +33191,14 @@
             }
           },
           "409": {
-            "description": "CampaignNotSending | SendingDomainRequired | SendingDomainNotReady | TrackingDomainRequired",
+            "description": "PlanVolumeLimitReached | CampaignNotSending | SendingDomainRequired | SendingDomainNotReady | TrackingDomainRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/CampaignNotSendingEncoded"
                     },
@@ -33520,11 +33523,14 @@
             }
           },
           "409": {
-            "description": "CampaignNotSending | CampaignAbWinnerAlreadySelected",
+            "description": "PlanVolumeLimitReached | CampaignNotSending | CampaignAbWinnerAlreadySelected",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/CampaignNotSendingEncoded"
                     },

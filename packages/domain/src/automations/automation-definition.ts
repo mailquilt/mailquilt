@@ -721,7 +721,7 @@ const AutomationDraftFieldsSchema = Schema.Struct({
   ),
 });
 
-const automationDraftBytes = (
+export const automationDraftBytes = (
   draft: typeof AutomationDraftFieldsSchema.Type
 ) => {
   const serialized = JSON.stringify(draft);

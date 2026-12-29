@@ -983,3 +983,115 @@ layer(AsyncWarmupApp, { timeout: "2 minutes" })(
     );
   }
 );
+
+layer(
+  makeTestApp({
+    hosted: true,
+    publicPagesUrl: "https://pages.mailquilt.test",
+  }),
+  { timeout: "2 minutes" }
+)("Campaign warm-up ramp hosted send-volume limit gate", (test) => {
+  test.effect(
+    "blocks elapsed warm-up day resume with PlanVolumeLimitReached when monthly allowance is exhausted",
+    () =>
+      Effect.gen(function* warmupVolumeLimitGate() {
+        const owner = yield* sesSetup;
+        const worker = yield* QueueWorker;
+        const inbox = yield* QueueInbox;
+        const sql = yield* SqlClient.SqlClient;
+        const list = yield* newList(owner, "Warmup Volume Gate");
+
+        yield* seedSubscribedContacts(
+          owner.params.organizationId,
+          list.id,
+          "warmup-quota",
+          100
+        );
+
+        const draft = yield* owner.client.campaigns.create({
+          params: owner.params,
+          payload: {
+            excludedListIds: NO_EXCLUDED_LISTS,
+            from: { email: "news@acme.example", name: "Acme" },
+            html: "<p>Warmup quota</p>",
+            listIds: [list.id],
+            providerConnectionId: owner.connectionId,
+            subject: "Warmup Quota Campaign",
+            warmupRamp: {
+              dailyLimits: [50, 50],
+              intervalHours: 24,
+              preset: "custom",
+            },
+          },
+        });
+
+        yield* owner.client.campaigns.send({
+          params: { ...owner.params, campaignId: draft.id },
+        });
+        yield* TestClock.withLive(worker.deliverAll);
+
+        const afterDay1 = yield* fetchCampaign(owner, draft.id);
+        const day2SliceAt = afterDay1.warmupNextSliceAt;
+
+        assert.strictEqual(afterDay1.status, "sending");
+        assert.isNotNull(day2SliceAt);
+
+        const billing = yield* owner.client.billing.get({
+          params: owner.params,
+        });
+
+        if (billing.billingAccount === null || billing.usage === null) {
+          return yield* Effect.die(new Error("Expected hosted billing usage"));
+        }
+
+        yield* sql`
+          insert into billing_usage_periods (
+            billing_account_id,
+            organization_id,
+            period_start,
+            period_end,
+            sent_count
+          )
+          values (
+            ${billing.billingAccount.id},
+            ${owner.params.organizationId},
+            ${DateTime.toDateUtc(billing.usage.periodStart)},
+            ${DateTime.toDateUtc(billing.usage.periodEnd)},
+            ${10_000}
+          )
+          on conflict (billing_account_id, organization_id, period_start)
+          do update set sent_count = excluded.sent_count
+        `;
+
+        yield* TestClock.setTime(
+          DateTime.toEpochMillis(day2SliceAt) + MINUTE_MS
+        );
+
+        const day2Job = (yield* inbox.takeAll).find(
+          (msg) =>
+            msg._tag === "AdvanceCampaignWarmup" && msg.campaignId === draft.id
+        );
+
+        assert.isDefined(day2Job);
+        yield* worker.deliver(day2Job);
+
+        const paused = yield* fetchCampaign(owner, draft.id);
+
+        assert.strictEqual(paused.status, "paused");
+        assert.strictEqual(paused.warmupDay, 1);
+
+        const resumeKey = yield* owner.client.apiKeys.create({
+          params: owner.params,
+          payload: { name: "Warmup Quota Resume", scopes: ["campaigns:write"] },
+        });
+
+        const clockedClient = yield* clockedApiClient(resumeKey.token);
+
+        const resumeError = yield* clockedClient.campaigns
+          .resume({ params: { ...owner.params, campaignId: draft.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(resumeError._tag, "PlanVolumeLimitReached");
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
+});

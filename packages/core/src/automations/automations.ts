@@ -17,11 +17,13 @@ import {
   applyUtmParametersToHtml,
   applyUtmParametersToText,
   AutomationArchived,
+  automationDraftBytes,
   AutomationInvalidDefinition,
   AutomationNotPublishable,
   CampaignHtml,
   campaignHtmlBytes,
   hasLiquidSyntax,
+  MAX_AUTOMATION_DRAFT_BYTES,
   MAX_AUTOMATION_STEPS,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
@@ -425,7 +427,7 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
             })),
           };
 
-    return {
+    const normalizedDraft = {
       ...draft,
       definition: {
         ...draft.definition,
@@ -433,6 +435,15 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
         steps: normalizedSteps,
       },
     } satisfies AutomationDraft;
+
+    if (automationDraftBytes(normalizedDraft) > MAX_AUTOMATION_DRAFT_BYTES) {
+      return yield* new AutomationInvalidDefinition({
+        message:
+          "The automation draft is too large to save after compiling Markdown email HTML. Keep the combined definition under 4 MB.",
+      });
+    }
+
+    return normalizedDraft;
   });
 
 /** Creates a new draft Automation after validating its acyclic DAG and references. */

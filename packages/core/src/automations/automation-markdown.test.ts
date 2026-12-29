@@ -8,6 +8,7 @@ import {
   campaignHtmlBytes,
   ContactIdSchema,
   MailAddress,
+  MAX_AUTOMATION_DRAFT_BYTES,
   MAX_CAMPAIGN_HTML_BYTES,
   Organization,
   OrganizationIdSchema,
@@ -838,6 +839,111 @@ describe("Automation Send Step server-side Markdown compilation", () => {
         assert.strictEqual(sentHtmls.length, 2);
         assert.include(sentHtmls[0] ?? "", 'alt="Acme Original"');
         assert.include(sentHtmls[1] ?? "", 'alt="Acme Renamed"');
+      })
+  );
+
+  it.effect(
+    "rejects a Markdown automation draft whose compiled HTML pushes the normalized draft past 4 MiB",
+    () =>
+      Effect.gen(function* rejectOversizedCompiledMarkdownDraft() {
+        const markdown = "a".repeat(215 * 1024);
+        const stepCount = 14;
+
+        const steps = Array.from({ length: stepCount }, (_, index) => {
+          const id = StepIdSchema.make(`send_${String(index)}`);
+
+          const nextStepId =
+            index + 1 < stepCount
+              ? StepIdSchema.make(`send_${String(index + 1)}`)
+              : null;
+
+          return {
+            document: null,
+            format: "markdown" as const,
+            fromEmail: MailAddress.make("news@acme.example"),
+            fromName: "Acme",
+            id,
+            kind: "send" as const,
+            markdown,
+            nextStepId,
+            preheader: null,
+            providerConnectionId: CONNECTION_ID,
+            replyTo: null,
+            subject: `Step ${String(index)}`,
+            text: null,
+            trackClicks: false,
+            trackOpens: false,
+          };
+        });
+
+        const draftPayload = {
+          definition: {
+            entryStepId: StepIdSchema.make("send_0"),
+            steps,
+            trigger: {
+              eventName: "signed_up",
+              kind: "event_recorded" as const,
+              reEntry: "once" as const,
+            },
+          },
+          name: "Oversized markdown draft",
+          providerConnectionId: CONNECTION_ID,
+        };
+
+        assert.isBelow(
+          new TextEncoder().encode(JSON.stringify(draftPayload)).byteLength,
+          MAX_AUTOMATION_DRAFT_BYTES
+        );
+
+        let createCalled = false;
+
+        const layer = baseLayers(
+          Layer.mock(Automations, {
+            create: () =>
+              Effect.sync(() => {
+                createCalled = true;
+
+                return new Automation({
+                  createdAt: DateTime.makeUnsafe("2026-11-27T10:00:00Z"),
+                  draftDefinition: {
+                    entryStepId: StepIdSchema.make("send_0"),
+                    goal: null,
+                    steps: [],
+                    trigger: {
+                      eventName: "signed_up",
+                      kind: "event_recorded",
+                      reEntry: "once",
+                    },
+                  },
+                  id: AUTOMATION_ID,
+                  name: draftPayload.name,
+                  providerConnectionId: CONNECTION_ID,
+                  publishedVersion: null,
+                  publishedVersionId: null,
+                  status: "draft",
+                  updatedAt: DateTime.makeUnsafe("2026-11-27T10:00:00Z"),
+                });
+              }),
+          }),
+          Layer.mock(SesProvider, {}),
+          Layer.mock(Organizations, {
+            brandKitState: Effect.succeed(
+              Option.some({
+                brandKit: makeBrandKit("#123456"),
+                name: "Acme",
+              })
+            ),
+            isSuspended: Effect.succeed(false),
+          })
+        );
+
+        const error = yield* createAutomation(draftPayload).pipe(
+          Effect.provide(layer),
+          Effect.flip
+        );
+
+        assert.strictEqual(error._tag, "AutomationInvalidDefinition");
+        assert.isFalse(createCalled);
       })
   );
 });

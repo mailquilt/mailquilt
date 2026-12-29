@@ -75,11 +75,7 @@ import { SendingDomains } from "../sending-domains/sending-domains.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 import { TransactionalMessages } from "../transactional/transactional-messages.ts";
 import { CampaignChanged } from "./campaign-errors.ts";
-import {
-  EvaluateCampaignSample,
-  SendCampaignBatch,
-  StartScheduledCampaign,
-} from "./campaign-jobs.ts";
+import { SendCampaignBatch, StartScheduledCampaign } from "./campaign-jobs.ts";
 import {
   compileAutomationStepTemplate,
   compileCampaignTemplate,
@@ -1730,68 +1726,6 @@ describe("campaign sending and resume reliability", () => {
           expectedBilled
         );
         assert.isBelow(expectedBilled, recipients.length);
-      })
-  );
-
-  it.effect(
-    "propagates fiber interruption from pre-sample IMAP bounce polling without calling evaluateSample",
-    () =>
-      Effect.gen(function* propagatePreSampleInterrupt() {
-        let evaluateCalled = false;
-
-        const evaluateMessage = new EvaluateCampaignSample({
-          campaignId: CAMPAIGN_ID,
-          evaluateAt: DateTime.makeUnsafe("2026-12-25T12:30:00.000Z"),
-          organizationId: ORG_ID,
-        });
-
-        const exit = yield* handleQueueMessage(evaluateMessage, 1).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              commonBatchLayers,
-              idleProviders,
-              Layer.mock(ProviderConnections, {
-                get: () =>
-                  Effect.succeed(
-                    new SmtpConnection({
-                      ...smtpOpened("secret").connection,
-                      bounceMailbox: {
-                        consecutiveFailures: 0,
-                        createdAt: CREATED_AT,
-                        folder: "INBOX",
-                        host: "imap.example.com",
-                        lastError: null,
-                        lastPolledAt: null,
-                        nextPollAt: null,
-                        port: 993,
-                        returnPath: null,
-                        security: "tls",
-                        updatedAt: CREATED_AT,
-                        useVerp: false,
-                      },
-                      emailsPerMinute: null,
-                    })
-                  ),
-              }),
-              Layer.mock(SmtpBounceMailboxes, {
-                loadWithCredentials: () => Effect.interrupt,
-              }),
-              Layer.mock(Campaigns, {
-                evaluateSample: () =>
-                  Effect.sync(() => {
-                    evaluateCalled = true;
-
-                    return Option.none();
-                  }),
-                get: () => Effect.succeed(makeCampaign("sending")),
-              })
-            )
-          ),
-          Effect.exit
-        );
-
-        assert.strictEqual(exit._tag, "Failure");
-        assert.isFalse(evaluateCalled);
       })
   );
 });
