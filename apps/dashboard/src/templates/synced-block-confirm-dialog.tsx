@@ -148,20 +148,26 @@ export const SyncedBlockConfirmDialog = ({
 
   const syncMutation = useSyncVisualContentBlock(organizationId);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const usageLoading = usageQuery.isPending || usageQuery.isFetching;
 
   const blockName = usageQuery.data?.blockName ?? pending?.blockName ?? "block";
 
   const { confirmLabel, description, title } = syncedDialogCopy(
     blockName,
-    usageQuery.data?.totalDrafts
+    usageLoading ? undefined : usageQuery.data?.totalDrafts
   );
 
-  const affectedDrafts = usageQuery.data?.drafts ?? [];
+  const affectedDrafts = usageLoading ? [] : (usageQuery.data?.drafts ?? []);
 
   const handleConfirm = (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (pending === null || syncMutation.isPending) {
+    if (
+      pending === null ||
+      syncMutation.isPending ||
+      usageLoading ||
+      usageQuery.isError
+    ) {
       return;
     }
 
@@ -195,7 +201,7 @@ export const SyncedBlockConfirmDialog = ({
 
   return (
     <ActionDialog
-      actionDisabled={usageQuery.isLoading || usageQuery.isError}
+      actionDisabled={usageLoading || usageQuery.isError}
       actionLabel={confirmLabel}
       busy={syncMutation.isPending}
       busyLabel="Updating…"
@@ -218,7 +224,7 @@ export const SyncedBlockConfirmDialog = ({
         id={formId}
         onSubmit={handleConfirm}
       >
-        {usageQuery.isLoading ? (
+        {usageLoading ? (
           <p className="py-3 text-sm text-kumo-subtle">
             Checking drafts that use this block…
           </p>

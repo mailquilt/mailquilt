@@ -1,8 +1,21 @@
-import { createEmail } from "@mailquilt/core";
-import { Organization, TemplateIdSchema } from "@repo/domain";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { createEmail, richText } from "@mailquilt/core";
+import type { MailquiltEditor } from "@mailquilt/editor";
+import {
+  ContentBlockIdSchema,
+  Organization,
+  TemplateIdSchema,
+} from "@repo/domain";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -16,6 +29,32 @@ import { TEMPLATE_VERSION_DEFAULTS } from "./test-templates.ts";
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const TEMPLATES_URL = `*/api/organizations/${ACME.id}/templates`;
 const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
+
+const SYNCED_BLOCK_ID = ContentBlockIdSchema.make(
+  "blk_01h455vb4pex5vsknk084sn02r"
+);
+
+const SYNCED_ROW = {
+  columns: [
+    {
+      blocks: [
+        {
+          id: "blk_sync_1",
+          props: { content: richText("Footer copy") },
+          type: "text" as const,
+        },
+      ],
+      id: "col_sync_1",
+      props: {},
+      width: 100,
+    },
+  ],
+  id: "row_sync_1",
+  props: {
+    syncedRowId: SYNCED_BLOCK_ID,
+    syncedRowName: "Brand footer",
+  },
+};
 
 const VISUAL_TEMPLATE = {
   ...TEMPLATE_VERSION_DEFAULTS,
@@ -87,6 +126,24 @@ const installStudioHandlers = () => {
         total: 0,
       })
     )
+  );
+};
+
+const RefreshableNewTemplate = () => {
+  const [currentOrg, setCurrentOrg] = useState(organization);
+
+  return (
+    <>
+      <button
+        onClick={() =>
+          setCurrentOrg(Schema.decodeUnknownSync(Organization)(ACME))
+        }
+        type="button"
+      >
+        Refresh organization
+      </button>
+      <NewTemplatePage organization={currentOrg} />
+    </>
   );
 };
 
@@ -323,5 +380,314 @@ describe("TemplateEditorPage visual variables sheet and code tabs", () => {
       ],
       placeholder: "e.g. customer_id",
     });
+  });
+
+  it("keeps the initial blank visual document stable when the Organization reference refreshes", async () => {
+    renderWithOrganizations(<RefreshableNewTemplate />);
+
+    const editor = await waitFor(() => {
+      const node = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      if (node === null || node.value === undefined) {
+        throw new Error("Expected initialized mailquilt-editor");
+      }
+
+      return node;
+    });
+
+    const initialValue = editor.value;
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh organization" })
+    );
+
+    expect(editor.value).toStrictEqual(initialValue);
+  });
+
+  it("preserves a bumped template revision after synced-block updates before refetch and refuses skipped revisions", async () => {
+    const visualWithSyncedRow = {
+      ...VISUAL_TEMPLATE,
+      document: createEmail(),
+      revision: 1,
+    };
+
+    let syncRevision = 2;
+
+    const decodeRevisionBody = Schema.decodeUnknownSync(
+      Schema.Struct({ expectedRevision: Schema.Number })
+    );
+
+    let refetchGate = Promise.withResolvers<undefined>();
+    let getCount = 0;
+    let publishedExpectedRevision: number | undefined;
+    let savedExpectedRevision: number | undefined;
+
+    server.use(
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async () => {
+        getCount += 1;
+
+        if (getCount > 1) {
+          await refetchGate.promise;
+        }
+
+        return HttpResponse.json(visualWithSyncedRow);
+      }),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+        HttpResponse.json([
+          {
+            category: "footer",
+            content: JSON.stringify(SYNCED_ROW),
+            createdAt: "2026-12-01T09:00:00.000Z",
+            format: "visual",
+            id: SYNCED_BLOCK_ID,
+            kind: "visual_row",
+            name: "Brand footer",
+            row: SYNCED_ROW,
+            rowDocumentVersion: 7,
+            updatedAt: "2026-12-01T09:00:00.000Z",
+            version: 1,
+          },
+        ])
+      ),
+      http.get(
+        `*/api/organizations/${ACME.id}/blocks/${SYNCED_BLOCK_ID}/usage`,
+        () =>
+          HttpResponse.json({
+            blockId: SYNCED_BLOCK_ID,
+            blockName: "Brand footer",
+            campaignsCount: 0,
+            drafts: [
+              {
+                hasPublishedVersion: false,
+                id: TEMPLATE_ID,
+                kind: "template",
+                name: "Order Receipt",
+                updatedAt: "2026-12-19T09:00:00.000Z",
+              },
+            ],
+            templatesCount: 1,
+            totalDrafts: 1,
+            version: 1,
+          })
+      ),
+      http.post(
+        `*/api/organizations/${ACME.id}/blocks/${SYNCED_BLOCK_ID}/sync`,
+        () =>
+          HttpResponse.json({
+            block: {
+              category: "footer",
+              content: JSON.stringify(SYNCED_ROW),
+              createdAt: "2026-12-01T09:00:00.000Z",
+              format: "visual",
+              id: SYNCED_BLOCK_ID,
+              kind: "visual_row",
+              name: "Brand footer",
+              row: SYNCED_ROW,
+              rowDocumentVersion: 7,
+              updatedAt: "2026-12-29T09:00:00.000Z",
+              version: syncRevision,
+            },
+            updatedCampaigns: [],
+            updatedTemplates: [{ id: TEMPLATE_ID, revision: syncRevision }],
+          })
+      ),
+      http.post(
+        `${TEMPLATES_URL}/${TEMPLATE_ID}/publish`,
+        async ({ request }) => {
+          const body = decodeRevisionBody(await request.json());
+
+          publishedExpectedRevision = body.expectedRevision;
+
+          return HttpResponse.json({
+            ...visualWithSyncedRow,
+            publishedVersionNumber: 1,
+            revision: 3,
+          });
+        }
+      ),
+      http.put(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async ({ request }) => {
+        const body = decodeRevisionBody(await request.json());
+
+        savedExpectedRevision = body.expectedRevision;
+
+        return HttpResponse.json({ ...visualWithSyncedRow, revision: 2 });
+      })
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    await screen.findByDisplayValue("Order Receipt");
+
+    const editor = await waitFor(() => {
+      const node = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      if (node?.savedRows?.length !== 1) {
+        throw new Error("Expected savedRows to load");
+      }
+
+      return node;
+    });
+
+    const loadedSyncedRow = SYNCED_ROW;
+
+    act(() => {
+      void editor.updateSyncedRow?.({
+        row: loadedSyncedRow,
+        syncedRowId: SYNCED_BLOCK_ID,
+      });
+    });
+
+    const syncDialog = await screen.findByRole("dialog", {
+      name: "Update “Brand footer” across 1 draft?",
+    });
+
+    fireEvent.click(
+      within(syncDialog).getByRole("button", { name: "Update 1 draft" })
+    );
+
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", {
+          name: "Update “Brand footer” across 1 draft?",
+        })
+      )
+      .toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+    const publishDialog = await screen.findByRole("dialog", {
+      name: /Publish version/u,
+    });
+
+    fireEvent.click(
+      within(publishDialog).getByRole("button", { name: "Publish v1" })
+    );
+
+    await waitFor(() => {
+      expect(publishedExpectedRevision).toBe(2);
+    });
+
+    refetchGate.resolve(undefined);
+    cleanup();
+
+    syncRevision = 3;
+    getCount = 0;
+    refetchGate = Promise.withResolvers<undefined>();
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    await screen.findByDisplayValue("Order Receipt");
+
+    const secondEditor = await waitFor(() => {
+      const node = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      if (node?.savedRows?.length !== 1) {
+        throw new Error("Expected savedRows to load on second mount");
+      }
+
+      return node;
+    });
+
+    act(() => {
+      void secondEditor.updateSyncedRow?.({
+        row: SYNCED_ROW,
+        syncedRowId: SYNCED_BLOCK_ID,
+      });
+    });
+
+    const secondSyncDialog = await screen.findByRole("dialog", {
+      name: "Update “Brand footer” across 1 draft?",
+    });
+
+    fireEvent.click(
+      within(secondSyncDialog).getByRole("button", { name: "Update 1 draft" })
+    );
+
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", {
+          name: "Update “Brand footer” across 1 draft?",
+        })
+      )
+      .toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Order Receipt Edited" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(savedExpectedRevision).toBe(1);
+    });
+
+    refetchGate.resolve(undefined);
+  });
+
+  it("inserts uploaded MJML images inside mj-column when the code textarea is unfocused", async () => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: true,
+          magicLinkEnabled: false,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      ),
+      http.post(`*/api/organizations/${ACME.id}/images`, () =>
+        HttpResponse.json(
+          {
+            byteSize: 4,
+            contentType: "image/png",
+            createdAt: "2026-12-04T10:00:00.000Z",
+            filename: "hero.png",
+            id: "img_01h455vb4pex5vsknk084sn02q",
+            url: "https://cdn.example.com/hero.png",
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "MJML" }));
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML");
+
+    const fileInput =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+
+    if (fileInput === null) {
+      throw new Error("Expected image file input");
+    }
+
+    fireEvent.change(fileInput, {
+      target: {
+        files: [
+          new File([new Uint8Array([1, 2, 3, 4])], "hero.png", {
+            type: "image/png",
+          }),
+        ],
+      },
+    });
+
+    await waitFor(() => {
+      expect(mjmlInput.value).toContain(
+        '<mj-image src="https://cdn.example.com/hero.png" alt="" />'
+      );
+    });
+
+    expect(mjmlInput.value.indexOf("<mj-image")).toBeLessThan(
+      mjmlInput.value.indexOf("</mj-column>")
+    );
   });
 });

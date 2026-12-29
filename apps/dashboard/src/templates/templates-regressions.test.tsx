@@ -19,6 +19,7 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
+import { createRetryableModuleLoader } from "./mailquilt-editor-host.tsx";
 import { insertBlockSnippetForFormat } from "./template-editor-page.tsx";
 import { TemplateVariablesPanel } from "./template-variables-panel.tsx";
 import type { EditableTemplateVariable } from "./template-variables-panel.tsx";
@@ -251,5 +252,126 @@ describe("templates regressions", () => {
       },
       duplicateAlert: "Duplicate variable key “CUSTOMER_ID”.",
     });
+  });
+
+  it("renders an error banner with Try again instead of the empty state when saved blocks fail to load", async () => {
+    let attempts = 0;
+
+    server.use(
+      organizationsHandler([ORG]),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () => {
+        attempts += 1;
+
+        if (attempts === 1) {
+          return HttpResponse.json(
+            { _tag: "InternalServerError", detail: "Temporary failure" },
+            { status: 500 }
+          );
+        }
+
+        return HttpResponse.json([SAMPLE_BLOCK_JSON]);
+      })
+    );
+
+    renderWithOrganizations(
+      <InsertContentBlockButton
+        defaultFormat="html"
+        onInsert={() => {}}
+        organizationId={ORG.id}
+        targetFormat="html"
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Insert block" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Saved content blocks",
+    });
+
+    await expect(
+      within(dialog).findByText("Couldn’t load saved blocks")
+    ).resolves.toBeDefined();
+    expect(within(dialog).queryByText("No saved blocks yet")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+
+    await expect(within(dialog).findByText("CTA Block")).resolves.toBeDefined();
+    expect(attempts).toBe(2);
+  });
+
+  it("restricts new content blocks to HTML and Markdown and clarifies legacy visual snippet rows", async () => {
+    server.use(
+      organizationsHandler([ORG]),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+        HttpResponse.json([
+          {
+            category: "custom",
+            content: '{"type":"text","text":"Legacy"}',
+            createdAt: "2026-12-01T09:00:00.000Z",
+            format: "visual",
+            id: "blk_01h455vb4pex5vsknk084sn02r",
+            name: "Legacy visual snippet",
+            updatedAt: "2026-12-01T09:00:00.000Z",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <InsertContentBlockButton
+        defaultFormat="visual"
+        onInsert={() => {}}
+        organizationId={ORG.id}
+        targetFormat="html"
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Insert block" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Saved content blocks",
+    });
+
+    await expect(
+      within(dialog).findByText(
+        "Visual JSON snippets can’t be inserted here. Save visual rows from the visual editor instead."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "New block" }));
+
+    const formatPicker = within(dialog).getByRole("combobox", {
+      name: "Format",
+    });
+
+    expect(formatPicker.textContent).toBe("Markdown");
+    fireEvent.click(formatPicker);
+
+    const options = await screen.findAllByRole("option");
+    const optionLabels = options.map((item) => item.textContent);
+
+    expect(optionLabels).toStrictEqual(["HTML", "Markdown"]);
+  });
+
+  it("clears the cached module promise after a transient load failure so retry succeeds", async () => {
+    let attempts = 0;
+
+    const load = createRetryableModuleLoader(() => {
+      attempts += 1;
+
+      if (attempts === 1) {
+        return Promise.reject(new Error("Chunk load failed"));
+      }
+
+      return Promise.resolve({ loaded: true });
+    });
+
+    await expect(load()).rejects.toThrow("Chunk load failed");
+    await expect(load()).resolves.toStrictEqual({ loaded: true });
+    expect(attempts).toBe(2);
   });
 });
