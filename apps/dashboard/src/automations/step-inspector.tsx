@@ -1108,9 +1108,11 @@ export const StepInspector = ({
       <MobileSheetScrim isMobileSheet={isMobileSheet} onClose={handleClose} />
       {isMobileSheet ? (
         <dialog
+          aria-hidden={anyModalOpen || undefined}
           aria-label={ariaLabel}
           aria-modal="true"
           className="mq-auto-inspector m-0 w-full max-w-none border-0 p-0 text-kumo-default"
+          inert={anyModalOpen}
           open
           ref={(node) => {
             asideRef.current = node;

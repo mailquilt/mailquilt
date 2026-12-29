@@ -137,12 +137,23 @@ const hasOpenOverlayInDom = () => {
   return false;
 };
 
-/** Returns whether any visible modal dialog/alertdialog other than `exclude` is open. */
+/** Returns whether any visible modal dialog/alertdialog (following `exclude` in DOM order when provided) is open. */
 export const hasOpenModalInDom = (exclude?: Element | null) => {
   for (const element of document.querySelectorAll(OPEN_MODAL_SELECTOR)) {
+    const followsExclude =
+      exclude === null ||
+      exclude === undefined ||
+      (element !== exclude &&
+        !exclude.contains(element) &&
+        Math.floor(
+          exclude.compareDocumentPosition(element) /
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ) %
+          2 ===
+          1);
+
     if (
-      element !== exclude &&
-      !exclude?.contains(element) &&
+      followsExclude &&
       isVisibleOverlay(element) &&
       !(
         element instanceof HTMLElement &&

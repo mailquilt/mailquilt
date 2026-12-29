@@ -2904,7 +2904,7 @@ export const SendStepEmailEditorDialog = ({
     <dialog
       aria-label="Edit email content"
       aria-modal="true"
-      className="fixed inset-0 z-55 m-0 flex h-full w-full max-w-none items-center justify-center border-0 bg-transparent p-3 sm:p-6"
+      className="fixed inset-0 z-58 m-0 flex h-full w-full max-w-none items-center justify-center border-0 bg-transparent p-3 sm:p-6"
       open
       ref={dialogRef}
     >
