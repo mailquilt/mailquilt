@@ -23,6 +23,7 @@ import type { LinkChecker } from "@mailquilt/renderer";
 import type { BrandTokens } from "@mailquilt/templates";
 import {
   ContentBlockIdSchema,
+  ContentBlockInput,
   ContentBlockRow,
   hasRole,
   resolveBrandKitStyles,
@@ -33,7 +34,7 @@ import type {
   SyncContentBlockResult,
 } from "@repo/domain";
 import { useQuery } from "@tanstack/react-query";
-import { Option, Predicate, Schema } from "effect";
+import { Option, Predicate, Result, Schema } from "effect";
 import {
   useCallback,
   useEffect,
@@ -66,6 +67,7 @@ import type { PendingSyncedBlockUpdate } from "./synced-block-confirm-dialog.tsx
 import { listEditorImages, uploadEditorImage } from "./templates-api.ts";
 
 const decodeContentBlockId = Schema.decodeUnknownOption(ContentBlockIdSchema);
+const decodeContentBlockInput = Schema.decodeUnknownResult(ContentBlockInput);
 const decodeContentBlockRow = Schema.decodeUnknownOption(ContentBlockRow);
 
 const readMode = () => {
@@ -111,23 +113,36 @@ const brandKitToTokens = (
   } satisfies BrandTokens;
 };
 
-let cachedBrandedStarterModule:
-  | Promise<typeof import("@mailquilt/templates")>
-  | undefined;
+/** Caches a dynamic loader promise and clears the cache if it rejects so retries recover. */
+export const createRetryableModuleLoader = <T,>(
+  loadModule: () => Promise<T>
+) => {
+  let cached: Promise<T> | undefined;
 
-const loadTemplatesPackage = () => {
-  cachedBrandedStarterModule ??= import("@mailquilt/templates");
+  const load = async () => {
+    try {
+      return await loadModule();
+    } catch (error) {
+      cached = undefined;
 
-  return cachedBrandedStarterModule;
+      throw error;
+    }
+  };
+
+  return () => {
+    cached ??= load();
+
+    return cached;
+  };
 };
 
-let cachedAiModule: Promise<typeof import("@mailquilt/ai")> | undefined;
+const loadTemplatesPackage = createRetryableModuleLoader(
+  () => import("@mailquilt/templates")
+);
 
-const loadAiPackage = () => {
-  cachedAiModule ??= import("@mailquilt/ai");
-
-  return cachedAiModule;
-};
+const loadAiPackage = createRetryableModuleLoader(
+  () => import("@mailquilt/ai")
+);
 
 const AI_COMPLETION_TIMEOUT_MS = 35_000;
 
@@ -333,7 +348,27 @@ const useBrandedStarterEmails = (
   return enabled ? starters : undefined;
 };
 
-const projectSavedRows = (blocks: readonly ContentBlock[] | undefined) => {
+const stripSyncedIdentityForNewRow = (row: typeof ContentBlockRow.Type) => {
+  const rawProps = row.props;
+
+  if (!Predicate.isObject(rawProps)) {
+    return row;
+  }
+
+  const entries = Object.entries(rawProps).filter(
+    ([key]) => key !== "syncedRowId" && key !== "syncedRowName"
+  );
+
+  return {
+    ...row,
+    props: Object.fromEntries(entries),
+  };
+};
+
+const projectSavedRows = (
+  blocks: readonly ContentBlock[] | undefined,
+  synced: boolean
+) => {
   if (blocks === undefined) {
     return;
   }
@@ -342,6 +377,15 @@ const projectSavedRows = (blocks: readonly ContentBlock[] | undefined) => {
 
   for (const block of blocks) {
     if (block.kind !== "visual_row" || block.row === null) {
+      continue;
+    }
+
+    if (!synced) {
+      rows.push({
+        name: block.name,
+        row: stripSyncedIdentityForNewRow(block.row),
+        version: block.rowDocumentVersion ?? DOCUMENT_VERSION,
+      });
       continue;
     }
 
@@ -365,23 +409,6 @@ const projectSavedRows = (blocks: readonly ContentBlock[] | undefined) => {
   }
 
   return rows satisfies readonly SavedRow[];
-};
-
-const stripSyncedIdentityForNewRow = (row: typeof ContentBlockRow.Type) => {
-  const rawProps = row.props;
-
-  if (!Predicate.isObject(rawProps)) {
-    return row;
-  }
-
-  const entries = Object.entries(rawProps).filter(
-    ([key]) => key !== "syncedRowId" && key !== "syncedRowName"
-  );
-
-  return {
-    ...row,
-    props: Object.fromEntries(entries),
-  };
 };
 
 const saveRowErrorMessage = (error: Error) =>
@@ -527,9 +554,11 @@ export const MailquiltEditorHost = ({
     staleTime: 60_000,
   });
 
+  const syncedRowsEnabled = onSyncedBlockApplied !== undefined;
+
   const savedRows = useMemo(
-    () => projectSavedRows(blocksQuery.data),
-    [blocksQuery.data]
+    () => projectSavedRows(blocksQuery.data, syncedRowsEnabled),
+    [blocksQuery.data, syncedRowsEnabled]
   );
 
   const brandCheckOptions = useMemo(
@@ -575,19 +604,28 @@ export const MailquiltEditorHost = ({
         );
       }
 
+      const parsedInput = decodeContentBlockInput({
+        category: "custom",
+        content: JSON.stringify(decodedRow.value),
+        format: "visual",
+        kind: "visual_row",
+        name: savedRow.name,
+        row: decodedRow.value,
+        rowDocumentVersion:
+          Number.isInteger(savedRow.version) && savedRow.version >= 1
+            ? savedRow.version
+            : DOCUMENT_VERSION,
+      });
+
+      if (Result.isFailure(parsedInput)) {
+        throw new Error(
+          parsedInput.failure.message.split("\n")[0] ??
+            "This row couldn’t be saved. Keep it under 64 KB with valid email blocks."
+        );
+      }
+
       try {
-        const created = await createBlock.mutateAsync({
-          category: "custom",
-          content: JSON.stringify(decodedRow.value),
-          format: "visual",
-          kind: "visual_row",
-          name: savedRow.name,
-          row: decodedRow.value,
-          rowDocumentVersion:
-            Number.isInteger(savedRow.version) && savedRow.version >= 1
-              ? savedRow.version
-              : DOCUMENT_VERSION,
-        });
+        const created = await createBlock.mutateAsync(parsedInput.success);
 
         toasts.add({ title: `Saved “${created.name}” to Saved Rows` });
       } catch (error) {
@@ -602,6 +640,10 @@ export const MailquiltEditorHost = ({
 
   const updateSyncedRow = useCallback(
     (detail: SyncedRowChangeDetail) => {
+      if (!syncedRowsEnabled) {
+        return;
+      }
+
       const parsedId = decodeContentBlockId(detail.syncedRowId);
 
       if (Option.isNone(parsedId)) {
@@ -622,7 +664,7 @@ export const MailquiltEditorHost = ({
       });
       syncDialog.setOpen(true);
     },
-    [blocksQuery.data, syncDialog]
+    [blocksQuery.data, syncDialog, syncedRowsEnabled]
   );
 
   const media = useMemo<MediaLibraryProvider>(
@@ -783,7 +825,7 @@ export const MailquiltEditorHost = ({
         checkLinks={checkLinks}
         checkRules={checkRules}
         chrome={chrome}
-        className={className}
+        className={`${className} outline-none`}
         compatibility
         hideEmailStyle={hideEmailStyle}
         media={media}
@@ -800,60 +842,63 @@ export const MailquiltEditorHost = ({
         starterEmails={starterEmails}
         strings={strings}
         subject={subject === "" ? undefined : subject}
+        tabIndex={-1}
         theme={mode}
-        updateSyncedRow={updateSyncedRow}
+        updateSyncedRow={syncedRowsEnabled ? updateSyncedRow : undefined}
         uploadImage={uploadImage}
       />
 
-      <SyncedBlockConfirmDialog
-        dialogKey={syncDialog.key}
-        finalFocus={localRef}
-        onCompleted={(result) => {
-          if (pendingSync !== null) {
-            const currentDoc = documentValueRef.current;
+      {syncedRowsEnabled ? (
+        <SyncedBlockConfirmDialog
+          dialogKey={syncDialog.key}
+          finalFocus={localRef}
+          onCompleted={(result) => {
+            if (pendingSync !== null) {
+              const currentDoc = documentValueRef.current;
 
-            const updatedLocal = applySyncedRowUpdate(
-              currentDoc,
-              pendingSync.blockId,
-              {
-                ...pendingSync.row,
-                props: {
-                  ...pendingSync.row.props,
-                  syncedRowId: result.block.id,
-                  syncedRowName: result.block.name,
-                },
-              }
-            );
+              const updatedLocal = applySyncedRowUpdate(
+                currentDoc,
+                pendingSync.blockId,
+                {
+                  ...pendingSync.row,
+                  props: {
+                    ...pendingSync.row.props,
+                    syncedRowId: result.block.id,
+                    syncedRowName: result.block.name,
+                  },
+                }
+              );
 
-            onChangeRef.current(updatedLocal);
-          }
+              onChangeRef.current(updatedLocal);
+            }
 
-          onSyncedBlockApplied?.(result);
+            onSyncedBlockApplied(result);
 
-          const totalUpdated =
-            result.updatedCampaigns.length + result.updatedTemplates.length;
+            const totalUpdated =
+              result.updatedCampaigns.length + result.updatedTemplates.length;
 
-          if (totalUpdated > 0) {
-            const noun = totalUpdated === 1 ? "draft" : "drafts";
+            if (totalUpdated > 0) {
+              const noun = totalUpdated === 1 ? "draft" : "drafts";
 
-            toasts.add({
-              title: `Updated “${result.block.name}” across ${totalUpdated} ${noun}`,
-            });
-          } else {
-            toasts.add({
-              title: `Updated “${result.block.name}”`,
-            });
-          }
-        }}
-        onExited={() => {
-          setPendingSync(null);
-          syncDialog.handleExited();
-        }}
-        onOpenChange={syncDialog.handleOpenChange}
-        open={syncDialog.open}
-        organizationId={organization.id}
-        pending={pendingSync}
-      />
+              toasts.add({
+                title: `Updated “${result.block.name}” across ${totalUpdated} ${noun}`,
+              });
+            } else {
+              toasts.add({
+                title: `Updated “${result.block.name}”`,
+              });
+            }
+          }}
+          onExited={() => {
+            setPendingSync(null);
+            syncDialog.handleExited();
+          }}
+          onOpenChange={syncDialog.handleOpenChange}
+          open={syncDialog.open}
+          organizationId={organization.id}
+          pending={pendingSync}
+        />
+      ) : null}
     </>
   );
 };

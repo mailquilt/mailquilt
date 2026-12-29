@@ -57,17 +57,37 @@ const FORMAT_LABELS: Readonly<Record<ContentBlockFormat, string>> = {
   visual: "Visual JSON",
 };
 
+const SNIPPET_BLOCK_FORMATS = ["html", "markdown"] as const;
+
+type SnippetBlockFormat = (typeof SNIPPET_BLOCK_FORMATS)[number];
+
+const SNIPPET_FORMAT_LABELS: Readonly<Record<SnippetBlockFormat, string>> = {
+  html: "HTML",
+  markdown: "Markdown",
+};
+
 const decodeContentBlockInput = Schema.decodeUnknownResult(ContentBlockInput);
 
 const FIELD_CLASS =
   "h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
-const blockErrorMessage = (error: Error, action: "delete" | "save" = "save") =>
-  matchApiError(error, {
-    fallback:
-      action === "delete"
-        ? "Couldn’t delete this content block. Check your connection and try again."
-        : "Couldn’t save this content block. Check your connection and try again.",
+const blockErrorMessage = (
+  error: Error,
+  action: "delete" | "load" | "save" = "save"
+) => {
+  let fallback =
+    "Couldn’t save this content block. Check your connection and try again.";
+
+  if (action === "delete") {
+    fallback =
+      "Couldn’t delete this content block. Check your connection and try again.";
+  } else if (action === "load") {
+    fallback =
+      "Couldn’t load saved content blocks. Check your connection and try again.";
+  }
+
+  return matchApiError(error, {
+    fallback,
     overrides: {
       BillingAccountReadOnly:
         "This billing account is in read-only mode. Reactivate your plan to manage saved blocks.",
@@ -77,6 +97,7 @@ const blockErrorMessage = (error: Error, action: "delete" | "save" = "save") =>
         "This content block was deleted or no longer exists.",
     },
   });
+};
 
 type DialogMode = "insert" | "manage";
 
@@ -111,7 +132,7 @@ const incompatibilityHintFor = (
   }
 
   if (block.format === "visual") {
-    return "Visual JSON blocks are only compatible with the visual editor.";
+    return "Visual JSON snippets can’t be inserted here. Save visual rows from the visual editor instead.";
   }
 
   if (targetFormat === "markdown" && block.format === "html") {
@@ -124,19 +145,27 @@ const incompatibilityHintFor = (
 const BlockListSection = ({
   blocks,
   deletePending,
+  error,
+  isError,
   isLoading,
+  isRetrying,
   onDelete,
   onEdit,
   onInsert,
+  onRetry,
   targetFormat,
   totalCount,
 }: {
   readonly blocks: readonly ContentBlock[];
   readonly deletePending: boolean;
+  readonly error: Error | null;
+  readonly isError: boolean;
   readonly isLoading: boolean;
+  readonly isRetrying: boolean;
   readonly onDelete: (block: ContentBlock) => void;
   readonly onEdit: (block: ContentBlock) => void;
   readonly onInsert: (block: ContentBlock) => void;
+  readonly onRetry: () => void;
   readonly targetFormat: EditorTargetFormat;
   readonly totalCount: number;
 }) => {
@@ -145,6 +174,34 @@ const BlockListSection = ({
       <p className="py-6 text-center text-sm text-kumo-subtle">
         Loading saved blocks…
       </p>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Banner
+          description={blockErrorMessage(
+            error ?? new Error("Failed to load blocks."),
+            "load"
+          )}
+          role="alert"
+          title="Couldn’t load saved blocks"
+          variant="error"
+        />
+        <div className="flex justify-center">
+          <BusyButton
+            busy={isRetrying}
+            busyLabel="Trying again…"
+            className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+            onClick={onRetry}
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </BusyButton>
+        </div>
+      </div>
     );
   }
 
@@ -272,6 +329,15 @@ const BlockEditorSection = ({
   const categoryLabelId = useId();
   const formatLabelId = useId();
   const contentId = useId();
+  const isLegacyVisualEdit = editingId !== null && format === "visual";
+
+  const formatOptions = isLegacyVisualEdit
+    ? CONTENT_BLOCK_FORMATS
+    : SNIPPET_BLOCK_FORMATS;
+
+  const formatItems = isLegacyVisualEdit
+    ? FORMAT_LABELS
+    : SNIPPET_FORMAT_LABELS;
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -333,11 +399,9 @@ const BlockEditorSection = ({
           <LabeledSelect
             aria-labelledby={formatLabelId}
             className={FIELD_CLASS}
-            items={FORMAT_LABELS}
+            items={formatItems}
             onValueChange={(value) => {
-              const matched = CONTENT_BLOCK_FORMATS.find(
-                (fmt) => fmt === value
-              );
+              const matched = formatOptions.find((fmt) => fmt === value);
 
               if (matched !== undefined) {
                 onFormatChange(matched);
@@ -345,7 +409,7 @@ const BlockEditorSection = ({
             }}
             value={format}
           >
-            {CONTENT_BLOCK_FORMATS.map((fmt) => (
+            {formatOptions.map((fmt) => (
               <LabeledSelect.Option key={fmt} value={fmt}>
                 {FORMAT_LABELS[fmt]}
               </LabeledSelect.Option>
@@ -447,8 +511,11 @@ export const InsertContentBlockButton = ({
   readonly size?: "base" | "sm";
   readonly targetFormat?: EditorTargetFormat;
 }) => {
+  const initialSnippetFormat: SnippetBlockFormat =
+    defaultFormat === "html" ? "html" : "markdown";
+
   const effectiveTargetFormat: EditorTargetFormat =
-    targetFormat ?? (defaultFormat === "markdown" ? "markdown" : "html");
+    targetFormat ?? (initialSnippetFormat === "markdown" ? "markdown" : "html");
 
   const dialog = useDialog();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -460,7 +527,10 @@ export const InsertContentBlockButton = ({
   const [editingId, setEditingId] = useState<ContentBlock["id"] | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ContentBlockCategory>("cta");
-  const [format, setFormat] = useState<ContentBlockFormat>(defaultFormat);
+
+  const [format, setFormat] =
+    useState<ContentBlockFormat>(initialSnippetFormat);
+
   const [content, setContent] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -497,7 +567,7 @@ export const InsertContentBlockButton = ({
     setEditingId(null);
     setName("");
     setCategory("cta");
-    setFormat(defaultFormat);
+    setFormat(initialSnippetFormat);
     setContent("");
     setValidationError(null);
   };
@@ -695,7 +765,10 @@ export const InsertContentBlockButton = ({
               <BlockListSection
                 blocks={filteredBlocks}
                 deletePending={deleteBlock.isPending}
+                error={blocksQuery.error}
+                isError={blocksQuery.isError}
                 isLoading={blocksQuery.isLoading}
+                isRetrying={blocksQuery.isFetching}
                 onDelete={(block) => {
                   deleteBlock.mutate(block.id, {
                     onSuccess: () => {
@@ -723,6 +796,9 @@ export const InsertContentBlockButton = ({
 
                   onInsert(block, snippet);
                   dialog.setOpen(false);
+                }}
+                onRetry={() => {
+                  void blocksQuery.refetch();
                 }}
                 targetFormat={effectiveTargetFormat}
                 totalCount={blocksQuery.data?.length ?? 0}

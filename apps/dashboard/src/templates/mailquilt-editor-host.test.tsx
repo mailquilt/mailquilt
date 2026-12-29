@@ -584,6 +584,7 @@ describe("MailquiltEditorHost Wave 2 S2a wiring", () => {
         onChangeDocument={vi.fn<(doc: BlocksDocument) => void>()}
         onClearError={vi.fn<() => void>()}
         onError={vi.fn<(reason: string) => void>()}
+        onSyncedBlockApplied={vi.fn<(result: SyncContentBlockResult) => void>()}
         organization={BRANDED_ADMIN_ORG}
         subject="Spring harvest"
       />
@@ -782,5 +783,206 @@ describe("MailquiltEditorHost Wave 2 S2a wiring", () => {
       ok: false,
       retryable: false,
     });
+  });
+
+  it("strips synced identity and omits updateSyncedRow when onSyncedBlockApplied is not provided", async () => {
+    installEditorHandlers({});
+
+    const editorRef = createRef<MailquiltEditor | null>();
+
+    renderWithOrganizations(
+      <MailquiltEditorHost
+        documentValue={{
+          ...createEmail(),
+          rows: [SAMPLE_SYNCED_ROW],
+        }}
+        editorRef={editorRef}
+        mergeTags={[]}
+        onChangeDocument={vi.fn<(doc: BlocksDocument) => void>()}
+        onClearError={vi.fn<() => void>()}
+        onError={vi.fn<(reason: string) => void>()}
+        organization={BRANDED_ADMIN_ORG}
+        subject="Spring harvest"
+      />
+    );
+
+    await waitFor(() => {
+      expect(editorRef.current?.savedRows).toHaveLength(1);
+    });
+
+    const firstRow = editorRef.current?.savedRows?.[0];
+
+    const decodedRow = Schema.decodeUnknownSync(
+      Schema.Struct({
+        props: Schema.Record(Schema.String, Schema.Unknown),
+      })
+    )(firstRow?.row);
+
+    expect(decodedRow.props).not.toHaveProperty("syncedRowId");
+    expect(decodedRow.props).not.toHaveProperty("syncedRowName");
+    expect(editorRef.current?.updateSyncedRow).toBeUndefined();
+    expect(editorRef.current?.tabIndex).toBe(-1);
+  });
+
+  it("disables Confirm and shows checking copy while reopening synced-block usage is refetching", async () => {
+    let usageRequests = 0;
+    const secondUsage = Promise.withResolvers<undefined>();
+
+    installEditorHandlers({});
+    server.use(
+      http.get(
+        `*/api/organizations/${ACME.id}/blocks/${SYNCED_BLOCK_ID}/usage`,
+        async () => {
+          usageRequests += 1;
+
+          if (usageRequests === 2) {
+            await secondUsage.promise;
+          }
+
+          return HttpResponse.json({
+            blockId: SYNCED_BLOCK_ID,
+            blockName: "Brand footer",
+            campaignsCount: usageRequests === 1 ? 1 : 0,
+            drafts:
+              usageRequests === 1
+                ? [
+                    {
+                      id: CAMPAIGN_ID,
+                      kind: "campaign",
+                      subject: "Spring harvest",
+                      updatedAt: "2026-12-20T09:00:00.000Z",
+                    },
+                  ]
+                : [],
+            templatesCount: 0,
+            totalDrafts: usageRequests === 1 ? 1 : 0,
+            version: 1,
+          });
+        }
+      )
+    );
+
+    const editorRef = createRef<MailquiltEditor | null>();
+
+    renderWithOrganizations(
+      <MailquiltEditorHost
+        documentValue={{
+          ...createEmail(),
+          rows: [SAMPLE_SYNCED_ROW],
+        }}
+        editorRef={editorRef}
+        mergeTags={[]}
+        onChangeDocument={vi.fn<(doc: BlocksDocument) => void>()}
+        onClearError={vi.fn<() => void>()}
+        onError={vi.fn<(reason: string) => void>()}
+        onSyncedBlockApplied={vi.fn<(result: SyncContentBlockResult) => void>()}
+        organization={BRANDED_ADMIN_ORG}
+        subject="Spring harvest"
+      />
+    );
+
+    await waitFor(() => {
+      expect(editorRef.current?.savedRows).toHaveLength(1);
+    });
+
+    act(() => {
+      void editorRef.current?.updateSyncedRow?.({
+        row: SAMPLE_SYNCED_ROW,
+        syncedRowId: SYNCED_BLOCK_ID,
+      });
+    });
+
+    const firstDialog = await screen.findByRole("dialog", {
+      name: "Update “Brand footer” across 1 draft?",
+    });
+
+    fireEvent.click(
+      within(firstDialog).getByRole("button", { name: "Cancel" })
+    );
+
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", {
+          name: "Update “Brand footer” across 1 draft?",
+        })
+      )
+      .toBeNull();
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(editorRef.current);
+    });
+
+    act(() => {
+      void editorRef.current?.updateSyncedRow?.({
+        row: SAMPLE_SYNCED_ROW,
+        syncedRowId: SYNCED_BLOCK_ID,
+      });
+    });
+
+    const reopenedDialog = await screen.findByRole("dialog", {
+      name: "Update “Brand footer”?",
+    });
+
+    expect(
+      within(reopenedDialog).getByText("Checking drafts that use this block…")
+    ).toBeDefined();
+    expect(within(reopenedDialog).queryByText("Spring harvest")).toBeNull();
+    expect(
+      within(reopenedDialog)
+        .getByRole("button", { name: "Update block" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
+
+    secondUsage.resolve(undefined);
+
+    await waitFor(() => {
+      expect(
+        within(reopenedDialog)
+          .getByRole("button", { name: "Update block" })
+          .hasAttribute("disabled")
+      ).toBeFalsy();
+    });
+  });
+
+  it("validates saveRow names through ContentBlockInput before calling the API", async () => {
+    let createRequests = 0;
+
+    installEditorHandlers({});
+    server.use(
+      http.post(`*/api/organizations/${ACME.id}/blocks`, () => {
+        createRequests += 1;
+
+        return HttpResponse.json({}, { status: 201 });
+      })
+    );
+
+    const editorRef = createRef<MailquiltEditor | null>();
+
+    renderWithOrganizations(
+      <MailquiltEditorHost
+        documentValue={createEmail()}
+        editorRef={editorRef}
+        mergeTags={[]}
+        onChangeDocument={vi.fn<(doc: BlocksDocument) => void>()}
+        onClearError={vi.fn<() => void>()}
+        onError={vi.fn<(reason: string) => void>()}
+        organization={BRANDED_ADMIN_ORG}
+        subject="Spring harvest"
+      />
+    );
+
+    await waitFor(() => {
+      expect(editorRef.current?.saveRow).toBeDefined();
+    });
+
+    await expect(
+      editorRef.current?.saveRow?.({
+        name: "a".repeat(101),
+        row: SAMPLE_SYNCED_ROW,
+        version: 7,
+      })
+    ).rejects.toThrow("Use at most 100 characters.");
+
+    expect(createRequests).toBe(0);
   });
 });

@@ -1495,9 +1495,10 @@ const CodeTemplatePane = ({
       const snippet = imageMarkupForFormat(targetFormat, url);
       const element = codeTextareaRef.current;
 
-      const { nextCursor, value } = insertTokenAtCursor(
+      const { nextCursor, value } = insertBlockSnippetForFormat(
         activeSourceRef.current,
         snippet,
+        targetFormat,
         element,
         hasTextareaFocusedRef.current
       );
@@ -2555,9 +2556,11 @@ const fallbackWarningFor = (
 const usePinnedRevision = (initial: Template | null, isDirty: boolean) => {
   const [pinnedRevision, setPinnedRevision] = useState<{
     readonly id: string | null;
+    readonly lastServerRevision: number | null;
     readonly revision: number | null;
   }>(() => ({
     id: initial?.id ?? null,
+    lastServerRevision: initial?.revision ?? null,
     revision: initial?.revision ?? null,
   }));
 
@@ -2568,16 +2571,39 @@ const usePinnedRevision = (initial: Template | null, isDirty: boolean) => {
 
   if (pinnedRevision.id !== serverId) {
     baseRevision = serverRevision;
-    setPinnedRevision({ id: serverId, revision: serverRevision });
-  } else if (!isDirty && pinnedRevision.revision !== serverRevision) {
+    setPinnedRevision({
+      id: serverId,
+      lastServerRevision: serverRevision,
+      revision: serverRevision,
+    });
+  } else if (!isDirty && pinnedRevision.lastServerRevision !== serverRevision) {
     baseRevision = serverRevision;
-    setPinnedRevision({ id: serverId, revision: serverRevision });
+    setPinnedRevision({
+      id: serverId,
+      lastServerRevision: serverRevision,
+      revision: serverRevision,
+    });
   }
+
+  const updatePinnedRevision = useCallback(
+    (next: {
+      readonly id: string | null;
+      readonly revision: number | null;
+    }) => {
+      setPinnedRevision((current) => ({
+        id: next.id,
+        lastServerRevision:
+          current.id === next.id ? current.lastServerRevision : serverRevision,
+        revision: next.revision,
+      }));
+    },
+    [serverRevision]
+  );
 
   const expectedRevision =
     initial === null ? undefined : (baseRevision ?? initial.revision);
 
-  return { expectedRevision, setPinnedRevision };
+  return { expectedRevision, setPinnedRevision: updatePinnedRevision };
 };
 
 const copyTemplateIdToClipboard = async (
@@ -2766,10 +2792,18 @@ const TemplateStudio = ({
   const [rollbackTarget, setRollbackTarget] =
     useState<TemplateVersionSummary | null>(null);
 
-  const initialDoc = useMemo(
-    () => initialBlocksDocument(initial, organization),
-    [initial, organization]
+  // oxlint-disable-next-line react/hook-use-state -- mount-only initializer keeps random blank visual block IDs stable across background Organization refetches.
+  const [blankVisualDoc] = useState<BlocksDocument>(() =>
+    createBrandedEmail(organization)
   );
+
+  const initialDoc = useMemo<InitialDocumentResult>(() => {
+    if (initial === null || initial.format !== "visual") {
+      return { document: blankVisualDoc, ok: true };
+    }
+
+    return initialBlocksDocument(initial);
+  }, [blankVisualDoc, initial]);
 
   const initialRequiredVariables = useMemo(
     () => toEditableVariables(initial?.requiredVariables),
@@ -2778,7 +2812,7 @@ const TemplateStudio = ({
 
   const sourceDraft = useMemo<TemplateStudioDraft>(
     () => ({
-      documentValue: initialDoc.ok ? initialDoc.document : createEmail(),
+      documentValue: initialDoc.ok ? initialDoc.document : blankVisualDoc,
       format: initialValues.format,
       htmlSource: initialSources.html,
       markdownSource: initialSources.markdown,
@@ -2788,6 +2822,7 @@ const TemplateStudio = ({
       subject: initialValues.subject,
     }),
     [
+      blankVisualDoc,
       initialDoc,
       initialRequiredVariables,
       initialSources.html,
@@ -3290,7 +3325,12 @@ const TemplateStudio = ({
               (item) => item.id === initial.id
             );
 
-            if (matched !== undefined) {
+            const currentRevision = expectedRevision ?? initial.revision;
+
+            if (
+              matched !== undefined &&
+              matched.revision === currentRevision + 1
+            ) {
               setPinnedRevision({
                 id: initial.id,
                 revision: matched.revision,

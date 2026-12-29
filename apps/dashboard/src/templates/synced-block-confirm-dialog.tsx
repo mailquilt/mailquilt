@@ -114,6 +114,32 @@ const syncedDialogCopy = (
   };
 };
 
+const UsageStatusNotice = ({
+  error,
+  isError,
+  loading,
+}: {
+  readonly error: Error | null;
+  readonly isError: boolean;
+  readonly loading: boolean;
+}) => {
+  if (loading) {
+    return (
+      <p className="py-3 text-sm text-kumo-subtle">
+        Checking drafts that use this block…
+      </p>
+    );
+  }
+
+  if (isError && error !== null) {
+    return (
+      <Banner role="alert" title={syncErrorMessage(error)} variant="error" />
+    );
+  }
+
+  return null;
+};
+
 /**
  * Calm confirmation dialog shown when a user triggers "Update all" on a synced
  * visual row in `<mailquilt-editor>`. Lists every affected draft Campaign and
@@ -148,20 +174,26 @@ export const SyncedBlockConfirmDialog = ({
 
   const syncMutation = useSyncVisualContentBlock(organizationId);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const usageLoading = usageQuery.isPending || usageQuery.isFetching;
 
   const blockName = usageQuery.data?.blockName ?? pending?.blockName ?? "block";
 
   const { confirmLabel, description, title } = syncedDialogCopy(
     blockName,
-    usageQuery.data?.totalDrafts
+    usageLoading ? undefined : usageQuery.data?.totalDrafts
   );
 
-  const affectedDrafts = usageQuery.data?.drafts ?? [];
+  const affectedDrafts = usageLoading ? [] : (usageQuery.data?.drafts ?? []);
 
   const handleConfirm = (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (pending === null || syncMutation.isPending) {
+    if (
+      pending === null ||
+      syncMutation.isPending ||
+      usageLoading ||
+      usageQuery.isError
+    ) {
       return;
     }
 
@@ -195,7 +227,7 @@ export const SyncedBlockConfirmDialog = ({
 
   return (
     <ActionDialog
-      actionDisabled={usageQuery.isLoading || usageQuery.isError}
+      actionDisabled={usageLoading || usageQuery.isError}
       actionLabel={confirmLabel}
       busy={syncMutation.isPending}
       busyLabel="Updating…"
@@ -218,19 +250,11 @@ export const SyncedBlockConfirmDialog = ({
         id={formId}
         onSubmit={handleConfirm}
       >
-        {usageQuery.isLoading ? (
-          <p className="py-3 text-sm text-kumo-subtle">
-            Checking drafts that use this block…
-          </p>
-        ) : null}
-
-        {usageQuery.isError ? (
-          <Banner
-            role="alert"
-            title={syncErrorMessage(usageQuery.error)}
-            variant="error"
-          />
-        ) : null}
+        <UsageStatusNotice
+          error={usageQuery.error}
+          isError={usageQuery.isError}
+          loading={usageLoading}
+        />
 
         {validationError === null ? null : (
           <Banner role="alert" title={validationError} variant="error" />
