@@ -5,6 +5,7 @@ import {
   stampSyncedVisualRow,
 } from "@repo/core";
 import {
+  CampaignAbVariantContent,
   ContentBlock,
   ContentBlockLimitReached,
   ContentBlockNotFound,
@@ -14,9 +15,13 @@ import {
   SyncContentBlockResult,
   SyncedBlockUsage,
 } from "@repo/domain";
-import type { ContentBlockRowValue, TemplateDocumentValue } from "@repo/domain";
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
-import { DateTime, Effect, Layer, pipe, Schema } from "effect";
+import type {
+  ContentBlockId,
+  ContentBlockRowValue,
+  TemplateDocumentValue,
+} from "@repo/domain";
+import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { DateTime, Effect, Layer, pipe, Predicate, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
@@ -26,6 +31,10 @@ import {
   organizations,
   templates,
 } from "../schema.ts";
+import {
+  decodeAbVariantContentJson,
+  encodeAbVariantContentJson,
+} from "./campaigns/shared.ts";
 
 const decodeBlock = Schema.decodeUnknownEffect(ContentBlock);
 const decodeSyncedUsage = Schema.decodeUnknownEffect(SyncedBlockUsage);
@@ -82,6 +91,150 @@ const documentReferencesSyncedRow = (
     ) as row_elem
     where row_elem->'props'->>'syncedRowId' = ${blockId}
   )`;
+
+const variantContentReferencesSyncedRow = (
+  column: typeof campaigns.abVariantContentJson,
+  blockId: string
+) =>
+  sql`jsonb_typeof(${column}) = 'array' and exists (
+    select 1
+    from jsonb_array_elements(
+      case when jsonb_typeof(${column}) = 'array' then ${column} else '[]'::jsonb end
+    ) as variant_elem
+    where variant_elem->>'format' = 'visual'
+      and jsonb_typeof(variant_elem->'document'->'rows') = 'array'
+      and exists (
+        select 1
+        from jsonb_array_elements(
+          case when jsonb_typeof(variant_elem->'document'->'rows') = 'array' then variant_elem->'document'->'rows' else '[]'::jsonb end
+        ) as row_elem
+        where row_elem->'props'->>'syncedRowId' = ${blockId}
+      )
+  )`;
+
+const campaignReferencesSyncedRow = (blockId: string) =>
+  or(
+    and(
+      eq(campaigns.format, "visual"),
+      isNotNull(campaigns.document),
+      documentReferencesSyncedRow(campaigns.document, blockId)
+    ),
+    and(
+      isNotNull(campaigns.abVariantContentJson),
+      variantContentReferencesSyncedRow(campaigns.abVariantContentJson, blockId)
+    )
+  );
+
+const rawDocumentReferencesSyncedRow = (
+  rawDocument: TemplateDocumentValue | Schema.Json | null,
+  blockId: string
+) => {
+  if (!Predicate.isObject(rawDocument) || !Array.isArray(rawDocument.rows)) {
+    return false;
+  }
+
+  for (const row of rawDocument.rows) {
+    if (
+      Predicate.isObject(row) &&
+      Predicate.isObject(row.props) &&
+      row.props.syncedRowId === blockId
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+interface SyncedCampaignCandidate {
+  readonly abVariantContentJson: unknown;
+  readonly document: unknown;
+  readonly format: string;
+  readonly id: string;
+}
+
+interface SyncedCampaignUpdateFields {
+  abVariantContentJson?: Schema.Json;
+  document?: TemplateDocumentValue;
+  html?: string;
+}
+
+const buildSyncedCampaignUpdate = (
+  campaignRow: SyncedCampaignCandidate,
+  blockId: ContentBlockId,
+  typedRow: Parameters<typeof applyAndRenderSyncedVisualRow>[2]
+) =>
+  Effect.gen(function* computeCampaignUpdate() {
+    let hasChanges = false;
+
+    const fields: SyncedCampaignUpdateFields = {};
+
+    if (
+      campaignRow.format === "visual" &&
+      campaignRow.document !== null &&
+      rawDocumentReferencesSyncedRow(
+        // SAFETY: Postgres `campaigns.document` is validated JSONB matching `TemplateDocumentValue`.
+        campaignRow.document as TemplateDocumentValue,
+        blockId
+      )
+    ) {
+      const rendered = yield* applyAndRenderSyncedVisualRow(
+        // SAFETY: Postgres `campaigns.document` is validated JSONB matching `TemplateDocumentValue`.
+        campaignRow.document as TemplateDocumentValue,
+        blockId,
+        typedRow,
+        { includeText: false }
+      );
+
+      fields.document = rendered.document;
+      fields.html = rendered.html;
+      hasChanges = true;
+    }
+
+    if (campaignRow.abVariantContentJson !== null) {
+      const variantContents = yield* decodeAbVariantContentJson(
+        campaignRow.abVariantContentJson
+      ).pipe(Effect.orDie);
+
+      const nextVariants: CampaignAbVariantContent[] = [];
+      let variantContentsChanged = false;
+
+      for (const variant of variantContents) {
+        if (
+          variant.format === "visual" &&
+          variant.document !== null &&
+          rawDocumentReferencesSyncedRow(variant.document, blockId)
+        ) {
+          const rendered = yield* applyAndRenderSyncedVisualRow(
+            variant.document,
+            blockId,
+            typedRow,
+            { includeText: false }
+          );
+
+          nextVariants.push(
+            new CampaignAbVariantContent({
+              ...variant,
+              document: rendered.document,
+              html: rendered.html,
+            })
+          );
+          variantContentsChanged = true;
+        } else {
+          nextVariants.push(variant);
+        }
+      }
+
+      if (variantContentsChanged) {
+        fields.abVariantContentJson = yield* encodeAbVariantContentJson(
+          nextVariants
+        ).pipe(Effect.orDie);
+        hasChanges = true;
+      }
+    }
+
+    return hasChanges ? fields : undefined;
+  });
 
 /**
  * Organization-scoped Saved Reusable Content Blocks (`blk_…`) in Postgres.
@@ -308,7 +461,9 @@ export const ContentBlocksLive = Layer.effect(
 
                 const matchingCampaigns = yield* tx
                   .select({
+                    abVariantContentJson: campaigns.abVariantContentJson,
                     document: campaigns.document,
+                    format: campaigns.format,
                     id: campaigns.id,
                   })
                   .from(campaigns)
@@ -316,9 +471,7 @@ export const ContentBlocksLive = Layer.effect(
                     and(
                       eq(campaigns.organizationId, organizationId),
                       eq(campaigns.status, "draft"),
-                      eq(campaigns.format, "visual"),
-                      isNotNull(campaigns.document),
-                      documentReferencesSyncedRow(campaigns.document, id)
+                      campaignReferencesSyncedRow(id)
                     )
                   )
                   .orderBy(asc(campaigns.id))
@@ -331,19 +484,20 @@ export const ContentBlocksLive = Layer.effect(
                 }[] = [];
 
                 for (const campaignRow of matchingCampaigns) {
-                  const rendered = yield* applyAndRenderSyncedVisualRow(
-                    // SAFETY: Postgres `campaigns.document` is validated JSONB matching `TemplateDocumentValue`.
-                    campaignRow.document as TemplateDocumentValue | null,
+                  const updateFields = yield* buildSyncedCampaignUpdate(
+                    campaignRow,
                     id,
-                    stamped.typedRow,
-                    { includeText: false }
+                    stamped.typedRow
                   );
+
+                  if (updateFields === undefined) {
+                    continue;
+                  }
 
                   const [savedCampaign] = yield* tx
                     .update(campaigns)
                     .set({
-                      document: rendered.document,
-                      html: rendered.html,
+                      ...updateFields,
                       revision: sql`${campaigns.revision} + 1`,
                       updatedAt: sql`now()`,
                     })
@@ -532,9 +686,7 @@ export const ContentBlocksLive = Layer.effect(
                 and(
                   eq(campaigns.organizationId, organizationId),
                   eq(campaigns.status, "draft"),
-                  eq(campaigns.format, "visual"),
-                  isNotNull(campaigns.document),
-                  documentReferencesSyncedRow(campaigns.document, id)
+                  campaignReferencesSyncedRow(id)
                 )
               )
               .orderBy(desc(campaigns.updatedAt))
