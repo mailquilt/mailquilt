@@ -298,6 +298,7 @@ const resumeFromWarmupHold = (options: {
     readonly warmupNextSliceDue: boolean;
   };
   readonly lookups: CampaignLookups;
+  readonly now: DateTime.Utc;
   readonly organization: OrganizationId;
   readonly plan: ReturnType<typeof resumePlanFor>;
   readonly scheduleWarmupSlice:
@@ -313,6 +314,7 @@ const resumeFromWarmupHold = (options: {
       enqueue,
       locked,
       lookups,
+      now,
       organization,
       plan,
       scheduleWarmupSlice,
@@ -320,7 +322,10 @@ const resumeFromWarmupHold = (options: {
       windowSize,
     } = options;
 
-    if (!locked.warmupNextSliceDue) {
+    if (
+      locked.warmupNextSliceAt.getTime() > DateTime.toEpochMillis(now) &&
+      !locked.warmupNextSliceDue
+    ) {
       yield* db
         .update(campaigns)
         .set({
@@ -2540,6 +2545,7 @@ export const makeCampaignCrudMethods = (deps: {
                     warmupNextSliceDue: locked.warmupNextSliceDue,
                   },
                   lookups,
+                  now,
                   organization,
                   plan,
                   scheduleWarmupSlice,
