@@ -1,4 +1,4 @@
-import type { TemplateStarterEmail } from "@mailquilt/templates";
+import type { BrandTokens, TemplateStarterEmail } from "@mailquilt/templates";
 import {
   AutomationDraftSchema,
   CampaignHtml,
@@ -8,6 +8,7 @@ import {
   EventName,
   ListIdSchema,
   MailAddress,
+  resolveBrandKitStyles,
   TagIdSchema,
   TemplateDocument,
   validateAutomationDefinition,
@@ -15,6 +16,7 @@ import {
 import type {
   AutomationDefinition,
   AutomationDraft,
+  BrandKit,
   List,
   ProviderConnection,
   Tag,
@@ -227,7 +229,7 @@ const SAAS_STARTER_BLUEPRINT_IDS = new Set<AutomationBlueprintId>([
 interface LoadedBlueprintStarterRuntime {
   readonly applyBrand: (
     starter: TemplateStarterEmail,
-    brand: { readonly values: Readonly<Record<string, string>> }
+    brand: BrandTokens
   ) => TemplateStarterEmail;
   readonly paymentFailed: TemplateStarterEmail;
   readonly renderEmail: (
@@ -271,14 +273,32 @@ const loadBlueprintStarterRuntime = async () => {
   }
 };
 
+const buildBlueprintBrandTokens = (
+  orgName: string,
+  brandKit: BrandKit | null | undefined
+) => {
+  const styles = resolveBrandKitStyles(brandKit);
+
+  return {
+    accentColor: styles.accentColor,
+    canvasBackgroundColor: styles.backgroundColor,
+    darkSurfaceColor: styles.primaryColor,
+    fontFamily: styles.fontStack,
+    textColor: styles.textColor,
+    values: { company_name: orgName },
+  } satisfies BrandTokens;
+};
+
 const renderStarterForBlueprint = async (
   runtime: LoadedBlueprintStarterRuntime,
   starter: TemplateStarterEmail,
-  orgName: string
+  orgName: string,
+  brandKit: BrandKit | null | undefined
 ) => {
-  const branded = runtime.applyBrand(starter, {
-    values: { company_name: orgName },
-  });
+  const branded = runtime.applyBrand(
+    starter,
+    buildBlueprintBrandTokens(orgName, brandKit)
+  );
 
   const html = await runtime.renderEmail(branded.email);
   const text = runtime.renderText(branded.email);
@@ -295,7 +315,8 @@ const renderStarterForBlueprint = async (
 
 const loadBlueprintStarterEmails = async (
   blueprintId: AutomationBlueprintId,
-  organizationName: string
+  organizationName: string,
+  brandKit: BrandKit | null | undefined
 ) => {
   if (!SAAS_STARTER_BLUEPRINT_IDS.has(blueprintId)) {
     return {} satisfies BlueprintStarterEmails;
@@ -306,8 +327,8 @@ const loadBlueprintStarterEmails = async (
 
   if (blueprintId === "trial-onboarding") {
     const [welcomeEmail, trialEnding] = await Promise.all([
-      renderStarterForBlueprint(runtime, runtime.welcomeEmail, org),
-      renderStarterForBlueprint(runtime, runtime.trialEnding, org),
+      renderStarterForBlueprint(runtime, runtime.welcomeEmail, org, brandKit),
+      renderStarterForBlueprint(runtime, runtime.trialEnding, org, brandKit),
     ]);
 
     return { trialEnding, welcomeEmail } satisfies BlueprintStarterEmails;
@@ -317,7 +338,8 @@ const loadBlueprintStarterEmails = async (
     const paymentFailed = await renderStarterForBlueprint(
       runtime,
       runtime.paymentFailed,
-      org
+      org,
+      brandKit
     );
 
     return { paymentFailed } satisfies BlueprintStarterEmails;
@@ -326,7 +348,8 @@ const loadBlueprintStarterEmails = async (
   const winbackCheckIn = await renderStarterForBlueprint(
     runtime,
     runtime.winbackCheckIn,
-    org
+    org,
+    brandKit
   );
 
   return { winbackCheckIn } satisfies BlueprintStarterEmails;
@@ -1126,6 +1149,7 @@ const buildBlueprintDefinition = ({
 
 interface BuildAutomationBlueprintDraftInput {
   readonly blueprintId: AutomationBlueprintId;
+  readonly brandKit?: BrandKit | null;
   readonly eventName: string;
   readonly listId: string;
   readonly name: string;
@@ -1226,7 +1250,8 @@ export const prepareAutomationBlueprintDraft = async (
 
   const starterEmails = await loadBlueprintStarterEmails(
     input.blueprintId,
-    input.organizationName
+    input.organizationName,
+    input.brandKit
   );
 
   return buildAutomationBlueprintDraft({ ...input, starterEmails });

@@ -9,7 +9,13 @@ import {
   withFooterHtml,
   withPreheaderHtml,
 } from "@repo/domain";
-import type { CampaignId, Contact, Organization, Sender } from "@repo/domain";
+import type {
+  AbVariantId,
+  CampaignId,
+  Contact,
+  Organization,
+  Sender,
+} from "@repo/domain";
 import { useMemo, useState } from "react";
 
 import { estimatePlainText } from "../templates/plain-text.ts";
@@ -467,6 +473,7 @@ export const CampaignPreviewFrame = ({
   preheader,
   subject,
   useServerPreview = false,
+  variantId,
 }: {
   campaignId?: CampaignId;
   className?: string;
@@ -477,6 +484,7 @@ export const CampaignPreviewFrame = ({
   preheader?: string | null;
   subject: string;
   useServerPreview?: boolean;
+  variantId?: AbVariantId;
 }) => {
   const [format, setFormat] = useState<PreviewFormat>("html");
   const [viewport, setViewport] = useState<PreviewViewport>("desktop");
@@ -487,13 +495,24 @@ export const CampaignPreviewFrame = ({
 
   const serverEnabled = useServerPreview && campaignId !== undefined;
 
-  const previewRequest = useMemo(
-    () =>
-      chosenContact === undefined
-        ? {}
-        : { contactId: ContactIdSchema.make(chosenContact.id) },
-    [chosenContact]
-  );
+  const previewRequest = useMemo(() => {
+    if (chosenContact !== undefined && variantId !== undefined) {
+      return {
+        contactId: ContactIdSchema.make(chosenContact.id),
+        variantId,
+      };
+    }
+
+    if (chosenContact !== undefined) {
+      return { contactId: ContactIdSchema.make(chosenContact.id) };
+    }
+
+    if (variantId !== undefined) {
+      return { variantId };
+    }
+
+    return {};
+  }, [chosenContact, variantId]);
 
   const serverPreview = useCampaignPreview(
     organization.id,

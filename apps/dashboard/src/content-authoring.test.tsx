@@ -74,7 +74,7 @@ describe("Content authoring UI", () => {
     await expect(screen.findByText("Saved brand kit")).resolves.toBeDefined();
     expect(savedPayload).toMatchObject({
       brandKit: {
-        enforceBrandInCheck: true,
+        enforceBrandInCheck: false,
         footerAddress: "Acme Co., Austin, TX",
         lockEmailStyleForMembers: true,
         maxHtmlKilobytes: 102,

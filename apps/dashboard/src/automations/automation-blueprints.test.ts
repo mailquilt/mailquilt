@@ -1,6 +1,7 @@
 import {
   AutomationDefinitionSchema,
   AutomationDraftSchema,
+  DEFAULT_BRAND_KIT,
   List,
   ProviderConnectionSchema,
   Tag,
@@ -474,6 +475,67 @@ describe("automation blueprints catalog", () => {
         "Enter an event name using lowercase letters, numbers, dots, underscores, or hyphens.",
       field: "target",
       ok: false,
+    });
+  });
+
+  it("applies the organization brandKit colors and font stack to SaaS visual starter emails", async () => {
+    const customBrandKit = {
+      ...DEFAULT_BRAND_KIT,
+      accentColor: "#2563eb",
+      backgroundColor: "#eef2ff",
+      fontFamily: "georgia" as const,
+      primaryColor: "#0f172a",
+      textColor: "#1e293b",
+    };
+
+    const trial = await prepareAutomationBlueprintDraft({
+      blueprintId: "trial-onboarding",
+      brandKit: customBrandKit,
+      eventName: "trial_started",
+      listId: "",
+      name: "Branded trial onboarding",
+      organizationName: "Northstar Studio",
+      providerConnection: DEFAULT_PROVIDER,
+      tagId: "",
+      targetTagId: "",
+    });
+
+    expect(trial.ok).toBeTruthy();
+
+    if (!trial.ok) {
+      return;
+    }
+
+    const trialDef = decodeDefinition(trial.draft.definition);
+    const welcomeStep = trialDef.steps.find((s) => s.id === "send_1");
+
+    expect(welcomeStep?.kind).toBe("send");
+
+    if (welcomeStep?.kind !== "send") {
+      return;
+    }
+
+    const settings = Schema.decodeUnknownSync(
+      Schema.Struct({
+        backgroundColor: Schema.String,
+        fontFamily: Schema.String,
+        style: Schema.Struct({
+          linkColor: Schema.String,
+          textColor: Schema.String,
+        }),
+      })
+    )(welcomeStep.document?.settings);
+
+    expect({
+      backgroundColor: settings.backgroundColor.toLowerCase(),
+      hasGeorgiaFont: settings.fontFamily.toLowerCase().includes("georgia"),
+      linkColor: settings.style.linkColor.toLowerCase(),
+      textColor: settings.style.textColor.toLowerCase(),
+    }).toStrictEqual({
+      backgroundColor: "#eef2ff",
+      hasGeorgiaFont: true,
+      linkColor: "#2563eb",
+      textColor: "#1e293b",
     });
   });
 });
