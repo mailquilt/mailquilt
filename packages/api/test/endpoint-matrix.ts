@@ -614,13 +614,12 @@ export const ENDPOINT_MATRIX = {
   },
   "GET /api/organizations/:organizationId/blocks/:blockId/usage": {
     access: "api-key",
-    anyOfScopes: ["templates:read", "campaigns:read"],
     role: "member",
     call: (client, { organizationId, visualRowBlockId }) =>
       client.contentBlocks.usage({
         params: { blockId: visualRowBlockId, organizationId },
       }),
-    scopes: [],
+    scopes: ["templates:read", "campaigns:read"],
   },
   "GET /api/organizations/:organizationId/campaigns": {
     access: "api-key",
@@ -1848,7 +1847,6 @@ export const ENDPOINT_MATRIX = {
   },
   "POST /api/organizations/:organizationId/blocks/:blockId/sync": {
     access: "api-key",
-    anyOfScopes: ["templates:write", "campaigns:write"],
     role: "member",
     call: (client, { organizationId, visualRowBlockId }) =>
       client.contentBlocks.sync({
@@ -1858,7 +1856,7 @@ export const ENDPOINT_MATRIX = {
           rowDocumentVersion: 7,
         },
       }),
-    scopes: [],
+    scopes: ["templates:write", "campaigns:write"],
   },
   "POST /api/organizations/:organizationId/templates/:templateId/publish": {
     access: "api-key",

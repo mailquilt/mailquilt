@@ -67,16 +67,18 @@ export const ContentBlocksHandlers = HttpApiBuilder.group(
       .handle("usage", ({ params }) =>
         getContentBlockUsage(params.blockId).pipe(
           authorizeOrganization(params.organizationId, {
+            extraScopes: ["campaigns:read"],
             role: "member",
-            scope: BLOCK_READ_SCOPE,
+            scope: "templates:read",
           })
         )
       )
       .handle("sync", ({ params, payload }) =>
         syncVisualContentBlock(params.blockId, payload).pipe(
           authorizeOrganizationWrite(params.organizationId, {
+            extraScopes: ["campaigns:write"],
             role: "member",
-            scope: BLOCK_WRITE_SCOPE,
+            scope: "templates:write",
           })
         )
       )
