@@ -881,19 +881,30 @@ const AB_WINDOW_OPTIONS = [1, 2, 4, 8, 12, 24] as const;
 const formatAbWindowHours = (hours: number) =>
   `${hours} ${hours === 1 ? "hour" : "hours"}`;
 
+const AB_VARIANT_NAMES = ["Variant A", "Variant B", "Variant C"] as const;
+
+const abVariantNames = (variantCount: number) =>
+  Array.from(
+    { length: variantCount },
+    (_, index) => AB_VARIANT_NAMES[index] ?? `Variant ${index + 1}`
+  );
+
 const formatAbSplitSummary = ({
   evaluationWindowHours,
   recipientCount,
   samplePercent,
+  variantCount,
   winningMetric,
 }: {
   readonly evaluationWindowHours: number;
   readonly recipientCount: number | undefined;
   readonly samplePercent: number;
+  readonly variantCount: number;
   readonly winningMetric: AbTestWinningMetric;
 }) => {
-  const perVariantPct = Math.round(samplePercent / 2);
+  const perVariantPct = Math.round(samplePercent / variantCount);
   const holdoutPct = 100 - samplePercent;
+  const names = abVariantNames(variantCount);
 
   const holdoutClause = formatAbHoldoutSummary({
     evaluationWindowHours,
@@ -901,18 +912,20 @@ const formatAbSplitSummary = ({
   });
 
   if (recipientCount === undefined || recipientCount === 0) {
-    return `Split: ${perVariantPct}% Variant A, ${perVariantPct}% Variant B, ${holdoutPct}% ${holdoutClause}.`;
+    return `Split: ${names.map((name) => `${perVariantPct}% ${name}`).join(", ")}, ${holdoutPct}% ${holdoutClause}.`;
   }
 
-  const split = computeAbTestSplit(recipientCount, samplePercent, 2);
+  const split = computeAbTestSplit(recipientCount, samplePercent, variantCount);
 
   if (!split.valid) {
-    const minNeeded = minimumRecipientsForAbTest(samplePercent, 2);
+    const minNeeded = minimumRecipientsForAbTest(samplePercent, variantCount);
 
     return `At least ${formatCount(minNeeded)} recipients are needed for an A/B test (currently ${formatCount(recipientCount)}).`;
   }
 
-  return `Split: ${perVariantPct}% Variant A (${formatCount(split.perVariant)}), ${perVariantPct}% Variant B (${formatCount(split.perVariant)}), ${holdoutPct}% holdout (${formatCount(split.holdoutCount)}), ${holdoutClause}.`;
+  const holdoutNote = holdoutClause.replace(/^holdout\s+/u, "");
+
+  return `Split: ${names.map((name) => `${perVariantPct}% ${name} (${formatCount(split.perVariant)})`).join(", ")}, ${holdoutPct}% holdout (${formatCount(split.holdoutCount)}) — ${holdoutNote}.`;
 };
 
 const AB_SAMPLE_ITEMS = Object.fromEntries(
@@ -954,6 +967,7 @@ const AbTestSection = ({
     evaluationWindowHours: draft.abEvaluationWindowHours,
     recipientCount,
     samplePercent: draft.abSamplePercent,
+    variantCount: 2 + draft.abExtraVariants.length,
     winningMetric: draft.abWinningMetric,
   });
 

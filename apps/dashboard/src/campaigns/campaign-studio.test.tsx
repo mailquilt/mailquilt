@@ -5,7 +5,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import {
@@ -22,11 +24,15 @@ import { describe, expect, it, vi } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
+import { parentRouteForOrganizationSwitch } from "../organizations/organizations.tsx";
 import {
   ACME,
   renderWithOrganizations,
   TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
+import { Route as StudioRoute } from "../routes/_app/campaigns/_studio.tsx";
+import { Route as EditStudioRoute } from "../routes/_app/campaigns/_studio/$campaignId/edit.tsx";
+import { Route as NewStudioRoute } from "../routes/_app/campaigns/_studio/new.tsx";
 import { TEMPLATE_VERSION_DEFAULTS } from "../templates/test-templates.ts";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
@@ -860,7 +866,7 @@ describe("Campaign Studio (#921)", () => {
     ).toBeDefined();
   });
 
-  it("syncs TanStack Router location from /campaigns/new to /campaigns/:id/edit on first save", async () => {
+  it("keeps CampaignStudio mounted and Subject focused across first autosave on /_app/campaigns/_studio and resets on /campaigns/new", async () => {
     server.use(
       ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 3 }),
       ...campaignPageDefaults,
@@ -880,7 +886,9 @@ describe("Campaign Studio (#921)", () => {
       initialEntries: ["/campaigns/new"],
     });
 
-    const rootRoute = createRootRoute({
+    const rootRoute = createRootRoute({ component: Outlet });
+
+    const appRoute = createRoute({
       component: () => (
         <AccountContext
           value={{
@@ -894,16 +902,55 @@ describe("Campaign Studio (#921)", () => {
             <LinkProvider component={RouterLink}>
               <Toasty>
                 <Sidebar.Provider>
-                  <NewCampaignPage organization={organization} />
+                  <Outlet />
                 </Sidebar.Provider>
               </Toasty>
             </LinkProvider>
           </TestOrganizationsProvider>
         </AccountContext>
       ),
+      getParentRoute: () => rootRoute,
+      id: "_app",
     });
 
-    const router = createRouter({ history, routeTree: rootRoute });
+    const StudioComponent = StudioRoute.options.component;
+    const NewComponent = NewStudioRoute.options.component;
+    const EditComponent = EditStudioRoute.options.component;
+
+    const campaignsRoute = createRoute({
+      component: Outlet,
+      getParentRoute: () => appRoute,
+      path: "/campaigns",
+    });
+
+    const studioRoute = createRoute({
+      component: StudioComponent,
+      getParentRoute: () => campaignsRoute,
+      id: "_studio",
+    });
+
+    const newRoute = createRoute({
+      component: NewComponent,
+      getParentRoute: () => studioRoute,
+      path: "/new",
+    });
+
+    const editRoute = createRoute({
+      component: EditComponent,
+      getParentRoute: () => studioRoute,
+      path: "/$campaignId/edit",
+    });
+
+    const router = createRouter({
+      history,
+      routeTree: rootRoute.addChildren([
+        appRoute.addChildren([
+          campaignsRoute.addChildren([
+            studioRoute.addChildren([newRoute, editRoute]),
+          ]),
+        ]),
+      ]),
+    });
 
     render(
       <QueryClientProvider client={createTestQueryClient()}>
@@ -911,14 +958,45 @@ describe("Campaign Studio (#921)", () => {
       </QueryClientProvider>
     );
 
-    const subject = await screen.findByLabelText("Subject");
-    fireEvent.change(subject, { target: { value: "Router synced draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+    const initialSubject = await screen.findByLabelText("Subject");
+    initialSubject.focus();
+    fireEvent.change(initialSubject, {
+      target: { value: "Router synced draft" },
+    });
+
+    expect(document.activeElement).toBe(initialSubject);
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(
         `/campaigns/${DRAFT.id}/edit`
       );
+    });
+
+    expect({
+      activeAfterSave: document.activeElement === initialSubject,
+      orgSwitchTarget: parentRouteForOrganizationSwitch(
+        router.state.location.pathname
+      ),
+      sameInputNode: screen.getByLabelText("Subject") === initialSubject,
+    }).toStrictEqual({
+      activeAfterSave: true,
+      orgSwitchTarget: { to: "/campaigns" },
+      sameInputNode: true,
+    });
+
+    await router.navigate({ to: "/campaigns/new" });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/campaigns/new");
+    });
+
+    const resetSubject = await screen.findByLabelText("Subject");
+    expect({
+      isFreshInput: resetSubject !== initialSubject,
+      value: resetSubject instanceof HTMLInputElement ? resetSubject.value : "",
+    }).toStrictEqual({
+      isFreshInput: true,
+      value: "",
     });
   });
 });

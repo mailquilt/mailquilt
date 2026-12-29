@@ -207,8 +207,8 @@ const initialAbVariantBFields = (
       ? loadedVariantBDoc.document
       : createEmail(),
     abVariantBFormat: variantB?.format ?? campaign.format,
-    abVariantBHtml: variantB?.html ?? campaign.html,
-    abVariantBMarkdown: variantB?.markdown ?? campaign.markdown ?? "",
+    abVariantBHtml: variantB?.html ?? "",
+    abVariantBMarkdown: variantB?.markdown ?? "",
     abVariantBPreheader: variantB?.preheader ?? "",
     abVariantBSubject: variantB?.subject ?? "",
     variantBDocumentOk: loadedVariantBDoc.ok,

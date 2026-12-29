@@ -1002,30 +1002,32 @@ export const CampaignReviewDrawer = ({
                     />
                   ) : null}
 
-                  <CampaignPreflight
-                    campaign={campaign}
-                    connection={connection}
-                    connectionsCount={connections.length}
-                    count={recipientCount}
-                    counted={counted}
-                    defaultExpanded
-                    domain={domain}
-                    editHref={`/campaigns/${campaign.id}/edit`}
-                    lists={lists}
-                    onEditEmail={() => onOpenChange(false)}
-                    onOpenSettings={() => {
-                      onOpenChange(false);
-                      onOpenSettings();
-                    }}
-                    organization={organization}
-                    problem={problem}
-                    publicPagesOrigin={publicPagesOrigin}
-                    refusal={refusal}
-                    segments={segments}
-                    trackingDomainRequired={trackingDomainRequired}
-                    transactionalDefault={transactionalDefault}
-                    trialCap={trialCap}
-                  />
+                  {isGone ? null : (
+                    <CampaignPreflight
+                      campaign={campaign}
+                      connection={connection}
+                      connectionsCount={connections.length}
+                      count={recipientCount}
+                      counted={counted}
+                      defaultExpanded
+                      domain={domain}
+                      editHref={`/campaigns/${campaign.id}/edit`}
+                      lists={lists}
+                      onEditEmail={() => onOpenChange(false)}
+                      onOpenSettings={() => {
+                        onOpenChange(false);
+                        onOpenSettings();
+                      }}
+                      organization={organization}
+                      problem={problem}
+                      publicPagesOrigin={publicPagesOrigin}
+                      refusal={refusal}
+                      segments={segments}
+                      trackingDomainRequired={trackingDomainRequired}
+                      transactionalDefault={transactionalDefault}
+                      trialCap={trialCap}
+                    />
+                  )}
 
                   <InlineTestSend
                     campaign={campaign}
