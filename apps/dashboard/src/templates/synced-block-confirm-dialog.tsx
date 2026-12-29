@@ -175,15 +175,19 @@ export const SyncedBlockConfirmDialog = ({
   const syncMutation = useSyncVisualContentBlock(organizationId);
   const [validationError, setValidationError] = useState<string | null>(null);
   const usageLoading = usageQuery.isPending || usageQuery.isFetching;
+  const hideUsageData = usageLoading || usageQuery.isError;
 
-  const blockName = usageQuery.data?.blockName ?? pending?.blockName ?? "block";
+  const blockName =
+    (hideUsageData ? undefined : usageQuery.data?.blockName) ??
+    pending?.blockName ??
+    "block";
 
   const { confirmLabel, description, title } = syncedDialogCopy(
     blockName,
-    usageLoading ? undefined : usageQuery.data?.totalDrafts
+    hideUsageData ? undefined : usageQuery.data?.totalDrafts
   );
 
-  const affectedDrafts = usageLoading ? [] : (usageQuery.data?.drafts ?? []);
+  const affectedDrafts = hideUsageData ? [] : (usageQuery.data?.drafts ?? []);
 
   const handleConfirm = (event: React.FormEvent) => {
     event.preventDefault();

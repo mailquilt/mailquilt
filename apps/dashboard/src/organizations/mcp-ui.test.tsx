@@ -245,6 +245,42 @@ describe(McpSettingsTab, () => {
     ).toBeTruthy();
   });
 
+  it("keeps loaded settings sections as direct siblings of adjacent sections without an extra wrapper div", async () => {
+    server.use(
+      http.get(`*/api/organizations/${ORG_ID}/mcp/approvals`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${ORG_ID}/mcp/grants`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    const queryClient = createTestQueryClient();
+
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <div data-testid="settings-stack">
+            <section aria-label="AI writing assistant" />
+            <McpSettingsTab
+              highlightedApprovalId={APPROVAL_ID}
+              organization={ORG}
+            />
+          </div>
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+
+    await expect(
+      screen.findByText(/No pending approval requests/u)
+    ).resolves.toBeTruthy();
+
+    const stack = container.querySelector('[data-testid="settings-stack"]');
+    const directSections = stack?.querySelectorAll(":scope > section") ?? [];
+
+    expect(directSections).toHaveLength(3);
+  });
+
   it("blocks non-admin members without requesting approvals or grants", async () => {
     let approvalsCalled = 0;
     let grantsCalled = 0;

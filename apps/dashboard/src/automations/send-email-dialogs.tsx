@@ -60,6 +60,7 @@ import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
+import { isReachableFocusTarget } from "../layout/dialog-helpers.ts";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
 import { hasOpenModalInDom } from "../layout/keyboard-shortcuts.ts";
@@ -2371,6 +2372,7 @@ export const SendStepEmailEditorDialog = ({
   const confirmCancelRef = useRef<HTMLButtonElement>(null);
   const confirmReturnFocusRef = useRef<HTMLElement | null>(null);
   const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
+  const wasOpenRef = useRef(open);
 
   const dialogStateRef = useRef({ editorMode, pendingConfirm });
   const escapeActionRef = useRef<(() => void) | null>(null);
@@ -2429,7 +2431,6 @@ export const SendStepEmailEditorDialog = ({
     confirmReturnFocusRef.current = null;
     pendingFocusRef.current = null;
     onClose();
-    finalFocus.current?.focus();
   };
 
   const rememberConfirmTrigger = () => {
@@ -2503,7 +2504,22 @@ export const SendStepEmailEditorDialog = ({
   }, [editorMode, open, pendingConfirm, switchingMode]);
 
   useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+
     if (!open) {
+      if (wasOpen) {
+        const target = finalFocus.current;
+
+        if (isReachableFocusTarget(target)) {
+          target.focus();
+        } else {
+          document
+            .querySelector<HTMLElement>("#main")
+            ?.focus({ preventScroll: true });
+        }
+      }
+
       return;
     }
 
@@ -2544,7 +2560,7 @@ export const SendStepEmailEditorDialog = ({
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
+  }, [finalFocus, open]);
 
   if (!open) {
     return null;

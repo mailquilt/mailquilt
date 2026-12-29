@@ -109,6 +109,41 @@ const SAMPLE_SYNCED_ROW = {
 const decodeLinkCheckRequest = Schema.decodeUnknownSync(LinkCheckRequest);
 const decodeSyncInput = Schema.decodeUnknownSync(SyncContentBlockInput);
 
+const mountSyncedHost = (
+  rows: BlocksDocument["rows"],
+  onChange: (doc: BlocksDocument) => void,
+  onSynced: (result: SyncContentBlockResult) => void,
+  editorRef: React.RefObject<MailquiltEditor | null>
+) =>
+  renderWithOrganizations(
+    <MailquiltEditorHost
+      documentValue={{ ...createEmail(), rows }}
+      editorRef={editorRef}
+      mergeTags={[]}
+      onChangeDocument={onChange}
+      onClearError={vi.fn<() => void>()}
+      onError={vi.fn<(reason: string) => void>()}
+      onSyncedBlockApplied={onSynced}
+      organization={BRANDED_ADMIN_ORG}
+      subject="Spring harvest"
+    />
+  );
+
+const openSyncedDialog = async (
+  editorRef: React.RefObject<MailquiltEditor | null>,
+  title: string
+) => {
+  await waitFor(() => expect(editorRef.current?.savedRows).toHaveLength(1));
+  act(() => {
+    void editorRef.current?.updateSyncedRow?.({
+      row: SAMPLE_SYNCED_ROW,
+      syncedRowId: SYNCED_BLOCK_ID,
+    });
+  });
+
+  return screen.findByRole("dialog", { name: title });
+};
+
 const SAMPLE_CONTACT_RAW = {
   addressFlags: [],
   addressVerificationStatus: null,
@@ -984,5 +1019,166 @@ describe("MailquiltEditorHost Wave 2 S2a wiring", () => {
     ).rejects.toThrow("Use at most 100 characters.");
 
     expect(createRequests).toBe(0);
+  });
+
+  it("skips onChangeDocument when confirming a single matching synced row and preserves source IDs when syncing siblings", async () => {
+    installEditorHandlers({});
+    const onChangeSingle = vi.fn<(doc: BlocksDocument) => void>();
+    const onSyncedSingle = vi.fn<(result: SyncContentBlockResult) => void>();
+    const editorRef = createRef<MailquiltEditor | null>();
+
+    mountSyncedHost(
+      [SAMPLE_SYNCED_ROW],
+      onChangeSingle,
+      onSyncedSingle,
+      editorRef
+    );
+
+    const singleDlg = await openSyncedDialog(
+      editorRef,
+      "Update “Brand footer” across 2 drafts?"
+    );
+
+    fireEvent.click(
+      within(singleDlg).getByRole("button", { name: "Update 2 drafts" })
+    );
+    await waitFor(() => expect(onSyncedSingle).toHaveBeenCalledOnce());
+    expect(onChangeSingle).not.toHaveBeenCalled();
+
+    cleanup();
+
+    const siblingRow = {
+      ...SAMPLE_SYNCED_ROW,
+      columns: [
+        {
+          blocks: [
+            {
+              id: "blk_sibling",
+              props: { content: richText("Old footer") },
+              type: "text" as const,
+            },
+          ],
+          id: "col_sibling",
+          props: {},
+          width: 100,
+        },
+      ],
+      id: "row_2",
+    };
+
+    const onChangeMulti = vi.fn<(doc: BlocksDocument) => void>();
+    const onSyncedMulti = vi.fn<(result: SyncContentBlockResult) => void>();
+    const secondRef = createRef<MailquiltEditor | null>();
+
+    mountSyncedHost(
+      [SAMPLE_SYNCED_ROW, siblingRow],
+      onChangeMulti,
+      onSyncedMulti,
+      secondRef
+    );
+
+    const multiDlg = await openSyncedDialog(
+      secondRef,
+      "Update “Brand footer” across 2 drafts?"
+    );
+
+    fireEvent.click(
+      within(multiDlg).getByRole("button", { name: "Update 2 drafts" })
+    );
+    await waitFor(() => expect(onSyncedMulti).toHaveBeenCalledOnce());
+
+    const updatedDoc = onChangeMulti.mock.calls[0]?.[0];
+
+    expect({
+      calls: onChangeMulti.mock.calls.length,
+      siblingDistinctCol: updatedDoc?.rows[1]?.columns[0]?.id !== "col_1",
+      sourceBlockId: updatedDoc?.rows[0]?.columns[0]?.blocks[0]?.id,
+      sourceColId: updatedDoc?.rows[0]?.columns[0]?.id,
+    }).toStrictEqual({
+      calls: 1,
+      siblingDistinctCol: true,
+      sourceBlockId: "blk_1",
+      sourceColId: "col_1",
+    });
+  });
+
+  it("hides stale cached drafts and count copy when reopening synced-block usage fails", async () => {
+    let usageRequests = 0;
+
+    installEditorHandlers({});
+    server.use(
+      http.get(
+        `*/api/organizations/${ACME.id}/blocks/${SYNCED_BLOCK_ID}/usage`,
+        () => {
+          usageRequests += 1;
+
+          if (usageRequests === 2) {
+            return HttpResponse.json(
+              { _tag: "InternalError", detail: "Boom" },
+              { status: 500 }
+            );
+          }
+
+          return HttpResponse.json({
+            blockId: SYNCED_BLOCK_ID,
+            blockName: "Old cached name",
+            campaignsCount: 1,
+            drafts: [
+              {
+                id: CAMPAIGN_ID,
+                kind: "campaign",
+                subject: "Stale draft subject",
+                updatedAt: "2026-12-20T09:00:00.000Z",
+              },
+            ],
+            templatesCount: 0,
+            totalDrafts: 1,
+            version: 1,
+          });
+        }
+      )
+    );
+
+    const editorRef = createRef<MailquiltEditor | null>();
+
+    mountSyncedHost(
+      [SAMPLE_SYNCED_ROW],
+      vi.fn<(doc: BlocksDocument) => void>(),
+      vi.fn<(result: SyncContentBlockResult) => void>(),
+      editorRef
+    );
+
+    const firstDialog = await openSyncedDialog(
+      editorRef,
+      "Update “Old cached name” across 1 draft?"
+    );
+
+    fireEvent.click(
+      within(firstDialog).getByRole("button", { name: "Cancel" })
+    );
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", {
+          name: "Update “Old cached name” across 1 draft?",
+        })
+      )
+      .toBeNull();
+
+    const reopenedDialog = await openSyncedDialog(
+      editorRef,
+      "Update “Brand footer”?"
+    );
+
+    await expect(
+      within(reopenedDialog).findByRole("alert")
+    ).resolves.toBeDefined();
+    expect(
+      within(reopenedDialog).queryByText("Stale draft subject")
+    ).toBeNull();
+    expect(
+      within(reopenedDialog)
+        .getByRole("button", { name: "Update block" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
   });
 });

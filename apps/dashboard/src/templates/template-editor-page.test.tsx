@@ -690,4 +690,248 @@ describe("TemplateEditorPage visual variables sheet and code tabs", () => {
       mjmlInput.value.indexOf("</mj-column>")
     );
   });
+
+  it("stays clean and advances server revision after synced-block refetch returns fresh column and block IDs", async () => {
+    const rowWithTwoCopies = (colPrefix: string, blkPrefix: string) => [
+      {
+        ...SYNCED_ROW,
+        columns: [
+          {
+            blocks: [
+              {
+                id: `${blkPrefix}_1`,
+                props: { content: richText("Footer copy") },
+                type: "text" as const,
+              },
+            ],
+            id: `${colPrefix}_1`,
+            props: {},
+            width: 100,
+          },
+        ],
+        id: "row_sync_1",
+      },
+      {
+        ...SYNCED_ROW,
+        columns: [
+          {
+            blocks: [
+              {
+                id: `${blkPrefix}_2`,
+                props: { content: richText("Old footer copy") },
+                type: "text" as const,
+              },
+            ],
+            id: `${colPrefix}_2`,
+            props: {},
+            width: 100,
+          },
+        ],
+        id: "row_sync_2",
+      },
+    ];
+
+    let serverTemplate = {
+      ...VISUAL_TEMPLATE,
+      document: {
+        ...createEmail(),
+        rows: rowWithTwoCopies("col_init", "blk_init"),
+      },
+      revision: 1,
+    };
+
+    const syncedServerRow = {
+      ...SYNCED_ROW,
+      columns: [
+        {
+          blocks: [
+            {
+              id: "blk_srv_1",
+              props: { content: richText("Footer copy") },
+              type: "text" as const,
+            },
+          ],
+          id: "col_srv_1",
+          props: {},
+          width: 100,
+        },
+      ],
+    };
+
+    let getCount = 0;
+    let publishedExpectedRevision: number | undefined;
+
+    const decodeRevisionBody = Schema.decodeUnknownSync(
+      Schema.Struct({ expectedRevision: Schema.Number })
+    );
+
+    server.use(
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () => {
+        getCount += 1;
+
+        return HttpResponse.json(serverTemplate);
+      }),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+        HttpResponse.json([
+          {
+            category: "footer",
+            content: JSON.stringify(SYNCED_ROW),
+            createdAt: "2026-12-01T09:00:00.000Z",
+            format: "visual",
+            id: SYNCED_BLOCK_ID,
+            kind: "visual_row",
+            name: "Brand footer",
+            row: SYNCED_ROW,
+            rowDocumentVersion: 7,
+            updatedAt: "2026-12-01T09:00:00.000Z",
+            version: 1,
+          },
+        ])
+      ),
+      http.get(
+        `*/api/organizations/${ACME.id}/blocks/${SYNCED_BLOCK_ID}/usage`,
+        () =>
+          HttpResponse.json({
+            blockId: SYNCED_BLOCK_ID,
+            blockName: "Brand footer",
+            campaignsCount: 0,
+            drafts: [
+              {
+                hasPublishedVersion: false,
+                id: TEMPLATE_ID,
+                kind: "template",
+                name: "Order Receipt",
+                updatedAt: "2026-12-19T09:00:00.000Z",
+              },
+            ],
+            templatesCount: 1,
+            totalDrafts: 1,
+            version: 1,
+          })
+      ),
+      http.post(
+        `*/api/organizations/${ACME.id}/blocks/${SYNCED_BLOCK_ID}/sync`,
+        () => {
+          serverTemplate = {
+            ...serverTemplate,
+            document: {
+              ...createEmail(),
+              rows: [
+                {
+                  ...syncedServerRow,
+                  id: "row_sync_1",
+                },
+                {
+                  ...syncedServerRow,
+                  columns: [
+                    {
+                      blocks: [
+                        {
+                          id: "blk_srv_2",
+                          props: { content: richText("Footer copy") },
+                          type: "text" as const,
+                        },
+                      ],
+                      id: "col_srv_2",
+                      props: {},
+                      width: 100,
+                    },
+                  ],
+                  id: "row_sync_2",
+                },
+              ],
+            },
+            revision: 2,
+          };
+
+          return HttpResponse.json({
+            block: {
+              category: "footer",
+              content: JSON.stringify(SYNCED_ROW),
+              createdAt: "2026-12-01T09:00:00.000Z",
+              format: "visual",
+              id: SYNCED_BLOCK_ID,
+              kind: "visual_row",
+              name: "Brand footer",
+              row: SYNCED_ROW,
+              rowDocumentVersion: 7,
+              updatedAt: "2026-12-29T09:00:00.000Z",
+              version: 2,
+            },
+            updatedCampaigns: [],
+            updatedTemplates: [{ id: TEMPLATE_ID, revision: 2 }],
+          });
+        }
+      ),
+      http.post(
+        `${TEMPLATES_URL}/${TEMPLATE_ID}/publish`,
+        async ({ request }) => {
+          const body = decodeRevisionBody(await request.json());
+
+          publishedExpectedRevision = body.expectedRevision;
+
+          return HttpResponse.json({
+            ...serverTemplate,
+            publishedVersionNumber: 1,
+            revision: 3,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    await screen.findByDisplayValue("Order Receipt");
+
+    const editor = await waitFor(() => {
+      const node = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      if (node?.savedRows?.length !== 1) {
+        throw new Error("Expected savedRows to load");
+      }
+
+      return node;
+    });
+
+    act(() => {
+      void editor.updateSyncedRow?.({
+        row: serverTemplate.document.rows[0] ?? SYNCED_ROW,
+        syncedRowId: SYNCED_BLOCK_ID,
+      });
+    });
+
+    const syncDialog = await screen.findByRole("dialog", {
+      name: "Update “Brand footer” across 1 draft?",
+    });
+
+    fireEvent.click(
+      within(syncDialog).getByRole("button", { name: "Update 1 draft" })
+    );
+
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", {
+          name: "Update “Brand footer” across 1 draft?",
+        })
+      )
+      .toBeNull();
+
+    await waitFor(() => {
+      expect(getCount).toBeGreaterThanOrEqual(2);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+    const publishButton = await screen.findByRole("button", {
+      name: "Publish v1",
+    });
+
+    fireEvent.click(publishButton);
+
+    await waitFor(() => {
+      expect(publishedExpectedRevision).toBe(2);
+    });
+  });
 });

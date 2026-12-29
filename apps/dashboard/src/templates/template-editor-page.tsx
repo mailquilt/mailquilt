@@ -41,7 +41,7 @@ import type {
   TemplateId,
   TemplateVersionSummary,
 } from "@repo/domain";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { deepEqual, Link, useNavigate } from "@tanstack/react-router";
 import { Option, Result, Schema } from "effect";
 import {
   useCallback,
@@ -2358,27 +2358,52 @@ interface TemplateStudioDraft {
   readonly subject: string;
 }
 
-const templateStudioSnapshot = (values: TemplateStudioDraft) =>
-  JSON.stringify([
-    values.format,
-    values.name,
-    values.subject,
-    values.format === "visual" ? values.documentValue : null,
-    values.format === "html" ? values.htmlSource : null,
-    values.format === "mjml" ? values.mjmlSource : null,
-    values.format === "markdown" ? values.markdownSource : null,
-    values.requiredVariables.map((item) => [
-      item.key,
-      item.type,
-      item.required,
-      item.description,
-    ]),
-  ]);
+const normalizeDocumentForComparison = (doc: BlocksDocument) => ({
+  ...doc,
+  rows: doc.rows.map((row) =>
+    row.props.syncedRowId === undefined
+      ? row
+      : {
+          ...row,
+          columns: row.columns.map((column) => ({
+            ...column,
+            blocks: column.blocks.map((block) => ({
+              ...block,
+              id: "",
+            })),
+            id: "",
+          })),
+        }
+  ),
+});
+
+const normalizeTemplateStudioDraft = (values: TemplateStudioDraft) => ({
+  documentValue:
+    values.format === "visual"
+      ? normalizeDocumentForComparison(values.documentValue)
+      : null,
+  format: values.format,
+  htmlSource: values.format === "html" ? values.htmlSource : null,
+  markdownSource: values.format === "markdown" ? values.markdownSource : null,
+  mjmlSource: values.format === "mjml" ? values.mjmlSource : null,
+  name: values.name,
+  requiredVariables: values.requiredVariables.map((item) => [
+    item.key,
+    item.type,
+    item.required,
+    item.description,
+  ]),
+  subject: values.subject,
+});
 
 const sameTemplateStudioDraft = (
   left: TemplateStudioDraft,
   right: TemplateStudioDraft
-) => templateStudioSnapshot(left) === templateStudioSnapshot(right);
+) =>
+  deepEqual(
+    normalizeTemplateStudioDraft(left),
+    normalizeTemplateStudioDraft(right)
+  );
 
 const studioDraftFromTemplate = (template: Template) => {
   const loadedDoc = initialBlocksDocument(template);

@@ -710,7 +710,9 @@ const UnconfiguredAiWritingSection = ({
       return;
     }
 
-    const baseUrlError = validateBaseUrlInput(baseUrl, needsBaseUrl);
+    const effectiveBaseUrl = needsBaseUrl || showOptionalBaseUrl ? baseUrl : "";
+
+    const baseUrlError = validateBaseUrlInput(effectiveBaseUrl, needsBaseUrl);
     const modelError = validateModelInput(model);
     const apiKeyError = validateApiKeyInput(apiKey, providerInfo.label);
 
@@ -737,7 +739,7 @@ const UnconfiguredAiWritingSection = ({
     }
 
     const decodedModel = Schema.decodeSync(AiWritingModelId)(model);
-    const trimmedBaseUrl = baseUrl.trim();
+    const trimmedBaseUrl = effectiveBaseUrl.trim();
 
     const decodedBaseUrl =
       trimmedBaseUrl === ""
@@ -897,7 +899,15 @@ const UnconfiguredAiWritingSection = ({
             <button
               aria-expanded={showOptionalBaseUrl}
               className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong hover:text-kumo-default"
-              onClick={() => setShowOptionalBaseUrl((prev) => !prev)}
+              onClick={() => {
+                if (showOptionalBaseUrl) {
+                  setShowOptionalBaseUrl(false);
+                  setBaseUrl("");
+                  setFieldErrors((prev) => ({ ...prev, baseUrl: undefined }));
+                } else {
+                  setShowOptionalBaseUrl(true);
+                }
+              }}
               type="button"
             >
               {showOptionalBaseUrl ? (
