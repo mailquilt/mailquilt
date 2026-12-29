@@ -2708,6 +2708,13 @@ const runRequestAutomationActivationApproval = (
       );
     }
 
+    if (automation.status === "paused") {
+      return errorToolResult(
+        "automation_paused",
+        "Paused automations cannot be activated via an activation approval request. Resume the automation instead."
+      );
+    }
+
     if (automation.draftDefinition.steps.length === 0) {
       return errorToolResult(
         "automation_invalid",

@@ -234,6 +234,12 @@ layer(TestLive, { timeout: "2 minutes" })(
           `;
 
           const initialBatches: number[] = [];
+
+          const chunkSnapshots: {
+            readonly actualTestCount: number;
+            readonly storedTestCount: number;
+          }[] = [];
+
           let continueCount = 0;
 
           yield* Effect.gen(function* drivePrepareChunks() {
@@ -257,6 +263,30 @@ layer(TestLive, { timeout: "2 minutes" })(
                 10
               );
 
+              if (Option.isNone(done)) {
+                const [progress] = yield* pg<{
+                  readonly actual_test_count: number;
+                  readonly stored_test_count: number;
+                }>`
+                  select
+                    c.ab_test_count::int as stored_test_count,
+                    (
+                      select count(*)::int
+                      from campaign_recipients as cr
+                      where cr.organization_id = c.organization_id
+                        and cr.campaign_id = c.id
+                        and cr.ab_phase = 'test'
+                    ) as actual_test_count
+                  from campaigns as c
+                  where c.id = ${CHUNK_CMP_ID}
+                `;
+
+                chunkSnapshots.push({
+                  actualTestCount: progress?.actual_test_count ?? -1,
+                  storedTestCount: progress?.stored_test_count ?? -1,
+                });
+              }
+
               if (Option.isSome(done)) {
                 state.continued = false;
               }
@@ -275,10 +305,21 @@ layer(TestLive, { timeout: "2 minutes" })(
 
           assert.isAbove(continueCount, 0);
           assert.isAbove(initialBatches.length, 0);
+          assert.isAbove(chunkSnapshots.length, 0);
+
+          for (const snapshot of chunkSnapshots) {
+            assert.strictEqual(
+              snapshot.storedTestCount,
+              snapshot.actualTestCount
+            );
+          }
+
+          assert.isTrue(chunkSnapshots.some((s) => s.storedTestCount > 0));
 
           const [stats] = yield* pg<{
             readonly a_count: number;
             readonly b_count: number;
+            readonly final_ab_test_count: number;
             readonly holdout_count: number;
             readonly invalid_pairs: number;
             readonly max_test_batch: number;
@@ -295,7 +336,12 @@ layer(TestLive, { timeout: "2 minutes" })(
                 )
               )::int as invalid_pairs,
               max(batch) filter (where ab_phase = 'test')::int as max_test_batch,
-              min(batch) filter (where ab_phase = 'holdout')::int as min_holdout_batch
+              min(batch) filter (where ab_phase = 'holdout')::int as min_holdout_batch,
+              (
+                select ab_test_count::int
+                from campaigns
+                where id = ${CHUNK_CMP_ID}
+              ) as final_ab_test_count
             from campaign_recipients
             where organization_id = ${ORG_ID}
               and campaign_id = ${CHUNK_CMP_ID}
@@ -304,6 +350,7 @@ layer(TestLive, { timeout: "2 minutes" })(
           assert.strictEqual(stats?.a_count, 5);
           assert.strictEqual(stats?.b_count, 5);
           assert.strictEqual(stats?.holdout_count, 40);
+          assert.strictEqual(stats?.final_ab_test_count, 10);
           assert.strictEqual(stats?.invalid_pairs, 0);
           assert.isBelow(
             stats?.max_test_batch ?? Number.POSITIVE_INFINITY,

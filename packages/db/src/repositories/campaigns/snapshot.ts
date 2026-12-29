@@ -217,6 +217,7 @@ const snapshotAbTestInline = (options: {
 interface SnapshotChunkInsertResult {
   readonly fetchedCount: number;
   readonly insertedCount: number;
+  readonly insertedTestCount?: number;
   readonly lastContactId: string | null;
   readonly nextBatch: number;
 }
@@ -956,6 +957,7 @@ const loadAbTestSliceState = (
         where organization_id = ${organization}
           and campaign_id = ${campaignId}
           and ab_phase = 'test'
+          and status in ('queued', 'sending')
         group by ab_variant_id
       `)
       .pipe(Effect.orDie);
@@ -991,6 +993,7 @@ const insertSnapshotChunkAbTest = (options: {
   readonly chunkSize: number;
   readonly cursorContactId: string | null;
   readonly db: EffectPgDatabase;
+  readonly existingTestCount: number;
   readonly existingTotalCount: number;
   readonly nextBatch: number;
   readonly organization: OrganizationId;
@@ -1004,6 +1007,7 @@ const insertSnapshotChunkAbTest = (options: {
       chunkSize,
       cursorContactId,
       db,
+      existingTestCount,
       existingTotalCount,
       nextBatch,
       organization,
@@ -1011,15 +1015,6 @@ const insertSnapshotChunkAbTest = (options: {
     } = options;
 
     const variantIds = abTest.variants.map((variant) => variant.id);
-
-    const sliceState = yield* loadAbTestSliceState(
-      db,
-      organization,
-      campaignId,
-      variantIds
-    );
-
-    const existingTestCount = sliceState.testCount;
 
     const existingHoldoutCount = Math.max(
       0,
@@ -1040,6 +1035,7 @@ const insertSnapshotChunkAbTest = (options: {
       .execute<{
         readonly fetched_count: number;
         readonly inserted_count: number;
+        readonly inserted_test_count: number;
         readonly last_contact_id: string | null;
         readonly max_test_batch: number | null;
       }>(sql`
@@ -1102,6 +1098,7 @@ const insertSnapshotChunkAbTest = (options: {
           (select count(*)::int from fetched) as fetched_count,
           (select max(id) from chunk) as last_contact_id,
           (select count(*)::int from inserted) as inserted_count,
+          (select count(*) filter (where ab_phase = 'test')::int from inserted) as inserted_test_count,
           (select max(batch) filter (where ab_phase = 'test')::int from inserted) as max_test_batch
       `)
       .pipe(Effect.orDie);
@@ -1112,6 +1109,7 @@ const insertSnapshotChunkAbTest = (options: {
     return {
       fetchedCount: row?.fetched_count ?? 0,
       insertedCount: row?.inserted_count ?? 0,
+      insertedTestCount: row?.inserted_test_count ?? 0,
       lastContactId: row?.last_contact_id ?? null,
       nextBatch: maxTestBatch === null ? nextBatch : maxTestBatch + 1,
     } satisfies SnapshotChunkInsertResult;
@@ -1200,6 +1198,7 @@ const finalizeAbTestPrepared = (options: {
               where organization_id = ${organization}
                 and campaign_id = ${campaignId}
                 and ab_phase = 'test'
+                and status in ('queued', 'sending')
                 and ab_variant_id = ${variantId}
               order by batch desc, contact_id desc
               limit ${excess}
@@ -1682,6 +1681,8 @@ const transitionToAsyncPreparing = (options: {
     yield* db
       .update(campaigns)
       .set({
+        abHoldoutCount: 0,
+        abTestCount: 0,
         feedbackTracked: connectionFeedbackCapable,
         nextDispatchBatch: 0,
         optOutOnUnsubscribe: hasIncludedSegments,
@@ -2127,6 +2128,7 @@ export const makeCampaignSnapshotMethods = (deps: {
 
               const [locked] = yield* db
                 .select({
+                  abTestCount: campaigns.abTestCount,
                   abTestJson: campaigns.abTestJson,
                   id: campaigns.id,
                   recipientsTotal: campaigns.recipientsTotal,
@@ -2208,20 +2210,26 @@ export const makeCampaignSnapshotMethods = (deps: {
                   : null;
 
               let chunk: SnapshotChunkInsertResult;
+              let totalAbTestCount = 0;
 
               if (abTest !== null) {
-                chunk = yield* insertSnapshotChunkAbTest({
+                const abChunk = yield* insertSnapshotChunkAbTest({
                   abTest,
                   batchSize,
                   campaignId: id,
                   chunkSize,
                   cursorContactId: locked.snapshotCursorContactId,
                   db,
+                  existingTestCount: locked.abTestCount,
                   existingTotalCount: locked.recipientsTotal,
                   nextBatch: locked.snapshotNextBatch,
                   organization,
                   recipientsQuery,
                 });
+
+                chunk = abChunk;
+                totalAbTestCount =
+                  locked.abTestCount + abChunk.insertedTestCount;
               } else if (locked.sampleFirst) {
                 chunk = yield* insertSnapshotChunkSampleFirst(
                   db,
@@ -2260,6 +2268,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                 yield* db
                   .update(campaigns)
                   .set({
+                    abTestCount: totalAbTestCount,
                     recipientsTotal: totalRecipients,
                     snapshotCursorContactId: chunk.lastContactId,
                     snapshotNextBatch: chunk.nextBatch,
