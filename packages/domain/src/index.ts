@@ -1548,6 +1548,7 @@ export {
   AutomationTriggerSchema,
   collectAutomationReferences,
   EventPropertyFilterSchema,
+  MAX_AUTOMATION_DRAFT_BYTES,
   MAX_AUTOMATION_GOAL_CONDITIONS,
   MAX_AUTOMATION_HOP_DEPTH,
   MAX_AUTOMATION_SEND_MARKDOWN_BYTES,

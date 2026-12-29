@@ -1,6 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import { PublicPagesUrl, PublicUrl } from "@repo/core";
-import { EMAIL_LOGO_PATH } from "@repo/domain";
+import { EMAIL_LOGO_PATH, MAX_AUTOMATION_DRAFT_BYTES } from "@repo/domain";
 import { ByteSize, Effect, Layer, Option } from "effect";
 import {
   HttpIncomingMessage,
@@ -90,6 +90,10 @@ const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
 
 const MAX_CONTENT_API_BODY_SIZE = ByteSize.mebibytes(1);
 
+const MAX_AB_CAMPAIGN_API_BODY_SIZE = ByteSize.mebibytes(4);
+
+const MAX_AUTOMATION_API_BODY_SIZE = ByteSize.bytes(MAX_AUTOMATION_DRAFT_BYTES);
+
 const MAX_TRANSACTIONAL_API_BODY_SIZE = ByteSize.mebibytes(15);
 
 const TRANSACTIONAL_API_BODY_ROUTES: readonly {
@@ -99,6 +103,28 @@ const TRANSACTIONAL_API_BODY_ROUTES: readonly {
   {
     method: "POST",
     pattern: /^\/api\/organizations\/[^/]+\/transactional\/send(?:-batch)?$/u,
+  },
+];
+
+const CAMPAIGN_API_BODY_ROUTES: readonly {
+  readonly method: "POST" | "PUT";
+  readonly pattern: RegExp;
+}[] = [
+  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/campaigns$/u },
+  {
+    method: "PUT",
+    pattern: /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+$/u,
+  },
+];
+
+const AUTOMATION_API_BODY_ROUTES: readonly {
+  readonly method: "POST" | "PUT";
+  readonly pattern: RegExp;
+}[] = [
+  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/automations$/u },
+  {
+    method: "PUT",
+    pattern: /^\/api\/organizations\/[^/]+\/automations\/[^/]+$/u,
   },
 ];
 
@@ -124,20 +150,10 @@ const CONTENT_API_BODY_ROUTES: readonly {
     method: "POST",
     pattern: /^\/api\/organizations\/[^/]+\/blocks\/[^/]+\/sync$/u,
   },
-  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/campaigns$/u },
-  {
-    method: "PUT",
-    pattern: /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+$/u,
-  },
   {
     method: "POST",
     pattern:
       /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+\/(?:preflight|preview|test-send)$/u,
-  },
-  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/automations$/u },
-  {
-    method: "PUT",
-    pattern: /^\/api\/organizations\/[^/]+\/automations\/[^/]+$/u,
   },
   {
     method: "POST",
@@ -149,17 +165,23 @@ const CONTENT_API_BODY_ROUTES: readonly {
   },
 ];
 
-const isTransactionalApiBodyRoute = (method: string, pathname: string) =>
-  TRANSACTIONAL_API_BODY_ROUTES.some(
+const matchesBodySizeRoute = (
+  routes: readonly {
+    readonly method: "POST" | "PUT";
+    readonly pattern: RegExp;
+  }[],
+  method: string,
+  pathname: string
+) =>
+  routes.some(
     (route) => route.method === method && route.pattern.test(pathname)
   );
 
-const isContentApiBodyRoute = (method: string, pathname: string) =>
-  CONTENT_API_BODY_ROUTES.some(
-    (route) => route.method === method && route.pattern.test(pathname)
-  );
-
-const ApiBodySizeMiddleware = HttpRouter.middleware(
+/**
+ * Route-scoped middleware that selects the request body-size cap per API path
+ * before parsing JSON payloads or authenticating the caller.
+ */
+export const ApiBodySizeMiddleware = HttpRouter.middleware(
   Effect.sync(
     () =>
       <E, R>(
@@ -171,9 +193,37 @@ const ApiBodySizeMiddleware = HttpRouter.middleware(
 
           let limit = MAX_API_BODY_SIZE;
 
-          if (isTransactionalApiBodyRoute(request.method, pathname)) {
+          if (
+            matchesBodySizeRoute(
+              TRANSACTIONAL_API_BODY_ROUTES,
+              request.method,
+              pathname
+            )
+          ) {
             limit = MAX_TRANSACTIONAL_API_BODY_SIZE;
-          } else if (isContentApiBodyRoute(request.method, pathname)) {
+          } else if (
+            matchesBodySizeRoute(
+              CAMPAIGN_API_BODY_ROUTES,
+              request.method,
+              pathname
+            )
+          ) {
+            limit = MAX_AB_CAMPAIGN_API_BODY_SIZE;
+          } else if (
+            matchesBodySizeRoute(
+              AUTOMATION_API_BODY_ROUTES,
+              request.method,
+              pathname
+            )
+          ) {
+            limit = MAX_AUTOMATION_API_BODY_SIZE;
+          } else if (
+            matchesBodySizeRoute(
+              CONTENT_API_BODY_ROUTES,
+              request.method,
+              pathname
+            )
+          ) {
             limit = MAX_CONTENT_API_BODY_SIZE;
           }
 
@@ -440,10 +490,12 @@ export const AppOriginIsolationMiddleware = HttpRouter.middleware(
  * list, the unsubscribe and preferences pages links in emails open, and the
  * webhook SES's bounces and complaints arrive at. The ports its use cases call are request requirements: each
  * runtime provides them per request. Ordinary JSON API routes refuse request
- * bodies larger than 64 KiB with 413 before anyone is signed in, while email
- * content routes (templates, campaigns, automations, and inline transactional
- * sends) accept up to 1 MiB JSON bodies so visual and MJML newsletters save
- * cleanly without weakening the global cap.
+ * bodies larger than 64 KiB with 413 before anyone is signed in, single-email
+ * content routes (templates, blocks, campaign/automation test-send, preview,
+ * preflight, and AI completions) accept up to 1 MiB, Campaign and Automation
+ * create/update routes accept up to 4 MiB (covering multi-variant A/B content
+ * drafts and multi-step Automation drafts), and Transactional send/batch
+ * routes accept up to 15 MiB without weakening the global cap.
  */
 export const ApiLive = Layer.mergeAll(
   Layer.mergeAll(

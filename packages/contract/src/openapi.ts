@@ -3398,6 +3398,10 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
     "Returned with `403` when a hosted Billing Account is past due or cancelled and mutating writes are frozen.",
   ],
   [
+    "CampaignAbVariantNotFoundEncoded",
+    "Returned with `400` when the requested variant ID is not part of this A/B Campaign.",
+  ],
+  [
     "CampaignDeliveryIssueEncoded",
     "Recipient-level bounce, complaint, or delivery failure recorded for a Campaign.",
   ],

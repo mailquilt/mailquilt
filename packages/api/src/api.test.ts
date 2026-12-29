@@ -1,10 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
 import { PublicPagesUrl, PublicUrl } from "@repo/core";
-import { EMAIL_LOGO_PATH } from "@repo/domain";
-import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import {
+  AutomationDraftSchema,
+  CampaignDraft,
+  CampaignUpdateDraft,
+  EMAIL_LOGO_PATH,
+  MAX_AUTOMATION_DRAFT_BYTES,
+} from "@repo/domain";
+import { Effect, Layer, Schema } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import {
+  ApiBodySizeMiddleware,
   AppOriginIsolationMiddleware,
   OriginIsolationMiddleware,
 } from "./api.ts";
@@ -227,6 +234,271 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
           assert.strictEqual(otherRes.status, 404);
         } finally {
           yield* Effect.promise(() => dispose());
+        }
+      })
+  );
+});
+
+const ORG_ID = "org_01h455vb4pex5vsknk084sn02q";
+const LIST_ID = "lst_01h455vb4pex5vsknk084sn02q";
+const CAMPAIGN_ID = "cmp_01h455vb4pex5vsknk084sn02q";
+const AUTOMATION_ID = "aut_01h455vb4pex5vsknk084sn02q";
+
+const makeVisualBody = (fillChar: string) => ({
+  document: { padding: fillChar.repeat(512 * 1024 - 14) },
+  html: `<p>${fillChar.repeat(256 * 1024 - 9)}</p>`,
+});
+
+const makeBodyReadRoutes = (method: "POST" | "PUT") =>
+  HttpRouter.add(
+    method,
+    "/*",
+    Effect.gen(function* readRequestBody() {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const body = yield* request.text;
+
+      return HttpServerResponse.text(String(body.length), { status: 200 });
+    })
+  ).pipe(Layer.provide(ApiBodySizeMiddleware));
+
+describe("ApiBodySizeMiddleware contract parity", () => {
+  it.effect(
+    "accepts maximum valid A/B content Campaign drafts and multi-step Automation drafts while preserving lower caps",
+    () =>
+      Effect.gen(function* verifyBodySizeParity() {
+        const postHandler = HttpRouter.toWebHandler(makeBodyReadRoutes("POST"));
+        const putHandler = HttpRouter.toWebHandler(makeBodyReadRoutes("PUT"));
+
+        const send = (
+          method: "POST" | "PUT",
+          path: string,
+          payload: string
+        ) => {
+          const { handler } = method === "POST" ? postHandler : putHandler;
+
+          return Effect.promise(() =>
+            handler(
+              new Request(`${APP_ORIGIN}${path}`, {
+                body: payload,
+                headers: { "content-type": "application/json" },
+                method,
+              })
+            )
+          );
+        };
+
+        try {
+          const primaryBody = makeVisualBody("a");
+          const variantABody = makeVisualBody("a");
+          const variantBBody = makeVisualBody("b");
+          const variantCBody = makeVisualBody("c");
+
+          const maxAbCampaignPayload = {
+            abTest: {
+              axis: "content" as const,
+              variants: [
+                {
+                  ...variantABody,
+                  format: "visual" as const,
+                  id: "A" as const,
+                  subject: "Variant A subject",
+                },
+                {
+                  ...variantBBody,
+                  format: "visual" as const,
+                  id: "B" as const,
+                  subject: "Variant B subject",
+                },
+                {
+                  ...variantCBody,
+                  format: "visual" as const,
+                  id: "C" as const,
+                  subject: "Variant C subject",
+                },
+              ],
+            },
+            ...primaryBody,
+            format: "visual" as const,
+            providerConnectionId: null,
+            subject: "Variant A subject",
+            trackClicks: true,
+          };
+
+          Schema.decodeUnknownSync(CampaignDraft)(maxAbCampaignPayload);
+          Schema.decodeUnknownSync(CampaignUpdateDraft)(maxAbCampaignPayload);
+
+          const abCampaignJson = JSON.stringify(maxAbCampaignPayload);
+          assert.isAbove(abCampaignJson.length, 3 * 1024 * 1024);
+
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/campaigns`,
+              abCampaignJson
+            )).status,
+            200
+          );
+          assert.strictEqual(
+            (yield* send(
+              "PUT",
+              `/api/organizations/${ORG_ID}/campaigns/${CAMPAIGN_ID}`,
+              abCampaignJson
+            )).status,
+            200
+          );
+
+          const overCampaignCap = JSON.stringify({
+            padding: "x".repeat(4 * 1024 * 1024 + 1024),
+          });
+
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/campaigns`,
+              overCampaignCap
+            )).status,
+            413
+          );
+
+          const makeAutomationSteps = (count: number) =>
+            Array.from({ length: count }, (_, index) => {
+              const visual = makeVisualBody(
+                String.fromCodePoint(97 + (index % 26))
+              );
+
+              return {
+                ...visual,
+                format: "html" as const,
+                fromEmail: "hello@acme.example",
+                fromName: "Acme",
+                id: `step_${index}`,
+                kind: "send" as const,
+                nextStepId: index + 1 < count ? `step_${index + 1}` : null,
+                providerConnectionId: null,
+                replyTo: null,
+                subject: `Step ${index}`,
+                text: null,
+                trackClicks: true,
+                trackOpens: true,
+              };
+            });
+
+          const validAutomationPayload = {
+            definition: {
+              entryStepId: "step_0",
+              steps: makeAutomationSteps(5),
+              trigger: {
+                kind: "list_joined" as const,
+                listId: LIST_ID,
+                reEntry: "once" as const,
+              },
+            },
+            name: "Multi-step welcome series",
+          };
+
+          Schema.decodeUnknownSync(AutomationDraftSchema)(
+            validAutomationPayload
+          );
+
+          const validAutomationJson = JSON.stringify(validAutomationPayload);
+          assert.isAbove(validAutomationJson.length, 3 * 1024 * 1024);
+          assert.isAtMost(
+            validAutomationJson.length,
+            MAX_AUTOMATION_DRAFT_BYTES
+          );
+
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/automations`,
+              validAutomationJson
+            )).status,
+            200
+          );
+          assert.strictEqual(
+            (yield* send(
+              "PUT",
+              `/api/organizations/${ORG_ID}/automations/${AUTOMATION_ID}`,
+              validAutomationJson
+            )).status,
+            200
+          );
+
+          const oversizedAutomationPayload = {
+            ...validAutomationPayload,
+            definition: {
+              ...validAutomationPayload.definition,
+              steps: makeAutomationSteps(6),
+            },
+          };
+
+          assert.throws(() =>
+            Schema.decodeUnknownSync(AutomationDraftSchema)(
+              oversizedAutomationPayload
+            )
+          );
+
+          const oversizedAutomationJson = JSON.stringify(
+            oversizedAutomationPayload
+          );
+
+          assert.isAbove(
+            oversizedAutomationJson.length,
+            MAX_AUTOMATION_DRAFT_BYTES
+          );
+
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/automations`,
+              oversizedAutomationJson
+            )).status,
+            413
+          );
+
+          const overOneMib = JSON.stringify({
+            padding: "x".repeat(1024 * 1024 + 1024),
+          });
+
+          const overSixtyFourKib = JSON.stringify({
+            padding: "x".repeat(64 * 1024 + 1024),
+          });
+
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/templates`,
+              overOneMib
+            )).status,
+            413
+          );
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/campaigns/${CAMPAIGN_ID}/preview`,
+              overOneMib
+            )).status,
+            413
+          );
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/automations/${AUTOMATION_ID}/test-send`,
+              overOneMib
+            )).status,
+            413
+          );
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/lists`,
+              overSixtyFourKib
+            )).status,
+            413
+          );
+        } finally {
+          yield* Effect.promise(() => postHandler.dispose());
+          yield* Effect.promise(() => putHandler.dispose());
         }
       })
   );

@@ -11,7 +11,11 @@ import {
   testAiWritingIntegration,
   updateAddressVerificationIntegration,
 } from "@repo/core";
-import { AI_WRITING_COMPLETE_LIMIT, AI_WRITING_TEST_LIMIT } from "@repo/domain";
+import {
+  AI_WRITING_COMPLETE_LIMIT,
+  AI_WRITING_TEST_LIMIT,
+  INTEGRATION_VERIFY_LIMIT,
+} from "@repo/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -37,12 +41,28 @@ export const IntegrationsHandlers = HttpApiBuilder.group(
       )
       .handle("connectAddressVerification", ({ params, payload }) =>
         connectAddressVerificationIntegration(payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: INTEGRATION_VERIFY_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("updateAddressVerification", ({ params, payload }) =>
         updateAddressVerificationIntegration(payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: INTEGRATION_VERIFY_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

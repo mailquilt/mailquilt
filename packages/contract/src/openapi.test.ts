@@ -683,4 +683,80 @@ describe("OpenAPI security metadata", () => {
       ).toBeTruthy();
     }
   });
+
+  it("matches every error schema description status code to its OpenAPI response statuses", () => {
+    const spec = mailquiltOpenApiDocument();
+    const operations = collectOperations(spec);
+
+    const decodeDescription = Schema.decodeUnknownOption(
+      Schema.Struct({ description: Schema.String })
+    );
+
+    const decodeRef = Schema.decodeUnknownOption(
+      Schema.Struct({ $ref: Schema.String })
+    );
+
+    const abVariantDescription = decodeDescription(
+      spec.components.schemas.CampaignAbVariantNotFoundEncoded
+    );
+
+    const abVariantText = Option.isSome(abVariantDescription)
+      ? abVariantDescription.value.description
+      : "";
+
+    expect(abVariantText).toContain("`400`");
+    expect(abVariantText).not.toContain("`404`");
+
+    const returnedStatusPattern = /^Returned with `(?<status>\d{3})`/u;
+    const statusesBySchema = new Map<string, Set<string>>();
+
+    for (const operation of operations.values()) {
+      for (const [status, response] of Object.entries(operation.responses)) {
+        const decodedRef = decodeRef(
+          response.content?.["application/json"]?.schema
+        );
+
+        if (Option.isNone(decodedRef)) {
+          continue;
+        }
+
+        const refName = decodedRef.value.$ref.replace(
+          "#/components/schemas/",
+          ""
+        );
+
+        const existing = statusesBySchema.get(refName) ?? new Set<string>();
+        existing.add(status);
+        statusesBySchema.set(refName, existing);
+      }
+    }
+
+    const statusMismatches: string[] = [];
+
+    for (const [name, schema] of Object.entries(spec.components.schemas)) {
+      const decoded = decodeDescription(schema);
+
+      if (Option.isNone(decoded)) {
+        continue;
+      }
+
+      const documentedStatus = returnedStatusPattern.exec(
+        decoded.value.description
+      )?.groups?.status;
+
+      const actualStatuses = statusesBySchema.get(name);
+
+      if (
+        documentedStatus !== undefined &&
+        actualStatuses !== undefined &&
+        !actualStatuses.has(documentedStatus)
+      ) {
+        statusMismatches.push(
+          `${name} documents ${documentedStatus} but is returned with ${[...actualStatuses].join(", ")}`
+        );
+      }
+    }
+
+    expect(statusMismatches).toStrictEqual([]);
+  });
 });
