@@ -391,4 +391,80 @@ describe("MCP preflight and automation approval blockers", () => {
         assert.isTrue(blockers.some((b) => b.includes("Provider Connection")));
       })
   );
+
+  it.effect(
+    "rejects request_automation_activation_approval for paused automations without creating an approval",
+    () =>
+      Effect.gen(function* testPausedAutomationApprovalRejected() {
+        let approvalCreated = false;
+
+        const pausedAutomation: Automation = {
+          createdAt: NOW,
+          draftDefinition: {
+            entryStepId: StepIdSchema.make("step_send"),
+            steps: [
+              {
+                document: null,
+                format: "html",
+                fromEmail: "sender@alpha.example",
+                fromName: "Alpha",
+                html: "<p>Welcome</p>",
+                id: StepIdSchema.make("step_send"),
+                kind: "send",
+                nextStepId: null,
+                preheader: null,
+                providerConnectionId: null,
+                replyTo: null,
+                subject: "Welcome",
+                text: null,
+                trackClicks: true,
+                trackOpens: true,
+              },
+            ],
+            trigger: {
+              kind: "list_joined",
+              listId: LIST_ID,
+              reEntry: "once",
+            },
+          },
+          id: AUTOMATION_ID,
+          name: "Paused Welcome Automation",
+          providerConnectionId: null,
+          publishedVersion: null,
+          publishedVersionId: null,
+          status: "paused",
+          updatedAt: NOW,
+        };
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Automations, {
+            get: () => Effect.succeed(pausedAutomation),
+          }),
+          Layer.mock(McpApprovals, {
+            create: () => {
+              approvalCreated = true;
+
+              return Effect.die(new Error("Should not create approval"));
+            },
+          })
+        ).pipe(Layer.provideMerge(baseDeps));
+
+        const res = yield* callMcpTool(
+          makeCaller(["automations:write"]),
+          "request_automation_activation_approval",
+          { automationId: AUTOMATION_ID }
+        ).pipe(Effect.provide(layer));
+
+        assert.isTrue("isError" in res && res.isError === true);
+        assert.isFalse(approvalCreated);
+
+        const json = parseJson(res);
+        assert.strictEqual(json.error, "automation_paused");
+
+        const message = Schema.decodeUnknownSync(Schema.String)(json.message);
+
+        assert.isTrue(message.toLowerCase().includes("paused"));
+        assert.isTrue(message.toLowerCase().includes("resume"));
+      })
+  );
 });
