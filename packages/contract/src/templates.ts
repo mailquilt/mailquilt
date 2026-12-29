@@ -1,6 +1,7 @@
 import {
   Campaign,
   CampaignFromTemplateDraft,
+  ContactSearch,
   PublishTemplateRequest,
   RollbackTemplateVersionRequest,
   Template,
@@ -14,6 +15,7 @@ import {
   TemplateVersionIdSchema,
   TemplateVersionPage,
 } from "@repo/domain";
+import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
@@ -31,7 +33,11 @@ import {
   TemplateVersionNotFoundError,
   TrackingDomainRequiredError,
 } from "./errors.ts";
-import { cursorPageQuery, organizationParams } from "./params.ts";
+import {
+  cursorPageQuery,
+  organizationParams,
+  singleCursorFilter,
+} from "./params.ts";
 
 const templateParams = { ...organizationParams, templateId: TemplateIdSchema };
 
@@ -40,7 +46,11 @@ const templateVersionParams = {
   versionId: TemplateVersionIdSchema,
 };
 
-const TemplateQuery = cursorPageQuery(TemplateIdSchema);
+const TemplateQuery = Schema.Struct({
+  after: Schema.optionalKey(TemplateIdSchema),
+  before: Schema.optionalKey(TemplateIdSchema),
+  search: Schema.optionalKey(ContactSearch),
+}).check(singleCursorFilter);
 
 const TemplateVersionQuery = cursorPageQuery(TemplateVersionIdSchema);
 

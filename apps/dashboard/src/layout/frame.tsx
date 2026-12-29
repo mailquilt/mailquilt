@@ -16,12 +16,14 @@ import {
   LinkIcon,
   ListBulletsIcon,
   ListIcon,
+  MagnifyingGlassIcon,
   MegaphoneIcon,
   PaperPlaneTiltIcon,
   SidebarSimpleIcon,
   UsersIcon,
 } from "../icons/icons.tsx";
 import { OrganizationPatch } from "../organizations/organization-patch.tsx";
+import { isMacPlatform } from "./keyboard-shortcuts.ts";
 import { PageAreaLoading } from "./page-states.tsx";
 import { MIN_LG_QUERY } from "./virtual-list.tsx";
 
@@ -224,17 +226,20 @@ export const Navigation = ({
   capped = EMPTY_CAPPED_COUNTS,
   counts,
   hasOrganization = true,
+  onOpenCommandPalette,
   showEmptyOrganizationHint = true,
 }: {
   capped?: NavCappedCounts;
   counts: NavCounts;
   hasOrganization?: boolean;
+  onOpenCommandPalette?: () => void;
   showEmptyOrganizationHint?: boolean;
 }) => {
   const { pathname } = useLocation();
-  const { isMobile, state } = useSidebar();
+  const { isMobile, setOpenMobile, state } = useSidebar();
   const collapsed = !isMobile && state === "collapsed";
   const groups = hasOrganization ? NAV : NAV.slice(0, 1);
+  const isMac = isMacPlatform();
 
   return (
     <nav aria-label="Main">
@@ -244,6 +249,31 @@ export const Navigation = ({
             <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
           )}
           <Sidebar.Menu>
+            {index === 0 && onOpenCommandPalette !== undefined ? (
+              <Sidebar.MenuButton
+                aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+                aria-label={isMac ? "Search (Command+K)" : "Search (Ctrl+K)"}
+                icon={<MagnifyingGlassIcon className="mq-nav-icon" />}
+                onClick={() => {
+                  if (isMobile) {
+                    setOpenMobile(false);
+                  }
+
+                  onOpenCommandPalette();
+                }}
+                tooltip={isMac ? "Search (⌘K)" : "Search (Ctrl K)"}
+              >
+                <span className="flex flex-1 items-center justify-between gap-2">
+                  <span>Search</span>
+                  <span
+                    aria-hidden="true"
+                    className="text-xs text-kumo-subtle max-lg:hidden"
+                  >
+                    {isMac ? "⌘K" : "Ctrl K"}
+                  </span>
+                </span>
+              </Sidebar.MenuButton>
+            ) : null}
             {group.items.map((item) => {
               if (item.href === undefined) {
                 return (
@@ -437,10 +467,12 @@ const FrameHeader = () => {
 const FrameBar = ({
   loading,
   mobileSwitcher,
+  onOpenCommandPalette,
   organization,
 }: {
   loading: boolean;
   mobileSwitcher: React.ReactNode;
+  onOpenCommandPalette?: () => void;
   organization: Organization | null;
 }) => {
   const { isMobile, openMobile, toggleSidebar } = useSidebar();
@@ -500,11 +532,27 @@ const FrameBar = ({
     <div className="mq-frame-bar" inert={loading}>
       <HomeLink className="h-5 w-auto" />
       {switcherNode}
+      {onOpenCommandPalette === undefined ? null : (
+        <button
+          aria-label="Search"
+          className={
+            switcherNode
+              ? "mq-frame-icon-button shrink-0"
+              : "mq-frame-icon-button ml-auto shrink-0"
+          }
+          onClick={onOpenCommandPalette}
+          type="button"
+        >
+          <MagnifyingGlassIcon aria-hidden="true" className="size-5" />
+        </button>
+      )}
       <button
         aria-expanded={openMobile}
         aria-label="Open navigation"
         className={
-          switcherNode ? "mq-frame-icon-button" : "mq-frame-icon-button ml-auto"
+          switcherNode || onOpenCommandPalette !== undefined
+            ? "mq-frame-icon-button shrink-0"
+            : "mq-frame-icon-button ml-auto shrink-0"
         }
         onClick={toggleSidebar}
         ref={menuButton}
@@ -580,6 +628,7 @@ export const Frame = ({
   loading = false,
   mobileSwitcher = null,
   navigation,
+  onOpenCommandPalette,
   organization = null,
   switcher = null,
 }: {
@@ -589,6 +638,7 @@ export const Frame = ({
   loading?: boolean;
   mobileSwitcher?: React.ReactNode;
   navigation: React.ReactNode;
+  onOpenCommandPalette?: () => void;
   organization?: Organization | null;
   switcher?: React.ReactNode;
 }) => {
@@ -622,6 +672,7 @@ export const Frame = ({
         <FrameBar
           loading={loading}
           mobileSwitcher={mobileSwitcher}
+          onOpenCommandPalette={onOpenCommandPalette}
           organization={organization}
         />
         <main className="mq-page" id="main" tabIndex={-1}>
@@ -642,6 +693,8 @@ const SwitcherSpace = () => (
   </span>
 );
 
+const noopCommandPalette = () => false;
+
 /**
  * The signed-in frame while the session and the Organizations load: the
  * logo, the navigation and an empty page, with the page's loader. The
@@ -651,7 +704,10 @@ const SwitcherSpace = () => (
 export const FrameLoading = () => (
   <Frame
     loading
-    navigation={<Navigation counts={{}} />}
+    navigation={
+      <Navigation counts={{}} onOpenCommandPalette={noopCommandPalette} />
+    }
+    onOpenCommandPalette={noopCommandPalette}
     switcher={<SwitcherSpace />}
   >
     <PageAreaLoading label="Loading" />

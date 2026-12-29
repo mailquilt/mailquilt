@@ -247,21 +247,26 @@ export const LoadFailed = ({
  * (`size="sm"`) render at 14px in `currentColor` for buttons and status rows.
  */
 export const PatchLoader = ({
+  immediate = false,
   size = "md",
 }: {
+  readonly immediate?: boolean;
   readonly size?: "md" | "sm";
-} = {}) => (
-  <span
-    aria-hidden="true"
-    className={
-      size === "sm"
-        ? "mq-loader-patch mq-loader-sm shrink-0"
-        : "mq-loader mq-loader-patch"
-    }
-  >
-    <i />
-    <i />
-    <i />
-    <i />
-  </span>
-);
+} = {}) => {
+  let loaderClass = "mq-loader mq-loader-patch";
+
+  if (size === "sm") {
+    loaderClass = "mq-loader-patch mq-loader-sm shrink-0";
+  } else if (immediate) {
+    loaderClass = "mq-loader-patch";
+  }
+
+  return (
+    <span aria-hidden="true" className={loaderClass}>
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+};

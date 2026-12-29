@@ -281,7 +281,12 @@
 
 [data-theme="mailquilt"]
   :where(
-    input:not([type="checkbox"], [type="radio"], [data-slot="input-group"] *),
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [data-slot="input-group"] *,
+      .mq-command-input
+    ),
     textarea,
     select,
     [data-kumo-component="Select"][data-kumo-part="trigger"],
@@ -300,7 +305,12 @@
 
 [data-theme="mailquilt"]
   :where(
-    input:not([type="checkbox"], [type="radio"], [data-slot="input-group"] *),
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [data-slot="input-group"] *,
+      .mq-command-input
+    ),
     textarea,
     select,
     [data-kumo-component="Select"][data-kumo-part="trigger"],
@@ -1314,7 +1324,7 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
 }
 
 /* Kumo sizes a select's popup to its longest option and full viewport height, so cap both cleanly. */
-[data-theme="mailquilt"] :has(> [role="listbox"]) {
+[data-theme="mailquilt"] [data-side]:has(> [role="listbox"]) {
   max-width: min(var(--container-md), var(--available-width));
 }
 

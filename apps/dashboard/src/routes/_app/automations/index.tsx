@@ -25,6 +25,7 @@ const Automations = () => {
     <AutomationsPage
       initialEventName={search.event}
       key={active.id}
+      openNew={search.new !== undefined}
       organization={active}
     />
   );

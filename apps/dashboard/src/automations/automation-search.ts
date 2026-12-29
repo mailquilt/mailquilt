@@ -17,6 +17,7 @@ import {
 
 const AutomationsIndexSearchInUrl = Schema.Struct({
   event: Schema.optionalKey(droppedIfInvalid(coercedString(EventName))),
+  new: Schema.optionalKey(droppedIfInvalid(Schema.Literals(["1", 1]))),
 });
 
 /** URL search state for `/automations`, allowing deep-links to create an event-triggered automation (ADR 0012). */

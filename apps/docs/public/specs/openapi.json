@@ -29274,6 +29274,16 @@
             "required": false,
             "description": "Backward pagination cursor (first item ID from the current page); returns the previous page of newer records. Cannot be combined with `after`.",
             "example": "cmp_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "description": "Case-insensitive substring filter matched against Campaign subjects.",
+            "example": "Spring launch"
           }
         ],
         "security": [
@@ -36931,6 +36941,16 @@
             "required": false,
             "description": "Backward pagination cursor (first item ID from the current page); returns the previous page of newer records. Cannot be combined with `after`.",
             "example": "tpl_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "description": "Case-insensitive substring filter matched against Template names and subjects.",
+            "example": "Welcome"
           }
         ],
         "security": [

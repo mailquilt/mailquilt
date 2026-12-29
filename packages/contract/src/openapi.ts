@@ -3124,6 +3124,22 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
     },
   ],
   [
+    "campaigns.list:query:search",
+    {
+      description:
+        "Case-insensitive substring filter matched against Campaign subjects.",
+      example: "Spring launch",
+    },
+  ],
+  [
+    "templates.list:query:search",
+    {
+      description:
+        "Case-insensitive substring filter matched against Template names and subjects.",
+      example: "Welcome",
+    },
+  ],
+  [
     "suppressions.list:query:search",
     {
       description:

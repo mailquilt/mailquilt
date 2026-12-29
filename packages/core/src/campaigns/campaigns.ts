@@ -215,8 +215,9 @@ export interface PrunedCampaignRecipientsResult {
 
 /** Which page of Campaigns to list (ADR 0008). */
 export interface CampaignFilter {
-  readonly after?: CampaignId;
-  readonly before?: CampaignId;
+  readonly after?: CampaignId | undefined;
+  readonly before?: CampaignId | undefined;
+  readonly search?: string | undefined;
 }
 
 /** Which category and page of Campaign delivery issues to list (ADR 0008). */

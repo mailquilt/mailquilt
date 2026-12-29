@@ -3628,6 +3628,7 @@ export interface MailquiltOperations {
     readonly query?: {
       readonly after?: string | undefined;
       readonly before?: string | undefined;
+      readonly search?: string | undefined;
     } | undefined;
   };
     readonly path: "/api/organizations/{organizationId}/campaigns";
@@ -4802,6 +4803,7 @@ export interface MailquiltOperations {
     readonly query?: {
       readonly after?: string | undefined;
       readonly before?: string | undefined;
+      readonly search?: string | undefined;
     } | undefined;
   };
     readonly path: "/api/organizations/{organizationId}/templates";
