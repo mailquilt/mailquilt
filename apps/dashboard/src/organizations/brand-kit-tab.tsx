@@ -290,7 +290,9 @@ const initialDraftFrom = (brandKit: BrandKit | null) => {
     accentColor: effective.accentColor ?? DEFAULT_BRAND_KIT.accentColor,
     backgroundColor:
       effective.backgroundColor ?? DEFAULT_BRAND_KIT.backgroundColor,
-    enforceBrandInCheck: effective.enforceBrandInCheck,
+    // WARNING: deriveBrandCheckOptions(null) returns undefined, so Check Mode does not enforce brand rules until a Brand Kit is saved.
+    enforceBrandInCheck:
+      brandKit === null ? false : effective.enforceBrandInCheck,
     fontFamily: effective.fontFamily,
     footerAddress: effective.footerAddress ?? "",
     lockEmailStyleForMembers: effective.lockEmailStyleForMembers,
@@ -597,9 +599,11 @@ const DerivedTokensStrip = ({
 
 const ReadOnlyBrandGuardrails = ({
   draft,
+  hasBrandKit,
   styles,
 }: {
   readonly draft: BrandKitDraft;
+  readonly hasBrandKit: boolean;
   readonly styles: ReturnType<typeof resolveBrandKitStyles>;
 }) => (
   <div className="flex flex-col divide-y divide-kumo-hairline">
@@ -613,7 +617,9 @@ const ReadOnlyBrandGuardrails = ({
           Templates, suggesting the nearest approved Brand Kit token.
         </p>
       </div>
-      <SquareChip>{draft.enforceBrandInCheck ? "On" : "Off"}</SquareChip>
+      <SquareChip>
+        {hasBrandKit && draft.enforceBrandInCheck ? "On" : "Off"}
+      </SquareChip>
     </div>
 
     <div className="flex items-start justify-between gap-4 py-4">
@@ -626,7 +632,9 @@ const ReadOnlyBrandGuardrails = ({
           editor for members. Owners and admins keep full access.
         </p>
       </div>
-      <SquareChip>{draft.lockEmailStyleForMembers ? "On" : "Off"}</SquareChip>
+      <SquareChip>
+        {hasBrandKit && draft.lockEmailStyleForMembers ? "On" : "Off"}
+      </SquareChip>
     </div>
 
     <div className="flex items-start justify-between gap-4 py-4">
@@ -647,11 +655,17 @@ const ReadOnlyBrandGuardrails = ({
 
     <div className="flex flex-col gap-2 pt-4 text-xs text-kumo-subtle">
       <p>
-        Checks against the 4 brand colors and{" "}
-        <span className="font-medium text-kumo-strong">
-          {BRAND_KIT_FONT_LABELS[styles.fontFamily]}
-        </span>{" "}
-        stack shown in Brand identity above.
+        {hasBrandKit ? (
+          <>
+            Checks against the 4 brand colors and{" "}
+            <span className="font-medium text-kumo-strong">
+              {BRAND_KIT_FONT_LABELS[styles.fontFamily]}
+            </span>{" "}
+            stack shown in Brand identity above.
+          </>
+        ) : (
+          "No brand kit has been saved yet, so Check Mode brand guardrails stay off until an owner or admin saves one."
+        )}
       </p>
       <p>
         Only an organization owner or admin can change the brand kit and
@@ -725,6 +739,7 @@ const BrandGuardrailsEditable = ({
   draft,
   enforceSwitchId,
   enforceSwitchLabelId,
+  hasBrandKit,
   lockStyleSwitchId,
   lockStyleSwitchLabelId,
   maxHtmlLabelId,
@@ -738,6 +753,7 @@ const BrandGuardrailsEditable = ({
   readonly draft: BrandKitDraft;
   readonly enforceSwitchId: string;
   readonly enforceSwitchLabelId: string;
+  readonly hasBrandKit: boolean;
   readonly lockStyleSwitchId: string;
   readonly lockStyleSwitchLabelId: string;
   readonly maxHtmlLabelId: string;
@@ -751,6 +767,11 @@ const BrandGuardrailsEditable = ({
   readonly validationErrorId: string;
 }) => (
   <div className="flex flex-col">
+    {hasBrandKit ? null : (
+      <p className="pb-4 text-xs text-kumo-subtle">
+        Guardrails stay off until you save a Brand Kit.
+      </p>
+    )}
     <div className="flex flex-col divide-y divide-kumo-hairline">
       <GuardrailToggleRow
         checked={draft.enforceBrandInCheck}
@@ -1303,6 +1324,7 @@ export const BrandKitTab = ({
             draft={draft}
             enforceSwitchId={enforceSwitchId}
             enforceSwitchLabelId={enforceSwitchLabelId}
+            hasBrandKit={organization.brandKit !== null}
             lockStyleSwitchId={lockStyleSwitchId}
             lockStyleSwitchLabelId={lockStyleSwitchLabelId}
             maxHtmlLabelId={maxHtmlLabelId}
@@ -1314,7 +1336,11 @@ export const BrandKitTab = ({
             validationErrorId={validationErrorId}
           />
         ) : (
-          <ReadOnlyBrandGuardrails draft={draft} styles={previewStyles} />
+          <ReadOnlyBrandGuardrails
+            draft={draft}
+            hasBrandKit={organization.brandKit !== null}
+            styles={previewStyles}
+          />
         )}
       </SettingsSection>
 

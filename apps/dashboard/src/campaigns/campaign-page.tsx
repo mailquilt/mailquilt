@@ -12,6 +12,7 @@ import {
   hasRole,
 } from "@repo/domain";
 import type {
+  AbVariantId,
   AutoPauseReason,
   Campaign,
   CampaignAbState,
@@ -43,6 +44,7 @@ import { loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { formatCount, sentenceEnd } from "../audience/format.ts";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   domainOf,
   recordsOf,
@@ -72,6 +74,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { Tabs } from "../layout/tabs.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { organizationsQueryKey } from "../organizations/organizations.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
@@ -116,6 +119,7 @@ import {
 import { CancelCampaignDialog, movedOn } from "./cancel-campaign-dialog.tsx";
 import { DeleteDraftDialog } from "./delete-draft-dialog.tsx";
 import { EmailPreflightCard } from "./email-preflight-card.tsx";
+import type { EmailPreflightVariant } from "./email-preflight-card.tsx";
 import { EmailPreview } from "./email-preview.tsx";
 import { failedToCount, TryAgain } from "./list-choice.tsx";
 import { ResumeAutoPausedDialog } from "./resume-auto-paused-dialog.tsx";
@@ -184,6 +188,86 @@ const missedWhen = ({ at, timeZone }: Schedule) =>
 const Strong = ({ children }: { children: React.ReactNode }) => (
   <strong className="font-medium text-kumo-strong">{children}</strong>
 );
+
+const abSendingWords = (campaign: Campaign) => {
+  if (campaign.abTest === null || campaign.abState === null) {
+    return null;
+  }
+
+  const { abState, abTest } = campaign;
+
+  if (abState.phase === "testing") {
+    return (
+      <>
+        <Strong>Sending A/B test</Strong>,{" "}
+        {formatCount(campaign.recipients.sent)} of{" "}
+        {formatCount(abState.testCount)} test contacts sent.
+      </>
+    );
+  }
+
+  if (abState.phase === "awaiting_winner") {
+    if (abTest.winningMetric === "manual") {
+      const holdoutLabel =
+        abState.holdoutCount === 1
+          ? "1 holdout contact won’t"
+          : `${formatCount(abState.holdoutCount)} holdout contacts won’t`;
+
+      return (
+        <>
+          <Strong>Waiting for you to pick a winner</Strong>. {holdoutLabel} send
+          until you choose one below.
+        </>
+      );
+    }
+
+    if (abState.evaluationAt !== null) {
+      return (
+        <>
+          <Strong>Waiting to pick A/B winner</Strong>. Evaluating verified human
+          clicks at {formatMoment(abState.evaluationAt)} before sending{" "}
+          {contacts(abState.holdoutCount)} in the holdout.
+        </>
+      );
+    }
+
+    return (
+      <>
+        <Strong>Waiting to pick A/B winner</Strong>. Holding{" "}
+        {contacts(abState.holdoutCount)} until the{" "}
+        {abTest.evaluationWindowHours}h test window finishes.
+      </>
+    );
+  }
+
+  if (abState.phase === "sending_holdout") {
+    const winnerLabel =
+      abState.winnerVariantId === null
+        ? "the winner"
+        : `Variant ${abState.winnerVariantId}`;
+
+    return (
+      <>
+        <Strong>Sending {winnerLabel} to holdout</Strong>,{" "}
+        {formatCount(campaign.recipients.sent)} of{" "}
+        {formatCount(campaign.recipients.total)} sent. It carries on if you
+        close this page.
+      </>
+    );
+  }
+
+  if (abState.phase === "halted") {
+    return (
+      <>
+        <Strong>A/B test halted</Strong>,{" "}
+        {formatCount(campaign.recipients.sent)} of{" "}
+        {formatCount(campaign.recipients.total)} sent.
+      </>
+    );
+  }
+
+  return null;
+};
 
 const warmupSendingWords = (campaign: Campaign) => {
   if (campaign.warmupRamp === null || campaign.warmupDay === null) {
@@ -281,6 +365,12 @@ const statusWords = (campaign: Campaign, connectionName: string) => {
           {formatCount(campaign.sampleSize)} sample contacts sent.
         </>
       );
+    }
+
+    const abWords = abSendingWords(campaign);
+
+    if (abWords !== null) {
+      return abWords;
     }
 
     const warmupWords = warmupSendingWords(campaign);
@@ -506,13 +596,19 @@ const audienceFacts = (
         sent: "Sent to audience",
         cancelled: "Sent to audience",
       }[campaign.status],
-      <AudienceLines
-        key="to"
-        listIds={campaign.listIds}
-        lists={lists}
-        segmentIds={campaign.segmentIds}
-        segments={segments}
-      />,
+      campaign.status === "draft" &&
+      campaign.listIds.length === 0 &&
+      campaign.segmentIds.length === 0 ? (
+        <Missing key="to">Not chosen yet</Missing>
+      ) : (
+        <AudienceLines
+          key="to"
+          listIds={campaign.listIds}
+          lists={lists}
+          segmentIds={campaign.segmentIds}
+          segments={segments}
+        />
+      ),
     ],
   ];
 
@@ -610,9 +706,21 @@ const domainFact = (
   );
 };
 
+const missingConnectionText = (
+  campaign: Campaign,
+  connectionsCount: number
+) => {
+  if (campaign.status !== "draft" || campaign.providerConnectionId !== null) {
+    return "The connection was deleted";
+  }
+
+  return connectionsCount === 0 ? "No provider connected" : "Not chosen yet";
+};
+
 const senderFacts = (
   campaign: Campaign,
   connection: ProviderConnection | undefined,
+  connectionsCount: number,
   domain: SendingDomain | undefined,
   canManage: boolean
 ) =>
@@ -653,9 +761,7 @@ const senderFacts = (
       isUnsent(campaign) ? "Goes through" : "Went through",
       connection === undefined ? (
         <Missing key="connection-missing">
-          {campaign.providerConnectionId === null
-            ? "No provider connected"
-            : "The connection was deleted"}
+          {missingConnectionText(campaign, connectionsCount)}
         </Missing>
       ) : (
         connection.name
@@ -993,7 +1099,41 @@ const aboutTheAudience = (campaign: Campaign) => {
     : "The contacts it went to when it was sent, once each. Anyone who subscribed later doesn’t get it.";
 };
 
+const resolveCampaignEmailVariants = (campaign: Campaign) => {
+  if (campaign.abTest === null) {
+    return [
+      {
+        html: campaign.html,
+        id: "A",
+        preheader: campaign.preheader,
+        subject: campaign.subject,
+      },
+    ] satisfies readonly EmailPreflightVariant[];
+  }
+
+  return campaign.abTest.variants.map((variant) => ({
+    html: variant.id === "A" ? campaign.html : (variant.html ?? campaign.html),
+    id: variant.id,
+    preheader: variant.id === "A" ? campaign.preheader : variant.preheader,
+    subject: variant.id === "A" ? campaign.subject : variant.subject,
+  })) satisfies readonly EmailPreflightVariant[];
+};
+
 const aboutTheEmail = (campaign: Campaign) => {
+  if (campaign.abTest !== null) {
+    if (campaign.status === "scheduled") {
+      return "Each variant exactly as it’s sent, in a preview that runs no scripts. To change it, cancel the schedule, then edit it.";
+    }
+
+    if (isUnderway(campaign)) {
+      return "Each variant as it goes out, in a preview that runs no scripts. Its footer shows your postal address as it is now.";
+    }
+
+    return campaign.status === "draft"
+      ? "Each variant exactly as it’s sent, in a preview that runs no scripts."
+      : "Each variant as it went out, in a preview that runs no scripts. Its footer shows your postal address as it is now.";
+  }
+
   if (campaign.status === "scheduled") {
     return "The email exactly as it’s sent, in a preview that runs no scripts. To change it, cancel the schedule, then edit it.";
   }
@@ -1005,6 +1145,109 @@ const aboutTheEmail = (campaign: Campaign) => {
   return campaign.status === "draft"
     ? "The email exactly as it’s sent, in a preview that runs no scripts."
     : "The email as it went out, in a preview that runs no scripts. Its footer shows your postal address as it is now.";
+};
+
+const CampaignEmailSection = ({
+  campaign,
+  organization,
+  unsent,
+}: {
+  readonly campaign: Campaign;
+  readonly organization: Organization;
+  readonly unsent: boolean;
+}) => {
+  const variants = resolveCampaignEmailVariants(campaign);
+  const winnerVariantId = campaign.abState?.winnerVariantId ?? null;
+  const defaultVariantId = winnerVariantId ?? "A";
+
+  const [picked, setPicked] = useState<{
+    readonly campaignId: Campaign["id"];
+    readonly variantId: AbVariantId;
+    readonly winnerVariantId: AbVariantId | null;
+  } | null>(null);
+
+  const candidateId =
+    picked !== null &&
+    picked.campaignId === campaign.id &&
+    picked.winnerVariantId === winnerVariantId
+      ? picked.variantId
+      : defaultVariantId;
+
+  const activeVariant =
+    variants.find((variant) => variant.id === candidateId) ?? variants[0];
+
+  if (activeVariant === undefined) {
+    return null;
+  }
+
+  const hasMultipleVariants = campaign.abTest !== null && variants.length > 1;
+  const isWinningVariant = winnerVariantId === activeVariant.id;
+
+  return (
+    <SettingsSection about={aboutTheEmail(campaign)} title="Email">
+      {hasMultipleVariants ? (
+        <div className="mb-4 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Tabs
+              className="w-fit self-start"
+              onValueChange={(value) => {
+                const match = variants.find((variant) => variant.id === value);
+
+                if (match !== undefined) {
+                  setPicked({
+                    campaignId: campaign.id,
+                    variantId: match.id,
+                    winnerVariantId,
+                  });
+                }
+              }}
+              tabs={variants.map((variant) => ({
+                label: `Variant ${variant.id}`,
+                value: variant.id,
+              }))}
+              value={activeVariant.id}
+            />
+            {isWinningVariant ? <SquareChip>Winner</SquareChip> : null}
+          </div>
+          {unsent ? null : (
+            <div className="flex flex-col gap-0.5 text-sm">
+              <p className="text-kumo-strong">
+                <span className="text-kumo-subtle">Subject: </span>
+                {activeVariant.subject}
+              </p>
+              {activeVariant.preheader === null ||
+              activeVariant.preheader.trim() === "" ? null : (
+                <p className="text-kumo-subtle">
+                  <span>Preview text: </span>
+                  {activeVariant.preheader}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      ) : null}
+      {unsent ? (
+        <CampaignPreviewFrame
+          campaignId={campaign.id}
+          className="h-[38rem]"
+          fit
+          from={campaign.from}
+          html={activeVariant.html}
+          organization={organization}
+          preheader={activeVariant.preheader}
+          subject={activeVariant.subject}
+          useServerPreview
+          variantId={hasMultipleVariants ? activeVariant.id : undefined}
+        />
+      ) : (
+        <EmailPreview
+          className="h-[38rem]"
+          fit
+          html={appendPreviewFooter(activeVariant.html, organization)}
+        />
+      )}
+    </SettingsSection>
+  );
 };
 
 const alreadySentWhen = (campaign: Campaign) => {
@@ -1505,6 +1748,11 @@ const PageBanner = ({
         subject={campaign.subject}
         trackClicks={campaign.trackClicks}
         trackOpens={campaign.trackOpens}
+        variants={
+          campaign.abTest === null
+            ? undefined
+            : resolveCampaignEmailVariants(campaign)
+        }
       />
     </div>
   );
@@ -1574,59 +1822,87 @@ interface Refused extends Loaded {
   readonly reason: SendRefusal;
 }
 
-const stillHolds = (refused: Refused, loaded: Loaded) => {
-  if (refused.reason === "already") {
-    if (loaded.campaign.status === "draft") {
-      return loaded.campaign === refused.campaign;
-    }
+const assertNeverRefusal = (reason: never): never => reason;
 
+const domainHeldStillHolds = (refused: Refused, loaded: Loaded) => {
+  if (refused.domains === loaded.domains) {
     return true;
   }
 
-  if (refused.reason === "tracking-domain") {
-    const stillMissingTrackingDomain =
-      !hasVerifiedTrackingDomain(loaded.organization) ||
-      refused.organization === loaded.organization;
-
-    const stillTracks =
-      loaded.campaign.trackOpens ||
-      loaded.campaign.trackClicks ||
-      refused.campaign === loaded.campaign;
-
-    return stillMissingTrackingDomain && stillTracks;
+  if (loaded.campaign.from === null) {
+    return false;
   }
 
-  if (refused.reason === "address" || refused.reason === "suspended") {
-    return refused.organization === loaded.organization;
-  }
+  const fromEmail = domainOf(loaded.campaign.from.email);
 
-  if (refused.reason === "nobody") {
-    return refused.countedAt === loaded.countedAt;
-  }
+  const matching = loaded.domains.find(
+    (candidate) => candidate.domain.toLowerCase() === fromEmail
+  );
 
-  if (refused.reason === "domain") {
-    return refused.domains === loaded.domains;
-  }
+  return matching !== undefined && statusOf(matching) === "blocked";
+};
 
-  if (refused.reason === "domain-held") {
-    if (refused.domains === loaded.domains) {
+const trackingDomainStillHolds = (refused: Refused, loaded: Loaded) => {
+  const stillMissingTrackingDomain =
+    !hasVerifiedTrackingDomain(loaded.organization) ||
+    refused.organization === loaded.organization;
+
+  const stillTracks =
+    loaded.campaign.trackOpens ||
+    loaded.campaign.trackClicks ||
+    refused.campaign === loaded.campaign;
+
+  return stillMissingTrackingDomain && stillTracks;
+};
+
+const stillHolds = (refused: Refused, loaded: Loaded) => {
+  switch (refused.reason) {
+    case "already": {
+      return loaded.campaign.status === "draft"
+        ? loaded.campaign === refused.campaign
+        : true;
+    }
+
+    case "tracking-domain": {
+      return trackingDomainStillHolds(refused, loaded);
+    }
+
+    case "address":
+    case "suspended": {
+      return refused.organization === loaded.organization;
+    }
+
+    case "nobody":
+    case "ab-too-small": {
+      return refused.countedAt === loaded.countedAt;
+    }
+
+    case "ab-clicks-required":
+    case "sender":
+    case "audience": {
+      return refused.campaign === loaded.campaign;
+    }
+
+    case "domain": {
+      return refused.domains === loaded.domains;
+    }
+
+    case "domain-held": {
+      return domainHeldStillHolds(refused, loaded);
+    }
+
+    case "connection": {
+      return refused.connections === loaded.connections;
+    }
+
+    case "gone": {
       return true;
     }
 
-    if (loaded.campaign.from === null) {
-      return false;
+    default: {
+      return assertNeverRefusal(refused.reason);
     }
-
-    const fromEmail = domainOf(loaded.campaign.from.email);
-
-    const matching = loaded.domains.find(
-      (candidate) => candidate.domain.toLowerCase() === fromEmail
-    );
-
-    return matching !== undefined && statusOf(matching) === "blocked";
   }
-
-  return refused.connections === loaded.connections;
 };
 
 // WARNING: a refusal other than "already sent" or "tracking-domain" holds only until what it was about loads again (the recipient count, the connections, or the Organization for its postal address); after that the page goes by them, or Lists that gained subscribers would stay blocked. Organization doesn't say whether the install is hosted, so a tracking-domain refusal holds until a tracking domain is set or tracking is turned off on the Campaign.
@@ -2666,7 +2942,13 @@ const CampaignView = ({
             title="From"
           >
             <Facts
-              rows={senderFacts(campaign, connection, sendingDomain, canManage)}
+              rows={senderFacts(
+                campaign,
+                connection,
+                connections.length,
+                sendingDomain,
+                canManage
+              )}
             />
           </SettingsSection>
           <SettingsSection
@@ -2689,27 +2971,11 @@ const CampaignView = ({
             organization={organization}
             publicPagesOrigin={publicPagesOrigin}
           />
-          <SettingsSection about={aboutTheEmail(campaign)} title="Email">
-            {unsent ? (
-              <CampaignPreviewFrame
-                campaignId={campaign.id}
-                className="h-[38rem]"
-                fit
-                from={campaign.from}
-                html={campaign.html}
-                organization={organization}
-                preheader={campaign.preheader}
-                subject={campaign.subject}
-                useServerPreview
-              />
-            ) : (
-              <EmailPreview
-                className="h-[38rem]"
-                fit
-                html={appendPreviewFooter(campaign.html, organization)}
-              />
-            )}
-          </SettingsSection>
+          <CampaignEmailSection
+            campaign={campaign}
+            organization={organization}
+            unsent={unsent}
+          />
         </div>
       </div>
       <SendCampaignDialog

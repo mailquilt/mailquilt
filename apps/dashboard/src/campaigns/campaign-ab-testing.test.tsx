@@ -7,7 +7,14 @@ import {
   OrganizationIdSchema,
   PickAbWinnerInput,
 } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -16,16 +23,21 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditCampaignPage } from "./campaign-form-pages.tsx";
+import { CampaignPage } from "./campaign-page.tsx";
 import { CampaignReportSection } from "./campaign-report.tsx";
+import { EmailPreflightCard } from "./email-preflight-card.tsx";
 import {
   CAMPAIGN,
   CAMPAIGNS,
   campaignPageDefaults,
   DRAFT,
+  ORGANIZATION,
   POSTMARK,
   ready,
+  RECIPIENT_COUNT,
   ROAST,
   SENDING,
   SENT,
@@ -667,5 +679,370 @@ describe("Campaign A/B testing setup and report UI", () => {
       spikeAlertCount: 1,
       spikeHoistedAboveAb: true,
     });
+  });
+
+  it("shows flexible draft audience as Not chosen yet and distinguishes deleted vs missing vs unselected providers", async () => {
+    server.use(
+      ...ready({ connections: [POSTMARK] }),
+      ...campaignPageDefaults,
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          from: null,
+          listIds: [],
+          providerConnectionId: null,
+          segmentIds: [],
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await expect(screen.findAllByText("Not chosen yet")).resolves.toHaveLength(
+      2
+    );
+    expect({
+      deletedListShown: screen.queryByText("A deleted list") !== null,
+      noProviderShown: screen.queryByText("No provider connected") !== null,
+    }).toStrictEqual({
+      deletedListShown: false,
+      noProviderShown: false,
+    });
+
+    cleanup();
+
+    server.use(...ready({ connections: [] }));
+
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByText("No provider connected")
+    ).resolves.toBeDefined();
+
+    cleanup();
+
+    server.use(
+      ...ready({ connections: [POSTMARK] }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          providerConnectionId: null,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(SENT.id)}
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByText("The connection was deleted")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("No provider connected")).toBeNull();
+  });
+
+  it("keeps the ab-too-small refusal visible when connections refetch before recipient count changes", async () => {
+    let connectionsVersion = 1;
+    let countRequests = 0;
+    const deferredRefetchCount = Promise.withResolvers<Response>();
+    const queryClient = createTestQueryClient();
+
+    server.use(
+      http.get(`${ORGANIZATION}/provider-connections`, () =>
+        HttpResponse.json([
+          {
+            ...POSTMARK,
+            name: connectionsVersion === 1 ? "Postmark" : "Postmark refreshed",
+          },
+        ])
+      ),
+      http.get(RECIPIENT_COUNT, () => {
+        countRequests += 1;
+
+        if (countRequests >= 2) {
+          return deferredRefetchCount.promise;
+        }
+
+        return HttpResponse.json({ recipients: 25 });
+      }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          abTest: {
+            axis: "subject_preheader",
+            evaluationWindowHours: 4,
+            samplePercent: 20,
+            variants: [
+              {
+                document: null,
+                format: null,
+                html: null,
+                id: "A",
+                markdown: null,
+                preheader: null,
+                subject: "Autumn harvest is here",
+              },
+              {
+                document: null,
+                format: null,
+                html: null,
+                id: "B",
+                markdown: null,
+                preheader: null,
+                subject: "Fresh Ethiopian micro-lot",
+              },
+            ],
+            winningMetric: "manual",
+          },
+        })
+      ),
+      http.post(`${CAMPAIGN}/send`, () => {
+        connectionsVersion = 2;
+
+        return HttpResponse.json(
+          {
+            _tag: "AbTestAudienceTooSmall",
+            actualRecipients: 12,
+            minimumRecipients: 20,
+          },
+          { status: 400 }
+        );
+      }),
+      ...ready({ recipients: 25 }),
+      ...campaignPageDefaults
+    );
+
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Start A/B test" })
+    );
+
+    await expect(
+      screen.findByText("Audience is too small for A/B testing")
+    ).resolves.toBeDefined();
+
+    await waitFor(() => {
+      expect(screen.getByText("Postmark refreshed")).toBeDefined();
+    });
+
+    expect(countRequests).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getByText("Audience is too small for A/B testing")
+    ).toBeDefined();
+
+    deferredRefetchCount.resolve(HttpResponse.json({ recipients: 120 }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Audience is too small for A/B testing")
+      ).toBeNull();
+    });
+  });
+
+  it("shows manual awaiting_winner status without claiming sending carries on and switches between winning Variant B and Variant A on the Campaign page", async () => {
+    const manualAwaiting = {
+      ...SENDING,
+      abState: {
+        evaluationAt: null,
+        holdoutCount: 800,
+        phase: "awaiting_winner" as const,
+        testCount: 200,
+        winnerSelectedAt: null,
+        winnerSelectedBy: null,
+        winnerVariantId: null,
+      },
+      abTest: {
+        axis: "content" as const,
+        evaluationWindowHours: 4,
+        samplePercent: 20,
+        variants: [
+          {
+            document: null,
+            format: null,
+            html: null,
+            id: "A" as const,
+            markdown: null,
+            preheader: "Preview A",
+            subject: "Variant A subject",
+          },
+          {
+            document: null,
+            format: "html" as const,
+            html: "<p>Hello from Variant B</p>",
+            id: "B" as const,
+            markdown: null,
+            preheader: "Preview B",
+            subject: "Variant B subject",
+          },
+        ],
+        winningMetric: "manual" as const,
+      },
+      html: "<p>Hello from Variant A</p>",
+      preheader: "Preview A",
+      recipients: { failed: 0, sent: 200, total: 1000 },
+      subject: "Variant A subject",
+    };
+
+    server.use(
+      ...ready(),
+      ...campaignPageDefaults,
+      http.get(CAMPAIGN, () => HttpResponse.json(manualAwaiting)),
+      http.get(REPORT_URL, () =>
+        HttpResponse.json({
+          ...makeAbRunningReport(),
+          abTest: {
+            ...makeAbRunningReport().abTest,
+            evaluationAt: null,
+            winningMetric: "manual",
+          },
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(manualAwaiting.id)}
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByText(/Waiting for you to pick a winner/u)
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(/It carries on if you close this page/u)
+    ).toBeNull();
+
+    cleanup();
+
+    const sentVariantBWon = {
+      ...SENT,
+      abState: {
+        evaluationAt: "2026-12-10T16:00:00.000Z",
+        holdoutCount: 800,
+        phase: "completed" as const,
+        testCount: 200,
+        winnerSelectedAt: "2026-12-10T16:01:00.000Z",
+        winnerSelectedBy: "auto" as const,
+        winnerVariantId: "B" as const,
+      },
+      abTest: manualAwaiting.abTest,
+      html: "<p>Hello from Variant A</p>",
+      preheader: "Preview A",
+      subject: "Variant A subject",
+    };
+
+    server.use(
+      http.get(CAMPAIGN, () => HttpResponse.json(sentVariantBWon)),
+      http.get(REPORT_URL, () => HttpResponse.json(makeAbWinnerReport()))
+    );
+
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(sentVariantBWon.id)}
+        organization={organization}
+      />
+    );
+
+    const variantATab = await screen.findByRole("tab", { name: "Variant A" });
+    const variantBTab = screen.getByRole("tab", { name: "Variant B" });
+
+    const emailSection = screen
+      .getByRole("heading", { name: "Email" })
+      .closest("section");
+
+    expect(emailSection).not.toBeNull();
+
+    if (emailSection === null) {
+      return;
+    }
+
+    expect({
+      hasPreviewB: within(emailSection).queryByText("Preview B") !== null,
+      hasSubjectB:
+        within(emailSection).queryByText("Variant B subject") !== null,
+      previewHasVariantB:
+        within(emailSection)
+          .getByTitle("Preview of the email")
+          .getAttribute("srcdoc")
+          ?.includes("Hello from Variant B") ?? false,
+      variantBSelected: variantBTab.getAttribute("aria-selected"),
+    }).toStrictEqual({
+      hasPreviewB: true,
+      hasSubjectB: true,
+      previewHasVariantB: true,
+      variantBSelected: "true",
+    });
+
+    fireEvent.click(variantATab);
+
+    await waitFor(() => {
+      expect(variantATab.getAttribute("aria-selected")).toBe("true");
+    });
+    expect({
+      hasSubjectA:
+        within(emailSection).queryByText("Variant A subject") !== null,
+      previewHasVariantA:
+        within(emailSection)
+          .getByTitle("Preview of the email")
+          .getAttribute("srcdoc")
+          ?.includes("Hello from Variant A") ?? false,
+    }).toStrictEqual({
+      hasSubjectA: true,
+      previewHasVariantA: true,
+    });
+  });
+
+  it("evaluates EmailPreflightCard across all A/B variants and flags Variant B issues", () => {
+    render(
+      <EmailPreflightCard
+        html="<p>Clean Variant A with plenty of helpful reading text for subscribers.</p>"
+        organization={organization}
+        subject="Clean Variant A"
+        variants={[
+          {
+            html: "<p>Clean Variant A with plenty of helpful reading text for subscribers.</p>",
+            id: "A",
+            preheader: "Short preview",
+            subject: "Clean Variant A",
+          },
+          {
+            html: '<p>Broken Liquid {{ unclosed_tag</p><a href="http://example.com">link</a>',
+            id: "B",
+            preheader: "Preview B",
+            subject: "Variant B",
+          },
+        ]}
+      />
+    );
+
+    expect(screen.getByText(/1 issue to fix before sending/u)).toBeDefined();
+    expect(screen.getAllByText("Variant B").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Content preflight passed")).toBeNull();
+    expect(screen.getByText(/2 variants checked/u)).toBeDefined();
   });
 });

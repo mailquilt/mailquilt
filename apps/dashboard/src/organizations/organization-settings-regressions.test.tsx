@@ -208,4 +208,46 @@ describe("Organization settings regressions", () => {
       staleToastCleared: true,
     });
   });
+
+  it("shows Brand Check as Off and inactive when organization.brandKit is null for both admins and members", async () => {
+    const unconfiguredAdmin = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      brandKit: null,
+      role: "admin",
+    });
+
+    const unconfiguredMember = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      brandKit: null,
+      role: "member",
+    });
+
+    server.use(organizationsHandler([{ ...ACME, brandKit: null }]));
+
+    renderWithOrganizations(<BrandKitTab organization={unconfiguredAdmin} />);
+
+    const enforceSwitch = await screen.findByRole("switch", {
+      name: /Require brand colors and fonts in Check Mode/u,
+    });
+
+    expect(enforceSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(
+      screen.getByText("Guardrails stay off until you save a Brand Kit.")
+    ).toBeDefined();
+
+    cleanup();
+
+    renderWithOrganizations(<BrandKitTab organization={unconfiguredMember} />);
+
+    await expect(
+      screen.findByText(/No brand kit has been saved yet/u)
+    ).resolves.toBeDefined();
+
+    const row = screen
+      .getByText("Require brand colors and fonts in Check Mode")
+      .closest("div")?.parentElement;
+
+    expect(row?.textContent).toContain("Off");
+    expect(row?.textContent).not.toContain("On");
+  });
 });

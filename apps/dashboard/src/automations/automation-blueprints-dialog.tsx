@@ -1092,6 +1092,7 @@ export const AutomationBlueprintsDialog = ({
 
   const submitBlueprint = async (draftInput: {
     readonly blueprintId: AutomationBlueprintId;
+    readonly brandKit: Organization["brandKit"];
     readonly eventName: string;
     readonly listId: string;
     readonly name: string;
@@ -1140,6 +1141,7 @@ export const AutomationBlueprintsDialog = ({
 
     const draftInput = {
       blueprintId: selected.id,
+      brandKit: organization.brandKit,
       eventName,
       listId: resolvedListId,
       name,
