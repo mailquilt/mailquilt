@@ -5,17 +5,25 @@ import {
   EventIdSchema,
   IncomingWebhookIdSchema,
   ListIdSchema,
+  MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH,
   OrganizationIdSchema,
   TagIdSchema,
 } from "@repo/domain";
-import type { IncomingWebhookMapping, JsonValue } from "@repo/domain";
-import { Effect, Layer, Option, Redacted, Ref } from "effect";
+import type {
+  IncomingWebhookAuthMode,
+  IncomingWebhookMapping,
+  JsonValue,
+} from "@repo/domain";
+import { DateTime, Effect, Layer, Option, Redacted, Ref } from "effect";
+import { Mac, SecureRandom } from "effect/crypto";
+import { Base64 } from "effect/encoding";
 
 import { Automations } from "../automations/automations-port.ts";
 import type { AutomationTriggerSignal } from "../automations/automations-port.ts";
 import { BillingAccounts } from "../billing/billing.ts";
 import { Queue } from "../queue/queue.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
+import { encodeUtf8 } from "../shared/utf8.ts";
 import {
   IncomingWebhooks,
   receiveIncomingWebhook,
@@ -43,18 +51,51 @@ interface RecordedApplyCall {
   readonly eventName: string | null;
 }
 
+interface RecordedDeliveryCall {
+  readonly detail: string;
+  readonly outcome: string;
+}
+
+const signStandardWebhook = (
+  keyBytes: Uint8Array,
+  webhookId: string,
+  timestampSeconds: number,
+  rawBody: string
+) =>
+  Effect.gen(function* computeStdSig() {
+    const mac = yield* Mac.Mac;
+    const key = yield* Mac.key(Mac.hmacSha256, keyBytes);
+
+    const digest = yield* mac.sign(
+      key,
+      encodeUtf8(`${webhookId}.${timestampSeconds}.${rawBody}`)
+    );
+
+    return `v1,${Base64.encode(digest)}`;
+  }).pipe(
+    Effect.provide(Mac.layerWebCrypto),
+    Effect.provide(SecureRandom.layerWebCrypto),
+    Effect.orDie
+  );
+
 const runReceive = (options: {
   readonly applyResult: ApplyIncomingWebhookResult;
   readonly authHeader?: string | null;
+  readonly authMode?: IncomingWebhookAuthMode;
   readonly body?: JsonValue;
+  readonly captureMode?: boolean;
   readonly extraHeaders?: Record<string, string>;
+  readonly headers?: Record<string, string>;
   readonly mapping?: IncomingWebhookMapping;
+  readonly rawBody?: string;
+  readonly secret?: string;
 }) =>
   Effect.gen(function* executeReceive() {
     const emitted = yield* Ref.make<readonly AutomationTriggerSignal[]>([]);
     const enqueuedCount = yield* Ref.make(0);
-    const deliveries = yield* Ref.make<readonly string[]>([]);
+    const deliveries = yield* Ref.make<readonly RecordedDeliveryCall[]>([]);
     const applyCalls = yield* Ref.make<readonly RecordedApplyCall[]>([]);
+    const samplesRecorded = yield* Ref.make(0);
 
     const mapping: IncomingWebhookMapping = options.mapping ?? {
       ...EMPTY_INCOMING_WEBHOOK_MAPPING,
@@ -105,36 +146,49 @@ const runReceive = (options: {
           Effect.succeed(
             Option.some({
               authHeader: options.authHeader ?? null,
-              authMode: "shared-secret" as const,
-              captureMode: false,
+              authMode: options.authMode ?? ("shared-secret" as const),
+              captureMode: options.captureMode ?? false,
               enabled: true,
               id: WEBHOOK_ID,
               mapping,
-              secret: Redacted.make(SHARED_SECRET),
+              secret: Redacted.make(options.secret ?? SHARED_SECRET),
             })
           ),
         recordDelivery: (entry) =>
-          Ref.update(deliveries, (list) => [...list, entry.outcome]),
+          Ref.update(deliveries, (list) => [
+            ...list,
+            { detail: entry.detail, outcome: entry.outcome },
+          ]),
+        recordSample: () => Ref.update(samplesRecorded, (count) => count + 1),
       })
     );
 
+    const requestHeaders =
+      options.headers ??
+      ({
+        ...(options.authHeader
+          ? { [options.authHeader]: options.secret ?? SHARED_SECRET }
+          : { "X-Mailquilt-Secret": options.secret ?? SHARED_SECRET }),
+        ...options.extraHeaders,
+      } satisfies Record<string, string>);
+
     const result = yield* receiveIncomingWebhook(
       { organizationId: ORG_ID, webhookId: WEBHOOK_ID },
-      JSON.stringify(options.body ?? { email: "ada@example.com" }),
-      {
-        ...(options.authHeader
-          ? { [options.authHeader]: SHARED_SECRET }
-          : { "X-Mailquilt-Secret": SHARED_SECRET }),
-        ...options.extraHeaders,
-      }
+      options.rawBody ??
+        JSON.stringify(options.body ?? { email: "ada@example.com" }),
+      requestHeaders
     ).pipe(Effect.provide(layers));
+
+    const recordedDeliveries = yield* Ref.get(deliveries);
 
     return {
       applyCalls: yield* Ref.get(applyCalls),
-      deliveries: yield* Ref.get(deliveries),
+      deliveries: recordedDeliveries.map((entry) => entry.outcome),
+      deliveryEntries: recordedDeliveries,
       emitted: yield* Ref.get(emitted),
       enqueuedCount: yield* Ref.get(enqueuedCount),
       result,
+      samplesRecorded: yield* Ref.get(samplesRecorded),
     };
   });
 
@@ -349,6 +403,144 @@ describe("receiveIncomingWebhook automation triggers, routing, fallbacks, and de
 
         assert.isTrue(dedupId.startsWith("sha256:"));
         assert.strictEqual(dedupId.length, 71);
+      })
+  );
+
+  it.effect(
+    "binds standard-webhooks deduplication ID to the verified header family across webhook-* and svix-* headers",
+    () =>
+      Effect.gen(function* bindVerifiedStandardWebhookId() {
+        const rawKey = new Uint8Array(24).fill(3);
+        const secret = `whsec_${Base64.encode(rawKey)}`;
+        const now = yield* DateTime.now;
+        const nowSeconds = Math.floor(DateTime.toEpochMillis(now) / 1000);
+        const rawBody = JSON.stringify({ email: "ada@example.com" });
+        const webhookId = "msg_verified_family_1";
+
+        const sig = yield* signStandardWebhook(
+          rawKey,
+          webhookId,
+          nowSeconds,
+          rawBody
+        );
+
+        const presetMapping: IncomingWebhookMapping = {
+          ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+          deduplication: { header: "webhook-id", source: "header" },
+          emailPath: "email",
+        };
+
+        const webhookRes = yield* runReceive({
+          applyResult: {
+            duplicate: false,
+            outcome: {
+              addedTagIds: [],
+              changedFields: [],
+              contactId: CONTACT_ID,
+              event: null,
+              joinedListId: null,
+            },
+          },
+          authMode: "standard-webhooks",
+          headers: {
+            "webhook-id": webhookId,
+            "webhook-signature": sig,
+            "webhook-timestamp": String(nowSeconds),
+          },
+          mapping: presetMapping,
+          rawBody,
+          secret,
+        });
+
+        const svixRes = yield* runReceive({
+          applyResult: { duplicate: true, outcome: null },
+          authMode: "standard-webhooks",
+          headers: {
+            "svix-id": webhookId,
+            "svix-signature": sig,
+            "svix-timestamp": String(nowSeconds),
+          },
+          mapping: presetMapping,
+          rawBody,
+          secret,
+        });
+
+        assert.strictEqual(
+          webhookRes.applyCalls[0]?.deduplicationId,
+          webhookId
+        );
+        assert.strictEqual(svixRes.applyCalls[0]?.deduplicationId, webhookId);
+
+        const mixedFailure = yield* runReceive({
+          applyResult: { duplicate: false, outcome: null },
+          authMode: "standard-webhooks",
+          headers: {
+            "svix-id": webhookId,
+            "svix-signature": sig,
+            "svix-timestamp": String(nowSeconds),
+            "webhook-id": "msg_unverified_swap",
+          },
+          mapping: presetMapping,
+          rawBody,
+          secret,
+        }).pipe(Effect.flip);
+
+        assert.strictEqual(
+          mixedFailure._tag,
+          "InvalidIncomingWebhookSignature"
+        );
+      })
+  );
+
+  it.effect(
+    "truncates long event routing paths in ignored delivery details within the 240-char limit",
+    () =>
+      Effect.gen(function* boundRoutingPathDetail() {
+        const longPath = `data.${"a".repeat(220)}.type`;
+
+        assert.isBelow(longPath.length, 257);
+        assert.isAbove(longPath.length, 200);
+
+        const res = yield* runReceive({
+          applyResult: { duplicate: false, outcome: null },
+          body: { email: "ada@example.com" },
+          mapping: {
+            ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+            emailPath: "email",
+            eventRouting: {
+              path: longPath,
+              properties: {},
+              rules: [],
+              source: "body",
+            },
+          },
+        });
+
+        assert.strictEqual(res.result.status, "ignored");
+        assert.strictEqual(res.deliveryEntries.length, 1);
+        assert.isAtMost(
+          res.deliveryEntries[0]?.detail.length ?? 0,
+          MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH
+        );
+      })
+  );
+
+  it.effect(
+    "rejects JSON bodies containing embedded NUL characters in values or keys before sample storage",
+    () =>
+      Effect.gen(function* rejectEmbeddedNul() {
+        for (const rawBody of [
+          '{"email":"ada@example.com","note":"hi\\u0000there"}',
+          '{"email":"ada@example.com","bad\\u0000key":"value"}',
+        ]) {
+          const failure = yield* runReceive({
+            applyResult: { duplicate: false, outcome: null },
+            captureMode: true,
+            rawBody,
+          }).pipe(Effect.flip);
+
+          assert.strictEqual(failure._tag, "InvalidIncomingWebhookPayload");
+        }
       })
   );
 });

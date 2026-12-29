@@ -497,7 +497,7 @@ export const WEBHOOK_PRESET_CATALOG: readonly IncomingWebhookPreset[] = [
     secretHelp: "Verifies the X-Signature HMAC-SHA256 hex header.",
   },
   {
-    authHeader: "X-Mailquilt-Secret",
+    authHeader: null,
     authMode: "shared-secret",
     detail: "Shared secret",
     group: "Checkout & billing",

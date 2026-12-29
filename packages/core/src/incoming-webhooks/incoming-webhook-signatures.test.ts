@@ -6,6 +6,7 @@ import { Base64, Hex } from "effect/encoding";
 import { encodeUtf8 } from "../shared/utf8.ts";
 import {
   scrubIncomingWebhookHeaders,
+  verifyIncomingWebhookRequest,
   verifyIncomingWebhookSignature,
 } from "./incoming-webhook-signatures.ts";
 
@@ -410,6 +411,55 @@ describe("incoming webhook signature verification", () => {
             rawBody: RAW_BODY,
             secret: whsecSecret,
           })
+        );
+
+        assert.deepStrictEqual(
+          yield* verifyIncomingWebhookRequest({
+            authHeader: null,
+            authMode: "standard-webhooks",
+            headers: {
+              "webhook-id": webhookId,
+              "webhook-signature": validSig,
+              "webhook-timestamp": String(nowSeconds),
+            },
+            now: NOW,
+            rawBody: RAW_BODY,
+            secret: whsecSecret,
+          }),
+          { headerFamily: "webhook", valid: true, webhookId }
+        );
+
+        assert.deepStrictEqual(
+          yield* verifyIncomingWebhookRequest({
+            authHeader: null,
+            authMode: "standard-webhooks",
+            headers: {
+              "svix-id": webhookId,
+              "svix-signature": validSig,
+              "svix-timestamp": String(nowSeconds),
+            },
+            now: NOW,
+            rawBody: RAW_BODY,
+            secret: whsecSecret,
+          }),
+          { headerFamily: "svix", valid: true, webhookId }
+        );
+
+        assert.deepStrictEqual(
+          yield* verifyIncomingWebhookRequest({
+            authHeader: null,
+            authMode: "standard-webhooks",
+            headers: {
+              "svix-id": webhookId,
+              "svix-signature": validSig,
+              "svix-timestamp": String(nowSeconds),
+              "webhook-id": "msg_forged_other",
+            },
+            now: NOW,
+            rawBody: RAW_BODY,
+            secret: whsecSecret,
+          }),
+          { valid: false }
         );
       })
   );

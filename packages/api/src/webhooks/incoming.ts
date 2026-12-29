@@ -16,6 +16,11 @@ import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
 
 const MAX_WEBHOOK_BODY_SIZE = ByteSize.bytes(MAX_INCOMING_WEBHOOK_BODY_BYTES);
 
+const STRICT_UTF8_DECODER = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true,
+});
+
 const jsonResponse = (
   status: number,
   body: Record<string, string>,
@@ -57,7 +62,7 @@ const receive = Effect.gen(function* handleIncomingWebhook() {
     return unsupportedEncoding;
   }
 
-  const body = yield* request.text.pipe(
+  const rawBytes = yield* request.arrayBuffer.pipe(
     Effect.provideService(
       HttpIncomingMessage.MaxBodySize,
       MAX_WEBHOOK_BODY_SIZE
@@ -65,8 +70,8 @@ const receive = Effect.gen(function* handleIncomingWebhook() {
     Effect.result
   );
 
-  if (Result.isFailure(body)) {
-    const { reason } = body.failure;
+  if (Result.isFailure(rawBytes)) {
+    const { reason } = rawBytes.failure;
 
     if (
       reason._tag === "RequestParseError" &&
@@ -85,9 +90,19 @@ const receive = Effect.gen(function* handleIncomingWebhook() {
     return jsonResponse(400, { error: "Webhook payload couldn't be read." });
   }
 
+  let body: string;
+
+  try {
+    body = STRICT_UTF8_DECODER.decode(new Uint8Array(rawBytes.success));
+  } catch {
+    return jsonResponse(400, {
+      error: "Webhook payload must be valid UTF-8.",
+    });
+  }
+
   return yield* receiveIncomingWebhook(
     verified.success,
-    body.success,
+    body,
     request.headers
   ).pipe(
     Effect.map((outcome) => jsonResponse(200, { status: outcome.status })),

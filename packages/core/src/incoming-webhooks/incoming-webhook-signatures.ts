@@ -364,6 +364,35 @@ const verifyCalendly = (context: SignatureCheckContext) => {
   );
 };
 
+type IncomingWebhookSignatureVerification =
+  | { readonly valid: false }
+  | {
+      readonly headerFamily: "svix" | "webhook" | null;
+      readonly valid: true;
+      readonly webhookId: string | null;
+    };
+
+const INVALID_SIGNATURE: IncomingWebhookSignatureVerification = {
+  valid: false,
+};
+
+const VALID_SIGNATURE: IncomingWebhookSignatureVerification = {
+  headerFamily: null,
+  valid: true,
+  webhookId: null,
+};
+
+const toVerificationResult = (valid: boolean) =>
+  valid ? VALID_SIGNATURE : INVALID_SIGNATURE;
+
+const hasAnyStandardWebhooksHeader = (
+  headers: Readonly<Record<string, string | undefined>>,
+  prefix: "svix" | "webhook"
+) =>
+  lookupIncomingWebhookHeader(headers, `${prefix}-id`) !== undefined ||
+  lookupIncomingWebhookHeader(headers, `${prefix}-timestamp`) !== undefined ||
+  lookupIncomingWebhookHeader(headers, `${prefix}-signature`) !== undefined;
+
 const readStandardWebhooksHeaderSet = (
   headers: Readonly<Record<string, string | undefined>>,
   prefix: "svix" | "webhook"
@@ -389,19 +418,35 @@ const readStandardWebhooksHeaderSet = (
     return null;
   }
 
-  return { signatureHeader, timestampRaw, webhookId };
+  return { prefix, signatureHeader, timestampRaw, webhookId };
 };
 
 const verifyStandardWebhooks = (context: SignatureCheckContext) => {
-  const headerSet =
-    readStandardWebhooksHeaderSet(context.headers, "webhook") ??
-    readStandardWebhooksHeaderSet(context.headers, "svix");
+  const hasWebhook = hasAnyStandardWebhooksHeader(context.headers, "webhook");
+  const hasSvix = hasAnyStandardWebhooksHeader(context.headers, "svix");
 
-  if (headerSet === null || !INTEGER_PATTERN.test(headerSet.timestampRaw)) {
-    return Effect.succeed(false);
+  if (hasWebhook && hasSvix) {
+    return Effect.succeed(INVALID_SIGNATURE);
   }
 
-  const { signatureHeader, timestampRaw, webhookId } = headerSet;
+  let selectedPrefix: "svix" | "webhook" | null = null;
+
+  if (hasWebhook) {
+    selectedPrefix = "webhook";
+  } else if (hasSvix) {
+    selectedPrefix = "svix";
+  }
+
+  const headerSet =
+    selectedPrefix === null
+      ? null
+      : readStandardWebhooksHeaderSet(context.headers, selectedPrefix);
+
+  if (headerSet === null || !INTEGER_PATTERN.test(headerSet.timestampRaw)) {
+    return Effect.succeed(INVALID_SIGNATURE);
+  }
+
+  const { prefix, signatureHeader, timestampRaw, webhookId } = headerSet;
 
   const timestampSeconds = Number(timestampRaw);
 
@@ -409,19 +454,19 @@ const verifyStandardWebhooks = (context: SignatureCheckContext) => {
     !Number.isSafeInteger(timestampSeconds) ||
     !isWithinReplayWindow(context.now, timestampSeconds)
   ) {
-    return Effect.succeed(false);
+    return Effect.succeed(INVALID_SIGNATURE);
   }
 
   const keyBytes = decodeStandardWebhooksSecretBytes(context.secret);
 
   if (keyBytes === null) {
-    return Effect.succeed(false);
+    return Effect.succeed(INVALID_SIGNATURE);
   }
 
   const tags = parseStandardWebhooksSignatures(signatureHeader);
 
   if (tags.length === 0) {
-    return Effect.succeed(false);
+    return Effect.succeed(INVALID_SIGNATURE);
   }
 
   const signedPayload = `${webhookId}.${timestampRaw}.${context.rawBody}`;
@@ -437,7 +482,15 @@ const verifyStandardWebhooks = (context: SignatureCheckContext) => {
       }
     }
 
-    return matched;
+    if (!matched) {
+      return INVALID_SIGNATURE;
+    }
+
+    return {
+      headerFamily: prefix,
+      valid: true,
+      webhookId,
+    } satisfies IncomingWebhookSignatureVerification;
   });
 };
 
@@ -552,26 +605,34 @@ const verifySharedSecret = (context: SignatureCheckContext) => {
   return verifySharedSecretSha256(context.secret, provided);
 };
 
+const wrapBooleanVerifier =
+  (verifier: (context: SignatureCheckContext) => Effect.Effect<boolean>) =>
+  (context: SignatureCheckContext) =>
+    verifier(context).pipe(Effect.map(toVerificationResult));
+
 const VERIFIERS_BY_MODE: Record<
   IncomingWebhookAuthMode,
-  (context: SignatureCheckContext) => Effect.Effect<boolean>
+  (
+    context: SignatureCheckContext
+  ) => Effect.Effect<IncomingWebhookSignatureVerification>
 > = {
-  "hmac-calcom": verifyCalcom,
-  "hmac-calendly": verifyCalendly,
-  "hmac-custom": verifyCustomHmac,
-  "hmac-paddle": verifyPaddle,
-  "hmac-stripe": verifyStripe,
-  "hmac-tally": verifyTally,
-  "hmac-typeform": verifyTypeform,
-  "shared-secret": verifySharedSecret,
+  "hmac-calcom": wrapBooleanVerifier(verifyCalcom),
+  "hmac-calendly": wrapBooleanVerifier(verifyCalendly),
+  "hmac-custom": wrapBooleanVerifier(verifyCustomHmac),
+  "hmac-paddle": wrapBooleanVerifier(verifyPaddle),
+  "hmac-stripe": wrapBooleanVerifier(verifyStripe),
+  "hmac-tally": wrapBooleanVerifier(verifyTally),
+  "hmac-typeform": wrapBooleanVerifier(verifyTypeform),
+  "shared-secret": wrapBooleanVerifier(verifySharedSecret),
   "standard-webhooks": verifyStandardWebhooks,
 };
 
 /**
  * Verifies an Incoming Webhook request's signature or shared secret in constant
- * time using HMAC-SHA256 across all 9 supported authentication modes.
+ * time using HMAC-SHA256 across all 9 supported authentication modes, returning
+ * the authenticated header family and message ID for `standard-webhooks`.
  */
-export const verifyIncomingWebhookSignature = (input: {
+export const verifyIncomingWebhookRequest = (input: {
   readonly authHeader: string | null;
   readonly authMode: IncomingWebhookAuthMode;
   readonly headers: Readonly<Record<string, string | undefined>>;
@@ -586,6 +647,22 @@ export const verifyIncomingWebhookSignature = (input: {
     rawBody: input.rawBody,
     secret: input.secret,
   });
+
+/**
+ * Verifies an Incoming Webhook request's signature or shared secret in constant
+ * time using HMAC-SHA256 across all 9 supported authentication modes.
+ */
+export const verifyIncomingWebhookSignature = (input: {
+  readonly authHeader: string | null;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly now: DateTime.Utc;
+  readonly rawBody: string;
+  readonly secret: Redacted.Redacted<string>;
+}) =>
+  verifyIncomingWebhookRequest(input).pipe(
+    Effect.map((result) => result.valid)
+  );
 
 /**
  * Strips authentication, signature, token, key, and cookie headers before

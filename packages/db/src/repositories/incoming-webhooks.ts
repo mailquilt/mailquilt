@@ -13,6 +13,7 @@ import type {
 import {
   ContactFieldTypeSchema,
   ContactIdSchema,
+  hasNoAuthHeaderConflict,
   INCOMING_WEBHOOK_DEDUP_TTL_DAYS,
   INCOMING_WEBHOOK_SAMPLE_TTL_HOURS,
   IncomingWebhookAuthModeSchema,
@@ -25,6 +26,7 @@ import {
   isValidIsoDate,
   ListNotFound,
   MAX_INCOMING_WEBHOOK_DELIVERIES,
+  MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH,
   MAX_INCOMING_WEBHOOK_SAMPLES,
   MAX_TAGS_PER_CONTACT,
   MAX_TAGS_PER_ORGANIZATION,
@@ -90,6 +92,8 @@ const PRUNE_BATCH_SIZE = 5000;
 const MAX_PRUNE_CHUNKS_PER_RUN = 200;
 
 const LAST_RECEIVED_THROTTLE_SECONDS = 60;
+
+const MAX_CONTACT_RESOLUTION_ATTEMPTS = 3;
 
 const SECRET_CACHE_TTL_MS = 15_000;
 
@@ -890,6 +894,11 @@ export const IncomingWebhooksLive = Layer.effect(
           return yield* db
             .transaction(() =>
               Effect.gen(function* applyInsideTransaction() {
+                yield* lockOrganizationForDynamicTag(
+                  organization,
+                  input.dynamicTagName
+                );
+
                 if (deduplicationId !== null) {
                   const { rows: claimed } = yield* db
                     .execute<{ readonly deduplication_id: string }>(sql`
@@ -948,102 +957,117 @@ export const IncomingWebhooksLive = Layer.effect(
                   }
                 }
 
-                yield* lockOrganizationForDynamicTag(
+                let contact:
+                  | { readonly id: string; readonly optedOutAt: Date | null }
+                  | undefined;
+
+                for (
+                  let attempt = 0;
+                  attempt < MAX_CONTACT_RESOLUTION_ATTEMPTS &&
+                  contact === undefined;
+                  attempt += 1
+                ) {
+                  const candidateContactId = yield* withRandom(newContactId);
+
+                  yield* db
+                    .insert(contacts)
+                    .values({
+                      email: input.email,
+                      id: candidateContactId,
+                      organizationId: organization,
+                    })
+                    .onConflictDoNothing()
+                    .pipe(Effect.orDie);
+
+                  const [found] = yield* db
+                    .select({
+                      id: contacts.id,
+                      optedOutAt: contacts.optedOutAt,
+                    })
+                    .from(contacts)
+                    .where(
+                      and(
+                        eq(contacts.organizationId, organization),
+                        sql`lower(${contacts.email}) = lower(${input.email})`
+                      )
+                    )
+                    .for("no key update")
+                    .pipe(Effect.orDie);
+
+                  contact = found;
+                }
+
+                if (contact === undefined) {
+                  return yield* Effect.die(
+                    new Error(
+                      "Incoming webhook contact could not be resolved after concurrent deletes"
+                    )
+                  );
+                }
+
+                const changedFields = yield* upsertContactFields(
                   organization,
+                  contact.id,
+                  input.customFields
+                );
+
+                const joinedListId = yield* subscribeContactToMappedList({
+                  contactId: contact.id,
+                  email: input.email,
+                  listId: input.listId,
+                  onPending: input.onPending,
+                  optedOutAt: contact.optedOutAt,
+                  organization,
+                });
+
+                const addedTagIds = yield* attachMappedTags(
+                  organization,
+                  contact.id,
+                  input.tagIds,
                   input.dynamicTagName
                 );
 
-                const candidateContactId = yield* withRandom(newContactId);
+                let recordedEvent: AppliedIncomingWebhookOutcome["event"] =
+                  null;
 
-                yield* db
-                  .insert(contacts)
-                  .values({
-                    email: input.email,
-                    id: candidateContactId,
-                    organizationId: organization,
-                  })
-                  .onConflictDoNothing()
-                  .pipe(Effect.orDie);
+                if (input.event !== null) {
+                  const eventId = yield* withRandom(newEventId);
 
-                const [contact] = yield* db
-                  .select({
-                    id: contacts.id,
-                    optedOutAt: contacts.optedOutAt,
-                  })
-                  .from(contacts)
-                  .where(
-                    and(
-                      eq(contacts.organizationId, organization),
-                      sql`lower(${contacts.email}) = lower(${input.email})`
-                    )
-                  )
-                  .for("no key update")
-                  .pipe(Effect.orDie);
-
-                let outcome: AppliedIncomingWebhookOutcome | null = null;
-
-                if (contact !== undefined) {
-                  const changedFields = yield* upsertContactFields(
-                    organization,
-                    contact.id,
-                    input.customFields
-                  );
-
-                  const joinedListId = yield* subscribeContactToMappedList({
-                    contactId: contact.id,
-                    email: input.email,
-                    listId: input.listId,
-                    onPending: input.onPending,
-                    optedOutAt: contact.optedOutAt,
-                    organization,
-                  });
-
-                  const addedTagIds = yield* attachMappedTags(
-                    organization,
-                    contact.id,
-                    input.tagIds,
-                    input.dynamicTagName
-                  );
-
-                  let recordedEvent: AppliedIncomingWebhookOutcome["event"] =
-                    null;
-
-                  if (input.event !== null) {
-                    const eventId = yield* withRandom(newEventId);
-
-                    yield* db
-                      .insert(contactEvents)
-                      .values({
-                        contactId: contact.id,
-                        id: eventId,
-                        name: input.event.name,
-                        organizationId: organization,
-                        properties: input.event.properties,
-                        source: "incoming-webhook",
-                      })
-                      .pipe(Effect.orDie);
-
-                    recordedEvent = {
+                  yield* db
+                    .insert(contactEvents)
+                    .values({
+                      contactId: contact.id,
                       id: eventId,
                       name: input.event.name,
+                      organizationId: organization,
                       properties: input.event.properties,
-                    };
-                  }
+                      source: "incoming-webhook",
+                    })
+                    .pipe(Effect.orDie);
 
-                  outcome = {
-                    addedTagIds,
-                    changedFields,
-                    contactId: ContactIdSchema.make(contact.id),
-                    event: recordedEvent,
-                    joinedListId,
+                  recordedEvent = {
+                    id: eventId,
+                    name: input.event.name,
+                    properties: input.event.properties,
                   };
                 }
+
+                const outcome: AppliedIncomingWebhookOutcome = {
+                  addedTagIds,
+                  changedFields,
+                  contactId: ContactIdSchema.make(contact.id),
+                  event: recordedEvent,
+                  joinedListId,
+                };
 
                 if (input.delivery !== undefined && deliveryId !== undefined) {
                   yield* db
                     .insert(incomingWebhookDeliveries)
                     .values({
-                      detail: input.delivery.detail,
+                      detail: input.delivery.detail.slice(
+                        0,
+                        MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH
+                      ),
                       httpStatus: input.delivery.httpStatus,
                       id: deliveryId,
                       organizationId: organization,
@@ -1482,7 +1506,10 @@ export const IncomingWebhooksLive = Layer.effect(
           yield* db
             .insert(incomingWebhookDeliveries)
             .values({
-              detail: input.detail,
+              detail: input.detail.slice(
+                0,
+                MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH
+              ),
               httpStatus: input.httpStatus,
               id: deliveryId,
               organizationId: organization,
@@ -1730,6 +1757,15 @@ export const IncomingWebhooksLive = Layer.effect(
                   changes.authHeader,
                   existing.authHeader
                 );
+
+                if (
+                  !hasNoAuthHeaderConflict({
+                    authHeader: nextAuthHeader,
+                    mapping: nextMapping,
+                  })
+                ) {
+                  return yield* new IncomingWebhookMappingRequired();
+                }
 
                 const [updated] = yield* db
                   .update(incomingWebhooks)

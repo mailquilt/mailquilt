@@ -660,5 +660,145 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           );
         })
     );
+
+    test.effect(
+      "rejects two-step partial webhook updates that introduce an authHeader collision with eventRouting or deduplication headers",
+      () =>
+        Effect.gen(function* verifyPartialUpdateHeaderConflict() {
+          const { repos } = yield* setupDatabase;
+
+          yield* Effect.gen(function* testBothOrders() {
+            const webhooks = yield* IncomingWebhooks;
+
+            const authFirst = yield* webhooks.create({
+              authHeader: "X-Vendor-Check",
+              authMode: "hmac-custom",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                emailPath: "email",
+              },
+              name: "Auth First Hook",
+              secret: Redacted.make("secret-auth-first"),
+            });
+
+            const dedupConflict = yield* webhooks
+              .update(authFirst.id, {
+                mapping: {
+                  ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                  deduplication: {
+                    header: "x-vendor-check",
+                    source: "header",
+                  },
+                  emailPath: "email",
+                },
+              })
+              .pipe(Effect.flip);
+
+            assert.strictEqual(
+              dedupConflict._tag,
+              "IncomingWebhookMappingRequired"
+            );
+
+            const reloadedAuthFirst = yield* webhooks.get(authFirst.id);
+            assert.isNull(reloadedAuthFirst.mapping.deduplication);
+
+            const mappingFirst = yield* webhooks.create({
+              authHeader: null,
+              authMode: "hmac-custom",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                emailPath: "email",
+                eventRouting: {
+                  header: "X-Vendor-Event",
+                  properties: {},
+                  rules: [],
+                  source: "header",
+                },
+              },
+              name: "Mapping First Hook",
+              secret: Redacted.make("secret-mapping-first"),
+            });
+
+            const authConflict = yield* webhooks
+              .update(mappingFirst.id, { authHeader: "x-vendor-event" })
+              .pipe(Effect.flip);
+
+            assert.strictEqual(
+              authConflict._tag,
+              "IncomingWebhookMappingRequired"
+            );
+
+            const reloadedMappingFirst = yield* webhooks.get(mappingFirst.id);
+            assert.isNull(reloadedMappingFirst.authHeader);
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+        })
+    );
+
+    test.effect(
+      "clamps overlong delivery details to 240 characters so listDeliveries stays decodable",
+      () =>
+        Effect.gen(function* verifyDeliveryDetailClamping() {
+          const { repos } = yield* setupDatabase;
+
+          yield* Effect.gen(function* checkClamping() {
+            const webhooks = yield* IncomingWebhooks;
+
+            const hook = yield* webhooks.create({
+              authHeader: null,
+              authMode: "shared-secret",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                emailPath: "email",
+              },
+              name: "Clamped Delivery Hook",
+              secret: Redacted.make("secret-clamp"),
+            });
+
+            yield* webhooks.recordDelivery({
+              detail: "d".repeat(320),
+              httpStatus: 200,
+              outcome: "ignored",
+              webhookId: hook.id,
+            });
+
+            yield* webhooks.applyMapping({
+              customFields: {},
+              delivery: {
+                detail: "a".repeat(320),
+                httpStatus: 200,
+                outcome: "processed",
+              },
+              dynamicTagName: null,
+              email: "clamp@example.com",
+              event: null,
+              listId: null,
+              onPending: () => Effect.void,
+              tagIds: [],
+              webhookId: hook.id,
+            });
+
+            const deliveries = yield* webhooks.listDeliveries(hook.id);
+            assert.strictEqual(deliveries.length, 2);
+
+            for (const entry of deliveries) {
+              assert.strictEqual(entry.detail.length, 240);
+            }
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+        })
+    );
   }
 );
