@@ -14430,6 +14430,23 @@
               }
             }
           },
+          "400": {
+            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AbTestAudienceTooSmallEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AbTestClickTrackingRequiredEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "401": {
             "description": "SignInRequired",
             "content": {
@@ -30494,6 +30511,108 @@
                       }
                     ]
                   },
+                  "abTest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "axis": {
+                            "type": "string",
+                            "enum": ["subject_preheader", "content"]
+                          },
+                          "evaluationWindowHours": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 24
+                          },
+                          "samplePercent": {
+                            "type": "integer",
+                            "minimum": 10,
+                            "maximum": 50
+                          },
+                          "variants": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "document": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "format": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": ["visual", "html", "markdown"]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "html": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "enum": ["A", "B", "C"]
+                                },
+                                "markdown": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "preheader": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "subject": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["id", "subject"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "winningMetric": {
+                            "type": "string",
+                            "enum": ["verified_human_ctr", "manual"]
+                          }
+                        },
+                        "required": ["axis", "variants"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "trackOpens": {
                     "type": "boolean"
                   },
@@ -31332,6 +31451,108 @@
                           }
                         },
                         "required": ["preset"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "abTest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "axis": {
+                            "type": "string",
+                            "enum": ["subject_preheader", "content"]
+                          },
+                          "evaluationWindowHours": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 24
+                          },
+                          "samplePercent": {
+                            "type": "integer",
+                            "minimum": 10,
+                            "maximum": 50
+                          },
+                          "variants": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "document": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "format": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": ["visual", "html", "markdown"]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "html": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "enum": ["A", "B", "C"]
+                                },
+                                "markdown": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "preheader": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "subject": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["id", "subject"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "winningMetric": {
+                            "type": "string",
+                            "enum": ["verified_human_ctr", "manual"]
+                          }
+                        },
+                        "required": ["axis", "variants"],
                         "additionalProperties": false
                       },
                       {
@@ -32198,6 +32419,23 @@
               }
             }
           },
+          "400": {
+            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AbTestAudienceTooSmallEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AbTestClickTrackingRequiredEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "401": {
             "description": "SignInRequired",
             "content": {
@@ -32381,6 +32619,23 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CampaignEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AbTestAudienceTooSmallEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AbTestClickTrackingRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -33156,6 +33411,194 @@
         "description": "Permanently cancels a preparing, sending, or paused Campaign; preparation halts and unsent recipients are left unsent.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
+    "/api/organizations/{organizationId}/campaigns/{campaignId}/ab-winner": {
+      "post": {
+        "tags": ["campaigns"],
+        "operationId": "campaigns.pickAbWinner",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "campaignId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Campaign identifier (`cmp_…`).",
+            "example": "cmp_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CampaignNotAbTest | CampaignAbVariantNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CampaignNotAbTestEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignAbVariantNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | CampaignNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CampaignNotSending | CampaignAbWinnerAlreadySelected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CampaignNotSendingEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignAbWinnerAlreadySelectedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "variantId": {
+                    "type": "string",
+                    "enum": ["A", "B", "C"]
+                  }
+                },
+                "required": ["variantId"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Pick A/B test winner",
+        "description": "Manually locks the winning variant for a sending A/B test Campaign and immediately releases holdout delivery.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+      }
+    },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/preview": {
       "post": {
         "tags": ["campaigns"],
@@ -33348,6 +33791,10 @@
                   },
                   "subject": {
                     "type": "string"
+                  },
+                  "variantId": {
+                    "type": "string",
+                    "enum": ["A", "B", "C"]
                   }
                 },
                 "additionalProperties": false
@@ -33529,6 +33976,10 @@
                   },
                   "trackOpens": {
                     "type": "boolean"
+                  },
+                  "variantId": {
+                    "type": "string",
+                    "enum": ["A", "B", "C"]
                   }
                 },
                 "additionalProperties": false
@@ -33780,6 +34231,10 @@
                   },
                   "to": {
                     "type": "string"
+                  },
+                  "variantId": {
+                    "type": "string",
+                    "enum": ["A", "B", "C"]
                   }
                 },
                 "additionalProperties": false
@@ -44954,6 +45409,26 @@
               }
             ]
           },
+          "abTest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignAbTestEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "abState": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignAbStateEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trackOpens": {
             "type": "boolean"
           },
@@ -45144,6 +45619,7 @@
                         "enum": [
                           "no-provider-connection",
                           "no-subscribed-contacts",
+                          "ab-test-audience-too-small",
                           "no-sending-domain",
                           "sending-domain-not-ready",
                           "organization-suspended",
@@ -45236,6 +45712,8 @@
           "warmupDaySentCount",
           "warmupNextSliceAt",
           "warmupCurrentDayLimit",
+          "abTest",
+          "abState",
           "trackOpens",
           "trackClicks",
           "format",
@@ -45257,6 +45735,198 @@
         ],
         "additionalProperties": false,
         "description": "Full Campaign record including subject, content, audience Lists and Segments, schedule, and delivery state."
+      },
+      "CampaignAbStateEncoded": {
+        "type": "object",
+        "properties": {
+          "evaluationAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdoutCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "testing",
+              "awaiting_winner",
+              "sending_holdout",
+              "completed",
+              "halted"
+            ]
+          },
+          "testCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "winnerSelectedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winnerSelectedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["auto", "manual"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winnerVariantId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["A", "B", "C"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "evaluationAt",
+          "holdoutCount",
+          "phase",
+          "testCount",
+          "winnerSelectedAt",
+          "winnerSelectedBy",
+          "winnerVariantId"
+        ],
+        "additionalProperties": false,
+        "description": "Campaign Ab State schema."
+      },
+      "CampaignAbTestEncoded": {
+        "type": "object",
+        "properties": {
+          "axis": {
+            "type": "string",
+            "enum": ["subject_preheader", "content"]
+          },
+          "evaluationWindowHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "samplePercent": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 50
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignAbVariantEncoded"
+            }
+          },
+          "winningMetric": {
+            "type": "string",
+            "enum": ["verified_human_ctr", "manual"]
+          }
+        },
+        "required": [
+          "axis",
+          "evaluationWindowHours",
+          "samplePercent",
+          "variants",
+          "winningMetric"
+        ],
+        "additionalProperties": false,
+        "description": "Campaign Ab Test schema."
+      },
+      "CampaignAbVariantEncoded": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["visual", "html", "markdown"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "html": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "enum": ["A", "B", "C"]
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "format",
+          "html",
+          "id",
+          "markdown",
+          "preheader",
+          "subject"
+        ],
+        "additionalProperties": false,
+        "description": "Campaign Ab Variant schema."
       },
       "CampaignWarmupRampEncoded": {
         "type": "object",
@@ -49491,6 +50161,42 @@
         "additionalProperties": false,
         "description": "Rendered Campaign subject, HTML, and plain-text output with merge tags and required footer applied."
       },
+      "CampaignAbVariantNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CampaignAbVariantNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Campaign Ab Variant does not exist in this scope."
+      },
+      "CampaignNotAbTestEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CampaignNotAbTest"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Campaign Not Ab Test schema."
+      },
+      "CampaignAbWinnerAlreadySelectedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CampaignAbWinnerAlreadySelected"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Campaign Ab Winner Already Selected schema."
+      },
       "CampaignNotSendingEncoded": {
         "type": "object",
         "properties": {
@@ -49514,6 +50220,40 @@
         "required": ["_tag"],
         "additionalProperties": false,
         "description": "Campaign Not Draft schema."
+      },
+      "AbTestClickTrackingRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["AbTestClickTrackingRequired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Ab Test Click Tracking Required schema."
+      },
+      "AbTestAudienceTooSmallEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["AbTestAudienceTooSmall"]
+          },
+          "actualRecipients": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "minimumRecipients": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["_tag", "actualRecipients", "minimumRecipients"],
+        "additionalProperties": false,
+        "description": "Ab Test Audience Too Small schema."
       },
       "NoSubscribedContactsEncoded": {
         "type": "object",
@@ -49763,6 +50503,16 @@
             "items": {
               "$ref": "#/components/schemas/CampaignIspBreakdownEncoded"
             }
+          },
+          "abTest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignAbReportEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -49782,10 +50532,277 @@
           "feedbackTracked",
           "opensInflatedByPrivacyProtection",
           "links",
-          "ispBreakdown"
+          "ispBreakdown",
+          "abTest"
         ],
         "additionalProperties": false,
         "description": "Aggregate delivery, engagement, privacy-protection open flag, per-mailbox-provider (`ispBreakdown`) deliverability metrics, and per-link click totals for a Campaign."
+      },
+      "CampaignAbReportEncoded": {
+        "type": "object",
+        "properties": {
+          "axis": {
+            "type": "string",
+            "enum": ["subject_preheader", "content"]
+          },
+          "evaluationAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluationWindowHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "holdout": {
+            "$ref": "#/components/schemas/CampaignAbHoldoutReportEncoded"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "testing",
+              "awaiting_winner",
+              "sending_holdout",
+              "completed",
+              "halted"
+            ]
+          },
+          "samplePercent": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 50
+          },
+          "testCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignAbVariantReportEncoded"
+            }
+          },
+          "winnerSelectedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winnerSelectedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["auto", "manual"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winnerVariantId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["A", "B", "C"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winningMetric": {
+            "type": "string",
+            "enum": ["verified_human_ctr", "manual"]
+          }
+        },
+        "required": [
+          "axis",
+          "evaluationAt",
+          "evaluationWindowHours",
+          "holdout",
+          "phase",
+          "samplePercent",
+          "testCount",
+          "variants",
+          "winnerSelectedAt",
+          "winnerSelectedBy",
+          "winnerVariantId",
+          "winningMetric"
+        ],
+        "additionalProperties": false,
+        "description": "Campaign Ab Report schema."
+      },
+      "CampaignAbVariantReportEncoded": {
+        "type": "object",
+        "properties": {
+          "bounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "complained": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "delivered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "hardBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "humanClicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rawClicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "softBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "subject": {
+            "type": "string"
+          },
+          "unsubscribed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "variantId": {
+            "type": "string",
+            "enum": ["A", "B", "C"]
+          },
+          "verifiedHumanCtr": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bounced",
+          "complained",
+          "delivered",
+          "failed",
+          "hardBounced",
+          "humanClicked",
+          "rawClicked",
+          "sent",
+          "softBounced",
+          "subject",
+          "unsubscribed",
+          "variantId",
+          "verifiedHumanCtr"
+        ],
+        "additionalProperties": false,
+        "description": "Campaign Ab Variant Report schema."
+      },
+      "CampaignAbHoldoutReportEncoded": {
+        "type": "object",
+        "properties": {
+          "bounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "complained": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "delivered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "hardBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "humanClicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rawClicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "softBounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unsubscribed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "verifiedHumanCtr": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bounced",
+          "complained",
+          "delivered",
+          "failed",
+          "hardBounced",
+          "humanClicked",
+          "rawClicked",
+          "sent",
+          "softBounced",
+          "total",
+          "unsubscribed",
+          "verifiedHumanCtr"
+        ],
+        "additionalProperties": false,
+        "description": "Campaign Ab Holdout Report schema."
       },
       "CampaignIspBreakdownEncoded": {
         "type": "object",
@@ -49952,6 +50969,7 @@
                             "enum": [
                               "no-provider-connection",
                               "no-subscribed-contacts",
+                              "ab-test-audience-too-small",
                               "no-sending-domain",
                               "sending-domain-not-ready",
                               "organization-suspended",
@@ -50239,6 +51257,26 @@
               }
             ]
           },
+          "abTest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignAbTestSummaryEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "abState": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignAbStateEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trackOpens": {
             "type": "boolean"
           },
@@ -50429,6 +51467,7 @@
                         "enum": [
                           "no-provider-connection",
                           "no-subscribed-contacts",
+                          "ab-test-audience-too-small",
                           "no-sending-domain",
                           "sending-domain-not-ready",
                           "organization-suspended",
@@ -50496,6 +51535,8 @@
           "warmupDaySentCount",
           "warmupNextSliceAt",
           "warmupCurrentDayLimit",
+          "abTest",
+          "abState",
           "trackOpens",
           "trackClicks",
           "format",
@@ -50514,6 +51555,69 @@
         ],
         "additionalProperties": false,
         "description": "Summary view of a Campaign returned in paginated list responses."
+      },
+      "CampaignAbTestSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "axis": {
+            "type": "string",
+            "enum": ["subject_preheader", "content"]
+          },
+          "evaluationWindowHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "samplePercent": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 50
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignAbVariantSummaryEncoded"
+            }
+          },
+          "winningMetric": {
+            "type": "string",
+            "enum": ["verified_human_ctr", "manual"]
+          }
+        },
+        "required": [
+          "axis",
+          "evaluationWindowHours",
+          "samplePercent",
+          "variants",
+          "winningMetric"
+        ],
+        "additionalProperties": false,
+        "description": "Campaign Ab Test Summary schema."
+      },
+      "CampaignAbVariantSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": ["A", "B", "C"]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "preheader", "subject"],
+        "additionalProperties": false,
+        "description": "Campaign Ab Variant Summary schema."
       },
       "InsufficientRoleEncoded": {
         "type": "object",

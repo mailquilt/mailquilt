@@ -12,6 +12,7 @@ import {
   getCampaignReport,
   listCampaigns,
   pauseCampaign,
+  pickCampaignAbWinner,
   preflightCampaign,
   previewCampaign,
   resumeCampaign,
@@ -170,6 +171,14 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("cancel", ({ params }) =>
         cancelCampaign(params.campaignId).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("pickAbWinner", ({ params, payload }) =>
+        pickCampaignAbWinner(params.campaignId, payload).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",

@@ -3,6 +3,7 @@ import { Context, Effect, Schema } from "effect";
 import { AdvanceAutomationRun } from "../automations/advance-automation-run.ts";
 import {
   AdvanceCampaignWarmup,
+  EvaluateCampaignAbTest,
   EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,
@@ -29,6 +30,7 @@ export const QueueMessageSchema = Schema.Union([
   AdvanceAutomationRun,
   AdvanceCampaignWarmup,
   DeliverOutboundWebhook,
+  EvaluateCampaignAbTest,
   EvaluateCampaignSample,
   PollSesAccountHealth,
   PollSmtpBounceMailbox,

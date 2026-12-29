@@ -1,0 +1,707 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d80acf4b-8803-4e03-b645-6a04acc48ca3",
+  "prevIds": ["d19aa6da-699c-49b9-b0f3-a5f96aaddf3a"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "ab_phase"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.ab_phase",
+        "n|col|public.campaign_recipients.ab_phase",
+        "e|col|public.campaign_recipients.ab_phase"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "ab_variant_id"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.ab_variant_id",
+        "n|col|public.campaign_recipients.ab_variant_id",
+        "e|col|public.campaign_recipients.ab_variant_id"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "ab_test_json"],
+      "writes": [
+        "s|col|public.campaigns.ab_test_json",
+        "n|col|public.campaigns.ab_test_json",
+        "e|col|public.campaigns.ab_test_json"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "ab_variant_content_json"
+      ],
+      "writes": [
+        "s|col|public.campaigns.ab_variant_content_json",
+        "n|col|public.campaigns.ab_variant_content_json",
+        "e|col|public.campaigns.ab_variant_content_json"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "ab_test_count"],
+      "writes": [
+        "s|col|public.campaigns.ab_test_count",
+        "n|col|public.campaigns.ab_test_count",
+        "e|col|public.campaigns.ab_test_count"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "ab_holdout_count"],
+      "writes": [
+        "s|col|public.campaigns.ab_holdout_count",
+        "n|col|public.campaigns.ab_holdout_count",
+        "e|col|public.campaigns.ab_holdout_count"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "ab_evaluate_at"],
+      "writes": [
+        "s|col|public.campaigns.ab_evaluate_at",
+        "n|col|public.campaigns.ab_evaluate_at",
+        "e|col|public.campaigns.ab_evaluate_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "ab_winner_variant_id"
+      ],
+      "writes": [
+        "s|col|public.campaigns.ab_winner_variant_id",
+        "n|col|public.campaigns.ab_winner_variant_id",
+        "e|col|public.campaigns.ab_winner_variant_id"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "ab_winner_selected_by"
+      ],
+      "writes": [
+        "s|col|public.campaigns.ab_winner_selected_by",
+        "n|col|public.campaigns.ab_winner_selected_by",
+        "e|col|public.campaigns.ab_winner_selected_by"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "ab_winner_selected_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.ab_winner_selected_at",
+        "n|col|public.campaigns.ab_winner_selected_at",
+        "e|col|public.campaigns.ab_winner_selected_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "ab_summary_json"],
+      "writes": [
+        "s|col|public.campaigns.ab_summary_json",
+        "n|col|public.campaigns.ab_summary_json",
+        "e|col|public.campaigns.ab_summary_json"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_org_campaign_ab_test_active_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_org_campaign_ab_test_active_idx",
+        "n|idx|public.campaign_recipients_org_campaign_ab_test_active_idx",
+        "e|idx|public.campaign_recipients_org_campaign_ab_test_active_idx",
+        "n|rel|public.campaign_recipients_org_campaign_ab_test_active_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.campaign_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaign_recipients"],
+      "writes": [
+        "s|ck|public.campaign_recipients.campaign_recipients_ab_phase_check",
+        "n|ck|public.campaign_recipients.campaign_recipients_ab_phase_check",
+        "e|ck|public.campaign_recipients.campaign_recipients_ab_phase_check",
+        "n|con|public.campaign_recipients.campaign_recipients_ab_phase_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.ab_phase"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaign_recipients"],
+      "writes": [
+        "s|ck|public.campaign_recipients.campaign_recipients_ab_variant_id_check",
+        "n|ck|public.campaign_recipients.campaign_recipients_ab_variant_id_check",
+        "e|ck|public.campaign_recipients.campaign_recipients_ab_variant_id_check",
+        "n|con|public.campaign_recipients.campaign_recipients_ab_variant_id_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.ab_variant_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaign_recipients"],
+      "writes": [
+        "s|ck|public.campaign_recipients.campaign_recipients_ab_pair_check",
+        "n|ck|public.campaign_recipients.campaign_recipients_ab_pair_check",
+        "e|ck|public.campaign_recipients.campaign_recipients_ab_pair_check",
+        "n|con|public.campaign_recipients.campaign_recipients_ab_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.ab_phase",
+        "n|col|public.campaign_recipients.ab_variant_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_test_json_check",
+        "n|ck|public.campaigns.campaigns_ab_test_json_check",
+        "e|ck|public.campaigns.campaigns_ab_test_json_check",
+        "n|con|public.campaigns.campaigns_ab_test_json_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_test_json"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_variant_content_json_check",
+        "n|ck|public.campaigns.campaigns_ab_variant_content_json_check",
+        "e|ck|public.campaigns.campaigns_ab_variant_content_json_check",
+        "n|con|public.campaigns.campaigns_ab_variant_content_json_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_variant_content_json",
+        "n|col|public.campaigns.ab_test_json"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_summary_json_check",
+        "n|ck|public.campaigns.campaigns_ab_summary_json_check",
+        "e|ck|public.campaigns.campaigns_ab_summary_json_check",
+        "n|con|public.campaigns.campaigns_ab_summary_json_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_summary_json",
+        "n|col|public.campaigns.ab_test_json"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_mutual_exclusion_check",
+        "n|ck|public.campaigns.campaigns_ab_mutual_exclusion_check",
+        "e|ck|public.campaigns.campaigns_ab_mutual_exclusion_check",
+        "n|con|public.campaigns.campaigns_ab_mutual_exclusion_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_test_json",
+        "n|col|public.campaigns.sample_first",
+        "n|col|public.campaigns.warmup_ramp_json"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_counts_check",
+        "n|ck|public.campaigns.campaigns_ab_counts_check",
+        "e|ck|public.campaigns.campaigns_ab_counts_check",
+        "n|con|public.campaigns.campaigns_ab_counts_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_test_count",
+        "n|col|public.campaigns.ab_holdout_count"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_winner_variant_check",
+        "n|ck|public.campaigns.campaigns_ab_winner_variant_check",
+        "e|ck|public.campaigns.campaigns_ab_winner_variant_check",
+        "n|con|public.campaigns.campaigns_ab_winner_variant_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_winner_variant_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_winner_selected_by_check",
+        "n|ck|public.campaigns.campaigns_ab_winner_selected_by_check",
+        "e|ck|public.campaigns.campaigns_ab_winner_selected_by_check",
+        "n|con|public.campaigns.campaigns_ab_winner_selected_by_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_winner_selected_by"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_winner_pair_check",
+        "n|ck|public.campaigns.campaigns_ab_winner_pair_check",
+        "e|ck|public.campaigns.campaigns_ab_winner_pair_check",
+        "n|con|public.campaigns.campaigns_ab_winner_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_winner_variant_id",
+        "n|col|public.campaigns.ab_winner_selected_by",
+        "n|col|public.campaigns.ab_winner_selected_at"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_ab_state_check",
+        "n|ck|public.campaigns.campaigns_ab_state_check",
+        "e|ck|public.campaigns.campaigns_ab_state_check",
+        "n|con|public.campaigns.campaigns_ab_state_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.ab_evaluate_at",
+        "n|col|public.campaigns.ab_test_json",
+        "n|col|public.campaigns.ab_winner_variant_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_schedule_missed_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.schedule_missed",
+        "e|col|public.campaigns.schedule_missed"
+      ],
+      "sqlHash": "f493626dfcaddf77"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "ab_phase",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "ab_variant_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_test_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_variant_content_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_test_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_holdout_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_evaluate_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_winner_variant_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_winner_selected_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_winner_selected_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "ab_summary_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_org_campaign_ab_test_active_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "campaign_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"ab_phase\" = 'test' and \"status\" in ('queued', 'sending')",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_ab_phase_check",
+        "value": "\"ab_phase\" is null or \"ab_phase\" in ('test', 'holdout')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_ab_variant_id_check",
+        "value": "\"ab_variant_id\" is null or \"ab_variant_id\" in ('A', 'B', 'C')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_ab_pair_check",
+        "value": "(\"ab_phase\" = 'test' and \"ab_variant_id\" is not null) or (\"ab_phase\" = 'holdout' and \"ab_variant_id\" is null) or (\"ab_phase\" is null and \"ab_variant_id\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_test_json_check",
+        "value": "\"ab_test_json\" is null or jsonb_typeof(\"ab_test_json\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_variant_content_json_check",
+        "value": "\"ab_variant_content_json\" is null or (\"ab_test_json\" is not null and jsonb_typeof(\"ab_variant_content_json\") = 'array')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_summary_json_check",
+        "value": "\"ab_summary_json\" is null or (\"ab_test_json\" is not null and jsonb_typeof(\"ab_summary_json\") = 'object')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_mutual_exclusion_check",
+        "value": "\"ab_test_json\" is null or (not \"sample_first\" and \"warmup_ramp_json\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_counts_check",
+        "value": "\"ab_test_count\" >= 0 and \"ab_holdout_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_winner_variant_check",
+        "value": "\"ab_winner_variant_id\" is null or \"ab_winner_variant_id\" in ('A', 'B', 'C')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_winner_selected_by_check",
+        "value": "\"ab_winner_selected_by\" is null or \"ab_winner_selected_by\" in ('auto', 'manual')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_winner_pair_check",
+        "value": "(\"ab_winner_variant_id\" is null) = (\"ab_winner_selected_by\" is null) and (\"ab_winner_variant_id\" is null) = (\"ab_winner_selected_at\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_ab_state_check",
+        "value": "(\"ab_evaluate_at\" is null or \"ab_test_json\" is not null) and (\"ab_winner_variant_id\" is null or \"ab_test_json\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_schedule_missed_check\"]",
+      "set": {
+        "value": "\"schedule_missed\" in ('no-provider-connection', 'no-subscribed-contacts', 'ab-test-audience-too-small', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended', 'tracking-domain-required', 'billing-read-only', 'plan-volume-limit-reached')"
+      }
+    }
+  ]
+}

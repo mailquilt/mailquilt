@@ -47,6 +47,8 @@ const SENT_CAMPAIGN = {
   revision: 1,
   sampleEvaluateAt: null,
   sampleEvaluatedAt: null,
+  abState: null,
+  abTest: null,
   sampleFirst: false,
   sampleSize: null,
   schedule: null,

@@ -52,6 +52,8 @@ const makeCampaign = (
   publishedToArchive: false,
   recipients: { failed: 0, sent: status === "sent" ? 42 : 0, total: 42 },
   replyTo: null,
+  abState: null,
+  abTest: null,
   revision: 1,
   sampleEvaluateAt: null,
   sampleEvaluatedAt: null,

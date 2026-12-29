@@ -46,6 +46,7 @@ export const scheduledInstant = (request: typeof ScheduleRequest.Type) =>
 const MissedScheduleReasonSchema = Schema.Literals([
   "no-provider-connection",
   "no-subscribed-contacts",
+  "ab-test-audience-too-small",
   "no-sending-domain",
   "sending-domain-not-ready",
   "organization-suspended",

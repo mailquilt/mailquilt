@@ -401,6 +401,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "campaigns",
   },
+  "campaigns.pickAbWinner": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "pickAbWinner",
+    operationId: "campaigns.pickAbWinner",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/ab-winner",
+    pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "campaigns",
+  },
   "campaigns.preflight": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -1851,6 +1865,7 @@ export const TAG_OPERATIONS = {
     list: "campaigns.list",
     overview: "campaigns.overview",
     pause: "campaigns.pause",
+    pickAbWinner: "campaigns.pickAbWinner",
     preflight: "campaigns.preflight",
     preview: "campaigns.preview",
     report: "campaigns.report",
@@ -2048,6 +2063,8 @@ export interface MailquiltResources<TOptions> {
     readonly overview: OperationMethod<"campaigns.overview", TOptions>;
     /** Pause a Campaign */
     readonly pause: OperationMethod<"campaigns.pause", TOptions>;
+    /** Pick A/B test winner */
+    readonly pickAbWinner: OperationMethod<"campaigns.pickAbWinner", TOptions>;
     /** Run Campaign preflight audit */
     readonly preflight: OperationMethod<"campaigns.preflight", TOptions>;
     /** Preview a Campaign */

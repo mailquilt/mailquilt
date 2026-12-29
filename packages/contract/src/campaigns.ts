@@ -18,6 +18,7 @@ import {
   ContactSearch,
   Count,
   EmailPreflightReport,
+  PickAbWinnerInput,
   ScheduleRequest,
   TestEmailSent,
 } from "@repo/domain";
@@ -25,9 +26,14 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  AbTestAudienceTooSmallError,
+  AbTestClickTrackingRequiredError,
   ArchiveSlugTakenError,
   BillingAccountReadOnlyError,
+  CampaignAbVariantNotFoundError,
+  CampaignAbWinnerAlreadySelectedError,
   CampaignAudienceRequiredError,
+  CampaignNotAbTestError,
   CampaignNotDraftError,
   CampaignNotFoundError,
   CampaignNotSendingError,
@@ -327,6 +333,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
           CampaignNotDraftError,
           CampaignSenderRequiredError,
           CampaignAudienceRequiredError,
+          AbTestAudienceTooSmallError,
+          AbTestClickTrackingRequiredError,
           ProviderConnectionNotFoundError,
           NoSubscribedContactsError,
           PostalAddressRequiredError,
@@ -357,6 +365,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
           CampaignNotDraftError,
           CampaignSenderRequiredError,
           CampaignAudienceRequiredError,
+          AbTestAudienceTooSmallError,
+          AbTestClickTrackingRequiredError,
           ProviderConnectionNotFoundError,
           NoSubscribedContactsError,
           PostalAddressRequiredError,
@@ -449,6 +459,30 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
           CampaignNotSendingError,
         ],
         params: campaignParams,
+        success: Campaign,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "pickAbWinner",
+      "/organizations/:organizationId/campaigns/:campaignId/ab-winner",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          CampaignNotSendingError,
+          CampaignNotAbTestError,
+          CampaignAbWinnerAlreadySelectedError,
+          CampaignAbVariantNotFoundError,
+        ],
+        params: campaignParams,
+        payload: PickAbWinnerInput,
         success: Campaign,
       }
     )

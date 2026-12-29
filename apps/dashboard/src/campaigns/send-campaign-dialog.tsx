@@ -1,9 +1,12 @@
 import { Banner, LinkButton } from "@cloudflare/kumo";
 import {
+  AbTestAudienceTooSmall,
+  AbTestClickTrackingRequired,
   CampaignAudienceRequired,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignSenderRequired,
+  computeAbTestSplit,
   computeSampleSize,
   DnsLookupFailed,
   effectiveWarmupSampleSize,
@@ -30,6 +33,8 @@ import { useSendCampaign } from "./campaigns-api.ts";
 
 /** Why the API wouldn't send it; each changes what the Campaign's page shows. */
 export type SendRefusal =
+  | "ab-clicks-required"
+  | "ab-too-small"
   | "address"
   | "already"
   | "audience"
@@ -44,6 +49,14 @@ export type SendRefusal =
 
 /** The refusal a failure to send or schedule is, if it is one. */
 export const refusalOf = (failure: Error) => {
+  if (failure instanceof AbTestAudienceTooSmall) {
+    return "ab-too-small" satisfies SendRefusal;
+  }
+
+  if (failure instanceof AbTestClickTrackingRequired) {
+    return "ab-clicks-required" satisfies SendRefusal;
+  }
+
   if (failure instanceof CampaignNotDraft) {
     return "already" satisfies SendRefusal;
   }
@@ -117,16 +130,41 @@ const contacts = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
 
 const sendDialogDescription = ({
+  abTest,
   connectionName,
   count,
   day1WarmupCap,
   sampleSize,
 }: {
+  readonly abTest: Campaign["abTest"];
   readonly connectionName: string;
   readonly count: number | undefined;
   readonly day1WarmupCap: number | null;
   readonly sampleSize: number | null;
 }) => {
+  if (abTest !== null) {
+    const windowText = `${abTest.evaluationWindowHours} ${abTest.evaluationWindowHours === 1 ? "hour" : "hours"}`;
+
+    if (count !== undefined) {
+      const split = computeAbTestSplit(
+        count,
+        abTest.samplePercent,
+        abTest.variants.length
+      );
+
+      if (split.valid) {
+        const winnerClause =
+          abTest.winningMetric === "verified_human_ctr"
+            ? `waits ${windowText}, then automatically sends the winner by verified human clicks to the remaining ${formatCount(split.holdoutCount)}`
+            : `waits for you to pick a winner before sending to the remaining ${formatCount(split.holdoutCount)}`;
+
+        return `Mailquilt sends ${formatCount(split.perVariant)} Variant A and ${formatCount(split.perVariant)} Variant B emails through ${connectionName}, ${winnerClause}.`;
+      }
+    }
+
+    return `Mailquilt sends the ${abTest.samplePercent}% A/B test split through ${connectionName}, then delivers the winning variant to the holdout audience.`;
+  }
+
   const sampleActive = sampleSize !== null && count !== undefined;
 
   const warmupMultiDay =
@@ -170,6 +208,27 @@ const SenderValue = ({ from }: { readonly from: Campaign["from"] }) => {
       <span className="text-kumo-subtle">{from.email}</span>
     </>
   );
+};
+
+const sendDialogCopyOf = (isAbTest: boolean, sampleSize: number | null) => {
+  if (isAbTest) {
+    return {
+      actionLabel: "Start A/B test",
+      dialogTitle: "Start this A/B test now?",
+    };
+  }
+
+  if (sampleSize !== null) {
+    return {
+      actionLabel: "Start sample send",
+      dialogTitle: `Send ${formatCount(sampleSize)}-contact sample first?`,
+    };
+  }
+
+  return {
+    actionLabel: "Send now",
+    dialogTitle: "Send this campaign now?",
+  };
 };
 
 /**
@@ -256,16 +315,24 @@ export const SendCampaignDialog = ({
     });
   };
 
+  const isAbTest = campaign.abTest !== null;
+
   const description = sendDialogDescription({
+    abTest: campaign.abTest,
     connectionName,
     count,
     day1WarmupCap: campaign.warmupRamp?.dailyLimits[0] ?? null,
     sampleSize,
   });
 
+  const { actionLabel, dialogTitle } = sendDialogCopyOf(
+    isAbTest,
+    sampleActive ? sampleSize : null
+  );
+
   return (
     <ActionDialog
-      actionLabel={sampleActive ? "Start sample send" : "Send now"}
+      actionLabel={actionLabel}
       busy={send.isPending}
       description={description}
       finalFocus={finalFocus}
@@ -273,11 +340,7 @@ export const SendCampaignDialog = ({
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={
-        sampleActive
-          ? `Send ${formatCount(sampleSize)}-contact sample first?`
-          : "Send this campaign now?"
-      }
+      title={dialogTitle}
     >
       <form
         className="flex flex-col gap-4"

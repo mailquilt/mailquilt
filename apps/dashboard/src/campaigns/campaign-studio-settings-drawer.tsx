@@ -2,17 +2,21 @@ import { Button, Input, LinkButton, Switch } from "@cloudflare/kumo";
 import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
   applyUtmParametersToUrl,
+  computeAbTestSplit,
   computeSampleSize,
   hasRole,
   isFeedbackCapableConnection,
   ListIdSchema,
   MAX_CAMPAIGN_LISTS,
   MAX_CAMPAIGN_SEGMENTS,
+  minimumRecipientsForAbTest,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   SegmentIdSchema,
 } from "@repo/domain";
 import type {
+  AbTestAxis,
+  AbTestWinningMetric,
   List,
   Organization,
   ProviderConnection,
@@ -23,7 +27,7 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
-import { PlusIcon, XIcon } from "../icons/icons.tsx";
+import { PlusIcon, WarningIcon, XIcon } from "../icons/icons.tsx";
 import {
   DESKTOP,
   isDesktopNow,
@@ -31,6 +35,7 @@ import {
 } from "../layout/dialog-helpers.ts";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
+import { Tabs } from "../layout/tabs.tsx";
 import { getTransactionalOnlySmtpPreset } from "../providers/smtp-presets.ts";
 import type {
   CampaignStudioDraft,
@@ -762,11 +767,15 @@ const SampleFirstControl = ({
       ? computeSampleSize(recipientCount)
       : null;
 
-  const disabled = !feedbackCapable || belowMinimum;
+  const disabled = draft.abEnabled || !feedbackCapable || belowMinimum;
   const checked = !disabled && draft.sampleFirst;
   const isAdmin = hasRole(organization.role, "admin");
 
   const statusNote = (() => {
+    if (draft.abEnabled) {
+      return null;
+    }
+
     if (!feedbackCapable) {
       if (selectedConnection === undefined) {
         return (
@@ -815,6 +824,15 @@ const SampleFirstControl = ({
     return null;
   })();
 
+  let sampleDescription =
+    "Send to 5% first (100–1,000 contacts), wait 30 minutes, and continue automatically if complaints stay under 0.08% and hard bounces under 2.0%.";
+
+  if (draft.abEnabled) {
+    sampleDescription = "Unavailable while A/B testing is turned on.";
+  } else if (sampleSize !== null) {
+    sampleDescription = `Send to ${formatCount(sampleSize)} contacts first, wait 30 minutes, and continue automatically if complaints stay under 0.08% and hard bounces under 2.0%.`;
+  }
+
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
@@ -826,9 +844,7 @@ const SampleFirstControl = ({
           Sample-first sending
         </label>
         <p className="mt-0.5 text-xs leading-snug text-pretty text-kumo-subtle">
-          {sampleSize === null
-            ? "Send to 5% first (100–1,000 contacts), wait 30 minutes, and continue automatically if complaints stay under 0.08% and hard bounces under 2.0%."
-            : `Send to ${formatCount(sampleSize)} contacts first, wait 30 minutes, and continue automatically if complaints stay under 0.08% and hard bounces under 2.0%.`}
+          {sampleDescription}
         </p>
         {statusNote}
       </div>
@@ -853,6 +869,332 @@ const slugifyUtmCampaign = (subject: string) =>
     .filter((part) => part !== "")
     .join("-")
     .slice(0, 64);
+
+const AB_SAMPLE_OPTIONS = [10, 20, 30, 40, 50] as const;
+const AB_WINDOW_OPTIONS = [1, 2, 4, 8, 12, 24] as const;
+
+const formatAbWindowHours = (hours: number) =>
+  `${hours} ${hours === 1 ? "hour" : "hours"}`;
+
+const formatAbSplitSummary = ({
+  evaluationWindowHours,
+  recipientCount,
+  samplePercent,
+}: {
+  readonly evaluationWindowHours: number;
+  readonly recipientCount: number | undefined;
+  readonly samplePercent: number;
+}) => {
+  const perVariantPct = Math.round(samplePercent / 2);
+  const holdoutPct = 100 - samplePercent;
+  const windowText = formatAbWindowHours(evaluationWindowHours);
+
+  if (recipientCount === undefined || recipientCount === 0) {
+    return `Split: ${perVariantPct}% Variant A, ${perVariantPct}% Variant B, ${holdoutPct}% holdout sent after ${windowText}.`;
+  }
+
+  const split = computeAbTestSplit(recipientCount, samplePercent, 2);
+
+  if (!split.valid) {
+    const minNeeded = minimumRecipientsForAbTest(samplePercent, 2);
+
+    return `At least ${formatCount(minNeeded)} recipients are needed for an A/B test (currently ${formatCount(recipientCount)}).`;
+  }
+
+  return `Split: ${perVariantPct}% Variant A (${formatCount(split.perVariant)}), ${perVariantPct}% Variant B (${formatCount(split.perVariant)}), ${holdoutPct}% holdout (${formatCount(split.holdoutCount)}) sent after ${windowText}.`;
+};
+
+const AB_SAMPLE_ITEMS = Object.fromEntries(
+  AB_SAMPLE_OPTIONS.map((pct) => [String(pct), `${pct}% of audience`])
+);
+
+const AB_WINDOW_ITEMS = Object.fromEntries(
+  AB_WINDOW_OPTIONS.map((hours) => [String(hours), formatAbWindowHours(hours)])
+);
+
+const AB_METRIC_ITEMS: Record<AbTestWinningMetric, string> = {
+  manual: "Pick winner manually",
+  verified_human_ctr: "Verified human clicks",
+};
+
+const AbTestSection = ({
+  draft,
+  onChangeDraft,
+  recipientCount,
+  trackingBlocked,
+}: {
+  readonly draft: CampaignStudioDraft;
+  readonly onChangeDraft: (
+    updater: (current: CampaignStudioDraft) => CampaignStudioDraft
+  ) => void;
+  readonly recipientCount: number | undefined;
+  readonly trackingBlocked: boolean;
+}) => {
+  const clickConflict =
+    draft.abEnabled &&
+    draft.abWinningMetric === "verified_human_ctr" &&
+    (!draft.trackClicks || trackingBlocked);
+
+  const splitSummary = formatAbSplitSummary({
+    evaluationWindowHours: draft.abEvaluationWindowHours,
+    recipientCount,
+    samplePercent: draft.abSamplePercent,
+  });
+
+  const handleToggleAb = (checked: boolean) => {
+    onChangeDraft((current) => {
+      if (!checked) {
+        return { ...current, abEnabled: false };
+      }
+
+      const shouldAutoEnableClicks =
+        current.abWinningMetric === "verified_human_ctr" &&
+        !trackingBlocked &&
+        !current.trackClicks;
+
+      return {
+        ...current,
+        abEnabled: true,
+        sampleFirst: false,
+        trackClicks: shouldAutoEnableClicks ? true : current.trackClicks,
+        warmupEnabled: false,
+      };
+    });
+  };
+
+  const handleChangeAxis = (axis: AbTestAxis) => {
+    onChangeDraft((current) => {
+      if (axis === "content" && current.abAxis !== "content") {
+        const needsSeedHtml =
+          current.abVariantBFormat === "html" &&
+          current.abVariantBHtml.trim() === "";
+
+        const needsSeedMd =
+          current.abVariantBFormat === "markdown" &&
+          current.abVariantBMarkdown.trim() === "";
+
+        return {
+          ...current,
+          abAxis: axis,
+          abVariantBDocument:
+            current.format === "visual"
+              ? structuredClone(current.document)
+              : current.abVariantBDocument,
+          abVariantBFormat: current.format,
+          abVariantBHtml: needsSeedHtml ? current.html : current.abVariantBHtml,
+          abVariantBMarkdown: needsSeedMd
+            ? current.markdown
+            : current.abVariantBMarkdown,
+        };
+      }
+
+      return { ...current, abAxis: axis };
+    });
+  };
+
+  return (
+    <section className="flex flex-col gap-4 border-t border-kumo-hairline pt-5">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <label
+            className="text-sm font-semibold text-kumo-strong"
+            htmlFor="studio-ab-enabled"
+            id="studio-ab-enabled-label"
+          >
+            A/B test
+          </label>
+          <p className="mt-0.5 text-xs leading-snug text-pretty text-kumo-subtle">
+            Send two variants to a sample of recipients, then send the winner to
+            the rest.
+          </p>
+        </div>
+        <Switch
+          aria-labelledby="studio-ab-enabled-label"
+          checked={draft.abEnabled}
+          id="studio-ab-enabled"
+          onCheckedChange={handleToggleAb}
+        />
+      </div>
+
+      {draft.abEnabled ? (
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-kumo-strong">
+              What to test
+            </span>
+            <Tabs
+              listClassName="w-full"
+              onValueChange={(value) => {
+                if (value === "subject_preheader" || value === "content") {
+                  handleChangeAxis(value);
+                }
+              }}
+              tabs={[
+                {
+                  className: "flex-1 justify-center",
+                  label: "Subject & preheader",
+                  value: "subject_preheader",
+                },
+                {
+                  className: "flex-1 justify-center",
+                  label: "Email content",
+                  value: "content",
+                },
+              ]}
+              value={draft.abAxis}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <LabeledSelect
+              className="w-full"
+              items={AB_SAMPLE_ITEMS}
+              label="Test sample"
+              onValueChange={(value) => {
+                if (!Predicate.isString(value)) {
+                  return;
+                }
+
+                const parsed = Number(value);
+
+                if (Number.isInteger(parsed)) {
+                  onChangeDraft((current) => ({
+                    ...current,
+                    abSamplePercent: parsed,
+                  }));
+                }
+              }}
+              touchTall
+              value={String(draft.abSamplePercent)}
+            >
+              {AB_SAMPLE_OPTIONS.map((pct) => (
+                <LabeledSelect.Option key={pct} value={String(pct)}>
+                  {pct}% of audience
+                </LabeledSelect.Option>
+              ))}
+            </LabeledSelect>
+
+            <LabeledSelect
+              className="w-full"
+              items={AB_WINDOW_ITEMS}
+              label="Wait window"
+              onValueChange={(value) => {
+                if (!Predicate.isString(value)) {
+                  return;
+                }
+
+                const parsed = Number(value);
+
+                if (Number.isInteger(parsed)) {
+                  onChangeDraft((current) => ({
+                    ...current,
+                    abEvaluationWindowHours: parsed,
+                  }));
+                }
+              }}
+              touchTall
+              value={String(draft.abEvaluationWindowHours)}
+            >
+              {AB_WINDOW_OPTIONS.map((hours) => (
+                <LabeledSelect.Option key={hours} value={String(hours)}>
+                  {formatAbWindowHours(hours)}
+                </LabeledSelect.Option>
+              ))}
+            </LabeledSelect>
+          </div>
+
+          <p className="text-xs leading-snug text-pretty text-kumo-subtle tabular-nums">
+            {splitSummary}
+          </p>
+
+          <div className="flex flex-col gap-1.5">
+            <LabeledSelect
+              className="w-full"
+              items={AB_METRIC_ITEMS}
+              label="Winning metric"
+              onValueChange={(value) => {
+                if (value === "verified_human_ctr" || value === "manual") {
+                  onChangeDraft((current) => ({
+                    ...current,
+                    abWinningMetric: value,
+                  }));
+                }
+              }}
+              touchTall
+              value={draft.abWinningMetric}
+            >
+              <LabeledSelect.Option value="verified_human_ctr">
+                Verified human clicks
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="manual">
+                Pick winner manually
+              </LabeledSelect.Option>
+            </LabeledSelect>
+            {draft.abWinningMetric === "verified_human_ctr" ? (
+              <p className="text-xs leading-snug text-kumo-subtle">
+                Excludes Apple Mail automated opens and security scanners.
+              </p>
+            ) : (
+              <p className="text-xs leading-snug text-kumo-subtle">
+                Holdout waits until you choose a winner from the campaign
+                report.
+              </p>
+            )}
+          </div>
+
+          {clickConflict ? (
+            <div
+              className="flex flex-col gap-2.5 rounded-lg border border-kumo-line bg-kumo-elevated p-3 text-xs text-kumo-strong"
+              role="alert"
+            >
+              <div className="flex items-start gap-2">
+                <WarningIcon
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-(--mq-warn-text)"
+                />
+                <p className="leading-snug text-pretty">
+                  Enable click tracking to pick a winner by verified human
+                  clicks, or switch to manual winner selection.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pl-6">
+                <Button
+                  className="h-8"
+                  disabled={trackingBlocked}
+                  onClick={() =>
+                    onChangeDraft((current) => ({
+                      ...current,
+                      trackClicks: true,
+                    }))
+                  }
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Enable click tracking
+                </Button>
+                <Button
+                  className="h-8"
+                  onClick={() =>
+                    onChangeDraft((current) => ({
+                      ...current,
+                      abWinningMetric: "manual",
+                    }))
+                  }
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Pick winner manually
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+};
 
 const DeliverySection = ({
   connections,
@@ -926,9 +1268,17 @@ const DeliverySection = ({
 
   return (
     <section className="flex flex-col gap-4 border-t border-kumo-hairline pt-5">
-      <h3 className="text-sm font-semibold text-kumo-strong">
-        Delivery &amp; tracking
-      </h3>
+      <div>
+        <h3 className="text-sm font-semibold text-kumo-strong">
+          Delivery &amp; tracking
+        </h3>
+        {draft.abEnabled ? (
+          <p className="mt-0.5 text-xs leading-snug text-pretty text-kumo-subtle">
+            A/B testing replaces Sample-first and warm-up ramp. Automatic bounce
+            and complaint pause guardrails stay active.
+          </p>
+        ) : null}
+      </div>
 
       <SampleFirstControl
         draft={draft}
@@ -943,6 +1293,8 @@ const DeliverySection = ({
       <WarmupRampFields
         customLimits={draft.warmupCustomLimits}
         customLimitsError={errors.warmupCustomLimits}
+        disabled={draft.abEnabled}
+        disabledReason="Unavailable while A/B testing is turned on."
         enabled={draft.warmupEnabled}
         intervalHours={draft.warmupIntervalHours}
         intervalHoursError={errors.warmupIntervalHours}
@@ -1273,6 +1625,18 @@ export const CampaignSettingsDrawer = ({
                 errors={errors}
                 onChangeDraft={onChangeDraft}
                 organization={organization}
+              />
+              <AbTestSection
+                draft={draft}
+                onChangeDraft={onChangeDraft}
+                recipientCount={recipientCount.data}
+                trackingBlocked={
+                  trackingDomainRequired &&
+                  !(
+                    organization.trackingDomain !== null &&
+                    organization.trackingDomainVerifiedAt !== null
+                  )
+                }
               />
               <DeliverySection
                 connections={connections}

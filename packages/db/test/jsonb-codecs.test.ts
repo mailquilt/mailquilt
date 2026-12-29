@@ -3,6 +3,11 @@ import {
   AddressCheckSettingsSchema,
   AddressVerificationSettingsSchema,
   BrandKitSchema,
+  CampaignAbHoldoutReport,
+  CampaignAbTestSummary,
+  CampaignAbVariantContent,
+  CampaignAbVariantReport,
+  CampaignAbVariantSummary,
   CampaignWarmupRamp,
   ClickBotReasonSchema,
   ConsentArtifactPayloadSchema,
@@ -29,6 +34,7 @@ import {
   SignupFormFieldsSchema,
   SmtpServer,
   StepIdSchema,
+  StoredAbSummary,
   StoredTransactionalAttachment,
   SystemMailerSesAccount,
   TagIdSchema,
@@ -268,6 +274,99 @@ const JSONB_COLUMN_REGISTRY = {
 
       assert.isTrue(JSON.stringify(encoded).includes(TIMESTAMP_ISO));
     }),
+  },
+  "campaigns.ab_summary_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        Schema.NullOr(StoredAbSummary),
+        new StoredAbSummary({
+          holdout: new CampaignAbHoldoutReport({
+            bounced: 0,
+            complained: 0,
+            delivered: 80,
+            failed: 0,
+            hardBounced: 0,
+            humanClicked: 12,
+            rawClicked: 15,
+            sent: 80,
+            softBounced: 0,
+            total: 80,
+            unsubscribed: 1,
+            verifiedHumanCtr: 0.15,
+          }),
+          variants: [
+            new CampaignAbVariantReport({
+              bounced: 0,
+              complained: 0,
+              delivered: 10,
+              failed: 0,
+              hardBounced: 0,
+              humanClicked: 1,
+              rawClicked: 2,
+              sent: 10,
+              softBounced: 0,
+              subject: "Subject A",
+              unsubscribed: 0,
+              variantId: "A",
+              verifiedHumanCtr: 0.1,
+            }),
+            new CampaignAbVariantReport({
+              bounced: 0,
+              complained: 0,
+              delivered: 10,
+              failed: 0,
+              hardBounced: 0,
+              humanClicked: 2,
+              rawClicked: 3,
+              sent: 10,
+              softBounced: 0,
+              subject: "Subject B",
+              unsubscribed: 0,
+              variantId: "B",
+              verifiedHumanCtr: 0.2,
+            }),
+          ],
+        })
+      )
+    ),
+  },
+  "campaigns.ab_test_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        Schema.NullOr(CampaignAbTestSummary),
+        new CampaignAbTestSummary({
+          axis: "subject_preheader",
+          evaluationWindowHours: 4,
+          samplePercent: 20,
+          variants: [
+            new CampaignAbVariantSummary({
+              id: "A",
+              preheader: "Preview A",
+              subject: "Subject A",
+            }),
+            new CampaignAbVariantSummary({
+              id: "B",
+              preheader: "Preview B",
+              subject: "Subject B",
+            }),
+          ],
+          winningMetric: "verified_human_ctr",
+        })
+      )
+    ),
+  },
+  "campaigns.ab_variant_content_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(Schema.Array(CampaignAbVariantContent)), [
+        new CampaignAbVariantContent({
+          document: null,
+          format: "html",
+          html: "<p>Variant B</p>",
+          id: "B",
+          markdown: null,
+        }),
+      ])
+    ),
   },
   "campaigns.document": {
     roundTrip: Effect.asVoid(

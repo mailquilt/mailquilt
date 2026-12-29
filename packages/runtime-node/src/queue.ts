@@ -1374,6 +1374,7 @@ const queueFor = (
 
   if (
     message._tag === "StartScheduledCampaign" ||
+    message._tag === "EvaluateCampaignAbTest" ||
     message._tag === "EvaluateCampaignSample" ||
     message._tag === "AdvanceCampaignWarmup"
   ) {

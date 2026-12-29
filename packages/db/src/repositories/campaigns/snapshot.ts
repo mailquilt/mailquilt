@@ -6,18 +6,23 @@ import {
 } from "@repo/core";
 import type {
   Campaign,
+  CampaignAbTestSummary,
   CampaignId,
   CampaignWarmupRamp,
   OrganizationId,
   WarmupDayBatchPlan,
 } from "@repo/domain";
 import {
+  AbTestAudienceTooSmall,
+  AbTestClickTrackingRequired,
   buildWarmupDayBatchPlan,
   CampaignAudienceRequired,
   CampaignNotDraft,
   CampaignNotFound,
+  computeAbTestSplit,
   computeSampleSize,
   effectiveWarmupSampleSize,
+  minimumRecipientsForAbTest,
   NoSubscribedContacts,
   OrganizationSuspended,
   PostalAddressRequired,
@@ -42,6 +47,7 @@ import {
 } from "../../schema.ts";
 import {
   connectionSupportsFeedback,
+  decodeAbTestSummaryJson,
   decodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsConfig,
@@ -65,10 +71,143 @@ const SAMPLE_FIRST_SATURATION_RECIPIENTS = Math.ceil(
 );
 
 interface SampleSnapshotResult {
+  readonly abHoldoutCount?: number;
+  readonly abTestCount?: number;
   readonly batchesToEnqueue: number;
   readonly recipients: number;
   readonly sampleSize: number | null;
 }
+
+const abVariantCaseSql = (rnExpr: SQL, variantIds: readonly string[]) => {
+  const count = variantIds.length;
+
+  const branches = variantIds.map(
+    (variantId, index) =>
+      sql`when ((${rnExpr} - 1) % ${count}) = ${index} then ${variantId}`
+  );
+
+  return sql`(case ${sql.join(branches, sql` `)} else ${variantIds[0] ?? "A"} end)`;
+};
+
+const snapshotAbTestInline = (options: {
+  readonly abTest: CampaignAbTestSummary;
+  readonly batchSize: number;
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly organization: OrganizationId;
+  readonly probeCount: number;
+  readonly recipientsQuery: SQL;
+}) =>
+  Effect.gen(function* runAbInlineSnapshot() {
+    const {
+      abTest,
+      batchSize,
+      campaignId,
+      db,
+      organization,
+      probeCount,
+      recipientsQuery,
+    } = options;
+
+    const variantIds = abTest.variants.map((variant) => variant.id);
+
+    const split = computeAbTestSplit(
+      probeCount,
+      abTest.samplePercent,
+      variantIds.length
+    );
+
+    if (!split.valid) {
+      return yield* new AbTestAudienceTooSmall({
+        actualRecipients: probeCount,
+        minimumRecipients: split.minimumRecipients,
+      });
+    }
+
+    const testBatches = Math.ceil(split.testTotal / batchSize);
+    const variantExpr = abVariantCaseSql(sql`rn`, variantIds);
+
+    const snapshot = yield* db
+      .execute<{
+        readonly holdout_count: number;
+        readonly last_test_batch: number;
+        readonly recipients: number;
+        readonly test_count: number;
+      }>(sql`
+        with ranked as (
+          select
+            r.id,
+            r.email,
+            row_number() over (
+              order by hashtextextended(r.id || ':' || ${campaignId}, 0), r.id
+            ) as rn
+          from (${recipientsQuery}) as r
+        ),
+        snapshot as (
+          insert into ${campaignRecipients} (
+            organization_id,
+            campaign_id,
+            contact_id,
+            email,
+            batch,
+            ab_phase,
+            ab_variant_id
+          )
+          select
+            ${organization},
+            ${campaignId},
+            id,
+            email,
+            case
+              when rn <= ${split.testTotal}
+                then ((rn - 1) / ${batchSize})::int
+              else (${testBatches} + ((rn - ${split.testTotal} - 1) / ${batchSize})::int)
+            end,
+            case
+              when rn <= ${split.testTotal} then 'test'
+              else 'holdout'
+            end,
+            case
+              when rn <= ${split.testTotal} then ${variantExpr}
+              else null
+            end
+          from ranked
+          order by id asc
+          returning batch, ab_phase
+        )
+        select
+          count(*)::int as recipients,
+          count(*) filter (where ab_phase = 'test')::int as test_count,
+          count(*) filter (where ab_phase = 'holdout')::int as holdout_count,
+          coalesce(max(batch) filter (where ab_phase = 'test'), -1)::int as last_test_batch
+        from snapshot
+      `)
+      .pipe(Effect.orDie);
+
+    const [row] = snapshot.rows;
+    const recipients = row?.recipients ?? 0;
+    const testCount = row?.test_count ?? 0;
+    const holdoutCount = row?.holdout_count ?? 0;
+
+    if (
+      recipients < split.minimumRecipients ||
+      testCount < split.testTotal ||
+      holdoutCount < 1
+    ) {
+      return yield* new AbTestAudienceTooSmall({
+        actualRecipients: recipients,
+        minimumRecipients: split.minimumRecipients,
+      });
+    }
+
+    return {
+      abHoldoutCount: holdoutCount,
+      abTestCount: testCount,
+      batchesToEnqueue: (row?.last_test_batch ?? -1) + 1,
+      recipients,
+      sampleSize: null,
+    } satisfies SampleSnapshotResult;
+  });
 
 interface SnapshotChunkInsertResult {
   readonly fetchedCount: number;
@@ -791,7 +930,153 @@ const adjustSampleRecipientsToTarget = (
     return { actualSampleCount, nextBatch };
   });
 
+const finalizeAbTestPrepared = (options: {
+  readonly abTest: CampaignAbTestSummary;
+  readonly batchSize: number;
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly nextBatch: number;
+  readonly organization: OrganizationId;
+  readonly totalRecipients: number;
+  readonly windowSize: number;
+}) =>
+  Effect.gen(function* partitionAbPrepared() {
+    const {
+      abTest,
+      batchSize,
+      campaignId,
+      db,
+      nextBatch,
+      organization,
+      totalRecipients,
+      windowSize,
+    } = options;
+
+    const variantIds = abTest.variants.map((variant) => variant.id);
+
+    const split = computeAbTestSplit(
+      totalRecipients,
+      abTest.samplePercent,
+      variantIds.length
+    );
+
+    if (!split.valid) {
+      yield* db
+        .update(campaigns)
+        .set({
+          abEvaluateAt: null,
+          abHoldoutCount: 0,
+          abTestCount: 0,
+          nextDispatchBatch: 0,
+          recipientsTotal: totalRecipients,
+          snapshotCursorContactId: null,
+          snapshotNextBatch: 0,
+          status: "cancelled",
+          updatedAt: sql`now()`,
+        })
+        .where(inOrganization(organization, campaignId))
+        .pipe(Effect.orDie);
+
+      const emptyBatches: readonly number[] = [];
+
+      return { initialBatches: emptyBatches, started: false };
+    }
+
+    const testBatches = Math.ceil(split.testTotal / batchSize);
+    const variantExpr = abVariantCaseSql(sql`r.rn`, variantIds);
+
+    const partitioned = yield* db
+      .execute<{
+        readonly holdout_count: number;
+        readonly max_batch: number | null;
+        readonly test_count: number;
+      }>(sql`
+        with ranked as (
+          select
+            contact_id,
+            row_number() over (
+              order by hashtextextended(contact_id || ':' || ${campaignId}, 0), contact_id
+            ) as rn
+          from ${campaignRecipients}
+          where organization_id = ${organization}
+            and campaign_id = ${campaignId}
+        ),
+        updated as (
+          update ${campaignRecipients} as cr
+          set
+            batch = case
+              when r.rn <= ${split.testTotal}
+                then ((r.rn - 1) / ${batchSize})::int
+              else (${testBatches} + ((r.rn - ${split.testTotal} - 1) / ${batchSize})::int)
+            end,
+            ab_phase = case
+              when r.rn <= ${split.testTotal} then 'test'
+              else 'holdout'
+            end,
+            ab_variant_id = case
+              when r.rn <= ${split.testTotal} then ${variantExpr}
+              else null
+            end
+          from ranked as r
+          where cr.organization_id = ${organization}
+            and cr.campaign_id = ${campaignId}
+            and cr.contact_id = r.contact_id
+          returning cr.batch, cr.ab_phase
+        )
+        select
+          count(*) filter (where ab_phase = 'test')::int as test_count,
+          count(*) filter (where ab_phase = 'holdout')::int as holdout_count,
+          max(batch)::int as max_batch
+        from updated
+      `)
+      .pipe(Effect.orDie);
+
+    const [partRow] = partitioned.rows;
+    const testCount = partRow?.test_count ?? split.testTotal;
+    const holdoutCount = partRow?.holdout_count ?? split.holdoutCount;
+
+    const initialWindowCount = Math.min(windowSize, testBatches);
+
+    const initialBatches = Array.from(
+      { length: initialWindowCount },
+      (_, batch) => batch
+    );
+
+    const lastBatch = initialBatches.at(-1);
+
+    yield* db
+      .update(campaigns)
+      .set({
+        abEvaluateAt: null,
+        abHoldoutCount: holdoutCount,
+        abSummaryJson: null,
+        abTestCount: testCount,
+        abWinnerSelectedAt: null,
+        abWinnerSelectedBy: null,
+        abWinnerVariantId: null,
+        nextDispatchBatch: lastBatch === undefined ? 0 : lastBatch + 1,
+        recipientsTotal: totalRecipients,
+        sampleFirst: false,
+        sampleSize: null,
+        snapshotCursorContactId: null,
+        snapshotNextBatch:
+          partRow?.max_batch === null || partRow?.max_batch === undefined
+            ? nextBatch
+            : partRow.max_batch + 1,
+        status: "sending",
+        updatedAt: sql`now()`,
+        warmupDay: null,
+        warmupDaySent: 0,
+        warmupNextSliceAt: null,
+      })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    return { initialBatches, started: true };
+  });
+
 const finalizePreparedSnapshot = (options: {
+  readonly abTest: CampaignAbTestSummary | null;
   readonly batchSize: number;
   readonly campaignId: CampaignId;
   readonly db: EffectPgDatabase;
@@ -804,6 +1089,7 @@ const finalizePreparedSnapshot = (options: {
 }) =>
   Effect.gen(function* finalizePrepared() {
     const {
+      abTest,
       batchSize,
       campaignId,
       db,
@@ -819,6 +1105,9 @@ const finalizePreparedSnapshot = (options: {
       yield* db
         .update(campaigns)
         .set({
+          abEvaluateAt: null,
+          abHoldoutCount: 0,
+          abTestCount: 0,
           nextDispatchBatch: 0,
           recipientsTotal: 0,
           sampleFirst: false,
@@ -837,6 +1126,19 @@ const finalizePreparedSnapshot = (options: {
       const emptyBatches: readonly number[] = [];
 
       return { initialBatches: emptyBatches, started: false };
+    }
+
+    if (abTest !== null) {
+      return yield* finalizeAbTestPrepared({
+        abTest,
+        batchSize,
+        campaignId,
+        db,
+        nextBatch,
+        organization,
+        totalRecipients,
+        windowSize,
+      });
     }
 
     let useSampleFirst = sampleFirst;
@@ -1037,6 +1339,7 @@ const resolveInlineInitialBatches = (options: {
 };
 
 const runInlineSnapshot = (options: {
+  readonly abTest: CampaignAbTestSummary | null;
   readonly batchSize: number;
   readonly campaignId: CampaignId;
   readonly chunkSize: number;
@@ -1048,6 +1351,7 @@ const runInlineSnapshot = (options: {
   readonly warmupRamp: CampaignWarmupRamp | null;
 }) => {
   const {
+    abTest,
     batchSize,
     campaignId,
     chunkSize,
@@ -1058,6 +1362,18 @@ const runInlineSnapshot = (options: {
     useSampleFirst,
     warmupRamp,
   } = options;
+
+  if (abTest !== null) {
+    return snapshotAbTestInline({
+      abTest,
+      batchSize,
+      campaignId,
+      db,
+      organization,
+      probeCount,
+      recipientsQuery,
+    });
+  }
 
   if (useSampleFirst) {
     return snapshotSampleFirstRecipients(
@@ -1199,6 +1515,123 @@ const lockAndVerifyCampaignApproval = <E>(
     yield* approval.verifyDigest(lockedCampaign);
   });
 
+const validateStartAbTestConfig = (options: {
+  readonly abTestJson: unknown;
+  readonly trackClicks: boolean;
+}) =>
+  Effect.gen(function* checkAbStart() {
+    if (options.abTestJson === null) {
+      return null;
+    }
+
+    const abTest = yield* decodeAbTestSummaryJson(options.abTestJson).pipe(
+      Effect.orDie
+    );
+
+    if (abTest.winningMetric === "verified_human_ctr" && !options.trackClicks) {
+      return yield* new AbTestClickTrackingRequired();
+    }
+
+    return abTest;
+  });
+
+const probeLimitForStart = (
+  abTest: CampaignAbTestSummary | null,
+  chunkSize: number
+) =>
+  abTest === null
+    ? chunkSize + 1
+    : Math.max(
+        chunkSize + 1,
+        minimumRecipientsForAbTest(abTest.samplePercent, abTest.variants.length)
+      );
+
+const ensureAbAudienceSize = (
+  abTest: CampaignAbTestSummary | null,
+  probeCount: number
+) => {
+  if (abTest === null) {
+    return Effect.void;
+  }
+
+  const minimumRecipients = minimumRecipientsForAbTest(
+    abTest.samplePercent,
+    abTest.variants.length
+  );
+
+  if (probeCount < minimumRecipients) {
+    return Effect.fail(
+      new AbTestAudienceTooSmall({
+        actualRecipients: probeCount,
+        minimumRecipients,
+      })
+    );
+  }
+
+  return Effect.void;
+};
+
+const resolveStartDeliveryOptions = (options: {
+  readonly abTest: CampaignAbTestSummary | null;
+  readonly connectionFeedbackCapable: boolean;
+  readonly sampleFirst: boolean;
+  readonly warmupRampJson: unknown;
+}) =>
+  Effect.gen(function* resolveDelivery() {
+    const useSampleFirst =
+      options.abTest === null &&
+      options.sampleFirst &&
+      options.connectionFeedbackCapable;
+
+    const warmupRamp: CampaignWarmupRamp | null =
+      options.abTest !== null || options.warmupRampJson === null
+        ? null
+        : yield* decodeWarmupRampJson(options.warmupRampJson).pipe(
+            Effect.orDie
+          );
+
+    return { useSampleFirst, warmupRamp };
+  });
+
+const requireLockedStartConnection = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  providerConnectionId: typeof campaigns.$inferSelect.providerConnectionId
+) =>
+  Effect.gen(function* loadStartConnection() {
+    if (providerConnectionId === null) {
+      return yield* new ProviderConnectionNotFound();
+    }
+
+    const [connection] = yield* db
+      .select({
+        hasBounceMailbox: sql<boolean>`exists (
+          select 1 from ${smtpBounceMailboxes}
+          where ${smtpBounceMailboxes.organizationId} = ${providerConnections.organizationId}
+            and ${smtpBounceMailboxes.providerConnectionId} = ${providerConnections.id}
+        )`,
+        id: providerConnections.id,
+        provider: providerConnections.provider,
+        providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
+        smtpWebhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
+      })
+      .from(providerConnections)
+      .where(
+        and(
+          eq(providerConnections.organizationId, organization),
+          eq(providerConnections.id, providerConnectionId)
+        )
+      )
+      .for("key share")
+      .pipe(Effect.orDie);
+
+    if (connection === undefined) {
+      return yield* new ProviderConnectionNotFound();
+    }
+
+    return connection;
+  });
+
 export const makeCampaignSnapshotMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly lookups: CampaignLookups;
@@ -1272,6 +1705,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                   )
                 )
                 .returning({
+                  abTestJson: campaigns.abTestJson,
                   hasIncludedSegments: sql<boolean>`exists (
                     select 1 from ${campaignSegments}
                     where ${campaignSegments.organizationId} = ${organization}
@@ -1298,35 +1732,11 @@ export const makeCampaignSnapshotMethods = (deps: {
                 );
               }
 
-              if (started.providerConnectionId === null) {
-                return yield* new ProviderConnectionNotFound();
-              }
-
-              const [connection] = yield* db
-                .select({
-                  hasBounceMailbox: sql<boolean>`exists (
-                  select 1 from ${smtpBounceMailboxes}
-                  where ${smtpBounceMailboxes.organizationId} = ${providerConnections.organizationId}
-                    and ${smtpBounceMailboxes.providerConnectionId} = ${providerConnections.id}
-                )`,
-                  id: providerConnections.id,
-                  provider: providerConnections.provider,
-                  providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
-                  smtpWebhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
-                })
-                .from(providerConnections)
-                .where(
-                  and(
-                    eq(providerConnections.organizationId, organization),
-                    eq(providerConnections.id, started.providerConnectionId)
-                  )
-                )
-                .for("key share")
-                .pipe(Effect.orDie);
-
-              if (connection === undefined) {
-                return yield* new ProviderConnectionNotFound();
-              }
+              const connection = yield* requireLockedStartConnection(
+                db,
+                organization,
+                started.providerConnectionId
+              );
 
               if (org !== undefined && org.suspendedAt !== null) {
                 return yield* new OrganizationSuspended();
@@ -1339,15 +1749,18 @@ export const makeCampaignSnapshotMethods = (deps: {
               const connectionFeedbackCapable =
                 connectionSupportsFeedback(connection);
 
-              const useSampleFirst =
-                started.sampleFirst && connectionFeedbackCapable;
+              const abTest = yield* validateStartAbTestConfig({
+                abTestJson: started.abTestJson,
+                trackClicks: checked.trackClicks,
+              });
 
-              const warmupRamp: CampaignWarmupRamp | null =
-                started.warmupRampJson === null
-                  ? null
-                  : yield* decodeWarmupRampJson(started.warmupRampJson).pipe(
-                      Effect.orDie
-                    );
+              const { useSampleFirst, warmupRamp } =
+                yield* resolveStartDeliveryOptions({
+                  abTest,
+                  connectionFeedbackCapable,
+                  sampleFirst: started.sampleFirst,
+                  warmupRampJson: started.warmupRampJson,
+                });
 
               const recipientsQuery = yield* requireCampaignRecipientsSql(
                 db,
@@ -1358,12 +1771,14 @@ export const makeCampaignSnapshotMethods = (deps: {
               const probeCount = yield* probeRecipientCount(
                 db,
                 recipientsQuery,
-                chunkSize + 1
+                probeLimitForStart(abTest, chunkSize)
               );
 
               if (probeCount === 0) {
                 return yield* new NoSubscribedContacts();
               }
+
+              yield* ensureAbAudienceSize(abTest, probeCount);
 
               if (approval !== undefined) {
                 yield* approval.claim;
@@ -1385,6 +1800,7 @@ export const makeCampaignSnapshotMethods = (deps: {
               }
 
               const snapshot = yield* runInlineSnapshot({
+                abTest,
                 batchSize,
                 campaignId: id,
                 chunkSize,
@@ -1418,6 +1834,17 @@ export const makeCampaignSnapshotMethods = (deps: {
               yield* db
                 .update(campaigns)
                 .set({
+                  abEvaluateAt: null,
+                  abHoldoutCount:
+                    "abHoldoutCount" in snapshot
+                      ? (snapshot.abHoldoutCount ?? 0)
+                      : 0,
+                  abSummaryJson: null,
+                  abTestCount:
+                    "abTestCount" in snapshot ? (snapshot.abTestCount ?? 0) : 0,
+                  abWinnerSelectedAt: null,
+                  abWinnerSelectedBy: null,
+                  abWinnerVariantId: null,
                   feedbackTracked: connectionFeedbackCapable,
                   nextDispatchBatch:
                     lastInitialBatch === undefined ? 0 : lastInitialBatch + 1,
@@ -1468,6 +1895,7 @@ export const makeCampaignSnapshotMethods = (deps: {
 
               const [locked] = yield* db
                 .select({
+                  abTestJson: campaigns.abTestJson,
                   id: campaigns.id,
                   recipientsTotal: campaigns.recipientsTotal,
                   sampleFirst: campaigns.sampleFirst,
@@ -1517,8 +1945,15 @@ export const makeCampaignSnapshotMethods = (deps: {
                 return Option.none<Campaign>();
               }
 
+              const abTest: CampaignAbTestSummary | null =
+                locked.abTestJson === null
+                  ? null
+                  : yield* decodeAbTestSummaryJson(locked.abTestJson).pipe(
+                      Effect.orDie
+                    );
+
               const warmupRamp: CampaignWarmupRamp | null =
-                locked.warmupRampJson === null
+                abTest !== null || locked.warmupRampJson === null
                   ? null
                   : yield* decodeWarmupRampJson(locked.warmupRampJson).pipe(
                       Effect.orDie
@@ -1590,12 +2025,13 @@ export const makeCampaignSnapshotMethods = (deps: {
               }
 
               const finalized = yield* finalizePreparedSnapshot({
+                abTest,
                 batchSize,
                 campaignId: id,
                 db,
                 nextBatch: chunk.nextBatch,
                 organization,
-                sampleFirst: locked.sampleFirst,
+                sampleFirst: abTest === null && locked.sampleFirst,
                 totalRecipients,
                 warmupRamp,
                 windowSize,

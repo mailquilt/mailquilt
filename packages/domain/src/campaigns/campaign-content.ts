@@ -6,71 +6,45 @@ import {
   SegmentIdSchema,
 } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
-import { noNulCharacters } from "../shared/no-nul-characters.ts";
-import { utf8ByteLength as measureUtf8Bytes } from "../shared/utf8-bytes.ts";
-import { renderMarkdownEmailHtml } from "../templates/markdown-email.ts";
+import { TemplateDocument } from "../templates/template-document.ts";
+import { CampaignAbTestInput } from "./campaign-ab-test.ts";
 import {
-  MAX_TEMPLATE_CONTENT_BYTES,
-  TemplateDocument,
-  templateDocumentBytes,
-} from "../templates/template-document.ts";
-import type { TemplateDocumentValue } from "../templates/template-document.ts";
+  CampaignFormatSchema,
+  CampaignHtml,
+  CampaignMarkdown,
+  CampaignPreheader,
+  CampaignSubject,
+  matchesCampaignFormatSources,
+  MAX_CAMPAIGN_SUBJECT_LENGTH,
+  withinCampaignMarkdownBudget,
+  withinCampaignVisualBudget,
+} from "./campaign-primitives.ts";
 import { CampaignWarmupRampInput } from "./campaign-warmup.ts";
 import { UtmConfigInputSchema } from "./utm-config.ts";
 
 export { utf8ByteLength } from "../shared/utf8-bytes.ts";
+
+export {
+  CampaignFormatSchema,
+  CampaignHtml,
+  campaignHtmlBytes,
+  CampaignMarkdown,
+  CampaignPreheader,
+  CampaignSubject,
+  MAX_CAMPAIGN_HTML_BYTES,
+  MAX_CAMPAIGN_MARKDOWN_BYTES,
+  MAX_CAMPAIGN_PREHEADER_LENGTH,
+  MAX_CAMPAIGN_SUBJECT_LENGTH,
+} from "./campaign-primitives.ts";
+
+export type { CampaignFormat } from "./campaign-primitives.ts";
 
 /** Optimistic concurrency revision counter on a Campaign draft (starts at 1). */
 export const CampaignRevision = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1)
 );
 
-/** The most UTF-16 code units a Campaign's subject may have. */
-export const MAX_CAMPAIGN_SUBJECT_LENGTH = 200;
-
-/** The most UTF-16 code units a Campaign or Automation Send Step preheader may have. */
-export const MAX_CAMPAIGN_PREHEADER_LENGTH = 200;
-
 const DUPLICATE_SUBJECT_SUFFIX = " (copy)";
-
-/**
- * The most a Campaign's, Template's, or Automation Send Step's rendered HTML
- * may take as a JSON string in UTF-8: 256 KiB. Content routes accept up to
- * 1 MiB JSON bodies separately from the 64 KiB default API cap, so rich visual
- * and MJML newsletters save cleanly even when approaching or exceeding Gmail's
- * 102 KiB clip threshold, while oversized HTML stays bounded.
- */
-export const MAX_CAMPAIGN_HTML_BYTES = 256 * 1024;
-
-/** How many bytes `html` takes in a request: as a JSON string, in UTF-8. */
-export const campaignHtmlBytes = (html: string) =>
-  measureUtf8Bytes(JSON.stringify(html));
-
-const SINGLE_LINE_PATTERN = /^[^\r\n]+$/u;
-
-/** A Campaign's subject line. Spaces around it are trimmed. */
-export const CampaignSubject = Schema.Trim.check(
-  Schema.isNonEmpty({ message: "Enter a subject." }),
-  Schema.isMaxLength(MAX_CAMPAIGN_SUBJECT_LENGTH, {
-    message: `Use at most ${MAX_CAMPAIGN_SUBJECT_LENGTH} characters.`,
-  }),
-  noNulCharacters
-);
-
-/**
- * Optional single-line preview text shown beside the subject line in inboxes.
- * Spaces around it are trimmed and line breaks are refused.
- */
-export const CampaignPreheader = Schema.Trim.check(
-  Schema.isNonEmpty({ message: "Enter preview text or leave it blank." }),
-  Schema.isMaxLength(MAX_CAMPAIGN_PREHEADER_LENGTH, {
-    message: `Use at most ${MAX_CAMPAIGN_PREHEADER_LENGTH} characters.`,
-  }),
-  Schema.isPattern(SINGLE_LINE_PATTERN, {
-    message: "Preview text must stay on a single line.",
-  }),
-  noNulCharacters
-);
 
 /**
  * Builds a duplicated Campaign subject by appending `" (copy)"` and truncating
@@ -99,16 +73,6 @@ export const duplicateCampaignSubject = (subject: string) => {
 
   return `${base.trimEnd()}${DUPLICATE_SUBJECT_SUFFIX}`;
 };
-
-/** A Campaign's content: the email's HTML, as written. */
-export const CampaignHtml = Schema.String.check(
-  Schema.isNonEmpty({ message: "Paste the email’s HTML." }),
-  noNulCharacters,
-  Schema.makeFilter(
-    (html) => campaignHtmlBytes(html) <= MAX_CAMPAIGN_HTML_BYTES,
-    { message: "The HTML is too large to save. Keep it under 256 KB." }
-  )
-);
 
 /**
  * Where a Campaign is: a `draft` can be changed, sent and scheduled;
@@ -238,50 +202,8 @@ export const CampaignLists = Schema.Struct({
   neverBothCampaignSegments
 );
 
-/** Authoring format supported directly on a Campaign draft. */
-export const CampaignFormatSchema = Schema.Literals([
-  "visual",
-  "html",
-  "markdown",
-]);
-
-export type CampaignFormat = typeof CampaignFormatSchema.Type;
-
-/** The most a Campaign's Markdown source may take as a JSON string in UTF-8: 512 KiB. */
-export const MAX_CAMPAIGN_MARKDOWN_BYTES = 512 * 1024;
-
-/** Raw Markdown source stored on a Markdown Campaign. */
-export const CampaignMarkdown = Schema.String.check(
-  Schema.isNonEmpty({ message: "Enter the email’s Markdown." }),
-  noNulCharacters,
-  Schema.makeFilter(
-    (markdown) => campaignHtmlBytes(markdown) <= MAX_CAMPAIGN_MARKDOWN_BYTES,
-    { message: "The Markdown is too large to save. Keep it under 512 KB." }
-  )
-);
-
 const campaignFormatSourceMatch = Schema.makeFilter(
-  (draft: {
-    readonly document?: TemplateDocumentValue | null | undefined;
-    readonly format?: CampaignFormat | undefined;
-    readonly html?: string | undefined;
-    readonly markdown?: string | null | undefined;
-  }) => {
-    const format = draft.format ?? "html";
-    const hasDocument = draft.document !== undefined && draft.document !== null;
-    const hasMarkdown = draft.markdown !== undefined && draft.markdown !== null;
-    const hasHtml = draft.html !== undefined;
-
-    if (format === "visual") {
-      return hasDocument && hasHtml && !hasMarkdown;
-    }
-
-    if (format === "markdown") {
-      return hasMarkdown && !hasDocument;
-    }
-
-    return hasHtml && !hasDocument && !hasMarkdown;
-  },
+  matchesCampaignFormatSources,
   {
     message:
       "Visual campaigns require an editor document and HTML without Markdown; Markdown campaigns require Markdown source without an editor document; HTML campaigns require HTML without an editor document or Markdown source.",
@@ -289,25 +211,7 @@ const campaignFormatSourceMatch = Schema.makeFilter(
 );
 
 const campaignVisualContentBudgetCheck = Schema.makeFilter(
-  (draft: {
-    readonly document?: TemplateDocumentValue | null | undefined;
-    readonly format?: CampaignFormat | undefined;
-    readonly html?: string | undefined;
-  }) => {
-    if (
-      draft.format !== "visual" ||
-      draft.document === undefined ||
-      draft.document === null
-    ) {
-      return true;
-    }
-
-    const totalBytes =
-      templateDocumentBytes(draft.document) +
-      (draft.html === undefined ? 0 : campaignHtmlBytes(draft.html));
-
-    return totalBytes <= MAX_TEMPLATE_CONTENT_BYTES;
-  },
+  withinCampaignVisualBudget,
   {
     message:
       "The visual campaign content is too large to save. Keep the combined document and HTML under 900 KB.",
@@ -315,26 +219,57 @@ const campaignVisualContentBudgetCheck = Schema.makeFilter(
 );
 
 const campaignMarkdownRenderedSizeCheck = Schema.makeFilter(
+  withinCampaignMarkdownBudget,
+  {
+    message:
+      "The rendered Markdown HTML is too large to save. Keep it under 256 KB.",
+  }
+);
+
+const campaignAbTestMutualExclusionCheck = Schema.makeFilter(
   (draft: {
-    readonly format?: CampaignFormat | undefined;
-    readonly markdown?: string | null | undefined;
+    readonly abTest?: typeof CampaignAbTestInput.Type | null | undefined;
+    readonly sampleFirst?: boolean | undefined;
+    readonly warmupRamp?:
+      | typeof CampaignWarmupRampInput.Type
+      | null
+      | undefined;
   }) => {
-    if (
-      draft.format !== "markdown" ||
-      draft.markdown === undefined ||
-      draft.markdown === null
-    ) {
+    if (draft.abTest === undefined || draft.abTest === null) {
       return true;
     }
 
     return (
-      campaignHtmlBytes(renderMarkdownEmailHtml(draft.markdown)) <=
-      MAX_CAMPAIGN_HTML_BYTES
+      draft.sampleFirst !== true &&
+      (draft.warmupRamp === undefined || draft.warmupRamp === null)
     );
   },
   {
     message:
-      "The rendered Markdown HTML is too large to save. Keep it under 256 KB.",
+      "A/B testing cannot be combined with Sample-first sending or a Progressive warm-up ramp.",
+  }
+);
+
+const campaignAbTestClickTrackingCheck = Schema.makeFilter(
+  (draft: {
+    readonly abTest?: typeof CampaignAbTestInput.Type | null | undefined;
+    readonly trackClicks?: boolean | undefined;
+  }) => {
+    if (draft.abTest === undefined || draft.abTest === null) {
+      return true;
+    }
+
+    const metric = draft.abTest.winningMetric ?? "verified_human_ctr";
+
+    if (metric !== "verified_human_ctr") {
+      return true;
+    }
+
+    return draft.trackClicks === true;
+  },
+  {
+    message:
+      "Enable click tracking to pick an A/B test winner by verified human clicks, or switch to manual winner selection.",
   }
 );
 
@@ -351,6 +286,7 @@ const campaignDraftFields = {
   html: Schema.optionalKey(CampaignHtml),
   sampleFirst: Schema.optionalKey(Schema.Boolean),
   warmupRamp: Schema.optionalKey(Schema.NullOr(CampaignWarmupRampInput)),
+  abTest: Schema.optionalKey(Schema.NullOr(CampaignAbTestInput)),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
   utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigInputSchema)),
@@ -361,16 +297,18 @@ const campaignDraftFields = {
  * sender and `replyTo`, optional target/excluded Lists and Segments, optional
  * Provider Connection, its authoring format (`"visual"`, `"markdown"`, or
  * `"html"`, defaulting to `"html"`), content (`document` + `html` for visual,
- * `markdown` for Markdown, `html` for HTML), optional `utmConfig`, and
- * delivery/tracking flags. Flexible drafts may omit `from` and target lists
- * until ready to send or schedule.
+ * `markdown` for Markdown, `html` for HTML), optional `utmConfig`, optional
+ * `abTest`, and delivery/tracking flags. Flexible drafts may omit `from` and
+ * target lists until ready to send or schedule.
  */
 export const CampaignDraft = Schema.Struct(campaignDraftFields).check(
   neverBothCampaignLists,
   neverBothCampaignSegments,
   campaignFormatSourceMatch,
   campaignVisualContentBudgetCheck,
-  campaignMarkdownRenderedSizeCheck
+  campaignMarkdownRenderedSizeCheck,
+  campaignAbTestMutualExclusionCheck,
+  campaignAbTestClickTrackingCheck
 );
 
 /**
@@ -386,5 +324,7 @@ export const CampaignUpdateDraft = Schema.Struct({
   neverBothCampaignSegments,
   campaignFormatSourceMatch,
   campaignVisualContentBudgetCheck,
-  campaignMarkdownRenderedSizeCheck
+  campaignMarkdownRenderedSizeCheck,
+  campaignAbTestMutualExclusionCheck,
+  campaignAbTestClickTrackingCheck
 );

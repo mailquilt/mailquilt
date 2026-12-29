@@ -71,6 +71,8 @@ const makeCampaign = (status: Campaign["status"]) =>
     warmupDaySentCount: 0,
     warmupNextSliceAt: null,
     warmupRamp: null,
+    abState: null,
+    abTest: null,
   }) satisfies Campaign;
 
 const ORG_WITH_BRAND_KIT = {

@@ -154,11 +154,11 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       tagCount: regenerated.tagNames.length,
       tagNames: regenerated.tagNames,
     }).toStrictEqual({
-      descriptorCount: 128,
+      descriptorCount: 129,
       leakedCookieIds: [],
       missingBearerIds: [],
-      operationCount: 128,
-      schemaCount: 267,
+      operationCount: 129,
+      schemaCount: 280,
       tagCount: 16,
       tagNames: [...EXPECTED_BEARER_TAGS],
     });
@@ -227,7 +227,7 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       leakedCookieNamespaces: [],
       mismatchedDescriptors: [],
       missingMethods: [],
-      uniqueMethodCount: 128,
+      uniqueMethodCount: 129,
     });
   });
 

@@ -81,6 +81,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.list", requireScope("campaigns:read")],
   ["campaigns.overview", requireScope("campaigns:read")],
   ["campaigns.pause", requireScope("campaigns:write")],
+  ["campaigns.pickAbWinner", requireScope("campaigns:write")],
   ["campaigns.preflight", requireScope("campaigns:read")],
   [
     "campaigns.preview",
@@ -2192,6 +2193,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Permanently cancels a preparing, sending, or paused Campaign; preparation halts and unsent recipients are left unsent.",
       summary: "Cancel a Campaign",
+    },
+  ],
+  [
+    "campaigns.pickAbWinner",
+    {
+      description:
+        "Manually locks the winning variant for a sending A/B test Campaign and immediately releases holdout delivery.",
+      summary: "Pick A/B test winner",
     },
   ],
   [

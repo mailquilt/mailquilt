@@ -4,6 +4,7 @@ import {
   evaluateSendingDomainBulkReadiness,
   isFeedbackCapableConnection,
   lintAppleIntelligenceOpening,
+  minimumRecipientsForAbTest,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   hasRole,
 } from "@repo/domain";
@@ -52,6 +53,8 @@ import { failedToCount } from "./list-choice.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 
 export type Problem =
+  | "ab-clicks-required"
+  | "ab-too-small"
   | "address"
   | "already"
   | "audience"
@@ -754,6 +757,54 @@ const buildAudienceCheck = ({
     } satisfies PreflightCheck;
   }
 
+  if (
+    campaign.abTest !== null &&
+    (refusal === "ab-too-small" ||
+      (counted !== undefined &&
+        counted <
+          minimumRecipientsForAbTest(
+            campaign.abTest.samplePercent,
+            campaign.abTest.variants.length
+          )))
+  ) {
+    const minNeeded = minimumRecipientsForAbTest(
+      campaign.abTest.samplePercent,
+      campaign.abTest.variants.length
+    );
+
+    return {
+      action: editOrSettingsAction(
+        editHref,
+        hasSettingsHandler,
+        hasSettingsHandler ? "Open settings" : "Edit draft"
+      ),
+      description: `An A/B test with a ${campaign.abTest.samplePercent}% split needs at least ${contacts(minNeeded)} (currently ${counted === undefined ? "below minimum" : contacts(counted)}).`,
+      id: "audience",
+      mark: "fail",
+      title: "Audience is too small for A/B testing",
+    } satisfies PreflightCheck;
+  }
+
+  if (
+    campaign.abTest !== null &&
+    (refusal === "ab-clicks-required" ||
+      (campaign.abTest.winningMetric === "verified_human_ctr" &&
+        !campaign.trackClicks))
+  ) {
+    return {
+      action: editOrSettingsAction(
+        editHref,
+        hasSettingsHandler,
+        hasSettingsHandler ? "Open settings" : "Edit draft"
+      ),
+      description:
+        "Enable click tracking to pick an A/B winner by verified human clicks, or switch to manual winner selection.",
+      id: "audience",
+      mark: "fail",
+      title: "Click tracking required for automatic A/B winner",
+    } satisfies PreflightCheck;
+  }
+
   if (counted === undefined) {
     return {
       description: failedToCount(count)
@@ -789,6 +840,7 @@ const buildSampleRecommendation = ({
   readonly lists: readonly List[];
 }) => {
   if (
+    campaign.abTest !== null ||
     campaign.sampleFirst ||
     connection === undefined ||
     !isFeedbackCapableConnection(connection)

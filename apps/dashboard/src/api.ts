@@ -62,6 +62,8 @@ export const callApi = <A, E>(
 const RETRIES = 3;
 
 export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
+  "AbTestAudienceTooSmall",
+  "AbTestClickTrackingRequired",
   "AccountAlreadyExists",
   "AddressBlocked",
   "AiWritingNotConfigured",
@@ -83,7 +85,10 @@ export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "BillingAccountNotFound",
   "BillingAccountReadOnly",
   "BillingPlanChangeNotAllowed",
+  "CampaignAbVariantNotFound",
+  "CampaignAbWinnerAlreadySelected",
   "CampaignAudienceRequired",
+  "CampaignNotAbTest",
   "CampaignNotDraft",
   "CampaignNotFound",
   "CampaignNotSending",

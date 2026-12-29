@@ -1250,6 +1250,7 @@ const buildCampaignUpdateCandidate = (
   candidateFields: AllCampaignDraftFields
 ) => {
   const base = {
+    abTest: candidateFields.abTest,
     document: candidateFields.document,
     excludedListIds: candidateFields.excludedListIds,
     excludedSegmentIds: candidateFields.excludedSegmentIds,
@@ -2050,7 +2051,39 @@ const updateExistingDraftCampaign = (
       existing.preheader
     );
 
+    const resolvedSubject =
+      optionalRawString(args, "subject") ?? existing.subject;
+
+    const syncedAbTest =
+      existing.abTest === null
+        ? null
+        : {
+            ...existing.abTest,
+            variants: existing.abTest.variants.map((variant) => {
+              if (variant.id !== "A") {
+                return variant;
+              }
+
+              if (existing.abTest?.axis === "content") {
+                return {
+                  ...variant,
+                  html:
+                    existing.format === "html" ? htmlUpdate.html : variant.html,
+                  preheader: resolvedPreheader,
+                  subject: resolvedSubject,
+                };
+              }
+
+              return {
+                ...variant,
+                preheader: resolvedPreheader,
+                subject: resolvedSubject,
+              };
+            }),
+          };
+
     const candidateFields = {
+      abTest: syncedAbTest,
       document: existing.document,
       excludedListIds:
         parsedTargets.excludedListIds ?? existing.excludedListIds,
@@ -2067,7 +2100,7 @@ const updateExistingDraftCampaign = (
       replyTo: existing.replyTo ?? undefined,
       sampleFirst: optionalBoolean(args, "sampleFirst") ?? existing.sampleFirst,
       segmentIds: parsedTargets.segmentIds ?? existing.segmentIds,
-      subject: optionalRawString(args, "subject") ?? existing.subject,
+      subject: resolvedSubject,
       trackClicks: existing.trackClicks,
       trackOpens: existing.trackOpens,
       utmConfig: existing.utmConfig,

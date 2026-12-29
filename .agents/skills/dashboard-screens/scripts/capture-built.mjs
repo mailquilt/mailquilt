@@ -384,6 +384,8 @@ export const createDefaultCaptureFixtures = ({
       sent: 1_238,
       total: 1_240,
     },
+    abState: null,
+    abTest: null,
     replyTo: null,
     revision: 1,
     sampleEvaluateAt: null,
@@ -443,6 +445,7 @@ export const createDefaultCaptureFixtures = ({
   };
 
   const campaignReport = {
+    abTest: null,
     botClicks: 64,
     bounced: 8,
     clicked: 214,

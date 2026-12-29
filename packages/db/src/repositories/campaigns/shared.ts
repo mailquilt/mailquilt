@@ -1,6 +1,8 @@
 import type { CheckedCampaignSend } from "@repo/core";
 import { CampaignChanged } from "@repo/core";
 import type {
+  AbVariantId,
+  AbVariantTieBreakStats,
   CampaignId,
   ListId,
   OrganizationId,
@@ -9,10 +11,17 @@ import type {
   SegmentId,
 } from "@repo/domain";
 import {
+  AbVariantIdSchema,
   Campaign,
+  CampaignAbHoldoutReport,
+  CampaignAbTestSummary,
+  CampaignAbVariantContent,
+  CampaignAbVariantReport,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignWarmupRamp,
+  computeVerifiedHumanCtr,
+  deriveAbTestPhase,
   isFeedbackCapableConnection,
   ListIdSchema,
   normalizeSenderName,
@@ -20,6 +29,7 @@ import {
   ProviderConnectionNotFound,
   SegmentDefinitionSchema,
   SegmentNotFound,
+  StoredAbSummary,
   UtmConfigSchema,
   warmupCurrentDayLimitFor,
 } from "@repo/domain";
@@ -34,6 +44,7 @@ import {
 } from "../../helpers/segment-compiler.ts";
 import {
   campaignLists,
+  campaignRecipients,
   campaignSegments,
   campaigns,
   lists as listsTable,
@@ -63,6 +74,255 @@ const decodeStoredWarmupRampSync = Schema.decodeUnknownSync(
   Schema.NullOr(CampaignWarmupRamp)
 );
 
+const abTestSummaryCodec = makeJsonbCodec(CampaignAbTestSummary);
+
+export const encodeAbTestSummaryJson = abTestSummaryCodec.encode;
+
+export const decodeAbTestSummaryJson = abTestSummaryCodec.decode;
+
+const decodeStoredAbTestSummarySync = Schema.decodeUnknownSync(
+  Schema.NullOr(CampaignAbTestSummary)
+);
+
+const abVariantContentCodec = makeJsonbCodec(
+  Schema.Array(CampaignAbVariantContent)
+);
+
+export const encodeAbVariantContentJson = abVariantContentCodec.encode;
+
+export const decodeAbVariantContentJson = abVariantContentCodec.decode;
+
+const decodeStoredAbVariantContentSync = Schema.decodeUnknownSync(
+  Schema.NullOr(Schema.Array(CampaignAbVariantContent))
+);
+
+const abSummaryCodec = makeJsonbCodec(StoredAbSummary);
+
+const encodeAbSummaryJson = abSummaryCodec.encode;
+
+export const decodeAbSummaryJson = abSummaryCodec.decode;
+
+export const decodeAbVariantId = Schema.decodeUnknownSync(
+  Schema.NullOr(AbVariantIdSchema)
+);
+
+interface RawAbSliceMetricsRow {
+  readonly ab_phase: string | null;
+  readonly ab_variant_id: string | null;
+  readonly bounced: number;
+  readonly complained: number;
+  readonly delivered: number;
+  readonly failed: number;
+  readonly hard_bounced: number;
+  readonly human_clicked: number;
+  readonly raw_clicked: number;
+  readonly sent: number;
+  readonly soft_bounced: number;
+  readonly sync_bounced: number;
+  readonly total: number;
+  readonly unsubscribed: number;
+}
+
+const ZERO_AB_SLICE_METRICS: Omit<
+  RawAbSliceMetricsRow,
+  "ab_phase" | "ab_variant_id"
+> = {
+  bounced: 0,
+  complained: 0,
+  delivered: 0,
+  failed: 0,
+  hard_bounced: 0,
+  human_clicked: 0,
+  raw_clicked: 0,
+  sent: 0,
+  soft_bounced: 0,
+  sync_bounced: 0,
+  total: 0,
+  unsubscribed: 0,
+};
+
+const toAbVariantReport = (
+  variant: CampaignAbTestSummary["variants"][number],
+  metrics: Omit<RawAbSliceMetricsRow, "ab_phase" | "ab_variant_id">
+) =>
+  new CampaignAbVariantReport({
+    bounced: metrics.bounced,
+    complained: metrics.complained,
+    delivered: metrics.delivered,
+    failed: metrics.failed,
+    hardBounced: metrics.hard_bounced,
+    humanClicked: metrics.human_clicked,
+    rawClicked: metrics.raw_clicked,
+    sent: metrics.sent,
+    softBounced: metrics.soft_bounced,
+    subject: variant.subject,
+    unsubscribed: metrics.unsubscribed,
+    variantId: variant.id,
+    verifiedHumanCtr: computeVerifiedHumanCtr(
+      metrics.human_clicked,
+      metrics.delivered
+    ),
+  });
+
+const toAbTieBreakStats = (
+  variantId: AbVariantId,
+  metrics: Omit<RawAbSliceMetricsRow, "ab_phase" | "ab_variant_id">
+) =>
+  ({
+    bounced: metrics.bounced,
+    complained: metrics.complained,
+    delivered: metrics.delivered,
+    humanClicked: metrics.human_clicked,
+    sent: metrics.sent,
+    syncBounced: metrics.sync_bounced,
+    variantId,
+  }) satisfies AbVariantTieBreakStats;
+
+const toAbHoldoutReport = (
+  metrics: Omit<RawAbSliceMetricsRow, "ab_phase" | "ab_variant_id">,
+  total: number
+) =>
+  new CampaignAbHoldoutReport({
+    bounced: metrics.bounced,
+    complained: metrics.complained,
+    delivered: metrics.delivered,
+    failed: metrics.failed,
+    hardBounced: metrics.hard_bounced,
+    humanClicked: metrics.human_clicked,
+    rawClicked: metrics.raw_clicked,
+    sent: metrics.sent,
+    softBounced: metrics.soft_bounced,
+    total,
+    unsubscribed: metrics.unsubscribed,
+    verifiedHumanCtr: computeVerifiedHumanCtr(
+      metrics.human_clicked,
+      metrics.delivered
+    ),
+  });
+
+/**
+ * Aggregates live per-variant and holdout delivery/engagement metrics directly
+ * from `campaign_recipients` in one set-based query.
+ */
+export const aggregateAbMetricsFromRecipients = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId,
+  abTest: CampaignAbTestSummary,
+  configuredHoldoutCount: number
+) =>
+  Effect.gen(function* queryAbSliceMetrics() {
+    const { rows } = yield* db
+      .execute<RawAbSliceMetricsRow>(sql`
+        select
+          ab_phase,
+          ab_variant_id,
+          count(*)::int as total,
+          count(*) filter (where status = 'sent')::int as sent,
+          count(*) filter (where status = 'failed')::int as failed,
+          count(*) filter (where status = 'sent' and hard_bounced_at is null and soft_bounced_at is null)::int as delivered,
+          count(*) filter (where hard_bounced_at is not null or soft_bounced_at is not null)::int as bounced,
+          count(*) filter (where status = 'failed' and (hard_bounced_at is not null or soft_bounced_at is not null))::int as sync_bounced,
+          count(*) filter (where hard_bounced_at is not null)::int as hard_bounced,
+          count(*) filter (where soft_bounced_at is not null)::int as soft_bounced,
+          count(*) filter (where complained_at is not null)::int as complained,
+          count(*) filter (where unsubscribed_at is not null)::int as unsubscribed,
+          count(*) filter (where clicked_at is not null)::int as raw_clicked,
+          count(*) filter (where human_clicked_at is not null)::int as human_clicked
+        from ${campaignRecipients}
+        where organization_id = ${organization}
+          and campaign_id = ${campaignId}
+          and ab_phase is not null
+        group by ab_phase, ab_variant_id
+      `)
+      .pipe(Effect.orDie);
+
+    const byVariant = new Map<string, RawAbSliceMetricsRow>();
+    let holdoutRow: RawAbSliceMetricsRow | undefined;
+
+    for (const row of rows) {
+      if (row.ab_phase === "test" && row.ab_variant_id !== null) {
+        byVariant.set(row.ab_variant_id, row);
+      } else if (row.ab_phase === "holdout") {
+        holdoutRow = row;
+      }
+    }
+
+    const variants = abTest.variants.map((variant) =>
+      toAbVariantReport(
+        variant,
+        byVariant.get(variant.id) ?? ZERO_AB_SLICE_METRICS
+      )
+    );
+
+    const tieBreakStats = abTest.variants.map((variant) =>
+      toAbTieBreakStats(
+        variant.id,
+        byVariant.get(variant.id) ?? ZERO_AB_SLICE_METRICS
+      )
+    );
+
+    const holdout = toAbHoldoutReport(
+      holdoutRow ?? ZERO_AB_SLICE_METRICS,
+      holdoutRow?.total ?? configuredHoldoutCount
+    );
+
+    return {
+      hasRecipientRows: rows.length > 0,
+      holdout,
+      summary: new StoredAbSummary({ holdout, variants }),
+      tieBreakStats,
+      variants,
+    };
+  });
+
+/** Snapshots finalized per-variant A/B metrics into `campaigns.ab_summary_json` before terminal completion or pruning. */
+export const snapshotAbSummaryForCampaign = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId
+) =>
+  Effect.gen(function* persistAbSummary() {
+    const [row] = yield* db
+      .select({
+        abHoldoutCount: campaigns.abHoldoutCount,
+        abTestJson: campaigns.abTestJson,
+      })
+      .from(campaigns)
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    if (row === undefined || row.abTestJson === null) {
+      return;
+    }
+
+    const abTest = yield* decodeAbTestSummaryJson(row.abTestJson).pipe(
+      Effect.orDie
+    );
+
+    const metrics = yield* aggregateAbMetricsFromRecipients(
+      db,
+      organization,
+      campaignId,
+      abTest,
+      row.abHoldoutCount
+    );
+
+    if (!metrics.hasRecipientRows) {
+      return;
+    }
+
+    const encoded = yield* encodeAbSummaryJson(metrics.summary).pipe(
+      Effect.orDie
+    );
+
+    yield* db
+      .update(campaigns)
+      .set({ abSummaryJson: encoded })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+  });
+
 export const requirePositiveInteger = (value: number, label: string) => {
   if (!Number.isInteger(value) || value < 1) {
     return Effect.die(new Error(`${label} must be at least 1`));
@@ -72,6 +332,13 @@ export const requirePositiveInteger = (value: number, label: string) => {
 };
 
 export const summaryColumns = {
+  abEvaluateAt: campaigns.abEvaluateAt,
+  abHoldoutCount: campaigns.abHoldoutCount,
+  abTestCount: campaigns.abTestCount,
+  abTestJson: campaigns.abTestJson,
+  abWinnerSelectedAt: campaigns.abWinnerSelectedAt,
+  abWinnerSelectedBy: campaigns.abWinnerSelectedBy,
+  abWinnerVariantId: campaigns.abWinnerVariantId,
   archiveSlug: campaigns.archiveSlug,
   archivedAt: campaigns.archivedAt,
   createdAt: campaigns.createdAt,
@@ -123,12 +390,20 @@ export const summaryColumns = {
 
 const campaignColumns = {
   ...summaryColumns,
+  abVariantContentJson: campaigns.abVariantContentJson,
   document: campaigns.document,
   html: campaigns.html,
   markdown: campaigns.markdown,
 };
 
 interface SummaryRow {
+  readonly abEvaluateAt: Date | null;
+  readonly abHoldoutCount: number;
+  readonly abTestCount: number;
+  readonly abTestJson: unknown;
+  readonly abWinnerSelectedAt: Date | null;
+  readonly abWinnerSelectedBy: string | null;
+  readonly abWinnerVariantId: string | null;
   readonly id: string;
   readonly subject: string;
   readonly preheader: string | null;
@@ -179,7 +454,44 @@ export const toSummary = (row: SummaryRow) => {
       ? null
       : decodeStoredWarmupRampSync(row.warmupRampJson);
 
+  const abTest =
+    row.abTestJson === null || row.abTestJson === undefined
+      ? null
+      : decodeStoredAbTestSummarySync(row.abTestJson);
+
+  const winnerVariantId = decodeAbVariantId(row.abWinnerVariantId);
+
+  const hasAbRuntimeState =
+    abTest !== null &&
+    (row.abTestCount > 0 ||
+      row.status === "preparing" ||
+      row.status === "sending" ||
+      row.status === "paused" ||
+      row.status === "sent" ||
+      row.status === "cancelled");
+
+  const abState = hasAbRuntimeState
+    ? {
+        evaluationAt: optionalDate(row.abEvaluateAt),
+        holdoutCount: row.abHoldoutCount,
+        phase: deriveAbTestPhase({
+          evaluationAt: row.abEvaluateAt,
+          recipientsFailed: row.failed,
+          recipientsSent: row.sent,
+          status: row.status,
+          testCount: row.abTestCount,
+          winnerVariantId,
+        }),
+        testCount: row.abTestCount,
+        winnerSelectedAt: optionalDate(row.abWinnerSelectedAt),
+        winnerSelectedBy: row.abWinnerSelectedBy,
+        winnerVariantId,
+      }
+    : null;
+
   return {
+    abState,
+    abTest,
     archiveSlug: row.archiveSlug,
     archivedAt: optionalDate(row.archivedAt),
     createdAt: DateTime.fromDateUnsafe(row.createdAt),
@@ -230,16 +542,79 @@ export const toSummary = (row: SummaryRow) => {
 
 const toCampaign = (
   row: SummaryRow & {
+    readonly abVariantContentJson: unknown;
     readonly document: unknown;
     readonly html: string;
     readonly markdown: string | null;
   }
-) => ({
-  ...toSummary(row),
-  document: row.document === null ? null : row.document,
-  html: row.html,
-  markdown: row.markdown,
-});
+) => {
+  const summary = toSummary(row);
+
+  const variantContentList =
+    row.abVariantContentJson === null || row.abVariantContentJson === undefined
+      ? null
+      : decodeStoredAbVariantContentSync(row.abVariantContentJson);
+
+  const contentById = new Map<AbVariantId, CampaignAbVariantContent>();
+
+  if (variantContentList !== null) {
+    for (const item of variantContentList) {
+      contentById.set(item.id, item);
+    }
+  }
+
+  const abTest =
+    summary.abTest === null
+      ? null
+      : {
+          ...summary.abTest,
+          variants: summary.abTest.variants.map((variant) => {
+            if (summary.abTest?.axis !== "content") {
+              return {
+                document: null,
+                format: null,
+                html: null,
+                id: variant.id,
+                markdown: null,
+                preheader: variant.preheader,
+                subject: variant.subject,
+              };
+            }
+
+            if (variant.id === "A") {
+              return {
+                document: row.document === null ? null : row.document,
+                format: row.format,
+                html: row.html,
+                id: variant.id,
+                markdown: row.markdown,
+                preheader: variant.preheader,
+                subject: variant.subject,
+              };
+            }
+
+            const body = contentById.get(variant.id);
+
+            return {
+              document: body?.document ?? null,
+              format: body?.format ?? "html",
+              html: body?.html ?? row.html,
+              id: variant.id,
+              markdown: body?.markdown ?? null,
+              preheader: variant.preheader,
+              subject: variant.subject,
+            };
+          }),
+        };
+
+  return {
+    ...summary,
+    abTest,
+    document: row.document === null ? null : row.document,
+    html: row.html,
+    markdown: row.markdown,
+  };
+};
 
 export const inOrganization = (organization: OrganizationId, id: CampaignId) =>
   and(eq(campaigns.organizationId, organization), eq(campaigns.id, id));
@@ -674,6 +1049,7 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
       const rows = yield* db
         .update(campaigns)
         .set({
+          abEvaluateAt: null,
           archivedAt: sql`case when ${campaigns.publishedToArchive} then coalesce(${campaigns.archivedAt}, now()) else ${campaigns.archivedAt} end`,
           pauseDetail: null,
           pauseReason: null,

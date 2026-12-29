@@ -1,5 +1,5 @@
 import { Button, DropdownMenu, Input } from "@cloudflare/kumo";
-import { createEmail } from "@mailquilt/core";
+import { createEmail, isBlocksDocument } from "@mailquilt/core";
 import type { MailquiltEditor, MailquiltStrings } from "@mailquilt/editor";
 import {
   CampaignNotDraft,
@@ -41,6 +41,7 @@ import { callApi, loadingFirstTime, updateQueryData } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
   CopyIcon,
@@ -457,6 +458,310 @@ const StudioTopBar = ({
     </div>
   </header>
 );
+
+const VariantKeycap = ({
+  label,
+  primary = false,
+}: {
+  readonly label: "A" | "B";
+  readonly primary?: boolean;
+}) => (
+  <SquareChip
+    className="size-5 justify-center px-0 font-mono text-xs"
+    tone={primary ? "strong" : "default"}
+  >
+    {label}
+  </SquareChip>
+);
+
+const AbContentVariantBar = ({
+  activeVariant,
+  evaluationWindowHours,
+  onSelectVariant,
+  samplePercent,
+}: {
+  readonly activeVariant: "A" | "B";
+  readonly evaluationWindowHours: number;
+  readonly onSelectVariant: (next: "A" | "B") => void;
+  readonly samplePercent: number;
+}) => {
+  const perVariantPct = Math.round(samplePercent / 2);
+  const holdoutPct = 100 - samplePercent;
+  const windowText = `${evaluationWindowHours} ${evaluationWindowHours === 1 ? "hour" : "hours"}`;
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-kumo-hairline bg-kumo-elevated/60 px-5 py-2 max-sm:flex-col max-sm:items-start max-sm:px-4">
+      <div className="flex flex-wrap items-center gap-3 max-sm:w-full max-sm:flex-col max-sm:items-start max-sm:gap-1.5">
+        <Tabs
+          onValueChange={(value) => {
+            if (value === "A" || value === "B") {
+              onSelectVariant(value);
+            }
+          }}
+          tabs={[
+            { label: "Variant A", value: "A" },
+            { label: "Variant B", value: "B" },
+          ]}
+          value={activeVariant}
+        />
+        <span className="text-xs text-kumo-subtle tabular-nums">
+          {`Editing Variant ${activeVariant} body (${perVariantPct}% split)`}
+        </span>
+      </div>
+      <span className="text-xs text-kumo-subtle tabular-nums">
+        {`Holdout: ${holdoutPct}% after ${windowText}`}
+      </span>
+    </div>
+  );
+};
+
+const SubjectAbEnvelopeHeader = ({
+  mergeTags,
+  onChangePreheaderA,
+  onChangePreheaderB,
+  onChangeSubjectA,
+  onChangeSubjectB,
+  preheaderA,
+  preheaderAError,
+  preheaderB,
+  preheaderBError,
+  preheaderOpen,
+  setPreheaderOpen,
+  subjectA,
+  subjectAError,
+  subjectAInputRef,
+  subjectB,
+  subjectBError,
+}: {
+  readonly mergeTags: readonly MergeTagOption[];
+  readonly onChangePreheaderA: (next: string) => void;
+  readonly onChangePreheaderB: (next: string) => void;
+  readonly onChangeSubjectA: (next: string) => void;
+  readonly onChangeSubjectB: (next: string) => void;
+  readonly preheaderA: string;
+  readonly preheaderAError?: string | undefined;
+  readonly preheaderB: string;
+  readonly preheaderBError?: string | undefined;
+  readonly preheaderOpen: boolean;
+  readonly setPreheaderOpen: (open: boolean) => void;
+  readonly subjectA: string;
+  readonly subjectAError?: string | undefined;
+  readonly subjectAInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly subjectB: string;
+  readonly subjectBError?: string | undefined;
+}) => {
+  const subjectBInputRef = useRef<HTMLInputElement | null>(null);
+  const preheaderAInputRef = useRef<HTMLInputElement | null>(null);
+
+  const hasAnyPreheader = preheaderA.trim() !== "" || preheaderB.trim() !== "";
+
+  const showPreheaderRows = preheaderOpen || hasAnyPreheader;
+
+  const handleRevealPreheaders = () => {
+    setPreheaderOpen(true);
+    requestAnimationFrame(() => {
+      preheaderAInputRef.current?.focus();
+    });
+  };
+
+  const handleHidePreheaders = () => {
+    onChangePreheaderA("");
+    onChangePreheaderB("");
+    setPreheaderOpen(false);
+    subjectAInputRef.current?.focus();
+  };
+
+  return (
+    <div className="shrink-0 border-b border-kumo-hairline bg-kumo-base">
+      <div className="flex flex-col gap-2.5 px-5 py-3 max-sm:px-4">
+        <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1.5">
+          <div className="flex h-9 w-24 shrink-0 items-center justify-between gap-2 max-sm:h-auto max-sm:w-full">
+            <label
+              className="inline-flex items-center gap-2 text-sm text-kumo-subtle max-sm:font-medium"
+              htmlFor="campaign-studio-subject"
+            >
+              <VariantKeycap label="A" primary />
+              <span>Subject</span>
+            </label>
+            {showPreheaderRows ? null : (
+              <button
+                className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
+                onClick={handleRevealPreheaders}
+                type="button"
+              >
+                + Preview text
+              </button>
+            )}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
+            <div className="flex items-center gap-2">
+              <Input
+                aria-invalid={subjectAError === undefined ? undefined : true}
+                aria-label="Variant A subject"
+                className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                id="campaign-studio-subject"
+                onChange={(event) => onChangeSubjectA(event.target.value)}
+                placeholder="Write Variant A subject line"
+                ref={subjectAInputRef}
+                value={subjectA}
+              />
+              <MergeTagInsertPopover
+                currentValue={subjectA}
+                onInsert={onChangeSubjectA}
+                tags={mergeTags}
+                targetLabel="Variant A subject"
+                targetRef={subjectAInputRef}
+                triggerClassName="h-9 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              />
+              {showPreheaderRows ? null : (
+                <Button
+                  className="hidden h-9 shrink-0 sm:inline-flex"
+                  icon={PlusIcon}
+                  onClick={handleRevealPreheaders}
+                  type="button"
+                  variant="secondary"
+                >
+                  Preview text
+                </Button>
+              )}
+            </div>
+            {subjectAError === undefined ? null : (
+              <p className="text-sm text-kumo-danger" role="alert">
+                {subjectAError}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {showPreheaderRows ? (
+          <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1.5">
+            <div className="flex h-9 w-24 shrink-0 items-center gap-2 max-sm:h-auto max-sm:w-full">
+              <label
+                className="inline-flex items-center gap-2 text-sm text-kumo-subtle max-sm:font-medium"
+                htmlFor="campaign-studio-preheader"
+              >
+                <span
+                  aria-hidden="true"
+                  className="hidden w-5 shrink-0 sm:inline-block"
+                />
+                <span>Preview</span>
+              </label>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
+              <div className="flex items-center gap-2">
+                <Input
+                  aria-invalid={
+                    preheaderAError === undefined ? undefined : true
+                  }
+                  aria-label="Variant A preview text"
+                  className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                  id="campaign-studio-preheader"
+                  onChange={(event) => onChangePreheaderA(event.target.value)}
+                  placeholder="Optional Variant A preview text"
+                  ref={preheaderAInputRef}
+                  value={preheaderA}
+                />
+                <button
+                  aria-label="Hide preview text"
+                  className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-11.5 pointer-coarse:size-11.5"
+                  onClick={handleHidePreheaders}
+                  type="button"
+                >
+                  <XIcon aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+              {preheaderAError === undefined ? null : (
+                <p className="text-sm text-kumo-danger" role="alert">
+                  {preheaderAError}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex items-start gap-3 border-t border-kumo-hairline pt-2.5 max-sm:flex-col max-sm:gap-1.5">
+          <div className="flex h-9 w-24 shrink-0 items-center gap-2 max-sm:h-auto max-sm:w-full">
+            <label
+              className="inline-flex items-center gap-2 text-sm text-kumo-subtle max-sm:font-medium"
+              htmlFor="campaign-studio-subject-b"
+            >
+              <VariantKeycap label="B" />
+              <span>Subject</span>
+            </label>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
+            <div className="flex items-center gap-2">
+              <Input
+                aria-invalid={subjectBError === undefined ? undefined : true}
+                aria-label="Variant B subject"
+                className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                id="campaign-studio-subject-b"
+                onChange={(event) => onChangeSubjectB(event.target.value)}
+                placeholder="Write Variant B subject line"
+                ref={subjectBInputRef}
+                value={subjectB}
+              />
+              <MergeTagInsertPopover
+                currentValue={subjectB}
+                onInsert={onChangeSubjectB}
+                tags={mergeTags}
+                targetLabel="Variant B subject"
+                targetRef={subjectBInputRef}
+                triggerClassName="h-9 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              />
+            </div>
+            {subjectBError === undefined ? null : (
+              <p className="text-sm text-kumo-danger" role="alert">
+                {subjectBError}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {showPreheaderRows ? (
+          <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1.5">
+            <div className="flex h-9 w-24 shrink-0 items-center gap-2 max-sm:h-auto max-sm:w-full">
+              <label
+                className="inline-flex items-center gap-2 text-sm text-kumo-subtle max-sm:font-medium"
+                htmlFor="campaign-studio-preheader-b"
+              >
+                <span
+                  aria-hidden="true"
+                  className="hidden w-5 shrink-0 sm:inline-block"
+                />
+                <span>Preview</span>
+              </label>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
+              <div className="flex items-center gap-2">
+                <Input
+                  aria-invalid={
+                    preheaderBError === undefined ? undefined : true
+                  }
+                  aria-label="Variant B preview text"
+                  className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                  id="campaign-studio-preheader-b"
+                  onChange={(event) => onChangePreheaderB(event.target.value)}
+                  placeholder="Optional Variant B preview text"
+                  value={preheaderB}
+                />
+                <span
+                  aria-hidden="true"
+                  className="hidden size-9.5 shrink-0 sm:block"
+                />
+              </div>
+              {preheaderBError === undefined ? null : (
+                <p className="text-sm text-kumo-danger" role="alert">
+                  {preheaderBError}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+};
 
 const EnvelopeHeader = ({
   mergeTags,
@@ -969,8 +1274,15 @@ const StudioFormatSwitchDialog = ({
 };
 
 const StudioBodyPane = ({
+  activeDocument,
+  activeFormat,
+  activeHtml,
+  activeMarkdown,
+  activePreheader,
+  activeSubject,
   contentError,
   draft,
+  editorKey,
   editorRef,
   imageUploadsEnabled,
   instanceLoading,
@@ -991,8 +1303,15 @@ const StudioBodyPane = ({
   saveState,
   sendTest,
 }: {
+  readonly activeDocument: CampaignStudioDraft["document"];
+  readonly activeFormat: CampaignFormat;
+  readonly activeHtml: string;
+  readonly activeMarkdown: string;
+  readonly activePreheader: string;
+  readonly activeSubject: string;
   readonly contentError?: string | undefined;
   readonly draft: CampaignStudioDraft;
+  readonly editorKey: string;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly imageUploadsEnabled: boolean;
   readonly instanceLoading: boolean;
@@ -1048,15 +1367,16 @@ const StudioBodyPane = ({
     ) : null}
 
     <div className="flex min-h-0 flex-1 flex-col">
-      {draft.format === "visual" ? (
+      {activeFormat === "visual" ? (
         <MailquiltEditorHost
           checkRules={TEMPLATE_CHECK_RULES}
           chrome="docked"
           className="mq-editor-host block min-h-[600px] w-full flex-1"
-          documentValue={draft.document}
+          documentValue={activeDocument}
           editorRef={editorRef}
           imageUploadsEnabled={imageUploadsEnabled}
           instanceLoading={instanceLoading}
+          key={editorKey}
           mergeTags={mergeTags}
           onChangeDocument={onChangeDocument}
           onClearError={onClearError}
@@ -1067,22 +1387,22 @@ const StudioBodyPane = ({
           preset="simple"
           sendTest={sendTest}
           strings={STUDIO_EDITOR_STRINGS}
-          subject={draft.subject}
+          subject={activeSubject}
         />
       ) : (
         <CampaignStudioCodePane
           contentError={contentError}
-          format={draft.format}
+          format={activeFormat}
           fromEmail={draft.fromEmail}
           fromName={draft.fromName}
-          html={draft.html}
-          markdown={draft.markdown}
+          html={activeHtml}
+          markdown={activeMarkdown}
           mergeTags={mergeTags}
           onChangeHtml={onChangeHtml}
           onChangeMarkdown={onChangeMarkdown}
           organization={organization}
-          preheader={draft.preheader}
-          subject={draft.subject}
+          preheader={activePreheader}
+          subject={activeSubject}
         />
       )}
     </div>
@@ -1090,28 +1410,32 @@ const StudioBodyPane = ({
 );
 
 const computeEffectiveHtml = ({
-  draft,
+  activeFormat,
+  activeHtml,
+  activeMarkdown,
+  activeVisualHtml,
   organization,
-  visualHtml,
 }: {
-  readonly draft: CampaignStudioDraft;
+  readonly activeFormat: CampaignFormat;
+  readonly activeHtml: string;
+  readonly activeMarkdown: string;
+  readonly activeVisualHtml: string;
   readonly organization: Organization;
-  readonly visualHtml: string;
 }) => {
-  if (draft.format === "visual") {
-    return visualHtml;
+  if (activeFormat === "visual") {
+    return activeVisualHtml;
   }
 
-  if (draft.format === "markdown") {
-    return draft.markdown.trim() === ""
+  if (activeFormat === "markdown") {
+    return activeMarkdown.trim() === ""
       ? ""
-      : renderMarkdownEmailHtml(draft.markdown, {
+      : renderMarkdownEmailHtml(activeMarkdown, {
           brandKit: organization.brandKit,
           organizationName: organization.name,
         });
   }
 
-  return draft.html;
+  return activeHtml;
 };
 
 const computeIsDraftDirty = ({
@@ -1202,6 +1526,219 @@ const resolveActiveConnectionInfo = (
   };
 };
 
+const applyActiveVariantPatch = (
+  current: CampaignStudioDraft,
+  editingVariantB: boolean,
+  patch:
+    | { readonly kind: "html"; readonly value: string }
+    | { readonly kind: "markdown"; readonly value: string }
+) => {
+  if (patch.kind === "html") {
+    return editingVariantB
+      ? { ...current, abVariantBHtml: patch.value }
+      : { ...current, html: patch.value };
+  }
+
+  return editingVariantB
+    ? { ...current, abVariantBMarkdown: patch.value }
+    : { ...current, markdown: patch.value };
+};
+
+const resolveActiveAbEditorFields = (
+  draft: CampaignStudioDraft,
+  activeAbVariant: "A" | "B",
+  validationErrors: ReturnType<typeof validateStudioFields>,
+  showSubjectError: boolean
+) => {
+  const editingVariantB =
+    draft.abEnabled && draft.abAxis === "content" && activeAbVariant === "B";
+
+  const visibleSubjectError = showSubjectError
+    ? validationErrors.subject
+    : undefined;
+
+  const visibleVariantBSubjectError = showSubjectError
+    ? validationErrors.abVariantBSubject
+    : undefined;
+
+  if (editingVariantB) {
+    return {
+      activeDocument: draft.abVariantBDocument,
+      activeFormat: draft.abVariantBFormat,
+      activeHtml: draft.abVariantBHtml,
+      activeMarkdown: draft.abVariantBMarkdown,
+      activePreheader: draft.abVariantBPreheader,
+      activeSubject: draft.abVariantBSubject,
+      contentError: validationErrors.abVariantBContent,
+      editingVariantB: true,
+      editorKey: "ab-variant-b",
+      visibleSubjectError,
+      visibleVariantBSubjectError,
+    };
+  }
+
+  return {
+    activeDocument: draft.document,
+    activeFormat: draft.format,
+    activeHtml: draft.html,
+    activeMarkdown: draft.markdown,
+    activePreheader: draft.preheader,
+    activeSubject: draft.subject,
+    contentError: validationErrors.content,
+    editingVariantB: false,
+    editorKey: "ab-variant-a",
+    visibleSubjectError,
+    visibleVariantBSubjectError,
+  };
+};
+
+const hasInitialPreheader = (draft: CampaignStudioDraft) =>
+  draft.preheader.trim() !== "" || draft.abVariantBPreheader.trim() !== "";
+
+const studioPageHeading = (savedCampaign: Campaign | null, subject: string) =>
+  savedCampaign === null ? "New campaign" : `Edit draft: ${subject}`;
+
+const exportVariantBHtmlForSwitch = async ({
+  draft,
+  exportCurrentVisualHtml,
+  organization,
+}: {
+  readonly draft: CampaignStudioDraft;
+  readonly exportCurrentVisualHtml: () => Promise<string>;
+  readonly organization: Organization;
+}) => {
+  if (draft.abVariantBFormat === "visual") {
+    return await exportCurrentVisualHtml();
+  }
+
+  if (draft.abVariantBFormat === "markdown") {
+    return renderMarkdownEmailHtml(draft.abVariantBMarkdown, {
+      brandKit: organization.brandKit,
+      organizationName: organization.name,
+    });
+  }
+
+  return draft.abVariantBHtml;
+};
+
+const StudioEnvelopeSection = ({
+  activeAbVariant,
+  activePreheader,
+  activeSubject,
+  draft,
+  editingVariantB,
+  mergeTags,
+  onSelectAbContentVariant,
+  preheaderOpen,
+  setDraft,
+  setPreheaderOpen,
+  setShowSubjectError,
+  showSubjectError,
+  subjectInputRef,
+  validationErrors,
+  visibleSubjectError,
+  visibleVariantBSubjectError,
+}: {
+  readonly activeAbVariant: "A" | "B";
+  readonly activePreheader: string;
+  readonly activeSubject: string;
+  readonly draft: CampaignStudioDraft;
+  readonly editingVariantB: boolean;
+  readonly mergeTags: readonly MergeTagOption[];
+  readonly onSelectAbContentVariant: (next: "A" | "B") => void;
+  readonly preheaderOpen: boolean;
+  readonly setDraft: React.Dispatch<React.SetStateAction<CampaignStudioDraft>>;
+  readonly setPreheaderOpen: (open: boolean) => void;
+  readonly setShowSubjectError: (show: boolean) => void;
+  readonly showSubjectError: boolean;
+  readonly subjectInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly validationErrors: ReturnType<typeof validateStudioFields>;
+  readonly visibleSubjectError: string | undefined;
+  readonly visibleVariantBSubjectError: string | undefined;
+}) => (
+  <>
+    {draft.abEnabled && draft.abAxis === "content" ? (
+      <AbContentVariantBar
+        activeVariant={activeAbVariant}
+        evaluationWindowHours={draft.abEvaluationWindowHours}
+        onSelectVariant={onSelectAbContentVariant}
+        samplePercent={draft.abSamplePercent}
+      />
+    ) : null}
+
+    {draft.abEnabled && draft.abAxis === "subject_preheader" ? (
+      <SubjectAbEnvelopeHeader
+        mergeTags={mergeTags}
+        onChangePreheaderA={(next) =>
+          setDraft((current) => ({ ...current, preheader: next }))
+        }
+        onChangePreheaderB={(next) =>
+          setDraft((current) => ({
+            ...current,
+            abVariantBPreheader: next,
+          }))
+        }
+        onChangeSubjectA={(next) => {
+          setDraft((current) => ({ ...current, subject: next }));
+
+          if (showSubjectError && next.trim() !== "") {
+            setShowSubjectError(false);
+          }
+        }}
+        onChangeSubjectB={(next) =>
+          setDraft((current) => ({ ...current, abVariantBSubject: next }))
+        }
+        preheaderA={draft.preheader}
+        preheaderAError={validationErrors.preheader}
+        preheaderB={draft.abVariantBPreheader}
+        preheaderBError={validationErrors.abVariantBPreheader}
+        preheaderOpen={preheaderOpen}
+        setPreheaderOpen={setPreheaderOpen}
+        subjectA={draft.subject}
+        subjectAError={visibleSubjectError}
+        subjectAInputRef={subjectInputRef}
+        subjectB={draft.abVariantBSubject}
+        subjectBError={visibleVariantBSubjectError}
+      />
+    ) : (
+      <EnvelopeHeader
+        mergeTags={mergeTags}
+        onChangePreheader={(next) =>
+          setDraft((current) =>
+            editingVariantB
+              ? { ...current, abVariantBPreheader: next }
+              : { ...current, preheader: next }
+          )
+        }
+        onChangeSubject={(next) => {
+          setDraft((current) =>
+            editingVariantB
+              ? { ...current, abVariantBSubject: next }
+              : { ...current, subject: next }
+          );
+
+          if (showSubjectError && next.trim() !== "") {
+            setShowSubjectError(false);
+          }
+        }}
+        preheader={activePreheader}
+        preheaderError={
+          editingVariantB
+            ? validationErrors.abVariantBPreheader
+            : validationErrors.preheader
+        }
+        preheaderOpen={preheaderOpen}
+        setPreheaderOpen={setPreheaderOpen}
+        subject={activeSubject}
+        subjectError={
+          editingVariantB ? visibleVariantBSubjectError : visibleSubjectError
+        }
+        subjectInputRef={subjectInputRef}
+      />
+    )}
+  </>
+);
+
 /**
  * Writing-first Campaign Studio: native visual email editor (`preset="simple"`),
  * Markdown & HTML split modes, debounced optimistic-concurrency autosave,
@@ -1276,11 +1813,17 @@ export const CampaignStudio = ({
   );
 
   const [visualHtml, setVisualHtml] = useState<string>(initialBuild.draft.html);
+
+  const [visualHtmlB, setVisualHtmlB] = useState<string>(
+    initialBuild.draft.abVariantBHtml
+  );
+
+  const [activeAbVariant, setActiveAbVariant] = useState<"A" | "B">("A");
   const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
   const [showSubjectError, setShowSubjectError] = useState(false);
 
   const [preheaderOpen, setPreheaderOpen] = useState(
-    initialBuild.draft.preheader.trim() !== ""
+    hasInitialPreheader(initialBuild.draft)
   );
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1305,6 +1848,8 @@ export const CampaignStudio = ({
   const draftRef = useRef<CampaignStudioDraft>(draft);
   const lastSavedDraftRef = useRef<CampaignStudioDraft>(lastSavedDraft);
   const visualHtmlRef = useRef<string>(visualHtml);
+  const visualHtmlBRef = useRef<string>(visualHtmlB);
+  const activeAbVariantRef = useRef<"A" | "B">(activeAbVariant);
   const exportSeqRef = useRef(0);
   const inFlightSaveRef = useRef<Promise<Campaign | null> | null>(null);
 
@@ -1331,6 +1876,14 @@ export const CampaignStudio = ({
   useLayoutEffect(() => {
     visualHtmlRef.current = visualHtml;
   }, [visualHtml]);
+
+  useLayoutEffect(() => {
+    visualHtmlBRef.current = visualHtmlB;
+  }, [visualHtmlB]);
+
+  useLayoutEffect(() => {
+    activeAbVariantRef.current = activeAbVariant;
+  }, [activeAbVariant]);
 
   useLayoutEffect(() => {
     savedCampaignRef.current = savedCampaign;
@@ -1366,6 +1919,7 @@ export const CampaignStudio = ({
     setDraft(rebuilt.draft);
     setLastSavedDraft(rebuilt.draft);
     setVisualHtml(initialCampaign.html);
+    setVisualHtmlB(rebuilt.draft.abVariantBHtml);
   }
 
   const guard = useUnsavedChangesGuard(editorReady && isDirty);
@@ -1392,27 +1946,42 @@ export const CampaignStudio = ({
     ? validationErrors.subject
     : undefined;
 
-  const effectiveHtml = useMemo(
-    () => computeEffectiveHtml({ draft, organization, visualHtml }),
-    [draft, organization, visualHtml]
-  );
-
   const exportCurrentVisualHtml = useCallback(async () => {
-    if (draftRef.current.format !== "visual") {
-      return visualHtmlRef.current;
+    const isEditingB =
+      draftRef.current.abEnabled &&
+      draftRef.current.abAxis === "content" &&
+      activeAbVariantRef.current === "B";
+
+    const currentFormat = isEditingB
+      ? draftRef.current.abVariantBFormat
+      : draftRef.current.format;
+
+    const currentRef = isEditingB ? visualHtmlBRef : visualHtmlRef;
+
+    if (currentFormat !== "visual") {
+      return currentRef.current;
     }
 
     if (editorRef.current !== null) {
       const seq = exportSeqRef.current + 1;
       exportSeqRef.current = seq;
+      const targetVariant = isEditingB ? "B" : "A";
 
       try {
         const exported = await editorRef.current.exportHtml();
 
         if (exported.trim() !== "") {
-          if (seq === exportSeqRef.current) {
-            setVisualHtml(exported);
-            visualHtmlRef.current = exported;
+          if (
+            seq === exportSeqRef.current &&
+            activeAbVariantRef.current === targetVariant
+          ) {
+            if (isEditingB) {
+              setVisualHtmlB(exported);
+              visualHtmlBRef.current = exported;
+            } else {
+              setVisualHtml(exported);
+              visualHtmlRef.current = exported;
+            }
           }
 
           return exported;
@@ -1422,8 +1991,8 @@ export const CampaignStudio = ({
       }
     }
 
-    if (visualHtmlRef.current.trim() !== "") {
-      return visualHtmlRef.current;
+    if (currentRef.current.trim() !== "") {
+      return currentRef.current;
     }
 
     return "<p></p>";
@@ -1497,13 +2066,27 @@ export const CampaignStudio = ({
         }
 
         const snapshotDraft = draftRef.current;
-        const renderedVisualHtml = await exportCurrentVisualHtml();
+        const exportedActiveHtml = await exportCurrentVisualHtml();
+
+        const isEditingB =
+          snapshotDraft.abEnabled &&
+          snapshotDraft.abAxis === "content" &&
+          activeAbVariantRef.current === "B";
+
+        const renderedVisualHtml = isEditingB
+          ? visualHtmlRef.current
+          : exportedActiveHtml;
+
+        const renderedVisualHtmlB = isEditingB
+          ? exportedActiveHtml
+          : visualHtmlBRef.current;
 
         const built = buildStudioCampaignPayload({
           connections,
           draft: snapshotDraft,
           organization,
           renderedVisualHtml,
+          renderedVisualHtmlB,
         });
 
         if (!built.ok) {
@@ -1604,6 +2187,14 @@ export const CampaignStudio = ({
   const handleDocumentChange = useCallback(
     (nextDoc: CampaignStudioDraft["document"]) => {
       setDraft((current) => ({ ...current, document: nextDoc }));
+      void exportCurrentVisualHtml();
+    },
+    [exportCurrentVisualHtml]
+  );
+
+  const handleVariantBDocumentChange = useCallback(
+    (nextDoc: CampaignStudioDraft["document"]) => {
+      setDraft((current) => ({ ...current, abVariantBDocument: nextDoc }));
       void exportCurrentVisualHtml();
     },
     [exportCurrentVisualHtml]
@@ -1711,7 +2302,8 @@ export const CampaignStudio = ({
       setDraft(rebuilt.draft);
       setLastSavedDraft(rebuilt.draft);
       setVisualHtml(latest.html);
-      setPreheaderOpen(rebuilt.draft.preheader.trim() !== "");
+      setVisualHtmlB(rebuilt.draft.abVariantBHtml);
+      setPreheaderOpen(hasInitialPreheader(rebuilt.draft));
       setSaveState({ kind: "saved" });
       toast.add({ title: "Reloaded latest draft" });
     } catch {
@@ -1726,54 +2318,92 @@ export const CampaignStudio = ({
   };
 
   const applyFormatSwitch = async (next: CampaignFormat) => {
-    if (next === draft.format) {
+    const isEditingB =
+      draft.abEnabled && draft.abAxis === "content" && activeAbVariant === "B";
+
+    const currentFormat = isEditingB ? draft.abVariantBFormat : draft.format;
+
+    if (next === currentFormat) {
       return;
     }
 
     if (next === "html") {
-      const exported = await exportHtmlForSwitch({
-        draft,
-        exportCurrentVisualHtml,
-        organization,
-      });
+      const exported = isEditingB
+        ? await exportVariantBHtmlForSwitch({
+            draft,
+            exportCurrentVisualHtml,
+            organization,
+          })
+        : await exportHtmlForSwitch({
+            draft,
+            exportCurrentVisualHtml,
+            organization,
+          });
 
-      setDraft((current) => ({
-        ...current,
-        format: "html",
-        html: exported.trim() === "" ? DEFAULT_CAMPAIGN_HTML : exported,
-      }));
+      setDraft((current) =>
+        isEditingB
+          ? {
+              ...current,
+              abVariantBFormat: "html",
+              abVariantBHtml:
+                exported.trim() === "" ? DEFAULT_CAMPAIGN_HTML : exported,
+            }
+          : {
+              ...current,
+              format: "html",
+              html: exported.trim() === "" ? DEFAULT_CAMPAIGN_HTML : exported,
+            }
+      );
 
       return;
     }
 
     if (next === "markdown") {
-      setDraft((current) => ({
-        ...current,
-        format: "markdown",
-        markdown:
-          current.markdown.trim() === ""
-            ? DEFAULT_CAMPAIGN_MARKDOWN
-            : current.markdown,
-      }));
+      setDraft((current) =>
+        isEditingB
+          ? {
+              ...current,
+              abVariantBFormat: "markdown",
+              abVariantBMarkdown:
+                current.abVariantBMarkdown.trim() === ""
+                  ? DEFAULT_CAMPAIGN_MARKDOWN
+                  : current.abVariantBMarkdown,
+            }
+          : {
+              ...current,
+              format: "markdown",
+              markdown:
+                current.markdown.trim() === ""
+                  ? DEFAULT_CAMPAIGN_MARKDOWN
+                  : current.markdown,
+            }
+      );
 
       return;
     }
 
-    setDraft((current) => ({
-      ...current,
-      format: "visual",
-    }));
+    setDraft((current) =>
+      isEditingB
+        ? { ...current, abVariantBFormat: "visual" }
+        : { ...current, format: "visual" }
+    );
   };
 
   const handleRequestFormatChange = (next: CampaignFormat) => {
-    if (next === draft.format) {
+    const isEditingB =
+      draft.abEnabled && draft.abAxis === "content" && activeAbVariant === "B";
+
+    const currentFormat = isEditingB ? draft.abVariantBFormat : draft.format;
+    const currentDoc = isEditingB ? draft.abVariantBDocument : draft.document;
+
+    if (next === currentFormat) {
       return;
     }
 
     if (
-      draft.format === "visual" &&
+      currentFormat === "visual" &&
       next !== "visual" &&
-      hasVisualDocumentContent(draft.document)
+      hasVisualDocumentContent(currentDoc)
     ) {
       setPendingFormatSwitch(next);
       formatSwitchDialog.setOpen(true);
@@ -1955,18 +2585,74 @@ export const CampaignStudio = ({
 
   const hasExistingContent = hasDraftBodyContent(draft);
 
+  const {
+    activeDocument,
+    activeFormat,
+    activeHtml,
+    activeMarkdown,
+    activePreheader,
+    activeSubject,
+    contentError,
+    editingVariantB,
+    editorKey,
+    visibleVariantBSubjectError,
+  } = resolveActiveAbEditorFields(
+    draft,
+    activeAbVariant,
+    validationErrors,
+    showSubjectError
+  );
+
+  const effectiveHtml = computeEffectiveHtml({
+    activeFormat,
+    activeHtml,
+    activeMarkdown,
+    activeVisualHtml: editingVariantB ? visualHtmlB : visualHtml,
+    organization,
+  });
+
+  const handleSwitchAbContentVariant = async (nextVariant: "A" | "B") => {
+    if (nextVariant === activeAbVariant) {
+      return;
+    }
+
+    const outgoingIsB =
+      draftRef.current.abEnabled &&
+      draftRef.current.abAxis === "content" &&
+      activeAbVariantRef.current === "B";
+
+    const outgoingFormat = outgoingIsB
+      ? draftRef.current.abVariantBFormat
+      : draftRef.current.format;
+
+    if (outgoingFormat === "visual") {
+      const liveDoc = editorRef.current?.value;
+
+      if (liveDoc !== undefined && isBlocksDocument(liveDoc)) {
+        setDraft((current) =>
+          outgoingIsB
+            ? { ...current, abVariantBDocument: liveDoc }
+            : { ...current, document: liveDoc }
+        );
+      }
+
+      await exportCurrentVisualHtml();
+    }
+
+    activeAbVariantRef.current = nextVariant;
+    setActiveAbVariant(nextVariant);
+  };
+
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-1 flex-col bg-kumo-base max-lg:min-h-[calc(100dvh-4rem)]">
       <h1 className="sr-only">
-        {savedCampaign === null
-          ? "New campaign"
-          : `Edit draft: ${draft.subject}`}
+        {studioPageHeading(savedCampaign, draft.subject)}
       </h1>
 
       <StudioTopBar
         duplicating={duplicateAction.isPending}
         effectiveHtml={effectiveHtml}
-        format={draft.format}
+        format={activeFormat}
         hasSavedCampaign={savedCampaign !== null}
         isDirty={isDirty}
         moreButtonRef={moreButtonRef}
@@ -1989,7 +2675,7 @@ export const CampaignStudio = ({
         }}
         onStartFromTemplate={() => templatePickerDialog.setOpen(true)}
         organization={organization}
-        preheader={draft.preheader}
+        preheader={activePreheader}
         publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
         reviewButtonRef={reviewButtonRef}
         saveState={saveState}
@@ -1999,41 +2685,66 @@ export const CampaignStudio = ({
         trackOpens={draft.trackOpens}
       />
 
-      <EnvelopeHeader
+      <StudioEnvelopeSection
+        activeAbVariant={activeAbVariant}
+        activePreheader={activePreheader}
+        activeSubject={activeSubject}
+        draft={draft}
+        editingVariantB={editingVariantB}
         mergeTags={mergeTags}
-        onChangePreheader={(next) =>
-          setDraft((current) => ({ ...current, preheader: next }))
-        }
-        onChangeSubject={(next) => {
-          setDraft((current) => ({ ...current, subject: next }));
-
-          if (showSubjectError && next.trim() !== "") {
-            setShowSubjectError(false);
-          }
+        onSelectAbContentVariant={(next) => {
+          void handleSwitchAbContentVariant(next);
         }}
-        preheader={draft.preheader}
-        preheaderError={validationErrors.preheader}
         preheaderOpen={preheaderOpen}
+        setDraft={setDraft}
         setPreheaderOpen={setPreheaderOpen}
-        subject={draft.subject}
-        subjectError={visibleSubjectError}
+        setShowSubjectError={setShowSubjectError}
+        showSubjectError={showSubjectError}
         subjectInputRef={subjectInputRef}
+        validationErrors={validationErrors}
+        visibleSubjectError={visibleSubjectError}
+        visibleVariantBSubjectError={visibleVariantBSubjectError}
       />
 
       <StudioBodyPane
-        contentError={validationErrors.content}
+        activeDocument={activeDocument}
+        activeFormat={activeFormat}
+        activeHtml={activeHtml}
+        activeMarkdown={activeMarkdown}
+        activePreheader={activePreheader}
+        activeSubject={activeSubject}
+        contentError={contentError}
         draft={draft}
+        editorKey={editorKey}
         editorRef={editorRef}
         imageUploadsEnabled={instanceStatus.data?.imageUploadsEnabled === true}
         instanceLoading={loadingFirstTime(instanceStatus)}
         keepingConflict={keepingConflict}
         mergeTags={mergeTags}
-        onChangeDocument={handleDocumentChange}
+        onChangeDocument={(next) => {
+          if (editingVariantB) {
+            handleVariantBDocumentChange(next);
+
+            return;
+          }
+
+          handleDocumentChange(next);
+        }}
         onChangeHtml={(next) =>
-          setDraft((current) => ({ ...current, html: next }))
+          setDraft((current) =>
+            applyActiveVariantPatch(current, editingVariantB, {
+              kind: "html",
+              value: next,
+            })
+          )
         }
         onChangeMarkdown={(next) =>
-          setDraft((current) => ({ ...current, markdown: next }))
+          setDraft((current) =>
+            applyActiveVariantPatch(current, editingVariantB, {
+              kind: "markdown",
+              value: next,
+            })
+          )
         }
         onClearError={() => {
           if (saveState.kind === "error") {

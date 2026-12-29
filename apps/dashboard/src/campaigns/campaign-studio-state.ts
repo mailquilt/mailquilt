@@ -5,6 +5,8 @@ import {
 } from "@mailquilt/core";
 import type { BlocksDocument } from "@mailquilt/editor";
 import {
+  AB_TEST_DEFAULT_EVALUATION_HOURS,
+  AB_TEST_DEFAULT_SAMPLE_PERCENT,
   CampaignDraft,
   CampaignHtml,
   CampaignMarkdown,
@@ -20,7 +22,10 @@ import {
   UtmParamValue,
 } from "@repo/domain";
 import type {
+  AbTestAxis,
+  AbTestWinningMetric,
   Campaign,
+  CampaignAbTestInput,
   CampaignFormat,
   CampaignWarmupRampInput,
   List,
@@ -63,6 +68,17 @@ export const DEFAULT_CAMPAIGN_MARKDOWN = `Hello {{ email }},\n\nWrite your email
 
 /** Local editable state for Campaign Studio across Visual, Markdown, and HTML. */
 export interface CampaignStudioDraft {
+  readonly abAxis: AbTestAxis;
+  readonly abEnabled: boolean;
+  readonly abEvaluationWindowHours: number;
+  readonly abSamplePercent: number;
+  readonly abVariantBDocument: BlocksDocument;
+  readonly abVariantBFormat: CampaignFormat;
+  readonly abVariantBHtml: string;
+  readonly abVariantBMarkdown: string;
+  readonly abVariantBPreheader: string;
+  readonly abVariantBSubject: string;
+  readonly abWinningMetric: AbTestWinningMetric;
   readonly document: BlocksDocument;
   readonly excludedListIds: readonly ListId[];
   readonly excludedSegmentIds: readonly SegmentId[];
@@ -95,6 +111,10 @@ export interface CampaignStudioDraft {
 
 /** Validation errors keyed by field for Campaign Studio inline feedback. */
 export interface StudioValidationErrors {
+  readonly abClickTracking?: string;
+  readonly abVariantBContent?: string;
+  readonly abVariantBPreheader?: string;
+  readonly abVariantBSubject?: string;
   readonly content?: string;
   readonly fromEmail?: string;
   readonly fromName?: string;
@@ -164,6 +184,43 @@ const initialWarmupFromCampaign = (warmup: Campaign["warmupRamp"]) => ({
   warmupPreset: warmup?.preset ?? "standard",
 });
 
+const initialAbVariantBFields = (
+  campaign: Campaign,
+  ab: Campaign["abTest"]
+) => {
+  const variantB = ab?.variants.find((variant) => variant.id === "B");
+
+  const loadedVariantBDoc = loadVisualDocumentOrEmpty(
+    variantB?.document,
+    ab?.axis === "content" && variantB?.format === "visual"
+  );
+
+  return {
+    abVariantBDocument: loadedVariantBDoc.ok
+      ? loadedVariantBDoc.document
+      : createEmail(),
+    abVariantBFormat: variantB?.format ?? campaign.format,
+    abVariantBHtml: variantB?.html ?? campaign.html,
+    abVariantBMarkdown: variantB?.markdown ?? campaign.markdown ?? "",
+    abVariantBPreheader: variantB?.preheader ?? "",
+    abVariantBSubject: variantB?.subject ?? "",
+  };
+};
+
+const initialAbFromCampaign = (campaign: Campaign) => {
+  const ab = campaign.abTest;
+
+  return {
+    ...initialAbVariantBFields(campaign, ab),
+    abAxis: ab?.axis ?? ("subject_preheader" as const),
+    abEnabled: ab !== null,
+    abEvaluationWindowHours:
+      ab?.evaluationWindowHours ?? AB_TEST_DEFAULT_EVALUATION_HOURS,
+    abSamplePercent: ab?.samplePercent ?? AB_TEST_DEFAULT_SAMPLE_PERCENT,
+    abWinningMetric: ab?.winningMetric ?? ("verified_human_ctr" as const),
+  };
+};
+
 const initialDraftFromCampaign = (campaign: Campaign) => {
   const loadedDoc = loadVisualDocumentOrEmpty(
     campaign.document,
@@ -173,6 +230,7 @@ const initialDraftFromCampaign = (campaign: Campaign) => {
   return {
     documentOk: loadedDoc.ok,
     draft: {
+      ...initialAbFromCampaign(campaign),
       ...initialUtmFromCampaign(campaign.utmConfig),
       ...initialWarmupFromCampaign(campaign.warmupRamp),
       document: loadedDoc.ok ? loadedDoc.document : createEmail(),
@@ -316,6 +374,17 @@ export const initialCampaignStudioDraft = ({
   return {
     documentOk: true,
     draft: {
+      abAxis: "subject_preheader",
+      abEnabled: false,
+      abEvaluationWindowHours: AB_TEST_DEFAULT_EVALUATION_HOURS,
+      abSamplePercent: AB_TEST_DEFAULT_SAMPLE_PERCENT,
+      abVariantBDocument: createEmail(),
+      abVariantBFormat: content.format,
+      abVariantBHtml: content.html,
+      abVariantBMarkdown: content.markdown,
+      abVariantBPreheader: "",
+      abVariantBSubject: "",
+      abWinningMetric: "verified_human_ctr",
       document: content.document,
       excludedListIds: [],
       excludedSegmentIds: [],
@@ -350,6 +419,32 @@ export const initialCampaignStudioDraft = ({
 
 const studioDraftSnapshot = (draft: CampaignStudioDraft) =>
   JSON.stringify({
+    abAxis: draft.abAxis,
+    abEnabled: draft.abEnabled,
+    abEvaluationWindowHours: draft.abEvaluationWindowHours,
+    abSamplePercent: draft.abSamplePercent,
+    abVariantBDocument:
+      draft.abEnabled &&
+      draft.abAxis === "content" &&
+      draft.abVariantBFormat === "visual"
+        ? draft.abVariantBDocument
+        : null,
+    abVariantBFormat: draft.abVariantBFormat,
+    abVariantBHtml:
+      draft.abEnabled &&
+      draft.abAxis === "content" &&
+      draft.abVariantBFormat === "html"
+        ? draft.abVariantBHtml
+        : "",
+    abVariantBMarkdown:
+      draft.abEnabled &&
+      draft.abAxis === "content" &&
+      draft.abVariantBFormat === "markdown"
+        ? draft.abVariantBMarkdown
+        : "",
+    abVariantBPreheader: draft.abVariantBPreheader,
+    abVariantBSubject: draft.abVariantBSubject,
+    abWinningMetric: draft.abWinningMetric,
     document: draft.format === "visual" ? draft.document : null,
     excludedListIds: draft.excludedListIds,
     excludedSegmentIds: draft.excludedSegmentIds,
@@ -417,6 +512,10 @@ export const readCampaignRevisionConflict = (error: Error) => {
 };
 
 interface MutableStudioValidationErrors {
+  abClickTracking?: string;
+  abVariantBContent?: string;
+  abVariantBPreheader?: string;
+  abVariantBSubject?: string;
   content?: string;
   fromEmail?: string;
   fromName?: string;
@@ -431,6 +530,55 @@ interface MutableStudioValidationErrors {
   warmupCustomLimits?: string;
   warmupIntervalHours?: string;
 }
+
+const validateAbFields = (draft: CampaignStudioDraft) => {
+  const errors: MutableStudioValidationErrors = {};
+
+  if (!draft.abEnabled) {
+    return errors;
+  }
+
+  if (draft.abVariantBSubject.trim() === "") {
+    errors.abVariantBSubject = "Enter a subject line for Variant B.";
+  } else {
+    const valid = decodeSubject(draft.abVariantBSubject);
+
+    if (Result.isFailure(valid)) {
+      errors.abVariantBSubject = firstSchemaError(valid.failure);
+    }
+  }
+
+  if (draft.abVariantBPreheader.trim() !== "") {
+    const valid = decodePreheader(draft.abVariantBPreheader);
+
+    if (Result.isFailure(valid)) {
+      errors.abVariantBPreheader = firstSchemaError(valid.failure);
+    }
+  }
+
+  if (draft.abWinningMetric === "verified_human_ctr" && !draft.trackClicks) {
+    errors.abClickTracking =
+      "Enable click tracking to pick a winner by verified human clicks, or switch to manual winner selection.";
+  }
+
+  if (draft.abAxis === "content") {
+    if (draft.abVariantBFormat === "html") {
+      const valid = decodeCampaignHtml(draft.abVariantBHtml);
+
+      if (Result.isFailure(valid)) {
+        errors.abVariantBContent = firstSchemaError(valid.failure);
+      }
+    } else if (draft.abVariantBFormat === "markdown") {
+      const valid = decodeCampaignMarkdown(draft.abVariantBMarkdown);
+
+      if (Result.isFailure(valid)) {
+        errors.abVariantBContent = firstSchemaError(valid.failure);
+      }
+    }
+  }
+
+  return errors;
+};
 
 const validateUtmFields = (draft: CampaignStudioDraft) => {
   const errors: MutableStudioValidationErrors = {};
@@ -510,6 +658,7 @@ export const validateStudioFields = (draft: CampaignStudioDraft) => {
   const errors: MutableStudioValidationErrors = {
     ...validateWarmupAndContent(draft),
     ...validateUtmFields(draft),
+    ...validateAbFields(draft),
   };
 
   if (draft.subject.trim() === "") {
@@ -687,6 +836,82 @@ const buildFormatPayloadFields = ({
   };
 };
 
+const buildVariantBFormatFields = ({
+  draft,
+  organization,
+  renderedVisualHtmlB,
+}: {
+  readonly draft: CampaignStudioDraft;
+  readonly organization: Pick<Organization, "brandKit" | "name">;
+  readonly renderedVisualHtmlB: string;
+}) => {
+  if (draft.abVariantBFormat === "visual") {
+    const decodedDoc = decodeTemplateDocument(draft.abVariantBDocument);
+
+    if (Option.isNone(decodedDoc)) {
+      return {
+        error: "Variant B’s visual email document isn’t valid.",
+        errors: {
+          abVariantBContent: "Variant B’s visual email document isn’t valid.",
+        },
+        ok: false as const,
+      };
+    }
+
+    const html =
+      renderedVisualHtmlB.trim() === ""
+        ? draft.abVariantBHtml
+        : renderedVisualHtmlB;
+
+    if (html.trim() === "") {
+      return {
+        error: "Add content to Variant B before saving.",
+        errors: {
+          abVariantBContent: "Add content to Variant B before saving.",
+        },
+        ok: false as const,
+      };
+    }
+
+    return {
+      fields: {
+        document: decodedDoc.value,
+        format: "visual" as const,
+        html,
+        markdown: null,
+      },
+      ok: true as const,
+    };
+  }
+
+  if (draft.abVariantBFormat === "markdown") {
+    const renderedHtml = renderMarkdownEmailHtml(draft.abVariantBMarkdown, {
+      brandKit: organization.brandKit,
+      organizationName: organization.name,
+    });
+
+    return {
+      fields: {
+        document: null,
+        format: "markdown" as const,
+        html: renderedHtml,
+        markdown: draft.abVariantBMarkdown,
+      },
+      ok: true as const,
+    };
+  }
+
+  return {
+    fields: {
+      document: null,
+      format: "html" as const,
+      html: draft.abVariantBHtml,
+      markdown: null,
+    },
+    ok: true as const,
+  };
+};
+
 /**
  * Builds a schema-validated `CampaignDraft` API payload from Campaign Studio
  * state, or returns the blocking validation message when required fields
@@ -697,11 +922,13 @@ export const buildStudioCampaignPayload = ({
   draft,
   organization,
   renderedVisualHtml,
+  renderedVisualHtmlB = "",
 }: {
   readonly connections: readonly ProviderConnection[];
   readonly draft: CampaignStudioDraft;
   readonly organization: Pick<Organization, "brandKit" | "name">;
   readonly renderedVisualHtml: string;
+  readonly renderedVisualHtmlB?: string;
 }) => {
   const errors = validateStudioFields(draft);
   const [firstError] = Object.values(errors);
@@ -728,23 +955,85 @@ export const buildStudioCampaignPayload = ({
     connection !== undefined && isFeedbackCapableConnection(connection);
 
   const trimmedPreheader = draft.preheader.trim();
+  const trimmedPreheaderB = draft.abVariantBPreheader.trim();
   const trimmedReplyTo = draft.replyTo.trim();
+
+  let abTestPayload: typeof CampaignAbTestInput.Type | null = null;
+
+  if (draft.abEnabled) {
+    if (draft.abAxis === "subject_preheader") {
+      abTestPayload = {
+        axis: "subject_preheader",
+        evaluationWindowHours: draft.abEvaluationWindowHours,
+        samplePercent: draft.abSamplePercent,
+        variants: [
+          {
+            id: "A",
+            preheader: trimmedPreheader === "" ? null : trimmedPreheader,
+            subject: draft.subject.trim(),
+          },
+          {
+            id: "B",
+            preheader: trimmedPreheaderB === "" ? null : trimmedPreheaderB,
+            subject: draft.abVariantBSubject.trim(),
+          },
+        ],
+        winningMetric: draft.abWinningMetric,
+      };
+    } else {
+      const variantBFormatResult = buildVariantBFormatFields({
+        draft,
+        organization,
+        renderedVisualHtmlB:
+          renderedVisualHtmlB.trim() === ""
+            ? draft.abVariantBHtml || formatResult.fields.html
+            : renderedVisualHtmlB,
+      });
+
+      if (!variantBFormatResult.ok) {
+        return variantBFormatResult;
+      }
+
+      abTestPayload = {
+        axis: "content",
+        evaluationWindowHours: draft.abEvaluationWindowHours,
+        samplePercent: draft.abSamplePercent,
+        variants: [
+          {
+            ...formatResult.fields,
+            id: "A",
+            preheader: trimmedPreheader === "" ? null : trimmedPreheader,
+            subject: draft.subject.trim(),
+          },
+          {
+            ...variantBFormatResult.fields,
+            id: "B",
+            preheader: trimmedPreheaderB === "" ? null : trimmedPreheaderB,
+            subject: draft.abVariantBSubject.trim(),
+          },
+        ],
+        winningMetric: draft.abWinningMetric,
+      };
+    }
+  }
 
   const baseCandidate = {
     ...formatResult.fields,
+    abTest: abTestPayload,
     excludedListIds: draft.excludedListIds,
     excludedSegmentIds: draft.excludedSegmentIds,
     from: buildFromInput(draft),
     listIds: draft.listIds,
     preheader: trimmedPreheader === "" ? null : trimmedPreheader,
     providerConnectionId: draft.providerConnectionId,
-    sampleFirst: feedbackCapable ? draft.sampleFirst : false,
+    sampleFirst:
+      !draft.abEnabled && feedbackCapable ? draft.sampleFirst : false,
     segmentIds: draft.segmentIds,
     subject: draft.subject.trim(),
     trackClicks: draft.trackClicks,
     trackOpens: draft.trackOpens,
     utmConfig: buildUtmInput(draft),
-    warmupRamp: buildWarmupInput(draft),
+    warmupRamp: draft.abEnabled ? null : buildWarmupInput(draft),
   };
 
   const candidate =

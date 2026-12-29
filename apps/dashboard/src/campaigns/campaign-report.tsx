@@ -25,6 +25,7 @@ import { ArrowSquareOutIcon, WarningIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
 import { Table } from "../layout/table.tsx";
+import { AbTestComparisonLedger } from "./campaign-ab-report.tsx";
 import { CampaignDeliveryIssues } from "./campaign-delivery-issues.tsx";
 import { useCampaignReport } from "./campaigns-api.ts";
 
@@ -724,12 +725,45 @@ const MailboxProviderRow = ({
   );
 };
 
+const DeliverabilitySpikeAlert = ({
+  spikeAlerts,
+}: {
+  readonly spikeAlerts: readonly string[];
+}) => {
+  if (spikeAlerts.length === 0) {
+    return null;
+  }
+
+  return (
+    <div
+      className="flex items-start gap-2.5 rounded-xl border border-(--mq-danger-border) bg-(--mq-danger-bg) px-4 py-3 text-sm text-(--mq-danger-text)"
+      role="alert"
+    >
+      <WarningIcon
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-(--mq-danger-text)"
+      />
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="font-semibold">
+          Single-provider deliverability spike detected
+        </p>
+        <p className="text-pretty">
+          {spikeAlerts.join(" ")} Check DNS authentication and provider bounce
+          logs for affected domains.
+        </p>
+      </div>
+    </div>
+  );
+};
+
 const MailboxProvidersLedger = ({
   feedbackTracked,
+  hideSpikeAlert = false,
   rows,
   trackClicks,
 }: {
   readonly feedbackTracked: boolean;
+  readonly hideSpikeAlert?: boolean;
   readonly rows: readonly CampaignIspBreakdown[];
   readonly trackClicks: boolean;
 }) => {
@@ -755,26 +789,9 @@ const MailboxProvidersLedger = ({
         </span>
       </div>
 
-      {spikeAlerts.length > 0 ? (
-        <div
-          className="flex items-start gap-2.5 rounded-xl border border-(--mq-danger-border) bg-(--mq-danger-bg) px-4 py-3 text-sm text-(--mq-danger-text)"
-          role="alert"
-        >
-          <WarningIcon
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-(--mq-danger-text)"
-          />
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-semibold">
-              Single-provider deliverability spike detected
-            </p>
-            <p className="text-pretty">
-              {spikeAlerts.join(" ")} Check DNS authentication and provider
-              bounce logs for affected domains.
-            </p>
-          </div>
-        </div>
-      ) : null}
+      {hideSpikeAlert ? null : (
+        <DeliverabilitySpikeAlert spikeAlerts={spikeAlerts} />
+      )}
 
       <LayerCard className="overflow-hidden">
         <Table
@@ -1050,15 +1067,44 @@ const EngagementClickMetrics = ({
   );
 };
 
+const reportHeroSummaryOf = (
+  report: CampaignReport,
+  connection: ProviderConnection | undefined
+) => {
+  const acceptedBy = connection?.provider === "smtp" ? "SMTP" : "provider";
+
+  if (!report.feedbackTracked) {
+    return {
+      acceptedBy,
+      heroSubtitle:
+        report.failed > 0
+          ? `accepted by ${acceptedBy} (${formatCount(report.failed)} couldn’t be sent)`
+          : `accepted by ${acceptedBy}`,
+      heroValue: formatCount(report.sent),
+    };
+  }
+
+  return {
+    acceptedBy,
+    heroSubtitle:
+      report.failed > 0
+        ? `delivered (${formatCount(report.delivered)} of ${formatCount(report.sent)} sent, ${formatCount(report.failed)} couldn’t be sent)`
+        : `delivered (${formatCount(report.delivered)} of ${formatCount(report.sent)} sent)`,
+    heroValue: pct(report.delivered, report.sent),
+  };
+};
+
 const ReportLedger = ({
   campaign,
   canManage,
   connection,
+  organizationId,
   report,
 }: {
   campaign: Campaign;
   canManage: boolean;
   connection: ProviderConnection | undefined;
+  organizationId: OrganizationId;
   report: CampaignReport;
 }) => {
   const attempted = report.sent + report.failed;
@@ -1074,24 +1120,12 @@ const ReportLedger = ({
       ? `Includes ${formatCount(report.bounced)} ${report.bounced === 1 ? "bounce" : "bounces"} rejected at send time`
       : "Rejected or unreachable before the mail server accepted them";
 
-  const isSmtp = connection?.provider === "smtp";
-  const acceptedBy = isSmtp ? "SMTP" : "provider";
   const legacyClicks = isLegacyClickReport(report);
 
-  let heroValue = pct(report.delivered, report.sent);
-
-  let heroSubtitle =
-    report.failed > 0
-      ? `delivered (${formatCount(report.delivered)} of ${formatCount(report.sent)} sent, ${formatCount(report.failed)} couldn’t be sent)`
-      : `delivered (${formatCount(report.delivered)} of ${formatCount(report.sent)} sent)`;
-
-  if (!report.feedbackTracked) {
-    heroValue = formatCount(report.sent);
-    heroSubtitle =
-      report.failed > 0
-        ? `accepted by ${acceptedBy} (${formatCount(report.failed)} couldn’t be sent)`
-        : `accepted by ${acceptedBy}`;
-  }
+  const { acceptedBy, heroSubtitle, heroValue } = reportHeroSummaryOf(
+    report,
+    connection
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -1228,8 +1262,27 @@ const ReportLedger = ({
         />
       )}
 
+      {report.abTest === null ? null : (
+        <>
+          <DeliverabilitySpikeAlert
+            spikeAlerts={
+              report.feedbackTracked ||
+              report.ispBreakdown.some((row) => row.bounced > 0)
+                ? ispSpikeMessages(report.ispBreakdown, report.feedbackTracked)
+                : []
+            }
+          />
+          <AbTestComparisonLedger
+            ab={report.abTest}
+            campaign={campaign}
+            organizationId={organizationId}
+          />
+        </>
+      )}
+
       <MailboxProvidersLedger
         feedbackTracked={report.feedbackTracked}
+        hideSpikeAlert={report.abTest !== null}
         rows={report.ispBreakdown}
         trackClicks={campaign.trackClicks}
       />
@@ -1310,6 +1363,7 @@ export const CampaignReportSection = ({
         campaign={campaign}
         canManage={canManage}
         connection={connection}
+        organizationId={organizationId}
         report={report.data}
       />
     );

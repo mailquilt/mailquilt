@@ -77,6 +77,8 @@ const SENT_CAMPAIGN = {
   providerConnectionId: null,
   recipients: { failed: 0, sent: 42, total: 42 },
   replyTo: null,
+  abState: null,
+  abTest: null,
   revision: 1,
   sampleEvaluateAt: null,
   sampleEvaluatedAt: null,

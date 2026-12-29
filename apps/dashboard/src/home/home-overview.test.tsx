@@ -92,6 +92,8 @@ const CAMPAIGN_BASE = {
   from: { email: "news@acme.example", name: "Acme" },
   listIds: [WEEKLY_LIST_ID],
   pauseDetail: null,
+  abState: null,
+  abTest: null,
   pauseReason: null,
   preheader: null,
   providerConnectionId: POSTMARK.id,

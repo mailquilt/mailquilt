@@ -1887,7 +1887,8 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
     text-align: left;
   }
 
-  .mq-isp-table tbody tr > td[data-col="provider"] {
+  .mq-isp-table tbody tr > td[data-col="provider"],
+  .mq-isp-table tbody tr > td[data-col="variant"] {
     grid-column: 1 / -1;
   }
 }

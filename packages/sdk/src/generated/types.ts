@@ -7,6 +7,24 @@
 export type BinaryBody = ArrayBuffer | Blob | Uint8Array | string;
 
 /**
+ * Ab Test Audience Too Small schema.
+ * @public
+ */
+export type AbTestAudienceTooSmallEncoded = {
+  readonly _tag: "AbTestAudienceTooSmall";
+  readonly actualRecipients: number;
+  readonly minimumRecipients: number;
+};
+
+/**
+ * Ab Test Click Tracking Required schema.
+ * @public
+ */
+export type AbTestClickTrackingRequiredEncoded = {
+  readonly _tag: "AbTestClickTrackingRequired";
+};
+
+/**
  * Added To List schema.
  * @public
  */
@@ -663,6 +681,142 @@ export type BranchComparisonOperator = "eq" | "neq" | "contains" | "gt" | "gte" 
 export type BranchCondition = ClickedStepBranchCondition | OpenedStepBranchCondition | HasTagBranchCondition | FieldValueBranchCondition | EventPropertyBranchCondition;
 
 /**
+ * Campaign Ab Holdout Report schema.
+ * @public
+ */
+export type CampaignAbHoldoutReportEncoded = {
+  readonly bounced: number;
+  readonly complained: number;
+  readonly delivered: number;
+  readonly failed: number;
+  readonly hardBounced: number;
+  readonly humanClicked: number;
+  readonly rawClicked: number;
+  readonly sent: number;
+  readonly softBounced: number;
+  readonly total: number;
+  readonly unsubscribed: number;
+  readonly verifiedHumanCtr: number;
+};
+
+/**
+ * Campaign Ab Report schema.
+ * @public
+ */
+export type CampaignAbReportEncoded = {
+  readonly axis: "subject_preheader" | "content";
+  readonly evaluationAt: string | null;
+  readonly evaluationWindowHours: number;
+  readonly holdout: CampaignAbHoldoutReportEncoded;
+  readonly phase: "testing" | "awaiting_winner" | "sending_holdout" | "completed" | "halted";
+  readonly samplePercent: number;
+  readonly testCount: number;
+  readonly variants: readonly (CampaignAbVariantReportEncoded)[];
+  readonly winnerSelectedAt: string | null;
+  readonly winnerSelectedBy: "auto" | "manual" | null;
+  readonly winnerVariantId: "A" | "B" | "C" | null;
+  readonly winningMetric: "verified_human_ctr" | "manual";
+};
+
+/**
+ * Campaign Ab State schema.
+ * @public
+ */
+export type CampaignAbStateEncoded = {
+  readonly evaluationAt: string | null;
+  readonly holdoutCount: number;
+  readonly phase: "testing" | "awaiting_winner" | "sending_holdout" | "completed" | "halted";
+  readonly testCount: number;
+  readonly winnerSelectedAt: string | null;
+  readonly winnerSelectedBy: "auto" | "manual" | null;
+  readonly winnerVariantId: "A" | "B" | "C" | null;
+};
+
+/**
+ * Campaign Ab Test schema.
+ * @public
+ */
+export type CampaignAbTestEncoded = {
+  readonly axis: "subject_preheader" | "content";
+  readonly evaluationWindowHours: number;
+  readonly samplePercent: number;
+  readonly variants: readonly (CampaignAbVariantEncoded)[];
+  readonly winningMetric: "verified_human_ctr" | "manual";
+};
+
+/**
+ * Campaign Ab Test Summary schema.
+ * @public
+ */
+export type CampaignAbTestSummaryEncoded = {
+  readonly axis: "subject_preheader" | "content";
+  readonly evaluationWindowHours: number;
+  readonly samplePercent: number;
+  readonly variants: readonly (CampaignAbVariantSummaryEncoded)[];
+  readonly winningMetric: "verified_human_ctr" | "manual";
+};
+
+/**
+ * Campaign Ab Variant schema.
+ * @public
+ */
+export type CampaignAbVariantEncoded = {
+  readonly document: Readonly<Record<string, never>> | null;
+  readonly format: "visual" | "html" | "markdown" | null;
+  readonly html: string | null;
+  readonly id: "A" | "B" | "C";
+  readonly markdown: string | null;
+  readonly preheader: string | null;
+  readonly subject: string;
+};
+
+/**
+ * Returned with `404` when the requested Campaign Ab Variant does not exist in this scope.
+ * @public
+ */
+export type CampaignAbVariantNotFoundEncoded = {
+  readonly _tag: "CampaignAbVariantNotFound";
+};
+
+/**
+ * Campaign Ab Variant Report schema.
+ * @public
+ */
+export type CampaignAbVariantReportEncoded = {
+  readonly bounced: number;
+  readonly complained: number;
+  readonly delivered: number;
+  readonly failed: number;
+  readonly hardBounced: number;
+  readonly humanClicked: number;
+  readonly rawClicked: number;
+  readonly sent: number;
+  readonly softBounced: number;
+  readonly subject: string;
+  readonly unsubscribed: number;
+  readonly variantId: "A" | "B" | "C";
+  readonly verifiedHumanCtr: number;
+};
+
+/**
+ * Campaign Ab Variant Summary schema.
+ * @public
+ */
+export type CampaignAbVariantSummaryEncoded = {
+  readonly id: "A" | "B" | "C";
+  readonly preheader: string | null;
+  readonly subject: string;
+};
+
+/**
+ * Campaign Ab Winner Already Selected schema.
+ * @public
+ */
+export type CampaignAbWinnerAlreadySelectedEncoded = {
+  readonly _tag: "CampaignAbWinnerAlreadySelected";
+};
+
+/**
  * Matches per-recipient delivery, open, or click activity for a specific Campaign (`status = 'sent'`). `not_opened` and `not_clicked` scope to Contacts who received the Campaign; once a Campaign is deleted or its per-recipient rows are pruned after `EVENT_RETENTION_MONTHS`, all operators (including `not_received`) match 0 Contacts.
  * @public
  */
@@ -711,6 +865,8 @@ export type CampaignDeliveryIssuePageEncoded = {
  * @public
  */
 export type CampaignEncoded = {
+  readonly abState: CampaignAbStateEncoded | null;
+  readonly abTest: CampaignAbTestEncoded | null;
   readonly archiveSlug: string | null;
   readonly archivedAt: string | null;
   readonly createdAt: string;
@@ -744,7 +900,7 @@ export type CampaignEncoded = {
   readonly sampleSize: number | null;
   readonly schedule: {
     readonly at: string;
-    readonly missed: "no-provider-connection" | "no-subscribed-contacts" | "no-sending-domain" | "sending-domain-not-ready" | "organization-suspended" | "tracking-domain-required" | "billing-read-only" | "plan-volume-limit-reached" | null;
+    readonly missed: "no-provider-connection" | "no-subscribed-contacts" | "ab-test-audience-too-small" | "no-sending-domain" | "sending-domain-not-ready" | "organization-suspended" | "tracking-domain-required" | "billing-read-only" | "plan-volume-limit-reached" | null;
     readonly timeZone: string;
   } | null;
   readonly segmentIds: readonly (string)[];
@@ -800,6 +956,14 @@ export type CampaignLinkClickEncoded = {
 };
 
 /**
+ * Campaign Not Ab Test schema.
+ * @public
+ */
+export type CampaignNotAbTestEncoded = {
+  readonly _tag: "CampaignNotAbTest";
+};
+
+/**
  * Campaign Not Draft schema.
  * @public
  */
@@ -839,7 +1003,7 @@ export type CampaignOverviewEncoded = {
     readonly id: string;
     readonly schedule: {
       readonly at: string;
-      readonly missed: "no-provider-connection" | "no-subscribed-contacts" | "no-sending-domain" | "sending-domain-not-ready" | "organization-suspended" | "tracking-domain-required" | "billing-read-only" | "plan-volume-limit-reached" | null;
+      readonly missed: "no-provider-connection" | "no-subscribed-contacts" | "ab-test-audience-too-small" | "no-sending-domain" | "sending-domain-not-ready" | "organization-suspended" | "tracking-domain-required" | "billing-read-only" | "plan-volume-limit-reached" | null;
       readonly timeZone: string;
     };
     readonly subject: string;
@@ -876,6 +1040,7 @@ export type CampaignPreviewEncoded = {
  * @public
  */
 export type CampaignReportEncoded = {
+  readonly abTest: CampaignAbReportEncoded | null;
   readonly botClicks: number;
   readonly bounced: number;
   readonly clicked: number;
@@ -918,6 +1083,8 @@ export type CampaignSenderRequiredEncoded = {
  * @public
  */
 export type CampaignSummaryEncoded = {
+  readonly abState: CampaignAbStateEncoded | null;
+  readonly abTest: CampaignAbTestSummaryEncoded | null;
   readonly archiveSlug: string | null;
   readonly archivedAt: string | null;
   readonly createdAt: string;
@@ -948,7 +1115,7 @@ export type CampaignSummaryEncoded = {
   readonly sampleSize: number | null;
   readonly schedule: {
     readonly at: string;
-    readonly missed: "no-provider-connection" | "no-subscribed-contacts" | "no-sending-domain" | "sending-domain-not-ready" | "organization-suspended" | "tracking-domain-required" | "billing-read-only" | "plan-volume-limit-reached" | null;
+    readonly missed: "no-provider-connection" | "no-subscribed-contacts" | "ab-test-audience-too-small" | "no-sending-domain" | "sending-domain-not-ready" | "organization-suspended" | "tracking-domain-required" | "billing-read-only" | "plan-volume-limit-reached" | null;
     readonly timeZone: string;
   } | null;
   readonly segmentIds: readonly (string)[];
@@ -3254,6 +3421,8 @@ export type WaitSchedule = DurationWaitSchedule | UntilWaitSchedule;
 
 /** Union of all structured API error `_tag` codes returned by bearer-authenticated Mailquilt operations. @public */
 export type MailquiltErrorTag =
+  | "AbTestAudienceTooSmall"
+  | "AbTestClickTrackingRequired"
   | "AddressBlocked"
   | "ArchiveSlugTaken"
   | "AutomationArchived"
@@ -3266,7 +3435,10 @@ export type MailquiltErrorTag =
   | "AutomationRunNotFound"
   | "AutomationVersionNotFound"
   | "BillingAccountReadOnly"
+  | "CampaignAbVariantNotFound"
+  | "CampaignAbWinnerAlreadySelected"
   | "CampaignAudienceRequired"
+  | "CampaignNotAbTest"
   | "CampaignNotDraft"
   | "CampaignNotFound"
   | "CampaignNotSending"
@@ -3582,6 +3754,21 @@ export interface MailquiltOperations {
     readonly params: {
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly abTest?: {
+        readonly axis: "subject_preheader" | "content";
+        readonly evaluationWindowHours?: number | undefined;
+        readonly samplePercent?: number | undefined;
+        readonly variants: readonly ({
+          readonly document?: Readonly<Record<string, never>> | null | undefined;
+          readonly format?: "visual" | "html" | "markdown" | null | undefined;
+          readonly html?: string | null | undefined;
+          readonly id: "A" | "B" | "C";
+          readonly markdown?: string | null | undefined;
+          readonly preheader?: string | null | undefined;
+          readonly subject: string;
+        })[];
+        readonly winningMetric?: "verified_human_ctr" | "manual" | undefined;
+      } | null | undefined;
       readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly excludedListIds?: readonly (string)[] | undefined;
       readonly excludedSegmentIds?: readonly (string)[] | undefined;
@@ -3698,6 +3885,19 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/pause";
     readonly response: CampaignEncoded;
   };
+  readonly "campaigns.pickAbWinner": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly campaignId: string;
+    readonly organizationId?: string | undefined;
+    readonly body: {
+      readonly variantId: "A" | "B" | "C";
+    };
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/ab-winner";
+    readonly response: CampaignEncoded;
+  };
   readonly "campaigns.preflight": {
     readonly hasRequiredParams: true;
     readonly method: "POST";
@@ -3711,6 +3911,7 @@ export interface MailquiltOperations {
       readonly subject?: string | undefined;
       readonly trackClicks?: boolean | undefined;
       readonly trackOpens?: boolean | undefined;
+      readonly variantId?: "A" | "B" | "C" | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/preflight";
@@ -3730,6 +3931,7 @@ export interface MailquiltOperations {
       readonly markdown?: string | null | undefined;
       readonly preheader?: string | null | undefined;
       readonly subject?: string | undefined;
+      readonly variantId?: "A" | "B" | "C" | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/preview";
@@ -3786,6 +3988,21 @@ export interface MailquiltOperations {
     readonly campaignId: string;
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly abTest?: {
+        readonly axis: "subject_preheader" | "content";
+        readonly evaluationWindowHours?: number | undefined;
+        readonly samplePercent?: number | undefined;
+        readonly variants: readonly ({
+          readonly document?: Readonly<Record<string, never>> | null | undefined;
+          readonly format?: "visual" | "html" | "markdown" | null | undefined;
+          readonly html?: string | null | undefined;
+          readonly id: "A" | "B" | "C";
+          readonly markdown?: string | null | undefined;
+          readonly preheader?: string | null | undefined;
+          readonly subject: string;
+        })[];
+        readonly winningMetric?: "verified_human_ctr" | "manual" | undefined;
+      } | null | undefined;
       readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly excludedListIds?: readonly (string)[] | undefined;
       readonly excludedSegmentIds?: readonly (string)[] | undefined;

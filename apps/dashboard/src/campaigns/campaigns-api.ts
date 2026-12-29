@@ -1,5 +1,6 @@
 import { MAX_CAMPAIGN_LISTS, MAX_CAMPAIGN_SEGMENTS } from "@repo/domain";
 import type {
+  AbVariantId,
   Campaign,
   CampaignArchiveUpdateInputValue,
   CampaignDeliveryIssueType,
@@ -707,6 +708,33 @@ export const useCancelCampaign = (
   organizationId: OrganizationId,
   campaignId: CampaignId
 ) => useMoveSending(organizationId, campaignId, "cancel");
+
+/** Manually locks the winning variant of an A/B Campaign and releases holdout delivery. */
+export const usePickCampaignAbWinner = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId
+) => {
+  const keep = useKeepCampaign(organizationId);
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (variantId: AbVariantId) =>
+      callApi((client) =>
+        client.campaigns.pickAbWinner({
+          params: { campaignId, organizationId },
+          payload: { variantId },
+        })
+      ),
+    onSuccess: async (campaign) => {
+      await keep(campaign);
+      invalidateCampaignReportAndIssues(
+        queryClient,
+        organizationId,
+        campaignId
+      );
+    },
+  });
+};
 
 /** Delivery and engagement counts for a Campaign; polls while `poll` is true. */
 export const useCampaignReport = (

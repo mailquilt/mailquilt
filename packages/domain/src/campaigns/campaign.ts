@@ -11,6 +11,12 @@ import { MailAddress, Sender } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
 import { TemplateDocument } from "../templates/template-document.ts";
 import {
+  AbVariantIdSchema,
+  CampaignAbState,
+  CampaignAbTest,
+  CampaignAbTestSummary,
+} from "./campaign-ab-test.ts";
+import {
   CampaignFormatSchema,
   CampaignHtml,
   CampaignMarkdown,
@@ -73,6 +79,8 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   warmupDaySentCount: Count,
   warmupNextSliceAt: Schema.NullOr(Schema.DateTimeUtc),
   warmupCurrentDayLimit: Schema.NullOr(WarmupDailyLimit),
+  abTest: Schema.NullOr(CampaignAbTestSummary),
+  abState: Schema.NullOr(CampaignAbState),
   trackOpens: Schema.Boolean,
   trackClicks: Schema.Boolean,
   format: CampaignFormatSchema,
@@ -145,6 +153,7 @@ export const CampaignPreviewRequest = Schema.Struct({
   markdown: Schema.optionalKey(Schema.NullOr(CampaignMarkdown)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
+  variantId: Schema.optionalKey(AbVariantIdSchema),
 });
 
 /**
@@ -174,6 +183,7 @@ export const CampaignTestSendRequest = Schema.Struct({
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
   to: Schema.optionalKey(MailAddress),
+  variantId: Schema.optionalKey(AbVariantIdSchema),
 });
 
 /**
@@ -184,6 +194,7 @@ export const CampaignTestSendRequest = Schema.Struct({
  */
 export class Campaign extends Schema.Class<Campaign>("Campaign")({
   ...CampaignSummary.fields,
+  abTest: Schema.NullOr(CampaignAbTest),
   document: Schema.NullOr(TemplateDocument),
   html: CampaignHtml,
   markdown: Schema.NullOr(CampaignMarkdown),
