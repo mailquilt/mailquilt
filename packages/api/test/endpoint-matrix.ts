@@ -2476,6 +2476,62 @@ export const ENDPOINT_MATRIX = {
           params: { organizationId },
         }),
     },
+  "GET /api/organizations/:organizationId/integrations/ai-writing": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.integrations.getAiWriting({
+        params: { organizationId },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/integrations/ai-writing": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.integrations.saveAiWriting({
+        params: { organizationId },
+        payload: {
+          apiKey: Redacted.make("test-or-0000000000000000"),
+          model: "anthropic/claude-sonnet-4",
+          provider: "openrouter",
+        },
+      }),
+  },
+  "POST /api/organizations/:organizationId/integrations/ai-writing/test": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.integrations.testAiWriting({
+        params: { organizationId },
+        payload: {
+          apiKey: Redacted.make("test-or-0000000000000000"),
+          model: "anthropic/claude-sonnet-4",
+          provider: "openrouter",
+        },
+      }),
+  },
+  "DELETE /api/organizations/:organizationId/integrations/ai-writing": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.integrations.removeAiWriting({
+        params: { organizationId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/ai/complete": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.integrations.completeAiWriting({
+        params: { organizationId },
+        payload: {
+          schemaName: "MailquiltRewriteText",
+          systemPrompt: "Return JSON only.",
+          task: "rewrite-text",
+          userPrompt: "Shorten this sentence.",
+        },
+      }),
+  },
   "GET /api/organizations/:organizationId/incoming-webhooks": {
     access: "session-only",
     role: "admin",

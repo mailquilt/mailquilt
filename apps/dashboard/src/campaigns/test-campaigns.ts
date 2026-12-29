@@ -157,6 +157,17 @@ export const ready = ({
   http.get(`${ORGANIZATION}/segments`, () => HttpResponse.json(segments)),
   http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/blocks`, () => HttpResponse.json([])),
+  http.get(`${ORGANIZATION}/integrations/ai-writing`, () =>
+    HttpResponse.json({
+      baseUrl: null,
+      configured: false,
+      enabled: false,
+      keyHint: null,
+      lastVerifiedAt: null,
+      model: null,
+      provider: null,
+    })
+  ),
   http.get(`${ORGANIZATION}/contacts`, () =>
     HttpResponse.json({
       contacts: [],

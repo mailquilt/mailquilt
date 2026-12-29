@@ -4260,3 +4260,57 @@ export const mcpApprovalRequests = pgTable(
     ),
   ]
 );
+
+/**
+ * Optional per-Organization AI writing assistant configuration (#922).
+ * API keys are sealed with AES-256-GCM under `credentials_key_version`, bound
+ * to `organization_ai_integrations:<organizationId>` (ADR 0009), and are
+ * strictly write-only in the API.
+ */
+export const organizationAiIntegrations = pgTable(
+  "organization_ai_integrations",
+  {
+    organizationId: text("organization_id").primaryKey(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    baseUrl: text("base_url"),
+    encryptedApiKey: text("encrypted_api_key").notNull(),
+    credentialsKeyVersion: integer("credentials_key_version").notNull(),
+    keyHint: text("key_hint").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "organization_ai_integrations_organization_id_fkey",
+    }).onDelete("cascade"),
+    check(
+      "organization_ai_integrations_provider_check",
+      sql`${table.provider} in ('openrouter', 'openai-compatible', 'openai', 'gemini', 'anthropic')`
+    ),
+    check(
+      "organization_ai_integrations_model_check",
+      sql`char_length(${table.model}) between 1 and 128`
+    ),
+    check(
+      "organization_ai_integrations_base_url_check",
+      sql`${table.baseUrl} is null or char_length(${table.baseUrl}) between 1 and 512`
+    ),
+    check(
+      "organization_ai_integrations_custom_base_url_required_check",
+      sql`${table.provider} <> 'openai-compatible' or ${table.baseUrl} is not null`
+    ),
+    check(
+      "organization_ai_integrations_credentials_key_version_check",
+      sql`${table.credentialsKeyVersion} > 0`
+    ),
+    check(
+      "organization_ai_integrations_key_hint_check",
+      sql`char_length(${table.keyHint}) between 1 and 32`
+    ),
+  ]
+);

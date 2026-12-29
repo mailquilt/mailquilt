@@ -1252,3 +1252,21 @@ export type {
   PublicArchiveIssueData,
   PublicArchiveOrganization,
 } from "./archive/public-archive.ts";
+
+export { AiWritingClient } from "./ai/ai-writing-provider.ts";
+
+export type {
+  AiWritingCompleteRequest,
+  AiWritingConnectionTarget,
+} from "./ai/ai-writing-provider.ts";
+
+export {
+  AiWritingIntegrations,
+  completeAiWriting,
+  getAiWritingIntegration,
+  removeAiWritingIntegration,
+  saveAiWritingIntegration,
+  testAiWritingIntegration,
+} from "./ai/ai-writing.ts";
+
+export type { AiWritingIntegrationWithCredentials } from "./ai/ai-writing.ts";

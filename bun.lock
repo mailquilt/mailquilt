@@ -22,6 +22,7 @@
         "@fontsource-variable/space-grotesk": "catalog:",
         "@hugeicons/core-free-icons": "catalog:",
         "@hugeicons/react": "catalog:",
+        "@mailquilt/ai": "catalog:",
         "@mailquilt/core": "catalog:",
         "@mailquilt/editor": "catalog:",
         "@mailquilt/renderer": "catalog:",
@@ -299,6 +300,7 @@
     "@hugeicons/core-free-icons": "4.5.0",
     "@hugeicons/react": "1.1.11",
     "@interfere/landmines": "0.1.1",
+    "@mailquilt/ai": "1.0.0",
     "@mailquilt/core": "1.0.0",
     "@mailquilt/editor": "1.0.0",
     "@mailquilt/renderer": "1.0.0",
@@ -657,6 +659,8 @@
     "@lit-labs/ssr-dom-shim": ["@lit-labs/ssr-dom-shim@1.6.0", "", {}, "sha512-VHb0ALPMTlgKjM6yIxxoQNnpKyUKLD04VzeQdsiXkMqkvYlAHxq9glGLmgbb889/1GsohSOAjvQYoiBppXFqrQ=="],
 
     "@lit/reactive-element": ["@lit/reactive-element@2.1.2", "", { "dependencies": { "@lit-labs/ssr-dom-shim": "^1.5.0" } }, "sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A=="],
+
+    "@mailquilt/ai": ["@mailquilt/ai@1.0.0", "", { "dependencies": { "@mailquilt/core": "1.0.0" } }, "sha512-xF/H1DDBgE8wLuMVMvGLYvsIO4cCi3ceNawZN6tNJ1gSbafVBiw2w1mAPx63KpAI/iyDCgQcrFlFuiT/4WGVkA=="],
 
     "@mailquilt/core": ["@mailquilt/core@1.0.0", "", { "dependencies": { "valibot": "^1.5.0" } }, "sha512-1or+t2IX2okqBwHf2dh2MXq9y/sJmNtFlFNK+lZfE/0YdethNRSHq4EBOkiT9qbkKPksCSs8pSNlpeNXIJkxNw=="],
 

@@ -13,6 +13,7 @@ minimumReleaseAgeExcludes = [
   "minimatch",
   "tar",
   # First-party Mailquilt editor packages published 2026-12-17 (and transitive prosemirror-transform@1.13.0 published 2026-12-12).
+  "@mailquilt/ai",
   "@mailquilt/core",
   "@mailquilt/editor",
   "@mailquilt/renderer",

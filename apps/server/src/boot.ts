@@ -46,6 +46,7 @@ import {
 import type { DatabaseHealth, MetricsConfig } from "@repo/core";
 import {
   AddressVerifierLive,
+  AiWritingClientLive,
   BillingAccountsBatchedOverrideLive,
   BillingProviderFromEnv,
   CloudflareDnsLive,
@@ -245,6 +246,7 @@ const TelemetryRuntimeInfoLive = Layer.effect(
 
 const BaseConfigLive = Layer.mergeAll(
   AddressVerifierLive,
+  AiWritingClientLive,
   AuthConfigFromEnv,
   BillingProviderLive,
   CaptchaLive,

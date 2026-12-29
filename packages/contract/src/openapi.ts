@@ -269,9 +269,14 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "instance.updateSignUp",
   "instance.updateSystemMailer",
   "instance.updateTelemetry",
+  "integrations.completeAiWriting",
   "integrations.connectAddressVerification",
   "integrations.disconnectAddressVerification",
   "integrations.getAddressVerification",
+  "integrations.getAiWriting",
+  "integrations.removeAiWriting",
+  "integrations.saveAiWriting",
+  "integrations.testAiWriting",
   "integrations.updateAddressVerification",
   "invitations.accept",
   "invitations.acceptPending",
@@ -1184,6 +1189,46 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Disconnects the Organization's third-party address verification Integration and deletes its sealed API key while keeping existing Contact verification flags and timestamps intact. Requires admin or owner role.",
       summary: "Disconnect address verification integration",
+    },
+  ],
+  [
+    "integrations.getAiWriting",
+    {
+      description:
+        "Returns non-secret status for the Organization's optional AI writing assistant (provider, model ID, custom base URL, masked key hint, enabled flag, and last verification timestamp). Never returns the stored API key. Readable by all Members.",
+      summary: "Get AI writing integration status",
+    },
+  ],
+  [
+    "integrations.saveAiWriting",
+    {
+      description:
+        "Configures, updates, or rotates the Organization's optional AI writing provider key and model ID (OpenRouter, OpenAI-compatible / AI Gateway, OpenAI, Google Gemini, or Anthropic). Validates the endpoint through `OutboundGuard`, verifies live when saving or rotating an API key, and seals the write-only key at rest. Requires admin or owner role.",
+      summary: "Save AI writing integration",
+    },
+  ],
+  [
+    "integrations.testAiWriting",
+    {
+      description:
+        "Runs a minimal live connectivity check against the Organization's stored AI writing integration (or candidate credentials in the request body) through `OutboundGuard`. Updates `lastVerifiedAt` when testing the stored configuration unchanged. Requires admin or owner role.",
+      summary: "Test AI writing connection",
+    },
+  ],
+  [
+    "integrations.removeAiWriting",
+    {
+      description:
+        "Deletes the Organization's AI writing integration and its sealed API key, immediately hiding all AI controls across visual editors. Permitted while read-only as a defensive credential removal. Requires admin or owner role.",
+      summary: "Remove AI writing integration",
+    },
+  ],
+  [
+    "integrations.completeAiWriting",
+    {
+      description:
+        "Proxies one bounded `@mailquilt/ai` writing completion through the Organization's enabled AI provider behind `OutboundGuard` (rate-limited per Organization member, never returning or logging credentials). Readable and callable by Members when enabled.",
+      summary: "Run AI writing completion",
     },
   ],
   [

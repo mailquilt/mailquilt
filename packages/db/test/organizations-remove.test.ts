@@ -281,6 +281,10 @@ const seedTenantTables = (
       values (${`key_${prefix}_1`}, ${organizationId}, 'Key', ${`mq_${prefix}0001`}, ${`hash_${prefix}_`.padEnd(64, "a")}, array['contacts:read'])
     `;
     yield* sql`
+      insert into organization_ai_integrations (organization_id, provider, model, encrypted_api_key, credentials_key_version, key_hint, enabled)
+      values (${organizationId}, 'openrouter', 'anthropic/claude-sonnet-4', 'sealed-ai-key', 1, 'sk-or-••••4k9a', true)
+    `;
+    yield* sql`
       insert into mcp_oauth_codes (id, organization_id, user_id, code_hash, client_id, client_name, client_host, redirect_uri, code_challenge, scopes, expires_at)
       values (${`mpc_${prefix}_1`}, ${organizationId}, ${OWNER_ID}, ${`mcode_${prefix}_`.padEnd(64, "a")}, 'https://client.example/oauth.json', 'Test Client', 'client.example', 'https://client.example/cb', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', array['mcp:read'], now() + interval '5 minutes')
     `;
@@ -593,6 +597,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly lists: number;
                 readonly contact_fields: number;
                 readonly api_keys: number;
+                readonly organization_ai_integrations: number;
                 readonly automation_deliveries: number;
                 readonly automation_run_steps: number;
                 readonly automation_runs: number;
@@ -642,6 +647,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from lists where organization_id = ${ORG_ID}) as lists,
                 (select count(*)::int from contact_fields where organization_id = ${ORG_ID}) as contact_fields,
                 (select count(*)::int from api_keys where organization_id = ${ORG_ID}) as api_keys,
+                (select count(*)::int from organization_ai_integrations where organization_id = ${ORG_ID}) as organization_ai_integrations,
                 (select count(*)::int from automation_deliveries where organization_id = ${ORG_ID}) as automation_deliveries,
                 (select count(*)::int from automation_run_steps where organization_id = ${ORG_ID}) as automation_run_steps,
                 (select count(*)::int from automation_runs where organization_id = ${ORG_ID}) as automation_runs,
@@ -662,6 +668,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
               const [orgBCounts] = yield* sql<{
                 readonly organizations: number;
+                readonly organization_ai_integrations: number;
                 readonly automations: number;
                 readonly automation_runs: number;
                 readonly contacts: number;
@@ -685,6 +692,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               }>`
               select
                 (select count(*)::int from organizations where id = ${OTHER_ORG_ID}) as organizations,
+                (select count(*)::int from organization_ai_integrations where organization_id = ${OTHER_ORG_ID}) as organization_ai_integrations,
                 (select count(*)::int from automations where organization_id = ${OTHER_ORG_ID}) as automations,
                 (select count(*)::int from automation_runs where organization_id = ${OTHER_ORG_ID}) as automation_runs,
                 (select count(*)::int from contacts where organization_id = ${OTHER_ORG_ID}) as contacts,
@@ -765,6 +773,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             invitations: 0,
             lists: 0,
             members: 0,
+            organization_ai_integrations: 0,
             organizations: 0,
             outbound_webhook_deliveries: 0,
             outbound_webhooks: 0,
@@ -798,6 +807,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             incoming_webhook_deduplications: 1,
             incoming_webhook_samples: 1,
             incoming_webhooks: 1,
+            organization_ai_integrations: 1,
             organizations: 1,
             outbound_webhook_deliveries: 3,
             outbound_webhooks: 1,

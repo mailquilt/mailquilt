@@ -138,3 +138,18 @@ export {
   EmailLinkCheckerFixtures,
   RecordingEmailLinkCheckerLive,
 } from "./templates/link-checker-outbox.ts";
+
+export {
+  AiWritingClientOutbox,
+  RecordingAiWritingClientLive,
+} from "./ai/ai-writing-outbox.ts";
+
+/**
+ * Required by TypeScript declaration portability for `AiWritingClientOutbox`.
+ *
+ * @public
+ */
+export type {
+  RecordedAiCompleteCall,
+  RecordedAiTestCall,
+} from "./ai/ai-writing-outbox.ts";

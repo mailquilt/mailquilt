@@ -6,6 +6,7 @@ import {
 import type {
   BlocksDocument,
   CheckRule,
+  EditorAiClient,
   MailquiltChangeEvent,
   MailquiltChrome,
   MailquiltEditor,
@@ -48,6 +49,7 @@ import { callApi } from "../api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useAiWritingIntegration } from "../organizations/ai-writing-api.ts";
 import { buildEditorPersonas, deriveBrandCheckOptions } from "./brand-email.ts";
 import {
   checkOrganizationLinks,
@@ -117,6 +119,142 @@ const loadTemplatesPackage = () => {
   cachedBrandedStarterModule ??= import("@mailquilt/templates");
 
   return cachedBrandedStarterModule;
+};
+
+let cachedAiModule: Promise<typeof import("@mailquilt/ai")> | undefined;
+
+const loadAiPackage = () => {
+  cachedAiModule ??= import("@mailquilt/ai");
+
+  return cachedAiModule;
+};
+
+const AI_COMPLETION_TIMEOUT_MS = 35_000;
+
+const EffectAiErrorBody = Schema.fromJsonString(
+  Schema.Struct({
+    _tag: Schema.optionalKey(Schema.String),
+    detail: Schema.optionalKey(Schema.String),
+  })
+);
+
+const decodeEffectAiErrorBody = Schema.decodeUnknownOption(EffectAiErrorBody);
+
+const formatAiEndpointErrorMessage = (
+  tag: string | undefined,
+  detail: string | undefined
+) => {
+  if (tag === "RateLimited") {
+    return "Too many AI requests. Wait a moment and try again.";
+  }
+
+  if (tag === "BillingAccountReadOnly") {
+    return "This organization is currently read-only due to billing status.";
+  }
+
+  if (tag === "SignInRequired") {
+    return "Sign in again to use the AI writing assistant.";
+  }
+
+  if (detail !== undefined && detail.trim() !== "") {
+    return detail.trim();
+  }
+
+  if (tag === "AiWritingNotConfigured") {
+    return "AI writing assistant is not enabled for this organization.";
+  }
+
+  return null;
+};
+
+const fetchAiCompletionImpl = async (
+  input: Parameters<typeof globalThis.fetch>[0],
+  init?: Parameters<typeof globalThis.fetch>[1]
+) => {
+  const response = await globalThis.fetch(input, init);
+
+  if (response.ok) {
+    return response;
+  }
+
+  const rawText = await response.text();
+  const decoded = decodeEffectAiErrorBody(rawText);
+
+  if (Option.isSome(decoded)) {
+    const message = formatAiEndpointErrorMessage(
+      decoded.value._tag,
+      decoded.value.detail
+    );
+
+    if (message !== null) {
+      return Response.json(
+        { message },
+        {
+          status: response.status,
+          statusText: response.statusText,
+        }
+      );
+    }
+  }
+
+  return new Response(rawText, {
+    headers: response.headers,
+    status: response.status,
+    statusText: response.statusText,
+  });
+};
+
+const fetchAiCompletion: typeof globalThis.fetch = Object.assign(
+  fetchAiCompletionImpl,
+  { preconnect: globalThis.fetch.preconnect }
+);
+
+const useEditorAiClient = (
+  organizationId: Organization["id"],
+  enabled: boolean
+) => {
+  const [client, setClient] = useState<EditorAiClient | undefined>(undefined);
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const { createAiClient, createFetchAiAdapter } = await loadAiPackage();
+
+        if (cancelled) {
+          return;
+        }
+
+        const adapter = createFetchAiAdapter(
+          `/api/organizations/${encodeURIComponent(organizationId)}/ai/complete`,
+          {
+            credentials: "same-origin",
+            fetch: fetchAiCompletion,
+            timeoutMs: AI_COMPLETION_TIMEOUT_MS,
+          }
+        );
+
+        setClient(createAiClient(adapter));
+      } catch {
+        if (!cancelled) {
+          setClient(undefined);
+        }
+      }
+    };
+
+    void load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, organizationId]);
+
+  return enabled ? client : undefined;
 };
 
 /**
@@ -360,6 +498,13 @@ export const MailquiltEditorHost = ({
 
   const blocksQuery = useContentBlocks(organization.id);
   const createBlock = useCreateContentBlock(organization.id);
+  const aiStatusQuery = useAiWritingIntegration(organization.id);
+
+  const aiEnabled =
+    aiStatusQuery.data?.configured === true &&
+    aiStatusQuery.data?.enabled === true;
+
+  const editorAi = useEditorAiClient(organization.id, aiEnabled);
 
   const contactsQuery = useQuery({
     queryFn: ({ signal }) =>
@@ -633,6 +778,7 @@ export const MailquiltEditorHost = ({
   return (
     <>
       <mailquilt-editor
+        ai={editorAi}
         brand={brandCheckOptions}
         checkLinks={checkLinks}
         checkRules={checkRules}

@@ -143,6 +143,10 @@ const CONTENT_API_BODY_ROUTES: readonly {
     method: "POST",
     pattern: /^\/api\/organizations\/[^/]+\/automations\/[^/]+\/test-send$/u,
   },
+  {
+    method: "POST",
+    pattern: /^\/api\/organizations\/[^/]+\/ai\/complete$/u,
+  },
 ];
 
 const isTransactionalApiBodyRoute = (method: string, pathname: string) =>

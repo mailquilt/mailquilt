@@ -288,6 +288,17 @@ export const commonAutomationHandlers = (automationId: string = AUT_ID) => [
   http.get("*/api/organizations/:organizationId/blocks", () =>
     HttpResponse.json([])
   ),
+  http.get("*/api/organizations/:organizationId/integrations/ai-writing", () =>
+    HttpResponse.json({
+      baseUrl: null,
+      configured: false,
+      enabled: false,
+      keyHint: null,
+      lastVerifiedAt: null,
+      model: null,
+      provider: null,
+    })
+  ),
   http.get("*/api/organizations/:organizationId/events/names", () =>
     HttpResponse.json([])
   ),

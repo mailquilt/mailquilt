@@ -51,6 +51,7 @@ import { SettingsSection } from "../layout/settings-section.tsx";
 import { UnderlineTabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { AddressChecksTab } from "./address-checks-tab.tsx";
+import { AiWritingSection } from "./ai-writing-section.tsx";
 import { BrandKitTab } from "./brand-kit-tab.tsx";
 import { IncomingWebhooksTab } from "./incoming-webhooks-tab.tsx";
 import { McpSettingsTab } from "./mcp-settings-tab.tsx";
@@ -97,7 +98,7 @@ const BASE_SETTINGS_TABS: readonly {
   { id: "brand-kit", label: "Brand kit" },
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys", minRole: "admin" },
-  { id: "mcp-approvals", label: "MCP & agents", minRole: "admin" },
+  { id: "mcp-approvals", label: "AI & agents" },
   { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
   { id: "outbound-webhooks", label: "Outbound webhooks", minRole: "admin" },
   { id: "address-checks", label: "Address checks" },
@@ -1343,10 +1344,25 @@ const SettingsTabPanel = ({
 
   if (currentTab === "mcp-approvals") {
     return (
-      <McpSettingsTab
-        highlightedApprovalId={highlightedApprovalId}
-        organization={organization}
-      />
+      <div>
+        <AiWritingSection organization={organization} />
+        {hasRole(organization.role, "admin") ? (
+          <McpSettingsTab
+            highlightedApprovalId={highlightedApprovalId}
+            organization={organization}
+          />
+        ) : (
+          <SettingsSection
+            about="MCP clients and human approval queues for bulk sends and live automations."
+            title="MCP & agents"
+          >
+            <p className="text-sm text-kumo-subtle">
+              Only organization owners and admins can view or manage MCP clients
+              and approval requests.
+            </p>
+          </SettingsSection>
+        )}
+      </div>
     );
   }
 

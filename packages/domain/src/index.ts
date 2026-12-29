@@ -1825,3 +1825,34 @@ export {
   McpOAuthInvalidRequest,
   McpOAuthInvalidScope,
 } from "./mcp/mcp-errors.ts";
+
+export {
+  AI_WRITING_COMPLETE_LIMIT,
+  AI_WRITING_PROVIDER_INFO,
+  AI_WRITING_PROVIDERS,
+  AI_WRITING_TEST_LIMIT,
+  AiCompleteInput,
+  AiCompleteResponse,
+  AiWritingBaseUrl,
+  AiWritingIntegrationStatus,
+  AiWritingModelId,
+  AiWritingProviderSchema,
+  formatAiWritingKeyHint,
+  parseAiWritingBaseUrl,
+  SaveAiWritingIntegrationInput,
+  TestAiWritingIntegrationInput,
+  TestAiWritingIntegrationResult,
+  UNCONFIGURED_AI_WRITING_STATUS,
+} from "./ai/ai-writing.ts";
+
+export type {
+  AiTaskKind,
+  AiUsage,
+  AiWritingProvider,
+} from "./ai/ai-writing.ts";
+
+export {
+  AiWritingNotConfigured,
+  AiWritingUnavailable,
+  AiWritingUrlBlocked,
+} from "./ai/ai-writing-errors.ts";

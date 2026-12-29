@@ -16,6 +16,7 @@ import type {
 } from "@repo/domain";
 import {
   act,
+  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -155,6 +156,17 @@ const installEditorHandlers = (options: {
           version: 1,
         },
       ])
+    ),
+    http.get(`*/api/organizations/${ACME.id}/integrations/ai-writing`, () =>
+      HttpResponse.json({
+        baseUrl: null,
+        configured: false,
+        enabled: false,
+        keyHint: null,
+        lastVerifiedAt: null,
+        model: null,
+        provider: null,
+      })
     ),
     http.get(`*/api/organizations/${ACME.id}/contacts`, () =>
       HttpResponse.json({
@@ -533,6 +545,17 @@ describe("MailquiltEditorHost Wave 2 S2a wiring", () => {
           total: 0,
         })
       ),
+      http.get(`*/api/organizations/${ACME.id}/integrations/ai-writing`, () =>
+        HttpResponse.json({
+          baseUrl: null,
+          configured: false,
+          enabled: false,
+          keyHint: null,
+          lastVerifiedAt: null,
+          model: null,
+          provider: null,
+        })
+      ),
       http.get(
         `*/api/organizations/${ACME.id}/blocks/${SYNCED_BLOCK_ID}/usage`,
         () =>
@@ -614,5 +637,150 @@ describe("MailquiltEditorHost Wave 2 S2a wiring", () => {
         "This synced block couldn’t be validated. Keep it under 64 KB with valid email blocks."
       )
     ).resolves.toBeDefined();
+  });
+
+  it("leaves <mailquilt-editor>.ai undefined when AI writing is unconfigured and wires @mailquilt/ai to /ai/complete when enabled", async () => {
+    const completeCalls: unknown[] = [];
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/integrations/ai-writing`, () =>
+        HttpResponse.json({
+          baseUrl: null,
+          configured: false,
+          enabled: false,
+          keyHint: null,
+          lastVerifiedAt: null,
+          model: null,
+          provider: null,
+        })
+      )
+    );
+
+    const disabledRef = createRef<MailquiltEditor | null>();
+
+    renderWithOrganizations(
+      <MailquiltEditorHost
+        documentValue={createEmail()}
+        editorRef={disabledRef}
+        mergeTags={[]}
+        onChangeDocument={vi.fn<(doc: BlocksDocument) => void>()}
+        onClearError={vi.fn<() => void>()}
+        onError={vi.fn<(reason: string) => void>()}
+        organization={BRANDED_MEMBER_ORG}
+        subject="Spring harvest"
+      />
+    );
+
+    await waitFor(() => {
+      expect(disabledRef.current).not.toBeNull();
+    });
+    expect(disabledRef.current?.ai).toBeUndefined();
+    cleanup();
+
+    server.use(
+      http.get(`*/api/organizations/${ACME.id}/integrations/ai-writing`, () =>
+        HttpResponse.json({
+          baseUrl: null,
+          configured: true,
+          enabled: true,
+          keyHint: "sk-or-••••4k9a",
+          lastVerifiedAt: "2026-12-28T10:00:00.000Z",
+          model: "anthropic/claude-sonnet-4",
+          provider: "openrouter",
+        })
+      ),
+      http.post(
+        `*/api/organizations/${ACME.id}/ai/complete`,
+        async ({ request }) => {
+          completeCalls.push(await request.json());
+
+          return HttpResponse.json({
+            model: "anthropic/claude-sonnet-4",
+            text: '{"suggested":"Fresh roast arrives Friday."}',
+            usage: { inputTokens: 80, outputTokens: 12 },
+          });
+        }
+      )
+    );
+
+    const enabledRef = createRef<MailquiltEditor | null>();
+
+    renderWithOrganizations(
+      <MailquiltEditorHost
+        documentValue={createEmail()}
+        editorRef={enabledRef}
+        mergeTags={[]}
+        onChangeDocument={vi.fn<(doc: BlocksDocument) => void>()}
+        onClearError={vi.fn<() => void>()}
+        onError={vi.fn<(reason: string) => void>()}
+        organization={BRANDED_MEMBER_ORG}
+        subject="Spring harvest"
+      />
+    );
+
+    await waitFor(() => {
+      expect(enabledRef.current?.ai).toBeDefined();
+    });
+
+    const rewrite = await enabledRef.current?.ai?.rewriteText({
+      action: "shorten",
+      text: "Our freshly roasted coffee bags arrive this Friday afternoon.",
+    });
+
+    expect(completeCalls).toHaveLength(1);
+    expect(rewrite).toMatchObject({
+      ok: true,
+      suggested: "Fresh roast arrives Friday.",
+    });
+
+    server.use(
+      http.post(`*/api/organizations/${ACME.id}/ai/complete`, () =>
+        HttpResponse.json(
+          {
+            _tag: "InvalidIntegrationApiKey",
+            detail: "OpenRouter rejected that API key.",
+          },
+          { status: 422 }
+        )
+      )
+    );
+
+    const rejected = await enabledRef.current?.ai?.rewriteText({
+      action: "shorten",
+      text: "Try another rewrite.",
+    });
+
+    const rejectedMessage =
+      rejected !== undefined && !rejected.ok ? rejected.message : "";
+
+    expect({
+      code: rejected !== undefined && !rejected.ok ? rejected.code : undefined,
+      containsDetail: rejectedMessage.includes(
+        "OpenRouter rejected that API key."
+      ),
+      containsRawTag: rejectedMessage.includes("_tag"),
+      ok: rejected?.ok,
+      retryable:
+        rejected !== undefined && !rejected.ok ? rejected.retryable : undefined,
+    }).toStrictEqual({
+      code: "adapter-error",
+      containsDetail: true,
+      containsRawTag: false,
+      ok: false,
+      retryable: false,
+    });
   });
 });
