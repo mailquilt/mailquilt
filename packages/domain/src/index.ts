@@ -1542,6 +1542,7 @@ export {
 export {
   AutomationDefinitionSchema,
   AutomationDraftSchema,
+  automationDraftBytes,
   AutomationGoalSchema,
   AutomationSendStepMarkdown,
   AutomationStatusSchema,

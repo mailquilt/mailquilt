@@ -535,10 +535,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      # Reads bun.lock, so it needs no install. All 33 active reviewed
+      # Reads bun.lock, so it needs no install. All 32 active reviewed
       # test/docs/client-only/unreachable advisories are ignored explicitly until
       # upstream parents bump majors:
-      # - glob@10 (archiver -> @testcontainers/postgresql, test-only): GHSA-3g3m-2fjr-6pw4
       # - tar@7 (@mapbox/node-pre-gyp -> @vercel/nft -> @astrojs/vercel -> blume, apps/docs build-only): 22 advisories
       # - css-what@6/7 (cheerio-select/css-select -> cheerio [dashboard client-only] & epub-gen-memory -> blume / svgo -> astro [apps/docs build-only]):
       #   GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
@@ -549,7 +548,6 @@ jobs:
       - name: Run bun audit
         run: |
           bun audit \
-            --ignore=GHSA-3g3m-2fjr-6pw4 \
             --ignore=GHSA-25mm-r35j-6hgm \
             --ignore=GHSA-343g-5v7x-x325 \
             --ignore=GHSA-3wwj-8j6r-q339 \

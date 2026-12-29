@@ -6,14 +6,12 @@ import type {
   BrandKit,
   Campaign,
   CampaignAbVariantNotFound,
-  CampaignAbWinnerAlreadySelected,
   CampaignArchiveUpdateInputValue,
   CampaignDeliveryIssuePage,
   CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignLists,
   CampaignId,
-  CampaignNotAbTest,
   CampaignNotFound,
   CampaignOverview,
   CampaignPage,
@@ -49,8 +47,10 @@ import {
   AbTestClickTrackingRequired,
   analyzeEmailPreflight,
   applyUtmParametersToHtml,
+  CampaignAbWinnerAlreadySelected,
   CampaignAudienceRequired,
   campaignHtmlBytes,
+  CampaignNotAbTest,
   CampaignNotDraft,
   CampaignNotSending,
   CampaignPreview,
@@ -682,7 +682,8 @@ export class Campaigns extends Context.Service<
       scheduleWarmupSlice?: (
         expectedDay: number,
         at: DateTime.Utc
-      ) => Effect.Effect<void>
+      ) => Effect.Effect<void>,
+      pauseInsteadOfDispatch?: boolean
     ) => Effect.Effect<
       Option.Option<AutoPausedCampaign>,
       never,
@@ -2034,6 +2035,26 @@ export const resumeCampaign = (id: CampaignId) =>
     );
 
     const now = yield* DateTime.now;
+
+    const releasingDeferredAbHoldout =
+      campaign.abTest !== null &&
+      campaign.abState !== null &&
+      campaign.abState.winnerVariantId === null &&
+      campaign.abState.evaluationAt !== null &&
+      DateTime.toEpochMillis(campaign.abState.evaluationAt) <=
+        DateTime.toEpochMillis(now);
+
+    const releasingWarmupDaySlice =
+      campaign.warmupRamp !== null &&
+      campaign.warmupDay !== null &&
+      campaign.warmupNextSliceAt !== null &&
+      DateTime.toEpochMillis(campaign.warmupNextSliceAt) <=
+        DateTime.toEpochMillis(now);
+
+    if (releasingDeferredAbHoldout || releasingWarmupDaySlice) {
+      yield* requireCampaignVolumeAvailable;
+    }
+
     const lane = yield* resolveCampaignDispatchLane(organization.id);
     const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
 
@@ -2118,6 +2139,25 @@ export const pickCampaignAbWinner = (
         new Error("Campaigns.pickAbWinner port is not implemented")
       );
     }
+
+    const campaign = yield* campaigns.get(id);
+
+    if (campaign.abTest === null) {
+      return yield* new CampaignNotAbTest();
+    }
+
+    if (campaign.status !== "sending") {
+      return yield* new CampaignNotSending();
+    }
+
+    if (
+      campaign.abState !== null &&
+      campaign.abState.winnerVariantId !== null
+    ) {
+      return yield* new CampaignAbWinnerAlreadySelected();
+    }
+
+    yield* requireCampaignVolumeAvailable;
 
     const queue = yield* Queue;
     const organization = yield* CurrentOrganization;
@@ -3690,24 +3730,26 @@ const prepareCampaignSnapshot = (message: PrepareCampaignSnapshot) =>
 const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
   Effect.gen(function* evaluateSample() {
     const organizations = yield* Organizations;
+    const campaigns = yield* Campaigns;
 
-    if (
+    const pauseInsteadOfDispatch =
       (yield* organizations.isSuspended) ||
-      (yield* isOrganizationBillingReadOnly)
-    ) {
-      const campaigns = yield* Campaigns;
+      (yield* isOrganizationBillingReadOnly);
 
-      yield* campaigns.pause(message.campaignId).pipe(
-        Effect.catchTags({
-          CampaignNotFound: () => Effect.void,
-          CampaignNotSending: () => Effect.void,
-        })
+    if (pauseInsteadOfDispatch) {
+      yield* campaigns.evaluateSample(
+        message.campaignId,
+        message.evaluateAt,
+        () => Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        true
       );
 
       return;
     }
 
-    const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
     const queue = yield* Queue;
     const scheduler = yield* Scheduler;
@@ -3719,10 +3761,20 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
       .get(message.campaignId)
       .pipe(Effect.option);
 
-    if (
+    const waitingOnSampleHold =
       Option.isSome(campaign) &&
-      campaign.value.providerConnectionId !== null
-    ) {
+      campaign.value.status === "sending" &&
+      campaign.value.sampleSize !== null &&
+      campaign.value.sampleEvaluateAt !== null &&
+      campaign.value.sampleEvaluatedAt === null &&
+      DateTime.toEpochMillis(campaign.value.sampleEvaluateAt) ===
+        DateTime.toEpochMillis(message.evaluateAt);
+
+    if (!waitingOnSampleHold) {
+      return;
+    }
+
+    if (campaign.value.providerConnectionId !== null) {
       const connection = yield* connections
         .get(campaign.value.providerConnectionId)
         .pipe(Effect.option);
@@ -3766,7 +3818,8 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
             sliceAt: at,
           }),
           at
-        )
+        ),
+      false
     );
 
     if (Option.isSome(autoPaused)) {

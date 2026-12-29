@@ -1451,6 +1451,10 @@ export const PgBossQueueLive = Layer.effectContext(
                 payload.singletonKey = `ab-eval:${message.campaignId}:${DateTime.formatIso(message.evaluateAt)}`;
               }
 
+              if (message._tag === "EvaluateCampaignSample") {
+                payload.singletonKey = `sample-eval:${message.campaignId}:${DateTime.formatIso(message.evaluateAt)}`;
+              }
+
               if (message._tag === "AdvanceCampaignWarmup") {
                 payload.singletonKey = `${message.campaignId}:${message.expectedDay}:${DateTime.formatIso(message.sliceAt)}`;
               }
@@ -1461,6 +1465,7 @@ export const PgBossQueueLive = Layer.effectContext(
 
               const upsert =
                 message._tag === "EvaluateCampaignAbTest" ||
+                message._tag === "EvaluateCampaignSample" ||
                 message._tag === "AdvanceCampaignWarmup";
 
               return {

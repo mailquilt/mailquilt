@@ -991,3 +991,133 @@ layer(makeTestApp({ campaignSnapshotChunkSize: 15 }), { timeout: "2 minutes" })(
     );
   }
 );
+
+layer(
+  makeTestApp({
+    hosted: true,
+    publicPagesUrl: "https://pages.mailquilt.test",
+  }),
+  { timeout: "2 minutes" }
+)("Campaign A/B testing hosted send-volume limit gate", (test) => {
+  test.effect(
+    "blocks pickAbWinner and deferred holdout resume with PlanVolumeLimitReached when monthly allowance is exhausted",
+    () =>
+      Effect.gen(function* abVolumeLimitGate() {
+        const owner = yield* sesSetup;
+        const worker = yield* QueueWorker;
+        const inbox = yield* QueueInbox;
+        const sql = yield* SqlClient.SqlClient;
+        const list = yield* newList(owner, "AB Volume Gate");
+
+        yield* sql`
+          update organizations
+          set tracking_domain = 'track.acme.example', tracking_domain_verified_at = now()
+          where id = ${owner.params.organizationId}
+        `;
+
+        yield* seedSubscribedContacts(
+          owner.params.organizationId,
+          list.id,
+          "ab-quota",
+          40
+        );
+
+        const draft = yield* owner.client.campaigns.create({
+          params: owner.params,
+          payload: {
+            abTest: {
+              axis: "subject_preheader",
+              evaluationWindowHours: 4,
+              samplePercent: 20,
+              variants: [
+                { id: "A", subject: "Quota Subject A" },
+                { id: "B", subject: "Quota Subject B" },
+              ],
+              winningMetric: "verified_human_ctr",
+            },
+            excludedListIds: NO_EXCLUDED_LISTS,
+            from: { email: "news@acme.example", name: "Acme" },
+            html: '<p><a href="https://example.com">Quota body</a></p>',
+            listIds: [list.id],
+            providerConnectionId: owner.connectionId,
+            subject: "Quota Subject A",
+            trackClicks: true,
+          },
+        });
+
+        yield* owner.client.campaigns.send({
+          params: { ...owner.params, campaignId: draft.id },
+        });
+        yield* TestClock.withLive(worker.deliverAll);
+
+        const billing = yield* owner.client.billing.get({
+          params: owner.params,
+        });
+
+        if (billing.billingAccount === null || billing.usage === null) {
+          return yield* Effect.die(new Error("Expected hosted billing usage"));
+        }
+
+        yield* sql`
+          insert into billing_usage_periods (
+            billing_account_id,
+            organization_id,
+            period_start,
+            period_end,
+            sent_count
+          )
+          values (
+            ${billing.billingAccount.id},
+            ${owner.params.organizationId},
+            ${DateTime.toDateUtc(billing.usage.periodStart)},
+            ${DateTime.toDateUtc(billing.usage.periodEnd)},
+            ${10_000}
+          )
+          on conflict (billing_account_id, organization_id, period_start)
+          do update set sent_count = excluded.sent_count
+        `;
+
+        const pickError = yield* owner.client.campaigns
+          .pickAbWinner({
+            params: { ...owner.params, campaignId: draft.id },
+            payload: { variantId: "A" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(pickError._tag, "PlanVolumeLimitReached");
+
+        const awaiting = yield* fetchCampaign(owner, draft.id);
+        const evalAt = awaiting.abState?.evaluationAt;
+
+        assert.isNotNull(evalAt);
+        assert.isDefined(evalAt);
+        yield* TestClock.setTime(DateTime.toEpochMillis(evalAt) + MINUTE_MS);
+
+        const dueEval = (yield* inbox.takeAll).find(
+          (msg) =>
+            msg._tag === "EvaluateCampaignAbTest" && msg.campaignId === draft.id
+        );
+
+        assert.isDefined(dueEval);
+        yield* worker.deliver(dueEval);
+
+        const paused = yield* fetchCampaign(owner, draft.id);
+
+        assert.strictEqual(paused.status, "paused");
+        assert.isNull(paused.abState?.winnerVariantId);
+
+        const resumeKey = yield* owner.client.apiKeys.create({
+          params: owner.params,
+          payload: { name: "AB Quota Resume", scopes: ["campaigns:write"] },
+        });
+
+        const clockedClient = yield* clockedApiClient(resumeKey.token);
+
+        const resumeError = yield* clockedClient.campaigns
+          .resume({ params: { ...owner.params, campaignId: draft.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(resumeError._tag, "PlanVolumeLimitReached");
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
+});

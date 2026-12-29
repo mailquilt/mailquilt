@@ -40,7 +40,7 @@
       "@tanstack/react-router": "1.171.0",
       "@tanstack/react-router-devtools": "1.167.5",
       "@tanstack/react-start": "1.170.1",
-      "@testcontainers/postgresql": "12.2.2",
+      "@testcontainers/postgresql": "12.2.3",
       "@testing-library/dom": "10.4.2",
       "@testing-library/react": "16.3.3",
       "@types/bun": "1.4.5",
@@ -70,7 +70,7 @@
       "react": "19.3.1",
       "react-dom": "19.3.1",
       "tailwindcss": "4.3.5",
-      "testcontainers": "12.2.2",
+      "testcontainers": "12.2.3",
       "turbo": "2.11.14",
       "typescript": "7.0.2",
       "ultracite": "8.3.1",
@@ -103,7 +103,8 @@
   "overrides": {
     "cross-spawn": "7.1.2",
     "dompurify": "3.5.0",
-    "minimatch": "11.0.10",
+    "minimatch@^11.0.8": "11.0.10",
+    "minimatch@^5.0.1": "5.1.9",
     "path-to-regexp@6.1.0": "6.3.0",
     "postcss-selector-parser": "6.1.6",
     "tar": "7.5.24"
