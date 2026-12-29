@@ -1,6 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
-  asMemberOf,
+  asWritableOrganizationMemberOf,
   checkEmailLinks,
   createCampaignFromTemplate,
   createTemplate,
@@ -73,7 +73,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "member"),
+          asWritableOrganizationMemberOf(params.organizationId, "member"),
           signedIn
         )
       )

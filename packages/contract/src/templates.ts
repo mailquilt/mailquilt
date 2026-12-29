@@ -121,6 +121,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
         ],
         params: organizationParams,

@@ -37530,6 +37530,16 @@
               }
             }
           },
+          "403": {
+            "description": "BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
