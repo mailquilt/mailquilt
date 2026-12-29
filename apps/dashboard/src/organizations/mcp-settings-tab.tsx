@@ -460,7 +460,7 @@ export const McpSettingsTab = ({
   }
 
   return (
-    <div>
+    <>
       <SettingsSection
         about="Agents with mcp:write can prepare drafts and run diagnostics, but bulk campaign sends and live automation activations always wait for an owner or admin to review and approve here."
         headingRef={approvalsHeadingRef}
@@ -675,6 +675,6 @@ export const McpSettingsTab = ({
           ) : null}
         </form>
       </ActionDialog>
-    </div>
+    </>
   );
 };

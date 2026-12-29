@@ -7,7 +7,7 @@ import {
 import type { AutomationSendStep } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { homeInstanceHandler } from "../home/home.fixture.ts";
@@ -33,6 +33,41 @@ const SEND_STEP: AutomationSendStep = {
   text: "Hello",
   trackClicks: false,
   trackOpens: false,
+};
+
+const InertInspectorHarness = () => {
+  const [editorOpen, setEditorOpen] = useState(false);
+  const triggerRef = createRef<HTMLButtonElement>();
+
+  return (
+    <QueryClientProvider client={createTestQueryClient({ retry: false })}>
+      <dialog
+        aria-hidden={editorOpen || undefined}
+        aria-label="Step inspector"
+        aria-modal="true"
+        inert={editorOpen}
+        open
+      >
+        <button
+          onClick={() => setEditorOpen(true)}
+          ref={triggerRef}
+          type="button"
+        >
+          Edit email
+        </button>
+      </dialog>
+      <SendStepEmailEditorDialog
+        fields={[]}
+        finalFocus={triggerRef}
+        initialDocument={null}
+        onClose={() => setEditorOpen(false)}
+        onSave={vi.fn<() => void>()}
+        open={editorOpen}
+        organization={AUTOMATION_ORGANIZATION}
+        step={SEND_STEP}
+      />
+    </QueryClientProvider>
+  );
 };
 
 describe("SendStepEmailEditorDialog overlay focus", () => {
@@ -252,5 +287,26 @@ describe("SendStepEmailEditorDialog overlay focus", () => {
     } finally {
       portaledDialog.remove();
     }
+  });
+
+  it("restores focus to the trigger button inside an inert mobile inspector dialog after closing", () => {
+    server.use(homeInstanceHandler());
+    render(<InertInspectorHarness />);
+
+    const trigger = screen.getByRole("button", { name: "Edit email" });
+
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    expect(
+      screen.getByRole("dialog", { name: "Edit email content" })
+    ).toBeDefined();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(
+      screen.queryByRole("dialog", { name: "Edit email content" })
+    ).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });

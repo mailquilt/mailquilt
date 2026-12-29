@@ -3,6 +3,7 @@ import {
   DOCUMENT_VERSION,
   isBlocksDocument,
 } from "@mailquilt/core";
+import type { Row } from "@mailquilt/core";
 import type {
   BlocksDocument,
   CheckRule,
@@ -30,10 +31,12 @@ import {
 } from "@repo/domain";
 import type {
   ContentBlock,
+  ContentBlockId,
   Organization,
   SyncContentBlockResult,
 } from "@repo/domain";
 import { useQuery } from "@tanstack/react-query";
+import { deepEqual } from "@tanstack/react-router";
 import { Option, Predicate, Result, Schema } from "effect";
 import {
   useCallback,
@@ -423,6 +426,60 @@ const saveRowErrorMessage = (error: Error) =>
         "This row couldn’t be saved. Keep it under 64 KB with valid email blocks.",
     },
   });
+
+const applyLocalSyncedRowUpdate = (
+  currentDoc: BlocksDocument,
+  blockId: ContentBlockId,
+  sourceRow: Row,
+  nextSyncedRowId: ContentBlockId,
+  nextSyncedRowName: string
+) => {
+  const stampedRow: Row = {
+    ...sourceRow,
+    props: {
+      ...sourceRow.props,
+      syncedRowId: nextSyncedRowId,
+      syncedRowName: nextSyncedRowName,
+    },
+  };
+
+  let changed = false;
+
+  const nextRows = currentDoc.rows.map((row) => {
+    if (row.id === sourceRow.id && row.props.syncedRowId === blockId) {
+      if (deepEqual(row, stampedRow)) {
+        return row;
+      }
+
+      changed = true;
+
+      return structuredClone(stampedRow);
+    }
+
+    if (row.props.syncedRowId === blockId) {
+      changed = true;
+
+      const updatedOther = applySyncedRowUpdate(
+        { ...currentDoc, rows: [row] },
+        blockId,
+        stampedRow
+      );
+
+      return updatedOther.rows[0] ?? row;
+    }
+
+    return row;
+  });
+
+  if (!changed) {
+    return { changed: false, document: currentDoc };
+  }
+
+  return {
+    changed: true,
+    document: { ...currentDoc, rows: nextRows },
+  };
+};
 
 /**
  * Shared React host seam around `<mailquilt-editor>`: lazily loads the custom
@@ -856,20 +913,17 @@ export const MailquiltEditorHost = ({
             if (pendingSync !== null) {
               const currentDoc = documentValueRef.current;
 
-              const updatedLocal = applySyncedRowUpdate(
+              const updatedLocal = applyLocalSyncedRowUpdate(
                 currentDoc,
                 pendingSync.blockId,
-                {
-                  ...pendingSync.row,
-                  props: {
-                    ...pendingSync.row.props,
-                    syncedRowId: result.block.id,
-                    syncedRowName: result.block.name,
-                  },
-                }
+                pendingSync.row,
+                result.block.id,
+                result.block.name
               );
 
-              onChangeRef.current(updatedLocal);
+              if (updatedLocal.changed) {
+                onChangeRef.current(updatedLocal.document);
+              }
             }
 
             onSyncedBlockApplied(result);

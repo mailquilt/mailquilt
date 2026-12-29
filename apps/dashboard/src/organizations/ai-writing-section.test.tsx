@@ -511,4 +511,47 @@ describe(AiWritingSection, () => {
     await screen.findByRole("button", { name: "Test & save" });
     expect(screen.queryByText("Couldn’t remove key")).toBeNull();
   });
+
+  it.each(["https://example.com?bad=1", "https://gateway.example.com/v1"])(
+    "clears and ignores collapsed optional base URL (%s) on Test & save",
+    async (enteredUrl) => {
+      let capturedBaseUrl: string | null | undefined;
+
+      server.use(
+        http.get(AI_URL, () => HttpResponse.json(UNCONFIGURED)),
+        http.put(AI_URL, async ({ request }) => {
+          const body = decodePutBody(await request.json());
+
+          capturedBaseUrl = body.baseUrl;
+
+          return HttpResponse.json(CONFIGURED);
+        })
+      );
+
+      renderSection(OWNER_ORG);
+
+      const toggle = await screen.findByRole("button", {
+        name: "Custom base URL (optional)",
+      });
+
+      fireEvent.click(toggle);
+      fireEvent.change(screen.getByLabelText("Base URL"), {
+        target: { value: enteredUrl },
+      });
+      fireEvent.click(toggle);
+
+      expect(screen.queryByLabelText("Base URL")).toBeNull();
+
+      fireEvent.change(screen.getByLabelText("Model ID"), {
+        target: { value: "anthropic/claude-sonnet-4" },
+      });
+      fireEvent.change(screen.getByLabelText("API key"), {
+        target: { value: "test-or-valid-0000" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Test & save" }));
+
+      await screen.findByText("Connected");
+      expect(capturedBaseUrl).toBeNull();
+    }
+  );
 });
