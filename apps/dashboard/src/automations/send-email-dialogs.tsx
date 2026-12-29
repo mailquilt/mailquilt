@@ -1,5 +1,5 @@
 import { Banner, Button, Input, Textarea } from "@cloudflare/kumo";
-import { createEmail, loadBlocksDocument } from "@mailquilt/core";
+import { loadBlocksDocument } from "@mailquilt/core";
 import type { BlocksDocument, MailquiltEditor } from "@mailquilt/editor";
 import {
   AutomationSendStepMarkdown,
@@ -63,6 +63,7 @@ import { CursorPager } from "../layout/cursor-pager.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
 import { useAccount } from "../layout/session-gates.tsx";
+import { createBrandedEmail } from "../templates/brand-email.ts";
 import {
   MailquiltEditorHost,
   useResolvedEditorMode,
@@ -2317,7 +2318,7 @@ export const SendStepEmailEditorDialog = ({
   const [textEditedSinceExport, setTextEditedSinceExport] = useState(false);
 
   const [doc, setDoc] = useState<BlocksDocument>(
-    () => initialDocument ?? createEmail()
+    () => initialDocument ?? createBrandedEmail(organization)
   );
 
   const [saving, setSaving] = useState(false);
@@ -2340,7 +2341,7 @@ export const SendStepEmailEditorDialog = ({
     setHtmlEditedSinceExport(false);
     setDiscardedHtmlOnSwitch(false);
     setTextEditedSinceExport(false);
-    setDoc(initialDocument ?? createEmail());
+    setDoc(initialDocument ?? createBrandedEmail(organization));
     setSaving(false);
     setSwitchingMode(false);
     setPendingConfirm(null);
@@ -2567,7 +2568,7 @@ export const SendStepEmailEditorDialog = ({
 
   const enterVisualMode = () => {
     if (!hasDocument) {
-      setDoc(createEmail());
+      setDoc(createBrandedEmail(organization));
       setHasDocument(true);
     }
 

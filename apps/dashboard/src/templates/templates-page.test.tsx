@@ -173,6 +173,9 @@ const readBudgetIndicator = () => {
 describe("templates dashboard UI", () => {
   beforeEach(() => {
     server.use(
+      http.get(`*/api/organizations/:organizationId/blocks`, () =>
+        HttpResponse.json([])
+      ),
       http.get(`*/api/organizations/:organizationId/contacts`, () =>
         HttpResponse.json({
           contacts: [],

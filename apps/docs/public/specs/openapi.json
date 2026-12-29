@@ -3,7 +3,7 @@
   "info": {
     "title": "Mailquilt API",
     "version": "1.0.0",
-    "description": "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions (`cookieAuth`). Session-only endpoints declaring `cookieAuth` (Account, Organization, Billing, Member, Invitation, API Key, MCP, Incoming Webhook, Operations, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contactImports.liveLists`, `contactImports.livePull`, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session cookie (`__Secure-mailquilt.session_token`) and reject API keys with `401 SignInRequired` (except `mcp.approveApproval` and `mcp.rejectApproval`, which reject API keys and OAuth tokens with `403 McpHumanApprovalRequired`)."
+    "description": "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions (`cookieAuth`). Session-only endpoints declaring `cookieAuth` (Account, Organization, Billing, Member, Invitation, API Key, MCP, Incoming Webhook, Operations, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contactImports.liveLists`, `contactImports.livePull`, `contacts.export`, `campaigns.testSend`, and `templates.checkLinks`) require a signed-in browser session cookie (`__Secure-mailquilt.session_token`) and reject API keys with `401 SignInRequired` (except `mcp.approveApproval` and `mcp.rejectApproval`, which reject API keys and OAuth tokens with `403 McpHumanApprovalRequired`)."
   },
   "paths": {
     "/api/account/step-up": {
@@ -2101,6 +2101,9 @@
                               }
                             ]
                           },
+                          "enforceBrandInCheck": {
+                            "type": "boolean"
+                          },
                           "fontFamily": {
                             "type": "string",
                             "enum": [
@@ -2121,10 +2124,25 @@
                               }
                             ]
                           },
+                          "lockEmailStyleForMembers": {
+                            "type": "boolean"
+                          },
                           "logoUrl": {
                             "anyOf": [
                               {
                                 "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "maxHtmlKilobytes": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 20,
+                                "maximum": 500
                               },
                               {
                                 "type": "null"
@@ -37469,6 +37487,136 @@
         "description": "Sanitizes and converts legacy Mailchimp, Klaviyo, or generic HTML/MJML template source into Mailquilt's Liquid syntax (up to 256 KiB HTML or 512 KiB MJML within the 1 MiB content-route JSON body limit). Supports `dryRun: true` to inspect conversion warnings without creating a Template, or save mode returning both the created draft Template and the conversion report.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
       }
     },
+    "/api/organizations/{organizationId}/templates/check-links": {
+      "post": {
+        "tags": ["templates"],
+        "operationId": "templates.checkLinks",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "LinkCheckResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkCheckResponseEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "urls": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 25
+                  }
+                },
+                "required": ["urls"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Check email links for broken destinations",
+        "description": "Checks up to 25 `http://` or `https://` email links server-side for Check Mode through Mailquilt's IP-pinned SSRF-safe outbound guard (`HEAD` with bounded `GET` fallback on `405`/`501`, max 3 re-validated redirects, 5-second timeout, zero response body buffering). Session-only; rate-limited to 20 requests per 10 minutes per user.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/templates/{templateId}": {
       "get": {
         "tags": ["templates"],
@@ -39222,6 +39370,16 @@
               }
             }
           },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -39288,8 +39446,34 @@
                     "type": "string",
                     "enum": ["html", "markdown", "visual"]
                   },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["snippet", "visual_row"]
+                  },
                   "name": {
                     "type": "string"
+                  },
+                  "row": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rowDocumentVersion": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["category", "content", "format", "name"],
@@ -39515,6 +39699,16 @@
               }
             }
           },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -39581,8 +39775,34 @@
                     "type": "string",
                     "enum": ["html", "markdown", "visual"]
                   },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["snippet", "visual_row"]
+                  },
                   "name": {
                     "type": "string"
+                  },
+                  "row": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rowDocumentVersion": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["category", "content", "format", "name"],
@@ -39718,6 +39938,310 @@
         },
         "summary": "Delete a Saved Content Block",
         "description": "Deletes a Saved Reusable Content Block from the Organization.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/blocks/{blockId}/usage": {
+      "get": {
+        "tags": ["contentBlocks"],
+        "operationId": "contentBlocks.usage",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Saved Content Block identifier (`blk_…`).",
+            "example": "blk_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SyncedBlockUsage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncedBlockUsageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContentBlockNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContentBlockNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Preview drafts using a synced visual block",
+        "description": "Lists draft Campaigns and draft Templates in the Organization that reference a synced visual block (`kind: \"visual_row\"`). Sent, sending, scheduled, paused, and cancelled Campaigns are never included.\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/blocks/{blockId}/sync": {
+      "post": {
+        "tags": ["contentBlocks"],
+        "operationId": "contentBlocks.sync",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Saved Content Block identifier (`blk_…`).",
+            "example": "blk_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SyncContentBlockResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncContentBlockResultEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContentBlockNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContentBlockNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidTemplateContent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "row": {
+                    "type": "object"
+                  },
+                  "rowDocumentVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["row", "rowDocumentVersion"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update and propagate a synced visual block across drafts",
+        "description": "Updates a synced visual block (`kind: \"visual_row\"`), increments its version, and propagates the updated Row across every matching draft Campaign and draft Template in the Organization in one transaction, re-rendering HTML and plain text while leaving sent Campaigns and published Template versions untouched.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/images": {
@@ -43125,6 +43649,70 @@
         "additionalProperties": false,
         "description": "Returned with `404` when the requested Content Block does not exist in this scope."
       },
+      "InvalidTemplateContentEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidTemplateContent"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Invalid Template Content schema."
+      },
+      "SyncContentBlockResultEncoded": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "$ref": "#/components/schemas/ContentBlockEncoded"
+          },
+          "updatedCampaigns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["id", "revision"],
+              "additionalProperties": false
+            }
+          },
+          "updatedTemplates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["id", "revision"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["block", "updatedCampaigns", "updatedTemplates"],
+        "additionalProperties": false,
+        "description": "Sync Content Block Result schema."
+      },
       "ContentBlockEncoded": {
         "type": "object",
         "properties": {
@@ -43154,11 +43742,42 @@
             "type": "string",
             "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
+          "kind": {
+            "type": "string",
+            "enum": ["snippet", "visual_row"]
+          },
           "name": {
             "type": "string"
           },
+          "row": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rowDocumentVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updatedAt": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -43172,6 +43791,107 @@
         ],
         "additionalProperties": false,
         "description": "Content Block schema."
+      },
+      "SyncedBlockUsageEncoded": {
+        "type": "object",
+        "properties": {
+          "blockId": {
+            "type": "string",
+            "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "blockName": {
+            "type": "string"
+          },
+          "campaignsCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "drafts": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["campaign"]
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "kind", "subject", "updatedAt"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "hasPublishedVersion": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["template"]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "hasPublishedVersion",
+                    "id",
+                    "kind",
+                    "name",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "templatesCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalDrafts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "blockId",
+          "blockName",
+          "campaignsCount",
+          "drafts",
+          "templatesCount",
+          "totalDrafts",
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "Synced Block Usage schema."
       },
       "ContentBlockLimitReachedEncoded": {
         "type": "object",
@@ -43201,21 +43921,6 @@
         "required": ["_tag"],
         "additionalProperties": false,
         "description": "Tracking Domain Required schema."
-      },
-      "InvalidTemplateContentEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["InvalidTemplateContent"]
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "detail"],
-        "additionalProperties": false,
-        "description": "Invalid Template Content schema."
       },
       "ProviderConnectionNotFoundEncoded": {
         "type": "object",
@@ -44244,6 +44949,38 @@
         ],
         "additionalProperties": false,
         "description": "Template Version Summary schema."
+      },
+      "LinkCheckResponseEncoded": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["ok", "url"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["results"],
+        "additionalProperties": false,
+        "description": "Link Check Response schema."
       },
       "TemplateImportResultEncoded": {
         "type": "object",
@@ -56834,6 +57571,9 @@
                       }
                     ]
                   },
+                  "enforceBrandInCheck": {
+                    "type": "boolean"
+                  },
                   "fontFamily": {
                     "type": "string",
                     "enum": [
@@ -56854,10 +57594,25 @@
                       }
                     ]
                   },
+                  "lockEmailStyleForMembers": {
+                    "type": "boolean"
+                  },
                   "logoUrl": {
                     "anyOf": [
                       {
                         "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxHtmlKilobytes": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 20,
+                        "maximum": 500
                       },
                       {
                         "type": "null"

@@ -60,6 +60,7 @@ export interface EndpointMatrixTarget {
   readonly contactId: ContactId;
   readonly contactImportId: ContactImportId;
   readonly contentBlockId: ContentBlockId;
+  readonly visualRowBlockId: ContentBlockId;
   readonly imageId: ImageId;
   readonly incomingWebhookId: IncomingWebhookId;
   readonly invitationId: InvitationId;
@@ -129,6 +130,35 @@ const SAMPLE_CAMPAIGN = {
   from: { email: "news@acme.example" },
   html: "<p>This week at Acme</p>",
   subject: "This week at Acme",
+} as const;
+
+const SAMPLE_VISUAL_ROW = {
+  columns: [
+    {
+      blocks: [
+        {
+          id: "blk_matrix_1",
+          props: {
+            content: {
+              content: [
+                {
+                  content: [{ text: "Matrix synced footer", type: "text" }],
+                  type: "paragraph",
+                },
+              ],
+              type: "doc",
+            },
+          },
+          type: "text",
+        },
+      ],
+      id: "col_matrix_1",
+      props: {},
+      width: 100,
+    },
+  ],
+  id: "row_matrix_1",
+  props: {},
 } as const;
 
 let fieldCounter = 0;
@@ -579,6 +609,16 @@ export const ENDPOINT_MATRIX = {
     call: (client, { contentBlockId, organizationId }) =>
       client.contentBlocks.get({
         params: { blockId: contentBlockId, organizationId },
+      }),
+    scopes: [],
+  },
+  "GET /api/organizations/:organizationId/blocks/:blockId/usage": {
+    access: "api-key",
+    anyOfScopes: ["templates:read", "campaigns:read"],
+    role: "member",
+    call: (client, { organizationId, visualRowBlockId }) =>
+      client.contentBlocks.usage({
+        params: { blockId: visualRowBlockId, organizationId },
       }),
     scopes: [],
   },
@@ -1785,6 +1825,31 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: [],
   },
+  "POST /api/organizations/:organizationId/templates/check-links": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.templates.checkLinks({
+        params: { organizationId },
+        payload: {
+          urls: ["https://example.com"],
+        },
+      }),
+  },
+  "POST /api/organizations/:organizationId/blocks/:blockId/sync": {
+    access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
+    role: "member",
+    call: (client, { organizationId, visualRowBlockId }) =>
+      client.contentBlocks.sync({
+        params: { blockId: visualRowBlockId, organizationId },
+        payload: {
+          row: SAMPLE_VISUAL_ROW,
+          rowDocumentVersion: 7,
+        },
+      }),
+    scopes: [],
+  },
   "POST /api/organizations/:organizationId/templates/:templateId/publish": {
     access: "api-key",
     anyOfScopes: ["templates:write", "campaigns:write"],
@@ -1936,9 +2001,12 @@ export const ENDPOINT_MATRIX = {
           brandKit: {
             accentColor: "#d4380f",
             backgroundColor: "#f4f4f5",
+            enforceBrandInCheck: true,
             fontFamily: "system-sans",
             footerAddress: null,
+            lockEmailStyleForMembers: false,
             logoUrl: null,
+            maxHtmlKilobytes: 102,
             primaryColor: "#111113",
             socialLinks: [],
             textColor: "#18181b",
@@ -2780,6 +2848,7 @@ export const seedEndpointMatrixTarget = (
       image,
       template,
       contentBlock,
+      visualRowBlock,
       incomingWebhook,
       createdOutboundWebhook,
       membersList,
@@ -2859,6 +2928,18 @@ export const seedEndpointMatrixTarget = (
             content: "[[Get started]](https://example.com)",
             format: "markdown",
             name: "Primary CTA",
+          },
+        }),
+        owner.contentBlocks.create({
+          params,
+          payload: {
+            category: "footer",
+            content: JSON.stringify(SAMPLE_VISUAL_ROW),
+            format: "visual",
+            kind: "visual_row",
+            name: "Synced Footer",
+            row: SAMPLE_VISUAL_ROW,
+            rowDocumentVersion: 7,
           },
         }),
         owner.incomingWebhooks.create({
@@ -2944,6 +3025,7 @@ export const seedEndpointMatrixTarget = (
       contactId: contact.id,
       contactImportId: contactImport.id,
       contentBlockId: contentBlock.id,
+      visualRowBlockId: visualRowBlock.id,
       imageId: image.id,
       incomingWebhookId: incomingWebhook.id,
       invitationId: invitation.id,

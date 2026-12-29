@@ -35,6 +35,7 @@ import {
 } from "@repo/domain";
 import type {
   Organization,
+  SyncContentBlockResult,
   Template,
   TemplateFormat,
   TemplateId,
@@ -100,6 +101,7 @@ import {
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
 import { MAX_BELOW_LG_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import { createBrandedEmail } from "./brand-email.ts";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
 import {
   MailquiltEditorHost,
@@ -423,10 +425,16 @@ type InitialDocumentResult =
   | { readonly ok: true; readonly document: BlocksDocument }
   | { readonly ok: false };
 
-const initialBlocksDocument = (initial: Template | null) => {
+const initialBlocksDocument = (
+  initial: Template | null,
+  organization?: Pick<Organization, "brandKit" | "name"> | null
+) => {
   if (initial === null || initial.format !== "visual") {
     return {
-      document: createEmail(),
+      document:
+        organization !== undefined && organization !== null
+          ? createBrandedEmail(organization)
+          : createEmail(),
       ok: true,
     } satisfies InitialDocumentResult;
   }
@@ -1721,6 +1729,7 @@ const MailquiltEditorSurface = ({
   onClearError,
   onError,
   onMountMeasure,
+  onSyncedBlockApplied,
   organization,
   subject,
   uploadImage,
@@ -1735,6 +1744,7 @@ const MailquiltEditorSurface = ({
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
+  readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
   readonly subject: string;
   readonly uploadImage:
@@ -1757,6 +1767,7 @@ const MailquiltEditorSurface = ({
     onClearError={onClearError}
     onError={onError}
     onMountMeasure={onMountMeasure}
+    onSyncedBlockApplied={onSyncedBlockApplied}
     organization={organization}
     strings={EDITOR_STRINGS}
     subject={subject}
@@ -1775,6 +1786,7 @@ const VisualTemplatePane = ({
   onClearError,
   onError,
   onMountMeasure,
+  onSyncedBlockApplied,
   organization,
   subject,
   uploadImage,
@@ -1789,6 +1801,7 @@ const VisualTemplatePane = ({
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
+  readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
   readonly subject: string;
   readonly uploadImage:
@@ -1811,6 +1824,7 @@ const VisualTemplatePane = ({
         onClearError={onClearError}
         onError={onError}
         onMountMeasure={onMountMeasure}
+        onSyncedBlockApplied={onSyncedBlockApplied}
         organization={organization}
         subject={subject}
         uploadImage={uploadImage}
@@ -2602,6 +2616,7 @@ const VisualTemplateWorkspace = ({
   onClearError,
   onError,
   onMountMeasure,
+  onSyncedBlockApplied,
   onVariablesOpenChange,
   organization,
   overCap,
@@ -2627,6 +2642,7 @@ const VisualTemplateWorkspace = ({
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
+  readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly onVariablesOpenChange: (open: boolean) => void;
   readonly organization: Organization;
   readonly overCap: boolean;
@@ -2678,6 +2694,7 @@ const VisualTemplateWorkspace = ({
         onClearError={onClearError}
         onError={onError}
         onMountMeasure={onMountMeasure}
+        onSyncedBlockApplied={onSyncedBlockApplied}
         organization={organization}
         subject={subject}
         uploadImage={uploadImage}
@@ -2747,7 +2764,10 @@ const TemplateStudio = ({
   const [rollbackTarget, setRollbackTarget] =
     useState<TemplateVersionSummary | null>(null);
 
-  const initialDoc = useMemo(() => initialBlocksDocument(initial), [initial]);
+  const initialDoc = useMemo(
+    () => initialBlocksDocument(initial, organization),
+    [initial, organization]
+  );
 
   const initialRequiredVariables = useMemo(
     () => toEditableVariables(initial?.requiredVariables),
@@ -3259,6 +3279,22 @@ const TemplateStudio = ({
           onClearError={clearErrors}
           onError={(reason) => setLocalError(reason)}
           onMountMeasure={initial === null ? budget.measureNow : undefined}
+          onSyncedBlockApplied={(result) => {
+            if (initial === null) {
+              return;
+            }
+
+            const matched = result.updatedTemplates.find(
+              (item) => item.id === initial.id
+            );
+
+            if (matched !== undefined) {
+              setPinnedRevision({
+                id: initial.id,
+                revision: matched.revision,
+              });
+            }
+          }}
           onVariablesOpenChange={setVariablesOpen}
           organization={organization}
           overCap={budget.overCap}

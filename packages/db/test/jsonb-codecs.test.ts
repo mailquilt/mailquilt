@@ -10,6 +10,7 @@ import {
   ContactFieldKey,
   ContactImport,
   ContactImportMappingSchema,
+  ContentBlockRow,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
   DEFAULT_ADDRESS_VERIFICATION_SETTINGS,
   DEFAULT_BRAND_KIT,
@@ -368,6 +369,31 @@ const JSONB_COLUMN_REGISTRY = {
       ])
     ),
   },
+  "content_blocks.row_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(ContentBlockRow), {
+        columns: [
+          {
+            blocks: [
+              {
+                id: "blk_1",
+                props: { content: { content: [], type: "doc" } },
+                type: "text",
+              },
+            ],
+            id: "col_1",
+            props: {},
+            width: 100,
+          },
+        ],
+        id: "row_1",
+        props: {
+          syncedRowId: "blk_01h455vb4pex5vsknk084sn02q",
+          syncedRowName: "Brand footer",
+        },
+      })
+    ),
+  },
   "incoming_webhook_samples.headers_scrubbed": {
     roundTrip: Effect.asVoid(
       roundTripSchema(Schema.Record(Schema.String, Schema.String), {
@@ -471,13 +497,35 @@ const JSONB_COLUMN_REGISTRY = {
     ),
   },
   "organizations.brand_kit_json": {
-    roundTrip: Effect.asVoid(
-      roundTripSchema(BrandKitSchema, {
+    roundTrip: Effect.gen(function* checkBrandKitJson() {
+      yield* roundTripSchema(BrandKitSchema, {
         ...DEFAULT_BRAND_KIT,
+        enforceBrandInCheck: false,
+        lockEmailStyleForMembers: true,
         logoUrl: "https://cdn.example.com/logo.png",
+        maxHtmlKilobytes: 150,
         socialLinks: [{ label: "Docs", url: "https://docs.example.com" }],
-      })
-    ),
+      });
+
+      const legacyDecoded = yield* makeJsonbCodec(BrandKitSchema).decode(
+        parseJson(
+          JSON.stringify({
+            accentColor: "#b45309",
+            backgroundColor: "#faf8f5",
+            fontFamily: "system-sans",
+            footerAddress: "123 Cedar Lane",
+            logoUrl: null,
+            primaryColor: "#1f2937",
+            socialLinks: [],
+            textColor: "#18181b",
+          })
+        )
+      );
+
+      assert.strictEqual(legacyDecoded.enforceBrandInCheck, true);
+      assert.strictEqual(legacyDecoded.lockEmailStyleForMembers, false);
+      assert.strictEqual(legacyDecoded.maxHtmlKilobytes, 102);
+    }),
   },
   "organizations.tracking_domain_last_check": {
     roundTrip: Effect.gen(function* checkTrackingDomainLastCheck() {

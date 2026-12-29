@@ -2750,7 +2750,8 @@ export const templateVersions = pgTable(
 
 /**
  * Organization-scoped Saved Reusable Content Blocks (`blk_…`, ADR 0042)
- * insertable into Templates and Campaigns in one click.
+ * insertable into Templates and Campaigns in one click, or synced across
+ * drafts when stored as structured visual rows (`kind: "visual_row"`).
  */
 export const contentBlocks = pgTable(
   "content_blocks",
@@ -2762,7 +2763,11 @@ export const contentBlocks = pgTable(
     name: text("name").notNull(),
     category: text("category").notNull(),
     format: text("format").notNull(),
+    kind: text("kind").notNull().default("snippet"),
     content: text("content").notNull(),
+    row: jsonb("row_json"),
+    rowDocumentVersion: integer("row_document_version"),
+    version: integer("version").notNull().default(1),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2787,6 +2792,24 @@ export const contentBlocks = pgTable(
     check(
       "content_blocks_format_check",
       sql`${table.format} in ('html', 'markdown', 'visual')`
+    ),
+    check(
+      "content_blocks_kind_check",
+      sql`${table.kind} in ('snippet', 'visual_row')`
+    ),
+    check("content_blocks_version_check", sql`${table.version} >= 1`),
+    check(
+      "content_blocks_row_json_check",
+      sql`${table.row} is null or jsonb_typeof(${table.row}) = 'object'`
+    ),
+    check(
+      "content_blocks_row_document_version_check",
+      sql`${table.rowDocumentVersion} is null or ${table.rowDocumentVersion} >= 1`
+    ),
+    check(
+      "content_blocks_kind_row_check",
+      sql`(${table.kind} = 'snippet' and ${table.row} is null and ${table.rowDocumentVersion} is null)
+        or (${table.kind} = 'visual_row' and ${table.format} = 'visual' and ${table.row} is not null and ${table.rowDocumentVersion} is not null)`
     ),
     check(
       "content_blocks_content_size_check",

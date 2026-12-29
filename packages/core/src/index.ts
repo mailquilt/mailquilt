@@ -192,9 +192,18 @@ export {
   createContentBlock,
   deleteContentBlock,
   getContentBlock,
+  getContentBlockUsage,
   listContentBlocks,
+  syncVisualContentBlock,
   updateContentBlock,
 } from "./templates/content-blocks.ts";
+
+export {
+  applyAndRenderSyncedVisualRow,
+  stampSyncedVisualRow,
+} from "./templates/synced-row.ts";
+
+export { checkEmailLinks, EmailLinkChecker } from "./templates/link-checker.ts";
 
 export {
   createCampaignFromTemplate,

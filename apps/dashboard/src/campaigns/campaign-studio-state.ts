@@ -35,6 +35,7 @@ import type {
 } from "@repo/domain";
 import { Option, Result, Schema } from "effect";
 
+import { createBrandedEmail } from "../templates/brand-email.ts";
 import {
   parseWarmupIntervalHours,
   WARMUP_INTERVAL_DEFAULT_HOURS,
@@ -203,8 +204,14 @@ export interface StarterCampaignDraft {
 
 const initialContentFromTemplate = (
   template: Template | null | undefined,
-  starterDraft?: StarterCampaignDraft | null
+  starterDraft?: StarterCampaignDraft | null,
+  organization?: Pick<Organization, "brandKit" | "name"> | null
 ) => {
+  const emptyDoc = () =>
+    organization !== undefined && organization !== null
+      ? createBrandedEmail(organization)
+      : createEmail();
+
   if (template === undefined || template === null) {
     if (starterDraft !== undefined && starterDraft !== null) {
       return {
@@ -217,7 +224,7 @@ const initialContentFromTemplate = (
     }
 
     return {
-      document: createEmail(),
+      document: emptyDoc(),
       format: "visual" as const,
       html: "",
       markdown: "",
@@ -231,7 +238,7 @@ const initialContentFromTemplate = (
     const loaded = loadVisualDocumentOrEmpty(template.document, true);
 
     return {
-      document: loaded.ok ? loaded.document : createEmail(),
+      document: loaded.ok ? loaded.document : emptyDoc(),
       format: loaded.ok ? ("visual" as const) : ("html" as const),
       html: template.html,
       markdown: "",
@@ -241,7 +248,7 @@ const initialContentFromTemplate = (
 
   if (template.format === "markdown" && template.markdown !== null) {
     return {
-      document: createEmail(),
+      document: emptyDoc(),
       format: "markdown" as const,
       html: template.html,
       markdown: template.markdown,
@@ -250,7 +257,7 @@ const initialContentFromTemplate = (
   }
 
   return {
-    document: createEmail(),
+    document: emptyDoc(),
     format: "html" as const,
     html: template.html,
     markdown: "",
@@ -264,6 +271,7 @@ export const initialCampaignStudioDraft = ({
   connections,
   initialSegmentId,
   lists,
+  organization,
   starterDraft,
   template,
 }: {
@@ -274,6 +282,7 @@ export const initialCampaignStudioDraft = ({
     List,
     "id" | "lastImportedAt" | "lastSentAt"
   >[];
+  readonly organization?: Pick<Organization, "brandKit" | "name"> | null;
   readonly starterDraft?: StarterCampaignDraft | null;
   readonly template?: Template | null;
 }) => {
@@ -282,7 +291,12 @@ export const initialCampaignStudioDraft = ({
   }
 
   const pickedConnection = defaultCampaignConnection(connections);
-  const content = initialContentFromTemplate(template, starterDraft);
+
+  const content = initialContentFromTemplate(
+    template,
+    starterDraft,
+    organization
+  );
 
   const defaultList =
     initialSegmentId === undefined && lists?.length === 1

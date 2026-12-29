@@ -77,9 +77,12 @@ const ORG_WITH_BRAND_KIT = {
   brandKit: {
     accentColor: "#ff5500",
     backgroundColor: "#ffffff",
+    enforceBrandInCheck: true,
     fontFamily: "system-sans",
     footerAddress: "A".repeat(200),
+    lockEmailStyleForMembers: false,
     logoUrl: "https://cdn.acme.example/logo.png",
+    maxHtmlKilobytes: 102,
     primaryColor: "#111111",
     socialLinks: [],
     textColor: "#222222",

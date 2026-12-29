@@ -53,6 +53,7 @@ import type {
   DomainConnect,
   DomainConnectConfig,
   DomainConnectSigningConfig,
+  EmailLinkChecker,
   ImapClient,
   LettermintProvider,
   LiveContactImporter,
@@ -81,6 +82,7 @@ import type {
   DnsZone,
   CloudflareDnsOutbox,
   DomainConnectOutbox,
+  EmailLinkCheckerFixtures,
   ImapOutbox,
   InMemoryStorage,
   LettermintOutbox,
@@ -103,6 +105,7 @@ import {
   RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
   RecordingDomainConnectLive,
+  RecordingEmailLinkCheckerLive,
   RecordingImapClientLive,
   RecordingLettermintProviderLive,
   RecordingLiveContactImporterLive,
@@ -202,6 +205,8 @@ type Fakes =
   | MailgunOutbox
   | McpCimdFetcher
   | McpCimdFixtureStore
+  | EmailLinkChecker
+  | EmailLinkCheckerFixtures
   | PostmarkProvider
   | PostmarkOutbox
   | SendGridProvider
@@ -631,6 +636,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingLettermintProviderLive,
           RecordingCloudflareDnsLive,
           RecordingDomainConnectLive,
+          RecordingEmailLinkCheckerLive,
           domainConnectConfigLayer(
             Option.fromNullishOr(options.domainConnectSigning)
           ),

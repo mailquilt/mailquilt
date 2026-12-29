@@ -1,19 +1,35 @@
-import { ContentBlocks, currentOrganizationId } from "@repo/core";
+import {
+  applyAndRenderSyncedVisualRow,
+  ContentBlocks,
+  currentOrganizationId,
+  stampSyncedVisualRow,
+} from "@repo/core";
 import {
   ContentBlock,
   ContentBlockLimitReached,
   ContentBlockNotFound,
+  InvalidTemplateContent,
   MAX_CONTENT_BLOCKS_PER_ORG,
   newContentBlockId,
+  SyncContentBlockResult,
+  SyncedBlockUsage,
 } from "@repo/domain";
-import { and, desc, eq, sql } from "drizzle-orm";
+import type { ContentBlockRowValue, TemplateDocumentValue } from "@repo/domain";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, pipe, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
-import { contentBlocks, organizations } from "../schema.ts";
+import {
+  campaigns,
+  contentBlocks,
+  organizations,
+  templates,
+} from "../schema.ts";
 
 const decodeBlock = Schema.decodeUnknownEffect(ContentBlock);
+const decodeSyncedUsage = Schema.decodeUnknownEffect(SyncedBlockUsage);
+const decodeSyncResult = Schema.decodeUnknownEffect(SyncContentBlockResult);
 
 const blockColumns = {
   category: contentBlocks.category,
@@ -21,8 +37,12 @@ const blockColumns = {
   createdAt: contentBlocks.createdAt,
   format: contentBlocks.format,
   id: contentBlocks.id,
+  kind: contentBlocks.kind,
   name: contentBlocks.name,
+  row: contentBlocks.row,
+  rowDocumentVersion: contentBlocks.rowDocumentVersion,
   updatedAt: contentBlocks.updatedAt,
+  version: contentBlocks.version,
 };
 
 const toBlock = (row: {
@@ -31,22 +51,43 @@ const toBlock = (row: {
   readonly createdAt: Date;
   readonly format: string;
   readonly id: string;
+  readonly kind: string;
   readonly name: string;
+  readonly row: unknown;
+  readonly rowDocumentVersion: number | null;
   readonly updatedAt: Date;
+  readonly version: number;
 }) => ({
   category: row.category,
   content: row.content,
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   format: row.format,
   id: row.id,
+  kind: row.kind,
   name: row.name,
+  row: row.row,
+  rowDocumentVersion: row.rowDocumentVersion,
   updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
+  version: row.version,
 });
+
+const documentReferencesSyncedRow = (
+  column: typeof campaigns.document | typeof templates.document,
+  blockId: string
+) =>
+  sql`jsonb_typeof(${column}->'rows') = 'array' and exists (
+    select 1
+    from jsonb_array_elements(
+      case when jsonb_typeof(${column}->'rows') = 'array' then ${column}->'rows' else '[]'::jsonb end
+    ) as row_elem
+    where row_elem->'props'->>'syncedRowId' = ${blockId}
+  )`;
 
 /**
  * Organization-scoped Saved Reusable Content Blocks (`blk_…`) in Postgres.
  * Enforces the 100-block per-Organization ceiling atomically under a parent
- * Organization row lock.
+ * Organization row lock, and propagates synced visual row updates strictly to
+ * draft Campaigns and draft Templates inside one transaction.
  */
 export const ContentBlocksLive = Layer.effect(
   ContentBlocks,
@@ -90,15 +131,35 @@ export const ContentBlocksLive = Layer.effect(
 
                 const id = yield* nextId();
 
+                let storedContent = input.content;
+                let storedRow: ContentBlockRowValue | null = null;
+                let storedRowDocumentVersion: number | null = null;
+
+                if (input.kind === "visual_row" && input.row !== null) {
+                  const stamped = yield* stampSyncedVisualRow(
+                    input.row,
+                    id,
+                    input.name
+                  );
+
+                  storedContent = stamped.content;
+                  storedRow = stamped.row;
+                  storedRowDocumentVersion = stamped.rowDocumentVersion;
+                }
+
                 const [inserted] = yield* tx
                   .insert(contentBlocks)
                   .values({
                     category: input.category,
-                    content: input.content,
+                    content: storedContent,
                     format: input.format,
                     id,
+                    kind: input.kind,
                     name: input.name,
                     organizationId,
+                    row: storedRow,
+                    rowDocumentVersion: storedRowDocumentVersion,
+                    version: 1,
                   })
                   .returning(blockColumns)
                   .pipe(Effect.orDie);
@@ -184,18 +245,232 @@ export const ContentBlocksLive = Layer.effect(
           }
         }),
 
+      syncVisualRow: (id, input) =>
+        Effect.gen(function* syncVisualRowTx() {
+          const organizationId = yield* currentOrganizationId;
+
+          return yield* db
+            .transaction((tx) =>
+              Effect.gen(function* syncInsideTx() {
+                const [existing] = yield* tx
+                  .select(blockColumns)
+                  .from(contentBlocks)
+                  .where(
+                    and(
+                      eq(contentBlocks.organizationId, organizationId),
+                      eq(contentBlocks.id, id)
+                    )
+                  )
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new ContentBlockNotFound();
+                }
+
+                if (existing.kind !== "visual_row") {
+                  return yield* new InvalidTemplateContent({
+                    detail:
+                      "Only visual row blocks can be synced across drafts.",
+                  });
+                }
+
+                const effectiveName = input.name ?? existing.name;
+
+                const stamped = yield* stampSyncedVisualRow(
+                  input.row,
+                  id,
+                  effectiveName
+                );
+
+                const [updatedBlock] = yield* tx
+                  .update(contentBlocks)
+                  .set({
+                    content: stamped.content,
+                    name: effectiveName,
+                    row: stamped.row,
+                    rowDocumentVersion: stamped.rowDocumentVersion,
+                    updatedAt: sql`now()`,
+                    version: sql`${contentBlocks.version} + 1`,
+                  })
+                  .where(
+                    and(
+                      eq(contentBlocks.organizationId, organizationId),
+                      eq(contentBlocks.id, id)
+                    )
+                  )
+                  .returning(blockColumns)
+                  .pipe(Effect.orDie);
+
+                if (updatedBlock === undefined) {
+                  return yield* new ContentBlockNotFound();
+                }
+
+                const matchingCampaigns = yield* tx
+                  .select({
+                    document: campaigns.document,
+                    id: campaigns.id,
+                  })
+                  .from(campaigns)
+                  .where(
+                    and(
+                      eq(campaigns.organizationId, organizationId),
+                      eq(campaigns.status, "draft"),
+                      eq(campaigns.format, "visual"),
+                      isNotNull(campaigns.document),
+                      documentReferencesSyncedRow(campaigns.document, id)
+                    )
+                  )
+                  .orderBy(asc(campaigns.id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                const updatedCampaigns: {
+                  readonly id: string;
+                  readonly revision: number;
+                }[] = [];
+
+                for (const campaignRow of matchingCampaigns) {
+                  const rendered = yield* applyAndRenderSyncedVisualRow(
+                    // SAFETY: Postgres `campaigns.document` is validated JSONB matching `TemplateDocumentValue`.
+                    campaignRow.document as TemplateDocumentValue | null,
+                    id,
+                    stamped.typedRow,
+                    { includeText: false }
+                  );
+
+                  const [savedCampaign] = yield* tx
+                    .update(campaigns)
+                    .set({
+                      document: rendered.document,
+                      html: rendered.html,
+                      revision: sql`${campaigns.revision} + 1`,
+                      updatedAt: sql`now()`,
+                    })
+                    .where(
+                      and(
+                        eq(campaigns.organizationId, organizationId),
+                        eq(campaigns.id, campaignRow.id),
+                        eq(campaigns.status, "draft")
+                      )
+                    )
+                    .returning({
+                      id: campaigns.id,
+                      revision: campaigns.revision,
+                    })
+                    .pipe(Effect.orDie);
+
+                  if (savedCampaign !== undefined) {
+                    updatedCampaigns.push(savedCampaign);
+                  }
+                }
+
+                const matchingTemplates = yield* tx
+                  .select({
+                    document: templates.document,
+                    id: templates.id,
+                    publishedVersionId: templates.publishedVersionId,
+                  })
+                  .from(templates)
+                  .where(
+                    and(
+                      eq(templates.organizationId, organizationId),
+                      eq(templates.format, "visual"),
+                      isNotNull(templates.document),
+                      documentReferencesSyncedRow(templates.document, id)
+                    )
+                  )
+                  .orderBy(asc(templates.id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                const updatedTemplates: {
+                  readonly id: string;
+                  readonly revision: number;
+                }[] = [];
+
+                for (const templateRow of matchingTemplates) {
+                  const rendered = yield* applyAndRenderSyncedVisualRow(
+                    // SAFETY: Postgres `templates.document` is validated JSONB matching `TemplateDocumentValue`.
+                    templateRow.document as TemplateDocumentValue | null,
+                    id,
+                    stamped.typedRow,
+                    { includeText: true }
+                  );
+
+                  const [savedTemplate] = yield* tx
+                    .update(templates)
+                    .set({
+                      document: rendered.document,
+                      hasUnpublishedChanges:
+                        templateRow.publishedVersionId !== null,
+                      html: rendered.html,
+                      revision: sql`${templates.revision} + 1`,
+                      text: rendered.text,
+                      updatedAt: sql`now()`,
+                    })
+                    .where(
+                      and(
+                        eq(templates.organizationId, organizationId),
+                        eq(templates.id, templateRow.id)
+                      )
+                    )
+                    .returning({
+                      id: templates.id,
+                      revision: templates.revision,
+                    })
+                    .pipe(Effect.orDie);
+
+                  if (savedTemplate !== undefined) {
+                    updatedTemplates.push(savedTemplate);
+                  }
+                }
+
+                return yield* decodeSyncResult({
+                  block: toBlock(updatedBlock),
+                  updatedCampaigns,
+                  updatedTemplates,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       update: (id, input) =>
         Effect.gen(function* updateBlockRow() {
           const organizationId = yield* currentOrganizationId;
+
+          let storedContent = input.content;
+          let storedRow: ContentBlockRowValue | null = null;
+          let storedRowDocumentVersion: number | null = null;
+
+          if (input.kind === "visual_row" && input.row !== null) {
+            const stamped = yield* stampSyncedVisualRow(
+              input.row,
+              id,
+              input.name
+            );
+
+            storedContent = stamped.content;
+            storedRow = stamped.row;
+            storedRowDocumentVersion = stamped.rowDocumentVersion;
+          }
 
           const [updated] = yield* db
             .update(contentBlocks)
             .set({
               category: input.category,
-              content: input.content,
+              content: storedContent,
               format: input.format,
+              kind: input.kind,
               name: input.name,
+              row: storedRow,
+              rowDocumentVersion: storedRowDocumentVersion,
               updatedAt: sql`now()`,
+              version:
+                input.kind === "visual_row"
+                  ? sql`${contentBlocks.version} + 1`
+                  : contentBlocks.version,
             })
             .where(
               and(
@@ -211,6 +486,108 @@ export const ContentBlocksLive = Layer.effect(
           }
 
           return yield* decodeBlock(toBlock(updated)).pipe(Effect.orDie);
+        }),
+
+      usage: (id) =>
+        Effect.gen(function* readSyncedUsage() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [block] = yield* db
+            .select({
+              id: contentBlocks.id,
+              kind: contentBlocks.kind,
+              name: contentBlocks.name,
+              version: contentBlocks.version,
+            })
+            .from(contentBlocks)
+            .where(
+              and(
+                eq(contentBlocks.organizationId, organizationId),
+                eq(contentBlocks.id, id)
+              )
+            )
+            .limit(1)
+            .pipe(Effect.orDie);
+
+          if (block === undefined) {
+            return yield* new ContentBlockNotFound();
+          }
+
+          if (block.kind !== "visual_row") {
+            return yield* new InvalidTemplateContent({
+              detail:
+                "Only visual row blocks track draft usage for synced updates.",
+            });
+          }
+
+          const [campaignRows, templateRows] = yield* Effect.all([
+            db
+              .select({
+                id: campaigns.id,
+                subject: campaigns.subject,
+                updatedAt: campaigns.updatedAt,
+              })
+              .from(campaigns)
+              .where(
+                and(
+                  eq(campaigns.organizationId, organizationId),
+                  eq(campaigns.status, "draft"),
+                  eq(campaigns.format, "visual"),
+                  isNotNull(campaigns.document),
+                  documentReferencesSyncedRow(campaigns.document, id)
+                )
+              )
+              .orderBy(desc(campaigns.updatedAt))
+              .pipe(Effect.orDie),
+            db
+              .select({
+                id: templates.id,
+                name: templates.name,
+                publishedVersionId: templates.publishedVersionId,
+                updatedAt: templates.updatedAt,
+              })
+              .from(templates)
+              .where(
+                and(
+                  eq(templates.organizationId, organizationId),
+                  eq(templates.format, "visual"),
+                  isNotNull(templates.document),
+                  documentReferencesSyncedRow(templates.document, id)
+                )
+              )
+              .orderBy(desc(templates.updatedAt))
+              .pipe(Effect.orDie),
+          ]);
+
+          const drafts = [
+            ...campaignRows.map((row) => ({
+              id: row.id,
+              kind: "campaign" as const,
+              subject: row.subject,
+              updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
+              updatedAtMs: row.updatedAt.getTime(),
+            })),
+            ...templateRows.map((row) => ({
+              hasPublishedVersion: row.publishedVersionId !== null,
+              id: row.id,
+              kind: "template" as const,
+              name: row.name,
+              updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
+              updatedAtMs: row.updatedAt.getTime(),
+            })),
+          ]
+            .toSorted((left, right) => right.updatedAtMs - left.updatedAtMs)
+            .map(({ updatedAtMs: _, ...draft }) => draft);
+
+          return yield* decodeSyncedUsage({
+            blockId: block.id,
+            blockName: block.name,
+            campaignsCount: campaignRows.length,
+            drafts,
+            templatesCount: templateRows.length,
+            totalDrafts: drafts.length,
+            version: block.version,
+          }).pipe(Effect.orDie);
         }),
     };
   })

@@ -1578,8 +1578,12 @@ export type ContentBlockEncoded = {
   readonly createdAt: string;
   readonly format: "html" | "markdown" | "visual";
   readonly id: string;
+  readonly kind?: "snippet" | "visual_row" | undefined;
   readonly name: string;
+  readonly row?: Readonly<Record<string, never>> | null | undefined;
+  readonly rowDocumentVersion?: number | null | undefined;
   readonly updatedAt: string;
+  readonly version?: number | undefined;
 };
 
 /**
@@ -2643,6 +2647,47 @@ export type SuppressionPageEncoded = {
 export type SuppressionsAddedEncoded = {
   readonly added: number;
   readonly alreadySuppressed: number;
+};
+
+/**
+ * Sync Content Block Result schema.
+ * @public
+ */
+export type SyncContentBlockResultEncoded = {
+  readonly block: ContentBlockEncoded;
+  readonly updatedCampaigns: readonly ({
+    readonly id: string;
+    readonly revision: number;
+  })[];
+  readonly updatedTemplates: readonly ({
+    readonly id: string;
+    readonly revision: number;
+  })[];
+};
+
+/**
+ * Synced Block Usage schema.
+ * @public
+ */
+export type SyncedBlockUsageEncoded = {
+  readonly blockId: string;
+  readonly blockName: string;
+  readonly campaignsCount: number;
+  readonly drafts: readonly ({
+    readonly id: string;
+    readonly kind: "campaign";
+    readonly subject: string;
+    readonly updatedAt: string;
+  } | {
+    readonly hasPublishedVersion: boolean;
+    readonly id: string;
+    readonly kind: "template";
+    readonly name: string;
+    readonly updatedAt: string;
+  })[];
+  readonly templatesCount: number;
+  readonly totalDrafts: number;
+  readonly version: number;
 };
 
 /**
@@ -4138,7 +4183,10 @@ export interface MailquiltOperations {
       readonly category: "header" | "footer" | "cta" | "callout" | "signature" | "custom";
       readonly content: string;
       readonly format: "html" | "markdown" | "visual";
+      readonly kind?: "snippet" | "visual_row" | undefined;
       readonly name: string;
+      readonly row?: Readonly<Record<string, never>> | null | undefined;
+      readonly rowDocumentVersion?: number | null | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/blocks";
@@ -4176,6 +4224,21 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/blocks/{blockId}";
     readonly response: void;
   };
+  readonly "contentBlocks.sync": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly blockId: string;
+    readonly organizationId?: string | undefined;
+    readonly body: {
+      readonly name?: string | undefined;
+      readonly row: Readonly<Record<string, never>>;
+      readonly rowDocumentVersion: number;
+    };
+  };
+    readonly path: "/api/organizations/{organizationId}/blocks/{blockId}/sync";
+    readonly response: SyncContentBlockResultEncoded;
+  };
   readonly "contentBlocks.update": {
     readonly hasRequiredParams: true;
     readonly method: "PUT";
@@ -4186,11 +4249,24 @@ export interface MailquiltOperations {
       readonly category: "header" | "footer" | "cta" | "callout" | "signature" | "custom";
       readonly content: string;
       readonly format: "html" | "markdown" | "visual";
+      readonly kind?: "snippet" | "visual_row" | undefined;
       readonly name: string;
+      readonly row?: Readonly<Record<string, never>> | null | undefined;
+      readonly rowDocumentVersion?: number | null | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/blocks/{blockId}";
     readonly response: ContentBlockEncoded;
+  };
+  readonly "contentBlocks.usage": {
+    readonly hasRequiredParams: true;
+    readonly method: "GET";
+    readonly params: {
+    readonly blockId: string;
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/blocks/{blockId}/usage";
+    readonly response: SyncedBlockUsageEncoded;
   };
   readonly "events.create": {
     readonly hasRequiredParams: true;

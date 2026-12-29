@@ -103,14 +103,18 @@ const resolveBlockInsertionSnippet = (
 };
 
 const incompatibilityHintFor = (
-  blockFormat: ContentBlockFormat,
+  block: Pick<ContentBlock, "format" | "kind">,
   targetFormat: EditorTargetFormat
 ) => {
-  if (blockFormat === "visual") {
+  if (block.kind === "visual_row") {
+    return "Synced visual row. Insert and update this block in the visual editor.";
+  }
+
+  if (block.format === "visual") {
     return "Visual JSON blocks are only compatible with the visual editor.";
   }
 
-  if (targetFormat === "markdown" && blockFormat === "html") {
+  if (targetFormat === "markdown" && block.format === "html") {
     return "Switch to HTML mode to insert HTML blocks.";
   }
 
@@ -162,10 +166,8 @@ const BlockListSection = ({
   return (
     <ul className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto overscroll-contain rounded-lg border border-kumo-hairline bg-kumo-base">
       {blocks.map((block) => {
-        const incompatibleHint = incompatibilityHintFor(
-          block.format,
-          targetFormat
-        );
+        const isSyncedRow = block.kind === "visual_row";
+        const incompatibleHint = incompatibilityHintFor(block, targetFormat);
 
         return (
           <li
@@ -178,11 +180,17 @@ const BlockListSection = ({
                   {block.name}
                 </span>
                 <SquareChip>{CATEGORY_LABELS[block.category]}</SquareChip>
-                <SquareChip>{FORMAT_LABELS[block.format]}</SquareChip>
+                <SquareChip>
+                  {isSyncedRow
+                    ? `Synced v${block.version}`
+                    : FORMAT_LABELS[block.format]}
+                </SquareChip>
               </div>
-              <pre className="mq-inline-mono line-clamp-2 max-h-12 max-w-full min-w-0 overflow-hidden text-xs wrap-anywhere whitespace-pre-wrap text-kumo-subtle">
-                {block.content.slice(0, 140)}
-              </pre>
+              {isSyncedRow ? null : (
+                <pre className="mq-inline-mono line-clamp-2 max-h-12 max-w-full min-w-0 overflow-hidden text-xs wrap-anywhere whitespace-pre-wrap text-kumo-subtle">
+                  {block.content.slice(0, 140)}
+                </pre>
+              )}
               {incompatibleHint === null ? null : (
                 <p className="text-xs text-kumo-subtle">{incompatibleHint}</p>
               )}
@@ -198,15 +206,17 @@ const BlockListSection = ({
               >
                 Insert
               </Button>
-              <Button
-                className="h-8 max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
-                onClick={() => onEdit(block)}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Edit
-              </Button>
+              {isSyncedRow ? null : (
+                <Button
+                  className="h-8 max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+                  onClick={() => onEdit(block)}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Edit
+                </Button>
+              )}
               <Button
                 aria-label={`Delete ${block.name}`}
                 className="size-[34px] justify-center px-0 max-sm:size-[42px] pointer-coarse:size-[42px]"

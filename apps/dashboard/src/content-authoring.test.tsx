@@ -54,15 +54,66 @@ describe("Content authoring UI", () => {
     fireEvent.change(screen.getByLabelText("Brand footer line (optional)"), {
       target: { value: "Acme Co., Austin, TX" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Lock email style panel for non-admins",
+      })
+    );
+
+    const saveButtons = screen.getAllByRole("button", { name: "Save changes" });
+
+    expect(saveButtons).toHaveLength(1);
+    const [saveButton] = saveButtons;
+
+    if (saveButton === undefined) {
+      throw new Error("Expected Save changes button");
+    }
+
+    fireEvent.click(saveButton);
 
     await expect(screen.findByText("Saved brand kit")).resolves.toBeDefined();
     expect(savedPayload).toMatchObject({
       brandKit: {
+        enforceBrandInCheck: true,
         footerAddress: "Acme Co., Austin, TX",
+        lockEmailStyleForMembers: true,
+        maxHtmlKilobytes: 102,
         primaryColor: "#1F2937",
       },
     });
+  });
+
+  it("renders Brand guardrails read-only summary for member role without Save changes button", async () => {
+    const memberOrg = Schema.decodeSync(Organization)({
+      ...ACME,
+      brandKit: {
+        accentColor: "#B45309",
+        backgroundColor: "#FAF8F5",
+        enforceBrandInCheck: true,
+        fontFamily: "system-sans",
+        footerAddress: "Fernhill Roasters, Portland, OR",
+        lockEmailStyleForMembers: true,
+        logoUrl: null,
+        maxHtmlKilobytes: 102,
+        primaryColor: "#1F2937",
+        socialLinks: [],
+        textColor: "#18181B",
+      },
+      role: "member",
+    });
+
+    server.use(organizationsHandler([ACME]));
+
+    renderWithOrganizations(<BrandKitTab organization={memberOrg} />);
+
+    await expect(screen.findByText("Brand guardrails")).resolves.toBeDefined();
+    expect(screen.getByText("102 KB")).toBeDefined();
+    expect(
+      screen.getByText(
+        "Only an organization owner or admin can change the brand kit and guardrails."
+      )
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   });
 
   it("lists saved blocks, creates a new block, and inserts a block in one click", async () => {

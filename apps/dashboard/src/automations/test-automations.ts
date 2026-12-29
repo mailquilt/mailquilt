@@ -285,6 +285,9 @@ export const commonAutomationHandlers = (automationId: string = AUT_ID) => [
   http.get("*/api/organizations/:organizationId/contact-fields", () =>
     HttpResponse.json([FIELD_PLAN])
   ),
+  http.get("*/api/organizations/:organizationId/blocks", () =>
+    HttpResponse.json([])
+  ),
   http.get("*/api/organizations/:organizationId/events/names", () =>
     HttpResponse.json([])
   ),

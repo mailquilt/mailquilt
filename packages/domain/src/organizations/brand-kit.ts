@@ -1,4 +1,4 @@
-import { Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { Url } from "effect/http";
 
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
@@ -39,6 +39,25 @@ export const BRAND_KIT_FONT_LABELS: Readonly<
 
 /** Maximum number of social links allowed in an Organization's Brand Kit. */
 export const MAX_BRAND_KIT_SOCIAL_LINKS = 6;
+
+const MIN_BRAND_KIT_MAX_HTML_KB = 20;
+
+const MAX_BRAND_KIT_MAX_HTML_KB = 500;
+
+/** Default Check Mode HTML size guardrail matching Gmail's 102 KB clip threshold. */
+export const DEFAULT_BRAND_KIT_MAX_HTML_KB = 102;
+
+/** Recommended presets offered in the Brand guardrails HTML size selector (stricter than or equal to Gmail's 102 KB clip limit). */
+export const BRAND_KIT_MAX_HTML_KB_PRESETS = [60, 80, 90, 102] as const;
+
+const BrandKitMaxHtmlKilobytes = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(MIN_BRAND_KIT_MAX_HTML_KB, {
+    message: `Enter at least ${MIN_BRAND_KIT_MAX_HTML_KB} KB.`,
+  }),
+  Schema.isLessThanOrEqualTo(MAX_BRAND_KIT_MAX_HTML_KB, {
+    message: `Enter at most ${MAX_BRAND_KIT_MAX_HTML_KB} KB.`,
+  })
+);
 
 const MAX_BRAND_KIT_FOOTER_ADDRESS_LENGTH = 300;
 
@@ -157,15 +176,24 @@ const BrandKitSocialLinks = Schema.Array(BrandKitSocialLinkSchema).check(
 );
 
 /**
- * Organization-level brand identity applied as defaults in Mailquilt's
- * Markdown and visual email renderers.
+ * Organization-level brand identity and Check Mode guardrails applied as
+ * defaults in Mailquilt's Markdown and visual email renderers.
  */
 export const BrandKitSchema = Schema.Struct({
   accentColor: Schema.NullOr(BrandKitHexColor),
   backgroundColor: Schema.NullOr(BrandKitHexColor),
+  enforceBrandInCheck: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(true))
+  ),
   fontFamily: BrandKitFontFamilySchema,
   footerAddress: Schema.NullOr(BrandKitFooterAddress),
+  lockEmailStyleForMembers: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(false))
+  ),
   logoUrl: Schema.NullOr(BrandKitLogoUrl),
+  maxHtmlKilobytes: Schema.NullOr(BrandKitMaxHtmlKilobytes).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_BRAND_KIT_MAX_HTML_KB))
+  ),
   primaryColor: Schema.NullOr(BrandKitHexColor),
   socialLinks: BrandKitSocialLinks,
   textColor: Schema.NullOr(BrandKitHexColor),
@@ -177,15 +205,18 @@ export type BrandKit = typeof BrandKitSchema.Type;
 export const DEFAULT_BRAND_KIT = {
   accentColor: "#d4380f",
   backgroundColor: "#f4f4f5",
+  enforceBrandInCheck: true,
   fontFamily: "system-sans",
   footerAddress: null,
+  lockEmailStyleForMembers: false,
   logoUrl: null,
+  maxHtmlKilobytes: DEFAULT_BRAND_KIT_MAX_HTML_KB,
   primaryColor: "#111113",
   socialLinks: [],
   textColor: "#18181b",
 } as const satisfies BrandKit;
 
-/** Resolves a nullable Brand Kit into concrete email rendering colors and font stack. */
+/** Resolves a nullable Brand Kit into concrete email rendering colors, font stack, and guardrails. */
 export const resolveBrandKitStyles = (
   brandKit: BrandKit | null | undefined
 ) => {
@@ -195,10 +226,13 @@ export const resolveBrandKitStyles = (
     accentColor: effective.accentColor ?? DEFAULT_BRAND_KIT.accentColor,
     backgroundColor:
       effective.backgroundColor ?? DEFAULT_BRAND_KIT.backgroundColor,
+    enforceBrandInCheck: effective.enforceBrandInCheck,
     fontFamily: effective.fontFamily,
     fontStack: BRAND_KIT_FONT_STACKS[effective.fontFamily],
     footerAddress: effective.footerAddress,
+    lockEmailStyleForMembers: effective.lockEmailStyleForMembers,
     logoUrl: effective.logoUrl,
+    maxHtmlKilobytes: effective.maxHtmlKilobytes,
     primaryColor: effective.primaryColor ?? DEFAULT_BRAND_KIT.primaryColor,
     socialLinks: effective.socialLinks,
     textColor: effective.textColor ?? DEFAULT_BRAND_KIT.textColor,

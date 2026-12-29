@@ -15,6 +15,7 @@ import {
   EMPTY_INCOMING_WEBHOOK_MAPPING,
   IncomingWebhookMappingSchema,
 } from "../incoming-webhooks/incoming-webhook.ts";
+import { ContentBlockRow } from "../templates/content-block.ts";
 import { TemplateDocument } from "../templates/template-content.ts";
 import { SendTransactionalMessageInput } from "../transactional/transactional-message.ts";
 
@@ -75,6 +76,10 @@ const REGISTERED_SCHEMA_RECORDS = {
     expectedKeyArg: "Schema.String",
   },
   "shared/no-nul-characters.ts": {
+    expectedCount: 1,
+    expectedKeyArg: "Schema.String",
+  },
+  "templates/content-block.ts": {
     expectedCount: 1,
     expectedKeyArg: "Schema.String",
   },
@@ -233,6 +238,12 @@ describe("Schema.Record key rejection guardrails", () => {
 
     assert.throws(() => decodeTemplateDoc({ "bad\0key": 1, version: 1 }));
     assert.isFalse(isTemplateDoc({ "bad\0key": 1, version: 1 }));
+
+    const decodeContentBlockRow = Schema.decodeUnknownSync(ContentBlockRow);
+    const isContentBlockRow = Schema.is(ContentBlockRow);
+
+    assert.throws(() => decodeContentBlockRow({ "bad\0key": 1, id: "row_1" }));
+    assert.isFalse(isContentBlockRow({ "bad\0key": 1, id: "row_1" }));
 
     const decodeTransactional = Schema.decodeUnknownSync(
       SendTransactionalMessageInput

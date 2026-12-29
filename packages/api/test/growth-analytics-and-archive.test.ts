@@ -765,9 +765,12 @@ layer(TestApp, { timeout: 60_000 })(
               brandKit: {
                 accentColor: "#D4380F",
                 backgroundColor: "#FAFAFA",
+                enforceBrandInCheck: true,
                 fontFamily: "system-sans",
                 footerAddress: "Fernhill Roasters, Portland OR",
+                lockEmailStyleForMembers: false,
                 logoUrl: null,
+                maxHtmlKilobytes: 102,
                 primaryColor: "#111113",
                 socialLinks: [],
                 textColor: "#111113",

@@ -120,6 +120,10 @@ const CONTENT_API_BODY_ROUTES: readonly {
     method: "PUT",
     pattern: /^\/api\/organizations\/[^/]+\/blocks\/[^/]+$/u,
   },
+  {
+    method: "POST",
+    pattern: /^\/api\/organizations\/[^/]+\/blocks\/[^/]+\/sync$/u,
+  },
   { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/campaigns$/u },
   {
     method: "PUT",
