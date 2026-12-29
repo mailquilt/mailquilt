@@ -218,6 +218,7 @@ export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
 
 const responseCompression = HttpMiddleware.compression({
   algorithms: ["br", "gzip", "deflate"],
+  levels: { br: 4, deflate: 4, gzip: 4 },
   minSize: 1024,
 });
 

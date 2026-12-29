@@ -234,8 +234,8 @@ layer(BatchedBudgetApp, { timeout: "2 minutes" })(
           assert.isAbove(sessionContacts.statements, 0);
           assert.isAtMost(
             sessionContacts.statements,
-            8,
-            `GET /contacts (session) used ${sessionContacts.statements} SQL statements (budget <= 8)`
+            4,
+            `GET /contacts (session) used ${sessionContacts.statements} SQL statements (budget <= 4)`
           );
 
           const apiKeyContacts = yield* measureDatabaseStatements(
@@ -246,8 +246,8 @@ layer(BatchedBudgetApp, { timeout: "2 minutes" })(
           assert.isAbove(apiKeyContacts.statements, 0);
           assert.isAtMost(
             apiKeyContacts.statements,
-            8,
-            `GET /contacts (API key) used ${apiKeyContacts.statements} SQL statements (budget <= 8)`
+            4,
+            `GET /contacts (API key) used ${apiKeyContacts.statements} SQL statements (budget <= 4)`
           );
 
           const listsRead = yield* measureDatabaseStatements(
@@ -284,7 +284,15 @@ layer(BatchedBudgetApp, { timeout: "2 minutes" })(
             0,
             `GET /t/c executed ${clickRedirect.statements} synchronous SQL statements (budget === 0)`
           );
-          yield* recorder.flush;
+
+          const clickFlush = yield* measureDatabaseStatements(recorder.flush);
+
+          assert.isAbove(clickFlush.statements, 0);
+          assert.isAtMost(
+            clickFlush.statements,
+            5,
+            `GET /t/c batched flush used ${clickFlush.statements} SQL statements (budget <= 5)`
+          );
 
           const sentBefore = (yield* outbox.sent).length;
 

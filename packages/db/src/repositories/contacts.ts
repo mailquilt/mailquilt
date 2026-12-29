@@ -25,6 +25,8 @@ import {
   ListNotFound,
   newContactId,
   newSubscriptionId,
+  PAGE_SIZE,
+  PAGE_TOTAL_CAP,
   parseContactFieldFilterValue,
   SubscriptionStatusSchema,
   TagNotFound,
@@ -214,12 +216,24 @@ const hydratedSubscriptionsSql = (organization: OrganizationId) =>
         )
         order by s.created_at asc, s.id asc
       )
-      from ${subscriptions} as s
+      from (
+        select
+          id,
+          organization_id,
+          list_id,
+          status,
+          consent_source,
+          consented_at,
+          created_at,
+          updated_at
+        from ${subscriptions}
+        where organization_id = ${organization}
+          and contact_id = ${contacts.id}
+        offset 0
+      ) as s
       inner join ${lists} as l
         on l.organization_id = s.organization_id
        and l.id = s.list_id
-      where s.organization_id = ${organization}
-        and s.contact_id = ${contacts.id}
     ),
     '[]'::jsonb
   )`;
@@ -234,12 +248,16 @@ const hydratedTagsSql = (organization: OrganizationId) =>
         )
         order by lower(t.name) asc, t.id asc
       )
-      from ${contactTags} as ct
+      from (
+        select organization_id, tag_id
+        from ${contactTags}
+        where organization_id = ${organization}
+          and contact_id = ${contacts.id}
+        offset 0
+      ) as ct
       inner join ${tags} as t
         on t.organization_id = ct.organization_id
        and t.id = ct.tag_id
-      where ct.organization_id = ${organization}
-        and ct.contact_id = ${contacts.id}
     ),
     '[]'::jsonb
   )`;
@@ -257,12 +275,22 @@ const hydratedFieldValuesSql = (organization: OrganizationId) =>
           'valueBoolean', cfv.value_boolean
         )
       )
-      from ${contactFieldValues} as cfv
+      from (
+        select
+          organization_id,
+          field_id,
+          value_text,
+          value_number,
+          value_date,
+          value_boolean
+        from ${contactFieldValues}
+        where organization_id = ${organization}
+          and contact_id = ${contacts.id}
+        offset 0
+      ) as cfv
       inner join ${contactFields} as cf
         on cf.organization_id = cfv.organization_id
        and cf.id = cfv.field_id
-      where cfv.organization_id = ${organization}
-        and cfv.contact_id = ${contacts.id}
     ),
     '[]'::jsonb
   )`;
@@ -820,6 +848,253 @@ export const hydrateContactsByIds = (
     }
 
     return hydrated;
+  });
+
+interface FirstContactsPageRow extends EngagementRow, SuppressionColumnsRow {
+  readonly addressFlags: readonly string[] | null;
+  readonly addressVerificationStatus: string | null;
+  readonly addressVerifiedAt: Date | null;
+  readonly createdAt: Date | null;
+  readonly email: string | null;
+  readonly hydratedFieldValues: readonly HydratedFieldValueJson[];
+  readonly hydratedSubscriptions: readonly HydratedSubscriptionJson[];
+  readonly hydratedTags: readonly HydratedTagJson[];
+  readonly id: string | null;
+  readonly optedOutAt: Date | null;
+  readonly probeCount: number;
+  readonly rawTotal: number;
+}
+
+const PAGE_SIZE_LITERAL = sql.raw(String(PAGE_SIZE));
+const PAGE_PROBE_LITERAL = sql.raw(String(PAGE_SIZE + 1));
+const PAGE_TOTAL_PROBE_LITERAL = sql.raw(String(PAGE_TOTAL_CAP + 1));
+
+const loadFirstContactsPage = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  matching: SQL | undefined
+) =>
+  Effect.gen(function* readFirstContactsPage() {
+    const scope = eq(contacts.organizationId, organization);
+
+    const inScope =
+      matching === undefined ? scope : (and(scope, matching) ?? scope);
+
+    // WARNING: keep `offset 0` fences on the three per-Contact child subqueries so Postgres always drives from `(organization_id, contact_id)` indexes even on freshly imported, unanalyzed tables under generic prepared plans.
+    const { rows } = yield* db
+      .execute<FirstContactsPageRow>(sql`
+        with page_probe as materialized (
+          select
+            ${contacts.id} as id,
+            ${contacts.email} as email,
+            ${contacts.addressFlags} as address_flags,
+            ${contacts.addressVerificationStatus} as address_verification_status,
+            ${contacts.addressVerifiedAt} as address_verified_at,
+            ${contacts.optedOutAt} as opted_out_at,
+            ${contacts.createdAt} as created_at
+          from ${contacts}
+          where ${inScope}
+          order by ${contacts.id} desc
+          limit ${PAGE_PROBE_LITERAL}
+        ),
+        page_rows as materialized (
+          select *
+          from page_probe
+          order by id desc
+          limit ${PAGE_SIZE_LITERAL}
+        ),
+        page_meta as (
+          select
+            probe_count,
+            case
+              when probe_count <= ${PAGE_SIZE_LITERAL} then probe_count
+              else (
+                select count(*)::int
+                from (
+                  select 1
+                  from ${contacts}
+                  where ${inScope}
+                  limit ${PAGE_TOTAL_PROBE_LITERAL}
+                ) as _bt
+              )
+            end as raw_total
+          from (
+            select count(*)::int as probe_count
+            from page_probe
+          ) as _pc
+        )
+        select
+          pm.probe_count as "probeCount",
+          pm.raw_total as "rawTotal",
+          pr.id as "id",
+          pr.email as "email",
+          pr.address_flags as "addressFlags",
+          pr.address_verification_status as "addressVerificationStatus",
+          pr.address_verified_at as "addressVerifiedAt",
+          pr.opted_out_at as "optedOutAt",
+          pr.created_at as "createdAt",
+          ce.sent_count as "sentCount",
+          ce.bounced_count as "bouncedCount",
+          ce.complained_count as "complainedCount",
+          ce.unsubscribed_count as "unsubscribedCount",
+          ce.opened_count as "openedCount",
+          ce.clicked_count as "clickedCount",
+          ce.last_sent_at as "lastSentAt",
+          ce.last_opened_at as "lastOpenedAt",
+          ce.last_clicked_at as "lastClickedAt",
+          sup.id as "suppressionId",
+          sup.reason as "suppressionReason",
+          sup.created_at as "suppressionCreatedAt",
+          coalesce(
+            (
+              select jsonb_agg(
+                jsonb_build_object(
+                  'listId', s.list_id,
+                  'listName', l.name,
+                  'status', s.status,
+                  'consentSource', s.consent_source,
+                  'consentedAt', s.consented_at,
+                  'createdAt', s.created_at,
+                  'updatedAt', s.updated_at
+                )
+                order by s.created_at asc, s.id asc
+              )
+              from (
+                select
+                  id,
+                  organization_id,
+                  list_id,
+                  status,
+                  consent_source,
+                  consented_at,
+                  created_at,
+                  updated_at
+                from ${subscriptions}
+                where pr.id is not null
+                  and organization_id = ${organization}
+                  and contact_id = pr.id
+                offset 0
+              ) as s
+              inner join ${lists} as l
+                on l.organization_id = s.organization_id
+               and l.id = s.list_id
+            ),
+            '[]'::jsonb
+          ) as "hydratedSubscriptions",
+          coalesce(
+            (
+              select jsonb_agg(
+                jsonb_build_object(
+                  'id', t.id,
+                  'name', t.name
+                )
+                order by lower(t.name) asc, t.id asc
+              )
+              from (
+                select organization_id, tag_id
+                from ${contactTags}
+                where pr.id is not null
+                  and organization_id = ${organization}
+                  and contact_id = pr.id
+                offset 0
+              ) as ct
+              inner join ${tags} as t
+                on t.organization_id = ct.organization_id
+               and t.id = ct.tag_id
+            ),
+            '[]'::jsonb
+          ) as "hydratedTags",
+          coalesce(
+            (
+              select jsonb_agg(
+                jsonb_build_object(
+                  'key', cf.key,
+                  'type', cf.type,
+                  'valueText', cfv.value_text,
+                  'valueNumber', cfv.value_number,
+                  'valueDate', cfv.value_date,
+                  'valueBoolean', cfv.value_boolean
+                )
+              )
+              from (
+                select
+                  organization_id,
+                  field_id,
+                  value_text,
+                  value_number,
+                  value_date,
+                  value_boolean
+                from ${contactFieldValues}
+                where pr.id is not null
+                  and organization_id = ${organization}
+                  and contact_id = pr.id
+                offset 0
+              ) as cfv
+              inner join ${contactFields} as cf
+                on cf.organization_id = cfv.organization_id
+               and cf.id = cfv.field_id
+            ),
+            '[]'::jsonb
+          ) as "hydratedFieldValues"
+        from page_meta as pm
+        left join page_rows as pr on true
+        left join ${contactEngagement} as ce
+          on ce.organization_id = ${organization}
+         and ce.contact_id = pr.id
+        left join ${suppressions} as sup
+          on sup.organization_id = ${organization}
+         and lower(sup.email) = lower(pr.email)
+        order by pr.id desc
+      `)
+      .pipe(Effect.orDie);
+
+    const [first] = rows;
+
+    if (first === undefined || first.id === null) {
+      return {
+        contacts: [],
+        next: null,
+        previous: null,
+        start: 0,
+        total: 0,
+        totalCapped: false,
+      };
+    }
+
+    const hydratedContacts: ReturnType<typeof toContact>[] = [];
+
+    for (const row of rows) {
+      if (
+        row.id === null ||
+        row.email === null ||
+        row.createdAt === null ||
+        row.addressFlags === null
+      ) {
+        continue;
+      }
+
+      hydratedContacts.push(
+        toHydratedContact({
+          ...row,
+          addressFlags: row.addressFlags,
+          createdAt: row.createdAt,
+          email: row.email,
+          id: row.id,
+        })
+      );
+    }
+
+    const hasMore = Number(first.probeCount) > PAGE_SIZE;
+    const rawTotal = Number(first.rawTotal);
+
+    return {
+      contacts: hydratedContacts,
+      next: hasMore ? (hydratedContacts.at(-1)?.id ?? null) : null,
+      previous: null,
+      start: 0,
+      total: Math.min(rawTotal, PAGE_TOTAL_CAP),
+      totalCapped: rawTotal > PAGE_TOTAL_CAP,
+    };
   });
 
 const loadContactsPageWithWhere = (
@@ -1535,25 +1810,47 @@ export const ContactsLive = Layer.effect(
         ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       page: (filter) =>
-        withRepeatableReadReadOnly(db, () =>
-          Effect.gen(function* contactPage() {
-            const organization = yield* currentOrganizationId;
+        Effect.gen(function* contactPage() {
+          const organization = yield* currentOrganizationId;
 
-            const matching = yield* resolveFilterPredicate(
-              organization,
-              filter
-            );
+          const isFirstPage =
+            filter.after === undefined && filter.before === undefined;
 
-            const page = yield* loadContactsPageWithWhere(
+          const needsLookup =
+            filter.listId !== undefined ||
+            filter.tagId !== undefined ||
+            filter.fieldKey !== undefined;
+
+          if (isFirstPage && !needsLookup) {
+            const page = yield* loadFirstContactsPage(
               db,
               organization,
-              matching,
-              filter
+              searchPredicate(filter.search)
             );
 
             return yield* decodePage(page).pipe(Effect.orDie);
-          })
-        ).pipe(Effect.catchTag("SqlError", Effect.die)),
+          }
+
+          return yield* withRepeatableReadReadOnly(db, () =>
+            Effect.gen(function* contactPageInTx() {
+              const matching = yield* resolveFilterPredicate(
+                organization,
+                filter
+              );
+
+              const page = isFirstPage
+                ? yield* loadFirstContactsPage(db, organization, matching)
+                : yield* loadContactsPageWithWhere(
+                    db,
+                    organization,
+                    matching,
+                    filter
+                  );
+
+              return yield* decodePage(page).pipe(Effect.orDie);
+            })
+          ).pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
 
       remove: (id) =>
         Effect.gen(function* removeContact() {
