@@ -56,4 +56,30 @@ describe(compileMjml, () => {
     expect(result.ok).toBeFalsy();
     expect((result.ok ? "" : result.error).length).toBeGreaterThan(0);
   });
+
+  it("compiles MJML using inline styles and HTML attributes", async () => {
+    const result = await compileMjml(`<mjml>
+      <mj-head>
+        <mj-style inline="inline">.accent { color: #ff0000; }</mj-style>
+        <mj-html-attributes>
+          <mj-selector path=".tracked a">
+            <mj-html-attribute name="data-track">yes</mj-html-attribute>
+          </mj-selector>
+        </mj-html-attributes>
+      </mj-head>
+      <mj-body>
+        <mj-section>
+          <mj-column>
+            <mj-text css-class="accent tracked"><a href="https://example.com">Hi</a></mj-text>
+          </mj-column>
+        </mj-section>
+      </mj-body>
+    </mjml>`);
+
+    expect(result.ok).toBeTruthy();
+    const html = result.ok ? result.html : "";
+    expect(html).toContain("color: #ff0000");
+    expect(html).toContain('data-track="yes"');
+    expect(result.ok ? result.warnings : []).toStrictEqual([]);
+  });
 });
