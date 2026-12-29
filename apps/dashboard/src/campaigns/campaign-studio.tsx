@@ -1,5 +1,11 @@
 import { Button, DropdownMenu, Input } from "@cloudflare/kumo";
-import { createEmail, isBlocksDocument } from "@mailquilt/core";
+import {
+  applySyncedRowUpdate,
+  createEmail,
+  DOCUMENT_VERSION,
+  isBlocksDocument,
+  loadBlocksDocument,
+} from "@mailquilt/core";
 import type { MailquiltEditor, MailquiltStrings } from "@mailquilt/editor";
 import {
   CampaignNotDraft,
@@ -14,18 +20,22 @@ import {
   TrackingDomainRequired,
 } from "@repo/domain";
 import type {
+  AbTestWinningMetric,
   Campaign,
   CampaignFormat,
+  CampaignId,
   List,
   Organization,
   ProviderConnection,
   Segment,
   SegmentId,
+  SendingDomain,
   SyncContentBlockResult,
   Template,
 } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { Predicate } from "effect";
 import {
   useCallback,
   useEffect,
@@ -81,6 +91,7 @@ import {
   buildStudioCampaignPayload,
   DEFAULT_CAMPAIGN_HTML,
   DEFAULT_CAMPAIGN_MARKDOWN,
+  formatAbHoldoutSummary,
   hasVisualDocumentContent,
   initialCampaignStudioDraft,
   loadVisualDocumentOrEmpty,
@@ -107,6 +118,7 @@ import type { SendRefusal } from "./send-campaign-dialog.tsx";
 import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
 import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
 
+const EMPTY_DOMAINS: readonly SendingDomain[] = [];
 const AUTOSAVE_DEBOUNCE_MS = 1200;
 
 const FORMAT_TABS = [
@@ -155,25 +167,242 @@ const studioSaveFailureMessage = (failure: Error) =>
     },
   });
 
-const syncDraftUrlWithoutRemount = (campaignId: string) => {
+interface StudioRefused {
+  readonly campaign: Campaign | null;
+  readonly connections: readonly ProviderConnection[];
+  readonly countedAt: number;
+  readonly domains: readonly SendingDomain[];
+  readonly organization: Organization;
+  readonly reason: SendRefusal;
+}
+
+const renderInactiveVisualHtml = async (
+  doc: CampaignStudioDraft["document"]
+) => {
+  const { renderEmail } = await import("@mailquilt/renderer");
+
+  return await renderEmail(doc, { mergeTagSyntax: "liquid" });
+};
+
+const resolveMissingVariantBHtml = async ({
+  draftRef,
+  isEditingB,
+  renderedVisualHtmlB,
+  setVisualHtmlB,
+  snapshotDraft,
+  visualHtmlBRef,
+}: {
+  readonly draftRef: React.RefObject<CampaignStudioDraft>;
+  readonly isEditingB: boolean;
+  readonly renderedVisualHtmlB: string;
+  readonly setVisualHtmlB: (html: string) => void;
+  readonly snapshotDraft: CampaignStudioDraft;
+  readonly visualHtmlBRef: React.RefObject<string>;
+}) => {
+  const needsCompile =
+    !isEditingB &&
+    snapshotDraft.abEnabled &&
+    snapshotDraft.abAxis === "content" &&
+    snapshotDraft.abVariantBFormat === "visual" &&
+    renderedVisualHtmlB.trim() === "" &&
+    snapshotDraft.abVariantBHtml.trim() === "";
+
+  if (!needsCompile) {
+    return renderedVisualHtmlB;
+  }
+
+  try {
+    const compiledB = await renderInactiveVisualHtml(
+      snapshotDraft.abVariantBDocument
+    );
+
+    if (
+      draftRef.current.abVariantBDocument === snapshotDraft.abVariantBDocument
+    ) {
+      visualHtmlBRef.current = compiledB;
+      setVisualHtmlB(compiledB);
+    }
+
+    return compiledB;
+  } catch {
+    // WARNING: leave renderedVisualHtmlB empty so payload validation surfaces the error.
+    return renderedVisualHtmlB;
+  }
+};
+
+const stillOrgOrCountRefusedHolds = (
+  refused: StudioRefused,
+  current: Omit<StudioRefused, "reason">
+) => {
+  switch (refused.reason) {
+    case "address":
+    case "suspended": {
+      return refused.organization === current.organization;
+    }
+
+    case "nobody":
+    case "ab-too-small": {
+      return refused.countedAt === current.countedAt;
+    }
+
+    case "domain":
+    case "domain-held": {
+      return refused.domains === current.domains;
+    }
+
+    case "connection": {
+      return refused.connections === current.connections;
+    }
+
+    default: {
+      return null;
+    }
+  }
+};
+
+const stillRefusedHolds = (
+  refused: StudioRefused,
+  current: Omit<StudioRefused, "reason">
+) => {
+  if (refused.reason === "gone") {
+    return true;
+  }
+
+  if (refused.reason === "already") {
+    return current.campaign?.status === "draft"
+      ? current.campaign === refused.campaign
+      : true;
+  }
+
+  if (refused.reason === "tracking-domain") {
+    const hasVerifiedTracking =
+      current.organization.trackingDomain !== null &&
+      current.organization.trackingDomainVerifiedAt !== null;
+
+    const stillTracks =
+      current.campaign?.trackOpens === true ||
+      current.campaign?.trackClicks === true;
+
+    return (
+      (refused.organization === current.organization || !hasVerifiedTracking) &&
+      (refused.campaign === current.campaign || stillTracks)
+    );
+  }
+
+  if (refused.reason === "ab-clicks-required") {
+    return (
+      refused.campaign === current.campaign ||
+      current.campaign?.trackClicks !== true
+    );
+  }
+
+  if (refused.reason === "sender" || refused.reason === "audience") {
+    return refused.campaign === current.campaign;
+  }
+
+  return stillOrgOrCountRefusedHolds(refused, current) ?? false;
+};
+
+const stillStudioRefused = (
+  refused: StudioRefused | null,
+  current: Omit<StudioRefused, "reason">
+) =>
+  refused !== null && stillRefusedHolds(refused, current)
+    ? refused.reason
+    : undefined;
+
+const resolveEffectiveAbVariant = (
+  draft: CampaignStudioDraft,
+  activeAbVariant: "A" | "B"
+) =>
+  draft.abEnabled && draft.abAxis === "content" && activeAbVariant === "B"
+    ? ("B" as const)
+    : ("A" as const);
+
+const applyCorruptRecovery = (
+  current: CampaignStudioDraft,
+  okVariantA: boolean,
+  okVariantB: boolean
+) => {
+  let next = current;
+
+  if (!okVariantB) {
+    next = {
+      ...next,
+      abVariantBDocument: createEmail(),
+      abVariantBFormat: "html" as const,
+    };
+  }
+
+  if (!okVariantA) {
+    next = {
+      ...next,
+      document: createEmail(),
+      format: "html" as const,
+    };
+  }
+
+  return next;
+};
+
+const syncSyncedRowIntoDraft = ({
+  blockId,
+  draft,
+  stampedRow,
+}: {
+  readonly blockId: string;
+  readonly draft: CampaignStudioDraft;
+  readonly stampedRow: CampaignStudioDraft["document"]["rows"][number];
+}) => {
+  const nextDocA =
+    draft.format === "visual"
+      ? applySyncedRowUpdate(draft.document, blockId, stampedRow)
+      : draft.document;
+
+  const nextDocB =
+    draft.abVariantBFormat === "visual"
+      ? applySyncedRowUpdate(draft.abVariantBDocument, blockId, stampedRow)
+      : draft.abVariantBDocument;
+
+  return {
+    draft: {
+      ...draft,
+      abVariantBDocument: nextDocB,
+      document: nextDocA,
+    } satisfies CampaignStudioDraft,
+    nextDocA,
+    nextDocB,
+  };
+};
+
+const syncDraftUrlWithRouter = (
+  router: ReturnType<typeof useRouter>,
+  campaignId: string
+) => {
   if (typeof window === "undefined") {
     return;
   }
 
   const targetPath = `/campaigns/${campaignId}/edit`;
 
-  if (window.location.pathname === targetPath) {
+  if (
+    router.state.location.pathname === targetPath &&
+    window.location.pathname === targetPath
+  ) {
+    return;
+  }
+
+  if (
+    router.state.location.pathname !== "/campaigns/new" &&
+    window.location.pathname !== "/campaigns/new"
+  ) {
     return;
   }
 
   try {
-    // WARNING: call History.prototype.replaceState directly so TanStack Router's instance wrapper on window.history.replaceState doesn't unmount CampaignStudio/mailquilt-editor or close open drawers on first autosave.
-    History.prototype.replaceState.call(
-      window.history,
-      window.history.state,
-      "",
-      targetPath
-    );
+    router.history.replace(targetPath, router.state.location.state, {
+      ignoreBlocker: true,
+    });
   } catch {
     // WARNING: non-standard test origins may reject replaceState; ignore safely.
   }
@@ -481,15 +710,29 @@ const AbContentVariantBar = ({
   evaluationWindowHours,
   onSelectVariant,
   samplePercent,
+  variantCount,
+  winningMetric,
 }: {
   readonly activeVariant: "A" | "B";
   readonly evaluationWindowHours: number;
   readonly onSelectVariant: (next: "A" | "B") => void;
   readonly samplePercent: number;
+  readonly variantCount: number;
+  readonly winningMetric: AbTestWinningMetric;
 }) => {
-  const perVariantPct = Math.round(samplePercent / 2);
+  const perVariantPct = Math.round(samplePercent / variantCount);
   const holdoutPct = 100 - samplePercent;
-  const windowText = `${evaluationWindowHours} ${evaluationWindowHours === 1 ? "hour" : "hours"}`;
+
+  const holdoutClause = formatAbHoldoutSummary({
+    evaluationWindowHours,
+    short: true,
+    winningMetric,
+  });
+
+  const phoneCopy =
+    winningMetric === "manual"
+      ? `${perVariantPct}% split, ${holdoutPct}% holdout (manual)`
+      : `${perVariantPct}% split, ${holdoutPct}% holdout (${evaluationWindowHours}h)`;
 
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-kumo-hairline bg-kumo-elevated/60 px-5 py-2 max-sm:px-4">
@@ -506,11 +749,9 @@ const AbContentVariantBar = ({
         value={activeVariant}
       />
       <span className="text-xs text-kumo-subtle tabular-nums">
-        <span className="sm:hidden">
-          {`${perVariantPct}% split, ${holdoutPct}% holdout (${evaluationWindowHours}h)`}
-        </span>
+        <span className="sm:hidden">{phoneCopy}</span>
         <span className="hidden sm:inline">
-          {`${perVariantPct}% each, ${holdoutPct}% holdout after ${windowText}`}
+          {`${perVariantPct}% each, ${holdoutPct}% ${holdoutClause}`}
         </span>
       </span>
     </div>
@@ -1007,16 +1248,29 @@ const ConflictBar = ({
   </div>
 );
 
-const hasDraftBodyContent = (draft: CampaignStudioDraft) => {
-  if (draft.format === "visual") {
-    return hasVisualDocumentContent(draft.document);
+const hasDraftBodyContent = (
+  draft: CampaignStudioDraft,
+  editingVariantB = false
+) => {
+  const format = editingVariantB ? draft.abVariantBFormat : draft.format;
+
+  if (format === "visual") {
+    return hasVisualDocumentContent(
+      editingVariantB ? draft.abVariantBDocument : draft.document
+    );
   }
 
-  if (draft.format === "markdown") {
-    return draft.markdown.trim() !== "";
+  if (format === "markdown") {
+    const markdown = editingVariantB
+      ? draft.abVariantBMarkdown
+      : draft.markdown;
+
+    return markdown.trim() !== "";
   }
 
-  return draft.html.trim() !== "";
+  const html = editingVariantB ? draft.abVariantBHtml : draft.html;
+
+  return html.trim() !== "";
 };
 
 const draftWithPickedTemplate = (
@@ -1027,23 +1281,36 @@ const draftWithPickedTemplate = (
     readonly html: string;
     readonly markdown: Template["markdown"];
     readonly subject: string | null;
-  }
+  },
+  editingVariantB = false
 ) => {
+  const existingSubject = editingVariantB
+    ? current.abVariantBSubject
+    : current.subject;
+
   const subject =
-    current.subject.trim() === "" ? (picked.subject ?? "") : current.subject;
+    existingSubject.trim() === "" ? (picked.subject ?? "") : existingSubject;
 
   if (picked.format === "visual" && picked.document !== null) {
     const loaded = loadVisualDocumentOrEmpty(picked.document, true);
 
     if (loaded.ok) {
       return {
-        draft: {
-          ...current,
-          document: loaded.document,
-          format: "visual" as const,
-          html: picked.html,
-          subject,
-        },
+        draft: editingVariantB
+          ? {
+              ...current,
+              abVariantBDocument: loaded.document,
+              abVariantBFormat: "visual" as const,
+              abVariantBHtml: picked.html,
+              abVariantBSubject: subject,
+            }
+          : {
+              ...current,
+              document: loaded.document,
+              format: "visual" as const,
+              html: picked.html,
+              subject,
+            },
         visualHtml: picked.html,
       };
     }
@@ -1051,24 +1318,39 @@ const draftWithPickedTemplate = (
 
   if (picked.format === "markdown" && picked.markdown !== null) {
     return {
-      draft: {
-        ...current,
-        format: "markdown" as const,
-        html: picked.html,
-        markdown: picked.markdown,
-        subject,
-      },
+      draft: editingVariantB
+        ? {
+            ...current,
+            abVariantBFormat: "markdown" as const,
+            abVariantBHtml: picked.html,
+            abVariantBMarkdown: picked.markdown,
+            abVariantBSubject: subject,
+          }
+        : {
+            ...current,
+            format: "markdown" as const,
+            html: picked.html,
+            markdown: picked.markdown,
+            subject,
+          },
       visualHtml: null,
     };
   }
 
   return {
-    draft: {
-      ...current,
-      format: "html" as const,
-      html: picked.html,
-      subject,
-    },
+    draft: editingVariantB
+      ? {
+          ...current,
+          abVariantBFormat: "html" as const,
+          abVariantBHtml: picked.html,
+          abVariantBSubject: subject,
+        }
+      : {
+          ...current,
+          format: "html" as const,
+          html: picked.html,
+          subject,
+        },
     visualHtml: null,
   };
 };
@@ -1110,6 +1392,9 @@ const CampaignSavedDialogs = ({
   organization,
   recipientCount,
   reviewButtonRef,
+  reviewOpen,
+  reviewScheduleButtonRef,
+  reviewSendButtonRef,
   savedCampaign,
   scheduleDialog,
   segments,
@@ -1127,6 +1412,9 @@ const CampaignSavedDialogs = ({
   readonly organization: Organization;
   readonly recipientCount: ReturnType<typeof useRecipientCount>;
   readonly reviewButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly reviewOpen: boolean;
+  readonly reviewScheduleButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly reviewSendButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly savedCampaign: Campaign | null;
   readonly scheduleDialog: ReturnType<typeof useDialog>;
   readonly segments: readonly Segment[];
@@ -1152,7 +1440,7 @@ const CampaignSavedDialogs = ({
         connectionName={connectionName}
         count={count}
         feedbackCapable={feedbackCapable}
-        finalFocus={reviewButtonRef}
+        finalFocus={reviewOpen ? reviewSendButtonRef : reviewButtonRef}
         key={sendDialog.key}
         lists={lists}
         onExited={sendDialog.handleExited}
@@ -1180,7 +1468,7 @@ const CampaignSavedDialogs = ({
         campaign={savedCampaign}
         connectionName={connectionName}
         count={count}
-        finalFocus={reviewButtonRef}
+        finalFocus={reviewOpen ? reviewScheduleButtonRef : reviewButtonRef}
         key={scheduleDialog.key}
         onExited={scheduleDialog.handleExited}
         onOpenChange={scheduleDialog.handleOpenChange}
@@ -1662,7 +1950,9 @@ const StudioEnvelopeSection = ({
   readonly mergeTags: readonly MergeTagOption[];
   readonly onSelectAbContentVariant: (next: "A" | "B") => void;
   readonly preheaderOpen: boolean;
-  readonly setDraft: React.Dispatch<React.SetStateAction<CampaignStudioDraft>>;
+  readonly setDraft: (
+    updater: (current: CampaignStudioDraft) => CampaignStudioDraft
+  ) => void;
   readonly setPreheaderOpen: (open: boolean) => void;
   readonly setShowSubjectError: (show: boolean) => void;
   readonly showSubjectError: boolean;
@@ -1678,6 +1968,8 @@ const StudioEnvelopeSection = ({
         evaluationWindowHours={draft.abEvaluationWindowHours}
         onSelectVariant={onSelectAbContentVariant}
         samplePercent={draft.abSamplePercent}
+        variantCount={2 + draft.abExtraVariants.length}
+        winningMetric={draft.abWinningMetric}
       />
     ) : null}
 
@@ -1754,6 +2046,207 @@ const StudioEnvelopeSection = ({
   </>
 );
 
+const shouldResetActiveAbVariant = (
+  draft: CampaignStudioDraft,
+  activeAbVariant: "A" | "B"
+) =>
+  (!draft.abEnabled || draft.abAxis !== "content") && activeAbVariant !== "A";
+
+const resolveSyncedEditorKey = (
+  connectionsLength: number,
+  saveKind: SaveState["kind"]
+) => connectionsLength > 0 && saveKind !== "conflict";
+
+const computeVisualHtmlByVariant = (
+  editingVariantB: boolean,
+  visualHtml: string,
+  visualHtmlB: string
+) => (editingVariantB ? visualHtmlB : visualHtml);
+
+const CampaignStudioOverlays = ({
+  billing,
+  connectionName,
+  connections,
+  deleteDialog,
+  domains,
+  draft,
+  feedbackCapable,
+  formatSwitchDialog,
+  guard,
+  hasExistingContent,
+  lists,
+  moreButtonRef,
+  onApplyFormatSwitch,
+  onApplyPickedTemplate,
+  onChangeDraft,
+  onOpenReviewChange,
+  onOpenSettingsChange,
+  onRefused,
+  onResetPendingFormat,
+  onSeedVisualHtmlB,
+  organization,
+  pendingFormatSwitch,
+  publicPagesOrigin,
+  recipientCount,
+  refusal,
+  reviewButtonRef,
+  reviewOpen,
+  reviewScheduleButtonRef,
+  reviewSendButtonRef,
+  savedCampaign,
+  savingReview,
+  scheduleDialog,
+  segments,
+  sendDialog,
+  settingsButtonRef,
+  settingsOpen,
+  templatePickerDialog,
+  testDialog,
+  trackingDomainRequired,
+  validationErrors,
+  visualHtml,
+}: {
+  readonly billing: ReturnType<typeof useOrganizationBilling>["data"];
+  readonly connectionName: string;
+  readonly connections: readonly ProviderConnection[];
+  readonly deleteDialog: ReturnType<typeof useDialog>;
+  readonly domains: readonly SendingDomain[];
+  readonly draft: CampaignStudioDraft;
+  readonly feedbackCapable: boolean;
+  readonly formatSwitchDialog: ReturnType<typeof useDialog>;
+  readonly guard: ReturnType<typeof useUnsavedChangesGuard>;
+  readonly hasExistingContent: boolean;
+  readonly lists: readonly List[];
+  readonly moreButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onApplyFormatSwitch: (target: "html" | "markdown") => void;
+  readonly onApplyPickedTemplate: (picked: {
+    readonly document: Template["document"];
+    readonly format: Template["format"];
+    readonly html: string;
+    readonly markdown: Template["markdown"];
+    readonly name: string;
+    readonly subject: string | null;
+  }) => void;
+  readonly onChangeDraft: (
+    updater: (current: CampaignStudioDraft) => CampaignStudioDraft
+  ) => void;
+  readonly onOpenReviewChange: (open: boolean) => void;
+  readonly onOpenSettingsChange: (open: boolean) => void;
+  readonly onRefused: (nextRefusal: SendRefusal) => void;
+  readonly onResetPendingFormat: () => void;
+  readonly onSeedVisualHtmlB: (html: string) => void;
+  readonly organization: Organization;
+  readonly pendingFormatSwitch: "html" | "markdown" | null;
+  readonly publicPagesOrigin: string | null | undefined;
+  readonly recipientCount: ReturnType<typeof useRecipientCount>;
+  readonly refusal: SendRefusal | undefined;
+  readonly reviewButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly reviewOpen: boolean;
+  readonly reviewScheduleButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly reviewSendButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly savedCampaign: Campaign | null;
+  readonly savingReview: boolean;
+  readonly scheduleDialog: ReturnType<typeof useDialog>;
+  readonly segments: readonly Segment[];
+  readonly sendDialog: ReturnType<typeof useDialog>;
+  readonly settingsButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly settingsOpen: boolean;
+  readonly templatePickerDialog: ReturnType<typeof useDialog>;
+  readonly testDialog: ReturnType<typeof useDialog>;
+  readonly trackingDomainRequired: boolean;
+  readonly validationErrors: ReturnType<typeof validateStudioFields>;
+  readonly visualHtml: string;
+}) => (
+  <>
+    <CampaignSettingsDrawer
+      blockedByDialog={guard.isBlocked}
+      connections={connections}
+      draft={draft}
+      errors={validationErrors}
+      lists={lists}
+      onChangeDraft={onChangeDraft}
+      onOpenChange={onOpenSettingsChange}
+      onSeedVisualHtmlB={onSeedVisualHtmlB}
+      open={settingsOpen}
+      organization={organization}
+      recipientCount={recipientCount}
+      segments={segments}
+      trackingDomainRequired={trackingDomainRequired}
+      triggerRef={settingsButtonRef}
+      visualHtmlA={visualHtml}
+    />
+
+    <CampaignReviewDrawer
+      billing={billing}
+      blockedByDialog={
+        sendDialog.open || scheduleDialog.open || guard.isBlocked
+      }
+      campaign={savedCampaign}
+      connections={connections}
+      domains={domains}
+      lists={lists}
+      onOpenChange={onOpenReviewChange}
+      onOpenSchedule={() => scheduleDialog.setOpen(true)}
+      onOpenSend={() => sendDialog.setOpen(true)}
+      onOpenSettings={() => onOpenSettingsChange(true)}
+      open={reviewOpen}
+      organization={organization}
+      publicPagesOrigin={publicPagesOrigin}
+      recipientCount={recipientCount}
+      refusal={refusal}
+      savingBeforeReview={savingReview}
+      scheduleButtonRef={reviewScheduleButtonRef}
+      segments={segments}
+      sendButtonRef={reviewSendButtonRef}
+      trackingDomainRequired={trackingDomainRequired}
+      triggerRef={reviewButtonRef}
+    />
+
+    <CampaignTemplatePickerDialog
+      finalFocus={moreButtonRef}
+      hasExistingHtml={hasExistingContent}
+      key={templatePickerDialog.key}
+      onExited={templatePickerDialog.handleExited}
+      onOpenChange={templatePickerDialog.handleOpenChange}
+      onPicked={onApplyPickedTemplate}
+      open={templatePickerDialog.open}
+      organization={organization}
+    />
+
+    <StudioFormatSwitchDialog
+      dialog={formatSwitchDialog}
+      onConfirm={onApplyFormatSwitch}
+      onReset={onResetPendingFormat}
+      pendingFormat={pendingFormatSwitch}
+      settingsButtonRef={settingsButtonRef}
+    />
+
+    <CampaignSavedDialogs
+      connectionName={connectionName}
+      deleteDialog={deleteDialog}
+      feedbackCapable={feedbackCapable}
+      guard={guard}
+      lists={lists}
+      moreButtonRef={moreButtonRef}
+      onRefused={onRefused}
+      onSentOrScheduled={() => onOpenReviewChange(false)}
+      organization={organization}
+      recipientCount={recipientCount}
+      reviewButtonRef={reviewButtonRef}
+      reviewOpen={reviewOpen}
+      reviewScheduleButtonRef={reviewScheduleButtonRef}
+      reviewSendButtonRef={reviewSendButtonRef}
+      savedCampaign={savedCampaign}
+      scheduleDialog={scheduleDialog}
+      segments={segments}
+      sendDialog={sendDialog}
+      testDialog={testDialog}
+    />
+
+    <UnsavedChangesDialog guard={guard} />
+  </>
+);
+
 /**
  * Writing-first Campaign Studio: native visual email editor (`preset="simple"`),
  * Markdown & HTML split modes, debounced optimistic-concurrency autosave,
@@ -1765,6 +2258,7 @@ export const CampaignStudio = ({
   initialSegmentId,
   lists,
   onDirtyChange,
+  onDraftCreated,
   onRefetchDeleted,
   organization,
   segments,
@@ -1776,6 +2270,7 @@ export const CampaignStudio = ({
   readonly initialSegmentId?: SegmentId | undefined;
   readonly lists: readonly List[];
   readonly onDirtyChange?: (dirty: boolean) => void;
+  readonly onDraftCreated?: (campaignId: CampaignId) => void;
   readonly onRefetchDeleted?: (error: Error) => void;
   readonly organization: Organization;
   readonly segments: readonly Segment[];
@@ -1783,6 +2278,7 @@ export const CampaignStudio = ({
   readonly template?: Template | null;
 }) => {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const toast = useConfirmationToast();
   const instanceStatus = useInstanceStatus();
   const fieldsQuery = useContactFields(organization.id);
@@ -1792,26 +2288,16 @@ export const CampaignStudio = ({
     enabled: instanceStatus.data?.hosted === true,
   });
 
-  const initialBuild = useMemo(
-    () =>
-      initialCampaignStudioDraft({
-        campaign: initialCampaign,
-        connections,
-        initialSegmentId,
-        lists,
-        organization,
-        starterDraft,
-        template,
-      }),
-    [
+  const [initialBuild, setInitialBuild] = useState(() =>
+    initialCampaignStudioDraft({
+      campaign: initialCampaign,
       connections,
-      initialCampaign,
       initialSegmentId,
       lists,
       organization,
       starterDraft,
       template,
-    ]
+    })
   );
 
   const [savedCampaign, setSavedCampaign] = useState<Campaign | null>(
@@ -1841,13 +2327,26 @@ export const CampaignStudio = ({
     hasInitialPreheader(initialBuild.draft)
   );
 
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [drawerState, setDrawerState] = useState({
+    reviewOpen: false,
+    settingsOpen: false,
+  });
+
+  const { reviewOpen, settingsOpen } = drawerState;
+
+  const setSettingsOpen = useCallback((open: boolean) => {
+    setDrawerState((prev) => ({ ...prev, settingsOpen: open }));
+  }, []);
+
+  const setReviewOpen = useCallback((open: boolean) => {
+    setDrawerState((prev) => ({ ...prev, reviewOpen: open }));
+  }, []);
+
   const [savingReview, setSavingReview] = useState(false);
   const [reloadingConflict, setReloadingConflict] = useState(false);
   const [keepingConflict, setKeepingConflict] = useState(false);
   const [recoveredAsHtml, setRecoveredAsHtml] = useState(false);
-  const [refusal, setRefusal] = useState<SendRefusal | undefined>(undefined);
+  const [refused, setRefused] = useState<StudioRefused | null>(null);
 
   const [pendingFormatSwitch, setPendingFormatSwitch] = useState<
     "html" | "markdown" | null
@@ -1857,6 +2356,8 @@ export const CampaignStudio = ({
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
   const reviewButtonRef = useRef<HTMLButtonElement | null>(null);
+  const reviewSendButtonRef = useRef<HTMLButtonElement | null>(null);
+  const reviewScheduleButtonRef = useRef<HTMLButtonElement | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
   const revisionRef = useRef<number>(initialCampaign?.revision ?? 1);
   const savedCampaignRef = useRef<Campaign | null>(initialCampaign);
@@ -1865,8 +2366,40 @@ export const CampaignStudio = ({
   const visualHtmlRef = useRef<string>(visualHtml);
   const visualHtmlBRef = useRef<string>(visualHtmlB);
   const activeAbVariantRef = useRef<"A" | "B">(activeAbVariant);
+  const createdNeedsUrlSyncRef = useRef<boolean>(false);
   const exportSeqRef = useRef(0);
+  const inactiveRenderRef = useRef<Promise<void> | null>(null);
   const inFlightSaveRef = useRef<Promise<Campaign | null> | null>(null);
+
+  const effectiveActiveAbVariant = resolveEffectiveAbVariant(
+    draft,
+    activeAbVariant
+  );
+
+  if (shouldResetActiveAbVariant(draft, activeAbVariant)) {
+    setActiveAbVariant("A");
+  }
+
+  const updateDraft = useCallback(
+    (updater: (current: CampaignStudioDraft) => CampaignStudioDraft) => {
+      setDraft(updater);
+      setSaveState((prev) => (prev.kind === "error" ? { kind: "idle" } : prev));
+    },
+    []
+  );
+
+  const replaceDraft = useCallback((next: CampaignStudioDraft) => {
+    if (
+      (!next.abEnabled || next.abAxis !== "content") &&
+      activeAbVariantRef.current !== "A"
+    ) {
+      activeAbVariantRef.current = "A";
+      setActiveAbVariant("A");
+    }
+
+    setDraft(next);
+    setSaveState((prev) => (prev.kind === "error" ? { kind: "idle" } : prev));
+  }, []);
 
   const templatePickerDialog = useDialog();
   const formatSwitchDialog = useDialog();
@@ -1897,8 +2430,8 @@ export const CampaignStudio = ({
   }, [visualHtmlB]);
 
   useLayoutEffect(() => {
-    activeAbVariantRef.current = activeAbVariant;
-  }, [activeAbVariant]);
+    activeAbVariantRef.current = effectiveActiveAbVariant;
+  }, [effectiveActiveAbVariant]);
 
   useLayoutEffect(() => {
     savedCampaignRef.current = savedCampaign;
@@ -1929,6 +2462,7 @@ export const CampaignStudio = ({
       connections,
     });
 
+    setInitialBuild(rebuilt);
     setSyncedInitialCampaign(initialCampaign);
     setSavedCampaign(initialCampaign);
     setDraft(rebuilt.draft);
@@ -1961,11 +2495,49 @@ export const CampaignStudio = ({
     ? validationErrors.subject
     : undefined;
 
+  const domains = domainsQuery.data ?? EMPTY_DOMAINS;
+
+  const refusal = stillStudioRefused(refused, {
+    campaign: savedCampaign,
+    connections,
+    countedAt: recipientCount.dataUpdatedAt,
+    domains,
+    organization,
+  });
+
+  const handleRefused = useCallback(
+    (nextRefusal: SendRefusal) => {
+      setRefused({
+        campaign: savedCampaignRef.current,
+        connections,
+        countedAt: recipientCount.dataUpdatedAt,
+        domains,
+        organization,
+        reason: nextRefusal,
+      });
+
+      if (nextRefusal === "gone" || nextRefusal === "already") {
+        void queryClient.invalidateQueries({
+          queryKey: ["organizations", organization.id, "campaigns"],
+        });
+      }
+    },
+    [
+      connections,
+      domains,
+      organization,
+      queryClient,
+      recipientCount.dataUpdatedAt,
+    ]
+  );
+
   const exportCurrentVisualHtml = useCallback(async () => {
-    const isEditingB =
-      draftRef.current.abEnabled &&
-      draftRef.current.abAxis === "content" &&
-      activeAbVariantRef.current === "B";
+    const targetVariant = resolveEffectiveAbVariant(
+      draftRef.current,
+      activeAbVariantRef.current
+    );
+
+    const isEditingB = targetVariant === "B";
 
     const currentFormat = isEditingB
       ? draftRef.current.abVariantBFormat
@@ -1980,7 +2552,6 @@ export const CampaignStudio = ({
     if (editorRef.current !== null) {
       const seq = exportSeqRef.current + 1;
       exportSeqRef.current = seq;
-      const targetVariant = isEditingB ? "B" : "A";
 
       try {
         const exported = await editorRef.current.exportHtml();
@@ -1988,7 +2559,10 @@ export const CampaignStudio = ({
         if (exported.trim() !== "") {
           if (
             seq === exportSeqRef.current &&
-            activeAbVariantRef.current === targetVariant
+            resolveEffectiveAbVariant(
+              draftRef.current,
+              activeAbVariantRef.current
+            ) === targetVariant
           ) {
             if (isEditingB) {
               setVisualHtmlB(exported);
@@ -2080,21 +2654,33 @@ export const CampaignStudio = ({
           }
         }
 
+        await inactiveRenderRef.current;
+
         const snapshotDraft = draftRef.current;
         const exportedActiveHtml = await exportCurrentVisualHtml();
 
+        await inactiveRenderRef.current;
+
         const isEditingB =
-          snapshotDraft.abEnabled &&
-          snapshotDraft.abAxis === "content" &&
-          activeAbVariantRef.current === "B";
+          resolveEffectiveAbVariant(
+            snapshotDraft,
+            activeAbVariantRef.current
+          ) === "B";
 
         const renderedVisualHtml = isEditingB
           ? visualHtmlRef.current
           : exportedActiveHtml;
 
-        const renderedVisualHtmlB = isEditingB
-          ? exportedActiveHtml
-          : visualHtmlBRef.current;
+        const renderedVisualHtmlB = await resolveMissingVariantBHtml({
+          draftRef,
+          isEditingB,
+          renderedVisualHtmlB: isEditingB
+            ? exportedActiveHtml
+            : visualHtmlBRef.current,
+          setVisualHtmlB,
+          snapshotDraft,
+          visualHtmlBRef,
+        });
 
         const built = buildStudioCampaignPayload({
           connections,
@@ -2121,7 +2707,7 @@ export const CampaignStudio = ({
 
           if (currentSaved === null) {
             saved = await createCampaign.mutateAsync(built.payload);
-            syncDraftUrlWithoutRemount(saved.id);
+            createdNeedsUrlSyncRef.current = true;
           } else {
             const expectedRevision =
               options?.expectedRevisionOverride ?? revisionRef.current;
@@ -2141,7 +2727,16 @@ export const CampaignStudio = ({
           setSavedCampaign(saved);
           setLastSavedDraft(snapshotDraft);
           setSaveState({ kind: "saved" });
-          setRefusal(undefined);
+          setRefused(null);
+
+          if (
+            createdNeedsUrlSyncRef.current &&
+            sameStudioDraft(draftRef.current, snapshotDraft)
+          ) {
+            createdNeedsUrlSyncRef.current = false;
+            onDraftCreated?.(saved.id);
+            syncDraftUrlWithRouter(router, saved.id);
+          }
 
           return saved;
         } catch (error) {
@@ -2168,7 +2763,9 @@ export const CampaignStudio = ({
       createCampaign,
       exportCurrentVisualHtml,
       handlePersistError,
+      onDraftCreated,
       organization,
+      router,
       updateCampaign,
     ]
   );
@@ -2178,7 +2775,12 @@ export const CampaignStudio = ({
       return;
     }
 
-    if (!isDirty || saveState.kind === "conflict") {
+    if (
+      !isDirty ||
+      saveState.kind === "saving" ||
+      saveState.kind === "error" ||
+      saveState.kind === "conflict"
+    ) {
       return;
     }
 
@@ -2201,24 +2803,63 @@ export const CampaignStudio = ({
 
   const handleDocumentChange = useCallback(
     (nextDoc: CampaignStudioDraft["document"]) => {
-      setDraft((current) => ({ ...current, document: nextDoc }));
+      updateDraft((current) => ({ ...current, document: nextDoc }));
       void exportCurrentVisualHtml();
     },
-    [exportCurrentVisualHtml]
+    [exportCurrentVisualHtml, updateDraft]
   );
 
   const handleVariantBDocumentChange = useCallback(
     (nextDoc: CampaignStudioDraft["document"]) => {
-      setDraft((current) => ({ ...current, abVariantBDocument: nextDoc }));
+      updateDraft((current) => ({ ...current, abVariantBDocument: nextDoc }));
       void exportCurrentVisualHtml();
     },
-    [exportCurrentVisualHtml]
+    [exportCurrentVisualHtml, updateDraft]
   );
 
+  const focusVariantSubject = (
+    variant: "A" | "B",
+    currentlyEditingB: boolean
+  ) => {
+    const needsSwitch =
+      (variant === "A" && currentlyEditingB) ||
+      (variant === "B" && draft.abAxis === "content" && !currentlyEditingB);
+
+    if (needsSwitch) {
+      activeAbVariantRef.current = variant;
+      setActiveAbVariant(variant);
+      requestAnimationFrame(() => {
+        subjectInputRef.current?.focus();
+      });
+
+      return;
+    }
+
+    if (variant === "B" && draft.abAxis === "subject_preheader") {
+      document
+        .querySelector<HTMLInputElement>("#campaign-studio-subject-b")
+        ?.focus();
+
+      return;
+    }
+
+    subjectInputRef.current?.focus();
+  };
+
   const handleOpenReview = async () => {
+    const isEditingB =
+      resolveEffectiveAbVariant(draft, effectiveActiveAbVariant) === "B";
+
     if (draft.subject.trim() === "") {
       setShowSubjectError(true);
-      subjectInputRef.current?.focus();
+      focusVariantSubject("A", isEditingB);
+
+      return;
+    }
+
+    if (draft.abEnabled && draft.abVariantBSubject.trim() === "") {
+      setShowSubjectError(true);
+      focusVariantSubject("B", isEditingB);
 
       return;
     }
@@ -2229,12 +2870,16 @@ export const CampaignStudio = ({
 
     if (savedCampaign === null || isDirty) {
       setSavingReview(true);
-      const saved = await persistDraft({ silentValidation: false });
+
+      const saved = await persistDraft({
+        silentValidation: false,
+      });
+
       setSavingReview(false);
 
       if (saved === null) {
         if (validationErrors.subject !== undefined) {
-          subjectInputRef.current?.focus();
+          focusVariantSubject("A", isEditingB);
         }
 
         return;
@@ -2311,8 +2956,11 @@ export const CampaignStudio = ({
         connections,
       });
 
+      setInitialBuild(rebuilt);
       savedCampaignRef.current = latest;
       revisionRef.current = latest.revision;
+      activeAbVariantRef.current = "A";
+      setActiveAbVariant("A");
       setSavedCampaign(latest);
       setDraft(rebuilt.draft);
       setLastSavedDraft(rebuilt.draft);
@@ -2355,7 +3003,7 @@ export const CampaignStudio = ({
             organization,
           });
 
-      setDraft((current) =>
+      updateDraft((current) =>
         isEditingB
           ? {
               ...current,
@@ -2374,7 +3022,7 @@ export const CampaignStudio = ({
     }
 
     if (next === "markdown") {
-      setDraft((current) =>
+      updateDraft((current) =>
         isEditingB
           ? {
               ...current,
@@ -2397,7 +3045,7 @@ export const CampaignStudio = ({
       return;
     }
 
-    setDraft((current) =>
+    updateDraft((current) =>
       isEditingB
         ? { ...current, abVariantBFormat: "visual" }
         : { ...current, format: "visual" }
@@ -2406,7 +3054,7 @@ export const CampaignStudio = ({
 
   const handleRequestFormatChange = (next: CampaignFormat) => {
     const isEditingB =
-      draft.abEnabled && draft.abAxis === "content" && activeAbVariant === "B";
+      resolveEffectiveAbVariant(draft, effectiveActiveAbVariant) === "B";
 
     const currentFormat = isEditingB ? draft.abVariantBFormat : draft.format;
     const currentDoc = isEditingB ? draft.abVariantBDocument : draft.document;
@@ -2437,13 +3085,25 @@ export const CampaignStudio = ({
     readonly name: string;
     readonly subject: string | null;
   }) => {
-    const next = draftWithPickedTemplate(draftRef.current, picked);
+    const isEditingB =
+      resolveEffectiveAbVariant(
+        draftRef.current,
+        activeAbVariantRef.current
+      ) === "B";
+
+    const next = draftWithPickedTemplate(draftRef.current, picked, isEditingB);
 
     if (next.visualHtml !== null) {
-      setVisualHtml(next.visualHtml);
+      if (isEditingB) {
+        visualHtmlBRef.current = next.visualHtml;
+        setVisualHtmlB(next.visualHtml);
+      } else {
+        visualHtmlRef.current = next.visualHtml;
+        setVisualHtml(next.visualHtml);
+      }
     }
 
-    setDraft(next.draft);
+    replaceDraft(next.draft);
     toast.add({ title: `Loaded “${picked.name}”` });
   };
 
@@ -2556,7 +3216,14 @@ export const CampaignStudio = ({
         (item) => item.id === current.id
       );
 
-      if (matched !== undefined) {
+      if (matched === undefined) {
+        return;
+      }
+
+      const isExpectedNextRevision =
+        matched.revision === revisionRef.current + 1;
+
+      if (isExpectedNextRevision) {
         revisionRef.current = matched.revision;
         setSavedCampaign((prev) =>
           prev === null ? null : { ...prev, revision: matched.revision }
@@ -2567,6 +3234,104 @@ export const CampaignStudio = ({
             : prev
         );
       }
+
+      if (
+        result.block.row !== null &&
+        draftRef.current.abEnabled &&
+        draftRef.current.abAxis === "content"
+      ) {
+        const rawProps = Predicate.isObject(result.block.row.props)
+          ? result.block.row.props
+          : {};
+
+        const stampedRaw = {
+          ...result.block.row,
+          props: {
+            ...rawProps,
+            syncedRowId: result.block.id,
+            syncedRowName: result.block.name,
+          },
+        };
+
+        const loadedRowDoc = loadBlocksDocument({
+          ...createEmail(),
+          rows: [stampedRaw],
+          version: result.block.rowDocumentVersion ?? DOCUMENT_VERSION,
+        });
+
+        const [stampedRow] = loadedRowDoc.ok ? loadedRowDoc.document.rows : [];
+
+        if (stampedRow !== undefined) {
+          const prevDraft = draftRef.current;
+
+          const synced = syncSyncedRowIntoDraft({
+            blockId: result.block.id,
+            draft: prevDraft,
+            stampedRow,
+          });
+
+          draftRef.current = synced.draft;
+          setDraft(synced.draft);
+
+          if (isExpectedNextRevision) {
+            const savedSynced = syncSyncedRowIntoDraft({
+              blockId: result.block.id,
+              draft: lastSavedDraftRef.current,
+              stampedRow,
+            });
+
+            lastSavedDraftRef.current = savedSynced.draft;
+            setLastSavedDraft(savedSynced.draft);
+          }
+
+          const editingB =
+            resolveEffectiveAbVariant(prevDraft, activeAbVariantRef.current) ===
+            "B";
+
+          const inactiveIsVisual = editingB
+            ? synced.draft.format === "visual"
+            : synced.draft.abVariantBFormat === "visual";
+
+          if (inactiveIsVisual) {
+            const inactiveDoc = editingB ? synced.nextDocA : synced.nextDocB;
+
+            const syncInactiveHtml = async () => {
+              try {
+                const renderedHtml =
+                  await renderInactiveVisualHtml(inactiveDoc);
+
+                if (editingB) {
+                  if (draftRef.current.document === synced.nextDocA) {
+                    visualHtmlRef.current = renderedHtml;
+                    setVisualHtml(renderedHtml);
+                  }
+                } else if (
+                  draftRef.current.abVariantBDocument === synced.nextDocB
+                ) {
+                  visualHtmlBRef.current = renderedHtml;
+                  setVisualHtmlB(renderedHtml);
+                }
+              } catch {
+                // WARNING: keep prior cached HTML if lazy renderer fails offline or in tests.
+              }
+            };
+
+            const priorRender = inactiveRenderRef.current;
+
+            const renderPromise =
+              priorRender === null
+                ? syncInactiveHtml()
+                : priorRender.then(syncInactiveHtml);
+
+            inactiveRenderRef.current = renderPromise;
+            void renderPromise.finally(() => {
+              if (inactiveRenderRef.current === renderPromise) {
+                inactiveRenderRef.current = null;
+              }
+            });
+          }
+        }
+      }
     },
     []
   );
@@ -2576,11 +3341,13 @@ export const CampaignStudio = ({
       <CorruptVisualFallback
         onOpenAsHtml={() => {
           setRecoveredAsHtml(true);
-          setDraft((current) => ({
-            ...current,
-            document: createEmail(),
-            format: "html",
-          }));
+          updateDraft((current) =>
+            applyCorruptRecovery(
+              current,
+              initialBuild.documentOkVariantA,
+              initialBuild.documentOkVariantB
+            )
+          );
         }}
       />
     );
@@ -2598,8 +3365,6 @@ export const CampaignStudio = ({
     updateError: updateCampaign.error,
   });
 
-  const hasExistingContent = hasDraftBodyContent(draft);
-
   const {
     activeDocument,
     activeFormat,
@@ -2613,16 +3378,22 @@ export const CampaignStudio = ({
     visibleVariantBSubjectError,
   } = resolveActiveAbEditorFields(
     draft,
-    activeAbVariant,
+    effectiveActiveAbVariant,
     validationErrors,
     showSubjectError
   );
+
+  const hasExistingContent = hasDraftBodyContent(draft, editingVariantB);
 
   const effectiveHtml = computeEffectiveHtml({
     activeFormat,
     activeHtml,
     activeMarkdown,
-    activeVisualHtml: editingVariantB ? visualHtmlB : visualHtml,
+    activeVisualHtml: computeVisualHtmlByVariant(
+      editingVariantB,
+      visualHtml,
+      visualHtmlB
+    ),
     organization,
   });
 
@@ -2701,7 +3472,7 @@ export const CampaignStudio = ({
       />
 
       <StudioEnvelopeSection
-        activeAbVariant={activeAbVariant}
+        activeAbVariant={effectiveActiveAbVariant}
         activePreheader={activePreheader}
         activeSubject={activeSubject}
         draft={draft}
@@ -2711,7 +3482,7 @@ export const CampaignStudio = ({
           void handleSwitchAbContentVariant(next);
         }}
         preheaderOpen={preheaderOpen}
-        setDraft={setDraft}
+        setDraft={updateDraft}
         setPreheaderOpen={setPreheaderOpen}
         setShowSubjectError={setShowSubjectError}
         showSubjectError={showSubjectError}
@@ -2746,7 +3517,7 @@ export const CampaignStudio = ({
           handleDocumentChange(next);
         }}
         onChangeHtml={(next) =>
-          setDraft((current) =>
+          updateDraft((current) =>
             applyActiveVariantPatch(current, editingVariantB, {
               kind: "html",
               value: next,
@@ -2754,7 +3525,7 @@ export const CampaignStudio = ({
           )
         }
         onChangeMarkdown={(next) =>
-          setDraft((current) =>
+          updateDraft((current) =>
             applyActiveVariantPatch(current, editingVariantB, {
               kind: "markdown",
               value: next,
@@ -2786,89 +3557,60 @@ export const CampaignStudio = ({
         reloadingConflict={reloadingConflict}
         saveState={saveState}
         sendTest={
-          connections.length > 0 && saveState.kind !== "conflict"
+          resolveSyncedEditorKey(connections.length, saveState.kind)
             ? handleCheckModeSendTest
             : undefined
         }
       />
 
-      <CampaignSettingsDrawer
-        connections={connections}
-        draft={draft}
-        errors={validationErrors}
-        lists={lists}
-        onChangeDraft={setDraft}
-        onOpenChange={setSettingsOpen}
-        open={settingsOpen}
-        organization={organization}
-        recipientCount={recipientCount}
-        segments={segments}
-        trackingDomainRequired={trackingDomainRequired}
-        triggerRef={settingsButtonRef}
-      />
-
-      <CampaignReviewDrawer
+      <CampaignStudioOverlays
         billing={billingQuery.data}
-        campaign={savedCampaign}
+        connectionName={connectionName}
         connections={connections}
-        domains={domainsQuery.data ?? []}
+        deleteDialog={deleteDialog}
+        domains={domains}
+        draft={draft}
+        feedbackCapable={feedbackCapable}
+        formatSwitchDialog={formatSwitchDialog}
+        guard={guard}
+        hasExistingContent={hasExistingContent}
         lists={lists}
-        onOpenChange={setReviewOpen}
-        onOpenSchedule={() => scheduleDialog.setOpen(true)}
-        onOpenSend={() => sendDialog.setOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        open={reviewOpen}
+        moreButtonRef={moreButtonRef}
+        onApplyFormatSwitch={(target) => {
+          void applyFormatSwitch(target);
+        }}
+        onApplyPickedTemplate={handleApplyPickedTemplate}
+        onChangeDraft={updateDraft}
+        onOpenReviewChange={setReviewOpen}
+        onOpenSettingsChange={setSettingsOpen}
+        onRefused={handleRefused}
+        onResetPendingFormat={() => setPendingFormatSwitch(null)}
+        onSeedVisualHtmlB={(html) => {
+          visualHtmlBRef.current = html;
+          setVisualHtmlB(html);
+        }}
         organization={organization}
+        pendingFormatSwitch={pendingFormatSwitch}
         publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
         recipientCount={recipientCount}
         refusal={refusal}
-        savingBeforeReview={savingReview}
-        segments={segments}
-        trackingDomainRequired={trackingDomainRequired}
-        triggerRef={reviewButtonRef}
-      />
-
-      <CampaignTemplatePickerDialog
-        finalFocus={moreButtonRef}
-        hasExistingHtml={hasExistingContent}
-        key={templatePickerDialog.key}
-        onExited={templatePickerDialog.handleExited}
-        onOpenChange={templatePickerDialog.handleOpenChange}
-        onPicked={handleApplyPickedTemplate}
-        open={templatePickerDialog.open}
-        organization={organization}
-      />
-
-      <StudioFormatSwitchDialog
-        dialog={formatSwitchDialog}
-        onConfirm={(target) => {
-          void applyFormatSwitch(target);
-        }}
-        onReset={() => setPendingFormatSwitch(null)}
-        pendingFormat={pendingFormatSwitch}
-        settingsButtonRef={settingsButtonRef}
-      />
-
-      <CampaignSavedDialogs
-        connectionName={connectionName}
-        deleteDialog={deleteDialog}
-        feedbackCapable={feedbackCapable}
-        guard={guard}
-        lists={lists}
-        moreButtonRef={moreButtonRef}
-        onRefused={setRefusal}
-        onSentOrScheduled={() => setReviewOpen(false)}
-        organization={organization}
-        recipientCount={recipientCount}
         reviewButtonRef={reviewButtonRef}
+        reviewOpen={reviewOpen}
+        reviewScheduleButtonRef={reviewScheduleButtonRef}
+        reviewSendButtonRef={reviewSendButtonRef}
         savedCampaign={savedCampaign}
+        savingReview={savingReview}
         scheduleDialog={scheduleDialog}
         segments={segments}
         sendDialog={sendDialog}
+        settingsButtonRef={settingsButtonRef}
+        settingsOpen={settingsOpen}
+        templatePickerDialog={templatePickerDialog}
         testDialog={testDialog}
+        trackingDomainRequired={trackingDomainRequired}
+        validationErrors={validationErrors}
+        visualHtml={visualHtml}
       />
-
-      <UnsavedChangesDialog guard={guard} />
     </div>
   );
 };

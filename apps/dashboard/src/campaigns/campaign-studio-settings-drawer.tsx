@@ -37,6 +37,11 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { Tabs } from "../layout/tabs.tsx";
 import { getTransactionalOnlySmtpPreset } from "../providers/smtp-presets.ts";
+import {
+  formatAbHoldoutSummary,
+  hasAbVariantBContent,
+  switchAbAxisDraft,
+} from "./campaign-studio-state.ts";
 import type {
   CampaignStudioDraft,
   StudioValidationErrors,
@@ -876,32 +881,51 @@ const AB_WINDOW_OPTIONS = [1, 2, 4, 8, 12, 24] as const;
 const formatAbWindowHours = (hours: number) =>
   `${hours} ${hours === 1 ? "hour" : "hours"}`;
 
+const AB_VARIANT_NAMES = ["Variant A", "Variant B", "Variant C"] as const;
+
+const abVariantNames = (variantCount: number) =>
+  Array.from(
+    { length: variantCount },
+    (_, index) => AB_VARIANT_NAMES[index] ?? `Variant ${index + 1}`
+  );
+
 const formatAbSplitSummary = ({
   evaluationWindowHours,
   recipientCount,
   samplePercent,
+  variantCount,
+  winningMetric,
 }: {
   readonly evaluationWindowHours: number;
   readonly recipientCount: number | undefined;
   readonly samplePercent: number;
+  readonly variantCount: number;
+  readonly winningMetric: AbTestWinningMetric;
 }) => {
-  const perVariantPct = Math.round(samplePercent / 2);
+  const perVariantPct = Math.round(samplePercent / variantCount);
   const holdoutPct = 100 - samplePercent;
-  const windowText = formatAbWindowHours(evaluationWindowHours);
+  const names = abVariantNames(variantCount);
+
+  const holdoutClause = formatAbHoldoutSummary({
+    evaluationWindowHours,
+    winningMetric,
+  });
 
   if (recipientCount === undefined || recipientCount === 0) {
-    return `Split: ${perVariantPct}% Variant A, ${perVariantPct}% Variant B, ${holdoutPct}% holdout sent after ${windowText}.`;
+    return `Split: ${names.map((name) => `${perVariantPct}% ${name}`).join(", ")}, ${holdoutPct}% ${holdoutClause}.`;
   }
 
-  const split = computeAbTestSplit(recipientCount, samplePercent, 2);
+  const split = computeAbTestSplit(recipientCount, samplePercent, variantCount);
 
   if (!split.valid) {
-    const minNeeded = minimumRecipientsForAbTest(samplePercent, 2);
+    const minNeeded = minimumRecipientsForAbTest(samplePercent, variantCount);
 
     return `At least ${formatCount(minNeeded)} recipients are needed for an A/B test (currently ${formatCount(recipientCount)}).`;
   }
 
-  return `Split: ${perVariantPct}% Variant A (${formatCount(split.perVariant)}), ${perVariantPct}% Variant B (${formatCount(split.perVariant)}), ${holdoutPct}% holdout (${formatCount(split.holdoutCount)}) sent after ${windowText}.`;
+  const holdoutNote = holdoutClause.replace(/^holdout\s+/u, "");
+
+  return `Split: ${names.map((name) => `${perVariantPct}% ${name} (${formatCount(split.perVariant)})`).join(", ")}, ${holdoutPct}% holdout (${formatCount(split.holdoutCount)}) — ${holdoutNote}.`;
 };
 
 const AB_SAMPLE_ITEMS = Object.fromEntries(
@@ -920,15 +944,19 @@ const AB_METRIC_ITEMS: Record<AbTestWinningMetric, string> = {
 const AbTestSection = ({
   draft,
   onChangeDraft,
+  onSeedVisualHtmlB,
   recipientCount,
   trackingBlocked,
+  visualHtmlA,
 }: {
   readonly draft: CampaignStudioDraft;
   readonly onChangeDraft: (
     updater: (current: CampaignStudioDraft) => CampaignStudioDraft
   ) => void;
+  readonly onSeedVisualHtmlB?: ((html: string) => void) | undefined;
   readonly recipientCount: number | undefined;
   readonly trackingBlocked: boolean;
+  readonly visualHtmlA: string;
 }) => {
   const clickConflict =
     draft.abEnabled &&
@@ -939,6 +967,8 @@ const AbTestSection = ({
     evaluationWindowHours: draft.abEvaluationWindowHours,
     recipientCount,
     samplePercent: draft.abSamplePercent,
+    variantCount: 2 + draft.abExtraVariants.length,
+    winningMetric: draft.abWinningMetric,
   });
 
   const handleToggleAb = (checked: boolean) => {
@@ -963,33 +993,22 @@ const AbTestSection = ({
   };
 
   const handleChangeAxis = (axis: AbTestAxis) => {
+    const shouldSeedVisual =
+      axis === "content" &&
+      draft.abAxis !== "content" &&
+      !hasAbVariantBContent(draft) &&
+      draft.format === "visual";
+
     onChangeDraft((current) => {
-      if (axis === "content" && current.abAxis !== "content") {
-        const needsSeedHtml =
-          current.abVariantBFormat === "html" &&
-          current.abVariantBHtml.trim() === "";
+      const switched = switchAbAxisDraft(current, axis, visualHtmlA);
 
-        const needsSeedMd =
-          current.abVariantBFormat === "markdown" &&
-          current.abVariantBMarkdown.trim() === "";
-
-        return {
-          ...current,
-          abAxis: axis,
-          abVariantBDocument:
-            current.format === "visual"
-              ? structuredClone(current.document)
-              : current.abVariantBDocument,
-          abVariantBFormat: current.format,
-          abVariantBHtml: needsSeedHtml ? current.html : current.abVariantBHtml,
-          abVariantBMarkdown: needsSeedMd
-            ? current.markdown
-            : current.abVariantBMarkdown,
-        };
-      }
-
-      return { ...current, abAxis: axis };
+      return switched.draft;
     });
+
+    if (shouldSeedVisual) {
+      const snapshot = visualHtmlA.trim() === "" ? draft.html : visualHtmlA;
+      onSeedVisualHtmlB?.(snapshot);
+    }
   };
 
   return (
@@ -1505,25 +1524,72 @@ const DeliverySection = ({
   );
 };
 
+const hasOtherOpenOverlay = (popup: HTMLElement | null) => {
+  if (typeof document === "undefined") {
+    return false;
+  }
+
+  for (const node of document.querySelectorAll<HTMLElement>(
+    '[role="dialog"], [role="alertdialog"], dialog[open]'
+  )) {
+    if (popup !== null && (node === popup || popup.contains(node))) {
+      continue;
+    }
+
+    if (
+      node.dataset.closed === undefined &&
+      node.dataset.endingStyle === undefined
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/** Blocks drawer dismissal when a sibling modal dialog or prevented Escape handled the press. */
+export const shouldBlockDrawerDismiss = ({
+  blockedByDialog,
+  details,
+  popup,
+}: {
+  readonly blockedByDialog: boolean;
+  readonly details: {
+    readonly event?: { readonly defaultPrevented?: boolean };
+    readonly reason: string;
+  };
+  readonly popup: HTMLElement | null;
+}) => {
+  const blockedByEscape =
+    details.reason === "escape-key" &&
+    (details.event?.defaultPrevented === true || hasOtherOpenOverlay(popup));
+
+  return blockedByDialog || blockedByEscape;
+};
+
 /**
  * Flush-right desktop (`480px`) / swipeable phone bottom sheet (`86dvh`) for
  * Campaign Studio audience, sender identity, and delivery controls. Layered at
  * `z-55`/`z-56` strictly below sibling `ActionDialog`s (`z-60`/`z-61`).
  */
 export const CampaignSettingsDrawer = ({
+  blockedByDialog = false,
   connections,
   draft,
   errors,
   lists,
   onChangeDraft,
   onOpenChange,
+  onSeedVisualHtmlB,
   open,
   organization,
   recipientCount,
   segments,
   trackingDomainRequired,
   triggerRef,
+  visualHtmlA = "",
 }: {
+  readonly blockedByDialog?: boolean;
   readonly connections: readonly ProviderConnection[];
   readonly draft: CampaignStudioDraft;
   readonly errors: StudioValidationErrors;
@@ -1532,12 +1598,14 @@ export const CampaignSettingsDrawer = ({
     updater: (current: CampaignStudioDraft) => CampaignStudioDraft
   ) => void;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onSeedVisualHtmlB?: ((html: string) => void) | undefined;
   readonly open: boolean;
   readonly organization: Organization;
   readonly recipientCount: ReturnType<typeof useRecipientCount>;
   readonly segments: readonly Segment[];
   readonly trackingDomainRequired: boolean;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly visualHtmlA?: string;
 }) => {
   const isDesktopMedia = useSyncExternalStore(
     subscribeToDesktop,
@@ -1554,9 +1622,40 @@ export const CampaignSettingsDrawer = ({
 
   const isDesktop = openedOnDesktop ?? isDesktopMedia;
 
+  const hasTargets = draft.listIds.length + draft.segmentIds.length > 0;
+
+  const countedRecipientCount =
+    hasTargets && !recipientCount.isPlaceholderData && !recipientCount.isError
+      ? recipientCount.data
+      : undefined;
+
+  const handleDrawerOpenChange = (
+    nextOpen: boolean,
+    details: {
+      readonly cancel: () => void;
+      readonly event?: { readonly defaultPrevented?: boolean };
+      readonly reason: string;
+    }
+  ) => {
+    if (
+      !nextOpen &&
+      shouldBlockDrawerDismiss({
+        blockedByDialog,
+        details,
+        popup: popupRef.current,
+      })
+    ) {
+      details.cancel();
+
+      return;
+    }
+
+    onOpenChange(nextOpen);
+  };
+
   return (
     <Drawer.Root
-      onOpenChange={onOpenChange}
+      onOpenChange={handleDrawerOpenChange}
       onOpenChangeComplete={(isOpen) => {
         if (!isOpen) {
           setOpenedOnDesktop(null);
@@ -1629,7 +1728,8 @@ export const CampaignSettingsDrawer = ({
               <AbTestSection
                 draft={draft}
                 onChangeDraft={onChangeDraft}
-                recipientCount={recipientCount.data}
+                onSeedVisualHtmlB={onSeedVisualHtmlB}
+                recipientCount={countedRecipientCount}
                 trackingBlocked={
                   trackingDomainRequired &&
                   !(
@@ -1637,6 +1737,7 @@ export const CampaignSettingsDrawer = ({
                     organization.trackingDomainVerifiedAt !== null
                   )
                 }
+                visualHtmlA={visualHtmlA}
               />
               <DeliverySection
                 connections={connections}
@@ -1645,7 +1746,7 @@ export const CampaignSettingsDrawer = ({
                 lists={lists}
                 onChangeDraft={onChangeDraft}
                 organization={organization}
-                recipientCount={recipientCount.data}
+                recipientCount={countedRecipientCount}
                 trackingDomainRequired={trackingDomainRequired}
               />
             </Drawer.Content>

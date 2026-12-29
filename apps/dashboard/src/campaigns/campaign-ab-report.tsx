@@ -108,16 +108,31 @@ const abSummarySubtitle = (campaign: Campaign, ab: CampaignAbReport) => {
 
     const holdoutLabel = `Holdout of ${formatCount(ab.holdout.total)} ${ab.holdout.total === 1 ? "contact" : "contacts"}`;
 
-    const deliveryClause =
-      ab.phase === "completed"
-        ? `${holdoutLabel} sent ${method}.`
-        : `${holdoutLabel} sending ${method}.`;
+    const deliveryClause = (() => {
+      if (ab.phase === "completed") {
+        return `${holdoutLabel} sent ${method}.`;
+      }
+
+      if (campaign.status === "cancelled") {
+        return `${holdoutLabel} cancelled before finishing.`;
+      }
+
+      if (campaign.status === "paused" || ab.phase === "halted") {
+        return `${holdoutLabel} paused until this campaign resumes.`;
+      }
+
+      return `${holdoutLabel} sending ${method}.`;
+    })();
 
     if (deltaPp > 0.05) {
       return `Variant ${ab.winnerVariantId} won by +${deltaPp.toFixed(1)} pp verified human CTR. ${deliveryClause}`;
     }
 
     return `Variant ${ab.winnerVariantId} selected ${method}. ${deliveryClause}`;
+  }
+
+  if (campaign.status === "cancelled") {
+    return `Testing ${ab.samplePercent}% of audience (${formatCount(testSent)} of ${formatCount(totalRecipients)} sent). Campaign cancelled before holdout was sent.`;
   }
 
   if (ab.phase === "halted") {
@@ -173,12 +188,26 @@ const VariantStatusCell = ({
   );
 };
 
-const HoldoutStatusCell = ({ ab }: { readonly ab: CampaignAbReport }) => {
+const HoldoutStatusCell = ({
+  ab,
+  campaignStatus,
+}: {
+  readonly ab: CampaignAbReport;
+  readonly campaignStatus: Campaign["status"];
+}) => {
   if (ab.winnerVariantId === null) {
+    let label = "Waiting";
+
+    if (campaignStatus === "cancelled") {
+      label = "Cancelled";
+    } else if (ab.phase === "halted") {
+      label = "Paused";
+    }
+
     return (
       <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
         <QuiltStatusBlock tone="slot" />
-        <span>{ab.phase === "halted" ? "Paused" : "Waiting"}</span>
+        <span>{label}</span>
       </span>
     );
   }
@@ -188,6 +217,15 @@ const HoldoutStatusCell = ({ ab }: { readonly ab: CampaignAbReport }) => {
       <span className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong">
         <QuiltStatusBlock tone="ok" />
         <span>Delivered</span>
+      </span>
+    );
+  }
+
+  if (campaignStatus === "cancelled") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
+        <QuiltStatusBlock tone="slot" />
+        <span>Cancelled</span>
       </span>
     );
   }
@@ -351,7 +389,12 @@ export const AbTestComparisonLedger = ({
   let holdoutSubtitle = `Delivered automatically after ${windowText} test window`;
 
   if (ab.winnerVariantId === null) {
-    holdoutSubtitle = `${formatCount(ab.holdout.total)} recipients waiting for winning variant`;
+    holdoutSubtitle =
+      campaign.status === "cancelled"
+        ? `${formatCount(ab.holdout.total)} recipients left unsent`
+        : `${formatCount(ab.holdout.total)} recipients waiting for winning variant`;
+  } else if (campaign.status === "cancelled" && ab.phase !== "completed") {
+    holdoutSubtitle = "Stopped before all holdout emails finished sending";
   } else if (ab.winnerSelectedBy === "manual") {
     holdoutSubtitle = "Delivered after manual winner selection";
   }
@@ -615,7 +658,7 @@ export const AbTestComparisonLedger = ({
                 >
                   Status
                 </span>
-                <HoldoutStatusCell ab={ab} />
+                <HoldoutStatusCell ab={ab} campaignStatus={campaign.status} />
               </Table.Cell>
             </Table.Row>
           </Table.Body>

@@ -31,7 +31,7 @@ import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 import { Route as AppAutomationsIndexRouteImport } from './routes/_app/automations/index'
 import { Route as AppAutomationsAutomationIdRouteImport } from './routes/_app/automations/$automationId'
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
-import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
+import { Route as AppCampaignsStudioRouteImport } from './routes/_app/campaigns/_studio'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
 import { Route as AppContactsContactIdRouteImport } from './routes/_app/contacts/$contactId'
 import { Route as AppContactsFieldsRouteImport } from './routes/_app/contacts/fields'
@@ -51,13 +51,14 @@ import { Route as AppTemplatesIndexRouteImport } from './routes/_app/templates/i
 import { Route as AppTemplatesTemplateIdRouteImport } from './routes/_app/templates/$templateId'
 import { Route as AppTemplatesNewRouteImport } from './routes/_app/templates/new'
 import { Route as AppCampaignsCampaignIdIndexRouteImport } from './routes/_app/campaigns/$campaignId/index'
-import { Route as AppCampaignsCampaignIdEditRouteImport } from './routes/_app/campaigns/$campaignId/edit'
+import { Route as AppCampaignsStudioNewRouteImport } from './routes/_app/campaigns/_studio/new'
 import { Route as AppListsListIdIndexRouteImport } from './routes/_app/lists/$listId/index'
 import { Route as AppListsListIdDoubleOptInRouteImport } from './routes/_app/lists/$listId/double-opt-in'
 import { Route as AppListsListIdSignupFormRouteImport } from './routes/_app/lists/$listId/signup-form'
 import { Route as AppProvidersProviderConnectionIdBouncesRouteImport } from './routes/_app/providers/$providerConnectionId/bounces'
 import { Route as AppProvidersProviderConnectionIdEditRouteImport } from './routes/_app/providers/$providerConnectionId/edit'
 import { Route as AppSettingsWebhooksWebhookIdRouteImport } from './routes/_app/settings/webhooks/$webhookId'
+import { Route as AppCampaignsStudioCampaignIdEditRouteImport } from './routes/_app/campaigns/_studio/$campaignId/edit'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -168,9 +169,9 @@ const AppCampaignsIndexRoute = AppCampaignsIndexRouteImport.update({
   path: '/campaigns/',
   getParentRoute: () => AppRoute,
 } as any)
-const AppCampaignsNewRoute = AppCampaignsNewRouteImport.update({
-  id: '/campaigns/new',
-  path: '/campaigns/new',
+const AppCampaignsStudioRoute = AppCampaignsStudioRouteImport.update({
+  id: '/campaigns/_studio',
+  path: '/campaigns',
   getParentRoute: () => AppRoute,
 } as any)
 const AppContactsIndexRoute = AppContactsIndexRouteImport.update({
@@ -271,12 +272,11 @@ const AppCampaignsCampaignIdIndexRoute =
     path: '/campaigns/$campaignId/',
     getParentRoute: () => AppRoute,
   } as any)
-const AppCampaignsCampaignIdEditRoute =
-  AppCampaignsCampaignIdEditRouteImport.update({
-    id: '/campaigns/$campaignId/edit',
-    path: '/campaigns/$campaignId/edit',
-    getParentRoute: () => AppRoute,
-  } as any)
+const AppCampaignsStudioNewRoute = AppCampaignsStudioNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => AppCampaignsStudioRoute,
+} as any)
 const AppListsListIdIndexRoute = AppListsListIdIndexRouteImport.update({
   id: '/lists/$listId/',
   path: '/lists/$listId/',
@@ -312,6 +312,12 @@ const AppSettingsWebhooksWebhookIdRoute =
     path: '/settings/webhooks/$webhookId',
     getParentRoute: () => AppRoute,
   } as any)
+const AppCampaignsStudioCampaignIdEditRoute =
+  AppCampaignsStudioCampaignIdEditRouteImport.update({
+    id: '/$campaignId/edit',
+    path: '/$campaignId/edit',
+    getParentRoute: () => AppCampaignsStudioRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -332,7 +338,7 @@ export interface FileRoutesByFullPath {
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
   '/automations/$automationId': typeof AppAutomationsAutomationIdRoute
-  '/campaigns/new': typeof AppCampaignsNewRoute
+  '/campaigns': typeof AppCampaignsStudioRouteWithChildren
   '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
@@ -353,7 +359,7 @@ export interface FileRoutesByFullPath {
   '/segments/': typeof AppSegmentsIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/templates/': typeof AppTemplatesIndexRoute
-  '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/campaigns/new': typeof AppCampaignsStudioNewRoute
   '/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -361,6 +367,7 @@ export interface FileRoutesByFullPath {
   '/settings/webhooks/$webhookId': typeof AppSettingsWebhooksWebhookIdRoute
   '/campaigns/$campaignId/': typeof AppCampaignsCampaignIdIndexRoute
   '/lists/$listId/': typeof AppListsListIdIndexRoute
+  '/campaigns/$campaignId/edit': typeof AppCampaignsStudioCampaignIdEditRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
@@ -381,7 +388,7 @@ export interface FileRoutesByTo {
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
   '/automations/$automationId': typeof AppAutomationsAutomationIdRoute
-  '/campaigns/new': typeof AppCampaignsNewRoute
+  '/campaigns': typeof AppCampaignsIndexRoute
   '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
@@ -394,7 +401,6 @@ export interface FileRoutesByTo {
   '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/templates/new': typeof AppTemplatesNewRoute
   '/automations': typeof AppAutomationsIndexRoute
-  '/campaigns': typeof AppCampaignsIndexRoute
   '/contacts': typeof AppContactsIndexRoute
   '/domains': typeof AppDomainsIndexRoute
   '/lists': typeof AppListsIndexRoute
@@ -402,7 +408,7 @@ export interface FileRoutesByTo {
   '/segments': typeof AppSegmentsIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/templates': typeof AppTemplatesIndexRoute
-  '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/campaigns/new': typeof AppCampaignsStudioNewRoute
   '/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -410,6 +416,7 @@ export interface FileRoutesByTo {
   '/settings/webhooks/$webhookId': typeof AppSettingsWebhooksWebhookIdRoute
   '/campaigns/$campaignId': typeof AppCampaignsCampaignIdIndexRoute
   '/lists/$listId': typeof AppListsListIdIndexRoute
+  '/campaigns/$campaignId/edit': typeof AppCampaignsStudioCampaignIdEditRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -433,7 +440,7 @@ export interface FileRoutesById {
   '/oauth/authorize': typeof OauthAuthorizeRoute
   '/_app/': typeof AppIndexRoute
   '/_app/automations/$automationId': typeof AppAutomationsAutomationIdRoute
-  '/_app/campaigns/new': typeof AppCampaignsNewRoute
+  '/_app/campaigns/_studio': typeof AppCampaignsStudioRouteWithChildren
   '/_app/contacts/$contactId': typeof AppContactsContactIdRoute
   '/_app/contacts/fields': typeof AppContactsFieldsRoute
   '/_app/contacts/import': typeof AppContactsImportRoute
@@ -454,7 +461,7 @@ export interface FileRoutesById {
   '/_app/segments/': typeof AppSegmentsIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/templates/': typeof AppTemplatesIndexRoute
-  '/_app/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/_app/campaigns/_studio/new': typeof AppCampaignsStudioNewRoute
   '/_app/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
   '/_app/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/_app/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -462,6 +469,7 @@ export interface FileRoutesById {
   '/_app/settings/webhooks/$webhookId': typeof AppSettingsWebhooksWebhookIdRoute
   '/_app/campaigns/$campaignId/': typeof AppCampaignsCampaignIdIndexRoute
   '/_app/lists/$listId/': typeof AppListsListIdIndexRoute
+  '/_app/campaigns/_studio/$campaignId/edit': typeof AppCampaignsStudioCampaignIdEditRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -484,7 +492,7 @@ export interface FileRouteTypes {
     | '/invitations/accept'
     | '/oauth/authorize'
     | '/automations/$automationId'
-    | '/campaigns/new'
+    | '/campaigns'
     | '/contacts/$contactId'
     | '/contacts/fields'
     | '/contacts/import'
@@ -505,7 +513,7 @@ export interface FileRouteTypes {
     | '/segments/'
     | '/settings/'
     | '/templates/'
-    | '/campaigns/$campaignId/edit'
+    | '/campaigns/new'
     | '/lists/$listId/double-opt-in'
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
@@ -513,6 +521,7 @@ export interface FileRouteTypes {
     | '/settings/webhooks/$webhookId'
     | '/campaigns/$campaignId/'
     | '/lists/$listId/'
+    | '/campaigns/$campaignId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -533,7 +542,7 @@ export interface FileRouteTypes {
     | '/invitations/accept'
     | '/oauth/authorize'
     | '/automations/$automationId'
-    | '/campaigns/new'
+    | '/campaigns'
     | '/contacts/$contactId'
     | '/contacts/fields'
     | '/contacts/import'
@@ -546,7 +555,6 @@ export interface FileRouteTypes {
     | '/templates/$templateId'
     | '/templates/new'
     | '/automations'
-    | '/campaigns'
     | '/contacts'
     | '/domains'
     | '/lists'
@@ -554,7 +562,7 @@ export interface FileRouteTypes {
     | '/segments'
     | '/settings'
     | '/templates'
-    | '/campaigns/$campaignId/edit'
+    | '/campaigns/new'
     | '/lists/$listId/double-opt-in'
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
@@ -562,6 +570,7 @@ export interface FileRouteTypes {
     | '/settings/webhooks/$webhookId'
     | '/campaigns/$campaignId'
     | '/lists/$listId'
+    | '/campaigns/$campaignId/edit'
   id:
     | '__root__'
     | '/_app'
@@ -584,7 +593,7 @@ export interface FileRouteTypes {
     | '/oauth/authorize'
     | '/_app/'
     | '/_app/automations/$automationId'
-    | '/_app/campaigns/new'
+    | '/_app/campaigns/_studio'
     | '/_app/contacts/$contactId'
     | '/_app/contacts/fields'
     | '/_app/contacts/import'
@@ -605,7 +614,7 @@ export interface FileRouteTypes {
     | '/_app/segments/'
     | '/_app/settings/'
     | '/_app/templates/'
-    | '/_app/campaigns/$campaignId/edit'
+    | '/_app/campaigns/_studio/new'
     | '/_app/lists/$listId/double-opt-in'
     | '/_app/lists/$listId/signup-form'
     | '/_app/providers/$providerConnectionId/bounces'
@@ -613,6 +622,7 @@ export interface FileRouteTypes {
     | '/_app/settings/webhooks/$webhookId'
     | '/_app/campaigns/$campaignId/'
     | '/_app/lists/$listId/'
+    | '/_app/campaigns/_studio/$campaignId/edit'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -778,11 +788,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCampaignsIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/campaigns/new': {
-      id: '/_app/campaigns/new'
-      path: '/campaigns/new'
-      fullPath: '/campaigns/new'
-      preLoaderRoute: typeof AppCampaignsNewRouteImport
+    '/_app/campaigns/_studio': {
+      id: '/_app/campaigns/_studio'
+      path: '/campaigns'
+      fullPath: '/campaigns'
+      preLoaderRoute: typeof AppCampaignsStudioRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/contacts/': {
@@ -918,12 +928,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCampaignsCampaignIdIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/campaigns/$campaignId/edit': {
-      id: '/_app/campaigns/$campaignId/edit'
-      path: '/campaigns/$campaignId/edit'
-      fullPath: '/campaigns/$campaignId/edit'
-      preLoaderRoute: typeof AppCampaignsCampaignIdEditRouteImport
-      parentRoute: typeof AppRoute
+    '/_app/campaigns/_studio/new': {
+      id: '/_app/campaigns/_studio/new'
+      path: '/new'
+      fullPath: '/campaigns/new'
+      preLoaderRoute: typeof AppCampaignsStudioNewRouteImport
+      parentRoute: typeof AppCampaignsStudioRoute
     }
     '/_app/lists/$listId/': {
       id: '/_app/lists/$listId/'
@@ -967,8 +977,28 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsWebhooksWebhookIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/campaigns/_studio/$campaignId/edit': {
+      id: '/_app/campaigns/_studio/$campaignId/edit'
+      path: '/$campaignId/edit'
+      fullPath: '/campaigns/$campaignId/edit'
+      preLoaderRoute: typeof AppCampaignsStudioCampaignIdEditRouteImport
+      parentRoute: typeof AppCampaignsStudioRoute
+    }
   }
 }
+
+interface AppCampaignsStudioRouteChildren {
+  AppCampaignsStudioNewRoute: typeof AppCampaignsStudioNewRoute
+  AppCampaignsStudioCampaignIdEditRoute: typeof AppCampaignsStudioCampaignIdEditRoute
+}
+
+const AppCampaignsStudioRouteChildren: AppCampaignsStudioRouteChildren = {
+  AppCampaignsStudioNewRoute: AppCampaignsStudioNewRoute,
+  AppCampaignsStudioCampaignIdEditRoute: AppCampaignsStudioCampaignIdEditRoute,
+}
+
+const AppCampaignsStudioRouteWithChildren =
+  AppCampaignsStudioRoute._addFileChildren(AppCampaignsStudioRouteChildren)
 
 interface AppRouteChildren {
   AppAccountRoute: typeof AppAccountRoute
@@ -980,7 +1010,7 @@ interface AppRouteChildren {
   AppTransactionalRoute: typeof AppTransactionalRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAutomationsAutomationIdRoute: typeof AppAutomationsAutomationIdRoute
-  AppCampaignsNewRoute: typeof AppCampaignsNewRoute
+  AppCampaignsStudioRoute: typeof AppCampaignsStudioRouteWithChildren
   AppContactsContactIdRoute: typeof AppContactsContactIdRoute
   AppContactsFieldsRoute: typeof AppContactsFieldsRoute
   AppContactsImportRoute: typeof AppContactsImportRoute
@@ -1001,7 +1031,6 @@ interface AppRouteChildren {
   AppSegmentsIndexRoute: typeof AppSegmentsIndexRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
   AppTemplatesIndexRoute: typeof AppTemplatesIndexRoute
-  AppCampaignsCampaignIdEditRoute: typeof AppCampaignsCampaignIdEditRoute
   AppListsListIdDoubleOptInRoute: typeof AppListsListIdDoubleOptInRoute
   AppListsListIdSignupFormRoute: typeof AppListsListIdSignupFormRoute
   AppProvidersProviderConnectionIdBouncesRoute: typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -1021,7 +1050,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppTransactionalRoute: AppTransactionalRoute,
   AppIndexRoute: AppIndexRoute,
   AppAutomationsAutomationIdRoute: AppAutomationsAutomationIdRoute,
-  AppCampaignsNewRoute: AppCampaignsNewRoute,
+  AppCampaignsStudioRoute: AppCampaignsStudioRouteWithChildren,
   AppContactsContactIdRoute: AppContactsContactIdRoute,
   AppContactsFieldsRoute: AppContactsFieldsRoute,
   AppContactsImportRoute: AppContactsImportRoute,
@@ -1042,7 +1071,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppSegmentsIndexRoute: AppSegmentsIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppTemplatesIndexRoute: AppTemplatesIndexRoute,
-  AppCampaignsCampaignIdEditRoute: AppCampaignsCampaignIdEditRoute,
   AppListsListIdDoubleOptInRoute: AppListsListIdDoubleOptInRoute,
   AppListsListIdSignupFormRoute: AppListsListIdSignupFormRoute,
   AppProvidersProviderConnectionIdBouncesRoute:

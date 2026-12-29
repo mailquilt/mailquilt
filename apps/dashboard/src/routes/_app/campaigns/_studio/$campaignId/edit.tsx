@@ -2,15 +2,15 @@ import { CampaignIdSchema } from "@repo/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
-import { NeedsOrganization } from "../../../../audience/needs-organization.tsx";
-import { EditCampaignPage } from "../../../../campaigns/campaign-form-pages.tsx";
-import { CAMPAIGNS_NEED_AN_ORGANIZATION } from "../../../../campaigns/campaign-search.ts";
-import { campaignQueryOptions } from "../../../../campaigns/campaigns-api.ts";
-import { Redirect } from "../../../../layout/redirect.tsx";
+import { NeedsOrganization } from "../../../../../audience/needs-organization.tsx";
+import { EditCampaignPage } from "../../../../../campaigns/campaign-form-pages.tsx";
+import { CAMPAIGNS_NEED_AN_ORGANIZATION } from "../../../../../campaigns/campaign-search.ts";
+import { campaignQueryOptions } from "../../../../../campaigns/campaigns-api.ts";
+import { Redirect } from "../../../../../layout/redirect.tsx";
 import {
   resolveCachedActiveOrganizationId,
   useOrganizations,
-} from "../../../../organizations/organizations.tsx";
+} from "../../../../../organizations/organizations.tsx";
 
 const isCampaignId = Schema.is(CampaignIdSchema);
 
@@ -40,7 +40,9 @@ const EditCampaign = () => {
   );
 };
 
-export const Route = createFileRoute("/_app/campaigns/$campaignId/edit")({
+export const Route = createFileRoute(
+  "/_app/campaigns/_studio/$campaignId/edit"
+)({
   component: EditCampaign,
   head: () => ({ meta: [{ title: "Edit draft – Mailquilt" }] }),
   loader: ({ context, params }) => {

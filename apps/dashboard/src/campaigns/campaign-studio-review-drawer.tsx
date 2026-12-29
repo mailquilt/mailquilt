@@ -20,7 +20,7 @@ import type {
   SendingDomain,
 } from "@repo/domain";
 import { Result, Schema } from "effect";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
@@ -34,15 +34,17 @@ import {
 } from "../layout/dialog-helpers.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
-import { CampaignPreflight, resolveTrialCap } from "./campaign-preflight.tsx";
+import {
+  CampaignPreflight,
+  resolveTrialCap,
+  worstVariantClipEstimate,
+} from "./campaign-preflight.tsx";
 import type { Problem } from "./campaign-preflight.tsx";
+import { shouldBlockDrawerDismiss } from "./campaign-studio-settings-drawer.tsx";
+import { formatAbHoldoutSummary } from "./campaign-studio-state.ts";
 import type { useRecipientCount } from "./campaigns-api.ts";
 import { useSendCampaignTest } from "./campaigns-api.ts";
-import {
-  EmailClipMeter,
-  estimateForOrganization,
-  formatClipKiB,
-} from "./email-clip-meter.tsx";
+import { EmailClipMeter, formatClipKiB } from "./email-clip-meter.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 
 const SHEET_MOTION = "mq-sheet-motion";
@@ -217,23 +219,26 @@ const reviewProblemOf = ({
 };
 
 const formatClipSizeSummary = (
-  clipEstimate: ReturnType<typeof estimateForOrganization> | null
+  worstClip: ReturnType<typeof worstVariantClipEstimate>
 ) => {
-  if (clipEstimate === null) {
+  if (worstClip === null) {
     return "—";
   }
 
-  const size = `~${formatClipKiB(clipEstimate.totalBytes)}`;
+  const size = `~${formatClipKiB(worstClip.estimate.totalBytes)}`;
 
-  if (clipEstimate.status === "ok") {
+  const prefix =
+    worstClip.variantId === null ? "" : `Variant ${worstClip.variantId} `;
+
+  if (worstClip.estimate.status === "ok") {
     return `${size} (within 102 KB Gmail limit)`;
   }
 
-  if (clipEstimate.status === "warning") {
-    return `${size} (near 102 KB Gmail limit)`;
+  if (worstClip.estimate.status === "warning") {
+    return `${size} (${prefix}near 102 KB Gmail limit)`;
   }
 
-  return `${size} (clips in Gmail)`;
+  return `${size} (${prefix}clips in Gmail)`;
 };
 
 const formatFromSummary = (campaign: Campaign | null) => {
@@ -497,9 +502,16 @@ const AbTestReviewSummaryRows = ({
   readonly ab: CampaignAbTest;
   readonly counted: number | undefined;
 }) => {
-  const windowText = `${ab.evaluationWindowHours} ${ab.evaluationWindowHours === 1 ? "hour" : "hours"}`;
+  const holdoutClause = formatAbHoldoutSummary({
+    evaluationWindowHours: ab.evaluationWindowHours,
+    winningMetric: ab.winningMetric,
+  });
 
-  let splitLabel = `${Math.round(ab.samplePercent / 2)}% Variant A, ${Math.round(ab.samplePercent / 2)}% Variant B, ${100 - ab.samplePercent}% holdout sent after ${windowText}`;
+  const variantLabels = ab.variants.map((variant) => `Variant ${variant.id}`);
+  const perVariantPct = Math.round(ab.samplePercent / ab.variants.length);
+  const holdoutPct = 100 - ab.samplePercent;
+
+  let splitLabel = `${variantLabels.map((label) => `${perVariantPct}% ${label}`).join(", ")}, ${holdoutPct}% ${holdoutClause}`;
 
   if (counted !== undefined) {
     const split = computeAbTestSplit(
@@ -509,18 +521,19 @@ const AbTestReviewSummaryRows = ({
     );
 
     if (split.valid) {
-      splitLabel = `${formatCount(split.perVariant)} Variant A, ${formatCount(split.perVariant)} Variant B, ${formatCount(split.holdoutCount)} holdout sent after ${windowText}`;
+      splitLabel = `${variantLabels.map((label) => `${formatCount(split.perVariant)} ${label}`).join(", ")}, ${formatCount(split.holdoutCount)} ${holdoutClause}`;
     }
   }
+
+  const axisLabel =
+    ab.axis === "subject_preheader" ? "Subject & preheader" : "Email content";
 
   return (
     <>
       <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
         <dt className="text-kumo-subtle">A/B test</dt>
         <dd className="break-words text-kumo-strong">
-          {ab.axis === "subject_preheader"
-            ? "Subject & preheader (Variant A vs. Variant B)"
-            : "Email content (Variant A vs. Variant B)"}
+          {`${axisLabel} (${variantLabels.join(" vs. ")})`}
         </dd>
       </div>
       <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
@@ -597,6 +610,187 @@ const ReviewSummaryList = ({
   </dl>
 );
 
+const ReviewDrawerStatusBanners = ({
+  isGone,
+  problem,
+}: {
+  readonly isGone: boolean;
+  readonly problem: Problem | undefined;
+}) => {
+  if (isGone) {
+    return (
+      <Banner
+        description="It can’t be sent or scheduled because it no longer exists."
+        role="alert"
+        title="This campaign was deleted"
+        variant="error"
+      />
+    );
+  }
+
+  if (problem === "already") {
+    return (
+      <Banner
+        description="It was scheduled, sent, or cancelled outside this editor."
+        role="alert"
+        title="This campaign can’t be sent again"
+        variant="error"
+      />
+    );
+  }
+
+  return null;
+};
+
+const ReviewDrawerFooter = ({
+  canDeliver,
+  isAbTest,
+  onOpenSchedule,
+  onOpenSend,
+  scheduleButtonRef,
+  sendButtonRef,
+}: {
+  readonly canDeliver: boolean;
+  readonly isAbTest: boolean;
+  readonly onOpenSchedule: () => void;
+  readonly onOpenSend: () => void;
+  readonly scheduleButtonRef?: React.RefObject<HTMLButtonElement | null>;
+  readonly sendButtonRef?: React.RefObject<HTMLButtonElement | null>;
+}) => (
+  <div className="flex shrink-0 items-center justify-end gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-sm:flex-col-reverse max-sm:items-stretch max-sm:px-4 max-sm:pt-3 max-sm:pb-sheet-bottom">
+    <Button
+      className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+      disabled={!canDeliver}
+      onClick={onOpenSchedule}
+      ref={scheduleButtonRef}
+      type="button"
+      variant="secondary"
+    >
+      Schedule
+    </Button>
+    <Button
+      className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+      disabled={!canDeliver}
+      onClick={onOpenSend}
+      ref={sendButtonRef}
+      type="button"
+      variant="primary"
+    >
+      {isAbTest ? "Start A/B test" : "Send now"}
+    </Button>
+  </div>
+);
+
+const computeReviewDrawerDerived = ({
+  billing,
+  campaign,
+  connections,
+  domains,
+  lists,
+  organization,
+  publicPagesOrigin,
+  recipientCount,
+  refusal,
+  savingBeforeReview,
+  segments,
+  trackingDomainRequired,
+}: {
+  readonly billing: OrganizationBilling | undefined;
+  readonly campaign: Campaign | null;
+  readonly connections: readonly ProviderConnection[];
+  readonly domains: readonly SendingDomain[];
+  readonly lists: readonly List[];
+  readonly organization: Organization;
+  readonly publicPagesOrigin: string | null | undefined;
+  readonly recipientCount: ReturnType<typeof useRecipientCount>;
+  readonly refusal: SendRefusal | undefined;
+  readonly savingBeforeReview: boolean;
+  readonly segments: readonly Segment[];
+  readonly trackingDomainRequired: boolean;
+}) => {
+  const connection =
+    campaign === null
+      ? undefined
+      : connections.find((item) => item.id === campaign.providerConnectionId);
+
+  const transactionalDefault = connections.find(
+    (item) => item.defaultForTransactional
+  );
+
+  const fromEmail = campaign?.from?.email;
+
+  const domain =
+    fromEmail === undefined
+      ? undefined
+      : domains.find((item) => item.domain === domainOf(fromEmail));
+
+  const trialCap = resolveTrialCap(billing);
+
+  const counted =
+    recipientCount.isPlaceholderData || recipientCount.isError
+      ? undefined
+      : recipientCount.data;
+
+  const problem: Problem | undefined =
+    campaign === null
+      ? undefined
+      : reviewProblemOf({
+          campaign,
+          connection,
+          counted,
+          domain,
+          organization,
+          refusal,
+          trackingDomainRequired,
+          trialCap,
+        });
+
+  const isGone = refusal === "gone";
+
+  const worstClip =
+    campaign === null
+      ? null
+      : worstVariantClipEstimate({
+          campaign,
+          organization,
+          publicPagesOrigin,
+        });
+
+  return {
+    audienceSummary: formatAudienceSummary({
+      campaign,
+      counted,
+      lists,
+      segments,
+    }),
+    canDeliver:
+      campaign !== null &&
+      !savingBeforeReview &&
+      problem === undefined &&
+      !isGone,
+    canSendTest:
+      !isGone &&
+      canSendReviewTest({
+        campaign,
+        connection,
+        domain,
+        organization,
+        savingBeforeReview,
+      }),
+    connection,
+    counted,
+    deliveryParts: formatDeliveryParts(campaign, connection),
+    domain,
+    fromSummary: formatFromSummary(campaign),
+    isGone,
+    problem,
+    sizeSummary: formatClipSizeSummary(worstClip),
+    transactionalDefault,
+    trialCap,
+    worstClip,
+  };
+};
+
 /**
  * Flush-right desktop (`480px`) / swipeable phone bottom sheet (`86dvh`) for
  * reviewing a Campaign draft before sending or scheduling: summary list,
@@ -605,6 +799,7 @@ const ReviewSummaryList = ({
  */
 export const CampaignReviewDrawer = ({
   billing,
+  blockedByDialog = false,
   campaign,
   connections,
   domains,
@@ -619,11 +814,14 @@ export const CampaignReviewDrawer = ({
   recipientCount,
   refusal,
   savingBeforeReview,
+  scheduleButtonRef,
   segments,
+  sendButtonRef,
   trackingDomainRequired,
   triggerRef,
 }: {
   readonly billing: OrganizationBilling | undefined;
+  readonly blockedByDialog?: boolean;
   readonly campaign: Campaign | null;
   readonly connections: readonly ProviderConnection[];
   readonly domains: readonly SendingDomain[];
@@ -638,7 +836,9 @@ export const CampaignReviewDrawer = ({
   readonly recipientCount: ReturnType<typeof useRecipientCount>;
   readonly refusal: SendRefusal | undefined;
   readonly savingBeforeReview: boolean;
+  readonly scheduleButtonRef?: React.RefObject<HTMLButtonElement | null>;
   readonly segments: readonly Segment[];
+  readonly sendButtonRef?: React.RefObject<HTMLButtonElement | null>;
   readonly trackingDomainRequired: boolean;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
@@ -657,96 +857,63 @@ export const CampaignReviewDrawer = ({
 
   const isDesktop = openedOnDesktop ?? isDesktopMedia;
 
-  const connection = useMemo(
-    () =>
-      campaign === null
-        ? undefined
-        : connections.find((item) => item.id === campaign.providerConnectionId),
-    [campaign, connections]
-  );
+  const {
+    audienceSummary,
+    canDeliver,
+    canSendTest,
+    connection,
+    counted,
+    deliveryParts,
+    domain,
+    fromSummary,
+    isGone,
+    problem,
+    sizeSummary,
+    transactionalDefault,
+    trialCap,
+    worstClip,
+  } = computeReviewDrawerDerived({
+    billing,
+    campaign,
+    connections,
+    domains,
+    lists,
+    organization,
+    publicPagesOrigin,
+    recipientCount,
+    refusal,
+    savingBeforeReview,
+    segments,
+    trackingDomainRequired,
+  });
 
-  const transactionalDefault = useMemo(
-    () => connections.find((item) => item.defaultForTransactional),
-    [connections]
-  );
+  const handleDrawerOpenChange = (
+    nextOpen: boolean,
+    details: {
+      readonly cancel: () => void;
+      readonly event?: { readonly defaultPrevented?: boolean };
+      readonly reason: string;
+    }
+  ) => {
+    if (
+      !nextOpen &&
+      shouldBlockDrawerDismiss({
+        blockedByDialog,
+        details,
+        popup: popupRef.current,
+      })
+    ) {
+      details.cancel();
 
-  const domain = useMemo(() => {
-    const fromEmail = campaign?.from?.email;
-
-    if (fromEmail === undefined) {
       return;
     }
 
-    const name = domainOf(fromEmail);
-
-    return domains.find((item) => item.domain === name);
-  }, [campaign, domains]);
-
-  const trialCap = resolveTrialCap(billing);
-
-  const counted =
-    recipientCount.isPlaceholderData || recipientCount.isError
-      ? undefined
-      : recipientCount.data;
-
-  const problem =
-    campaign === null
-      ? undefined
-      : reviewProblemOf({
-          campaign,
-          connection,
-          counted,
-          domain,
-          organization,
-          refusal,
-          trackingDomainRequired,
-          trialCap,
-        });
-
-  const clipEstimate = useMemo(
-    () =>
-      campaign === null || campaign.html.trim() === ""
-        ? null
-        : estimateForOrganization({
-            html: campaign.html,
-            organization,
-            preheader: campaign.preheader,
-            publicPagesOrigin,
-            targetKind: "campaign",
-            trackClicks: campaign.trackClicks,
-            trackOpens: campaign.trackOpens,
-          }),
-    [campaign, organization, publicPagesOrigin]
-  );
-
-  const audienceSummary = useMemo(
-    () => formatAudienceSummary({ campaign, counted, lists, segments }),
-    [campaign, counted, lists, segments]
-  );
-
-  const fromSummary = useMemo(() => formatFromSummary(campaign), [campaign]);
-
-  const deliveryParts = useMemo(
-    () => formatDeliveryParts(campaign, connection),
-    [campaign, connection]
-  );
-
-  const canDeliver =
-    campaign !== null && !savingBeforeReview && problem === undefined;
-
-  const canSendTest = canSendReviewTest({
-    campaign,
-    connection,
-    domain,
-    organization,
-    savingBeforeReview,
-  });
-
-  const sizeSummary = formatClipSizeSummary(clipEstimate);
+    onOpenChange(nextOpen);
+  };
 
   return (
     <Drawer.Root
-      onOpenChange={onOpenChange}
+      onOpenChange={handleDrawerOpenChange}
       onOpenChangeComplete={(isOpen) => {
         if (!isOpen) {
           setOpenedOnDesktop(null);
@@ -809,6 +976,11 @@ export const CampaignReviewDrawer = ({
                 />
               ) : (
                 <>
+                  <ReviewDrawerStatusBanners
+                    isGone={isGone}
+                    problem={problem}
+                  />
+
                   <ReviewSummaryList
                     audienceSummary={audienceSummary}
                     campaign={campaign}
@@ -819,40 +991,43 @@ export const CampaignReviewDrawer = ({
                     sizeSummary={sizeSummary}
                   />
 
-                  {clipEstimate !== null && clipEstimate.status !== "ok" ? (
+                  {worstClip !== null && worstClip.estimate.status !== "ok" ? (
                     <EmailClipMeter
-                      html={campaign.html}
+                      html={worstClip.html}
                       organization={organization}
-                      preheader={campaign.preheader}
+                      preheader={worstClip.preheader}
                       publicPagesOrigin={publicPagesOrigin}
                       trackClicks={campaign.trackClicks}
                       trackOpens={campaign.trackOpens}
                     />
                   ) : null}
 
-                  <CampaignPreflight
-                    campaign={campaign}
-                    connection={connection}
-                    connectionsCount={connections.length}
-                    count={recipientCount}
-                    counted={counted}
-                    defaultExpanded
-                    domain={domain}
-                    editHref={`/campaigns/${campaign.id}/edit`}
-                    lists={lists}
-                    onOpenSettings={() => {
-                      onOpenChange(false);
-                      onOpenSettings();
-                    }}
-                    organization={organization}
-                    problem={problem}
-                    publicPagesOrigin={publicPagesOrigin}
-                    refusal={refusal}
-                    segments={segments}
-                    trackingDomainRequired={trackingDomainRequired}
-                    transactionalDefault={transactionalDefault}
-                    trialCap={trialCap}
-                  />
+                  {isGone ? null : (
+                    <CampaignPreflight
+                      campaign={campaign}
+                      connection={connection}
+                      connectionsCount={connections.length}
+                      count={recipientCount}
+                      counted={counted}
+                      defaultExpanded
+                      domain={domain}
+                      editHref={`/campaigns/${campaign.id}/edit`}
+                      lists={lists}
+                      onEditEmail={() => onOpenChange(false)}
+                      onOpenSettings={() => {
+                        onOpenChange(false);
+                        onOpenSettings();
+                      }}
+                      organization={organization}
+                      problem={problem}
+                      publicPagesOrigin={publicPagesOrigin}
+                      refusal={refusal}
+                      segments={segments}
+                      trackingDomainRequired={trackingDomainRequired}
+                      transactionalDefault={transactionalDefault}
+                      trialCap={trialCap}
+                    />
+                  )}
 
                   <InlineTestSend
                     campaign={campaign}
@@ -863,28 +1038,16 @@ export const CampaignReviewDrawer = ({
               )}
             </Drawer.Content>
 
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-sm:flex-col-reverse max-sm:items-stretch max-sm:px-4 max-sm:pt-3 max-sm:pb-sheet-bottom">
-              <Button
-                className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-                disabled={!canDeliver}
-                onClick={onOpenSchedule}
-                type="button"
-                variant="secondary"
-              >
-                Schedule
-              </Button>
-              <Button
-                className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-                disabled={!canDeliver}
-                onClick={onOpenSend}
-                type="button"
-                variant="primary"
-              >
-                {campaign?.abTest !== null && campaign?.abTest !== undefined
-                  ? "Start A/B test"
-                  : "Send now"}
-              </Button>
-            </div>
+            <ReviewDrawerFooter
+              canDeliver={canDeliver}
+              isAbTest={
+                campaign?.abTest !== null && campaign?.abTest !== undefined
+              }
+              onOpenSchedule={onOpenSchedule}
+              onOpenSend={onOpenSend}
+              scheduleButtonRef={scheduleButtonRef}
+              sendButtonRef={sendButtonRef}
+            />
           </Drawer.Popup>
         </Drawer.Viewport>
       </Drawer.Portal>

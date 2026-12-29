@@ -313,11 +313,13 @@ const useStarterDraft = (organization: Organization, enabled: boolean) => {
 
 /** Opens Campaign Studio directly for a new Campaign (even with 0 lists or 0 providers). */
 export const NewCampaignPage = ({
+  onDraftCreated,
   organization,
   segmentId,
   starter = false,
   templateId,
 }: {
+  onDraftCreated?: (campaignId: CampaignId) => void;
   organization: Organization;
   segmentId?: SegmentId | undefined;
   starter?: boolean;
@@ -404,6 +406,7 @@ export const NewCampaignPage = ({
       initialSegmentId={selectedSegment?.id}
       key={`${templateId ?? (starter ? "starter" : "blank")}:${segmentId ?? ""}`}
       lists={choices.lists}
+      onDraftCreated={onDraftCreated}
       onRefetchDeleted={choices.handleRefetchDeleted}
       organization={organization}
       segments={choices.segments}

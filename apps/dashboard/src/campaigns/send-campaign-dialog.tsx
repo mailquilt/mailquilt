@@ -29,6 +29,7 @@ import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { AudienceLines } from "./campaign-lists.tsx";
+import { formatAbVariantList } from "./campaign-studio-state.ts";
 import { useSendCampaign } from "./campaigns-api.ts";
 
 /** Why the API wouldn't send it; each changes what the Campaign's page shows. */
@@ -158,7 +159,11 @@ const sendDialogDescription = ({
             ? `waits ${windowText}, then automatically sends the winner by verified human clicks to the remaining ${formatCount(split.holdoutCount)}`
             : `waits for you to pick a winner before sending to the remaining ${formatCount(split.holdoutCount)}`;
 
-        return `Mailquilt sends ${formatCount(split.perVariant)} Variant A and ${formatCount(split.perVariant)} Variant B emails through ${connectionName}, ${winnerClause}.`;
+        const variantList = formatAbVariantList(
+          abTest.variants.map((variant) => variant.id)
+        );
+
+        return `Mailquilt sends ${formatCount(split.perVariant)} ${variantList} emails through ${connectionName}, ${winnerClause}.`;
       }
     }
 

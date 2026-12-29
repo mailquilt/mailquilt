@@ -24,6 +24,7 @@ import {
 import type {
   AbTestAxis,
   AbTestWinningMetric,
+  AbVariantId,
   Campaign,
   CampaignAbTestInput,
   CampaignFormat,
@@ -46,6 +47,11 @@ import {
   WARMUP_INTERVAL_DEFAULT_HOURS,
   WARMUP_INTERVAL_ERROR,
 } from "./warmup-ramp-fields.tsx";
+
+type CampaignAbVariant = NonNullable<Campaign["abTest"]>["variants"][number];
+
+type CampaignAbVariantInputItem =
+  (typeof CampaignAbTestInput.Type)["variants"][number];
 
 const decodeMailAddress = Schema.decodeUnknownResult(MailAddress);
 const decodeSenderName = Schema.decodeUnknownResult(SenderNameInput);
@@ -71,6 +77,7 @@ export interface CampaignStudioDraft {
   readonly abAxis: AbTestAxis;
   readonly abEnabled: boolean;
   readonly abEvaluationWindowHours: number;
+  readonly abExtraVariants: readonly CampaignAbVariant[];
   readonly abSamplePercent: number;
   readonly abVariantBDocument: BlocksDocument;
   readonly abVariantBFormat: CampaignFormat;
@@ -200,24 +207,37 @@ const initialAbVariantBFields = (
       ? loadedVariantBDoc.document
       : createEmail(),
     abVariantBFormat: variantB?.format ?? campaign.format,
-    abVariantBHtml: variantB?.html ?? campaign.html,
-    abVariantBMarkdown: variantB?.markdown ?? campaign.markdown ?? "",
+    abVariantBHtml: variantB?.html ?? "",
+    abVariantBMarkdown: variantB?.markdown ?? "",
     abVariantBPreheader: variantB?.preheader ?? "",
     abVariantBSubject: variantB?.subject ?? "",
+    variantBDocumentOk: loadedVariantBDoc.ok,
   };
 };
 
 const initialAbFromCampaign = (campaign: Campaign) => {
   const ab = campaign.abTest;
 
+  const { variantBDocumentOk, ...variantBFields } = initialAbVariantBFields(
+    campaign,
+    ab
+  );
+
   return {
-    ...initialAbVariantBFields(campaign, ab),
-    abAxis: ab?.axis ?? ("subject_preheader" as const),
-    abEnabled: ab !== null,
-    abEvaluationWindowHours:
-      ab?.evaluationWindowHours ?? AB_TEST_DEFAULT_EVALUATION_HOURS,
-    abSamplePercent: ab?.samplePercent ?? AB_TEST_DEFAULT_SAMPLE_PERCENT,
-    abWinningMetric: ab?.winningMetric ?? ("verified_human_ctr" as const),
+    fields: {
+      ...variantBFields,
+      abAxis: ab?.axis ?? ("subject_preheader" as const),
+      abEnabled: ab !== null,
+      abEvaluationWindowHours:
+        ab?.evaluationWindowHours ?? AB_TEST_DEFAULT_EVALUATION_HOURS,
+      abExtraVariants:
+        ab?.variants.filter(
+          (variant) => variant.id !== "A" && variant.id !== "B"
+        ) ?? [],
+      abSamplePercent: ab?.samplePercent ?? AB_TEST_DEFAULT_SAMPLE_PERCENT,
+      abWinningMetric: ab?.winningMetric ?? ("verified_human_ctr" as const),
+    },
+    variantBDocumentOk,
   };
 };
 
@@ -227,10 +247,14 @@ const initialDraftFromCampaign = (campaign: Campaign) => {
     campaign.format === "visual"
   );
 
+  const abInitial = initialAbFromCampaign(campaign);
+
   return {
-    documentOk: loadedDoc.ok,
+    documentOk: loadedDoc.ok && abInitial.variantBDocumentOk,
+    documentOkVariantA: loadedDoc.ok,
+    documentOkVariantB: abInitial.variantBDocumentOk,
     draft: {
-      ...initialAbFromCampaign(campaign),
+      ...abInitial.fields,
       ...initialUtmFromCampaign(campaign.utmConfig),
       ...initialWarmupFromCampaign(campaign.warmupRamp),
       document: loadedDoc.ok ? loadedDoc.document : createEmail(),
@@ -373,15 +397,18 @@ export const initialCampaignStudioDraft = ({
 
   return {
     documentOk: true,
+    documentOkVariantA: true,
+    documentOkVariantB: true,
     draft: {
       abAxis: "subject_preheader",
       abEnabled: false,
       abEvaluationWindowHours: AB_TEST_DEFAULT_EVALUATION_HOURS,
+      abExtraVariants: [],
       abSamplePercent: AB_TEST_DEFAULT_SAMPLE_PERCENT,
       abVariantBDocument: createEmail(),
       abVariantBFormat: content.format,
-      abVariantBHtml: content.html,
-      abVariantBMarkdown: content.markdown,
+      abVariantBHtml: "",
+      abVariantBMarkdown: "",
       abVariantBPreheader: "",
       abVariantBSubject: "",
       abWinningMetric: "verified_human_ctr",
@@ -422,6 +449,7 @@ const studioDraftSnapshot = (draft: CampaignStudioDraft) =>
     abAxis: draft.abAxis,
     abEnabled: draft.abEnabled,
     abEvaluationWindowHours: draft.abEvaluationWindowHours,
+    abExtraVariants: draft.abExtraVariants,
     abSamplePercent: draft.abSamplePercent,
     abVariantBDocument:
       draft.abEnabled &&
@@ -494,6 +522,186 @@ export const hasVisualDocumentContent = (document: BlocksDocument) => {
   }
 
   return false;
+};
+
+const formatAbWindowHours = (hours: number) =>
+  `${hours} ${hours === 1 ? "hour" : "hours"}`;
+
+/** Formats holdout delivery copy exhaustively from `winningMetric`. */
+export const formatAbHoldoutSummary = ({
+  evaluationWindowHours,
+  short = false,
+  winningMetric,
+}: {
+  readonly evaluationWindowHours: number;
+  readonly short?: boolean;
+  readonly winningMetric: AbTestWinningMetric;
+}) => {
+  switch (winningMetric) {
+    case "manual": {
+      return short
+        ? "holdout until winner picked"
+        : "holdout waits until you pick a winner";
+    }
+
+    case "verified_human_ctr": {
+      return short
+        ? `holdout after ${formatAbWindowHours(evaluationWindowHours)}`
+        : `holdout sent after ${formatAbWindowHours(evaluationWindowHours)}`;
+    }
+
+    default: {
+      const exhaustive: never = winningMetric;
+
+      return exhaustive;
+    }
+  }
+};
+
+/** Joins A/B variant identifiers into plain English (e.g. `Variant A and Variant B`). */
+export const formatAbVariantList = (variantIds: readonly AbVariantId[]) => {
+  const labels = variantIds.map((id) => `Variant ${id}`);
+
+  if (labels.length <= 1) {
+    return labels[0] ?? "";
+  }
+
+  if (labels.length === 2) {
+    return `${labels[0]} and ${labels[1]}`;
+  }
+
+  const head = labels.slice(0, -1).join(", ");
+
+  return `${head}, and ${labels.at(-1)}`;
+};
+
+/** Returns whether Variant B already holds authored content in its active format. */
+export const hasAbVariantBContent = (draft: CampaignStudioDraft) => {
+  if (draft.abVariantBFormat === "visual") {
+    return hasVisualDocumentContent(draft.abVariantBDocument);
+  }
+
+  if (draft.abVariantBFormat === "markdown") {
+    return draft.abVariantBMarkdown.trim() !== "";
+  }
+
+  return draft.abVariantBHtml.trim() !== "";
+};
+
+/**
+ * Transitions the A/B test axis while preserving any authored Variant B body.
+ * When switching to `"content"` without existing Variant B content, seeds
+ * Variant B from Variant A's current format (`current.format`) and snapshots
+ * Variant A's exported visual HTML into `abVariantBHtml` so the two stay aligned.
+ */
+export const switchAbAxisDraft = (
+  current: CampaignStudioDraft,
+  axis: AbTestAxis,
+  currentVisualHtmlA = ""
+) => {
+  if (axis !== "content" || current.abAxis === "content") {
+    return { draft: { ...current, abAxis: axis }, seededVisualHtmlB: null };
+  }
+
+  if (hasAbVariantBContent(current)) {
+    return { draft: { ...current, abAxis: axis }, seededVisualHtmlB: null };
+  }
+
+  if (current.format === "visual") {
+    const snapshotHtml =
+      currentVisualHtmlA.trim() === "" ? current.html : currentVisualHtmlA;
+
+    return {
+      draft: {
+        ...current,
+        abAxis: axis,
+        abVariantBDocument: structuredClone(current.document),
+        abVariantBFormat: "visual" as const,
+        abVariantBHtml: snapshotHtml,
+        abVariantBMarkdown: "",
+      },
+      seededVisualHtmlB: snapshotHtml,
+    };
+  }
+
+  if (current.format === "markdown") {
+    return {
+      draft: {
+        ...current,
+        abAxis: axis,
+        abVariantBFormat: "markdown" as const,
+        abVariantBHtml: current.html,
+        abVariantBMarkdown: current.markdown,
+      },
+      seededVisualHtmlB: null,
+    };
+  }
+
+  return {
+    draft: {
+      ...current,
+      abAxis: axis,
+      abVariantBFormat: "html" as const,
+      abVariantBHtml: current.html,
+      abVariantBMarkdown: "",
+    },
+    seededVisualHtmlB: null,
+  };
+};
+
+const encodeExtraVariantInput = (
+  variant: CampaignAbVariant,
+  axis: AbTestAxis,
+  fallbackFields: {
+    readonly document: typeof TemplateDocument.Type | null;
+    readonly format: CampaignFormat;
+    readonly html: string;
+    readonly markdown: string | null;
+  }
+) => {
+  if (axis === "subject_preheader") {
+    return {
+      id: variant.id,
+      preheader: variant.preheader,
+      subject: variant.subject,
+    } satisfies CampaignAbVariantInputItem;
+  }
+
+  const format = variant.format ?? fallbackFields.format;
+
+  if (format === "visual") {
+    return {
+      document: variant.document ?? fallbackFields.document,
+      format: "visual",
+      html: variant.html ?? fallbackFields.html,
+      id: variant.id,
+      markdown: null,
+      preheader: variant.preheader,
+      subject: variant.subject,
+    } satisfies CampaignAbVariantInputItem;
+  }
+
+  if (format === "markdown") {
+    return {
+      document: null,
+      format: "markdown",
+      html: variant.html ?? fallbackFields.html,
+      id: variant.id,
+      markdown: variant.markdown ?? fallbackFields.markdown,
+      preheader: variant.preheader,
+      subject: variant.subject,
+    } satisfies CampaignAbVariantInputItem;
+  }
+
+  return {
+    document: null,
+    format: "html",
+    html: variant.html ?? fallbackFields.html,
+    id: variant.id,
+    markdown: null,
+    preheader: variant.preheader,
+    subject: variant.subject,
+  } satisfies CampaignAbVariantInputItem;
 };
 
 /** Checks equality between two `CampaignStudioDraft` states. */
@@ -977,6 +1185,13 @@ export const buildStudioCampaignPayload = ({
             preheader: trimmedPreheaderB === "" ? null : trimmedPreheaderB,
             subject: draft.abVariantBSubject.trim(),
           },
+          ...draft.abExtraVariants.map((variant) =>
+            encodeExtraVariantInput(
+              variant,
+              "subject_preheader",
+              formatResult.fields
+            )
+          ),
         ],
         winningMetric: draft.abWinningMetric,
       };
@@ -986,7 +1201,7 @@ export const buildStudioCampaignPayload = ({
         organization,
         renderedVisualHtmlB:
           renderedVisualHtmlB.trim() === ""
-            ? draft.abVariantBHtml || formatResult.fields.html
+            ? draft.abVariantBHtml
             : renderedVisualHtmlB,
       });
 
@@ -1011,6 +1226,9 @@ export const buildStudioCampaignPayload = ({
             preheader: trimmedPreheaderB === "" ? null : trimmedPreheaderB,
             subject: draft.abVariantBSubject.trim(),
           },
+          ...draft.abExtraVariants.map((variant) =>
+            encodeExtraVariantInput(variant, "content", formatResult.fields)
+          ),
         ],
         winningMetric: draft.abWinningMetric,
       };

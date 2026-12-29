@@ -1,8 +1,11 @@
+import { createEmail, richText } from "@mailquilt/core";
 import {
+  Campaign,
   CampaignNotDraft,
   CampaignNotFound,
   isFeedbackCapableConnection,
   ListNotFound,
+  Organization,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
   ProviderConnectionSchema,
@@ -18,6 +21,7 @@ import {
   buildBillingAccount,
   buildBillingUsage,
 } from "../billing/test-billing.ts";
+import { ACME } from "../organizations/test-organizations.tsx";
 import { isSesSandboxConnection } from "../providers/ses-sandbox.ts";
 import { saveFailureMessage } from "./campaign-form-pages.tsx";
 import { resolveTrialCap } from "./campaign-preflight.tsx";
@@ -26,6 +30,17 @@ import {
   proportionalBarSharesOf,
   untrackedFeedbackNoticeOf,
 } from "./campaign-report.tsx";
+import {
+  buildStudioCampaignPayload,
+  formatAbHoldoutSummary,
+  formatAbVariantList,
+  initialCampaignStudioDraft,
+  switchAbAxisDraft,
+} from "./campaign-studio-state.ts";
+import { DRAFT } from "./test-campaigns.ts";
+
+const decodeCampaign = Schema.decodeUnknownSync(Schema.toCodecJson(Campaign));
+const testOrganization = Schema.decodeUnknownSync(Organization)(ACME);
 
 const decodeConnection = Schema.decodeUnknownSync(ProviderConnectionSchema);
 const CREATED_AT = DateTime.makeUnsafe("2026-11-01T09:00:00.000Z");
@@ -439,5 +454,282 @@ describe("SES sandbox, feedback capability, and trial cap helpers", () => {
       selfHosted: undefined,
       undef: undefined,
     });
+  });
+});
+
+const makeTextDoc = (text: string) => {
+  const base = createEmail();
+
+  return {
+    ...base,
+    rows: [
+      {
+        columns: [
+          {
+            blocks: [
+              {
+                id: "blk_1",
+                props: { content: richText(text) },
+                type: "text" as const,
+              },
+            ],
+            id: "col_1",
+            props: {},
+            width: 100,
+          },
+        ],
+        id: "row_1",
+        props: {},
+      },
+    ],
+  };
+};
+
+describe("Campaign Studio A/B helpers", () => {
+  it("formats holdout summaries exhaustively and joins variant lists dynamically", () => {
+    expect({
+      autoLong: formatAbHoldoutSummary({
+        evaluationWindowHours: 4,
+        winningMetric: "verified_human_ctr",
+      }),
+      autoShort: formatAbHoldoutSummary({
+        evaluationWindowHours: 1,
+        short: true,
+        winningMetric: "verified_human_ctr",
+      }),
+      listThree: formatAbVariantList(["A", "B", "C"]),
+      listTwo: formatAbVariantList(["A", "B"]),
+      manualLong: formatAbHoldoutSummary({
+        evaluationWindowHours: 4,
+        winningMetric: "manual",
+      }),
+      manualShort: formatAbHoldoutSummary({
+        evaluationWindowHours: 4,
+        short: true,
+        winningMetric: "manual",
+      }),
+    }).toStrictEqual({
+      autoLong: "holdout sent after 4 hours",
+      autoShort: "holdout after 1 hour",
+      listThree: "Variant A, Variant B, and Variant C",
+      listTwo: "Variant A and Variant B",
+      manualLong: "holdout waits until you pick a winner",
+      manualShort: "holdout until winner picked",
+    });
+  });
+
+  it("preserves authored Variant B visual content on axis toggle and seeds HTML/Markdown from Variant A format", () => {
+    const docA = makeTextDoc("Variant A copy");
+    const docB = makeTextDoc("Variant B custom copy");
+
+    const base = initialCampaignStudioDraft({
+      connections: [],
+      organization: testOrganization,
+    }).draft;
+
+    const preserved = switchAbAxisDraft(
+      {
+        ...base,
+        abAxis: "subject_preheader",
+        abEnabled: true,
+        abVariantBDocument: docB,
+        abVariantBFormat: "visual",
+        abVariantBHtml: "<p>Variant B custom copy</p>",
+        document: docA,
+        format: "visual",
+        html: "<p>Variant A copy</p>",
+      },
+      "content",
+      "<p>Variant A copy</p>"
+    );
+
+    const seededFromVisualA = switchAbAxisDraft(
+      {
+        ...base,
+        abAxis: "subject_preheader",
+        abEnabled: true,
+        abVariantBFormat: "html",
+        abVariantBHtml: "",
+        document: docA,
+        format: "visual",
+        html: "",
+      },
+      "content",
+      "<p>Exported A</p>"
+    );
+
+    const seededMarkdown = switchAbAxisDraft(
+      {
+        ...base,
+        abAxis: "subject_preheader",
+        abEnabled: true,
+        abVariantBFormat: "visual",
+        abVariantBMarkdown: "",
+        format: "markdown",
+        markdown: "Hello **Markdown A**",
+      },
+      "content"
+    );
+
+    expect({
+      mdFormat: seededMarkdown.draft.abVariantBFormat,
+      mdText: seededMarkdown.draft.abVariantBMarkdown,
+      preservedDoc: preserved.draft.abVariantBDocument,
+      preservedHtml: preserved.draft.abVariantBHtml,
+      seededVisualHtml: seededFromVisualA.seededVisualHtmlB,
+      seededVisualHtmlField: seededFromVisualA.draft.abVariantBHtml,
+    }).toStrictEqual({
+      mdFormat: "markdown",
+      mdText: "Hello **Markdown A**",
+      preservedDoc: docB,
+      preservedHtml: "<p>Variant B custom copy</p>",
+      seededVisualHtml: "<p>Exported A</p>",
+      seededVisualHtmlField: "<p>Exported A</p>",
+    });
+  });
+
+  it("refuses to persist Variant A HTML inside an unrendered visual Variant B", () => {
+    const docA = makeTextDoc("Variant A copy");
+    const docB = makeTextDoc("Variant B copy");
+
+    const base = initialCampaignStudioDraft({
+      connections: [],
+      organization: testOrganization,
+    }).draft;
+
+    const result = buildStudioCampaignPayload({
+      connections: [],
+      draft: {
+        ...base,
+        abAxis: "content",
+        abEnabled: true,
+        abVariantBDocument: docB,
+        abVariantBFormat: "visual",
+        abVariantBHtml: "",
+        abVariantBSubject: "Subject B",
+        document: docA,
+        format: "visual",
+        html: "<p>Variant A ONLY</p>",
+        subject: "Subject A",
+      },
+      organization: testOrganization,
+      renderedVisualHtml: "<p>Variant A ONLY</p>",
+      renderedVisualHtmlB: "",
+    });
+
+    expect(result.ok).toBeFalsy();
+  });
+
+  it("propagates corrupt Variant B visual documents into documentOk", () => {
+    const corruptCampaign = decodeCampaign({
+      ...DRAFT,
+      abTest: {
+        axis: "content",
+        evaluationWindowHours: 4,
+        samplePercent: 20,
+        variants: [
+          {
+            document: makeTextDoc("Valid A"),
+            format: "visual",
+            html: "<p>Valid A</p>",
+            id: "A",
+            markdown: null,
+            preheader: null,
+            subject: "Subject A",
+          },
+          {
+            document: { broken: true },
+            format: "visual",
+            html: "<p>Fallback B</p>",
+            id: "B",
+            markdown: null,
+            preheader: null,
+            subject: "Subject B",
+          },
+        ],
+        winningMetric: "verified_human_ctr",
+      },
+      document: makeTextDoc("Valid A"),
+      format: "visual",
+      html: "<p>Valid A</p>",
+    });
+
+    const initial = initialCampaignStudioDraft({
+      campaign: corruptCampaign,
+      connections: [],
+    });
+
+    expect({
+      documentOk: initial.documentOk,
+      okA: initial.documentOkVariantA,
+      okB: initial.documentOkVariantB,
+    }).toStrictEqual({
+      documentOk: false,
+      okA: true,
+      okB: false,
+    });
+  });
+
+  it("round-trips Variant C on API-created 3-variant A/B campaigns", () => {
+    const threeVariantCampaign = decodeCampaign({
+      ...DRAFT,
+      abTest: {
+        axis: "subject_preheader",
+        evaluationWindowHours: 4,
+        samplePercent: 30,
+        variants: [
+          {
+            document: null,
+            format: null,
+            html: null,
+            id: "A",
+            markdown: null,
+            preheader: null,
+            subject: "Subject A",
+          },
+          {
+            document: null,
+            format: null,
+            html: null,
+            id: "B",
+            markdown: null,
+            preheader: null,
+            subject: "Subject B",
+          },
+          {
+            document: null,
+            format: null,
+            html: null,
+            id: "C",
+            markdown: null,
+            preheader: "Preheader C",
+            subject: "Subject C",
+          },
+        ],
+        winningMetric: "manual",
+      },
+      format: "html",
+      html: "<p>Hello</p>",
+      subject: "Subject A",
+    });
+
+    const initial = initialCampaignStudioDraft({
+      campaign: threeVariantCampaign,
+      connections: [],
+    });
+
+    const built = buildStudioCampaignPayload({
+      connections: [],
+      draft: initial.draft,
+      organization: testOrganization,
+      renderedVisualHtml: "",
+    });
+
+    expect(built.ok).toBeTruthy();
+    expect(built.ok ? built.payload.abTest?.variants : []).toStrictEqual([
+      { id: "A", preheader: null, subject: "Subject A" },
+      { id: "B", preheader: null, subject: "Subject B" },
+      { id: "C", preheader: "Preheader C", subject: "Subject C" },
+    ]);
   });
 });
