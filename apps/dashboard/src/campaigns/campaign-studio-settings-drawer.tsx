@@ -1524,6 +1524,14 @@ const DeliverySection = ({
   );
 };
 
+const isBlockingOverlay = (node: HTMLElement) =>
+  !node.hasAttribute("hidden") &&
+  node.getAttribute("aria-hidden") !== "true" &&
+  node.getAttribute("aria-modal") !== "false" &&
+  !Object.hasOwn(node.dataset, "closed") &&
+  !Object.hasOwn(node.dataset, "endingStyle") &&
+  node.closest('[role="region"][aria-label="Notifications"]') === null;
+
 const hasOtherOpenOverlay = (popup: HTMLElement | null) => {
   if (typeof document === "undefined") {
     return false;
@@ -1536,10 +1544,7 @@ const hasOtherOpenOverlay = (popup: HTMLElement | null) => {
       continue;
     }
 
-    if (
-      node.dataset.closed === undefined &&
-      node.dataset.endingStyle === undefined
-    ) {
+    if (isBlockingOverlay(node)) {
       return true;
     }
   }

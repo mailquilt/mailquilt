@@ -1077,6 +1077,9 @@ describe("Campaign Studio A/B regressions", () => {
 
     await triggerSyncedBlockUpdate({ revision: 2, text: "Synced footer v2" });
 
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Visual synced B edited" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await waitFor(() => {

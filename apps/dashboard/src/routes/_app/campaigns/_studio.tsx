@@ -6,7 +6,7 @@ import type {
   TemplateId,
 } from "@repo/domain";
 import { createFileRoute, Outlet, useMatch } from "@tanstack/react-router";
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { NewCampaignPage } from "../../../campaigns/campaign-form-pages.tsx";
@@ -144,9 +144,33 @@ const CampaignStudioLayout = () => {
 
   const newPageKey = buildNewPageKey(newSession, active?.id, search);
 
+  const activeContextRef = useRef({
+    isNewRoute,
+    newPageKey,
+    organizationId: active?.id,
+  });
+
+  useLayoutEffect(() => {
+    activeContextRef.current = {
+      isNewRoute,
+      newPageKey,
+      organizationId: active?.id,
+    };
+  }, [active?.id, isNewRoute, newPageKey]);
+
   const handleDraftCreated = useCallback(
     (campaignId: CampaignId) => {
       if (active === null || !isNewRoute) {
+        return;
+      }
+
+      const { current } = activeContextRef;
+
+      if (
+        !current.isNewRoute ||
+        current.organizationId !== active.id ||
+        current.newPageKey !== newPageKey
+      ) {
         return;
       }
 

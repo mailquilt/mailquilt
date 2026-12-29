@@ -124,6 +124,14 @@ const abReviewProblemOf = (
   counted: number | undefined,
   refusal: SendRefusal | undefined
 ) => {
+  if (refusal === "ab-too-small") {
+    return "ab-too-small" satisfies Problem;
+  }
+
+  if (refusal === "ab-clicks-required") {
+    return "ab-clicks-required" satisfies Problem;
+  }
+
   if (campaign.abTest === null) {
     return;
   }
@@ -133,17 +141,13 @@ const abReviewProblemOf = (
     campaign.abTest.variants.length
   );
 
-  if (
-    refusal === "ab-too-small" ||
-    (counted !== undefined && counted < minNeeded)
-  ) {
+  if (counted !== undefined && counted < minNeeded) {
     return "ab-too-small" satisfies Problem;
   }
 
   if (
-    refusal === "ab-clicks-required" ||
-    (campaign.abTest.winningMetric === "verified_human_ctr" &&
-      !campaign.trackClicks)
+    campaign.abTest.winningMetric === "verified_human_ctr" &&
+    !campaign.trackClicks
   ) {
     return "ab-clicks-required" satisfies Problem;
   }

@@ -1,5 +1,6 @@
 import { Banner, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import {
+  AB_TEST_DEFAULT_SAMPLE_PERCENT,
   exceedsComplaintRateLimit,
   exceedsHardBounceRateLimit,
   formatComplaintRate,
@@ -1002,23 +1003,27 @@ const domainAndAudienceProblemOf = (
     return "nobody" satisfies Problem;
   }
 
+  if (refusal === "ab-too-small") {
+    return "ab-too-small" satisfies Problem;
+  }
+
+  if (refusal === "ab-clicks-required") {
+    return "ab-clicks-required" satisfies Problem;
+  }
+
   if (campaign.abTest !== null) {
     const minNeeded = minimumRecipientsForAbTest(
       campaign.abTest.samplePercent,
       campaign.abTest.variants.length
     );
 
-    if (
-      refusal === "ab-too-small" ||
-      (count !== undefined && count < minNeeded)
-    ) {
+    if (count !== undefined && count < minNeeded) {
       return "ab-too-small" satisfies Problem;
     }
 
     if (
-      refusal === "ab-clicks-required" ||
-      (campaign.abTest.winningMetric === "verified_human_ctr" &&
-        !campaign.trackClicks)
+      campaign.abTest.winningMetric === "verified_human_ctr" &&
+      !campaign.trackClicks
     ) {
       return "ab-clicks-required" satisfies Problem;
     }
@@ -1519,7 +1524,7 @@ const ScheduledProblemBanner = ({
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     "ab-too-small": {
-      description: `An A/B test needs at least ${campaign.abTest === null ? 20 : minimumRecipientsForAbTest(campaign.abTest.samplePercent, campaign.abTest.variants.length)} subscribed recipients so every variant and the holdout have enough contacts. Add contacts or turn off A/B testing before then, or it goes back to being a draft at its time.`,
+      description: `An A/B test needs at least ${campaign.abTest === null ? minimumRecipientsForAbTest(AB_TEST_DEFAULT_SAMPLE_PERCENT, 2) : minimumRecipientsForAbTest(campaign.abTest.samplePercent, campaign.abTest.variants.length)} subscribed recipients so every variant and the holdout have enough contacts. Add contacts or turn off A/B testing before then, or it goes back to being a draft at its time.`,
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     address: {
