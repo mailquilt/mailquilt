@@ -20,7 +20,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { DateTime } from "effect";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -314,10 +320,25 @@ describe(McpSettingsTab, () => {
     await expect(
       screen.findByText("Loading MCP access and approvals")
     ).resolves.toBeDefined();
-    expect(screen.queryByText(/No pending approval requests/u)).toBeNull();
-    expect(
-      screen.queryByText(/No MCP clients have been authorized/u)
-    ).toBeNull();
+
+    const loadingRegion = screen.getByRole("region", {
+      name: "Pending human approvals",
+    });
+
+    expect({
+      approvalsEmptyShown:
+        screen.queryByText(/No pending approval requests/u) !== null,
+      grantsEmptyShown:
+        screen.queryByText(/No MCP clients have been authorized/u) !== null,
+      loaderInSection:
+        within(loadingRegion).queryByText(
+          "Loading MCP access and approvals"
+        ) !== null,
+    }).toStrictEqual({
+      approvalsEmptyShown: false,
+      grantsEmptyShown: false,
+      loaderInSection: true,
+    });
 
     grantsGate.resolve(undefined);
 

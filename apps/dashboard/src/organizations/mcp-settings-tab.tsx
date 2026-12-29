@@ -14,8 +14,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { CheckIcon, WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
-import { PageAreaLoading } from "../layout/page-states.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -188,7 +187,19 @@ export const McpSettingsTab = ({
   }
 
   if (loadingFirstTime(approvals) || loadingFirstTime(grants)) {
-    return <PageAreaLoading label="Loading MCP access and approvals" />;
+    return (
+      <SettingsSection
+        about="Agents with mcp:write can prepare drafts and run diagnostics, but bulk campaign sends and live automation activations always wait for an owner or admin to review and approve here."
+        title="Pending human approvals"
+      >
+        <div className="flex justify-center py-6">
+          <output className="inline-flex items-center justify-center">
+            <PatchLoader />
+            <span className="sr-only">Loading MCP access and approvals</span>
+          </output>
+        </div>
+      </SettingsSection>
+    );
   }
 
   const allApprovals = approvals.data ?? [];
