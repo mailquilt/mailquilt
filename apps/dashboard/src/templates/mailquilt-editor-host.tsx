@@ -825,7 +825,7 @@ export const MailquiltEditorHost = ({
         checkLinks={checkLinks}
         checkRules={checkRules}
         chrome={chrome}
-        className={className}
+        className={`${className} outline-none`}
         compatibility
         hideEmailStyle={hideEmailStyle}
         media={media}
