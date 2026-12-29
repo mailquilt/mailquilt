@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -82,6 +83,24 @@ const VISUAL_TEMPLATE = {
 };
 
 const Body = Schema.Record(Schema.String, Schema.Unknown);
+
+const StarterOrgRefreshHarness = () => {
+  const [org, setOrg] = useState(organization);
+
+  return (
+    <>
+      <button
+        onClick={() =>
+          setOrg(new Organization({ ...organization, name: "Renamed Org" }))
+        }
+        type="button"
+      >
+        Refresh org
+      </button>
+      <NewCampaignPage organization={org} starter />
+    </>
+  );
+};
 
 describe("Campaign Studio (#921)", () => {
   it("preserves visual Template document and format instead of flattening to raw HTML", async () => {
@@ -521,5 +540,59 @@ describe("Campaign Studio (#921)", () => {
     await expect(
       screen.findByDisplayValue("<p>Fallback HTML</p>")
     ).resolves.toBeDefined();
+  });
+
+  it("seeds a Brand Kit-styled visual starter draft when opened with starter=true and zero providers/lists, preserves edits across org refetches, and still enforces send guardrails", async () => {
+    server.use(
+      ...ready({ connections: [], lists: [] }),
+      ...campaignPageDefaults,
+      http.post(CAMPAIGNS, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(Body)(await request.json());
+
+        return HttpResponse.json(
+          {
+            ...DRAFT,
+            from: null,
+            listIds: [],
+            providerConnectionId: null,
+            revision: 1,
+            subject: String(body.subject),
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<StarterOrgRefreshHarness />);
+
+    const subjectInput = await screen.findByLabelText<HTMLInputElement>(
+      "Subject",
+      {},
+      { timeout: 5000 }
+    );
+
+    expect(subjectInput.value).toBe(`Welcome to ${organization.name}`);
+
+    fireEvent.change(subjectInput, {
+      target: { value: "Our spring launch note" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh org" }));
+
+    expect(subjectInput.value).toBe("Our spring launch note");
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+
+    const reviewDrawer = await screen.findByRole(
+      "dialog",
+      { name: "Review & send" },
+      { timeout: 5000 }
+    );
+
+    expect(
+      within(reviewDrawer)
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
   });
 });

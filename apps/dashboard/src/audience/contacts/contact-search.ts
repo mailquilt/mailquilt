@@ -29,6 +29,7 @@ const ContactSearchInUrl = Schema.Struct({
   fieldValue: Schema.optionalKey(
     droppedIfInvalid(coercedString(ContactFieldFilterValue))
   ),
+  inspect: Schema.optionalKey(droppedIfInvalid(ContactIdSchema)),
   listId: Schema.optionalKey(droppedIfInvalid(ListIdSchema)),
   search: Schema.optionalKey(
     droppedIfInvalid(coercedString(ContactEmailSearch))
@@ -59,12 +60,17 @@ export const consistentSearch = ({
   fieldKey,
   fieldOp,
   fieldValue,
+  inspect,
   listId,
   search: emailQuery,
   status,
   tagId,
 }: ContactSearch) => {
   const result: Types.Mutable<ContactSearch> = {};
+
+  if (inspect !== undefined) {
+    result.inspect = inspect;
+  }
 
   if (listId !== undefined) {
     result.listId = listId;
@@ -98,4 +104,11 @@ export const consistentSearch = ({
   }
 
   return { ...result, ...oneCursor({ after, before }) } satisfies ContactSearch;
+};
+
+/** Removes the drawer `inspect` ID so list API calls and table state ignore drawer navigation. */
+export const withoutInspect = (search: ContactSearch) => {
+  const { inspect: _removed, ...rest } = search;
+
+  return rest satisfies ContactSearch;
 };

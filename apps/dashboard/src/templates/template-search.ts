@@ -44,10 +44,11 @@ export const readTemplateSearch = flow(
 );
 
 const NewCampaignSearchInUrl = Schema.Struct({
+  starter: Schema.optionalKey(droppedIfInvalid(Schema.Literals([1, "1"]))),
   templateId: Schema.optionalKey(droppedIfInvalid(TemplateIdSchema)),
 });
 
-/** Decodes the optional `templateId` query parameter for `/campaigns/new`. */
+/** Decodes the optional `templateId` and `starter` query parameters for `/campaigns/new`. */
 export const readNewCampaignSearch = Schema.decodeUnknownSync(
   NewCampaignSearchInUrl
 );

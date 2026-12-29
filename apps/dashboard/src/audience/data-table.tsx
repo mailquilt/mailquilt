@@ -32,12 +32,17 @@ export const DataTable = <
   columnClassNames,
   isSelected,
   label,
+  onRowClick,
   table,
 }: {
   areas: Readonly<Record<string, StackedArea>>;
   columnClassNames: Readonly<Record<string, string>>;
   isSelected?: (rowId: string) => boolean;
   label: string;
+  onRowClick?: (
+    rowId: string,
+    event: React.MouseEvent<HTMLTableRowElement>
+  ) => void;
   table: ReactTable<TFeatures, TData>;
 }) => (
   <Table
@@ -64,8 +69,14 @@ export const DataTable = <
     <Table.Body>
       {table.getRowModel().rows.map((row) => (
         <Table.Row
+          className={onRowClick === undefined ? undefined : "cursor-pointer"}
           data-selected={isSelected?.(row.id) ? "" : undefined}
           key={row.id}
+          onClick={
+            onRowClick === undefined
+              ? undefined
+              : (event) => onRowClick(row.id, event)
+          }
           role="row"
         >
           {row.getAllCells().map((cell) => (

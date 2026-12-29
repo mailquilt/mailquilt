@@ -86,6 +86,33 @@ const loadTemplatesPackage = () => {
   return cachedBrandedStarterModule;
 };
 
+/**
+ * Dynamically loads `@mailquilt/templates` and builds a Brand Kit–styled
+ * welcome starter draft for `/campaigns/new?starter=1` without inflating the
+ * main dashboard bundle.
+ */
+export const loadBrandedWelcomeStarter = async (
+  organization: Pick<Organization, "brandKit" | "name">
+) => {
+  const mod = await loadTemplatesPackage();
+
+  const starter =
+    mod.STARTER_EMAILS.find((item) => item.id === "welcome-email") ??
+    mod.STARTER_EMAILS[0];
+
+  if (starter === undefined) {
+    return null;
+  }
+
+  return {
+    document: mod.applyBrandToDocument(
+      starter.email,
+      brandKitToTokens(organization)
+    ),
+    subject: `Welcome to ${organization.name}`,
+  };
+};
+
 const useBrandedStarterEmails = (
   organization: Pick<Organization, "brandKit" | "name">,
   enabled: boolean

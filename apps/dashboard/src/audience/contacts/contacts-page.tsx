@@ -66,7 +66,9 @@ import {
 } from "../subscription-status.tsx";
 import { BulkTagsDialog } from "../tags/bulk-tags-dialog.tsx";
 import { AddContactDialog } from "./add-contact-dialog.tsx";
+import { ContactQuickInspectDrawer } from "./contact-quick-inspect-drawer.tsx";
 import { ContactRowMenu } from "./contact-row-menu.tsx";
+import { withoutInspect } from "./contact-search.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import { DeleteContactDialog } from "./delete-contact-dialog.tsx";
 import { EditContactDialog } from "./edit-contact-dialog.tsx";
@@ -103,6 +105,14 @@ interface ContactTableRow {
     contact: Contact,
     trigger: HTMLButtonElement | null
   ) => void;
+  readonly handleInspect: (
+    contactId: ContactId,
+    trigger: HTMLElement | null
+  ) => void;
+  readonly setEmailNode: (
+    contactId: ContactId,
+    node: HTMLAnchorElement | null
+  ) => void;
 }
 
 const features = tableFeatures({ rowSelectionFeature });
@@ -122,10 +132,13 @@ const hasActiveFilter = (search: ContactSearch) =>
   search.fieldKey !== undefined;
 
 const withoutCursors = (next: ContactSearch) => {
-  const { after: _a, before: _b, ...rest } = next;
+  const { after: _a, before: _b, inspect: _i, ...rest } = next;
 
   return rest satisfies ContactSearch;
 };
+
+const INTERACTIVE_ROW_TARGET_SELECTOR =
+  'a, button, input, label, select, textarea, [role="checkbox"], [role="button"], [role="menuitem"]';
 
 const COLUMN_CLASSES = {
   actions: "w-10 text-right",
@@ -184,12 +197,30 @@ const selectColumn = helper.display({
 const emailColumn = helper.accessor((row) => row.contact.email, {
   cell: ({ getValue, row }) => {
     const email = getValue();
+    const contactId = row.original.contact.id;
 
     return (
       <Link
         aria-label={email}
         className="inline-flex min-h-6 max-w-full items-center rounded-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-        params={{ contactId: row.original.contact.id }}
+        onClick={(event) => {
+          if (
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey ||
+            event.button !== 0
+          ) {
+            return;
+          }
+
+          event.preventDefault();
+          row.original.handleInspect(contactId, event.currentTarget);
+        }}
+        params={{ contactId }}
+        ref={(node) => {
+          row.original.setEmailNode(contactId, node);
+        }}
         title={email}
         to="/contacts/$contactId"
       >
@@ -615,6 +646,7 @@ const ContactsTable = ({
   addToListButton,
   customFields,
   filterFieldButton,
+  inspectedContactId,
   list,
   lists,
   onAddContact,
@@ -623,6 +655,8 @@ const ContactsTable = ({
   onDeleteContact,
   onEditContact,
   onFilterField,
+  onInspectContact,
+  onRowEmailNode,
   onSearch,
   onTagContacts,
   onUntagContacts,
@@ -643,6 +677,7 @@ const ContactsTable = ({
   addToListButton: React.RefObject<HTMLButtonElement | null>;
   customFields: readonly ContactField[];
   filterFieldButton: React.RefObject<HTMLButtonElement | null>;
+  inspectedContactId: ContactId | undefined;
   list: List | undefined;
   lists: readonly List[];
   onAddContact: () => void;
@@ -654,7 +689,15 @@ const ContactsTable = ({
   ) => void;
   onEditContact: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onFilterField: () => void;
-  onSearch: (search: ContactSearch) => void;
+  onInspectContact: (contactId: ContactId, trigger: HTMLElement | null) => void;
+  onRowEmailNode: (
+    contactId: ContactId,
+    node: HTMLAnchorElement | null
+  ) => void;
+  onSearch: (
+    search: ContactSearch,
+    options?: { readonly replace?: boolean }
+  ) => void;
   onTagContacts: (contactIds: readonly ContactId[]) => void;
   onUntagContacts: (contactIds: readonly ContactId[]) => void;
   page: Exclude<ContactPageResult, null>;
@@ -690,11 +733,13 @@ const ContactsTable = ({
       page.contacts.map((contact) => ({
         canAddToList,
         contact,
-        listId: shownList?.id,
-        listNames,
         handleAddToList: onAddRowToList,
         handleDelete: onDeleteContact,
         handleEdit: onEditContact,
+        handleInspect: onInspectContact,
+        listId: shownList?.id,
+        listNames,
+        setEmailNode: onRowEmailNode,
       })),
     [
       canAddToList,
@@ -702,6 +747,8 @@ const ContactsTable = ({
       onAddRowToList,
       onDeleteContact,
       onEditContact,
+      onInspectContact,
+      onRowEmailNode,
       page.contacts,
       shownList?.id,
     ]
@@ -940,12 +987,51 @@ const ContactsTable = ({
           <DataTable
             areas={AREAS}
             columnClassNames={COLUMN_CLASSES}
-            isSelected={(id) => rowSelection[id] === true}
+            isSelected={(id) =>
+              rowSelection[id] === true || inspectedContactId === id
+            }
             label={
               shownList === undefined
                 ? "Contacts"
                 : `Contacts on ${shownList.name}`
             }
+            onRowClick={(rowId, event) => {
+              if (
+                event.defaultPrevented ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0 ||
+                (window.getSelection()?.toString() ?? "") !== ""
+              ) {
+                return;
+              }
+
+              const { target } = event;
+
+              if (
+                !(target instanceof Node) ||
+                !event.currentTarget.contains(target)
+              ) {
+                return;
+              }
+
+              if (
+                target instanceof Element &&
+                target.closest(INTERACTIVE_ROW_TARGET_SELECTOR) !== null
+              ) {
+                return;
+              }
+
+              const matched = page.contacts.find(
+                (candidate) => candidate.id === rowId
+              );
+
+              if (matched !== undefined) {
+                onInspectContact(matched.id, null);
+              }
+            }}
             table={table}
           />
         )}
@@ -1083,6 +1169,7 @@ const ContactsBody = ({
   customFields,
   failed,
   filterFieldButton,
+  inspectedContactId,
   list,
   lists,
   onAddContact,
@@ -1091,7 +1178,9 @@ const ContactsBody = ({
   onDeleteContact,
   onEditContact,
   onFilterField,
+  onInspectContact,
   onRetry,
+  onRowEmailNode,
   onSearch,
   onTagContacts,
   onUntagContacts,
@@ -1113,6 +1202,7 @@ const ContactsBody = ({
   customFields: readonly ContactField[] | undefined;
   failed: boolean;
   filterFieldButton: React.RefObject<HTMLButtonElement | null>;
+  inspectedContactId: ContactId | undefined;
   list: List | undefined;
   lists: readonly List[] | undefined;
   onAddContact: () => void;
@@ -1124,8 +1214,16 @@ const ContactsBody = ({
   ) => void;
   onEditContact: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onFilterField: () => void;
+  onInspectContact: (contactId: ContactId, trigger: HTMLElement | null) => void;
   onRetry: () => void;
-  onSearch: (search: ContactSearch) => void;
+  onRowEmailNode: (
+    contactId: ContactId,
+    node: HTMLAnchorElement | null
+  ) => void;
+  onSearch: (
+    search: ContactSearch,
+    options?: { readonly replace?: boolean }
+  ) => void;
   onTagContacts: (contactIds: readonly ContactId[]) => void;
   onUntagContacts: (contactIds: readonly ContactId[]) => void;
   organization: Organization;
@@ -1197,6 +1295,7 @@ const ContactsBody = ({
       addToListButton={addToListButton}
       customFields={customFields}
       filterFieldButton={filterFieldButton}
+      inspectedContactId={inspectedContactId}
       list={list}
       lists={lists}
       onAddContact={onAddContact}
@@ -1205,6 +1304,8 @@ const ContactsBody = ({
       onDeleteContact={onDeleteContact}
       onEditContact={onEditContact}
       onFilterField={onFilterField}
+      onInspectContact={onInspectContact}
+      onRowEmailNode={onRowEmailNode}
       onSearch={onSearch}
       onTagContacts={onTagContacts}
       onUntagContacts={onUntagContacts}
@@ -1252,6 +1353,60 @@ const findById = <T extends { readonly id: string }>(
     ? undefined
     : items?.find((candidate) => candidate.id === id);
 
+const resolveInspectedNeighbors = (
+  contacts: readonly Contact[],
+  inspectedContactId: ContactId | undefined
+) => {
+  if (inspectedContactId === undefined) {
+    return {
+      nextContactId: undefined,
+      pageContact: undefined,
+      previousContactId: undefined,
+    };
+  }
+
+  const index = contacts.findIndex(
+    (candidate) => candidate.id === inspectedContactId
+  );
+
+  if (index === -1) {
+    return {
+      nextContactId: undefined,
+      pageContact: undefined,
+      previousContactId: undefined,
+    };
+  }
+
+  return {
+    nextContactId:
+      index < contacts.length - 1 ? contacts[index + 1]?.id : undefined,
+    pageContact: contacts[index],
+    previousContactId: index > 0 ? contacts[index - 1]?.id : undefined,
+  };
+};
+
+const anyDialogOpen = (dialogs: readonly { readonly open: boolean }[]) =>
+  dialogs.some((dialog) => dialog.open);
+
+const isContactsPageReady = ({
+  customFields,
+  failed,
+  lists,
+  loadedPage,
+  tags,
+}: {
+  readonly customFields: readonly ContactField[] | undefined;
+  readonly failed: boolean;
+  readonly lists: readonly List[] | undefined;
+  readonly loadedPage: ContactPageResult | undefined;
+  readonly tags: readonly Tag[] | undefined;
+}) =>
+  !failed &&
+  lists !== undefined &&
+  tags !== undefined &&
+  customFields !== undefined &&
+  isLoadedContactPage(loadedPage);
+
 /**
  * Everyone in the Organization, as a table. Supports email search, List and
  * Subscription status filtering, Tag filtering, custom field filtering, CSV
@@ -1262,14 +1417,18 @@ export const ContactsPage = ({
   organization,
   search,
 }: {
-  onSearch: (search: ContactSearch) => void;
+  onSearch: (
+    search: ContactSearch,
+    options?: { readonly replace?: boolean }
+  ) => void;
   organization: Organization;
   search: ContactSearch;
 }) => {
   const lists = useLists(organization.id);
   const tagsQuery = useTags(organization.id);
   const customFieldsQuery = useContactFields(organization.id);
-  const page = useContactPage(organization.id, search);
+  const listSearch = useMemo(() => withoutInspect(search), [search]);
+  const page = useContactPage(organization.id, listSearch);
   const everyone = useContactPage(organization.id, {});
   const adding = useDialog();
   const addingToList = useDialog();
@@ -1297,6 +1456,34 @@ export const ContactsPage = ({
   const exportButton = useRef<HTMLButtonElement>(null);
   const editTriggerRef = useRef<HTMLElement | null>(null);
   const deleteTriggerRef = useRef<HTMLElement | null>(null);
+  const inspectReturnFocusRef = useRef<HTMLElement | null>(null);
+  const rowEmailNodesRef = useRef(new Map<ContactId, HTMLAnchorElement>());
+
+  const setRowEmailNode = useCallback(
+    (contactId: ContactId, node: HTMLAnchorElement | null) => {
+      if (node === null) {
+        rowEmailNodesRef.current.delete(contactId);
+      } else {
+        rowEmailNodesRef.current.set(contactId, node);
+      }
+    },
+    []
+  );
+
+  const selectInspectedContact = useCallback(
+    (contactId: ContactId | undefined, trigger?: HTMLElement | null) => {
+      if (contactId === undefined) {
+        onSearch(withoutInspect(search), { replace: true });
+
+        return;
+      }
+
+      inspectReturnFocusRef.current =
+        trigger ?? rowEmailNodesRef.current.get(contactId) ?? null;
+      onSearch({ ...listSearch, inspect: contactId }, { replace: true });
+    },
+    [listSearch, onSearch, search]
+  );
 
   const startAdding = () => adding.setOpen(true);
 
@@ -1346,16 +1533,16 @@ export const ContactsPage = ({
     [setDeletingOpen]
   );
 
-  const [shownSearch, setShownSearch] = useState(search);
+  const [shownSearch, setShownSearch] = useState(listSearch);
 
-  const searchKey = JSON.stringify(search);
+  const searchKey = JSON.stringify(listSearch);
 
   if (
     page.data !== undefined &&
     !page.isPlaceholderData &&
     JSON.stringify(shownSearch) !== searchKey
   ) {
-    setShownSearch(search);
+    setShownSearch(listSearch);
     addingToList.setOpen(false);
     tagging.setOpen(false);
     untagging.setOpen(false);
@@ -1386,35 +1573,55 @@ export const ContactsPage = ({
   const failed = queries.some(failedWithoutRealData);
   const loadedPage = page.data;
 
-  const ready =
-    !failed &&
-    lists.data !== undefined &&
-    tags !== undefined &&
-    customFields !== undefined &&
-    isLoadedContactPage(loadedPage);
+  const ready = isContactsPageReady({
+    customFields,
+    failed,
+    lists: lists.data,
+    loadedPage,
+    tags,
+  });
 
-  const actions = ready ? (
-    <ContactsHeaderActions
-      addContactButton={addContactButton}
-      exportButton={exportButton}
-      isPlaceholderData={page.isPlaceholderData}
-      lists={lists.data}
-      onAddContact={startAdding}
-      onExport={() => {
-        if (!page.isPlaceholderData) {
-          exporting.setOpen(true);
-        }
-      }}
-      page={loadedPage}
-      shownSearch={shownSearch}
-    />
-  ) : undefined;
+  const actions =
+    ready && lists.data !== undefined && isLoadedContactPage(loadedPage) ? (
+      <ContactsHeaderActions
+        addContactButton={addContactButton}
+        exportButton={exportButton}
+        isPlaceholderData={page.isPlaceholderData}
+        lists={lists.data}
+        onAddContact={startAdding}
+        onExport={() => {
+          if (!page.isPlaceholderData) {
+            exporting.setOpen(true);
+          }
+        }}
+        page={loadedPage}
+        shownSearch={shownSearch}
+      />
+    ) : undefined;
 
   const loadedLists = lists.data ?? [];
   const loadedTags = tags ?? [];
   const loadedCustomFields = customFields ?? [];
   const exportCount = loadedPage?.total ?? 0;
   const liveEditingContact = resolveLiveContact(editingContact, loadedPage);
+  const inspectedContactId = search.inspect;
+
+  const {
+    nextContactId,
+    pageContact: inspectedPageContact,
+    previousContactId,
+  } = resolveInspectedNeighbors(loadedPage?.contacts ?? [], inspectedContactId);
+
+  const drawerBlockedByDialog = anyDialogOpen([
+    adding,
+    addingToList,
+    tagging,
+    untagging,
+    filteringField,
+    exporting,
+    editing,
+    deleting,
+  ]);
 
   return (
     <TablePage
@@ -1433,6 +1640,7 @@ export const ContactsPage = ({
         customFields={customFields}
         failed={failed}
         filterFieldButton={filterFieldButton}
+        inspectedContactId={inspectedContactId}
         list={list}
         lists={lists.data}
         onAddContact={startAdding}
@@ -1441,7 +1649,9 @@ export const ContactsPage = ({
         onDeleteContact={startDeleting}
         onEditContact={startEditing}
         onFilterField={() => filteringField.setOpen(true)}
+        onInspectContact={selectInspectedContact}
         onRetry={retry}
+        onRowEmailNode={setRowEmailNode}
         onSearch={onSearch}
         onTagContacts={startTagging}
         onUntagContacts={startUntagging}
@@ -1564,6 +1774,14 @@ export const ContactsPage = ({
         contact={deletingContact}
         finalFocus={deleteTriggerRef}
         key={deleting.key}
+        onDeleted={() => {
+          if (
+            deletingContact !== undefined &&
+            deletingContact.id === inspectedContactId
+          ) {
+            selectInspectedContact(undefined);
+          }
+        }}
         onExited={() => {
           deleting.handleExited();
           setDeletingContact(undefined);
@@ -1571,6 +1789,19 @@ export const ContactsPage = ({
         onOpenChange={deleting.handleOpenChange}
         open={deleting.open}
         organization={organization}
+      />
+      <ContactQuickInspectDrawer
+        blockedByDialog={drawerBlockedByDialog}
+        contactId={inspectedContactId}
+        customFields={loadedCustomFields}
+        nextContactId={nextContactId}
+        onClose={() => selectInspectedContact(undefined)}
+        onEditContact={startEditing}
+        onSelectContact={(nextId) => selectInspectedContact(nextId)}
+        organizationId={organization.id}
+        pageContact={inspectedPageContact}
+        previousContactId={previousContactId}
+        returnFocusRef={inspectReturnFocusRef}
       />
     </TablePage>
   );

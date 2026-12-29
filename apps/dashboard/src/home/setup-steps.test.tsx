@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DRAFT } from "../campaigns/test-campaigns.ts";
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
+import { EMPTY_SIDEBAR_COUNTS } from "../layout/app.fixture.ts";
 import { SignedInApp } from "../layout/signed-in-app.tsx";
 import { useOrganizations } from "../organizations/organizations.tsx";
 import {
@@ -27,6 +28,7 @@ import {
   HOME_POSTMARK,
   HOME_SESSION as SESSION,
   homeInstanceHandler,
+  makeTestContact,
   makeTestList,
 } from "./home.fixture.ts";
 import { SetupSteps, writeClipboardText } from "./setup-steps.tsx";
@@ -49,6 +51,16 @@ const NO_CAMPAIGNS = http.get(CAMPAIGNS, () =>
 
 const NO_CAMPAIGN_OVERVIEW = http.get(CAMPAIGN_OVERVIEW, () =>
   HttpResponse.json(emptyCampaignOverview())
+);
+
+const DRAFT_CAMPAIGN_OVERVIEW = http.get(CAMPAIGN_OVERVIEW, () =>
+  HttpResponse.json({
+    delivered: { campaigns: 0, sent: 0, total: 0 },
+    drafts: 1,
+    hasActiveCampaign: false,
+    nextScheduled: null,
+    total: 1,
+  })
 );
 
 const Home = HomeRoute.options.component;
@@ -99,6 +111,9 @@ describe("setup steps", () => {
       ),
       http.get("*/api/organizations/:organizationId/members", () =>
         HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/sidebar-counts", () =>
+        HttpResponse.json(EMPTY_SIDEBAR_COUNTS)
       ),
       http.get("*/api/organizations/:organizationId/transactional", () =>
         HttpResponse.json({
@@ -202,16 +217,48 @@ describe("setup steps", () => {
     expect(served).toBeFalsy();
   });
 
-  it("leads to connecting a provider, and marks it done once one exists", async () => {
+  it("leads to writing a first starter email, then connecting a provider once a draft exists", async () => {
     let connections: readonly object[] = [];
+    let hasDraft = false;
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json(connections)),
       NO_DOMAINS,
       NO_CONTACTS,
-      NO_CAMPAIGN_OVERVIEW
+      http.get(CAMPAIGN_OVERVIEW, () =>
+        HttpResponse.json({
+          delivered: { campaigns: 0, sent: 0, total: 0 },
+          drafts: hasDraft ? 1 : 0,
+          hasActiveCampaign: false,
+          nextScheduled: null,
+          total: hasDraft ? 1 : 0,
+        })
+      )
     );
 
+    renderWithOrganizations(<SetupSteps />);
+
+    const studio = await screen.findByRole("link", {
+      name: "Open in Campaign Studio",
+    });
+
+    expect({
+      connectFirstHref: screen
+        .getByRole("link", { name: "Connect provider first" })
+        .getAttribute("href"),
+      providerHint:
+        screen.queryByText(
+          "your provider’s credentials (Lettermint EU and Postmark work without sandbox approval, alongside Amazon SES, Mailgun, SendGrid, or SMTP)."
+        ) !== null,
+      studioHref: studio.getAttribute("href"),
+    }).toStrictEqual({
+      connectFirstHref: "/providers",
+      providerHint: true,
+      studioHref: "/campaigns/new?starter=1",
+    });
+    cleanup();
+
+    hasDraft = true;
     renderWithOrganizations(<SetupSteps />);
 
     const connect = await screen.findByRole("link", {
@@ -219,11 +266,6 @@ describe("setup steps", () => {
     });
 
     expect(connect.getAttribute("href")).toBe("/providers/new");
-    expect(
-      screen.getByText(
-        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP)."
-      )
-    ).toBeDefined();
     cleanup();
 
     connections = [POSTMARK];
@@ -231,7 +273,7 @@ describe("setup steps", () => {
 
     await expect(
       screen.findByRole("list", {
-        name: "Steps to your first campaign, 2 of 5 done",
+        name: "Steps to your first campaign, 3 of 5 done",
       })
     ).resolves.toBeDefined();
     expect(screen.queryByRole("link", { name: "Connect provider" })).toBeNull();
@@ -245,7 +287,7 @@ describe("setup steps", () => {
       http.get(DOMAINS, () => HttpResponse.json(domains)),
       NO_CONTACTS,
       NO_CAMPAIGNS,
-      NO_CAMPAIGN_OVERVIEW
+      DRAFT_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -272,13 +314,13 @@ describe("setup steps", () => {
 
     await expect(
       screen.findByRole("list", {
-        name: "Steps to your first campaign, 3 of 5 done",
+        name: "Steps to your first campaign, 4 of 5 done",
       })
     ).resolves.toBeDefined();
     expect(screen.getByText("Manage it in Domains")).toBeDefined();
   });
 
-  it("leads to importing contacts and creating a campaign once the domain is ready", async () => {
+  it("leads to creating a campaign once draft, provider, and domain are ready, with audience shortcuts when 0 contacts", async () => {
     let contactTotal = 0;
     let hasActiveCampaign = false;
 
@@ -287,23 +329,17 @@ describe("setup steps", () => {
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
       http.get(CONTACTS, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: contactTotal,
-        })
+        HttpResponse.json({ ...emptyContactsPage(), total: contactTotal })
       ),
       http.get(CAMPAIGN_OVERVIEW, () =>
         HttpResponse.json({
           delivered: hasActiveCampaign
             ? { campaigns: 1, sent: 12, total: 12 }
             : { campaigns: 0, sent: 0, total: 0 },
-          drafts: 0,
+          drafts: hasActiveCampaign ? 0 : 1,
           hasActiveCampaign,
           nextScheduled: null,
-          total: hasActiveCampaign ? 1 : 0,
+          total: 1,
         })
       )
     );
@@ -316,10 +352,10 @@ describe("setup steps", () => {
 
     expect(importLink.getAttribute("href")).toBe("/contacts/import");
     expect(
-      screen.queryByText("arrives in a later Mailquilt update", {
-        exact: false,
-      })
-    ).toBeNull();
+      screen
+        .getByRole("link", { name: "Create a campaign" })
+        .getAttribute("href")
+    ).toBe("/campaigns/new");
     cleanup();
 
     contactTotal = 12;
@@ -338,11 +374,12 @@ describe("setup steps", () => {
     expect({
       href: campaignLink.getAttribute("href"),
       mentionsDomain: screen.queryByText(/a verified sending domain/u) !== null,
-      oldCopyGone: screen.queryByText(/and your email as HTML/u) === null,
+      noImportPrompt:
+        screen.queryByRole("link", { name: "Import CSV" }) === null,
     }).toStrictEqual({
       href: "/campaigns/new",
       mentionsDomain: true,
-      oldCopyGone: true,
+      noImportPrompt: true,
     });
     cleanup();
 
@@ -383,13 +420,7 @@ describe("setup steps", () => {
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
       http.get(CONTACTS, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 5,
-        })
+        HttpResponse.json({ ...emptyContactsPage(), total: 5 })
       ),
       http.get(CAMPAIGN_OVERVIEW, () => {
         campaignRequests += 1;
@@ -583,13 +614,7 @@ describe("setup steps", () => {
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
       http.get(CONTACTS, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 12,
-        })
+        HttpResponse.json({ ...emptyContactsPage(), total: 12 })
       ),
       http.get(CAMPAIGNS, () =>
         HttpResponse.json({
@@ -634,7 +659,7 @@ describe("setup steps", () => {
     renderWithOrganizations(<SetupSteps />);
 
     await expect(
-      screen.findByRole("link", { name: "Connect provider" })
+      screen.findByRole("link", { name: "Open in Campaign Studio" })
     ).resolves.toBeDefined();
     expect(
       screen.queryByRole("link", { name: "add your postal address" })
@@ -649,15 +674,9 @@ describe("setup steps", () => {
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
       http.get(CONTACTS, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 5,
-        })
+        HttpResponse.json({ ...emptyContactsPage(), total: 5 })
       ),
-      NO_CAMPAIGN_OVERVIEW
+      DRAFT_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -714,21 +733,21 @@ describe("setup steps", () => {
     ).toStrictEqual(["false", "false", "false", "false"]);
 
     const defaultSteps = [
-      screen.queryByText("Import your contacts") !== null,
+      screen.queryByText("Write and preview your first email") !== null,
       screen.queryByText("Send your first campaign") !== null,
     ];
 
     fireEvent.click(screen.getByRole("radio", { name: /Start a newsletter/u }));
 
     const newsletterSteps = [
-      screen.queryByText("Import your contacts") !== null,
+      screen.queryByText("Write and preview your first email") !== null,
       screen.queryByText("Send your first campaign") !== null,
     ];
 
     fireEvent.click(screen.getByRole("radio", { name: /Client brands/u }));
 
     const clientSteps = [
-      screen.queryByText("Import your contacts") !== null,
+      screen.queryByText("Write and preview your first email") !== null,
       screen.queryByText("Send your first campaign") !== null,
     ];
 
@@ -920,7 +939,7 @@ describe("setup steps", () => {
         "the DKIM selectors your provider gave you, and access to your domain’s DNS."
       ),
       providerHint: screen.queryByText(
-        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP)."
+        "your provider’s credentials (Lettermint EU and Postmark work without sandbox approval, alongside Amazon SES, Mailgun, SendGrid, or SMTP)."
       ),
     }).toStrictEqual({
       domainHint: expect.anything(),
@@ -950,7 +969,7 @@ describe("setup steps", () => {
         "the DKIM selectors your provider gave you, and access to your domain’s DNS."
       ),
       providerHint: screen.queryByText(
-        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, Lettermint, or SMTP)."
+        "your provider’s credentials (Lettermint EU and Postmark work without sandbox approval, alongside Amazon SES, Mailgun, SendGrid, or SMTP)."
       ),
     }).toStrictEqual({
       domainHint: null,
@@ -958,7 +977,7 @@ describe("setup steps", () => {
     });
   });
 
-  it("links to starter templates from Steps 2 and 3, including for members and transactional goals", async () => {
+  it("links to starter templates from provider and domain steps, including for members and transactional goals", async () => {
     server.use(
       http.get("*/api/organizations", () =>
         HttpResponse.json([{ ...ACME, role: "member" }])
@@ -966,7 +985,7 @@ describe("setup steps", () => {
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       NO_DOMAINS,
       NO_CONTACTS,
-      NO_CAMPAIGN_OVERVIEW
+      DRAFT_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -1008,33 +1027,20 @@ describe("setup steps", () => {
     );
   });
 
-  it("adds a test contact idempotently by creating a single-opt-in Test recipients list and completing Step 4", async () => {
+  it("adds a test contact idempotently by creating a single-opt-in Test recipients list from Step 5", async () => {
     const LIST_ID = "lst_01h455vb4pex5vsknk084sn02q";
     const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02q";
     const listPayloads: unknown[] = [];
     const contactPayloads: unknown[] = [];
     let contactCount = 0;
 
-    const confirmationEmail = {
-      body: "Confirm your subscription",
-      buttonLabel: "Confirm subscription",
-      providerConnectionId: null,
-      subject: "Confirm your subscription",
-    };
-
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      NO_CAMPAIGN_OVERVIEW,
+      DRAFT_CAMPAIGN_OVERVIEW,
       http.get(CONTACTS, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: contactCount,
-        })
+        HttpResponse.json({ ...emptyContactsPage(), total: contactCount })
       ),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([])
@@ -1044,20 +1050,9 @@ describe("setup steps", () => {
         async ({ request }) => {
           listPayloads.push(await request.json());
 
-          return HttpResponse.json(
-            {
-              confirmationEmail,
-              createdAt: "2026-12-05T10:00:00.000Z",
-              doubleOptIn: false,
-              id: LIST_ID,
-              lastImportedAt: null,
-              lastSentAt: null,
-              name: "Test recipients",
-              signupFormUrl: null,
-              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-            },
-            { status: 201 }
-          );
+          return HttpResponse.json(makeTestList({ id: LIST_ID }), {
+            status: 201,
+          });
         }
       ),
       http.post(CONTACTS, async ({ request }) => {
@@ -1065,26 +1060,8 @@ describe("setup steps", () => {
         contactCount = 1;
 
         return HttpResponse.json(
-          {
-            addressFlags: [],
-            addressVerificationStatus: null,
-            addressVerifiedAt: null,
-            createdAt: "2026-12-05T10:00:00.000Z",
-            email: "ada@example.com",
-            engagement: {
-              bounced: 0,
-              clicked: 0,
-              complained: 0,
-              lastClickedAt: null,
-              lastOpenedAt: null,
-              lastSentAt: null,
-              opened: 0,
-              sent: 0,
-              unsubscribed: 0,
-            },
-            fields: {},
+          makeTestContact({
             id: CONTACT_ID,
-            optedOutAt: null,
             subscriptions: [
               {
                 consentSource: "member",
@@ -1096,9 +1073,7 @@ describe("setup steps", () => {
                 updatedAt: "2026-12-05T10:00:00.000Z",
               },
             ],
-            suppression: null,
-            tags: [],
-          },
+          }),
           { status: 201 }
         );
       })
@@ -1138,11 +1113,9 @@ describe("setup steps", () => {
       ]);
     });
 
-    await expect(
-      screen.findByRole("list", {
-        name: "Steps to your first campaign, 4 of 5 done",
-      })
-    ).resolves.toBeTruthy();
+    await expect
+      .poll(() => screen.queryByRole("button", { name: "Add a test contact" }))
+      .toBeNull();
   });
 
   it("switches between Campaigns and API setup via the quiet track-switch footer and hides it for members", async () => {
@@ -1224,11 +1197,11 @@ describe("setup steps", () => {
     expect(apiKeysCalled).toBeFalsy();
   });
 
-  it("counts published signup forms as Step 4 done", async () => {
+  it("treats published signup forms as satisfying audience readiness in Step 5", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([
           makeTestList({
@@ -1239,14 +1212,17 @@ describe("setup steps", () => {
         ])
       ),
       NO_CONTACTS,
-      NO_CAMPAIGN_OVERVIEW
+      DRAFT_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
 
     await expect(
-      screen.findByText(/Signup form published\./u)
+      screen.findByRole("link", { name: "Create a campaign" })
     ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "Add a test contact" })
+    ).toBeNull();
   });
 
   it("reports failure instead of Copied when navigator.clipboard is unavailable over plain HTTP", async () => {
@@ -1357,7 +1333,7 @@ describe("setup steps", () => {
     );
 
     await expect(
-      screen.findByRole("link", { name: "Connect provider" })
+      screen.findByRole("link", { name: "Open in Campaign Studio" })
     ).resolves.toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
@@ -1370,7 +1346,7 @@ describe("setup steps", () => {
     Deferred.doneUnsafe(boltTransactional, Effect.succeed(true));
 
     await expect(
-      screen.findByRole("link", { name: "Connect provider" })
+      screen.findByRole("link", { name: "Open in Campaign Studio" })
     ).resolves.toBeDefined();
   });
 
@@ -1381,7 +1357,7 @@ describe("setup steps", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      NO_CAMPAIGN_OVERVIEW,
+      DRAFT_CAMPAIGN_OVERVIEW,
       NO_CONTACTS,
       http.get("*/api/organizations/:organizationId/lists", () => {
         listCalls += 1;
@@ -1531,5 +1507,50 @@ describe("setup steps", () => {
         name: /^Steps to your first transactional email/u,
       })
     ).resolves.toBeDefined();
+  });
+
+  it("marks Step 2 done when a template exists and preserves out-of-order provider completion", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      NO_DOMAINS,
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 2 of 5 done",
+      })
+    ).resolves.toBeDefined();
+    expect({
+      connectFirstHidden:
+        screen.queryByRole("link", { name: "Connect provider first" }) === null,
+      manageProviderShown:
+        screen.queryByText("Manage it in Providers") !== null,
+      studioLinkShown:
+        screen.queryByRole("link", { name: "Open in Campaign Studio" }) !==
+        null,
+    }).toStrictEqual({
+      connectFirstHidden: true,
+      manageProviderShown: true,
+      studioLinkShown: true,
+    });
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/sidebar-counts", () =>
+        HttpResponse.json({ ...EMPTY_SIDEBAR_COUNTS, templates: 1 })
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByText(/First template created\./u)
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("link", { name: "Add your domain" })).toBeDefined();
   });
 });

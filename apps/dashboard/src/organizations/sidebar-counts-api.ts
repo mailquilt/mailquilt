@@ -42,8 +42,14 @@ export const invalidateSidebarCounts = (
  * Fetches all navigation sidebar badge counts for `organizationId` in a single
  * HTTP request, avoiding a multi-endpoint boot fan-out.
  */
-export const useSidebarCounts = (organizationId: OrganizationId) =>
+export const useSidebarCounts = (
+  organizationId: OrganizationId,
+  options?: {
+    readonly enabled?: boolean;
+  }
+) =>
   useQuery({
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       callApi(
         (client) =>

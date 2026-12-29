@@ -85,7 +85,10 @@ import {
   sameStudioDraft,
   validateStudioFields,
 } from "./campaign-studio-state.ts";
-import type { CampaignStudioDraft } from "./campaign-studio-state.ts";
+import type {
+  CampaignStudioDraft,
+  StarterCampaignDraft,
+} from "./campaign-studio-state.ts";
 import { CampaignTemplatePickerDialog } from "./campaign-template-picker-dialog.tsx";
 import {
   campaignKey,
@@ -1199,6 +1202,7 @@ export const CampaignStudio = ({
   onRefetchDeleted,
   organization,
   segments,
+  starterDraft = null,
   template = null,
 }: {
   readonly connections: readonly ProviderConnection[];
@@ -1209,6 +1213,7 @@ export const CampaignStudio = ({
   readonly onRefetchDeleted?: (error: Error) => void;
   readonly organization: Organization;
   readonly segments: readonly Segment[];
+  readonly starterDraft?: StarterCampaignDraft | null;
   readonly template?: Template | null;
 }) => {
   const queryClient = useQueryClient();
@@ -1228,9 +1233,17 @@ export const CampaignStudio = ({
         connections,
         initialSegmentId,
         lists,
+        starterDraft,
         template,
       }),
-    [connections, initialCampaign, initialSegmentId, lists, template]
+    [
+      connections,
+      initialCampaign,
+      initialSegmentId,
+      lists,
+      starterDraft,
+      template,
+    ]
   );
 
   const [savedCampaign, setSavedCampaign] = useState<Campaign | null>(

@@ -76,7 +76,8 @@ const transactionalTimelineTone = (status: string) => {
   return status === "sent" ? ("ink" as const) : ("slot" as const);
 };
 
-const timelineItemTone = (item: ContactTimelineItem) => {
+/** Maps a Contact timeline item to Mailquilt's canonical quilt status block tone. */
+export const timelineItemTone = (item: ContactTimelineItem) => {
   if (item.kind === "campaign_sent" || item.kind === "automation_sent") {
     return "ink" as const;
   }
