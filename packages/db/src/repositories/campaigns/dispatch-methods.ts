@@ -1925,7 +1925,8 @@ export const makeCampaignDispatchMethods = (deps: {
       expectedDay,
       sliceAt,
       enqueueNextDayBatches,
-      dispatchWindowSize
+      dispatchWindowSize,
+      pauseInsteadOfDispatch
     ) =>
       Effect.gen(function* advanceWarmup() {
         const organization = yield* currentOrganizationId;
@@ -1943,14 +1944,13 @@ export const makeCampaignDispatchMethods = (deps: {
                 .for("share")
                 .pipe(Effect.orDie);
 
-              if (org !== undefined && org.suspendedAt !== null) {
-                return { finished: false };
-              }
-
               const [campaign] = yield* db
                 .select({
                   id: campaigns.id,
                   nextDispatchBatch: campaigns.nextDispatchBatch,
+                  recipientsFailed: campaigns.recipientsFailed,
+                  recipientsSent: campaigns.recipientsSent,
+                  recipientsTotal: campaigns.recipientsTotal,
                   sampleSize: campaigns.sampleSize,
                   status: campaigns.status,
                   warmupDay: campaigns.warmupDay,
@@ -1971,6 +1971,30 @@ export const makeCampaignDispatchMethods = (deps: {
                 campaign.warmupNextSliceAt.getTime() !==
                   DateTime.toEpochMillis(sliceAt)
               ) {
+                return { finished: false };
+              }
+
+              if (pauseInsteadOfDispatch === true) {
+                if (
+                  campaign.recipientsSent + campaign.recipientsFailed <
+                  campaign.recipientsTotal
+                ) {
+                  yield* db
+                    .update(campaigns)
+                    .set({
+                      pauseDetail: null,
+                      pauseReason: "manual",
+                      status: "paused",
+                      updatedAt: sql`now()`,
+                    })
+                    .where(inOrganization(organization, id))
+                    .pipe(Effect.orDie);
+                }
+
+                return { finished: false };
+              }
+
+              if (org !== undefined && org.suspendedAt !== null) {
                 return { finished: false };
               }
 
@@ -2059,7 +2083,8 @@ export const makeCampaignDispatchMethods = (deps: {
       id,
       evaluateAt,
       enqueueHoldoutBatches,
-      dispatchWindowSize
+      dispatchWindowSize,
+      pauseInsteadOfDispatch
     ) =>
       Effect.gen(function* evaluateAb() {
         const organization = yield* currentOrganizationId;
@@ -2077,10 +2102,6 @@ export const makeCampaignDispatchMethods = (deps: {
                 .for("share")
                 .pipe(Effect.orDie);
 
-              if (org !== undefined && org.suspendedAt !== null) {
-                return { finished: false };
-              }
-
               const [campaign] = yield* db
                 .select({
                   abEvaluateAt: campaigns.abEvaluateAt,
@@ -2089,6 +2110,9 @@ export const makeCampaignDispatchMethods = (deps: {
                   abWinnerVariantId: campaigns.abWinnerVariantId,
                   id: campaigns.id,
                   nextDispatchBatch: campaigns.nextDispatchBatch,
+                  recipientsFailed: campaigns.recipientsFailed,
+                  recipientsSent: campaigns.recipientsSent,
+                  recipientsTotal: campaigns.recipientsTotal,
                   status: campaigns.status,
                 })
                 .from(campaigns)
@@ -2105,6 +2129,30 @@ export const makeCampaignDispatchMethods = (deps: {
                 campaign.abEvaluateAt.getTime() !==
                   DateTime.toEpochMillis(evaluateAt)
               ) {
+                return { finished: false };
+              }
+
+              if (pauseInsteadOfDispatch === true) {
+                if (
+                  campaign.recipientsSent + campaign.recipientsFailed <
+                  campaign.recipientsTotal
+                ) {
+                  yield* db
+                    .update(campaigns)
+                    .set({
+                      pauseDetail: null,
+                      pauseReason: "manual",
+                      status: "paused",
+                      updatedAt: sql`now()`,
+                    })
+                    .where(inOrganization(organization, id))
+                    .pipe(Effect.orDie);
+                }
+
+                return { finished: false };
+              }
+
+              if (org !== undefined && org.suspendedAt !== null) {
                 return { finished: false };
               }
 

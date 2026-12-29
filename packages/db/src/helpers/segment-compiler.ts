@@ -513,6 +513,7 @@ const compileCampaignActivityPredicate: PredicateCompiler<
       select 1 from campaigns cmp
       where cmp.organization_id = ${organizationId}
         and cmp.id = ${predicate.campaignId}
+        and cmp.recipients_pruning_started_at is null
         and cmp.recipients_pruned_at is null
     ) and not exists ${subquery})`;
   }

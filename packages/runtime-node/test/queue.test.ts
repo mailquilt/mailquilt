@@ -440,211 +440,154 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
         });
 
         const warmupSliceAt = DateTime.makeUnsafe("2026-12-26T12:00:00.000Z");
-
+        const abEvaluateAt = DateTime.makeUnsafe("2026-12-25T13:00:00.000Z");
+        const abSingletonKey = `ab-eval:${campaignId}:${DateTime.formatIso(abEvaluateAt)}`;
         const warmupSingletonKey = `${campaignId}:1:${DateTime.formatIso(warmupSliceAt)}`;
 
-        const rows = yield* Effect.gen(function* enqueueAcrossQueues() {
-          const sql = yield* SqlClient.SqlClient;
-          const queue = yield* Queue;
+        const abMessage = new EvaluateCampaignAbTest({
+          campaignId,
+          evaluateAt: abEvaluateAt,
+          organizationId: scaleOrgId,
+        });
 
-          yield* sql.withTransaction(
-            queue.enqueue([
-              new SendTransactionalMessage({
-                messageId,
-                organizationId: standardOrgId,
-              }),
-              new SendConfirmationEmail({
-                contactId: ContactIdSchema.make(
-                  "cnt_01h455vb4pex5vsknk084sn02q"
-                ),
-                listId: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q"),
-                organizationId: standardOrgId,
-              }),
-              new AdvanceAutomationRun({
-                expectedStepId: StepIdSchema.make("send_welcome"),
-                expectedWakeAt: null,
-                organizationId: standardOrgId,
-                runId,
-              }),
-              new SendCampaignBatch({
-                batch: 0,
-                campaignId,
-                lane: "scale",
-                organizationId: standardOrgId,
-              }),
-              new SendCampaignBatch({
-                batch: 1,
-                campaignId,
-                organizationId: scaleOrgId,
-              }),
-              new SendCampaignBatch({
-                batch: 2,
-                campaignId,
-                organizationId: standardOrgId,
-              }),
-              new PrepareCampaignSnapshot({
-                campaignId,
-                lane: "scale",
-                organizationId: scaleOrgId,
-              }),
-              new PrepareCampaignSnapshot({
-                campaignId,
-                organizationId: standardOrgId,
-              }),
-              new EvaluateCampaignAbTest({
-                campaignId,
-                evaluateAt: DateTime.makeUnsafe("2026-12-25T13:00:00.000Z"),
-                organizationId: scaleOrgId,
-              }),
-              new EvaluateCampaignSample({
-                campaignId,
-                evaluateAt: DateTime.makeUnsafe("2026-12-25T12:00:00.000Z"),
-                organizationId: scaleOrgId,
-              }),
-              new AdvanceCampaignWarmup({
-                campaignId,
-                expectedDay: 1,
-                organizationId: standardOrgId,
-                sliceAt: warmupSliceAt,
-              }),
-              new VerifySignupAddress({
-                contactId: ContactIdSchema.make(
-                  "cnt_01h455vb4pex5vsknk084sn02q"
-                ),
-                organizationId: standardOrgId,
-              }),
-              new PollSmtpBounceMailbox({
-                organizationId: standardOrgId,
-                providerConnectionId,
-              }),
-            ])
-          );
+        const warmupMessage = new AdvanceCampaignWarmup({
+          campaignId,
+          expectedDay: 1,
+          organizationId: standardOrgId,
+          sliceAt: warmupSliceAt,
+        });
 
-          yield* sql.withTransaction(
-            queue.enqueue([
-              new AdvanceCampaignWarmup({
-                campaignId,
-                expectedDay: 1,
-                organizationId: standardOrgId,
-                sliceAt: warmupSliceAt,
-              }),
-            ])
-          );
+        const { afterComplete, rows } = yield* Effect.gen(
+          function* enqueueAcrossQueues() {
+            const sql = yield* SqlClient.SqlClient;
+            const queue = yield* Queue;
 
-          return yield* sql<{
-            readonly name: string;
-            readonly groupId: string | null;
-            readonly singletonKey: string | null;
-            readonly data: { readonly _tag: string; readonly batch?: number };
-          }>`
+            yield* sql.withTransaction(
+              queue.enqueue([
+                new SendTransactionalMessage({
+                  messageId,
+                  organizationId: standardOrgId,
+                }),
+                new SendConfirmationEmail({
+                  contactId: ContactIdSchema.make(
+                    "cnt_01h455vb4pex5vsknk084sn02q"
+                  ),
+                  listId: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q"),
+                  organizationId: standardOrgId,
+                }),
+                new AdvanceAutomationRun({
+                  expectedStepId: StepIdSchema.make("send_welcome"),
+                  expectedWakeAt: null,
+                  organizationId: standardOrgId,
+                  runId,
+                }),
+                new SendCampaignBatch({
+                  batch: 0,
+                  campaignId,
+                  lane: "scale",
+                  organizationId: standardOrgId,
+                }),
+                new SendCampaignBatch({
+                  batch: 1,
+                  campaignId,
+                  organizationId: scaleOrgId,
+                }),
+                new SendCampaignBatch({
+                  batch: 2,
+                  campaignId,
+                  organizationId: standardOrgId,
+                }),
+                new PrepareCampaignSnapshot({
+                  campaignId,
+                  lane: "scale",
+                  organizationId: scaleOrgId,
+                }),
+                new PrepareCampaignSnapshot({
+                  campaignId,
+                  organizationId: standardOrgId,
+                }),
+                abMessage,
+                new EvaluateCampaignSample({
+                  campaignId,
+                  evaluateAt: DateTime.makeUnsafe("2026-12-25T12:00:00.000Z"),
+                  organizationId: scaleOrgId,
+                }),
+                warmupMessage,
+                new VerifySignupAddress({
+                  contactId: ContactIdSchema.make(
+                    "cnt_01h455vb4pex5vsknk084sn02q"
+                  ),
+                  organizationId: standardOrgId,
+                }),
+                new PollSmtpBounceMailbox({
+                  organizationId: standardOrgId,
+                  providerConnectionId,
+                }),
+              ])
+            );
+
+            yield* sql.withTransaction(
+              queue.enqueue([abMessage, warmupMessage])
+            );
+
+            const initialRows = yield* sql<{
+              readonly name: string;
+              readonly groupId: string | null;
+              readonly singletonKey: string | null;
+              readonly data: { readonly _tag: string; readonly batch?: number };
+            }>`
             select name, group_id as "groupId", singleton_key as "singletonKey", data
             from pgboss.job
+            where singleton_on is null
             order by name asc, data->>'_tag' asc, coalesce((data->>'batch')::int, -1) asc
           `.withoutTransform;
-        }).pipe(Effect.provide(queueIn(url)), Effect.provide(laneResolver));
+
+            yield* sql`update pgboss.job set state = 'completed', completed_on = now() where singleton_key in (${abSingletonKey}, ${warmupSingletonKey})`;
+            yield* sql.withTransaction(
+              queue.enqueue([abMessage, warmupMessage])
+            );
+
+            const reQueuedRows = yield* sql<{
+              readonly singletonKey: string | null;
+              readonly state: string;
+            }>`
+            select singleton_key as "singletonKey", state::text as state
+            from pgboss.job
+            where singleton_key in (${abSingletonKey}, ${warmupSingletonKey})
+            order by singleton_key asc, state asc
+          `.withoutTransform;
+
+            return { afterComplete: reQueuedRows, rows: initialRows };
+          }
+        ).pipe(Effect.provide(queueIn(url)), Effect.provide(laneResolver));
 
         assert.deepStrictEqual(
-          rows.map((row) => ({
-            batch: row.data.batch,
-            groupId: row.groupId,
-            name: row.name,
-            singletonKey: row.singletonKey,
-            tag: row.data._tag,
-          })),
+          rows.map(
+            (row) =>
+              `${row.name} ${row.data._tag} ${row.groupId} ${row.singletonKey ?? "null"} ${row.data.batch ?? "undefined"}`
+          ),
           [
-            {
-              batch: undefined,
-              groupId: standardOrgId,
-              name: POLL_SMTP_BOUNCES_QUEUE,
-              singletonKey: providerConnectionId,
-              tag: "PollSmtpBounceMailbox",
-            },
-            {
-              batch: undefined,
-              groupId: standardOrgId,
-              name: AUTOMATION_QUEUE,
-              singletonKey: null,
-              tag: "AdvanceAutomationRun",
-            },
-            {
-              batch: undefined,
-              groupId: standardOrgId,
-              name: CAMPAIGN_QUEUE,
-              singletonKey: warmupSingletonKey,
-              tag: "AdvanceCampaignWarmup",
-            },
-            {
-              batch: undefined,
-              groupId: standardOrgId,
-              name: CAMPAIGN_QUEUE,
-              singletonKey: null,
-              tag: "PrepareCampaignSnapshot",
-            },
-            {
-              batch: 2,
-              groupId: standardOrgId,
-              name: CAMPAIGN_QUEUE,
-              singletonKey: null,
-              tag: "SendCampaignBatch",
-            },
-            {
-              batch: undefined,
-              groupId: standardOrgId,
-              name: CAMPAIGN_QUEUE,
-              singletonKey: null,
-              tag: "VerifySignupAddress",
-            },
-            {
-              batch: undefined,
-              groupId: scaleOrgId,
-              name: CAMPAIGN_SCALE_QUEUE,
-              singletonKey: null,
-              tag: "EvaluateCampaignAbTest",
-            },
-            {
-              batch: undefined,
-              groupId: scaleOrgId,
-              name: CAMPAIGN_SCALE_QUEUE,
-              singletonKey: null,
-              tag: "EvaluateCampaignSample",
-            },
-            {
-              batch: undefined,
-              groupId: scaleOrgId,
-              name: CAMPAIGN_SCALE_QUEUE,
-              singletonKey: null,
-              tag: "PrepareCampaignSnapshot",
-            },
-            {
-              batch: 0,
-              groupId: standardOrgId,
-              name: CAMPAIGN_SCALE_QUEUE,
-              singletonKey: null,
-              tag: "SendCampaignBatch",
-            },
-            {
-              batch: 1,
-              groupId: scaleOrgId,
-              name: CAMPAIGN_SCALE_QUEUE,
-              singletonKey: null,
-              tag: "SendCampaignBatch",
-            },
-            {
-              batch: undefined,
-              groupId: standardOrgId,
-              name: TRANSACTIONAL_QUEUE,
-              singletonKey: null,
-              tag: "SendConfirmationEmail",
-            },
-            {
-              batch: undefined,
-              groupId: standardOrgId,
-              name: TRANSACTIONAL_QUEUE,
-              singletonKey: null,
-              tag: "SendTransactionalMessage",
-            },
+            `${POLL_SMTP_BOUNCES_QUEUE} PollSmtpBounceMailbox ${standardOrgId} ${providerConnectionId} undefined`,
+            `${AUTOMATION_QUEUE} AdvanceAutomationRun ${standardOrgId} null undefined`,
+            `${CAMPAIGN_QUEUE} AdvanceCampaignWarmup ${standardOrgId} ${warmupSingletonKey} undefined`,
+            `${CAMPAIGN_QUEUE} PrepareCampaignSnapshot ${standardOrgId} null undefined`,
+            `${CAMPAIGN_QUEUE} SendCampaignBatch ${standardOrgId} null 2`,
+            `${CAMPAIGN_QUEUE} VerifySignupAddress ${standardOrgId} null undefined`,
+            `${CAMPAIGN_SCALE_QUEUE} EvaluateCampaignAbTest ${scaleOrgId} ${abSingletonKey} undefined`,
+            `${CAMPAIGN_SCALE_QUEUE} EvaluateCampaignSample ${scaleOrgId} null undefined`,
+            `${CAMPAIGN_SCALE_QUEUE} PrepareCampaignSnapshot ${scaleOrgId} null undefined`,
+            `${CAMPAIGN_SCALE_QUEUE} SendCampaignBatch ${standardOrgId} null 0`,
+            `${CAMPAIGN_SCALE_QUEUE} SendCampaignBatch ${scaleOrgId} null 1`,
+            `${TRANSACTIONAL_QUEUE} SendConfirmationEmail ${standardOrgId} null undefined`,
+            `${TRANSACTIONAL_QUEUE} SendTransactionalMessage ${standardOrgId} null undefined`,
           ]
         );
+        assert.deepStrictEqual(afterComplete, [
+          { singletonKey: abSingletonKey, state: "completed" },
+          { singletonKey: abSingletonKey, state: "created" },
+          { singletonKey: warmupSingletonKey, state: "completed" },
+          { singletonKey: warmupSingletonKey, state: "created" },
+        ]);
       })
   );
 
@@ -1407,6 +1350,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           insert: () => Promise.resolve([]),
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           work: () => Promise.resolve("worker-1"),
         });
 
@@ -2021,6 +1965,7 @@ const recordingBoss = (handlers: Map<string, RecordedHandler>) =>
     insert: () => Promise.resolve(null),
     offWork: () => Promise.resolve(),
     schedule: () => Promise.resolve(),
+    upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
     // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
     work: ((name: string, _options: WorkOptions, handler: RecordedHandler) => {
       handlers.set(name, handler);
@@ -2076,6 +2021,7 @@ describe("QueueWorkersLive and maintenance", () => {
           insert: () => Promise.resolve(null),
           offWork,
           schedule,
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           work,
         });
 
@@ -2935,6 +2881,7 @@ describe("QueueWorkersLive and maintenance", () => {
           insert: () => Promise.resolve([]),
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           work: () => Promise.resolve("worker-1"),
         });
 
@@ -2983,6 +2930,7 @@ describe("QueueWorkersLive and maintenance", () => {
           },
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           work: () => Promise.resolve("worker-1"),
         });
 
@@ -3050,6 +2998,7 @@ describe("QueueWorkersLive and maintenance", () => {
             }
           },
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
           work: ((name: string) =>
             Promise.resolve(`worker-${name}`)) as PgBoss["work"],
@@ -3098,6 +3047,7 @@ describe("QueueWorkersLive and maintenance", () => {
           },
           offWork: () => Effect.runPromise(Deferred.await(hangForever)),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
           work: ((name: string) =>
             Promise.resolve(`worker-${name}`)) as PgBoss["work"],
@@ -3161,6 +3111,7 @@ describe("QueueWorkersLive and maintenance", () => {
             }
           },
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
           work: ((
             name: string,

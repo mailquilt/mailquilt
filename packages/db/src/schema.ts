@@ -1594,6 +1594,9 @@ export const campaigns = pgTable(
     scheduleMissed: text("schedule_missed"),
     sendingStartedAt: timestamp("sending_started_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    recipientsPruningStartedAt: timestamp("recipients_pruning_started_at", {
+      withTimezone: true,
+    }),
     recipientsPrunedAt: timestamp("recipients_pruned_at", {
       withTimezone: true,
     }),
@@ -1726,6 +1729,10 @@ export const campaigns = pgTable(
     check(
       "campaigns_ab_state_check",
       sql`(${table.abEvaluateAt} is null or ${table.abTestJson} is not null) and (${table.abWinnerVariantId} is null or ${table.abTestJson} is not null)`
+    ),
+    check(
+      "campaigns_recipients_pruning_started_at_check",
+      sql`${table.recipientsPruningStartedAt} is null or ${table.status} in ('sent', 'cancelled')`
     ),
     check(
       "campaigns_recipients_pruned_at_check",
@@ -3306,7 +3313,6 @@ export const incomingWebhooks = pgTable(
       table.organizationId,
       table.id
     ),
-    index("incoming_webhooks_organization_id_idx").on(table.organizationId),
     check(
       "incoming_webhooks_auth_mode_check",
       sql`${table.authMode} in ('hmac-typeform', 'hmac-tally', 'hmac-calcom', 'hmac-calendly', 'standard-webhooks', 'hmac-stripe', 'hmac-paddle', 'hmac-custom', 'shared-secret')`
@@ -3425,10 +3431,6 @@ export const incomingWebhookDeduplications = pgTable(
       foreignColumns: [incomingWebhooks.organizationId, incomingWebhooks.id],
       name: "incoming_webhook_deduplications_webhook_fkey",
     }).onDelete("cascade"),
-    index("incoming_webhook_deduplications_webhook_idx").on(
-      table.organizationId,
-      table.webhookId
-    ),
     index("incoming_webhook_deduplications_expires_at_idx").on(table.expiresAt),
     check(
       "incoming_webhook_deduplications_id_length_check",
@@ -3531,10 +3533,6 @@ export const automationVersions = pgTable(
       table.organizationId,
       table.automationId,
       table.versionNumber
-    ),
-    index("automation_versions_organization_id_automation_id_idx").on(
-      table.organizationId,
-      table.automationId
     ),
     foreignKey({
       columns: [table.organizationId, table.automationId],
@@ -3999,7 +3997,6 @@ export const outboundWebhooks = pgTable(
       table.organizationId,
       table.id
     ),
-    index("outbound_webhooks_organization_id_idx").on(table.organizationId),
     check(
       "outbound_webhooks_secret_key_version_check",
       sql`${table.secretKeyVersion} >= 1`

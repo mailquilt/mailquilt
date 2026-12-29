@@ -21,12 +21,14 @@ import {
   ListIdSchema,
   MCP_APPROVAL_TTL_HOURS,
   McpApprovalRequestIdSchema,
+  minimumRecipientsForAbTest,
   ProviderConnectionIdSchema,
   SegmentIdSchema,
   TemplateDraft,
   TemplateIdSchema,
   TemplateUpdateDraft,
   TransactionalMessageIdSchema,
+  validateAutomationDefinition,
   validateLiquidSyntax,
 } from "@repo/domain";
 import { Cause, DateTime, Effect, Option, Predicate, Schema } from "effect";
@@ -48,7 +50,7 @@ import {
 } from "../campaigns/campaigns.ts";
 import { listContacts } from "../contacts/contacts.ts";
 import { listSuppressions } from "../contacts/suppressions.ts";
-import { PublicUrl } from "../instance/instance-config.ts";
+import { DeploymentMode, PublicUrl } from "../instance/instance-config.ts";
 import { listLists } from "../lists/lists.ts";
 import { CurrentMembership } from "../organizations/current-membership.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
@@ -793,20 +795,102 @@ const evaluateContentPreflight = (
   org: Organization,
   warnings: string[]
 ) => {
-  const subjectLiquid = validateLiquidSyntax(campaign.subject);
+  const liquidDiagnostics: string[] = [];
+  let maxEstimatedBytes = 0;
 
-  const preheaderLiquid =
-    campaign.preheader === null
-      ? { diagnostics: [] }
-      : validateLiquidSyntax(campaign.preheader);
+  const inspectVariant = (input: {
+    readonly html: string;
+    readonly label: string | null;
+    readonly preheader: string | null;
+    readonly subject: string;
+  }) => {
+    const prefix = input.label === null ? "" : `${input.label} `;
+    const subjectLiquid = validateLiquidSyntax(input.subject);
 
-  const htmlLiquid = validateLiquidSyntax(campaign.html);
+    const preheaderLiquid =
+      input.preheader === null
+        ? { diagnostics: [] }
+        : validateLiquidSyntax(input.preheader);
 
-  const liquidDiagnostics = [
-    ...subjectLiquid.diagnostics.map((d) => `subject: ${d.message}`),
-    ...preheaderLiquid.diagnostics.map((d) => `preheader: ${d.message}`),
-    ...htmlLiquid.diagnostics.map((d) => `html: ${d.message}`),
-  ];
+    const htmlLiquid = validateLiquidSyntax(input.html);
+
+    for (const diagnostic of subjectLiquid.diagnostics) {
+      liquidDiagnostics.push(`${prefix}subject: ${diagnostic.message}`);
+    }
+
+    for (const diagnostic of preheaderLiquid.diagnostics) {
+      liquidDiagnostics.push(`${prefix}preheader: ${diagnostic.message}`);
+    }
+
+    if (input.label === null) {
+      for (const diagnostic of htmlLiquid.diagnostics) {
+        liquidDiagnostics.push(`html: ${diagnostic.message}`);
+      }
+    } else if (campaign.abTest?.axis === "content") {
+      for (const diagnostic of htmlLiquid.diagnostics) {
+        liquidDiagnostics.push(`${prefix}html: ${diagnostic.message}`);
+      }
+    }
+
+    const sizeEstimate = estimateDeliveredEmailSize({
+      addressLine: org.postalAddress,
+      html: input.html,
+      legalFooter: org.legalFooter,
+      locale: org.recipientLocale,
+      preheader: input.preheader,
+      trackClicks: campaign.trackClicks,
+      trackOpens: campaign.trackOpens,
+    });
+
+    if (sizeEstimate.totalBytes > maxEstimatedBytes) {
+      maxEstimatedBytes = sizeEstimate.totalBytes;
+    }
+
+    if (sizeEstimate.totalBytes >= GMAIL_CLIP_LIMIT_BYTES) {
+      warnings.push(
+        `${input.label === null ? "Estimated" : `${input.label} estimated`} delivered HTML is ${(sizeEstimate.totalBytes / 1024).toFixed(1)} KiB (exceeds Gmail's 102 KiB clip limit).`
+      );
+    }
+
+    if (input.label === null || campaign.abTest?.axis === "content") {
+      const appleWarnings = lintAppleIntelligenceOpening(input.html);
+
+      if (appleWarnings.length > 0) {
+        warnings.push(
+          `${input.label === null ? "Apple" : `${input.label} Apple`} Mail opening lint: ${appleWarnings.map((w) => w.message).join("; ")}`
+        );
+      }
+    }
+  };
+
+  if (campaign.abTest === null) {
+    inspectVariant({
+      html: campaign.html,
+      label: null,
+      preheader: campaign.preheader,
+      subject: campaign.subject,
+    });
+  } else {
+    for (const variant of campaign.abTest.variants) {
+      const isPrimary = variant.id === "A";
+
+      const variantHtml =
+        campaign.abTest.axis === "content" && variant.html !== null
+          ? variant.html
+          : campaign.html;
+
+      const variantPreheader = isPrimary
+        ? campaign.preheader
+        : (variant.preheader ?? null);
+
+      inspectVariant({
+        html: variantHtml,
+        label: isPrimary ? null : `Variant ${variant.id}`,
+        preheader: variantPreheader,
+        subject: variant.subject,
+      });
+    }
+  }
 
   if (liquidDiagnostics.length > 0) {
     warnings.push(
@@ -814,40 +898,92 @@ const evaluateContentPreflight = (
     );
   }
 
-  const sizeEstimate = estimateDeliveredEmailSize({
-    addressLine: org.postalAddress,
-    html: campaign.html,
-    legalFooter: org.legalFooter,
-    locale: org.recipientLocale,
-    preheader: campaign.preheader,
-    trackClicks: campaign.trackClicks,
-    trackOpens: campaign.trackOpens,
-  });
-
-  if (sizeEstimate.totalBytes >= GMAIL_CLIP_LIMIT_BYTES) {
-    warnings.push(
-      `Estimated delivered HTML is ${(sizeEstimate.totalBytes / 1024).toFixed(1)} KiB (exceeds Gmail's 102 KiB clip limit).`
-    );
-  }
-
-  const appleWarnings = lintAppleIntelligenceOpening(campaign.html);
-
-  if (appleWarnings.length > 0) {
-    warnings.push(
-      `Apple Mail opening lint: ${appleWarnings.map((w) => w.message).join("; ")}`
-    );
-  }
-
   return {
-    estimatedBytes: sizeEstimate.totalBytes,
+    estimatedBytes: maxEstimatedBytes,
     liquidDiagnostics,
   };
+};
+
+const evaluateTrackingDomainPreflight = (
+  orgs: typeof Organizations.Service,
+  hosted: boolean,
+  requiresTracking: boolean,
+  blockers: string[]
+) =>
+  Effect.gen(function* checkHostedTrackingDomain() {
+    if (!hosted || !requiresTracking) {
+      return;
+    }
+
+    const trackingState = yield* orgs.trackingDomain;
+
+    if (
+      Option.isNone(trackingState) ||
+      trackingState.value.domain === null ||
+      trackingState.value.verifiedAt === null
+    ) {
+      blockers.push(
+        "A verified custom Tracking Domain is required when open or click tracking is enabled on hosted installs."
+      );
+    }
+  });
+
+const evaluateAbTestPreflight = (
+  campaign: Campaign,
+  recipients: number,
+  blockers: string[]
+) => {
+  if (campaign.abTest === null) {
+    return;
+  }
+
+  if (
+    campaign.abTest.winningMetric === "verified_human_ctr" &&
+    !campaign.trackClicks
+  ) {
+    blockers.push(
+      "Click tracking must be enabled when an A/B test uses Verified Human CTR to pick a winner."
+    );
+  }
+
+  const minimumAbRecipients = minimumRecipientsForAbTest(
+    campaign.abTest.samplePercent,
+    campaign.abTest.variants.length
+  );
+
+  const hasAudienceSource =
+    campaign.listIds.length > 0 || campaign.segmentIds.length > 0;
+
+  if (hasAudienceSource && recipients > 0 && recipients < minimumAbRecipients) {
+    blockers.push(
+      `A/B test requires at least ${minimumAbRecipients} eligible recipients (found ${recipients}).`
+    );
+  }
+};
+
+const evaluateAudiencePreflight = (
+  campaign: Campaign,
+  recipients: number,
+  blockers: string[]
+) => {
+  if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
+    blockers.push("Choose at least one target list or segment before sending.");
+
+    return;
+  }
+
+  if (recipients === 0) {
+    blockers.push(
+      "No subscribed, non-suppressed Contacts match the Campaign audience."
+    );
+  }
 };
 
 const buildCampaignPreflightReport = (campaignId: CampaignId) =>
   Effect.gen(function* computeCampaignPreflight() {
     const campaign = yield* getCampaign(campaignId);
     const orgs = yield* Organizations;
+    const deploymentMode = yield* DeploymentMode;
 
     const [org, domains, providers, recipientCountResult] = yield* Effect.all([
       orgs.current,
@@ -897,6 +1033,13 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
       evaluateDomainPreflight(fromDomain, matchingDomain, blockers, warnings);
     }
 
+    yield* evaluateTrackingDomainPreflight(
+      orgs,
+      deploymentMode.hosted,
+      campaign.trackOpens || campaign.trackClicks,
+      blockers
+    );
+
     const postalConfigured =
       org.postalAddress !== null && org.postalAddress.trim() !== "";
 
@@ -904,15 +1047,8 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
       blockers.push("Organization postal address is required before sending.");
     }
 
-    if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
-      blockers.push(
-        "Choose at least one target list or segment before sending."
-      );
-    } else if (recipients === 0) {
-      blockers.push(
-        "No subscribed, non-suppressed Contacts match the Campaign audience."
-      );
-    }
+    evaluateAudiencePreflight(campaign, recipients, blockers);
+    evaluateAbTestPreflight(campaign, recipients, blockers);
 
     const content = evaluateContentPreflight(campaign, org, warnings);
 
@@ -2435,6 +2571,82 @@ const runRequestCampaignStartApproval = (
     });
   });
 
+const evaluateAutomationSendStepPreflight = (
+  automation: Effect.Success<ReturnType<typeof getAutomation>>
+) =>
+  Effect.gen(function* checkAutomationSendSteps() {
+    const sendSteps = automation.draftDefinition.steps.filter(
+      (step) => step.kind === "send"
+    );
+
+    const blockers: string[] = [];
+    const warnings: string[] = [];
+
+    if (sendSteps.length === 0) {
+      return { blockers, warnings };
+    }
+
+    const orgs = yield* Organizations;
+    const deploymentMode = yield* DeploymentMode;
+
+    const [org, domains, providers] = yield* Effect.all([
+      orgs.current,
+      listSendingDomains,
+      listProviderConnections,
+    ]);
+
+    if (org.postalAddress === null || org.postalAddress.trim() === "") {
+      blockers.push(
+        "Organization postal address is required before publishing send steps."
+      );
+    }
+
+    const anyTracking = sendSteps.some(
+      (step) => step.trackOpens || step.trackClicks
+    );
+
+    yield* evaluateTrackingDomainPreflight(
+      orgs,
+      deploymentMode.hosted,
+      anyTracking,
+      blockers
+    );
+
+    const checkedDomains = new Set<string>();
+    const providerIds = new Set(providers.map((p) => p.id));
+    const hasDefaultProvider = providers.some((p) => p.defaultForCampaigns);
+
+    for (const step of sendSteps) {
+      const domain = extractEmailDomain(step.fromEmail);
+
+      if (!checkedDomains.has(domain)) {
+        checkedDomains.add(domain);
+
+        const matchingDomain =
+          domains.find((d) => d.domain.toLowerCase() === domain) ?? null;
+
+        evaluateDomainPreflight(domain, matchingDomain, blockers, warnings);
+      }
+
+      const effectiveProviderId =
+        step.providerConnectionId ?? automation.providerConnectionId;
+
+      if (effectiveProviderId === null) {
+        if (!hasDefaultProvider) {
+          blockers.push(
+            `Send step '${step.id}' has no Provider Connection and no default sending Provider Connection is configured.`
+          );
+        }
+      } else if (!providerIds.has(effectiveProviderId)) {
+        blockers.push(
+          `Send step '${step.id}' references a missing Provider Connection ('${effectiveProviderId}').`
+        );
+      }
+    }
+
+    return { blockers, warnings };
+  });
+
 const runRequestAutomationActivationApproval = (
   caller: AuthenticatedMcpCaller,
   args: Schema.JsonObject
@@ -2500,6 +2712,26 @@ const runRequestAutomationActivationApproval = (
       return errorToolResult(
         "automation_invalid",
         "Automation must contain at least one step before requesting activation."
+      );
+    }
+
+    const validation = validateAutomationDefinition(
+      automation.draftDefinition,
+      { requireSteps: true }
+    );
+
+    if (!validation.ok) {
+      return errorToolResult("automation_invalid", validation.message);
+    }
+
+    const { blockers, warnings } =
+      yield* evaluateAutomationSendStepPreflight(automation);
+
+    if (blockers.length > 0) {
+      return errorToolResult(
+        "automation_invalid",
+        `Automation failed publish preflight and cannot request activation: ${blockers.join(" ")}`,
+        { blockers, warnings }
       );
     }
 

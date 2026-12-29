@@ -129,6 +129,10 @@ describe("compileSegmentDefinition date validation", () => {
     );
 
     assert.include(notReceived.sql, "from campaigns cmp");
+    assert.include(
+      notReceived.sql,
+      "cmp.recipients_pruning_started_at is null"
+    );
     assert.include(notReceived.sql, "cmp.recipients_pruned_at is null");
     assert.include(notReceived.sql, "not exists");
     assert.include(notReceived.sql, "cr.status = 'sent'");

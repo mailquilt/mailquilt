@@ -1,0 +1,170 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4bead7ed-0068-480d-b3a4-549cbf90b8a6",
+  "prevIds": ["d80acf4b-8803-4e03-b645-6a04acc48ca3"],
+  "footprints": [
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "incoming_webhooks",
+        "incoming_webhooks_organization_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.incoming_webhooks_organization_id_idx",
+        "n|idx|public.incoming_webhooks_organization_id_idx",
+        "e|idx|public.incoming_webhooks_organization_id_idx",
+        "n|rel|public.incoming_webhooks_organization_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.incoming_webhooks",
+        "n|sch|public",
+        "e|col|public.incoming_webhooks.organization_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_versions",
+        "automation_versions_organization_id_automation_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_versions_organization_id_automation_id_idx",
+        "n|idx|public.automation_versions_organization_id_automation_id_idx",
+        "e|idx|public.automation_versions_organization_id_automation_id_idx",
+        "n|rel|public.automation_versions_organization_id_automation_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.automation_versions",
+        "n|sch|public",
+        "e|col|public.automation_versions.organization_id",
+        "e|col|public.automation_versions.automation_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhooks",
+        "outbound_webhooks_organization_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhooks_organization_id_idx",
+        "n|idx|public.outbound_webhooks_organization_id_idx",
+        "e|idx|public.outbound_webhooks_organization_id_idx",
+        "n|rel|public.outbound_webhooks_organization_id_idx"
+      ],
+      "reads": [
+        "e|tbl|public.outbound_webhooks",
+        "n|sch|public",
+        "e|col|public.outbound_webhooks.organization_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "incoming_webhook_deduplications",
+        "incoming_webhook_deduplications_webhook_idx"
+      ],
+      "writes": [
+        "s|idx|public.incoming_webhook_deduplications_webhook_idx",
+        "n|idx|public.incoming_webhook_deduplications_webhook_idx",
+        "e|idx|public.incoming_webhook_deduplications_webhook_idx",
+        "n|rel|public.incoming_webhook_deduplications_webhook_idx"
+      ],
+      "reads": [
+        "e|tbl|public.incoming_webhook_deduplications",
+        "n|sch|public",
+        "e|col|public.incoming_webhook_deduplications.organization_id",
+        "e|col|public.incoming_webhook_deduplications.webhook_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "recipients_pruning_started_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.recipients_pruning_started_at",
+        "n|col|public.campaigns.recipients_pruning_started_at",
+        "e|col|public.campaigns.recipients_pruning_started_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_recipients_pruning_started_at_check",
+        "n|ck|public.campaigns.campaigns_recipients_pruning_started_at_check",
+        "e|ck|public.campaigns.campaigns_recipients_pruning_started_at_check",
+        "n|con|public.campaigns.campaigns_recipients_pruning_started_at_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.recipients_pruning_started_at",
+        "n|col|public.campaigns.status"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "recipients_pruning_started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_recipients_pruning_started_at_check",
+        "value": "\"recipients_pruning_started_at\" is null or \"status\" in ('sent', 'cancelled')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"incoming_webhooks_organization_id_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"automation_versions_organization_id_automation_id_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"outbound_webhooks_organization_id_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"incoming_webhook_deduplications_webhook_idx\"]"
+    }
+  ]
+}

@@ -701,7 +701,8 @@ export class Campaigns extends Context.Service<
       enqueueNextDayBatches: (
         batches: readonly number[]
       ) => Effect.Effect<void>,
-      dispatchWindowSize?: number
+      dispatchWindowSize?: number,
+      pauseInsteadOfDispatch?: boolean
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
      * Evaluates an A/B test Campaign after its wait window if it is still
@@ -714,7 +715,8 @@ export class Campaigns extends Context.Service<
       enqueueHoldoutBatches: (
         batches: readonly number[]
       ) => Effect.Effect<void>,
-      dispatchWindowSize?: number
+      dispatchWindowSize?: number,
+      pauseInsteadOfDispatch?: boolean
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
      * Manually locks `variantId` as the immutable winning variant for a sending
@@ -3777,6 +3779,10 @@ const evaluateCampaignAbTest = (message: EvaluateCampaignAbTest) =>
     const organizations = yield* Organizations;
     const campaigns = yield* Campaigns;
 
+    if (campaigns.evaluateAbTest === undefined) {
+      return;
+    }
+
     const blockedByOrgState =
       (yield* organizations.isSuspended) ||
       (yield* isOrganizationBillingReadOnly);
@@ -3788,18 +3794,17 @@ const evaluateCampaignAbTest = (message: EvaluateCampaignAbTest) =>
           Effect.catchTag("PlanVolumeLimitReached", () => Effect.succeed(false))
         );
 
-    if (blockedByOrgState || !withinVolumeLimit) {
-      yield* campaigns.pause(message.campaignId).pipe(
-        Effect.catchTags({
-          CampaignNotFound: () => Effect.void,
-          CampaignNotSending: () => Effect.void,
-        })
+    const pauseInsteadOfDispatch = blockedByOrgState || !withinVolumeLimit;
+
+    if (pauseInsteadOfDispatch) {
+      yield* campaigns.evaluateAbTest(
+        message.campaignId,
+        message.evaluateAt,
+        () => Effect.void,
+        undefined,
+        true
       );
 
-      return;
-    }
-
-    if (campaigns.evaluateAbTest === undefined) {
       return;
     }
 
@@ -3819,7 +3824,8 @@ const evaluateCampaignAbTest = (message: EvaluateCampaignAbTest) =>
             lane
           )
         ),
-      dispatchWindowSize
+      dispatchWindowSize,
+      false
     );
   }).pipe(asQueuedFor(message));
 
@@ -3839,12 +3845,16 @@ const advanceCampaignWarmup = (message: AdvanceCampaignWarmup) =>
           Effect.catchTag("PlanVolumeLimitReached", () => Effect.succeed(false))
         );
 
-    if (blockedByOrgState || !withinVolumeLimit) {
-      yield* campaigns.pause(message.campaignId).pipe(
-        Effect.catchTags({
-          CampaignNotFound: () => Effect.void,
-          CampaignNotSending: () => Effect.void,
-        })
+    const pauseInsteadOfDispatch = blockedByOrgState || !withinVolumeLimit;
+
+    if (pauseInsteadOfDispatch) {
+      yield* campaigns.advanceWarmupDay(
+        message.campaignId,
+        message.expectedDay,
+        message.sliceAt,
+        () => Effect.void,
+        undefined,
+        true
       );
 
       return;
@@ -3867,7 +3877,8 @@ const advanceCampaignWarmup = (message: AdvanceCampaignWarmup) =>
             lane
           )
         ),
-      dispatchWindowSize
+      dispatchWindowSize,
+      false
     );
   }).pipe(asQueuedFor(message));
 

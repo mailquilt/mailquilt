@@ -116,6 +116,7 @@ import type {
   BamEvent,
   BamStatusSummary,
   ConstructorOptions,
+  UpdateOptions,
   Warning,
   WorkOptions,
 } from "pg-boss";
@@ -181,8 +182,6 @@ export const MAX_QUEUE_CONCURRENCY = 64;
 export const QUEUE_INSERT_CHUNK_SIZE = 500;
 
 export const BULK_CONFIRMATION_PRIORITY = -10;
-
-const WARMUP_ADVANCE_SINGLETON_SECONDS = 365 * 24 * 60 * 60;
 
 const COMPLETED_JOB_DELETE_AFTER_SECONDS = 300;
 
@@ -934,6 +933,7 @@ export interface QueueBoss {
   readonly markWorkersDrained?: () => void;
   readonly offWork: PgBoss["offWork"];
   readonly schedule: PgBoss["schedule"];
+  readonly upsert: PgBoss["upsert"];
   readonly work: PgBoss["work"];
 }
 
@@ -1304,6 +1304,7 @@ const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
             },
             stop: instance.stop.bind(instance),
             updateQueue: instance.updateQueue.bind(instance),
+            upsert: instance.upsert.bind(instance),
             work: instance.work.bind(instance),
           };
         },
@@ -1446,18 +1447,26 @@ export const PgBossQueueLive = Layer.effectContext(
                 payload.singletonKey = message.providerConnectionId;
               }
 
+              if (message._tag === "EvaluateCampaignAbTest") {
+                payload.singletonKey = `ab-eval:${message.campaignId}:${DateTime.formatIso(message.evaluateAt)}`;
+              }
+
               if (message._tag === "AdvanceCampaignWarmup") {
                 payload.singletonKey = `${message.campaignId}:${message.expectedDay}:${DateTime.formatIso(message.sliceAt)}`;
-                payload.singletonSeconds = WARMUP_ADVANCE_SINGLETON_SECONDS;
               }
 
               if (startAfter !== undefined) {
                 payload.startAfter = startAfter;
               }
 
+              const upsert =
+                message._tag === "EvaluateCampaignAbTest" ||
+                message._tag === "AdvanceCampaignWarmup";
+
               return {
                 payload,
                 queue,
+                upsert,
               };
             })
           )
@@ -1485,8 +1494,10 @@ export const PgBossQueueLive = Layer.effectContext(
         ] as const;
 
         for (const queueName of queuesToInsert) {
-          const payloads = encoded
-            .filter((entry) => entry.queue === queueName)
+          const matching = encoded.filter((entry) => entry.queue === queueName);
+
+          const payloads = matching
+            .filter((entry) => !entry.upsert)
             .map((entry) => entry.payload);
 
           for (
@@ -1500,6 +1511,31 @@ export const PgBossQueueLive = Layer.effectContext(
             );
 
             yield* Effect.promise(() => boss.insert(queueName, chunk, { db }));
+          }
+
+          for (const entry of matching) {
+            if (!entry.upsert) {
+              continue;
+            }
+
+            const { data, group, singletonKey, startAfter } = entry.payload;
+            const upsertOptions: UpdateOptions = { db };
+
+            if (group !== undefined) {
+              upsertOptions.group = group;
+            }
+
+            if (singletonKey !== undefined) {
+              upsertOptions.singletonKey = singletonKey;
+            }
+
+            if (startAfter !== undefined) {
+              upsertOptions.startAfter = startAfter;
+            }
+
+            yield* Effect.promise(() =>
+              boss.upsert(queueName, data, upsertOptions)
+            );
           }
         }
       }).pipe(Effect.orDie);
