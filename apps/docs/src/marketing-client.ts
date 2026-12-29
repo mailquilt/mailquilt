@@ -769,6 +769,143 @@ const initBlogFilters = (signal: AbortSignal) => {
   }
 };
 
+const initCompareFilters = (signal: AbortSignal) => {
+  const bar = document.querySelector<HTMLElement>("[data-compare-filters]");
+
+  if (!bar) {
+    return;
+  }
+
+  const buttons = [
+    ...bar.querySelectorAll<HTMLButtonElement>("[data-compare-filter]"),
+  ];
+
+  const sections = [
+    ...document.querySelectorAll<HTMLElement>("[data-compare-section]"),
+  ];
+
+  for (const button of buttons) {
+    button.addEventListener(
+      "click",
+      () => {
+        const selected = button.dataset.compareFilter ?? "all";
+
+        for (const candidate of buttons) {
+          const active = candidate === button;
+
+          candidate.classList.toggle("on", active);
+          candidate.setAttribute("aria-pressed", String(active));
+        }
+
+        for (const section of sections) {
+          section.hidden =
+            selected !== "all" && section.dataset.compareSection !== selected;
+        }
+      },
+      { signal }
+    );
+  }
+};
+
+const initCompareReceipt = (signal: AbortSignal) => {
+  const section = document.querySelector<HTMLElement>("[data-cmp-receipt]");
+
+  if (!section) {
+    return;
+  }
+
+  const presets = [
+    ...section.querySelectorAll<HTMLButtonElement>("[data-cmp-preset]"),
+  ];
+
+  if (presets.length === 0) {
+    return;
+  }
+
+  const slider = section.querySelector<HTMLInputElement>("[data-cmp-slider]");
+  const noteEl = section.querySelector<HTMLElement>("[data-cmp-note]");
+
+  const applyIndex = (rawIndex: number) => {
+    const clamped = Math.min(presets.length - 1, Math.max(0, rawIndex));
+    const chosen = presets[clamped];
+
+    if (!chosen) {
+      return;
+    }
+
+    const { dataset } = chosen;
+
+    if (slider) {
+      slider.value = String(clamped);
+      slider.setAttribute("aria-valuetext", dataset.label ?? "");
+      syncSliderPct(slider);
+    }
+
+    setText(section, "[data-cmp-active-label]", dataset.label ?? "");
+    setText(section, "[data-cmp-mq-subheading]", dataset.mqSubheading ?? "");
+    setText(section, "[data-cmp-mq-plan]", dataset.mqPlan ?? "");
+    setText(section, "[data-cmp-mq-plan-cost]", dataset.mqPlanCost ?? "");
+    setText(section, "[data-cmp-mq-plan-cap]", dataset.mqPlanCap ?? "");
+    setText(section, "[data-cmp-mq-ses-cost]", dataset.mqSesCost ?? "");
+    setText(section, "[data-cmp-mq-ses-sub]", dataset.mqSesSub ?? "");
+    setText(section, "[data-cmp-mq-total]", dataset.mqTotal ?? "");
+    setText(section, "[data-cmp-mq-footer]", dataset.mqFooter ?? "");
+    setText(section, "[data-cmp-other-label]", dataset.otherLabel ?? "");
+    setText(section, "[data-cmp-other-price]", dataset.otherPrice ?? "");
+    setText(section, "[data-cmp-other-sub]", dataset.otherSub ?? "");
+    setText(section, "[data-cmp-other-total]", dataset.otherPrice ?? "");
+
+    if (noteEl) {
+      const altWins = dataset.altWins === "true";
+
+      noteEl.textContent = dataset.note ?? "";
+      noteEl.classList.toggle("rc-note-alt", altWins);
+      noteEl.classList.toggle("rc-note-mq", !altWins);
+    }
+
+    for (const [idx, btn] of presets.entries()) {
+      const active = idx === clamped;
+
+      btn.classList.toggle("on", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+  };
+
+  if (slider) {
+    const onSlider = () => {
+      applyIndex(Number(slider.value));
+    };
+
+    slider.addEventListener("input", onSlider, { signal });
+    slider.addEventListener("change", onSlider, { signal });
+    window.addEventListener("pageshow", onSlider, { signal });
+  }
+
+  for (const [idx, btn] of presets.entries()) {
+    btn.addEventListener(
+      "click",
+      () => {
+        applyIndex(idx);
+      },
+      { signal }
+    );
+  }
+};
+
+const initNotFoundRoute = () => {
+  const pathEl = document.querySelector<HTMLElement>("[data-nf-path]");
+
+  if (!pathEl) {
+    return;
+  }
+
+  const currentPath = window.location.pathname;
+
+  if (currentPath && currentPath !== "/404" && currentPath !== "/404.html") {
+    pathEl.textContent = `PATH: ${currentPath}`;
+  }
+};
+
 /** Initialize all interactive widgets on the active marketing page. */
 export const initMarketingPage = () => {
   cleanupMarketingPage();
@@ -782,4 +919,7 @@ export const initMarketingPage = () => {
   initPricingPage(signal);
   initAgencyMargin(signal);
   initBlogFilters(signal);
+  initCompareFilters(signal);
+  initCompareReceipt(signal);
+  initNotFoundRoute();
 };

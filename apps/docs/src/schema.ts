@@ -49,6 +49,7 @@ const resolveAbsoluteUrl = (siteBase: string, route: string) => {
 const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
   ["/agencies", "Agencies"],
   ["/blog", "Blog"],
+  ["/compare", "Compare"],
   ["/deliverability", "Deliverability"],
   ["/pricing", "Pricing"],
   ["/roadmap", "Roadmap"],
@@ -193,6 +194,91 @@ export const buildMarketingJsonLd = (
       ],
     });
   }
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": graph,
+  };
+};
+
+export interface CompareSchemaInput {
+  competitorName: string;
+  description: string;
+  ogImageUrl: string;
+  route: string;
+  title: string;
+}
+
+/**
+ * Build schema.org JSON-LD `@graph` with 3-level breadcrumbs (`Mailquilt -> Compare -> <Tool>`)
+ * for public comparison pages.
+ */
+export const buildCompareJsonLd = (
+  input: CompareSchemaInput,
+  siteUrl: string = SITE_URL
+) => {
+  const cleanBase = siteUrl.replace(/\/$/u, "");
+  const rootUrl = `${cleanBase}/`;
+  const compareIndexUrl = `${cleanBase}/compare`;
+  const pageUrl = resolveAbsoluteUrl(cleanBase, input.route);
+  const organizationId = `${cleanBase}#organization`;
+  const websiteId = `${cleanBase}#website`;
+
+  const graph: JsonLdNode[] = [
+    {
+      "@id": websiteId,
+      "@type": "WebSite",
+      inLanguage: "en",
+      name: "Mailquilt",
+      publisher: { "@id": organizationId },
+      url: cleanBase,
+    },
+    {
+      "@id": organizationId,
+      "@type": "Organization",
+      logo: `${cleanBase}/mailquilt-logo.svg`,
+      name: "Mailquilt",
+      sameAs: [GITHUB_REPO_URL],
+      url: cleanBase,
+    },
+    {
+      "@id": `${pageUrl}#webpage`,
+      "@type": "WebPage",
+      dateModified: SITE_LAST_MODIFIED,
+      description: input.description,
+      inLanguage: "en",
+      isPartOf: { "@id": websiteId },
+      name: input.title,
+      primaryImageOfPage: {
+        "@type": "ImageObject",
+        url: input.ogImageUrl,
+      },
+      url: pageUrl,
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          item: rootUrl,
+          name: "Mailquilt",
+          position: 1,
+        },
+        {
+          "@type": "ListItem",
+          item: compareIndexUrl,
+          name: "Compare",
+          position: 2,
+        },
+        {
+          "@type": "ListItem",
+          item: pageUrl,
+          name: input.competitorName,
+          position: 3,
+        },
+      ],
+    },
+  ];
 
   return {
     "@context": "https://schema.org",

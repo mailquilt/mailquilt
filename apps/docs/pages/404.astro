@@ -1,0 +1,75 @@
+---
+import MarketingLayout from "../src/components/marketing-layout.astro";
+---
+
+<MarketingLayout
+  description="The address you asked for does not exist on Mailquilt. Return to the homepage, pricing, comparisons or documentation."
+  headerVariant="light"
+  idPrefix="nf"
+  noindex={true}
+  route="/404"
+  title="Page not found | Mailquilt"
+>
+  <section class="wrap nf-wrap">
+    <div class="nf-copy">
+      <span class="kicker">Error 404</span>
+      <h1 class="d1">This address does not exist.</h1>
+      <p class="lede">
+        The page you asked for was moved, renamed or never existed. Try one of
+        the destinations below, or head back to the homepage.
+      </p>
+      <div class="actions" style="margin-top:2rem">
+        <a class="btn btn-ink" href="/">Back to home</a>
+        <a class="btn btn-ghost" href="/docs">Open documentation</a>
+      </div>
+      <div class="nf-links">
+        <a href="/pricing">Pricing and bill calculator</a>
+        <a href="/compare">Compare Mailquilt</a>
+        <a href="/deliverability">Deliverability checks</a>
+        <a href="/docs/reference">API reference</a>
+      </div>
+    </div>
+
+    <div aria-hidden="true" class="nf-art">
+      <div class="rts-env">
+        <div class="rts-top">
+          <div class="rts-stamp">
+            RETURN TO SENDER<small>NO SUCH ADDRESS</small>
+          </div>
+          <svg
+            class="rts-pm"
+            fill="none"
+            stroke="#111113"
+            viewBox="0 0 100 100"
+          >
+            <circle cx="50" cy="50" r="44" stroke-width="2.5" />
+            <circle cx="50" cy="50" r="32" stroke-width="1.5" />
+            <line stroke-width="1.5" x1="18" x2="82" y1="43" y2="43" />
+            <line stroke-width="1.5" x1="18" x2="82" y1="57" y2="57" />
+            <text
+              fill="#111113"
+              font-family="Fragment Mono, monospace"
+              font-size="11"
+              font-weight="700"
+              stroke="none"
+              text-anchor="middle"
+              x="50"
+              y="53"
+            >
+              404
+            </text>
+          </svg>
+          <div class="rts-due">
+            POSTAGE<br />MISSING<b>0¢</b>
+          </div>
+        </div>
+        <div class="rts-code num">404</div>
+        <div class="rts-lines">
+          <span data-nf-path>STATUS: NOT FOUND</span>
+          <span>ROUTE: UNDELIVERABLE</span>
+          <span>TRY: mailquilt.com/docs</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</MarketingLayout>

@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  COMPARE_CATEGORIES,
+  COMPARE_TOOLS,
+  calculateMailquiltVolumeReceipt,
+  getCompareTool,
+} from "./data.ts";
+
+const BANNED_COPY_RE = /·|—|\bBYO\b|\bPhase \d\b|\bDAG\b|\bMonotonic\b/u;
+
+describe("compare data integrity", () => {
+  it("defines all 14 unique comparisons across the 3 categories", () => {
+    const slugs = COMPARE_TOOLS.map((tool) => tool.slug);
+    const uniqueSlugs = new Set(slugs);
+    const categoryIds = new Set(COMPARE_CATEGORIES.map((cat) => cat.id));
+    const issues: string[] = [];
+
+    for (const tool of COMPARE_TOOLS) {
+      if (!categoryIds.has(tool.category)) {
+        issues.push(`${tool.slug}: invalid category`);
+      }
+
+      if (getCompareTool(tool.slug) !== tool) {
+        issues.push(`${tool.slug}: lookup mismatch`);
+      }
+
+      if (
+        tool.chooseMailquilt.length < 3 ||
+        tool.chooseOther.length < 2 ||
+        tool.features.length < 6 ||
+        tool.receipt.points.length < 2 ||
+        tool.receipt.defaultIndex < 0 ||
+        tool.receipt.defaultIndex >= tool.receipt.points.length
+      ) {
+        issues.push(`${tool.slug}: incomplete compare structure`);
+      }
+    }
+
+    expect({
+      issues,
+      totalCount: slugs.length,
+      uniqueCount: uniqueSlugs.size,
+    }).toStrictEqual({
+      issues: [],
+      totalCount: 14,
+      uniqueCount: 14,
+    });
+  });
+
+  it("keeps public comparison copy free of middots, em dashes and internal jargon", () => {
+    const violations: string[] = [];
+
+    for (const tool of COMPARE_TOOLS) {
+      const fields = [
+        tool.title,
+        tool.description,
+        tool.heroTitle,
+        tool.heroMuted,
+        tool.heroLead,
+        tool.indexKind,
+        tool.indexNote,
+        tool.indexRate,
+        tool.migration.title,
+        tool.migration.body,
+        tool.receipt.intro,
+        tool.receipt.currencyNote,
+        ...tool.chooseMailquilt.flatMap((b) => [b.lead, b.text]),
+        ...tool.chooseOther.flatMap((b) => [b.lead, b.text]),
+        ...tool.features.flatMap((f) => [f.area, f.mailquilt, f.other]),
+        ...tool.receipt.points.flatMap((p) => [
+          p.note,
+          p.otherDetail,
+          p.otherSub,
+        ]),
+      ];
+
+      for (const value of fields) {
+        if (BANNED_COPY_RE.test(value)) {
+          violations.push(`${tool.slug}: ${value}`);
+        }
+      }
+
+      for (const row of tool.features) {
+        if (row.otherBold && row.other.includes(row.otherBold)) {
+          violations.push(
+            `${tool.slug}: duplicate otherBold "${row.otherBold}" in "${row.other}"`
+          );
+        }
+
+        if (row.mailquiltBold && row.mailquilt.includes(row.mailquiltBold)) {
+          violations.push(
+            `${tool.slug}: duplicate mailquiltBold "${row.mailquiltBold}" in "${row.mailquilt}"`
+          );
+        }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("computes accurate Mailquilt Cloud + Amazon SES receipt math", () => {
+    expect(calculateMailquiltVolumeReceipt(5000)).toMatchObject({
+      planCostFormatted: "$19.00",
+      planName: "Mailquilt Starter",
+      sesCostFormatted: "$0.50",
+      totalFormatted: "$19.50",
+    });
+
+    expect(calculateMailquiltVolumeReceipt(100_000)).toMatchObject({
+      planCostFormatted: "$19.00",
+      planName: "Mailquilt Starter",
+      sesCostFormatted: "$10.00",
+      totalFormatted: "$29",
+    });
+
+    expect(calculateMailquiltVolumeReceipt(400_000)).toMatchObject({
+      planCostFormatted: "$49.00",
+      planName: "Mailquilt Pro",
+      sesCostFormatted: "$40.00",
+      totalFormatted: "$89",
+    });
+
+    expect(calculateMailquiltVolumeReceipt(1_000_000)).toMatchObject({
+      planCostFormatted: "$49.00",
+      planName: "Mailquilt Pro",
+      sesCostFormatted: "$100.00",
+      totalFormatted: "$149",
+    });
+  });
+
+  it("computes self-hosted and provider-excluded receipt modes", () => {
+    expect(
+      calculateMailquiltVolumeReceipt(400_000, { mode: "selfhost" })
+    ).toMatchObject({
+      planCostFormatted: "$0.00",
+      planName: "Self-hosted core",
+      sesCostFormatted: "$40.00",
+      subheading: "Self-hosted estimate",
+      totalFormatted: "$40",
+    });
+
+    expect(
+      calculateMailquiltVolumeReceipt(400_000, {
+        includeSes: false,
+        mode: "selfhost",
+      })
+    ).toMatchObject({
+      planCostFormatted: "$0.00",
+      sesCostFormatted: "Your provider",
+      totalFormatted: "$0",
+    });
+  });
+
+  it("throws when requesting an unknown slug", () => {
+    expect(() => getCompareTool("nonexistent")).toThrow(
+      "Unknown comparison slug: nonexistent"
+    );
+  });
+});

@@ -5,6 +5,7 @@ import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 
 import blumeConfig from "../blume.config.ts";
+import { COMPARE_TOOLS } from "./compare/data.ts";
 import { PRICING, ROADMAP_PHASES, SITE_URL } from "./facts.ts";
 
 const DOCS_ROOT = nodePath.resolve(import.meta.dirname, "..");
@@ -25,7 +26,7 @@ const MARKDOWN_LINK_RE = /\[[^\]]+\]\((?<href>[^)\s]+)\)/gu;
 const HTML_HREF_RE = /\bhref=(?:"(?<dq>[^"]+)"|'(?<sq>[^']+)')/gu;
 
 const BROKEN_DOCS_TOP_LEVEL_LINK_RE =
-  /\/docs\/(?:pricing|roadmap|agencies)(?:[^A-Za-z0-9_-]|$)/gu;
+  /\/docs\/(?:pricing|roadmap|agencies|compare)(?:[^A-Za-z0-9_-]|$)/gu;
 
 const BLUME_GENERATED_PATHS = new Set([
   "/agent-readability.json",
@@ -36,6 +37,7 @@ const BLUME_GENERATED_PATHS = new Set([
 
 const NON_DOCS_TOP_LEVEL_PREFIXES = [
   "/agencies",
+  "/compare",
   "/llms",
   "/llms-full.txt",
   "/llms.txt",
@@ -135,7 +137,10 @@ const isResolvableSitePath = (pathname: string) => {
 
   const astroSlug = pathname === "/" ? "index" : pathname.slice(1);
 
-  if (existsSync(nodePath.resolve(PAGES_DIR, `${astroSlug}.astro`))) {
+  if (
+    existsSync(nodePath.resolve(PAGES_DIR, `${astroSlug}.astro`)) ||
+    existsSync(nodePath.resolve(PAGES_DIR, astroSlug, "index.astro"))
+  ) {
     return true;
   }
 
@@ -297,7 +302,7 @@ describe("GEO and machine-readable markdown parity", () => {
       "/roadmap.md",
       "/specs/openapi.json",
       "/docs/migrating",
-      "/docs/compare",
+      "/compare",
     ];
 
     const missingDetailPaths = requiredDetailPaths.filter(
@@ -308,8 +313,11 @@ describe("GEO and machine-readable markdown parity", () => {
       (slug) => slug !== "index"
     );
 
-    const compareSlugs = listMdxSlugs("compare").filter(
-      (slug) => slug !== "index"
+    const compareSlugs = COMPARE_TOOLS.map((tool) => tool.slug).toSorted();
+
+    const missingComparePages = compareSlugs.filter(
+      (slug) =>
+        !existsSync(nodePath.resolve(PAGES_DIR, "compare", `${slug}.astro`))
     );
 
     const generatedCheck = inspectGeneratedLlmsTxtIfPresent(siteOrigin, [
@@ -317,7 +325,6 @@ describe("GEO and machine-readable markdown parity", () => {
       "/docs",
       "/docs/reference",
       ...migrationSlugs.map((slug) => `/docs/migrating/${slug}`),
-      ...compareSlugs.map((slug) => `/docs/compare/${slug}`),
     ]);
 
     expect({
@@ -326,6 +333,7 @@ describe("GEO and machine-readable markdown parity", () => {
       enabled,
       generatedCheck,
       hasPublicLlmsTxtShadow: existsSync(PUBLIC_LLMS_TXT_PATH),
+      missingComparePages,
       missingDetailPaths,
       missingMigrationGuides: ["mailchimp", "dittofeed", "aws-pinpoint"].filter(
         (slug) => !migrationSlugs.includes(slug)
@@ -334,13 +342,18 @@ describe("GEO and machine-readable markdown parity", () => {
       brokenDetailPaths: [],
       compareSlugs: [
         "beehiiv",
+        "brevo",
         "kit",
         "klaviyo",
         "listmonk",
+        "loops",
         "mailchimp",
+        "mailerlite",
         "mautic",
         "notifuse",
         "plunk",
+        "resend",
+        "sendy",
         "usesend",
       ],
       enabled: true,
@@ -351,6 +364,7 @@ describe("GEO and machine-readable markdown parity", () => {
         missingGeneratedPaths: [],
       },
       hasPublicLlmsTxtShadow: false,
+      missingComparePages: [],
       missingDetailPaths: [],
       missingMigrationGuides: [],
     });

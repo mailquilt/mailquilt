@@ -28,6 +28,7 @@ interface Props {
   idPrefix: string;
   includeSoftwareSchema?: boolean;
   markdownAlternate?: string | null;
+  noindex?: boolean;
   ogImage?: string;
   ogType?: "article" | "website";
   route: string;
@@ -43,6 +44,7 @@ const {
   idPrefix,
   includeSoftwareSchema = false,
   markdownAlternate = null,
+  noindex = false,
   ogImage,
   ogType = "website",
   route,
@@ -118,7 +120,11 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
       rel="preload"
       type="font/woff2"
     />
-    <link href={canonicalUrl} rel="canonical" />
+    {noindex ? (
+      <meta content="noindex, nofollow" name="robots" />
+    ) : (
+      <link href={canonicalUrl} rel="canonical" />
+    )}
     <meta content={description} name="description" />
     <meta content={ogType} property="og:type" />
     <meta content={data.config.title} property="og:site_name" />
@@ -147,7 +153,9 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
       discovery={data.config.discovery}
       markdownMirror={resolvedMarkdownMirror}
     />
-    <script is:inline set:html={jsonLdText} type="application/ld+json" />
+    {!noindex && (
+      <script is:inline set:html={jsonLdText} type="application/ld+json" />
+    )}
     <script
       data-fixed={data.config.theme.toggle ? undefined : ""}
       data-mode={data.config.theme.mode}

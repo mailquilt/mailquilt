@@ -1,0 +1,8 @@
+---
+import ComparePage from "../../src/components/compare-page.astro";
+import { getCompareTool } from "../../src/compare/data.ts";
+
+const tool = getCompareTool("mailerlite");
+---
+
+<ComparePage tool={tool} />

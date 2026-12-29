@@ -4,7 +4,7 @@
   "tags": ["-public"],
   "ignore": [
     ".agents/**",
-    "apps/docs/blume.config.ts",
+    "apps/docs/components.ts",
     "apps/docs/docs/**/meta.ts"
   ],
   "ignoreBinaries": ["lint"],

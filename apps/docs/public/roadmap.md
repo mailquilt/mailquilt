@@ -7,7 +7,7 @@
 - Agencies overview: https://mailquilt.com/agencies.md
 - Machine-readable site index: https://mailquilt.com/llms.txt
 - Migration guides: https://mailquilt.com/docs/migrating
-- Platform comparisons: https://mailquilt.com/docs/compare
+- Platform comparisons: https://mailquilt.com/compare
 - Documentation: https://mailquilt.com/docs
 
 ## Phase 1 · Shipped (`v0.1.0`) — MVP: Real Campaigns on Your Own Provider

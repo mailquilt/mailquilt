@@ -343,4 +343,141 @@ describe("marketing DOM widgets", () => {
         ?.hidden
     ).toBeTruthy();
   });
+
+  it("filters compare tariff sections by category", () => {
+    document.body.innerHTML = `
+      <div data-compare-filters>
+        <button aria-pressed="true" class="on" data-compare-filter="all" type="button">All</button>
+        <button aria-pressed="false" data-compare-filter="open-source" type="button">Open source</button>
+      </div>
+      <div data-compare-section="open-source">Plunk</div>
+      <div data-compare-section="marketing">Mailchimp</div>
+    `;
+
+    initMarketingPage();
+
+    document
+      .querySelector<HTMLButtonElement>('[data-compare-filter="open-source"]')
+      ?.click();
+
+    expect(
+      document.querySelector<HTMLElement>(
+        '[data-compare-section="open-source"]'
+      )?.hidden
+    ).toBeFalsy();
+    expect(
+      document.querySelector<HTMLElement>('[data-compare-section="marketing"]')
+        ?.hidden
+    ).toBeTruthy();
+  });
+
+  it("updates compare dual receipts and honest callout style on preset or slider change", () => {
+    document.body.innerHTML = `
+      <section data-cmp-receipt>
+        <div data-slider-box>
+          <b data-cmp-active-label>1,000,000</b>
+          <input data-cmp-slider max="1" min="0" step="1" type="range" value="1" />
+        </div>
+        <button
+          aria-pressed="false"
+          data-alt-wins="true"
+          data-cmp-preset="0"
+          data-label="5,000"
+          data-mq-footer="Or $0 self-hosted (AGPL-3.0)"
+          data-mq-plan="Mailquilt Starter"
+          data-mq-plan-cap="fits up to 100,000 emails"
+          data-mq-plan-cost="$19.00"
+          data-mq-ses-cost="$0.50"
+          data-mq-ses-sub="5,000 × $0.10/1k, paid to AWS"
+          data-mq-subheading="Monthly Cloud statement"
+          data-mq-total="$19.50"
+          data-note="Plunk is cheaper at 5,000 emails."
+          data-other-label="Email volume"
+          data-other-price="≈ €5"
+          data-other-sub="5,000 × €0.001, €0 base"
+          type="button"
+        >5,000</button>
+        <button
+          aria-pressed="true"
+          class="on"
+          data-alt-wins="false"
+          data-cmp-preset="1"
+          data-label="1,000,000"
+          data-mq-footer="Plus your own Docker + Postgres server"
+          data-mq-plan="Self-hosted core"
+          data-mq-plan-cap="AGPL-3.0, unlimited workspaces"
+          data-mq-plan-cost="$0.00"
+          data-mq-ses-cost="$100.00"
+          data-mq-ses-sub="1,000,000 × $0.10/1k, paid to AWS"
+          data-mq-subheading="Self-hosted estimate"
+          data-mq-total="$100"
+          data-note="Self-hosted costs $0 software."
+          data-other-label="Email volume"
+          data-other-price="≈ €1,000"
+          data-other-sub="1,000,000 × €0.001, €0 base"
+          type="button"
+        >1,000,000</button>
+        <div class="rc-note rc-note-mq" data-cmp-note></div>
+        <span data-cmp-mq-subheading></span>
+        <span data-cmp-mq-plan></span>
+        <span data-cmp-mq-plan-cost></span>
+        <span data-cmp-mq-plan-cap></span>
+        <span data-cmp-mq-ses-cost></span>
+        <span data-cmp-mq-ses-sub></span>
+        <span data-cmp-mq-total></span>
+        <span data-cmp-mq-footer></span>
+        <span data-cmp-other-label></span>
+        <span data-cmp-other-price></span>
+        <span data-cmp-other-sub></span>
+        <span data-cmp-other-total></span>
+      </section>
+    `;
+
+    initMarketingPage();
+
+    document.querySelector<HTMLButtonElement>('[data-cmp-preset="0"]')?.click();
+
+    expect({
+      activeLabel: document.querySelector("[data-cmp-active-label]")
+        ?.textContent,
+      mqSubheading: document.querySelector("[data-cmp-mq-subheading]")
+        ?.textContent,
+      mqTotal: document.querySelector("[data-cmp-mq-total]")?.textContent,
+      note: document.querySelector("[data-cmp-note]")?.textContent,
+      otherTotal: document.querySelector("[data-cmp-other-total]")?.textContent,
+      preset0Pressed: document
+        .querySelector('[data-cmp-preset="0"]')
+        ?.getAttribute("aria-pressed"),
+      valueText: document
+        .querySelector("[data-cmp-slider]")
+        ?.getAttribute("aria-valuetext"),
+    }).toStrictEqual({
+      activeLabel: "5,000",
+      mqSubheading: "Monthly Cloud statement",
+      mqTotal: "$19.50",
+      note: "Plunk is cheaper at 5,000 emails.",
+      otherTotal: "≈ €5",
+      preset0Pressed: "true",
+      valueText: "5,000",
+    });
+
+    setRangeInput("[data-cmp-slider]", "1", "input");
+
+    expect({
+      mqFooter: document.querySelector("[data-cmp-mq-footer]")?.textContent,
+      mqSubheading: document.querySelector("[data-cmp-mq-subheading]")
+        ?.textContent,
+      mqTotal: document.querySelector("[data-cmp-mq-total]")?.textContent,
+      otherTotal: document.querySelector("[data-cmp-other-total]")?.textContent,
+      valueText: document
+        .querySelector("[data-cmp-slider]")
+        ?.getAttribute("aria-valuetext"),
+    }).toStrictEqual({
+      mqFooter: "Plus your own Docker + Postgres server",
+      mqSubheading: "Self-hosted estimate",
+      mqTotal: "$100",
+      otherTotal: "≈ €1,000",
+      valueText: "1,000,000",
+    });
+  });
 });

@@ -1,0 +1,24 @@
+---
+import { GITHUB_REPO_URL } from "../facts.ts";
+---
+
+<footer class="mq-docs-ftr">
+  <div class="mq-docs-ftr-in">
+    <div class="mq-docs-ftr-brand">
+      <a aria-label="Mailquilt home" href="/">
+        <img alt="Mailquilt" height="22" src="/mailquilt-logo-dark.svg" width="95" />
+      </a>
+      <span>© Mailquilt. Hosted in the EU, open source under AGPL&#8209;3.0.</span>
+    </div>
+    <nav aria-label="Footer" class="mq-docs-ftr-links">
+      <a href="/pricing">Pricing</a>
+      <a href="/compare">Compare</a>
+      <a href="/roadmap">Roadmap</a>
+      <a href="/blog">Blog</a>
+      <a href={GITHUB_REPO_URL} rel="noopener noreferrer" target="_blank">GitHub</a>
+      <a href="/docs/legal">Legal</a>
+      <a href="/docs/legal/dpa">DPA</a>
+      <a href="/docs/legal/subprocessors">Subprocessors</a>
+    </nav>
+  </div>
+</footer>

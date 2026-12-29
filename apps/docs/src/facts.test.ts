@@ -8,7 +8,11 @@ import {
   estimateTypicalPlatformMonthly,
   parseHttpsUrl,
 } from "./facts.ts";
-import { buildBlogPostingJsonLd, buildMarketingJsonLd } from "./schema.ts";
+import {
+  buildBlogPostingJsonLd,
+  buildCompareJsonLd,
+  buildMarketingJsonLd,
+} from "./schema.ts";
 
 describe("external URL parsing", () => {
   it("accepts valid https URLs and strips trailing slashes for base origins", () => {
@@ -406,6 +410,35 @@ describe("marketing JSON-LD schema graph", () => {
       dateModified: "2026-12-29",
       datePublished: "2026-12-29",
       headline: "Gmail clips at 102 KB",
+    });
+  });
+
+  it("emits WebPage and 3-level BreadcrumbList for public compare pages", () => {
+    const schema = buildCompareJsonLd({
+      competitorName: "Plunk",
+      description: "Mailquilt vs Plunk comparison.",
+      ogImageUrl: "https://mailquilt.com/og/compare/plunk.png",
+      route: "/compare/plunk",
+      title: "Mailquilt vs Plunk",
+    });
+
+    expect(schema["@graph"].map((node) => node["@type"])).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "WebPage",
+      "BreadcrumbList",
+    ]);
+
+    const crumbs = schema["@graph"].find(
+      (node) => node["@type"] === "BreadcrumbList"
+    );
+
+    expect(crumbs).toMatchObject({
+      itemListElement: [
+        { name: "Mailquilt", position: 1 },
+        { name: "Compare", position: 2 },
+        { name: "Plunk", position: 3 },
+      ],
     });
   });
 });

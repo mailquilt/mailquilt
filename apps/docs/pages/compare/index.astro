@@ -1,0 +1,152 @@
+---
+import LetterboxCta from "../../src/components/letterbox-cta.astro";
+import MarketingLayout from "../../src/components/marketing-layout.astro";
+import { COMPARE_CATEGORIES, COMPARE_TOOLS } from "../../src/compare/data.ts";
+import { parseHttpsUrl } from "../../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+
+const sections = COMPARE_CATEGORIES.map((category) => ({
+  ...category,
+  tools: COMPARE_TOOLS.filter((tool) => tool.category === category.id),
+}));
+---
+
+<MarketingLayout
+  description="Honest, dated comparisons of Mailquilt against Plunk, listmonk, Sendy, Notifuse, useSend, Mautic, Mailchimp, Klaviyo, Kit, Beehiiv, Resend, Brevo, Loops and MailerLite."
+  headerVariant="light"
+  idPrefix="cmp"
+  route="/compare"
+  title="Compare Mailquilt: pricing, providers and honest tradeoffs"
+>
+  <section class="wrap phead" style="padding-bottom:4rem">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Compare</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Side by side.{" "}
+          <span class="mute">Same emails, different bills.</span>
+        </h1>
+        <p class="lede">
+          Every comparison uses dated public pricing, keeps shipped features
+          separate from the roadmap, and tells you plainly when the other tool
+          is the better fit.
+        </p>
+        <div
+          aria-label="Filter comparisons"
+          class="cats"
+          data-compare-filters
+          role="group"
+          style="margin-top:2rem"
+        >
+          <button
+            aria-pressed="true"
+            class="on"
+            data-compare-filter="all"
+            type="button"
+          >
+            All ({COMPARE_TOOLS.length})
+          </button>
+          {sections.map((section) => (
+            <button
+              aria-pressed="false"
+              data-compare-filter={section.id}
+              type="button"
+            >
+              {section.shortLabel} ({section.tools.length})
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div class="fwd" style="transform:rotate(1deg)">
+          <div class="fwd-h">
+            <b>100,000 emails a month</b>
+            <span>MONTHLY BILL</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box box-mq" />
+            <span>
+              Mailquilt Starter + Amazon SES
+              <small>Unlimited subscribers, flat tier</small>
+            </span>
+            <span class="v num">$29</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box box-alt" />
+            <span>
+              Plunk Cloud
+              <small>€0.001 per email, €0 monthly base</small>
+            </span>
+            <span class="v v-alt num">≈ €100</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box box-alt" />
+            <span>
+              Typical per-subscriber plan
+              <small>25,000 subscribers, weekly sends</small>
+            </span>
+            <span class="v v-alt num">≈ $200+</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box box-mq" />
+            <span>
+              Mailquilt self-hosted
+              <small>Open-source core plus Amazon SES</small>
+            </span>
+            <span class="v num">$10</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-bottom:7rem">
+    <div class="wrap">
+      {sections.map((section) => (
+        <div class="tariff-sec" data-compare-section={section.id}>
+          <div class="tariff-hd">
+            <h2>{section.label}</h2>
+            <span>{section.tools.length} comparisons</span>
+          </div>
+          <div class="tariff-list">
+            {section.tools.map((tool) => (
+              <a class="trow" href={`/compare/${tool.slug}`}>
+                <div class="trow-id">
+                  <span class="trow-no">{tool.number}</span>
+                  <span class="trow-name">
+                    <b>{tool.name}</b>
+                    <small>{tool.indexKind}</small>
+                  </span>
+                </div>
+                <p class="trow-note">{tool.indexNote}</p>
+                <div class="trow-end">
+                  <span class="trow-rate">{tool.indexRate}</span>
+                  <span class="trow-go">Read comparison</span>
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <LetterboxCta
+    body="Migration guides walk through exports, suppressions, DNS records and your first warm-up week for Mailchimp, Kit, Klaviyo, Beehiiv, Brevo, Sendy and listmonk."
+    envelopeLines={["Switch", "cleanly"]}
+    heading="Already decided? Bring your list over."
+    primaryExternal={isExternalTrial}
+    primaryHref={trialHref}
+    primaryLabel="Start 14-day free trial"
+    secondaryHref="/docs/migrating"
+    secondaryLabel="Migration guides"
+  />
+</MarketingLayout>

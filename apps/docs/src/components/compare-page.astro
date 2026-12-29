@@ -1,0 +1,398 @@
+---
+import data from "blume:data";
+
+import type { CompareTool } from "../compare/data.ts";
+import { calculateMailquiltVolumeReceipt } from "../compare/data.ts";
+import { SITE_URL, parseHttpsUrl } from "../facts.ts";
+import { buildCompareJsonLd } from "../schema.ts";
+import LetterboxCta from "./letterbox-cta.astro";
+import MarketingLayout from "./marketing-layout.astro";
+
+interface Props {
+  tool: CompareTool;
+}
+
+const { tool } = Astro.props;
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+
+const route = `/compare/${tool.slug}`;
+const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
+const ogImageUrl = `${siteBase}/og/compare/${tool.slug}.png`;
+
+const customJsonLd = buildCompareJsonLd(
+  {
+    competitorName: tool.name,
+    description: tool.description,
+    ogImageUrl,
+    route,
+    title: tool.title,
+  },
+  siteBase
+);
+
+const { receipt } = tool;
+const initialPoint = receipt.points[receipt.defaultIndex] ?? receipt.points[0];
+
+const serializedPoints = receipt.points.map((point) => {
+  const mq = calculateMailquiltVolumeReceipt(point.mailquiltEmails, {
+    includeSes: point.includeSes,
+    mode: point.mailquiltMode,
+  });
+
+  return {
+    altWins: Boolean(point.altWins),
+    label: point.label,
+    mqFooter: mq.footerNote,
+    mqPlanCap: mq.planCap,
+    mqPlanCost: mq.planCostFormatted,
+    mqPlanName: mq.planName,
+    mqSesCost: mq.sesCostFormatted,
+    mqSesSub: mq.sesSub,
+    mqSubheading: mq.subheading,
+    mqTotal: mq.totalFormatted,
+    note: point.note,
+    otherLineLabel: point.otherLineLabel,
+    otherPriceDisplay: point.otherPriceDisplay,
+    otherSub: point.otherSub,
+  };
+});
+
+const initialRow =
+  serializedPoints[receipt.defaultIndex] ?? serializedPoints[0];
+
+const maxIdx = Math.max(0, receipt.points.length - 1);
+
+const initialPct =
+  maxIdx > 0 ? (receipt.defaultIndex / maxIdx).toFixed(4) : "0";
+
+const firstPointLabel = receipt.points[0]?.label ?? "";
+const lastPointLabel = receipt.points.at(-1)?.label ?? "";
+---
+
+<MarketingLayout
+  customJsonLd={customJsonLd}
+  description={tool.description}
+  headerVariant="light"
+  idPrefix={`cmp-${tool.slug}`}
+  route={route}
+  title={`${tool.title} | Mailquilt`}
+>
+  <section class="wrap phead" style="padding-bottom:4rem">
+    <div class="cmp-hero">
+      <nav aria-label="Breadcrumb" class="crumb">
+        <a href="/compare">Compare</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{tool.name}</span>
+      </nav>
+      <h1 class="d1">
+        {tool.heroTitle}{" "}
+        <span class="mute">{tool.heroMuted}</span>
+      </h1>
+      <p class="lede">{tool.heroLead}</p>
+      <div class="cmp-meta">
+        <div class="actions">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
+          </a>
+          <a class="btn btn-ghost" href="#receipt">
+            Compare at your volume
+          </a>
+        </div>
+        <span class="kicker">{tool.checkedLabel}</span>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-bottom:6.5rem">
+    <div class="wrap">
+      <div class="verdict-split">
+        <div class="vcol vcol-mq">
+          <h2>Choose Mailquilt if</h2>
+          <ul class="ticks">
+            {tool.chooseMailquilt.map((item) => (
+              <li>
+                <span>
+                  <b>{item.lead}</b> {item.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div class="vcol vcol-alt">
+          <h2>Choose {tool.name} if</h2>
+          <ul class="ticks">
+            {tool.chooseOther.map((item) => (
+              <li>
+                <span>
+                  <b>{item.lead}</b> {item.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink" data-cmp-receipt id="receipt">
+    <div class="wrap rc-grid">
+      <div class="rc-copy">
+        <span class="kicker" style="color:#a1a1aa">Cost comparison</span>
+        <h2 class="d2" style="margin-top:1.25rem">Same emails, two bills.</h2>
+        <p class="lede" style="margin-top:1.25rem">{receipt.intro}</p>
+
+        {receipt.points.length > 2 && (
+          <div class="slider-w" data-slider-box style={`--pct:${initialPct}`}>
+            <label for={`cmp-slider-${tool.slug}`}>
+              <span>{receipt.unitLabel}</span>
+              <b class="num" data-cmp-active-label>{initialPoint?.label}</b>
+            </label>
+            <div class="slider-shell">
+              <input
+                aria-label={receipt.unitLabel}
+                aria-valuetext={initialPoint?.label}
+                class="slider-range"
+                data-cmp-slider
+                id={`cmp-slider-${tool.slug}`}
+                max={String(maxIdx)}
+                min="0"
+                step="1"
+                type="range"
+                value={String(receipt.defaultIndex)}
+              />
+              <div aria-hidden="true" class="slider-t">
+                <i />
+                <b />
+              </div>
+            </div>
+            <div aria-hidden="true" class="slider-s num">
+              <span>{firstPointLabel}</span>
+              <span>{lastPointLabel}</span>
+            </div>
+          </div>
+        )}
+
+        <div
+          aria-label={receipt.unitLabel}
+          class="vol-pills"
+          data-cmp-presets
+          role="group"
+        >
+          {serializedPoints.map((point, index) => (
+            <button
+              aria-pressed={index === receipt.defaultIndex ? "true" : "false"}
+              class={index === receipt.defaultIndex ? "vol-pill on" : "vol-pill"}
+              data-alt-wins={point.altWins ? "true" : "false"}
+              data-cmp-preset={String(index)}
+              data-label={point.label}
+              data-mq-footer={point.mqFooter}
+              data-mq-plan={point.mqPlanName}
+              data-mq-plan-cap={point.mqPlanCap}
+              data-mq-plan-cost={point.mqPlanCost}
+              data-mq-ses-cost={point.mqSesCost}
+              data-mq-ses-sub={point.mqSesSub}
+              data-mq-subheading={point.mqSubheading}
+              data-mq-total={point.mqTotal}
+              data-note={point.note}
+              data-other-label={point.otherLineLabel}
+              data-other-price={point.otherPriceDisplay}
+              data-other-sub={point.otherSub}
+              type="button"
+            >
+              {point.label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          aria-live="polite"
+          class={initialRow?.altWins ? "rc-note rc-note-alt" : "rc-note rc-note-mq"}
+          data-cmp-note
+        >
+          {initialRow?.note}
+        </div>
+        <p class="rc-fx">{receipt.currencyNote}</p>
+      </div>
+
+      <div class="rc-pair rc-pair-eq">
+        <div class="rc-shadow">
+          <div class="receipt">
+            <div class="hd">
+              <img
+                alt="Mailquilt"
+                height="22"
+                src="/mailquilt-logo.svg"
+                width="95"
+              />
+              <span data-cmp-mq-subheading>{initialRow?.mqSubheading}</span>
+            </div>
+            <div class="row">
+              <span data-cmp-mq-plan>{initialRow?.mqPlanName}</span>
+              <span class="num" data-cmp-mq-plan-cost>
+                {initialRow?.mqPlanCost}
+              </span>
+            </div>
+            <div class="sub" data-cmp-mq-plan-cap>{initialRow?.mqPlanCap}</div>
+            <div class="row">
+              <span>Amazon SES</span>
+              <span class="num" data-cmp-mq-ses-cost>
+                {initialRow?.mqSesCost}
+              </span>
+            </div>
+            <div class="sub" data-cmp-mq-ses-sub>{initialRow?.mqSesSub}</div>
+            <div class="row">
+              <span>Subscribers</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="row">
+              <span>Teammates</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="rc-foot">
+              <div class="rule" />
+              <div class="tot">
+                <span>TOTAL</span>
+                <span class="num" data-cmp-mq-total>{initialRow?.mqTotal}</span>
+              </div>
+              <div aria-hidden="true" class="bar" />
+              <div class="thanks" data-cmp-mq-footer>
+                {initialRow?.mqFooter}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rc-shadow">
+          <div class="receipt receipt-alt">
+            <div class="hd">
+              <b>{receipt.otherHeading}</b>
+              <span>{receipt.otherSubheading}</span>
+            </div>
+            <div class="row">
+              <span>Pricing basis</span>
+              <span class="num">{receipt.otherBaseFee}</span>
+            </div>
+            <div class="row">
+              <span data-cmp-other-label>{initialRow?.otherLineLabel}</span>
+              <span class="num" data-cmp-other-price>
+                {initialRow?.otherPriceDisplay}
+              </span>
+            </div>
+            <div class="sub" data-cmp-other-sub>{initialRow?.otherSub}</div>
+            <div class="row">
+              <span>Sending provider</span>
+              <span>{receipt.otherProvider}</span>
+            </div>
+            <div class="row">
+              <span>Free tier</span>
+              <span>{receipt.otherFreeTier}</span>
+            </div>
+            {receipt.otherFreeTierSub && (
+              <div class="sub">{receipt.otherFreeTierSub}</div>
+            )}
+            <div class="rc-foot">
+              <div class="rule" />
+              <div class="tot">
+                <span>TOTAL</span>
+                <span class="num" data-cmp-other-total>
+                  {initialRow?.otherPriceDisplay}
+                </span>
+              </div>
+              <div aria-hidden="true" class="bar bar-muted" />
+              <div class="thanks">{receipt.otherFooter}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">Feature by feature.</h2>
+        <p>
+          Mailquilt and {tool.name} side by side, checked in December 2026.
+        </p>
+      </div>
+      <div class="customs">
+        <div class="customs-h">
+          <b>FEATURE COMPARISON</b>
+          <span>MAILQUILT VS {tool.name.toUpperCase()}</span>
+        </div>
+        <table class="cmp-table">
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>Mailquilt</th>
+              <th>{tool.name}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tool.features.map((row) => (
+              <tr>
+                <th>{row.area}</th>
+                <td class="mq-col" data-label="Mailquilt">
+                  {row.mailquiltBold ? (
+                    <>
+                      <strong>{row.mailquiltBold}</strong> {row.mailquilt}
+                    </>
+                  ) : (
+                    row.mailquilt
+                  )}
+                </td>
+                <td data-label={tool.name}>
+                  {row.otherBold ? (
+                    <>
+                      <strong>{row.otherBold}</strong> {row.other}
+                    </>
+                  ) : (
+                    row.other
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mig-strip" style="margin-top:2.5rem">
+        <div>
+          <h3>{tool.migration.title}</h3>
+          <p>{tool.migration.body}</p>
+        </div>
+        <div class="actions">
+          <a class="btn btn-ink btn-sm" href={tool.migration.primaryHref}>
+            {tool.migration.primaryLabel}
+          </a>
+          <a class="btn btn-ghost btn-sm" href="/pricing">
+            Estimate your bill
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    body="14-day free trial with 10,000 emails and 2 workspaces. No credit card required, or self-host the open-source core free on Docker and PostgreSQL."
+    envelopeLines={tool.letterboxLines}
+    heading="Try Mailquilt on your own provider."
+    primaryExternal={isExternalTrial}
+    primaryHref={trialHref}
+    primaryLabel="Start 14-day free trial"
+    secondaryHref="/compare"
+    secondaryLabel="All comparisons"
+  />
+</MarketingLayout>

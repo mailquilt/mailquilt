@@ -6,7 +6,7 @@
 - Agencies overview: https://mailquilt.com/agencies
 - Public roadmap: https://mailquilt.com/roadmap
 - Documentation: https://mailquilt.com/docs
-- Platform comparisons: https://mailquilt.com/docs/compare
+- Platform comparisons: https://mailquilt.com/compare
 - Machine-readable site index: https://mailquilt.com/llms.txt
 - OpenAPI 3.1 specification: https://mailquilt.com/specs/openapi.json
 - Source repository (AGPL-3.0): https://github.com/mailquilt/mailquilt
