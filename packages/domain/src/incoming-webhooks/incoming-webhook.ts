@@ -432,7 +432,11 @@ export const EMPTY_INCOMING_WEBHOOK_MAPPING: IncomingWebhookMapping = {
   tagIds: [],
 };
 
-const hasNoAuthHeaderConflict = (input: {
+/**
+ * Returns `true` when neither `eventRouting.header` nor `deduplication.header`
+ * collides with the webhook's configured verification `authHeader`.
+ */
+export const hasNoAuthHeaderConflict = (input: {
   readonly authHeader?: string | null;
   readonly mapping?: IncomingWebhookMappingInput;
 }) => {
@@ -522,7 +526,8 @@ export const RotateIncomingWebhookSecretInput = Schema.Struct({
   secret: IncomingWebhookSecret,
 });
 
-const MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH = 240;
+/** Maximum character length of a persisted delivery diagnostic detail message. */
+export const MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH = 240;
 
 /**
  * One ring-buffered diagnostic entry (`whd_…`) recording the outcome of an

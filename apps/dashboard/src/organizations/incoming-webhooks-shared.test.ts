@@ -103,6 +103,7 @@ describe("incoming-webhooks-shared", () => {
     const github = findWebhookPreset("github");
     const creem = findWebhookPreset("creem");
     const clerk = findWebhookPreset("clerk");
+    const gumroad = findWebhookPreset("gumroad");
     const custom = findWebhookPreset("hmac-custom");
 
     expect({
@@ -112,6 +113,7 @@ describe("incoming-webhooks-shared", () => {
       customDetail: custom?.detail,
       githubDedup: github?.mapping?.deduplication,
       githubRoutingSource: github?.mapping?.eventRouting?.source,
+      gumroadAuthHeader: gumroad?.authHeader,
       stripeAuthMode: stripe?.authMode,
       stripeFallbacks: stripe?.mapping?.fallbackEmailPaths.length,
     }).toStrictEqual({
@@ -121,6 +123,7 @@ describe("incoming-webhooks-shared", () => {
       customDetail: "X-Webhook-Signature",
       githubDedup: { header: "X-GitHub-Delivery", source: "header" },
       githubRoutingSource: "header",
+      gumroadAuthHeader: null,
       stripeAuthMode: "hmac-stripe",
       stripeFallbacks: 3,
     });

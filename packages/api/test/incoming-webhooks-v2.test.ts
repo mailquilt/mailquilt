@@ -6,7 +6,7 @@ import {
   EventName,
   MailAddress,
 } from "@repo/domain";
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Predicate, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { signedInClient, uniqueEmail } from "./accounts.ts";
@@ -24,7 +24,7 @@ const hmacBase64Bytes = (keyBytes: Buffer, payload: string) =>
 
 const postWebhook = (
   url: string,
-  body: string,
+  body: string | Uint8Array,
   headers: Record<string, string> = {}
 ) =>
   Effect.gen(function* sendPost() {
@@ -32,7 +32,7 @@ const postWebhook = (
 
     const response = yield* Effect.promise(() =>
       fetch(url, {
-        body,
+        body: Predicate.isString(body) ? body : new Uint8Array(body),
         headers: {
           "content-type": "application/json",
           ...headers,
@@ -700,6 +700,151 @@ layer(TestApp, { timeout: "2 minutes" })(
               );
             }
           }
+        })
+    );
+
+    test.effect(
+      "deduplicates Standard Webhooks across webhook-* and svix-* prefix swaps and rejects mixed header families",
+      () =>
+        Effect.gen(function* verifyStandardWebhookPrefixSwapDedup() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Standard Webhooks Dedup Org" },
+          });
+
+          const params = { organizationId: organization.id };
+          const rawKey = Buffer.from("0123456789abcdef01234567", "utf-8");
+          const secret = `whsec_${rawKey.toString("base64")}`;
+
+          const hook = yield* owner.incomingWebhooks.create({
+            params,
+            payload: {
+              authMode: "standard-webhooks",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                deduplication: { header: "webhook-id", source: "header" },
+                emailPath: "email",
+              },
+              name: "Svix Dedup Hook",
+              secret: Redacted.make(secret),
+            },
+          });
+
+          const nowSeconds = Math.floor(Date.now() / 1000);
+          const body = JSON.stringify({ email: uniqueEmail() });
+          const messageId = "msg_prefix_swap_1";
+
+          const sig = `v1,${hmacBase64Bytes(rawKey, `${messageId}.${nowSeconds}.${body}`)}`;
+
+          const first = yield* postWebhook(hook.endpointUrl, body, {
+            "webhook-id": messageId,
+            "webhook-signature": sig,
+            "webhook-timestamp": String(nowSeconds),
+          });
+
+          assert.strictEqual(first.response.status, 200);
+          assert.strictEqual(first.json.status, "processed");
+
+          const swapped = yield* postWebhook(hook.endpointUrl, body, {
+            "svix-id": messageId,
+            "svix-signature": sig,
+            "svix-timestamp": String(nowSeconds),
+          });
+
+          assert.strictEqual(swapped.response.status, 200);
+          assert.strictEqual(swapped.json.status, "duplicate");
+
+          const mixed = yield* postWebhook(hook.endpointUrl, body, {
+            "svix-id": messageId,
+            "svix-signature": sig,
+            "svix-timestamp": String(nowSeconds),
+            "webhook-id": "msg_forged_prefix",
+          });
+
+          assert.strictEqual(mixed.response.status, 401);
+        })
+    );
+
+    test.effect(
+      "keeps listDeliveries healthy when a long valid routing path misses and rejects invalid UTF-8 or NUL JSON payloads with 400",
+      () =>
+        Effect.gen(function* verifyCaptureAndDeliveryHardening() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Hardening Org" },
+          });
+
+          const params = { organizationId: organization.id };
+          const secret = "hardening_shared_secret";
+          const longPath = `data.${"a".repeat(220)}.type`;
+
+          const hook = yield* owner.incomingWebhooks.create({
+            params,
+            payload: {
+              authMode: "shared-secret",
+              captureMode: true,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                emailPath: "email",
+                eventRouting: {
+                  path: longPath,
+                  properties: {},
+                  rules: [],
+                  source: "body",
+                },
+              },
+              name: "Hardened Capture Hook",
+              secret: Redacted.make(secret),
+            },
+          });
+
+          const missBody = JSON.stringify({ email: uniqueEmail() });
+
+          const missRes = yield* postWebhook(hook.endpointUrl, missBody, {
+            "X-Mailquilt-Secret": secret,
+          });
+
+          assert.strictEqual(missRes.response.status, 200);
+          assert.strictEqual(missRes.json.status, "ignored");
+
+          const deliveries = yield* owner.incomingWebhooks.listDeliveries({
+            params: { ...params, webhookId: hook.id },
+          });
+
+          assert.strictEqual(deliveries.length, 1);
+          assert.isAtMost(deliveries[0]?.detail.length ?? 0, 240);
+
+          const prefix = Buffer.from('{"email":"a@b.com","note":"', "utf-8");
+          const suffix = Buffer.from('"}', "utf-8");
+          const invalidUtf8 = Buffer.alloc(65_536, 0x61);
+          prefix.copy(invalidUtf8, 0);
+          invalidUtf8[prefix.length] = 0xe9;
+          suffix.copy(invalidUtf8, invalidUtf8.length - suffix.length);
+
+          const invalidUtf8Res = yield* postWebhook(
+            hook.endpointUrl,
+            invalidUtf8,
+            {
+              "X-Mailquilt-Secret": secret,
+            }
+          );
+
+          assert.strictEqual(invalidUtf8Res.response.status, 400);
+
+          const nulRes = yield* postWebhook(
+            hook.endpointUrl,
+            '{"email":"a@b.com","note":"bad\\u0000byte"}',
+            {
+              "X-Mailquilt-Secret": secret,
+            }
+          );
+
+          assert.strictEqual(nulRes.response.status, 400);
         })
     );
   }

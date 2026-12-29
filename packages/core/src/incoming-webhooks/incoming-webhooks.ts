@@ -79,7 +79,7 @@ import {
 import {
   lookupIncomingWebhookHeader,
   scrubIncomingWebhookHeaders,
-  verifyIncomingWebhookSignature,
+  verifyIncomingWebhookRequest,
 } from "./incoming-webhook-signatures.ts";
 
 /** Stored Incoming Webhook metadata (without signed `endpointUrl`, which the use case derives). */
@@ -537,6 +537,46 @@ const extractEventProperties = (
   return properties satisfies EventPropertiesRecord;
 };
 
+const containsNulCharacter = (root: JsonValue) => {
+  const stack: unknown[] = [root];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+
+    if (current === undefined || current === null) {
+      continue;
+    }
+
+    if (Predicate.isString(current)) {
+      if (current.includes("\0")) {
+        return true;
+      }
+
+      continue;
+    }
+
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push(item);
+      }
+
+      continue;
+    }
+
+    if (Predicate.isObject(current)) {
+      for (const [key, value] of Object.entries(current)) {
+        if (key.includes("\0")) {
+          return true;
+        }
+
+        stack.push(value);
+      }
+    }
+  }
+
+  return false;
+};
+
 const parseWebhookJsonBody = (rawBody: string) => {
   let raw: unknown;
 
@@ -560,6 +600,14 @@ const parseWebhookJsonBody = (rawBody: string) => {
     return Effect.fail(
       new InvalidIncomingWebhookPayload({
         detail: "Request body must be a JSON object or array.",
+      })
+    );
+  }
+
+  if (containsNulCharacter(decoded.value)) {
+    return Effect.fail(
+      new InvalidIncomingWebhookPayload({
+        detail: "Request body cannot contain null characters.",
       })
     );
   }
@@ -654,8 +702,8 @@ const resolveRoutedEvent = (
     return {
       detail:
         routing.source === "header"
-          ? `Event routing header "${routing.header}" was missing or blocked.`
-          : `Event routing path "${routing.path}" did not resolve to an event name.`,
+          ? `Event routing header "${sanitizeDiagnosticEvent(routing.header)}" was missing or blocked.`
+          : `Event routing path "${sanitizeDiagnosticEvent(routing.path)}" did not resolve to an event name.`,
       kind: "ignored",
     } satisfies RoutedEventResolution;
   }
@@ -699,11 +747,18 @@ const resolveRoutedEvent = (
   } satisfies RoutedEventResolution;
 };
 
+const STANDARD_WEBHOOKS_ID_HEADERS: ReadonlySet<string> = new Set([
+  "svix-id",
+  "webhook-id",
+]);
+
 const extractDeduplicationId = (
   parsed: JsonValue,
   headers: Readonly<Record<string, string | undefined>>,
   deduplication: IncomingWebhookDeduplication | null,
-  configuredAuthHeader: string | null
+  configuredAuthHeader: string | null,
+  authMode: IncomingWebhookAuthMode,
+  verifiedWebhookId: string | null
 ) => {
   if (deduplication === null) {
     return null;
@@ -719,6 +774,11 @@ const extractDeduplicationId = (
     } else if (Predicate.isNumber(extracted) && Number.isFinite(extracted)) {
       rawValue = String(extracted);
     }
+  } else if (
+    authMode === "standard-webhooks" &&
+    STANDARD_WEBHOOKS_ID_HEADERS.has(deduplication.header.trim().toLowerCase())
+  ) {
+    rawValue = verifiedWebhookId ?? undefined;
   } else {
     rawValue = readNonSensitiveHeader(
       headers,
@@ -853,7 +913,7 @@ const loadAndVerifyWebhookRequest = (
       return yield* new IncomingWebhookDisabled();
     }
 
-    const signatureValid = yield* verifyIncomingWebhookSignature({
+    const verification = yield* verifyIncomingWebhookRequest({
       authHeader: webhook.authHeader,
       authMode: webhook.authMode,
       headers,
@@ -862,7 +922,7 @@ const loadAndVerifyWebhookRequest = (
       secret: webhook.secret,
     });
 
-    if (!signatureValid) {
+    if (!verification.valid) {
       yield* webhooks
         .recordDelivery({
           detail: "Signature or shared secret verification failed.",
@@ -882,7 +942,7 @@ const loadAndVerifyWebhookRequest = (
     if (parsedResult._tag === "Failure") {
       yield* webhooks
         .recordDelivery({
-          detail: "Request body must be a valid JSON object or array.",
+          detail: parsedResult.failure.detail,
           httpStatus: 400,
           outcome: "invalid_json",
           webhookId: webhook.id,
@@ -892,7 +952,11 @@ const loadAndVerifyWebhookRequest = (
       return yield* parsedResult.failure;
     }
 
-    return { parsed: parsedResult.success, webhook };
+    return {
+      parsed: parsedResult.success,
+      verifiedWebhookId: verification.webhookId,
+      webhook,
+    };
   });
 
 /**
@@ -916,11 +980,8 @@ export const receiveIncomingWebhook = (
     const webhooks = yield* IncomingWebhooks;
     const queue = yield* Queue;
 
-    const { parsed, webhook } = yield* loadAndVerifyWebhookRequest(
-      target,
-      rawBody,
-      headers
-    );
+    const { parsed, verifiedWebhookId, webhook } =
+      yield* loadAndVerifyWebhookRequest(target, rawBody, headers);
 
     const shouldCapture =
       webhook.captureMode || webhook.mapping.emailPath === null;
@@ -1011,7 +1072,9 @@ export const receiveIncomingWebhook = (
       parsed,
       headers,
       webhook.mapping.deduplication,
-      webhook.authHeader
+      webhook.authHeader,
+      webhook.authMode,
+      verifiedWebhookId
     );
 
     const applyResult = yield* webhooks
