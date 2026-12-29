@@ -5,7 +5,7 @@ import type {
   OrganizationId,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Redacted } from "effect";
+import { Effect, Redacted } from "effect";
 
 import { callApi, updateQueryData } from "../api.ts";
 
@@ -179,9 +179,11 @@ export const useRemoveAiWritingIntegration = (
   return useMutation({
     mutationFn: () =>
       callApi((client) =>
-        client.integrations.removeAiWriting({
-          params: { organizationId },
-        })
+        client.integrations
+          .removeAiWriting({
+            params: { organizationId },
+          })
+          .pipe(Effect.catchTag("AiWritingNotConfigured", () => Effect.void))
       ),
     onSuccess: async () => {
       await updateQueryData<AiWritingIntegrationStatus>(

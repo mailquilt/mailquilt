@@ -14,7 +14,7 @@ import type {
   Organization,
 } from "@repo/domain";
 import { DateTime, Schema } from "effect";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -133,6 +133,14 @@ const aiErrorBannerCopy = (
         fallback: `Mailquilt couldn’t reach ${providerLabel} right now. Check the model ID and try again.`,
       }),
       title: `Couldn’t reach ${providerLabel}`,
+    };
+  }
+
+  if (isApiErrorTag(error, "AiWritingNotConfigured")) {
+    return {
+      description:
+        "This integration was removed in another session. Refresh the page to reconnect.",
+      title: "AI writing is no longer configured",
     };
   }
 
@@ -402,6 +410,7 @@ const RotateAiKeyDialog = ({
   model,
   onExited,
   onOpenChange,
+  onRotated,
   open,
   organization,
   provider,
@@ -411,6 +420,7 @@ const RotateAiKeyDialog = ({
   readonly model: string;
   readonly onExited?: () => void;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onRotated?: () => void;
   readonly open: boolean;
   readonly organization: Organization;
   readonly provider: AiWritingProvider;
@@ -451,6 +461,7 @@ const RotateAiKeyDialog = ({
       },
       {
         onSuccess: () => {
+          onRotated?.();
           onOpenChange(false);
           toasts.add({ title: `Updated ${providerInfo.label} API key` });
         },
@@ -641,11 +652,13 @@ const MemberAiWritingSection = ({
 
 const UnconfiguredAiWritingSection = ({
   headingRef,
-  onConnected,
+  onConnectError,
+  onConnectStart,
   organization,
 }: {
   readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
-  readonly onConnected: () => void;
+  readonly onConnectError: () => void;
+  readonly onConnectStart: () => void;
   readonly organization: Organization;
 }) => {
   const save = useSaveAiWritingIntegration(organization.id);
@@ -732,6 +745,7 @@ const UnconfiguredAiWritingSection = ({
         : Schema.decodeSync(AiWritingBaseUrl)(trimmedBaseUrl);
 
     setFieldErrors({});
+    onConnectStart();
     save.mutate(
       {
         apiKey: apiKey.trim(),
@@ -742,9 +756,11 @@ const UnconfiguredAiWritingSection = ({
         verify: true,
       },
       {
+        onError: () => {
+          onConnectError();
+        },
         onSuccess: () => {
           setApiKey("");
-          onConnected();
           toasts.add({ title: `Connected ${providerInfo.label}` });
         },
       }
@@ -928,12 +944,12 @@ const resolveActiveConfiguredError = (
   toggling: boolean,
   providerLabel: string
 ) => {
-  if (testError !== null) {
-    return aiErrorBannerCopy(testError, providerLabel, "test");
-  }
-
   if (saveError !== null && !toggling) {
     return aiErrorBannerCopy(saveError, providerLabel, "save");
+  }
+
+  if (testError !== null) {
+    return aiErrorBannerCopy(testError, providerLabel, "test");
   }
 
   return null;
@@ -1018,6 +1034,7 @@ const ConfiguredStatusRow = ({
   readonly toggling: boolean;
 }) => {
   const switchId = useId();
+  const labelId = `${switchId}-label`;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline pb-4">
@@ -1029,11 +1046,16 @@ const ConfiguredStatusRow = ({
         <SquareChip>{providerLabel}</SquareChip>
       </div>
       <div className="inline-flex items-center gap-2.5">
-        <label className="text-sm text-kumo-subtle" htmlFor={switchId}>
+        <label
+          className="text-sm text-kumo-subtle"
+          htmlFor={switchId}
+          id={labelId}
+        >
           Enabled
         </label>
         <Switch
           aria-disabled={disabled || undefined}
+          aria-labelledby={labelId}
           checked={enabled}
           id={switchId}
           onCheckedChange={onToggle}
@@ -1046,13 +1068,15 @@ const ConfiguredStatusRow = ({
 
 const ConfiguredAiWritingSection = ({
   headingRef,
-  onRemoved,
+  onOpenRemove,
   organization,
+  removeButtonRef,
   status,
 }: {
   readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
-  readonly onRemoved: () => void;
+  readonly onOpenRemove: () => void;
   readonly organization: Organization;
+  readonly removeButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly status: AiWritingIntegrationStatus & {
     readonly model: string;
     readonly provider: AiWritingProvider;
@@ -1068,9 +1092,7 @@ const ConfiguredAiWritingSection = ({
   );
 
   const rotateDialog = useDialog();
-  const removeDialog = useDialog();
   const rotateButtonRef = useRef<HTMLButtonElement>(null);
-  const removeButtonRef = useRef<HTMLButtonElement>(null);
   const modelRef = useRef<HTMLInputElement>(null);
   const baseUrlRef = useRef<HTMLInputElement>(null);
   const newEndpointKeyRef = useRef<HTMLInputElement>(null);
@@ -1112,6 +1134,16 @@ const ConfiguredAiWritingSection = ({
   const isDirty = synced.draft.model.trim() !== status.model || baseUrlChanged;
 
   const verifiedText = formatVerifiedAt(status.lastVerifiedAt);
+
+  const resetFormErrors = () => {
+    if (save.isError) {
+      save.reset();
+    }
+
+    if (testMutation.isError) {
+      testMutation.reset();
+    }
+  };
 
   const handleToggleEnabled = (checked: boolean) => {
     if (toggling || save.isPending) {
@@ -1224,6 +1256,11 @@ const ConfiguredAiWritingSection = ({
         : Schema.decodeSync(AiWritingBaseUrl)(trimmedBaseUrl);
 
     setFieldErrors({});
+
+    if (testMutation.isError) {
+      testMutation.reset();
+    }
+
     save.mutate(
       {
         apiKey: baseUrlChanged ? newEndpointApiKey.trim() : undefined,
@@ -1261,7 +1298,7 @@ const ConfiguredAiWritingSection = ({
           <>
             <Button
               className="text-kumo-danger max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base sm:mr-auto pointer-coarse:h-11 pointer-coarse:text-base"
-              onClick={() => removeDialog.setOpen(true)}
+              onClick={onOpenRemove}
               ref={removeButtonRef}
               type="button"
               variant="secondary"
@@ -1325,10 +1362,7 @@ const ConfiguredAiWritingSection = ({
               onChange={(next) => {
                 synced.setDraft((prev) => ({ ...prev, model: next }));
                 setFieldErrors((prev) => ({ ...prev, model: undefined }));
-
-                if (save.isError) {
-                  save.reset();
-                }
+                resetFormErrors();
               }}
               placeholder={providerInfo.modelPlaceholder}
               value={synced.draft.model}
@@ -1353,10 +1387,7 @@ const ConfiguredAiWritingSection = ({
                     apiKey: undefined,
                     baseUrl: undefined,
                   }));
-
-                  if (save.isError) {
-                    save.reset();
-                  }
+                  resetFormErrors();
                 }}
                 placeholder={
                   providerInfo.defaultBaseUrl ??
@@ -1392,10 +1423,7 @@ const ConfiguredAiWritingSection = ({
                 onChange={(next) => {
                   setNewEndpointApiKey(next);
                   setFieldErrors((prev) => ({ ...prev, apiKey: undefined }));
-
-                  if (save.isError) {
-                    save.reset();
-                  }
+                  resetFormErrors();
                 }}
                 placeholder={providerInfo.keyPlaceholder}
                 value={newEndpointApiKey}
@@ -1418,26 +1446,10 @@ const ConfiguredAiWritingSection = ({
         model={status.model}
         onExited={rotateDialog.handleExited}
         onOpenChange={rotateDialog.handleOpenChange}
+        onRotated={resetFormErrors}
         open={rotateDialog.open}
         organization={organization}
         provider={status.provider}
-      />
-
-      <RemoveAiKeyDialog
-        finalFocus={removeButtonRef}
-        key={removeDialog.key}
-        onExited={() => {
-          removeDialog.handleExited();
-
-          if (removeButtonRef.current?.isConnected !== true) {
-            headingRef.current?.focus();
-          }
-        }}
-        onOpenChange={removeDialog.handleOpenChange}
-        onRemoved={onRemoved}
-        open={removeDialog.open}
-        organization={organization}
-        providerLabel={providerInfo.label}
       />
     </>
   );
@@ -1456,6 +1468,28 @@ export const AiWritingSection = ({
   const canManage = hasRole(organization.role, "admin");
   const statusQuery = useAiWritingIntegration(organization.id);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingConnectFocusRef = useRef(false);
+  const removeDialog = useDialog();
+
+  const [lastRemoveProviderLabel, setLastRemoveProviderLabel] = useState(
+    AI_WRITING_PROVIDER_INFO.openrouter.label
+  );
+
+  const isConfigured =
+    statusQuery.data !== undefined &&
+    statusQuery.data.configured &&
+    statusQuery.data.provider !== null &&
+    statusQuery.data.model !== null;
+
+  useEffect(() => {
+    if (!pendingConnectFocusRef.current || !isConfigured) {
+      return;
+    }
+
+    pendingConnectFocusRef.current = false;
+    headingRef.current?.focus();
+  }, [isConfigured]);
 
   if (loadingFirstTime(statusQuery)) {
     return (
@@ -1497,30 +1531,61 @@ export const AiWritingSection = ({
     return <MemberAiWritingSection status={status} />;
   }
 
-  if (!status.configured || status.provider === null || status.model === null) {
-    return (
-      <UnconfiguredAiWritingSection
-        headingRef={headingRef}
-        onConnected={() => {
-          headingRef.current?.focus();
-        }}
-        organization={organization}
-      />
-    );
-  }
+  const configured =
+    status.configured && status.provider !== null && status.model !== null;
+
+  const removeProviderLabel = configured
+    ? AI_WRITING_PROVIDER_INFO[status.provider].label
+    : lastRemoveProviderLabel;
 
   return (
-    <ConfiguredAiWritingSection
-      headingRef={headingRef}
-      onRemoved={() => {
-        headingRef.current?.focus();
-      }}
-      organization={organization}
-      status={{
-        ...status,
-        model: status.model,
-        provider: status.provider,
-      }}
-    />
+    <>
+      {configured ? (
+        <ConfiguredAiWritingSection
+          headingRef={headingRef}
+          onOpenRemove={() => {
+            setLastRemoveProviderLabel(removeProviderLabel);
+            removeDialog.setOpen(true);
+          }}
+          organization={organization}
+          removeButtonRef={removeButtonRef}
+          status={{
+            ...status,
+            model: status.model,
+            provider: status.provider,
+          }}
+        />
+      ) : (
+        <UnconfiguredAiWritingSection
+          headingRef={headingRef}
+          onConnectError={() => {
+            pendingConnectFocusRef.current = false;
+          }}
+          onConnectStart={() => {
+            pendingConnectFocusRef.current = true;
+          }}
+          organization={organization}
+        />
+      )}
+
+      <RemoveAiKeyDialog
+        finalFocus={removeButtonRef}
+        key={removeDialog.key}
+        onExited={() => {
+          removeDialog.handleExited();
+
+          if (removeButtonRef.current?.isConnected !== true) {
+            headingRef.current?.focus();
+          }
+        }}
+        onOpenChange={removeDialog.handleOpenChange}
+        onRemoved={() => {
+          pendingConnectFocusRef.current = false;
+        }}
+        open={removeDialog.open}
+        organization={organization}
+        providerLabel={removeProviderLabel}
+      />
+    </>
   );
 };
