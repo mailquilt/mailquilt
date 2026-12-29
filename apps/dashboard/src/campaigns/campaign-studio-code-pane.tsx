@@ -178,8 +178,9 @@ export const CampaignStudioCodePane = ({
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="border-b border-kumo-hairline bg-kumo-base px-4 py-2.5">
-          <div className="-m-px w-fit max-w-[calc(100%+2px)] p-px">
+          <div className="-m-px max-w-[calc(100%+2px)] p-px">
             <Tabs
+              listClassName="grid h-9 w-full grid-cols-2 max-sm:h-11 pointer-coarse:h-11"
               onValueChange={(value) => {
                 if (value === "write" || value === "preview") {
                   setMobileTab(value);

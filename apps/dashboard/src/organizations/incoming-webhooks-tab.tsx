@@ -769,8 +769,8 @@ const IncomingWebhookRow = ({
   const detailParams = { webhookId: webhook.id };
 
   return (
-    <div className="grid grid-cols-1 gap-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_2.75rem_9.5rem] sm:items-center sm:gap-4">
-      <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link
             className="inline-flex min-h-6 items-center text-sm font-medium break-words text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
@@ -796,44 +796,42 @@ const IncomingWebhookRow = ({
         </div>
       </div>
 
-      <div className="flex items-center justify-between sm:contents">
-        <div className="flex w-11 shrink-0 items-center sm:justify-center">
-          <Switch
-            aria-disabled={isToggling || undefined}
-            aria-label={`Enable ${webhook.name}`}
-            checked={webhook.enabled}
-            disabled={needsMapping}
-            onCheckedChange={(checked) => {
-              if (isToggling) {
-                return;
-              }
+      <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
+        <Switch
+          aria-disabled={isToggling || undefined}
+          aria-label={`Enable ${webhook.name}`}
+          checked={webhook.enabled}
+          disabled={needsMapping}
+          onCheckedChange={(checked) => {
+            if (isToggling) {
+              return;
+            }
 
-              onClearToggleError(webhook.id);
-              updateWebhook.mutate(
-                { enabled: checked, webhookId: webhook.id },
-                {
-                  onError: (error) => {
-                    onToggleError(
-                      webhook.id,
-                      incomingWebhookErrorMessage(
-                        error,
-                        "Mailquilt couldn’t update that webhook. Try again."
-                      )
-                    );
-                  },
-                  onSuccess: (updated) => {
-                    toasts.add({
-                      title: updated.enabled
-                        ? `Enabled ${updated.name}`
-                        : `Disabled ${updated.name}`,
-                    });
-                  },
-                }
-              );
-            }}
-            transitioning={isToggling}
-          />
-        </div>
+            onClearToggleError(webhook.id);
+            updateWebhook.mutate(
+              { enabled: checked, webhookId: webhook.id },
+              {
+                onError: (error) => {
+                  onToggleError(
+                    webhook.id,
+                    incomingWebhookErrorMessage(
+                      error,
+                      "Mailquilt couldn’t update that webhook. Try again."
+                    )
+                  );
+                },
+                onSuccess: (updated) => {
+                  toasts.add({
+                    title: updated.enabled
+                      ? `Enabled ${updated.name}`
+                      : `Disabled ${updated.name}`,
+                  });
+                },
+              }
+            );
+          }}
+          transitioning={isToggling}
+        />
 
         <div className="flex items-center justify-end gap-1.5">
           <Button
