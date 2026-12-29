@@ -193,6 +193,7 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
           },
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           // SAFETY: PgBossQueueLive never calls boss.work(); stub satisfies the Boss service mock.
           work: (() => Promise.resolve("unused")) as PgBoss["work"],
         });
@@ -266,6 +267,7 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
           insert: () => Promise.resolve(null),
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
           work: ((
             name: string,
@@ -356,6 +358,7 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
           insert: () => Promise.resolve(null),
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
           work: ((
             name: string,
@@ -515,6 +518,7 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
           insert: () => Promise.resolve(null),
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
           // SAFETY: makeQueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
           work: ((
             name: string,

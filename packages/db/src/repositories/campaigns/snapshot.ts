@@ -72,7 +72,7 @@ const SAMPLE_FIRST_SATURATION_RECIPIENTS = Math.ceil(
 
 const AB_HASH_MODULUS = 10_000;
 
-// WARNING: holdout batches start at 1,000,000 during chunked streaming so test batches (starting at 0) always precede holdout batches without a full-table renumber; 1M batches * 500 = 500M test recipients.
+// WARNING: holdout batches start at 1,000,000 during chunked streaming so test batches (starting at 0) always precede holdout batches without a full-table renumber; 1M batches * 100 = 100M test recipients.
 const AB_HOLDOUT_BATCH_OFFSET = 1_000_000;
 
 interface SampleSnapshotResult {
