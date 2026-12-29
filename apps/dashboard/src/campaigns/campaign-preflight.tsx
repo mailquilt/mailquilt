@@ -1,5 +1,6 @@
 import { Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
+  AB_TEST_DEFAULT_SAMPLE_PERCENT,
   checkMarketingTransactionalDomainOverlap,
   evaluateSendingDomainBulkReadiness,
   isFeedbackCapableConnection,
@@ -710,6 +711,72 @@ const buildSharedDomainCheck = ({
   } satisfies PreflightCheck;
 };
 
+const buildAbAudienceCheck = ({
+  campaign,
+  counted,
+  editHref,
+  hasSettingsHandler,
+  refusal,
+}: {
+  readonly campaign: Campaign;
+  readonly counted: number | undefined;
+  readonly editHref: string;
+  readonly hasSettingsHandler: boolean;
+  readonly refusal: SendRefusal | undefined;
+}) => {
+  const minAbNeeded =
+    campaign.abTest === null
+      ? minimumRecipientsForAbTest(AB_TEST_DEFAULT_SAMPLE_PERCENT, 2)
+      : minimumRecipientsForAbTest(
+          campaign.abTest.samplePercent,
+          campaign.abTest.variants.length
+        );
+
+  if (
+    refusal === "ab-too-small" ||
+    (campaign.abTest !== null && counted !== undefined && counted < minAbNeeded)
+  ) {
+    const description =
+      campaign.abTest === null
+        ? `An A/B test needs at least ${contacts(minAbNeeded)} (currently ${counted === undefined ? "below minimum" : contacts(counted)}).`
+        : `An A/B test with a ${campaign.abTest.samplePercent}% split needs at least ${contacts(minAbNeeded)} (currently ${counted === undefined ? "below minimum" : contacts(counted)}).`;
+
+    return {
+      action: editOrSettingsAction(
+        editHref,
+        hasSettingsHandler,
+        hasSettingsHandler ? "Open settings" : "Edit draft"
+      ),
+      description,
+      id: "audience",
+      mark: "fail",
+      title: "Audience is too small for A/B testing",
+    } satisfies PreflightCheck;
+  }
+
+  if (
+    refusal === "ab-clicks-required" ||
+    (campaign.abTest !== null &&
+      campaign.abTest.winningMetric === "verified_human_ctr" &&
+      !campaign.trackClicks)
+  ) {
+    return {
+      action: editOrSettingsAction(
+        editHref,
+        hasSettingsHandler,
+        hasSettingsHandler ? "Open settings" : "Edit draft"
+      ),
+      description:
+        "Enable click tracking to pick an A/B winner by verified human clicks, or switch to manual winner selection.",
+      id: "audience",
+      mark: "fail",
+      title: "Click tracking required for automatic A/B winner",
+    } satisfies PreflightCheck;
+  }
+
+  return null;
+};
+
 const buildAudienceCheck = ({
   campaign,
   count,
@@ -761,52 +828,16 @@ const buildAudienceCheck = ({
     } satisfies PreflightCheck;
   }
 
-  if (
-    campaign.abTest !== null &&
-    (refusal === "ab-too-small" ||
-      (counted !== undefined &&
-        counted <
-          minimumRecipientsForAbTest(
-            campaign.abTest.samplePercent,
-            campaign.abTest.variants.length
-          )))
-  ) {
-    const minNeeded = minimumRecipientsForAbTest(
-      campaign.abTest.samplePercent,
-      campaign.abTest.variants.length
-    );
+  const abCheck = buildAbAudienceCheck({
+    campaign,
+    counted,
+    editHref,
+    hasSettingsHandler,
+    refusal,
+  });
 
-    return {
-      action: editOrSettingsAction(
-        editHref,
-        hasSettingsHandler,
-        hasSettingsHandler ? "Open settings" : "Edit draft"
-      ),
-      description: `An A/B test with a ${campaign.abTest.samplePercent}% split needs at least ${contacts(minNeeded)} (currently ${counted === undefined ? "below minimum" : contacts(counted)}).`,
-      id: "audience",
-      mark: "fail",
-      title: "Audience is too small for A/B testing",
-    } satisfies PreflightCheck;
-  }
-
-  if (
-    campaign.abTest !== null &&
-    (refusal === "ab-clicks-required" ||
-      (campaign.abTest.winningMetric === "verified_human_ctr" &&
-        !campaign.trackClicks))
-  ) {
-    return {
-      action: editOrSettingsAction(
-        editHref,
-        hasSettingsHandler,
-        hasSettingsHandler ? "Open settings" : "Edit draft"
-      ),
-      description:
-        "Enable click tracking to pick an A/B winner by verified human clicks, or switch to manual winner selection.",
-      id: "audience",
-      mark: "fail",
-      title: "Click tracking required for automatic A/B winner",
-    } satisfies PreflightCheck;
+  if (abCheck !== null) {
+    return abCheck;
   }
 
   if (counted === undefined) {

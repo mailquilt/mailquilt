@@ -8,6 +8,8 @@ import {
 } from "@mailquilt/core";
 import type { MailquiltEditor, MailquiltStrings } from "@mailquilt/editor";
 import {
+  CampaignAbTest,
+  CampaignHtml,
   CampaignNotDraft,
   CampaignNotFound,
   InvalidTemplateContent,
@@ -17,6 +19,7 @@ import {
   renderMarkdownEmailHtml,
   SegmentNotFound,
   SendFailed,
+  TemplateDocument,
   TrackingDomainRequired,
 } from "@repo/domain";
 import type {
@@ -35,7 +38,7 @@ import type {
 } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { Predicate } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import {
   useCallback,
   useEffect,
@@ -184,22 +187,39 @@ const renderInactiveVisualHtml = async (
   return await renderEmail(doc, { mergeTagSyntax: "liquid" });
 };
 
-const resolveMissingVariantBHtml = async ({
+type CampaignAbVariant = NonNullable<Campaign["abTest"]>["variants"][number];
+
+const decodeSyncedTemplateDoc = Schema.decodeUnknownOption(TemplateDocument);
+const decodeSyncedCampaignHtml = Schema.decodeUnknownOption(CampaignHtml);
+
+const resolveMissingInactiveVisualHtml = async ({
   draftRef,
   isEditingB,
+  renderedVisualHtml,
   renderedVisualHtmlB,
+  setVisualHtml,
   setVisualHtmlB,
   snapshotDraft,
   visualHtmlBRef,
+  visualHtmlRef,
 }: {
   readonly draftRef: React.RefObject<CampaignStudioDraft>;
   readonly isEditingB: boolean;
+  readonly renderedVisualHtml: string;
   readonly renderedVisualHtmlB: string;
+  readonly setVisualHtml: (html: string) => void;
   readonly setVisualHtmlB: (html: string) => void;
   readonly snapshotDraft: CampaignStudioDraft;
   readonly visualHtmlBRef: React.RefObject<string>;
+  readonly visualHtmlRef: React.RefObject<string>;
 }) => {
-  const needsCompile =
+  const needsCompileA =
+    isEditingB &&
+    snapshotDraft.format === "visual" &&
+    renderedVisualHtml.trim() === "" &&
+    snapshotDraft.html.trim() === "";
+
+  const needsCompileB =
     !isEditingB &&
     snapshotDraft.abEnabled &&
     snapshotDraft.abAxis === "content" &&
@@ -207,27 +227,44 @@ const resolveMissingVariantBHtml = async ({
     renderedVisualHtmlB.trim() === "" &&
     snapshotDraft.abVariantBHtml.trim() === "";
 
-  if (!needsCompile) {
-    return renderedVisualHtmlB;
-  }
+  let nextHtmlA = renderedVisualHtml;
+  let nextHtmlB = renderedVisualHtmlB;
 
-  try {
-    const compiledB = await renderInactiveVisualHtml(
-      snapshotDraft.abVariantBDocument
-    );
+  if (needsCompileA) {
+    try {
+      const compiledA = await renderInactiveVisualHtml(snapshotDraft.document);
 
-    if (
-      draftRef.current.abVariantBDocument === snapshotDraft.abVariantBDocument
-    ) {
-      visualHtmlBRef.current = compiledB;
-      setVisualHtmlB(compiledB);
+      if (draftRef.current.document === snapshotDraft.document) {
+        visualHtmlRef.current = compiledA;
+        setVisualHtml(compiledA);
+      }
+
+      nextHtmlA = compiledA;
+    } catch {
+      // WARNING: leave nextHtmlA empty so payload validation surfaces the error.
     }
-
-    return compiledB;
-  } catch {
-    // WARNING: leave renderedVisualHtmlB empty so payload validation surfaces the error.
-    return renderedVisualHtmlB;
   }
+
+  if (needsCompileB) {
+    try {
+      const compiledB = await renderInactiveVisualHtml(
+        snapshotDraft.abVariantBDocument
+      );
+
+      if (
+        draftRef.current.abVariantBDocument === snapshotDraft.abVariantBDocument
+      ) {
+        visualHtmlBRef.current = compiledB;
+        setVisualHtmlB(compiledB);
+      }
+
+      nextHtmlB = compiledB;
+    } catch {
+      // WARNING: leave nextHtmlB empty so payload validation surfaces the error.
+    }
+  }
+
+  return { renderedVisualHtml: nextHtmlA, renderedVisualHtmlB: nextHtmlB };
 };
 
 const stillOrgOrCountRefusedHolds = (
@@ -345,6 +382,69 @@ const applyCorruptRecovery = (
   return next;
 };
 
+const hasSyncedRow = (doc: CampaignStudioDraft["document"], blockId: string) =>
+  doc.rows.some((row) => row.props.syncedRowId === blockId);
+
+const syncVisualDocumentIfMatched = (
+  doc: CampaignStudioDraft["document"],
+  blockId: string,
+  stampedRow: CampaignStudioDraft["document"]["rows"][number]
+) =>
+  hasSyncedRow(doc, blockId)
+    ? {
+        changed: true,
+        doc: applySyncedRowUpdate(doc, blockId, stampedRow),
+      }
+    : {
+        changed: false,
+        doc,
+      };
+
+interface SyncedExtraVariantUpdate {
+  readonly decodedDoc: typeof TemplateDocument.Type;
+  readonly doc: CampaignStudioDraft["document"];
+  readonly variantId: CampaignAbVariant["id"];
+}
+
+const syncExtraVariantRow = ({
+  blockId,
+  stampedRow,
+  variant,
+}: {
+  readonly blockId: string;
+  readonly stampedRow: CampaignStudioDraft["document"]["rows"][number];
+  readonly variant: CampaignAbVariant;
+}) => {
+  if (variant.format !== "visual" || variant.document === null) {
+    return { update: null, variant };
+  }
+
+  const loaded = loadBlocksDocument(variant.document);
+
+  if (!loaded.ok || !hasSyncedRow(loaded.document, blockId)) {
+    return { update: null, variant };
+  }
+
+  const updatedDoc = applySyncedRowUpdate(loaded.document, blockId, stampedRow);
+  const decodedDoc = decodeSyncedTemplateDoc(updatedDoc);
+
+  if (Option.isNone(decodedDoc)) {
+    return { update: null, variant };
+  }
+
+  return {
+    update: {
+      decodedDoc: decodedDoc.value,
+      doc: updatedDoc,
+      variantId: variant.id,
+    } satisfies SyncedExtraVariantUpdate,
+    variant: {
+      ...variant,
+      document: decodedDoc.value,
+    } satisfies CampaignAbVariant,
+  };
+};
+
 const syncSyncedRowIntoDraft = ({
   blockId,
   draft,
@@ -354,24 +454,365 @@ const syncSyncedRowIntoDraft = ({
   readonly draft: CampaignStudioDraft;
   readonly stampedRow: CampaignStudioDraft["document"]["rows"][number];
 }) => {
-  const nextDocA =
+  const resultA =
     draft.format === "visual"
-      ? applySyncedRowUpdate(draft.document, blockId, stampedRow)
-      : draft.document;
+      ? syncVisualDocumentIfMatched(draft.document, blockId, stampedRow)
+      : { changed: false, doc: draft.document };
 
-  const nextDocB =
+  const resultB =
     draft.abVariantBFormat === "visual"
-      ? applySyncedRowUpdate(draft.abVariantBDocument, blockId, stampedRow)
-      : draft.abVariantBDocument;
+      ? syncVisualDocumentIfMatched(
+          draft.abVariantBDocument,
+          blockId,
+          stampedRow
+        )
+      : { changed: false, doc: draft.abVariantBDocument };
+
+  const extraUpdates: SyncedExtraVariantUpdate[] = [];
+  let extraChanged = false;
+
+  const nextExtraVariants = draft.abExtraVariants.map((variant) => {
+    const syncedExtra = syncExtraVariantRow({ blockId, stampedRow, variant });
+
+    if (syncedExtra.update !== null) {
+      extraUpdates.push(syncedExtra.update);
+      extraChanged = true;
+    }
+
+    return syncedExtra.variant;
+  });
+
+  const resolvedExtras = extraChanged
+    ? nextExtraVariants
+    : draft.abExtraVariants;
 
   return {
+    docAChanged: resultA.changed,
+    docBChanged: resultB.changed,
     draft: {
       ...draft,
-      abVariantBDocument: nextDocB,
-      document: nextDocA,
+      abExtraVariants: resolvedExtras,
+      abVariantBDocument: resultB.doc,
+      document: resultA.doc,
     } satisfies CampaignStudioDraft,
-    nextDocA,
-    nextDocB,
+    extraUpdates,
+    nextDocA: resultA.doc,
+    nextDocB: resultB.doc,
+    nextExtraVariants: resolvedExtras,
+  };
+};
+
+const shouldSkipQueuedSave = ({
+  draftRef,
+  lastSavedDraftRef,
+  options,
+  savedCampaignRef,
+}: {
+  readonly draftRef: React.RefObject<CampaignStudioDraft>;
+  readonly lastSavedDraftRef: React.RefObject<CampaignStudioDraft>;
+  readonly options:
+    | {
+        readonly expectedRevisionOverride?: number;
+        readonly silentValidation?: boolean;
+      }
+    | undefined;
+  readonly savedCampaignRef: React.RefObject<Campaign | null>;
+}) =>
+  options?.expectedRevisionOverride === undefined &&
+  savedCampaignRef.current !== null &&
+  sameStudioDraft(draftRef.current, lastSavedDraftRef.current);
+
+const readCampaignRevision = (campaign: Campaign | null) =>
+  campaign === null ? 0 : campaign.revision;
+
+const buildSyncedRenderJobs = ({
+  decodedDocA,
+  decodedDocB,
+  editingB,
+  isExpectedNextRevision,
+  synced,
+}: {
+  readonly decodedDocA: typeof TemplateDocument.Type | null;
+  readonly decodedDocB: typeof TemplateDocument.Type | null;
+  readonly editingB: boolean;
+  readonly isExpectedNextRevision: boolean;
+  readonly synced: ReturnType<typeof syncSyncedRowIntoDraft>;
+}) => [
+  ...(synced.docAChanged && (editingB || isExpectedNextRevision)
+    ? [
+        {
+          decodedDoc: decodedDocA,
+          doc: synced.nextDocA,
+          variantId: "A" as const,
+        },
+      ]
+    : []),
+  ...(synced.docBChanged && (!editingB || isExpectedNextRevision)
+    ? [
+        {
+          decodedDoc: decodedDocB,
+          doc: synced.nextDocB,
+          variantId: "B" as const,
+        },
+      ]
+    : []),
+  ...synced.extraUpdates.map((extra) => ({
+    decodedDoc: extra.decodedDoc,
+    doc: extra.doc,
+    variantId: extra.variantId,
+  })),
+];
+
+const parseStampedSyncedRow = (result: SyncContentBlockResult) => {
+  if (result.block.row === null) {
+    return null;
+  }
+
+  const rawProps = Predicate.isObject(result.block.row.props)
+    ? result.block.row.props
+    : {};
+
+  const loadedRowDoc = loadBlocksDocument({
+    ...createEmail(),
+    rows: [
+      {
+        ...result.block.row,
+        props: {
+          ...rawProps,
+          syncedRowId: result.block.id,
+          syncedRowName: result.block.name,
+        },
+      },
+    ],
+    version: result.block.rowDocumentVersion ?? DOCUMENT_VERSION,
+  });
+
+  const [stampedRow] = loadedRowDoc.ok ? loadedRowDoc.document.rows : [];
+
+  return stampedRow ?? null;
+};
+
+const initialVisualHtmlForFormat = (format: CampaignFormat, html: string) =>
+  format === "visual" ? html : "";
+
+const resolveSyncedSavedDoc = ({
+  blockId,
+  prevDoc,
+  prevFormat,
+  savedDoc,
+  savedFormat,
+  stampedRow,
+  syncedDoc,
+}: {
+  readonly blockId: string;
+  readonly prevDoc: CampaignStudioDraft["document"];
+  readonly prevFormat: CampaignFormat;
+  readonly savedDoc: CampaignStudioDraft["document"];
+  readonly savedFormat: CampaignFormat;
+  readonly stampedRow: CampaignStudioDraft["document"]["rows"][number];
+  readonly syncedDoc: CampaignStudioDraft["document"];
+}) => {
+  if (savedFormat !== "visual") {
+    return savedDoc;
+  }
+
+  if (
+    prevFormat === "visual" &&
+    JSON.stringify(savedDoc) === JSON.stringify(prevDoc)
+  ) {
+    return syncedDoc;
+  }
+
+  return syncVisualDocumentIfMatched(savedDoc, blockId, stampedRow).doc;
+};
+
+const buildSyncedLastSavedDraft = ({
+  blockId,
+  lastSaved,
+  prevDraft,
+  stampedRow,
+  synced,
+}: {
+  readonly blockId: string;
+  readonly lastSaved: CampaignStudioDraft;
+  readonly prevDraft: CampaignStudioDraft;
+  readonly stampedRow: CampaignStudioDraft["document"]["rows"][number];
+  readonly synced: ReturnType<typeof syncSyncedRowIntoDraft>;
+}) => {
+  const nextSavedDocA = resolveSyncedSavedDoc({
+    blockId,
+    prevDoc: prevDraft.document,
+    prevFormat: prevDraft.format,
+    savedDoc: lastSaved.document,
+    savedFormat: lastSaved.format,
+    stampedRow,
+    syncedDoc: synced.nextDocA,
+  });
+
+  const nextSavedDocB = resolveSyncedSavedDoc({
+    blockId,
+    prevDoc: prevDraft.abVariantBDocument,
+    prevFormat: prevDraft.abVariantBFormat,
+    savedDoc: lastSaved.abVariantBDocument,
+    savedFormat: lastSaved.abVariantBFormat,
+    stampedRow,
+    syncedDoc: synced.nextDocB,
+  });
+
+  let savedExtraChanged = false;
+
+  const nextSavedExtras = lastSaved.abExtraVariants.map((savedVariant) => {
+    const prevVariant = prevDraft.abExtraVariants.find(
+      (item) => item.id === savedVariant.id
+    );
+
+    const syncedVariant = synced.nextExtraVariants.find(
+      (item) => item.id === savedVariant.id
+    );
+
+    if (
+      prevVariant !== undefined &&
+      syncedVariant !== undefined &&
+      prevVariant.format === "visual" &&
+      savedVariant.format === "visual" &&
+      JSON.stringify(savedVariant.document) ===
+        JSON.stringify(prevVariant.document)
+    ) {
+      if (syncedVariant !== savedVariant) {
+        savedExtraChanged = true;
+      }
+
+      return syncedVariant;
+    }
+
+    const updatedExtra = syncExtraVariantRow({
+      blockId,
+      stampedRow,
+      variant: savedVariant,
+    });
+
+    if (updatedExtra.update !== null) {
+      savedExtraChanged = true;
+    }
+
+    return updatedExtra.variant;
+  });
+
+  return {
+    ...lastSaved,
+    abExtraVariants: savedExtraChanged
+      ? nextSavedExtras
+      : lastSaved.abExtraVariants,
+    abVariantBDocument: nextSavedDocB,
+    document: nextSavedDocA,
+  } satisfies CampaignStudioDraft;
+};
+
+const patchExtraVariantHtml = (
+  variants: readonly CampaignAbVariant[],
+  variantId: CampaignAbVariant["id"],
+  decodedDoc: typeof TemplateDocument.Type,
+  decodedHtml: typeof CampaignHtml.Type
+) => {
+  let changed = false;
+
+  const next = variants.map((variant) => {
+    if (variant.id !== variantId || variant.document !== decodedDoc) {
+      return variant;
+    }
+
+    changed = true;
+
+    return { ...variant, html: decodedHtml } satisfies CampaignAbVariant;
+  });
+
+  return changed ? next : variants;
+};
+
+const patchSavedCampaignSyncedDocs = ({
+  campaign,
+  decodedDocA,
+  decodedDocB,
+  extraUpdates,
+  revision,
+}: {
+  readonly campaign: Campaign;
+  readonly decodedDocA: typeof TemplateDocument.Type | null;
+  readonly decodedDocB: typeof TemplateDocument.Type | null;
+  readonly extraUpdates: readonly SyncedExtraVariantUpdate[];
+  readonly revision: number;
+}) => {
+  const nextDocument =
+    campaign.format === "visual" && decodedDocA !== null
+      ? decodedDocA
+      : campaign.document;
+
+  if (campaign.abTest === null || campaign.abTest.axis !== "content") {
+    return { ...campaign, document: nextDocument, revision };
+  }
+
+  const nextVariants = campaign.abTest.variants.map((variant) => {
+    if (variant.id === "A" && variant.format === "visual" && decodedDocA) {
+      return { ...variant, document: decodedDocA } satisfies CampaignAbVariant;
+    }
+
+    if (variant.id === "B" && variant.format === "visual" && decodedDocB) {
+      return { ...variant, document: decodedDocB } satisfies CampaignAbVariant;
+    }
+
+    const extra = extraUpdates.find((item) => item.variantId === variant.id);
+
+    if (extra !== undefined && variant.format === "visual") {
+      return {
+        ...variant,
+        document: extra.decodedDoc,
+      } satisfies CampaignAbVariant;
+    }
+
+    return variant;
+  });
+
+  return {
+    ...campaign,
+    abTest: new CampaignAbTest({ ...campaign.abTest, variants: nextVariants }),
+    document: nextDocument,
+    revision,
+  };
+};
+
+const patchSavedCampaignSyncedHtml = ({
+  campaign,
+  decodedDoc,
+  decodedHtml,
+  variantId,
+}: {
+  readonly campaign: Campaign;
+  readonly decodedDoc: typeof TemplateDocument.Type;
+  readonly decodedHtml: typeof CampaignHtml.Type;
+  readonly variantId: CampaignAbVariant["id"];
+}) => {
+  const patchRoot = variantId === "A" && campaign.document === decodedDoc;
+  const nextHtml = patchRoot ? decodedHtml : campaign.html;
+
+  if (campaign.abTest === null || campaign.abTest.axis !== "content") {
+    return patchRoot ? { ...campaign, html: nextHtml } : campaign;
+  }
+
+  const nextVariants = patchExtraVariantHtml(
+    campaign.abTest.variants,
+    variantId,
+    decodedDoc,
+    decodedHtml
+  );
+
+  if (!patchRoot && nextVariants === campaign.abTest.variants) {
+    return campaign;
+  }
+
+  return {
+    ...campaign,
+    abTest: new CampaignAbTest({ ...campaign.abTest, variants: nextVariants }),
+    html: nextHtml,
   };
 };
 
@@ -1775,10 +2216,12 @@ const isTrackingDomainRequiredNow = ({
 const shouldReconcileCleanServerDraft = (
   initialCampaign: Campaign | null,
   {
+    currentRevision,
     isDirty,
     saveKind,
     syncedInitialCampaign,
   }: {
+    readonly currentRevision: number;
     readonly isDirty: boolean;
     readonly saveKind: SaveState["kind"];
     readonly syncedInitialCampaign: Campaign | null;
@@ -1786,6 +2229,7 @@ const shouldReconcileCleanServerDraft = (
 ): initialCampaign is Campaign =>
   initialCampaign !== null &&
   initialCampaign !== syncedInitialCampaign &&
+  initialCampaign.revision >= currentRevision &&
   !isDirty &&
   saveKind !== "saving";
 
@@ -2313,10 +2757,18 @@ export const CampaignStudio = ({
     initialBuild.draft
   );
 
-  const [visualHtml, setVisualHtml] = useState<string>(initialBuild.draft.html);
+  const [visualHtml, setVisualHtml] = useState<string>(
+    initialVisualHtmlForFormat(
+      initialBuild.draft.format,
+      initialBuild.draft.html
+    )
+  );
 
   const [visualHtmlB, setVisualHtmlB] = useState<string>(
-    initialBuild.draft.abVariantBHtml
+    initialVisualHtmlForFormat(
+      initialBuild.draft.abVariantBFormat,
+      initialBuild.draft.abVariantBHtml
+    )
   );
 
   const [activeAbVariant, setActiveAbVariant] = useState<"A" | "B">("A");
@@ -2367,9 +2819,18 @@ export const CampaignStudio = ({
   const visualHtmlBRef = useRef<string>(visualHtmlB);
   const activeAbVariantRef = useRef<"A" | "B">(activeAbVariant);
   const createdNeedsUrlSyncRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
   const exportSeqRef = useRef(0);
   const inactiveRenderRef = useRef<Promise<void> | null>(null);
   const inFlightSaveRef = useRef<Promise<Campaign | null> | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const effectiveActiveAbVariant = resolveEffectiveAbVariant(
     draft,
@@ -2452,6 +2913,7 @@ export const CampaignStudio = ({
 
   if (
     shouldReconcileCleanServerDraft(initialCampaign, {
+      currentRevision: readCampaignRevision(savedCampaign),
       isDirty,
       saveKind: saveState.kind,
       syncedInitialCampaign,
@@ -2467,8 +2929,15 @@ export const CampaignStudio = ({
     setSavedCampaign(initialCampaign);
     setDraft(rebuilt.draft);
     setLastSavedDraft(rebuilt.draft);
-    setVisualHtml(initialCampaign.html);
-    setVisualHtmlB(rebuilt.draft.abVariantBHtml);
+    setVisualHtml(
+      initialVisualHtmlForFormat(initialCampaign.format, initialCampaign.html)
+    );
+    setVisualHtmlB(
+      initialVisualHtmlForFormat(
+        rebuilt.draft.abVariantBFormat,
+        rebuilt.draft.abVariantBHtml
+      )
+    );
   }
 
   const guard = useUnsavedChangesGuard(editorReady && isDirty);
@@ -2634,6 +3103,84 @@ export const CampaignStudio = ({
     [onRefetchDeleted, organization.id, queryClient]
   );
 
+  const resolveSnapshotPayload = useCallback(async () => {
+    await inactiveRenderRef.current;
+
+    const snapshotDraft = draftRef.current;
+
+    const exportedVariant = resolveEffectiveAbVariant(
+      snapshotDraft,
+      activeAbVariantRef.current
+    );
+
+    const exportedActiveHtml = await exportCurrentVisualHtml();
+
+    await inactiveRenderRef.current;
+
+    if (!mountedRef.current) {
+      return null;
+    }
+
+    const isEditingB = exportedVariant === "B";
+
+    const initialRenderedHtmlA = isEditingB
+      ? visualHtmlRef.current
+      : exportedActiveHtml;
+
+    const initialRenderedHtmlB = isEditingB
+      ? exportedActiveHtml
+      : visualHtmlBRef.current;
+
+    const { renderedVisualHtml, renderedVisualHtmlB } =
+      await resolveMissingInactiveVisualHtml({
+        draftRef,
+        isEditingB,
+        renderedVisualHtml: initialRenderedHtmlA,
+        renderedVisualHtmlB: initialRenderedHtmlB,
+        setVisualHtml,
+        setVisualHtmlB,
+        snapshotDraft,
+        visualHtmlBRef,
+        visualHtmlRef,
+      });
+
+    if (!mountedRef.current) {
+      return null;
+    }
+
+    const built = buildStudioCampaignPayload({
+      connections,
+      draft: snapshotDraft,
+      organization,
+      renderedVisualHtml,
+      renderedVisualHtmlB,
+    });
+
+    return { built, snapshotDraft };
+  }, [connections, exportCurrentVisualHtml, organization]);
+
+  const commitSavedDraft = useCallback(
+    (saved: Campaign, snapshotDraft: CampaignStudioDraft) => {
+      savedCampaignRef.current = saved;
+      revisionRef.current = saved.revision;
+      lastSavedDraftRef.current = snapshotDraft;
+      setSavedCampaign(saved);
+      setLastSavedDraft(snapshotDraft);
+      setSaveState({ kind: "saved" });
+      setRefused(null);
+
+      if (
+        createdNeedsUrlSyncRef.current &&
+        sameStudioDraft(draftRef.current, snapshotDraft)
+      ) {
+        createdNeedsUrlSyncRef.current = false;
+        onDraftCreated?.(saved.id);
+        syncDraftUrlWithRouter(router, saved.id);
+      }
+    },
+    [onDraftCreated, router]
+  );
+
   const persistDraft = useCallback(
     (options?: {
       readonly expectedRevisionOverride?: number;
@@ -2646,49 +3193,24 @@ export const CampaignStudio = ({
           const prior = await previous;
 
           if (
-            options?.expectedRevisionOverride === undefined &&
-            savedCampaignRef.current !== null &&
-            sameStudioDraft(draftRef.current, lastSavedDraftRef.current)
+            shouldSkipQueuedSave({
+              draftRef,
+              lastSavedDraftRef,
+              options,
+              savedCampaignRef,
+            })
           ) {
             return prior;
           }
         }
 
-        await inactiveRenderRef.current;
+        const prepared = await resolveSnapshotPayload();
 
-        const snapshotDraft = draftRef.current;
-        const exportedActiveHtml = await exportCurrentVisualHtml();
+        if (prepared === null) {
+          return null;
+        }
 
-        await inactiveRenderRef.current;
-
-        const isEditingB =
-          resolveEffectiveAbVariant(
-            snapshotDraft,
-            activeAbVariantRef.current
-          ) === "B";
-
-        const renderedVisualHtml = isEditingB
-          ? visualHtmlRef.current
-          : exportedActiveHtml;
-
-        const renderedVisualHtmlB = await resolveMissingVariantBHtml({
-          draftRef,
-          isEditingB,
-          renderedVisualHtmlB: isEditingB
-            ? exportedActiveHtml
-            : visualHtmlBRef.current,
-          setVisualHtmlB,
-          snapshotDraft,
-          visualHtmlBRef,
-        });
-
-        const built = buildStudioCampaignPayload({
-          connections,
-          draft: snapshotDraft,
-          organization,
-          renderedVisualHtml,
-          renderedVisualHtmlB,
-        });
+        const { built, snapshotDraft } = prepared;
 
         if (!built.ok) {
           if (!options?.silentValidation) {
@@ -2703,43 +3225,35 @@ export const CampaignStudio = ({
 
         try {
           const currentSaved = savedCampaignRef.current;
-          let saved: Campaign;
+
+          const saved =
+            currentSaved === null
+              ? await createCampaign.mutateAsync(built.payload)
+              : await updateCampaign.mutateAsync({
+                  campaignId: currentSaved.id,
+                  draft: {
+                    ...built.payload,
+                    expectedRevision:
+                      options?.expectedRevisionOverride ?? revisionRef.current,
+                  },
+                });
 
           if (currentSaved === null) {
-            saved = await createCampaign.mutateAsync(built.payload);
             createdNeedsUrlSyncRef.current = true;
-          } else {
-            const expectedRevision =
-              options?.expectedRevisionOverride ?? revisionRef.current;
-
-            saved = await updateCampaign.mutateAsync({
-              campaignId: currentSaved.id,
-              draft: {
-                ...built.payload,
-                expectedRevision,
-              },
-            });
           }
 
-          savedCampaignRef.current = saved;
-          revisionRef.current = saved.revision;
-          lastSavedDraftRef.current = snapshotDraft;
-          setSavedCampaign(saved);
-          setLastSavedDraft(snapshotDraft);
-          setSaveState({ kind: "saved" });
-          setRefused(null);
-
-          if (
-            createdNeedsUrlSyncRef.current &&
-            sameStudioDraft(draftRef.current, snapshotDraft)
-          ) {
-            createdNeedsUrlSyncRef.current = false;
-            onDraftCreated?.(saved.id);
-            syncDraftUrlWithRouter(router, saved.id);
+          if (!mountedRef.current) {
+            return saved;
           }
+
+          commitSavedDraft(saved, snapshotDraft);
 
           return saved;
         } catch (error) {
+          if (!mountedRef.current) {
+            return null;
+          }
+
           handlePersistError(
             error instanceof Error ? error : new Error(String(error))
           );
@@ -2759,13 +3273,10 @@ export const CampaignStudio = ({
       return promise;
     },
     [
-      connections,
+      commitSavedDraft,
       createCampaign,
-      exportCurrentVisualHtml,
       handlePersistError,
-      onDraftCreated,
-      organization,
-      router,
+      resolveSnapshotPayload,
       updateCampaign,
     ]
   );
@@ -2964,8 +3475,12 @@ export const CampaignStudio = ({
       setSavedCampaign(latest);
       setDraft(rebuilt.draft);
       setLastSavedDraft(rebuilt.draft);
-      setVisualHtml(latest.html);
-      setVisualHtmlB(rebuilt.draft.abVariantBHtml);
+      setVisualHtml(latest.format === "visual" ? latest.html : "");
+      setVisualHtmlB(
+        rebuilt.draft.abVariantBFormat === "visual"
+          ? rebuilt.draft.abVariantBHtml
+          : ""
+      );
       setPreheaderOpen(hasInitialPreheader(rebuilt.draft));
       setSaveState({ kind: "saved" });
       toast.add({ title: "Reloaded latest draft" });
@@ -3045,11 +3560,21 @@ export const CampaignStudio = ({
       return;
     }
 
-    updateDraft((current) =>
-      isEditingB
-        ? { ...current, abVariantBFormat: "visual" }
-        : { ...current, format: "visual" }
-    );
+    if (isEditingB) {
+      visualHtmlBRef.current = "";
+      setVisualHtmlB("");
+      updateDraft((current) => ({
+        ...current,
+        abVariantBFormat: "visual",
+        abVariantBHtml: "",
+      }));
+
+      return;
+    }
+
+    visualHtmlRef.current = "";
+    setVisualHtml("");
+    updateDraft((current) => ({ ...current, format: "visual", html: "" }));
   };
 
   const handleRequestFormatChange = (next: CampaignFormat) => {
@@ -3204,136 +3729,249 @@ export const CampaignStudio = ({
     [isDirty, organization.id, persistDraft]
   );
 
+  const applySyncedRenderResult = useCallback(
+    ({
+      isExpectedNextRevision,
+      job,
+      renderedHtml,
+    }: {
+      readonly isExpectedNextRevision: boolean;
+      readonly job: {
+        readonly decodedDoc: typeof TemplateDocument.Type | null;
+        readonly doc: CampaignStudioDraft["document"];
+        readonly variantId: CampaignAbVariant["id"];
+      };
+      readonly renderedHtml: string;
+    }) => {
+      if (!mountedRef.current) {
+        return;
+      }
+
+      const decodedHtml = Option.getOrNull(
+        decodeSyncedCampaignHtml(renderedHtml)
+      );
+
+      if (job.variantId === "A") {
+        if (draftRef.current.document === job.doc) {
+          visualHtmlRef.current = renderedHtml;
+          setVisualHtml(renderedHtml);
+        }
+      } else if (job.variantId === "B") {
+        if (draftRef.current.abVariantBDocument === job.doc) {
+          visualHtmlBRef.current = renderedHtml;
+          setVisualHtmlB(renderedHtml);
+        }
+      } else if (decodedHtml !== null && job.decodedDoc !== null) {
+        const nextDraftExtras = patchExtraVariantHtml(
+          draftRef.current.abExtraVariants,
+          job.variantId,
+          job.decodedDoc,
+          decodedHtml
+        );
+
+        if (nextDraftExtras !== draftRef.current.abExtraVariants) {
+          const nextDraft = {
+            ...draftRef.current,
+            abExtraVariants: nextDraftExtras,
+          };
+
+          draftRef.current = nextDraft;
+          setDraft(nextDraft);
+        }
+
+        const nextSavedExtras = patchExtraVariantHtml(
+          lastSavedDraftRef.current.abExtraVariants,
+          job.variantId,
+          job.decodedDoc,
+          decodedHtml
+        );
+
+        if (nextSavedExtras !== lastSavedDraftRef.current.abExtraVariants) {
+          const nextSaved = {
+            ...lastSavedDraftRef.current,
+            abExtraVariants: nextSavedExtras,
+          };
+
+          lastSavedDraftRef.current = nextSaved;
+          setLastSavedDraft(nextSaved);
+        }
+      }
+
+      if (
+        !isExpectedNextRevision ||
+        decodedHtml === null ||
+        job.decodedDoc === null
+      ) {
+        return;
+      }
+
+      const { decodedDoc } = job;
+
+      setSavedCampaign((prev) => {
+        if (prev === null) {
+          return null;
+        }
+
+        const patched = patchSavedCampaignSyncedHtml({
+          campaign: prev,
+          decodedDoc,
+          decodedHtml,
+          variantId: job.variantId,
+        });
+
+        savedCampaignRef.current = patched;
+
+        return patched;
+      });
+    },
+    []
+  );
+
   const handleSyncedBlockApplied = useCallback(
     (result: SyncContentBlockResult) => {
       const { current } = savedCampaignRef;
 
-      if (current === null) {
-        return;
-      }
+      const matched =
+        current === null
+          ? undefined
+          : result.updatedCampaigns.find((item) => item.id === current.id);
 
-      const matched = result.updatedCampaigns.find(
-        (item) => item.id === current.id
-      );
+      const nextRevision =
+        matched !== undefined && matched.revision === revisionRef.current + 1
+          ? matched.revision
+          : null;
 
-      if (matched === undefined) {
-        return;
-      }
-
-      const isExpectedNextRevision =
-        matched.revision === revisionRef.current + 1;
-
-      if (isExpectedNextRevision) {
-        revisionRef.current = matched.revision;
+      if (nextRevision !== null) {
+        revisionRef.current = nextRevision;
         setSavedCampaign((prev) =>
-          prev === null ? null : { ...prev, revision: matched.revision }
+          prev === null ? null : { ...prev, revision: nextRevision }
         );
         setSaveState((prev) =>
-          prev.kind === "conflict" && prev.currentRevision === matched.revision
+          prev.kind === "conflict" && prev.currentRevision === nextRevision
             ? { kind: "idle" }
             : prev
         );
       }
 
-      if (
-        result.block.row !== null &&
-        draftRef.current.abEnabled &&
-        draftRef.current.abAxis === "content"
-      ) {
-        const rawProps = Predicate.isObject(result.block.row.props)
-          ? result.block.row.props
-          : {};
+      const prevDraft = draftRef.current;
 
-        const stampedRaw = {
-          ...result.block.row,
-          props: {
-            ...rawProps,
-            syncedRowId: result.block.id,
-            syncedRowName: result.block.name,
-          },
-        };
+      if (!prevDraft.abEnabled || prevDraft.abAxis !== "content") {
+        return;
+      }
 
-        const loadedRowDoc = loadBlocksDocument({
-          ...createEmail(),
-          rows: [stampedRaw],
-          version: result.block.rowDocumentVersion ?? DOCUMENT_VERSION,
+      const stampedRow = parseStampedSyncedRow(result);
+
+      if (stampedRow === null) {
+        return;
+      }
+
+      const synced = syncSyncedRowIntoDraft({
+        blockId: result.block.id,
+        draft: prevDraft,
+        stampedRow,
+      });
+
+      draftRef.current = synced.draft;
+      setDraft(synced.draft);
+
+      const isExpectedNextRevision = nextRevision !== null;
+
+      if (isExpectedNextRevision) {
+        const nextLastSaved = buildSyncedLastSavedDraft({
+          blockId: result.block.id,
+          lastSaved: lastSavedDraftRef.current,
+          prevDraft,
+          stampedRow,
+          synced,
         });
 
-        const [stampedRow] = loadedRowDoc.ok ? loadedRowDoc.document.rows : [];
+        lastSavedDraftRef.current = nextLastSaved;
+        setLastSavedDraft(nextLastSaved);
+      }
 
-        if (stampedRow !== undefined) {
-          const prevDraft = draftRef.current;
+      const decodedDocA = synced.docAChanged
+        ? Option.getOrNull(decodeSyncedTemplateDoc(synced.nextDocA))
+        : null;
 
-          const synced = syncSyncedRowIntoDraft({
-            blockId: result.block.id,
-            draft: prevDraft,
-            stampedRow,
-          });
+      const decodedDocB = synced.docBChanged
+        ? Option.getOrNull(decodeSyncedTemplateDoc(synced.nextDocB))
+        : null;
 
-          draftRef.current = synced.draft;
-          setDraft(synced.draft);
-
-          if (isExpectedNextRevision) {
-            const savedSynced = syncSyncedRowIntoDraft({
-              blockId: result.block.id,
-              draft: lastSavedDraftRef.current,
-              stampedRow,
-            });
-
-            lastSavedDraftRef.current = savedSynced.draft;
-            setLastSavedDraft(savedSynced.draft);
+      if (nextRevision !== null) {
+        setSavedCampaign((prev) => {
+          if (prev === null) {
+            return null;
           }
 
-          const editingB =
-            resolveEffectiveAbVariant(prevDraft, activeAbVariantRef.current) ===
-            "B";
+          const patched = patchSavedCampaignSyncedDocs({
+            campaign: prev,
+            decodedDocA,
+            decodedDocB,
+            extraUpdates: synced.extraUpdates,
+            revision: nextRevision,
+          });
 
-          const inactiveIsVisual = editingB
-            ? synced.draft.format === "visual"
-            : synced.draft.abVariantBFormat === "visual";
+          savedCampaignRef.current = patched;
 
-          if (inactiveIsVisual) {
-            const inactiveDoc = editingB ? synced.nextDocA : synced.nextDocB;
+          return patched;
+        });
+      }
 
-            const syncInactiveHtml = async () => {
-              try {
-                const renderedHtml =
-                  await renderInactiveVisualHtml(inactiveDoc);
+      const renderJobs = buildSyncedRenderJobs({
+        decodedDocA,
+        decodedDocB,
+        editingB:
+          resolveEffectiveAbVariant(prevDraft, activeAbVariantRef.current) ===
+          "B",
+        isExpectedNextRevision,
+        synced,
+      });
 
-                if (editingB) {
-                  if (draftRef.current.document === synced.nextDocA) {
-                    visualHtmlRef.current = renderedHtml;
-                    setVisualHtml(renderedHtml);
-                  }
-                } else if (
-                  draftRef.current.abVariantBDocument === synced.nextDocB
-                ) {
-                  visualHtmlBRef.current = renderedHtml;
-                  setVisualHtmlB(renderedHtml);
-                }
-              } catch {
-                // WARNING: keep prior cached HTML if lazy renderer fails offline or in tests.
-              }
-            };
+      if (renderJobs.length === 0) {
+        return;
+      }
 
-            const priorRender = inactiveRenderRef.current;
+      const syncRenderedHtml = async () => {
+        const rendered = await Promise.all(
+          renderJobs.map(async (job) => {
+            try {
+              return {
+                html: await renderInactiveVisualHtml(job.doc),
+                job,
+              };
+            } catch {
+              // WARNING: keep prior cached HTML if lazy renderer fails offline or in tests.
+              return null;
+            }
+          })
+        );
 
-            const renderPromise =
-              priorRender === null
-                ? syncInactiveHtml()
-                : priorRender.then(syncInactiveHtml);
-
-            inactiveRenderRef.current = renderPromise;
-            void renderPromise.finally(() => {
-              if (inactiveRenderRef.current === renderPromise) {
-                inactiveRenderRef.current = null;
-              }
+        for (const entry of rendered) {
+          if (entry !== null) {
+            applySyncedRenderResult({
+              isExpectedNextRevision,
+              job: entry.job,
+              renderedHtml: entry.html,
             });
           }
         }
-      }
+      };
+
+      const priorRender = inactiveRenderRef.current;
+
+      const renderPromise =
+        priorRender === null
+          ? syncRenderedHtml()
+          : priorRender.then(syncRenderedHtml);
+
+      inactiveRenderRef.current = renderPromise;
+      void renderPromise.finally(() => {
+        if (inactiveRenderRef.current === renderPromise) {
+          inactiveRenderRef.current = null;
+        }
+      });
     },
-    []
+    [applySyncedRenderResult]
   );
 
   if (!editorReady) {
