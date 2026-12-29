@@ -281,6 +281,13 @@ export const parseAiWritingBaseUrl = (
   const portSuffix = parsed.port === "" ? "" : `:${parsed.port}`;
   const normalizedUrl = `${parsed.protocol}//${rawHostname}${portSuffix}${strippedPath}`;
 
+  if (normalizedUrl.length > MAX_AI_WRITING_BASE_URL_LENGTH) {
+    return {
+      ok: false as const,
+      reason: `Provider base URL must be at most ${MAX_AI_WRITING_BASE_URL_LENGTH} characters after normalization.`,
+    };
+  }
+
   const protocol: "http:" | "https:" =
     parsed.protocol === "https:" ? "https:" : "http:";
 

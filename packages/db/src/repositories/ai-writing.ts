@@ -14,7 +14,7 @@ import {
   IntegrationApiKey,
   UNCONFIGURED_AI_WRITING_STATUS,
 } from "@repo/domain";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import { Database } from "../database.ts";
@@ -75,6 +75,17 @@ const toPublicStatus = (row: PublicRow) =>
     provider: row.provider,
   }).pipe(Effect.orDie);
 
+const resolveNextLastVerifiedAt = (
+  requested: DateTime.Utc | null | undefined,
+  configChanged: boolean
+) => {
+  if (requested !== undefined) {
+    return requested === null ? null : DateTime.toDateUtc(requested);
+  }
+
+  return configChanged ? null : undefined;
+};
+
 /**
  * Per-Organization optional AI writing assistant configuration in Postgres.
  * API keys are sealed under `CredentialCipher` bound to
@@ -114,9 +125,14 @@ export const AiWritingIntegrationsLive = Layer.effect(
         return yield* toPublicStatus(row);
       }),
 
-      markVerified: (verifiedAt) =>
+      markVerified: (verifiedAt, expected) =>
         Effect.gen(function* stampVerifiedAt() {
           const organization = yield* currentOrganizationId;
+
+          const baseUrlMatches =
+            expected.baseUrl === null
+              ? isNull(organizationAiIntegrations.baseUrl)
+              : eq(organizationAiIntegrations.baseUrl, expected.baseUrl);
 
           yield* db
             .update(organizationAiIntegrations)
@@ -124,7 +140,16 @@ export const AiWritingIntegrationsLive = Layer.effect(
               lastVerifiedAt: DateTime.toDateUtc(verifiedAt),
               updatedAt: sql`now()`,
             })
-            .where(eq(organizationAiIntegrations.organizationId, organization))
+            .where(
+              and(
+                eq(organizationAiIntegrations.organizationId, organization),
+                eq(organizationAiIntegrations.provider, expected.provider),
+                eq(organizationAiIntegrations.model, expected.model),
+                baseUrlMatches,
+                eq(organizationAiIntegrations.keyHint, expected.keyHint),
+                sql`${organizationAiIntegrations.updatedAt} = ${expected.configVersion}::timestamptz`
+              )
+            )
             .pipe(Effect.orDie);
         }),
 
@@ -185,6 +210,7 @@ export const AiWritingIntegrationsLive = Layer.effect(
                     baseUrl: organizationAiIntegrations.baseUrl,
                     enabled: organizationAiIntegrations.enabled,
                     lastVerifiedAt: organizationAiIntegrations.lastVerifiedAt,
+                    model: organizationAiIntegrations.model,
                     organizationId: organizationAiIntegrations.organizationId,
                     provider: organizationAiIntegrations.provider,
                   })
@@ -269,11 +295,19 @@ export const AiWritingIntegrationsLive = Layer.effect(
                   updates.keyHint = input.keyHint;
                 }
 
-                if (input.lastVerifiedAt !== undefined) {
-                  updates.lastVerifiedAt =
-                    input.lastVerifiedAt === null
-                      ? null
-                      : DateTime.toDateUtc(input.lastVerifiedAt);
+                const configChanged =
+                  input.apiKey !== undefined ||
+                  input.provider !== existing.provider ||
+                  input.baseUrl !== existing.baseUrl ||
+                  input.model !== existing.model;
+
+                const nextLastVerifiedAt = resolveNextLastVerifiedAt(
+                  input.lastVerifiedAt,
+                  configChanged
+                );
+
+                if (nextLastVerifiedAt !== undefined) {
+                  updates.lastVerifiedAt = nextLastVerifiedAt;
                 }
 
                 const [updated] = yield* db
@@ -303,6 +337,7 @@ export const AiWritingIntegrationsLive = Layer.effect(
         const [row] = yield* db
           .select({
             baseUrl: organizationAiIntegrations.baseUrl,
+            configVersion: sql<string>`${organizationAiIntegrations.updatedAt}::text`,
             credentialsKeyVersion:
               organizationAiIntegrations.credentialsKeyVersion,
             enabled: organizationAiIntegrations.enabled,
@@ -337,6 +372,7 @@ export const AiWritingIntegrationsLive = Layer.effect(
         return Option.some<AiWritingIntegrationWithCredentials>({
           apiKey: parsed.apiKey,
           baseUrl: row.baseUrl,
+          configVersion: row.configVersion,
           enabled: row.enabled,
           keyHint: row.keyHint,
           lastVerifiedAt: optionalUtc(row.lastVerifiedAt),
