@@ -85,6 +85,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(
             { ...report },
             {
+              abTest: null,
               botClicks: 0,
               bounced: 0,
               clicked: 0,
@@ -537,6 +538,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(
             { ...report },
             {
+              abTest: null,
               botClicks: 0,
               bounced: 1,
               clicked: 0,
