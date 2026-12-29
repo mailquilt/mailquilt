@@ -27,6 +27,7 @@ import {
   emptyOrgEndpoints,
   instanceStatusHandler,
 } from "./app.fixture.ts";
+import { registerLeaveGuard } from "./leave-guard-registry.ts";
 import { SignedInApp } from "./signed-in-app.tsx";
 
 const ORGANIZATION = "*/api/organizations/:organizationId";
@@ -857,5 +858,161 @@ describe("command palette and global keyboard navigation", () => {
         })
       ).toBeNull();
     });
+  });
+
+  it("blocks single-key shortcuts while focused inside a native dialog[open]", async () => {
+    const router = renderPaletteShell({
+      children: (
+        <dialog aria-label="Native modal" aria-modal="true" open>
+          <button type="button">Inside native dialog</button>
+        </dialog>
+      ),
+      initialEntries: ["/lists"],
+    });
+
+    await waitForShellLoaded();
+
+    const insideButton = screen.getByRole("button", {
+      name: "Inside native dialog",
+    });
+
+    insideButton.focus();
+
+    fireEvent.keyDown(insideButton, { bubbles: true, key: "c" });
+    fireEvent.keyDown(insideButton, {
+      bubbles: true,
+      key: "?",
+      shiftKey: true,
+    });
+    fireEvent.keyDown(insideButton, { bubbles: true, key: "g" });
+    fireEvent.keyDown(insideButton, { bubbles: true, key: "h" });
+
+    expect(router.state.location.pathname).toBe("/lists");
+    expect(
+      screen.queryByRole("dialog", { name: "Keyboard shortcuts" })
+    ).toBeNull();
+  });
+
+  it("blocks Cmd/Ctrl+K when another modal dialog, alertdialog, or dialog[open] is open", async () => {
+    renderPaletteShell({
+      children: (
+        <div>
+          <button type="button">Page focus target</button>
+          <div aria-modal="true" role="alertdialog">
+            Destructive action
+          </div>
+          <section aria-label="Notifications">
+            <div aria-modal="false" role="alertdialog">
+              Toast
+            </div>
+          </section>
+        </div>
+      ),
+    });
+
+    await waitForShellLoaded();
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(
+      screen.queryByRole("combobox", { name: "Search commands and workspace" })
+    ).toBeNull();
+
+    screen.getByText("Destructive action").remove();
+
+    const nativeModal = document.createElement("dialog");
+    nativeModal.setAttribute("open", "");
+    nativeModal.setAttribute("aria-modal", "true");
+    document.body.append(nativeModal);
+
+    fireEvent.keyDown(window, { ctrlKey: true, key: "k" });
+    expect(
+      screen.queryByRole("combobox", { name: "Search commands and workspace" })
+    ).toBeNull();
+
+    nativeModal.remove();
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await expect(
+      screen.findByRole("combobox", { name: "Search commands and workspace" })
+    ).resolves.toBeDefined();
+  });
+
+  it("skips requestLeaveWithUnsavedChanges for same-location shortcuts and CommandPalette navigation", async () => {
+    let leaveRequests = 0;
+
+    const unregister = registerLeaveGuard({
+      allowNextNavigation: () => {},
+      requestLeave: () => {
+        leaveRequests += 1;
+
+        return true;
+      },
+    });
+
+    try {
+      renderPaletteShell({ initialEntries: ["/campaigns/new"] });
+      await waitForShellLoaded();
+
+      fireEvent.keyDown(window, { key: "c" });
+      expect(leaveRequests).toBe(0);
+
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+      const combobox = await screen.findByRole("combobox", {
+        name: "Search commands and workspace",
+      });
+
+      fireEvent.change(combobox, { target: { value: "New campaign" } });
+      fireEvent.click(
+        await screen.findByRole("option", { name: /New campaign/u })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("combobox", {
+            name: "Search commands and workspace",
+          })
+        ).toBeNull();
+      });
+
+      expect(leaveRequests).toBe(0);
+    } finally {
+      unregister();
+    }
+  });
+
+  it("restores focus when reopening CommandPalette with Cmd+K during shortcuts handoff", async () => {
+    renderPaletteShell();
+    await waitForShellLoaded();
+
+    const trigger = screen.getByRole("button", { name: "Page focus target" });
+    trigger.focus();
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await screen.findByRole("combobox", {
+      name: "Search commands and workspace",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /\? Shortcuts/u }));
+
+    await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+    const reopenedCombobox = await screen.findByRole("combobox", {
+      name: "Search commands and workspace",
+    });
+
+    fireEvent.keyDown(reopenedCombobox, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("combobox", {
+          name: "Search commands and workspace",
+        })
+      ).toBeNull();
+    });
+
+    await expect.poll(() => document.activeElement).toBe(trigger);
   });
 });

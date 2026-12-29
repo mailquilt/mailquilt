@@ -308,6 +308,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       setShortcutsOpen(false);
     }
 
+    transferringToShortcutsRef.current = false;
     setPaletteMounted(true);
     setPaletteOpen(true);
   }, [captureFocusOrigin, paletteOpen, shortcutsOpen]);
@@ -333,6 +334,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       captureFocusOrigin();
     }
 
+    transferringToPaletteRef.current = false;
     setPaletteOpen(false);
     setShortcutsMounted(true);
     setShortcutsOpen(true);
@@ -340,6 +342,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
 
   const openShortcutsFromPalette = useCallback(() => {
     transferringToShortcutsRef.current = true;
+    transferringToPaletteRef.current = false;
     setPaletteOpen(false);
     setShortcutsMounted(true);
     setShortcutsOpen(true);
@@ -347,11 +350,15 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
 
   const handleShortcutNavigate = useCallback(
     (to: ShortcutRoute) => {
+      if (pathname === to) {
+        return;
+      }
+
       requestLeaveWithUnsavedChanges(() => {
         void navigate({ to });
       });
     },
-    [navigate]
+    [navigate, pathname]
   );
 
   const canCreateCampaign = active !== null && hasRole(active.role, "member");

@@ -7,10 +7,24 @@ import {
 } from "../../../automations/automation-search.ts";
 import { AutomationsPage } from "../../../automations/automations-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
+import { useOrganizationScopedSearch } from "../../../organizations/use-organization-scoped-search.ts";
+
+type AutomationsIndexSearch = ReturnType<typeof readAutomationsIndexSearch>;
+
+const EMPTY_SEARCH: AutomationsIndexSearch = {};
+const clearSearch = () => EMPTY_SEARCH;
 
 const Automations = () => {
   const { active } = useOrganizations();
-  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+
+  // WARNING: event and new belong to one Organization; switching clears them synchronously so the new Organization never opens pre-filled with the previous Organization's event name.
+  const search = useOrganizationScopedSearch({
+    navigate,
+    organizationId: active?.id,
+    sanitize: clearSearch,
+    search: Route.useSearch(),
+  });
 
   if (!active) {
     return (
