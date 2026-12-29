@@ -123,8 +123,8 @@ export const nodePinnedAiPost: PinnedAiPost = (input) =>
     const onResponse = (res: http.IncomingMessage) => {
       const status = res.statusCode ?? 0;
 
-      // WARNING: refuse redirects immediately before reading any body so credentials are never forwarded.
-      if (status >= 300 && status < 400) {
+      // WARNING: refuse redirects and discard non-2xx error bodies immediately before reading them so credentials are never forwarded and large/stalled error responses still map cleanly to their HTTP status.
+      if (status < 200 || status >= 300) {
         finish(Effect.succeed({ body: "", status }));
         res.destroy();
         req.destroy();
@@ -271,8 +271,8 @@ const joinWirePath = (
 };
 
 const OpenAiContentPartSchema = Schema.Struct({
-  text: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  type: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 const OpenAiResponseSchema = Schema.fromJsonString(
@@ -291,30 +291,34 @@ const OpenAiResponseSchema = Schema.fromJsonString(
         }),
       })
     ),
-    model: Schema.optionalKey(Schema.String),
+    model: Schema.optionalKey(Schema.NullOr(Schema.String)),
     usage: Schema.optionalKey(
-      Schema.Struct({
-        completion_tokens: Schema.optionalKey(Schema.Number),
-        prompt_tokens: Schema.optionalKey(Schema.Number),
-      })
+      Schema.NullOr(
+        Schema.Struct({
+          completion_tokens: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+          prompt_tokens: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+        })
+      )
     ),
   })
 );
 
 const AnthropicBlockSchema = Schema.Struct({
-  text: Schema.optionalKey(Schema.String),
-  type: Schema.String,
+  text: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  type: Schema.NullOr(Schema.String),
 });
 
 const AnthropicResponseSchema = Schema.fromJsonString(
   Schema.Struct({
     content: Schema.Array(AnthropicBlockSchema),
-    model: Schema.optionalKey(Schema.String),
+    model: Schema.optionalKey(Schema.NullOr(Schema.String)),
     usage: Schema.optionalKey(
-      Schema.Struct({
-        input_tokens: Schema.optionalKey(Schema.Number),
-        output_tokens: Schema.optionalKey(Schema.Number),
-      })
+      Schema.NullOr(
+        Schema.Struct({
+          input_tokens: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+          output_tokens: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+        })
+      )
     ),
   })
 );
@@ -326,16 +330,20 @@ const decodeAnthropicResponse = Schema.decodeUnknownOption(
 );
 
 const buildUsage = (
-  inputTokens: number | undefined,
-  outputTokens: number | undefined
+  inputTokens: number | null | undefined,
+  outputTokens: number | null | undefined
 ) => {
   const input =
-    inputTokens !== undefined && Number.isFinite(inputTokens)
+    inputTokens !== undefined &&
+    inputTokens !== null &&
+    Number.isFinite(inputTokens)
       ? inputTokens
       : undefined;
 
   const output =
-    outputTokens !== undefined && Number.isFinite(outputTokens)
+    outputTokens !== undefined &&
+    outputTokens !== null &&
+    Number.isFinite(outputTokens)
       ? outputTokens
       : undefined;
 
@@ -404,9 +412,11 @@ const parseOpenAiCompatibleResponse = (
     for (const entry of rawContent) {
       if (
         (entry.type === undefined ||
+          entry.type === null ||
           entry.type === "text" ||
           entry.type === "output_text") &&
-        entry.text !== undefined
+        entry.text !== undefined &&
+        entry.text !== null
       ) {
         parts.push(entry.text);
       }
@@ -453,7 +463,11 @@ const parseAnthropicResponse = (
   const parts: string[] = [];
 
   for (const block of decoded.value.content) {
-    if (block.type === "text" && block.text !== undefined) {
+    if (
+      block.type === "text" &&
+      block.text !== undefined &&
+      block.text !== null
+    ) {
       parts.push(block.text);
     }
   }

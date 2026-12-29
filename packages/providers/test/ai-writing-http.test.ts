@@ -612,13 +612,139 @@ describe(aiWritingHttpLayer, () => {
   );
 
   it.effect(
-    "nodePinnedAiPost refuses 302 redirects and aborts oversized responses over live loopback HTTP",
+    "decodes OpenAI-compatible and Anthropic 200 OK responses containing null optional fields",
+    () =>
+      Effect.gen(function* testNullableResponseFields() {
+        const openAiLayer = makeTestLayer({
+          blockPrivateNetworks: true,
+          dnsRecords: { "vllm.example": ["93.184.216.40"] },
+          post: () =>
+            Effect.succeed({
+              body: JSON.stringify({
+                choices: [
+                  {
+                    message: {
+                      content: [
+                        { text: null, type: null },
+                        { text: "Hello from vLLM", type: "text" },
+                      ],
+                    },
+                  },
+                ],
+                model: null,
+                usage: null,
+              }),
+              status: 200,
+            }),
+        });
+
+        const openAiResult = yield* Effect.gen(function* callVllm() {
+          const client = yield* AiWritingClient;
+
+          return yield* client.complete({
+            apiKey: Redacted.make("test-vllm-key-0000"),
+            baseUrl: "https://vllm.example/v1",
+            model: "local-llama",
+            provider: "openai-compatible",
+            schemaName: "MailquiltRewriteText",
+            systemPrompt: "System",
+            task: "rewrite-text",
+            userPrompt: "User",
+          });
+        }).pipe(Effect.provide(openAiLayer));
+
+        assert.strictEqual(openAiResult.text, "Hello from vLLM");
+        assert.strictEqual(openAiResult.model, "local-llama");
+        assert.isUndefined(openAiResult.usage);
+
+        const openAiPartialUsageLayer = makeTestLayer({
+          blockPrivateNetworks: true,
+          dnsRecords: { "vllm.example": ["93.184.216.40"] },
+          post: () =>
+            Effect.succeed({
+              body: JSON.stringify({
+                choices: [{ message: { content: "Partial usage" } }],
+                model: "local-llama-2",
+                usage: {
+                  completion_tokens: null,
+                  prompt_tokens: 42,
+                },
+              }),
+              status: 200,
+            }),
+        });
+
+        const partialUsageResult = yield* Effect.gen(function* callPartial() {
+          const client = yield* AiWritingClient;
+
+          return yield* client.complete({
+            apiKey: Redacted.make("test-vllm-key-0000"),
+            baseUrl: "https://vllm.example/v1",
+            model: "local-llama",
+            provider: "openai-compatible",
+            schemaName: "MailquiltRewriteText",
+            systemPrompt: "System",
+            task: "rewrite-text",
+            userPrompt: "User",
+          });
+        }).pipe(Effect.provide(openAiPartialUsageLayer));
+
+        assert.strictEqual(partialUsageResult.model, "local-llama-2");
+        assert.deepStrictEqual(partialUsageResult.usage, { inputTokens: 42 });
+
+        const anthropicLayer = makeTestLayer({
+          blockPrivateNetworks: true,
+          dnsRecords: { "api.anthropic.com": ["93.184.216.35"] },
+          post: () =>
+            Effect.succeed({
+              body: JSON.stringify({
+                content: [
+                  { text: null, type: "thinking" },
+                  { text: "Hello from Anthropic", type: "text" },
+                ],
+                model: null,
+                usage: null,
+              }),
+              status: 200,
+            }),
+        });
+
+        const anthropicResult = yield* Effect.gen(function* callAnt() {
+          const client = yield* AiWritingClient;
+
+          return yield* client.complete({
+            apiKey: Redacted.make("test-ant-key-0000"),
+            baseUrl: null,
+            model: "claude-sonnet-4-20250514",
+            provider: "anthropic",
+            schemaName: "MailquiltRewriteText",
+            systemPrompt: "System",
+            task: "rewrite-text",
+            userPrompt: "User",
+          });
+        }).pipe(Effect.provide(anthropicLayer));
+
+        assert.strictEqual(anthropicResult.text, "Hello from Anthropic");
+        assert.strictEqual(anthropicResult.model, "claude-sonnet-4-20250514");
+        assert.isUndefined(anthropicResult.usage);
+      })
+  );
+
+  it.effect(
+    "nodePinnedAiPost refuses 302 redirects, short-circuits oversized non-2xx error bodies, and aborts oversized 200 responses over live loopback HTTP",
     () =>
       Effect.gen(function* testNodePinnedTransport() {
         const server = http.createServer((req, res) => {
           if (req.url === "/redirect") {
             res.writeHead(302, { location: "https://evil.example/steal" });
             res.end();
+
+            return;
+          }
+
+          if (req.url === "/oversized-401") {
+            res.writeHead(401, { "content-type": "application/json" });
+            res.end("e".repeat(4096));
 
             return;
           }
@@ -666,6 +792,22 @@ describe(aiWritingHttpLayer, () => {
 
           assert.strictEqual(redirectResp.status, 302);
           assert.strictEqual(redirectResp.body, "");
+
+          const oversized401Resp = yield* nodePinnedAiPost({
+            body: "{}",
+            checkedIp: "127.0.0.1",
+            family: 4,
+            headers: { authorization: "Bearer test-key-aaaa" },
+            hostname: "127.0.0.1",
+            maxResponseBytes: 512,
+            path: "/oversized-401",
+            port: address.port,
+            protocol: "http:",
+            timeoutMs: 5000,
+          });
+
+          assert.strictEqual(oversized401Resp.status, 401);
+          assert.strictEqual(oversized401Resp.body, "");
 
           const oversizedErr = yield* nodePinnedAiPost({
             body: "{}",

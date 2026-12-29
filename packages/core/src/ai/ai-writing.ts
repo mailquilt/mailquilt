@@ -14,6 +14,7 @@ import {
   AiWritingUrlBlocked as AiWritingUrlBlockedError,
   CredentialsRequired,
   formatAiWritingKeyHint,
+  parseAiWritingBaseUrl,
   TestAiWritingIntegrationResult,
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option, Redacted } from "effect";
@@ -31,9 +32,19 @@ import { AiWritingClient } from "./ai-writing-provider.ts";
 export interface AiWritingIntegrationWithCredentials {
   readonly apiKey: Redacted.Redacted<string>;
   readonly baseUrl: string | null;
+  readonly configVersion: string;
   readonly enabled: boolean;
   readonly keyHint: string;
   readonly lastVerifiedAt: DateTime.Utc | null;
+  readonly model: string;
+  readonly provider: AiWritingProvider;
+}
+
+/** Snapshot of the tested configuration used to guard `markVerified` against concurrent updates. */
+export interface AiWritingVerificationTarget {
+  readonly baseUrl: string | null;
+  readonly configVersion: string;
+  readonly keyHint: string;
   readonly model: string;
   readonly provider: AiWritingProvider;
 }
@@ -94,9 +105,10 @@ export class AiWritingIntegrations extends Context.Service<
       CredentialsRequired | OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
-    /** Stamps `last_verified_at` after a successful live test of stored credentials. */
+    /** Stamps `last_verified_at` if the stored configuration still matches `expected`. */
     readonly markVerified: (
-      verifiedAt: DateTime.Utc
+      verifiedAt: DateTime.Utc,
+      expected: AiWritingVerificationTarget
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /** Deletes the Organization's AI writing integration and its sealed API key (admin+). */
     readonly remove: Effect.Effect<
@@ -180,7 +192,13 @@ const normalizeOptionalBaseUrl = (
     return Effect.succeed<string | null>(null);
   }
 
-  return Effect.succeed<string | null>(trimmed);
+  const parsed = parseAiWritingBaseUrl(trimmed, { allowHttp: true });
+
+  if (!parsed.ok) {
+    return Effect.fail(new AiWritingUrlBlockedError({ detail: parsed.reason }));
+  }
+
+  return Effect.succeed<string | null>(parsed.normalizedUrl);
 };
 
 /** Returns non-secret AI writing integration status for the Organization. */
@@ -191,6 +209,69 @@ export const getAiWritingIntegration = Effect.gen(
     return yield* repo.get;
   }
 );
+
+const shouldClearLastVerifiedAt = (
+  existing: Option.Option<AiWritingIntegrationWithCredentials>,
+  input: SaveAiWritingIntegrationParams,
+  validatedBaseUrl: string | null
+) => {
+  if (Option.isNone(existing)) {
+    return true;
+  }
+
+  return (
+    input.apiKey !== undefined ||
+    input.provider !== existing.value.provider ||
+    validatedBaseUrl !== existing.value.baseUrl ||
+    input.model !== existing.value.model
+  );
+};
+
+const isEndpointChanged = (
+  existing: Option.Option<AiWritingIntegrationWithCredentials>,
+  provider: AiWritingProvider,
+  baseUrl: string | null
+) =>
+  Option.isNone(existing) ||
+  provider !== existing.value.provider ||
+  baseUrl !== existing.value.baseUrl;
+
+const needsCredentialsForEndpoint = (
+  existing: Option.Option<AiWritingIntegrationWithCredentials>,
+  input: SaveAiWritingIntegrationParams,
+  syntacticBaseUrl: string | null
+) => {
+  if (input.apiKey !== undefined) {
+    return false;
+  }
+
+  return isEndpointChanged(existing, input.provider, syntacticBaseUrl);
+};
+
+const shouldVerifySave = (input: SaveAiWritingIntegrationParams) =>
+  input.verify === true ||
+  (input.apiKey !== undefined && input.verify !== false);
+
+const resolveVerificationKey = (
+  shouldVerify: boolean,
+  existing: Option.Option<AiWritingIntegrationWithCredentials>,
+  apiKey: Redacted.Redacted<string> | undefined
+) => {
+  if (!shouldVerify) {
+    return;
+  }
+
+  if (apiKey !== undefined) {
+    return apiKey;
+  }
+
+  return Option.isSome(existing) ? existing.value.apiKey : undefined;
+};
+
+const selectEnabledState = (
+  requested: boolean | undefined,
+  existing: Option.Option<AiWritingIntegrationWithCredentials>
+) => requested ?? (Option.isSome(existing) ? existing.value.enabled : true);
 
 /**
  * Validates and saves (or updates / rotates) an Organization's optional AI
@@ -214,7 +295,7 @@ export const saveAiWritingIntegration = (
       return yield* new CredentialsRequired();
     }
 
-    const rawBaseUrl = yield* normalizeOptionalBaseUrl(
+    const syntacticBaseUrl = yield* normalizeOptionalBaseUrl(
       input.provider,
       selectBaseUrlOverride(
         input.baseUrl,
@@ -224,37 +305,41 @@ export const saveAiWritingIntegration = (
       )
     );
 
-    const validatedBaseUrl = yield* client.validateEndpoint(
-      input.provider,
-      rawBaseUrl
-    );
-
-    if (
-      Option.isSome(existing) &&
-      input.apiKey === undefined &&
-      (input.provider !== existing.value.provider ||
-        validatedBaseUrl !== existing.value.baseUrl)
-    ) {
+    if (needsCredentialsForEndpoint(existing, input, syntacticBaseUrl)) {
       return yield* new CredentialsRequired();
     }
 
-    const shouldVerify =
-      input.verify === true ||
-      (input.apiKey !== undefined && input.verify !== false);
+    const shouldVerify = shouldVerifySave(input);
+
+    const endpointChanged = isEndpointChanged(
+      existing,
+      input.provider,
+      syntacticBaseUrl
+    );
+
+    const keyToTest = resolveVerificationKey(
+      shouldVerify,
+      existing,
+      input.apiKey
+    );
+
+    if (shouldVerify && keyToTest === undefined) {
+      return yield* new CredentialsRequired();
+    }
+
+    let validatedBaseUrl = syntacticBaseUrl;
+
+    if (shouldVerify || endpointChanged) {
+      yield* enforceTestRateLimit;
+      validatedBaseUrl = yield* client.validateEndpoint(
+        input.provider,
+        syntacticBaseUrl
+      );
+    }
 
     let lastVerifiedAt: DateTime.Utc | null | undefined;
 
-    if (shouldVerify) {
-      const keyToTest =
-        input.apiKey ??
-        (Option.isSome(existing) ? existing.value.apiKey : undefined);
-
-      if (keyToTest === undefined) {
-        return yield* new CredentialsRequired();
-      }
-
-      yield* enforceTestRateLimit;
-
+    if (shouldVerify && keyToTest !== undefined) {
       yield* client.testConnection({
         apiKey: keyToTest,
         baseUrl: validatedBaseUrl,
@@ -263,6 +348,8 @@ export const saveAiWritingIntegration = (
       });
 
       lastVerifiedAt = yield* DateTime.now;
+    } else if (shouldClearLastVerifiedAt(existing, input, validatedBaseUrl)) {
+      lastVerifiedAt = null;
     }
 
     const keyHint =
@@ -273,9 +360,7 @@ export const saveAiWritingIntegration = (
     return yield* repo.save({
       apiKey: input.apiKey,
       baseUrl: validatedBaseUrl,
-      enabled:
-        input.enabled ??
-        (Option.isSome(existing) ? existing.value.enabled : true),
+      enabled: selectEnabledState(input.enabled, existing),
       keyHint,
       lastVerifiedAt,
       model: input.model,
@@ -360,7 +445,7 @@ export const testAiWritingIntegration = (
     const provider = input.provider ?? stored.provider;
     const model = input.model ?? stored.model;
 
-    const rawBaseUrl = yield* normalizeOptionalBaseUrl(
+    const syntacticBaseUrl = yield* normalizeOptionalBaseUrl(
       provider,
       selectBaseUrlOverride(
         input.baseUrl,
@@ -370,14 +455,14 @@ export const testAiWritingIntegration = (
       )
     );
 
-    const validatedBaseUrl = yield* client.validateEndpoint(
-      provider,
-      rawBaseUrl
-    );
-
-    if (provider !== stored.provider || validatedBaseUrl !== stored.baseUrl) {
+    if (provider !== stored.provider || syntacticBaseUrl !== stored.baseUrl) {
       return yield* new CredentialsRequired();
     }
+
+    const validatedBaseUrl = yield* client.validateEndpoint(
+      provider,
+      syntacticBaseUrl
+    );
 
     const tested = yield* client.testConnection({
       apiKey: stored.apiKey,
@@ -394,7 +479,13 @@ export const testAiWritingIntegration = (
       validatedBaseUrl === stored.baseUrl;
 
     if (testedStoredUnchanged) {
-      yield* repo.markVerified(verifiedAt);
+      yield* repo.markVerified(verifiedAt, {
+        baseUrl: stored.baseUrl,
+        configVersion: stored.configVersion,
+        keyHint: stored.keyHint,
+        model: stored.model,
+        provider: stored.provider,
+      });
     }
 
     return new TestAiWritingIntegrationResult({

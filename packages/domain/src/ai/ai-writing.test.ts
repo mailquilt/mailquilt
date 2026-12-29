@@ -1,6 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
+import { Schema } from "effect";
 
-import { formatAiWritingKeyHint, parseAiWritingBaseUrl } from "./ai-writing.ts";
+import {
+  AiWritingBaseUrl,
+  formatAiWritingKeyHint,
+  parseAiWritingBaseUrl,
+} from "./ai-writing.ts";
 
 describe(parseAiWritingBaseUrl, () => {
   it("accepts clean https base URLs and strips trailing slashes", () => {
@@ -53,6 +58,17 @@ describe(parseAiWritingBaseUrl, () => {
     "",
   ])("rejects unsafe base URL %s", (raw) => {
     assert.isFalse(parseAiWritingBaseUrl(raw, { allowHttp: true }).ok);
+  });
+
+  it("rejects base URLs that expand beyond 512 characters after URL normalization", () => {
+    const expanded = `https://example.com/${"é".repeat(100)}`;
+
+    assert.isBelow(expanded.length, 512);
+    assert.isFalse(parseAiWritingBaseUrl(expanded).ok);
+    assert.strictEqual(
+      Schema.decodeUnknownOption(AiWritingBaseUrl)(expanded)._tag,
+      "None"
+    );
   });
 });
 
