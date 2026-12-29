@@ -49,6 +49,7 @@ import { plainTextOf } from "../shared/plain-text.ts";
 export interface TemplateFilter {
   readonly after?: TemplateId | undefined;
   readonly before?: TemplateId | undefined;
+  readonly search?: string | undefined;
 }
 
 /** Which page of published Template versions to list (ADR 0008). */

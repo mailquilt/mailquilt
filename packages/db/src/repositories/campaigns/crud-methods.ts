@@ -56,6 +56,7 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { escapeLikePattern } from "../../helpers/like-pattern.ts";
 import {
   newestFirstPage,
   withRepeatableReadReadOnly,
@@ -125,6 +126,16 @@ const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
 const decodeDeliveryIssuePage = Schema.decodeUnknownEffect(
   CampaignDeliveryIssuePage
 );
+
+const searchPredicate = (search: string | undefined) => {
+  if (search === undefined) {
+    return;
+  }
+
+  const pattern = `%${escapeLikePattern(search)}%`;
+
+  return sql`lower(${campaigns.subject}) like lower(${pattern}) escape '\\'`;
+};
 
 const issuePredicateFor = (type: CampaignDeliveryIssueType) => {
   if (type === "hard-bounce") {
@@ -1770,6 +1781,7 @@ export const makeCampaignCrudMethods = (deps: {
           const { items, ...page } = yield* newestFirstPage(db, {
             cursor: filter,
             id: campaigns.id,
+            matching: searchPredicate(filter.search),
             scope: eq(campaigns.organizationId, organization),
             rows: (where, order, limit) =>
               db

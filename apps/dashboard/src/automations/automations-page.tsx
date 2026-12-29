@@ -1233,9 +1233,11 @@ const runRowMutation = async ({
  */
 export const AutomationsPage = ({
   initialEventName,
+  openNew = false,
   organization,
 }: {
   readonly initialEventName?: string;
+  readonly openNew?: boolean;
   readonly organization: Organization;
 }) => {
   const navigate = useNavigate();
@@ -1269,6 +1271,7 @@ export const AutomationsPage = ({
   const createDialog = useDialog();
   const createTriggerRef = useRef<HTMLButtonElement>(null);
   const openedForEventRef = useRef<string | undefined>(undefined);
+  const openedForNewRef = useRef(false);
 
   const blueprintsDialog = useDialog();
   const browseBlueprintsRef = useRef<HTMLButtonElement>(null);
@@ -1348,6 +1351,21 @@ export const AutomationsPage = ({
     setPrefillEvent(initialEventName);
     createDialog.setOpen(true);
   }, [createDialog, failed, initialEventName, loading]);
+
+  useEffect(() => {
+    if (!openNew) {
+      openedForNewRef.current = false;
+
+      return;
+    }
+
+    if (loading || failed || openedForNewRef.current) {
+      return;
+    }
+
+    openedForNewRef.current = true;
+    createDialog.setOpen(true);
+  }, [createDialog, failed, loading, openNew]);
 
   if (loading) {
     return <PageAreaLoading label="Loading automations" />;
@@ -1767,7 +1785,7 @@ export const AutomationsPage = ({
         onOpenChange={(nextOpen) => {
           createDialog.handleOpenChange(nextOpen);
 
-          if (!nextOpen && initialEventName !== undefined) {
+          if (!nextOpen && (initialEventName !== undefined || openNew)) {
             void navigate({ replace: true, search: {}, to: "/automations" });
           }
         }}

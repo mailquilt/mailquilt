@@ -19,6 +19,7 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { escapeLikePattern } from "../helpers/like-pattern.ts";
 import {
   newestFirstPage,
   withRepeatableReadReadOnly,
@@ -30,6 +31,16 @@ const decodePage = Schema.decodeUnknownEffect(TemplatePage);
 const decodeVersion = Schema.decodeUnknownEffect(TemplateVersion);
 const decodeVersionPage = Schema.decodeUnknownEffect(TemplateVersionPage);
 const decodeRequiredVariables = Schema.decodeUnknownEffect(TemplateVariables);
+
+const searchPredicate = (search: string | undefined) => {
+  if (search === undefined) {
+    return;
+  }
+
+  const pattern = `%${escapeLikePattern(search)}%`;
+
+  return sql`(lower(${templates.name}) like lower(${pattern}) escape '\\' or (${templates.subject} is not null and lower(${templates.subject}) like lower(${pattern}) escape '\\'))`;
+};
 
 const summaryColumns = {
   createdAt: templates.createdAt,
@@ -409,6 +420,7 @@ export const TemplatesLive = Layer.effect(
               yield* newestFirstPage(db, {
                 cursor: filter,
                 id: templates.id,
+                matching: searchPredicate(filter.search),
                 rows: (where, order, limit) =>
                   db
                     .select(summaryColumns)

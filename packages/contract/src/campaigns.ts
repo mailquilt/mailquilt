@@ -15,6 +15,7 @@ import {
   CampaignTestSendRequest,
   CampaignUpdateDraft,
   ContactIdSchema,
+  ContactSearch,
   Count,
   EmailPreflightReport,
   ScheduleRequest,
@@ -52,15 +53,15 @@ import {
   SignInRequiredError,
   TrackingDomainRequiredError,
 } from "./errors.ts";
-import {
-  cursorPageQuery,
-  organizationParams,
-  singleCursorFilter,
-} from "./params.ts";
+import { organizationParams, singleCursorFilter } from "./params.ts";
 
 const campaignParams = { ...organizationParams, campaignId: CampaignIdSchema };
 
-const CampaignQuery = cursorPageQuery(CampaignIdSchema);
+const CampaignQuery = Schema.Struct({
+  after: Schema.optionalKey(CampaignIdSchema),
+  before: Schema.optionalKey(CampaignIdSchema),
+  search: Schema.optionalKey(ContactSearch),
+}).check(singleCursorFilter);
 
 const CampaignDeliveryIssueQuery = Schema.Struct({
   after: Schema.optionalKey(ContactIdSchema),

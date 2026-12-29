@@ -1,7 +1,15 @@
 import { Sidebar } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type { Organization, OrganizationId } from "@repo/domain";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { sentenceEnd } from "../audience/format.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
@@ -21,9 +29,18 @@ import {
 import { useSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import { CrashPlaceContext } from "./crash-place.ts";
 import { Frame, Navigation } from "./frame.tsx";
+import { useGlobalKeyboardShortcuts } from "./keyboard-shortcuts.ts";
+import type { ShortcutRoute } from "./keyboard-shortcuts.ts";
+import { requestLeaveWithUnsavedChanges } from "./leave-guard-registry.ts";
 import { ShellBanner } from "./notice-banner.tsx";
 import { useAccount } from "./session-gates.tsx";
 import { useConfirmationToast } from "./toast.tsx";
+
+const CommandPalette = lazy(() => import("./command-palette.tsx"));
+
+const KeyboardShortcutsDialog = lazy(
+  () => import("./keyboard-shortcuts-dialog.tsx")
+);
 
 const isNonOrganizationRoute = (pathname: string) =>
   pathname === "/account" ||
@@ -32,9 +49,11 @@ const isNonOrganizationRoute = (pathname: string) =>
   pathname.startsWith("/instance/");
 
 const OrganizationNavigation = ({
+  onOpenCommandPalette,
   organizationId,
 }: {
-  organizationId: OrganizationId;
+  readonly onOpenCommandPalette: () => void;
+  readonly organizationId: OrganizationId;
 }) => {
   const { data } = useSidebarCounts(organizationId);
 
@@ -59,6 +78,7 @@ const OrganizationNavigation = ({
         tags: data?.tags,
         templates: data?.templates,
       }}
+      onOpenCommandPalette={onOpenCommandPalette}
     />
   );
 };
@@ -258,9 +278,93 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
   const { active } = useOrganizations();
   const { status } = useOrganizationsStatus();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const onNonOrganizationRoute = isNonOrganizationRoute(pathname);
-
   const blockedByOrganizations = status === "failed" && !onNonOrganizationRoute;
+
+  const [paletteMounted, setPaletteMounted] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteSession, setPaletteSession] = useState(0);
+  const [shortcutsMounted, setShortcutsMounted] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [shortcutsSession, setShortcutsSession] = useState(0);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const transferringToShortcutsRef = useRef(false);
+  const transferringToPaletteRef = useRef(false);
+
+  const captureFocusOrigin = useCallback(() => {
+    const current = document.activeElement;
+
+    restoreFocusRef.current = current instanceof HTMLElement ? current : null;
+  }, []);
+
+  const openCommandPalette = useCallback(() => {
+    if (!paletteOpen && !shortcutsOpen) {
+      captureFocusOrigin();
+    }
+
+    if (shortcutsOpen) {
+      transferringToPaletteRef.current = true;
+      setShortcutsOpen(false);
+    }
+
+    setPaletteMounted(true);
+    setPaletteOpen(true);
+  }, [captureFocusOrigin, paletteOpen, shortcutsOpen]);
+
+  const toggleCommandPalette = useCallback(() => {
+    if (paletteOpen) {
+      setPaletteOpen(false);
+
+      return;
+    }
+
+    openCommandPalette();
+  }, [openCommandPalette, paletteOpen]);
+
+  const toggleShortcuts = useCallback(() => {
+    if (shortcutsOpen) {
+      setShortcutsOpen(false);
+
+      return;
+    }
+
+    if (!paletteOpen) {
+      captureFocusOrigin();
+    }
+
+    setPaletteOpen(false);
+    setShortcutsMounted(true);
+    setShortcutsOpen(true);
+  }, [captureFocusOrigin, paletteOpen, shortcutsOpen]);
+
+  const openShortcutsFromPalette = useCallback(() => {
+    transferringToShortcutsRef.current = true;
+    setPaletteOpen(false);
+    setShortcutsMounted(true);
+    setShortcutsOpen(true);
+  }, []);
+
+  const handleShortcutNavigate = useCallback(
+    (to: ShortcutRoute) => {
+      requestLeaveWithUnsavedChanges(() => {
+        void navigate({ to });
+      });
+    },
+    [navigate]
+  );
+
+  const canCreateCampaign = active !== null && hasRole(active.role, "member");
+
+  useGlobalKeyboardShortcuts({
+    canCreateCampaign,
+    hasOrganization: active !== null,
+    isOverlayOpen: paletteOpen || shortcutsOpen,
+    onNavigate: handleShortcutNavigate,
+    onToggleCommandPalette: toggleCommandPalette,
+    onToggleShortcuts: toggleShortcuts,
+    pathname,
+  });
 
   return (
     <Frame
@@ -271,15 +375,21 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       mobileSwitcher={active ? <OrganizationSwitcher variant="topbar" /> : null}
       navigation={
         active ? (
-          <OrganizationNavigation key={active.id} organizationId={active.id} />
+          <OrganizationNavigation
+            key={active.id}
+            onOpenCommandPalette={openCommandPalette}
+            organizationId={active.id}
+          />
         ) : (
           <Navigation
             counts={{}}
             hasOrganization={false}
+            onOpenCommandPalette={openCommandPalette}
             showEmptyOrganizationHint={status !== "failed"}
           />
         )
       }
+      onOpenCommandPalette={openCommandPalette}
       organization={active}
       switcher={<OrganizationSwitcher />}
     >
@@ -293,6 +403,42 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
         ) : null}
         {blockedByOrganizations ? <OrganizationsUnavailable /> : children}
       </CrashPlaceContext>
+      {paletteMounted ? (
+        <Suspense fallback={null}>
+          <CommandPalette
+            active={active}
+            finalFocus={restoreFocusRef}
+            key={paletteSession}
+            onExited={() => {
+              transferringToShortcutsRef.current = false;
+              setPaletteSession((current) => current + 1);
+              setPaletteMounted(false);
+            }}
+            onOpenChange={setPaletteOpen}
+            onOpenShortcuts={openShortcutsFromPalette}
+            open={paletteOpen}
+            skipRestoreFocusRef={transferringToShortcutsRef}
+          />
+        </Suspense>
+      ) : null}
+      {shortcutsMounted ? (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsDialog
+            canCreateCampaign={canCreateCampaign}
+            finalFocus={restoreFocusRef}
+            hasOrganization={active !== null}
+            key={shortcutsSession}
+            onExited={() => {
+              transferringToPaletteRef.current = false;
+              setShortcutsSession((current) => current + 1);
+              setShortcutsMounted(false);
+            }}
+            onOpenChange={setShortcutsOpen}
+            open={shortcutsOpen}
+            skipRestoreFocusRef={transferringToPaletteRef}
+          />
+        </Suspense>
+      ) : null}
     </Frame>
   );
 };
