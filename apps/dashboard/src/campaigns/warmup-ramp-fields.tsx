@@ -96,6 +96,8 @@ const resolvePreviewLimits = (
 export const WarmupRampFields = ({
   customLimits,
   customLimitsError,
+  disabled = false,
+  disabledReason,
   enabled,
   intervalHours,
   intervalHoursError,
@@ -109,6 +111,8 @@ export const WarmupRampFields = ({
 }: {
   readonly customLimits: string;
   readonly customLimitsError?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly disabledReason?: string | undefined;
   readonly enabled: boolean;
   readonly intervalHours: string;
   readonly intervalHoursError?: string | undefined;
@@ -164,19 +168,22 @@ export const WarmupRampFields = ({
             className="mt-0.5 text-xs leading-snug text-pretty text-kumo-subtle"
             id={descId}
           >
-            Spread delivery across scheduled batches to build domain reputation.
+            {disabled && disabledReason !== undefined
+              ? disabledReason
+              : "Spread delivery across scheduled batches to build domain reputation."}
           </p>
         </div>
         <Switch
           aria-describedby={descId}
           aria-labelledby={labelId}
-          checked={enabled}
+          checked={!disabled && enabled}
+          disabled={disabled}
           id={toggleId}
           onCheckedChange={onEnabledChange}
         />
       </div>
 
-      {enabled ? (
+      {!disabled && enabled ? (
         <div className="flex flex-col gap-3.5 border-l-2 border-kumo-hairline pl-3.5">
           <div className="flex flex-col gap-1.5">
             <p

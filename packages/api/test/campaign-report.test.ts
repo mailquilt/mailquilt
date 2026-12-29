@@ -244,6 +244,7 @@ layer(TestApp, { timeout: "2 minutes" })(
                 softBounced: 2,
               }),
             ],
+            abTest: null,
             links: [],
             opened: 0,
             opensInflatedByPrivacyProtection: true,

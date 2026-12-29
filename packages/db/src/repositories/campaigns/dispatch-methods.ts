@@ -1,5 +1,6 @@
 import type {
   AutoPausedCampaign,
+  CampaignBatchVariantContent,
   Campaigns,
   RecipientClaim,
   RecipientOutcome,
@@ -10,6 +11,7 @@ import {
   SEND_BATCH_SIZE,
 } from "@repo/core";
 import type {
+  AbVariantId,
   CampaignId,
   CampaignWarmupRamp,
   ContactId,
@@ -18,7 +20,12 @@ import type {
 } from "@repo/domain";
 import {
   Campaign,
+  CampaignAbVariantNotFound,
+  CampaignAbWinnerAlreadySelected,
   CampaignIdSchema,
+  CampaignNotAbTest,
+  CampaignNotFound,
+  CampaignNotSending,
   classifyMailboxProvider,
   ContactIdSchema,
   evaluateDeliveryHealth,
@@ -28,6 +35,7 @@ import {
   ProviderConnectionIdSchema,
   resolveRecipientLocale,
   SAMPLE_FIRST_WAIT_MINUTES,
+  selectAbTestWinner,
   warmupDayMaxBatch,
 } from "@repo/domain";
 import { and, asc, eq, gt, gte, inArray, lte, sql } from "drizzle-orm";
@@ -55,10 +63,15 @@ import {
   suppressions,
 } from "../../schema.ts";
 import {
+  aggregateAbMetricsFromRecipients,
+  decodeAbTestSummaryJson,
+  decodeAbVariantContentJson,
+  decodeAbVariantId,
   decodeUtmConfig,
   decodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsConfig,
+  requireNotSuspended,
 } from "./shared.ts";
 import type { CampaignLookups } from "./shared.ts";
 
@@ -406,6 +419,58 @@ export const campaignNeedsContactFields = (campaign: {
   hasLiquidSyntax(campaign.subject) ||
   (campaign.preheader !== null && hasLiquidSyntax(campaign.preheader));
 
+const loadBatchAbVariants = (campaign: {
+  readonly abTestJson: typeof campaigns.$inferSelect.abTestJson;
+  readonly abVariantContentJson: typeof campaigns.$inferSelect.abVariantContentJson;
+  readonly html: string;
+}) =>
+  Effect.gen(function* resolveAbVariants() {
+    if (campaign.abTestJson === null) {
+      return;
+    }
+
+    const abTest = yield* decodeAbTestSummaryJson(campaign.abTestJson).pipe(
+      Effect.orDie
+    );
+
+    const extraContents =
+      campaign.abVariantContentJson === null
+        ? []
+        : yield* decodeAbVariantContentJson(campaign.abVariantContentJson).pipe(
+            Effect.orDie
+          );
+
+    const htmlByVariant = new Map<AbVariantId, string>();
+
+    for (const extra of extraContents) {
+      htmlByVariant.set(extra.id, extra.html);
+    }
+
+    const variants = new Map<AbVariantId, CampaignBatchVariantContent>();
+
+    for (const variant of abTest.variants) {
+      variants.set(variant.id, {
+        html:
+          abTest.axis === "content" && variant.id !== "A"
+            ? (htmlByVariant.get(variant.id) ?? campaign.html)
+            : campaign.html,
+        preheader: variant.preheader,
+        subject: variant.subject,
+      });
+    }
+
+    return variants;
+  });
+
+const isWaitingOnAbEvaluation = (locked: {
+  readonly abEvaluateAt: Date | null;
+  readonly abTestJson: typeof campaigns.$inferSelect.abTestJson;
+  readonly abWinnerVariantId: string | null;
+}) =>
+  locked.abTestJson !== null &&
+  locked.abWinnerVariantId === null &&
+  locked.abEvaluateAt !== null;
+
 export const makeCampaignDispatchMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly lookups: CampaignLookups;
@@ -546,14 +611,13 @@ export const makeCampaignDispatchMethods = (deps: {
         readonly sending: boolean;
       }>(sql`
       with campaign as (
-        select exists (
-          select 1 from ${campaigns} c
-          join ${organizations} o on o.id = c.organization_id
-          where c.organization_id = ${organization}
-            and c.id = ${id}
-            and c.status = 'sending'
-            and o.suspended_at is null
-        ) as sending
+        select
+          (c.status = 'sending' and o.suspended_at is null) as sending,
+          (c.ab_test_json is not null and c.ab_winner_variant_id is null) as ab_holdout_locked
+        from ${campaigns} c
+        join ${organizations} o on o.id = c.organization_id
+        where c.organization_id = ${organization}
+          and c.id = ${id}
       ),
       requested (contact_id) as (
         values ${requestedValues}
@@ -565,7 +629,8 @@ export const makeCampaignDispatchMethods = (deps: {
         where cr.organization_id = ${organization}
           and cr.campaign_id = ${id}
           and cr.status = 'queued'
-          and (select sending from campaign)
+          and coalesce((select sending from campaign), false)
+          and (not coalesce((select ab_holdout_locked from campaign), false) or cr.ab_phase = 'test')
         order by cr.contact_id asc
         for update of cr
       ),
@@ -587,7 +652,7 @@ export const makeCampaignDispatchMethods = (deps: {
       )
       select
         req.contact_id as "contactId",
-        (select sending from campaign) as sending,
+        coalesce((select sending from campaign), false) as sending,
         exists (select 1 from claimed c where c.contact_id = req.contact_id) as claimed,
         (
           exists (select 1 from consenting cn where cn.contact_id = req.contact_id)
@@ -1028,6 +1093,9 @@ export const makeCampaignDispatchMethods = (deps: {
 
         const [campaign] = yield* db
           .select({
+            abTestJson: campaigns.abTestJson,
+            abVariantContentJson: campaigns.abVariantContentJson,
+            abWinnerVariantId: campaigns.abWinnerVariantId,
             fromEmail: campaigns.fromEmail,
             fromName: campaigns.fromName,
             html: campaigns.html,
@@ -1133,7 +1201,11 @@ export const makeCampaignDispatchMethods = (deps: {
             ? null
             : yield* decodeUtmConfig(campaign.utmConfig).pipe(Effect.orDie);
 
+        const winnerVariantId = decodeAbVariantId(campaign.abWinnerVariantId);
+        const abVariants = yield* loadBatchAbVariants(campaign);
+
         const baseBatch = {
+          abVariants,
           from: {
             email: campaign.fromEmail,
             name: normalizeSenderName(campaign.fromName),
@@ -1170,8 +1242,10 @@ export const makeCampaignDispatchMethods = (deps: {
           });
         }
 
-        const recipients = yield* db
+        const rawRecipients = yield* db
           .select({
+            abPhase: campaignRecipients.abPhase,
+            abVariantId: campaignRecipients.abVariantId,
             contactId: campaignRecipients.contactId,
             email: campaignRecipients.email,
           })
@@ -1186,8 +1260,25 @@ export const makeCampaignDispatchMethods = (deps: {
           )
           .orderBy(asc(campaignRecipients.contactId));
 
+        const recipients = rawRecipients.filter(
+          (recipient) =>
+            !(
+              campaign.abTestJson !== null &&
+              winnerVariantId === null &&
+              recipient.abPhase === "holdout"
+            )
+        );
+
+        const anyVariantNeedsContactFields =
+          abVariants !== undefined &&
+          [...abVariants.values()].some((variant) =>
+            campaignNeedsContactFields(variant)
+          );
+
         const needsContactFields =
-          recipients.length > 0 && campaignNeedsContactFields(campaign);
+          recipients.length > 0 &&
+          (campaignNeedsContactFields(campaign) ||
+            anyVariantNeedsContactFields);
 
         const fieldsByContact = needsContactFields
           ? groupContactFieldValuesByContact(
@@ -1227,6 +1318,10 @@ export const makeCampaignDispatchMethods = (deps: {
         return Option.some({
           ...baseBatch,
           recipients: recipients.map((recipient) => ({
+            abVariantId:
+              recipient.abPhase === "holdout"
+                ? winnerVariantId
+                : decodeAbVariantId(recipient.abVariantId),
             contactId: ContactIdSchema.make(recipient.contactId),
             email: recipient.email,
             fields: fieldsByContact.get(recipient.contactId) ?? {},
@@ -1296,7 +1391,8 @@ export const makeCampaignDispatchMethods = (deps: {
       scheduleSampleEvaluation,
       enqueueNextBatch,
       now,
-      scheduleWarmupSlice
+      scheduleWarmupSlice,
+      scheduleAbEvaluation
     ) =>
       Effect.gen(function* settleBatch() {
         const organization = yield* currentOrganizationId;
@@ -1326,6 +1422,7 @@ export const makeCampaignDispatchMethods = (deps: {
 
         // WARNING: a recipient another delivery put back in the queue after this one read the batch is unfinished too; counting only claims would let this delivery succeed and leave them queued with no delivery left to send them. Checking `sample_size` here avoids opening a sample-evaluation transaction on non-sample Campaigns.
         const { rows } = yield* db.execute<{
+          readonly pendingAbEval: boolean;
           readonly pendingSampleEval: boolean;
           readonly unsettled: boolean;
         }>(sql`
@@ -1345,11 +1442,100 @@ export const makeCampaignDispatchMethods = (deps: {
               and sample_size is not null
               and sample_evaluate_at is null
               and sample_evaluated_at is null
-          ) as "pendingSampleEval"
+          ) as "pendingSampleEval",
+          exists (
+            select 1 from ${campaigns}
+            where organization_id = ${organization}
+              and id = ${id}
+              and status = 'sending'
+              and ab_test_json is not null
+              and ab_winner_variant_id is null
+              and ab_evaluate_at is null
+          ) as "pendingAbEval"
       `);
 
         const unsettled = rows[0]?.unsettled === true;
         const pendingSampleEval = rows[0]?.pendingSampleEval === true;
+        const pendingAbEval = rows[0]?.pendingAbEval === true;
+
+        // WARNING: schedule the A/B test evaluation window atomically with setting `ab_evaluate_at` once all test-slice rows settle so concurrent test batches schedule `EvaluateCampaignAbTest` at most once (ADR 0017, ADR 0047).
+        if (
+          finished === undefined &&
+          pendingAbEval &&
+          scheduleAbEvaluation !== undefined
+        ) {
+          yield* db.transaction(() =>
+            Effect.gen(function* maybeScheduleAbEval() {
+              const [lockedAb] = yield* db
+                .select({
+                  abEvaluateAt: campaigns.abEvaluateAt,
+                  abTestJson: campaigns.abTestJson,
+                  abWinnerVariantId: campaigns.abWinnerVariantId,
+                  status: campaigns.status,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update");
+
+              if (
+                lockedAb === undefined ||
+                lockedAb.status !== "sending" ||
+                lockedAb.abTestJson === null ||
+                lockedAb.abWinnerVariantId !== null ||
+                lockedAb.abEvaluateAt !== null
+              ) {
+                return;
+              }
+
+              const [unsettledTest] = yield* db
+                .select({ contactId: campaignRecipients.contactId })
+                .from(campaignRecipients)
+                .where(
+                  and(
+                    eq(campaignRecipients.organizationId, organization),
+                    eq(campaignRecipients.campaignId, id),
+                    eq(campaignRecipients.abPhase, "test"),
+                    inArray(campaignRecipients.status, ["queued", "sending"])
+                  )
+                )
+                .limit(1);
+
+              if (unsettledTest !== undefined) {
+                return;
+              }
+
+              const abTest = yield* decodeAbTestSummaryJson(
+                lockedAb.abTestJson
+              ).pipe(Effect.orDie);
+
+              if (abTest.winningMetric !== "verified_human_ctr") {
+                return;
+              }
+
+              const baseNow =
+                now ??
+                DateTime.subtractDuration(
+                  sampleEvaluateAt,
+                  Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
+                );
+
+              const abEvalAt = DateTime.addDuration(
+                baseNow,
+                Duration.hours(abTest.evaluationWindowHours)
+              );
+
+              yield* db
+                .update(campaigns)
+                .set({
+                  abEvaluateAt: DateTime.toDateUtc(abEvalAt),
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id));
+
+              yield* scheduleAbEvaluation(abEvalAt);
+            })
+          );
+        }
 
         // WARNING: schedule the 30-minute sample health check atomically with setting `sample_evaluate_at` so concurrent sample batches schedule `EvaluateCampaignSample` at most once (ADR 0017).
         if (finished === undefined && pendingSampleEval) {
@@ -1404,6 +1590,9 @@ export const makeCampaignDispatchMethods = (deps: {
 
               const [locked] = yield* db
                 .select({
+                  abEvaluateAt: campaigns.abEvaluateAt,
+                  abTestJson: campaigns.abTestJson,
+                  abWinnerVariantId: campaigns.abWinnerVariantId,
                   nextDispatchBatch: campaigns.nextDispatchBatch,
                   sampleEvaluateAt: campaigns.sampleEvaluateAt,
                   sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
@@ -1420,10 +1609,14 @@ export const makeCampaignDispatchMethods = (deps: {
               if (
                 locked === undefined ||
                 locked.status !== "sending" ||
-                isWaitingOnSampleOrWarmupHold(locked)
+                isWaitingOnSampleOrWarmupHold(locked) ||
+                isWaitingOnAbEvaluation(locked)
               ) {
                 return;
               }
+
+              const abTestOnly =
+                locked.abTestJson !== null && locked.abWinnerVariantId === null;
 
               const sampleOnly =
                 locked.sampleSize !== null && locked.sampleEvaluatedAt === null;
@@ -1450,6 +1643,9 @@ export const makeCampaignDispatchMethods = (deps: {
                     eq(campaignRecipients.campaignId, id),
                     gte(campaignRecipients.batch, locked.nextDispatchBatch),
                     inArray(campaignRecipients.status, ["queued", "sending"]),
+                    abTestOnly
+                      ? eq(campaignRecipients.abPhase, "test")
+                      : undefined,
                     sampleOnly
                       ? eq(campaignRecipients.isSample, true)
                       : undefined,
@@ -1858,12 +2054,252 @@ export const makeCampaignDispatchMethods = (deps: {
             .pipe(Effect.orDie);
         }
       }),
+
+    evaluateAbTest: (
+      id,
+      evaluateAt,
+      enqueueHoldoutBatches,
+      dispatchWindowSize
+    ) =>
+      Effect.gen(function* evaluateAb() {
+        const organization = yield* currentOrganizationId;
+
+        const outcome = yield* db
+          .transaction(() =>
+            Effect.gen(function* evaluateAbTx() {
+              const windowSize =
+                dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
+
+              const [org] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization))
+                .for("share")
+                .pipe(Effect.orDie);
+
+              if (org !== undefined && org.suspendedAt !== null) {
+                return { finished: false };
+              }
+
+              const [campaign] = yield* db
+                .select({
+                  abEvaluateAt: campaigns.abEvaluateAt,
+                  abHoldoutCount: campaigns.abHoldoutCount,
+                  abTestJson: campaigns.abTestJson,
+                  abWinnerVariantId: campaigns.abWinnerVariantId,
+                  id: campaigns.id,
+                  nextDispatchBatch: campaigns.nextDispatchBatch,
+                  status: campaigns.status,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (
+                campaign === undefined ||
+                campaign.status !== "sending" ||
+                campaign.abTestJson === null ||
+                campaign.abWinnerVariantId !== null ||
+                campaign.abEvaluateAt === null ||
+                campaign.abEvaluateAt.getTime() !==
+                  DateTime.toEpochMillis(evaluateAt)
+              ) {
+                return { finished: false };
+              }
+
+              const abTest = yield* decodeAbTestSummaryJson(
+                campaign.abTestJson
+              ).pipe(Effect.orDie);
+
+              const metrics = yield* aggregateAbMetricsFromRecipients(
+                db,
+                organization,
+                id,
+                abTest,
+                campaign.abHoldoutCount
+              );
+
+              const winner = selectAbTestWinner(metrics.tieBreakStats);
+
+              const unfinished = yield* db
+                .selectDistinct({ batch: campaignRecipients.batch })
+                .from(campaignRecipients)
+                .where(
+                  and(
+                    eq(campaignRecipients.organizationId, organization),
+                    eq(campaignRecipients.campaignId, id),
+                    gte(campaignRecipients.batch, campaign.nextDispatchBatch),
+                    inArray(campaignRecipients.status, ["queued", "sending"])
+                  )
+                )
+                .orderBy(asc(campaignRecipients.batch))
+                .limit(windowSize)
+                .pipe(Effect.orDie);
+
+              const batches = unfinished.map((row) => row.batch);
+              const lastBatch = batches.at(-1);
+
+              yield* db
+                .update(campaigns)
+                .set({
+                  abWinnerSelectedAt: sql`now()`,
+                  abWinnerSelectedBy: "auto",
+                  abWinnerVariantId: winner,
+                  nextDispatchBatch:
+                    lastBatch === undefined
+                      ? campaign.nextDispatchBatch
+                      : lastBatch + 1,
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              if (batches.length === 0) {
+                const finishedRows = yield* lookups
+                  .finishIfDone(organization, id, { deferListStamp: true })
+                  .pipe(Effect.orDie);
+
+                return { finished: finishedRows.length > 0 };
+              }
+
+              yield* enqueueHoldoutBatches(batches);
+
+              return { finished: false };
+            })
+          )
+          .pipe(Effect.orDie);
+
+        if (outcome.finished) {
+          yield* lookups
+            .stampListsLastSentAt(organization, id)
+            .pipe(Effect.orDie);
+        }
+      }),
+
+    pickAbWinner: (id, variantId, enqueueBatches, dispatchWindowSize) =>
+      Effect.gen(function* pickWinner() {
+        const organization = yield* currentOrganizationId;
+
+        const outcome = yield* db
+          .transaction(() =>
+            Effect.gen(function* pickWinnerTx() {
+              const windowSize =
+                dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
+
+              yield* requireNotSuspended(db, organization);
+
+              const [locked] = yield* db
+                .select({
+                  abTestJson: campaigns.abTestJson,
+                  abWinnerVariantId: campaigns.abWinnerVariantId,
+                  id: campaigns.id,
+                  nextDispatchBatch: campaigns.nextDispatchBatch,
+                  status: campaigns.status,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (locked === undefined) {
+                return yield* new CampaignNotFound();
+              }
+
+              if (locked.abTestJson === null) {
+                return yield* new CampaignNotAbTest();
+              }
+
+              if (locked.status !== "sending") {
+                return yield* new CampaignNotSending();
+              }
+
+              if (locked.abWinnerVariantId !== null) {
+                return yield* new CampaignAbWinnerAlreadySelected();
+              }
+
+              const abTest = yield* decodeAbTestSummaryJson(
+                locked.abTestJson
+              ).pipe(Effect.orDie);
+
+              if (
+                !abTest.variants.some((variant) => variant.id === variantId)
+              ) {
+                return yield* new CampaignAbVariantNotFound();
+              }
+
+              const unfinished = yield* db
+                .selectDistinct({ batch: campaignRecipients.batch })
+                .from(campaignRecipients)
+                .where(
+                  and(
+                    eq(campaignRecipients.organizationId, organization),
+                    eq(campaignRecipients.campaignId, id),
+                    gte(campaignRecipients.batch, locked.nextDispatchBatch),
+                    inArray(campaignRecipients.status, ["queued", "sending"])
+                  )
+                )
+                .orderBy(asc(campaignRecipients.batch))
+                .limit(windowSize)
+                .pipe(Effect.orDie);
+
+              const batches = unfinished.map((row) => row.batch);
+              const lastBatch = batches.at(-1);
+
+              yield* db
+                .update(campaigns)
+                .set({
+                  abEvaluateAt: null,
+                  abWinnerSelectedAt: sql`now()`,
+                  abWinnerSelectedBy: "manual",
+                  abWinnerVariantId: variantId,
+                  nextDispatchBatch:
+                    lastBatch === undefined
+                      ? locked.nextDispatchBatch
+                      : lastBatch + 1,
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              let finishedCampaign = false;
+
+              if (batches.length === 0) {
+                const finishedRows = yield* lookups
+                  .finishIfDone(organization, id, { deferListStamp: true })
+                  .pipe(Effect.orDie);
+
+                finishedCampaign = finishedRows.length > 0;
+              } else {
+                yield* enqueueBatches(batches);
+              }
+
+              return {
+                campaign: yield* lookups
+                  .one(organization, id)
+                  .pipe(Effect.orDie),
+                finished: finishedCampaign,
+              };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+
+        if (outcome.finished) {
+          yield* lookups
+            .stampListsLastSentAt(organization, id)
+            .pipe(Effect.orDie);
+        }
+
+        return outcome.campaign;
+      }),
   } satisfies Pick<
     Campaigns["Service"],
     | "advanceWarmupDay"
     | "claim"
     | "claimBatch"
+    | "evaluateAbTest"
     | "evaluateSample"
+    | "pickAbWinner"
     | "putBack"
     | "putBackBatch"
     | "queuedBatch"

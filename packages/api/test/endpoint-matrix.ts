@@ -1234,6 +1234,16 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: ["campaigns:write"],
   },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/ab-winner": {
+    access: "api-key",
+    role: "member",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.pickAbWinner({
+        params: { campaignId, organizationId },
+        payload: { variantId: "A" },
+      }),
+    scopes: ["campaigns:write"],
+  },
   "POST /api/organizations/:organizationId/campaigns/:campaignId/cancel": {
     access: "api-key",
     role: "member",

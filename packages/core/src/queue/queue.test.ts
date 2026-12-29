@@ -15,6 +15,7 @@ import { DateTime, Schema } from "effect";
 import { AdvanceAutomationRun } from "../automations/advance-automation-run.ts";
 import {
   AdvanceCampaignWarmup,
+  EvaluateCampaignAbTest,
   EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,
@@ -63,6 +64,11 @@ const ALL_VARIANTS: readonly QueueMessage[] = [
     expectedDay: 1,
     organizationId: ORG_ID,
     sliceAt: TIMESTAMP,
+  }),
+  new EvaluateCampaignAbTest({
+    campaignId: CAMPAIGN_ID,
+    evaluateAt: TIMESTAMP,
+    organizationId: ORG_ID,
   }),
   new EvaluateCampaignSample({
     campaignId: CAMPAIGN_ID,

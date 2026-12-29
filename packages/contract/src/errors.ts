@@ -1,4 +1,6 @@
 import {
+  AbTestAudienceTooSmall,
+  AbTestClickTrackingRequired,
   AccountAlreadyExists,
   AddressBlocked,
   AddressVerificationUnavailable,
@@ -22,7 +24,10 @@ import {
   BillingNotConfigured,
   BillingPlanChangeNotAllowed,
   BillingProviderUnavailable,
+  CampaignAbVariantNotFound,
+  CampaignAbWinnerAlreadySelected,
   CampaignAudienceRequired,
+  CampaignNotAbTest,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
@@ -643,6 +648,29 @@ export const AutomationRunNotFoundError = AutomationRunNotFound.pipe(
 /** The Automation's Step graph violates acyclic DAG or Step rules. */
 export const AutomationInvalidDefinitionError =
   AutomationInvalidDefinition.pipe(HttpApiSchema.status(422));
+
+/** An A/B Campaign's resolved audience is smaller than required for test + holdout. */
+export const AbTestAudienceTooSmallError = AbTestAudienceTooSmall.pipe(
+  HttpApiSchema.status(400)
+);
+
+/** Sending or scheduling an A/B Campaign with `winningMetric: "verified_human_ctr"` requires `trackClicks: true`. */
+export const AbTestClickTrackingRequiredError =
+  AbTestClickTrackingRequired.pipe(HttpApiSchema.status(400));
+
+/** The Campaign is not configured as an A/B test. */
+export const CampaignNotAbTestError = CampaignNotAbTest.pipe(
+  HttpApiSchema.status(400)
+);
+
+/** The A/B Campaign already locked its winning variant. */
+export const CampaignAbWinnerAlreadySelectedError =
+  CampaignAbWinnerAlreadySelected.pipe(HttpApiSchema.status(409));
+
+/** The requested variant ID is not part of this A/B Campaign. */
+export const CampaignAbVariantNotFoundError = CampaignAbVariantNotFound.pipe(
+  HttpApiSchema.status(400)
+);
 
 /** The Automation cannot be published in its current state. */
 export const AutomationNotPublishableError = AutomationNotPublishable.pipe(

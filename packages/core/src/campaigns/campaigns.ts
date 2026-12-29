@@ -1,14 +1,19 @@
 import { loadBlocksDocument } from "@mailquilt/core";
 import type {
+  AbTestAudienceTooSmall,
+  AbVariantId,
   ArchiveSlugTaken,
   BrandKit,
   Campaign,
+  CampaignAbVariantNotFound,
+  CampaignAbWinnerAlreadySelected,
   CampaignArchiveUpdateInputValue,
   CampaignDeliveryIssuePage,
   CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignLists,
   CampaignId,
+  CampaignNotAbTest,
   CampaignNotFound,
   CampaignOverview,
   CampaignPage,
@@ -26,6 +31,7 @@ import type {
   NoSubscribedContacts,
   OrganizationId,
   OrganizationSuspended,
+  PickAbWinnerInput,
   PostalAddressRequired,
   ProviderConnectionId,
   RecipientLocale,
@@ -38,6 +44,9 @@ import type {
   UtmConfig,
 } from "@repo/domain";
 import {
+  AB_TEST_DEFAULT_EVALUATION_HOURS,
+  AB_TEST_DEFAULT_SAMPLE_PERCENT,
+  AbTestClickTrackingRequired,
   analyzeEmailPreflight,
   applyUtmParametersToHtml,
   CampaignAudienceRequired,
@@ -170,6 +179,7 @@ import {
 } from "./campaign-errors.ts";
 import {
   AdvanceCampaignWarmup,
+  EvaluateCampaignAbTest,
   EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,
@@ -228,6 +238,7 @@ export interface CampaignDeliveryIssueFilter {
 }
 
 interface QueuedRecipient {
+  readonly abVariantId?: AbVariantId | null | undefined;
   readonly contactId: ContactId;
   readonly email: string | null;
   readonly fields: ContactFields;
@@ -237,8 +248,17 @@ interface DeliverableRecipient extends QueuedRecipient {
   readonly email: string;
 }
 
+export interface CampaignBatchVariantContent {
+  readonly html: string;
+  readonly preheader: string | null;
+  readonly subject: string;
+}
+
 /** What one queue message sends: the Campaign's content, status, and its recipients in that batch still queued. */
 export interface CampaignBatch {
+  readonly abVariants?:
+    | ReadonlyMap<AbVariantId, CampaignBatchVariantContent>
+    | undefined;
   readonly status: CampaignStatus;
   readonly subject: string;
   readonly preheader: string | null;
@@ -408,6 +428,8 @@ export class Campaigns extends Context.Service<
       approval?: ApprovalCommitGuard<Campaign, E>
     ) => Effect.Effect<
       Campaign,
+      | AbTestAudienceTooSmall
+      | AbTestClickTrackingRequired
       | CampaignAudienceRequired
       | CampaignChanged
       | CampaignNotFound
@@ -453,6 +475,8 @@ export class Campaigns extends Context.Service<
       approval?: ApprovalCommitGuard<Campaign, E>
     ) => Effect.Effect<
       Campaign,
+      | AbTestAudienceTooSmall
+      | AbTestClickTrackingRequired
       | CampaignAudienceRequired
       | CampaignChanged
       | CampaignNotFound
@@ -505,7 +529,8 @@ export class Campaigns extends Context.Service<
       scheduleWarmupSlice?: (
         expectedDay: number,
         at: DateTime.Utc
-      ) => Effect.Effect<void>
+      ) => Effect.Effect<void>,
+      scheduleAbEvaluation?: (at: DateTime.Utc) => Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
       CampaignNotFound | CampaignNotSending | OrganizationSuspended,
@@ -631,7 +656,8 @@ export class Campaigns extends Context.Service<
       scheduleWarmupSlice?: (
         expectedDay: number,
         at: DateTime.Utc
-      ) => Effect.Effect<void>
+      ) => Effect.Effect<void>,
+      scheduleAbEvaluation?: (at: DateTime.Utc) => Effect.Effect<void>
     ) => Effect.Effect<
       {
         readonly completed?: CompletedCampaignSummary | undefined;
@@ -678,6 +704,38 @@ export class Campaigns extends Context.Service<
       dispatchWindowSize?: number
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
+     * Evaluates an A/B test Campaign after its wait window if it is still
+     * `sending` with no winner selected and matching `evaluateAt`, picking the
+     * winning variant by Verified Human CTR and enqueuing holdout batches.
+     */
+    readonly evaluateAbTest?: (
+      id: CampaignId,
+      evaluateAt: DateTime.Utc,
+      enqueueHoldoutBatches: (
+        batches: readonly number[]
+      ) => Effect.Effect<void>,
+      dispatchWindowSize?: number
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Manually locks `variantId` as the immutable winning variant for a sending
+     * A/B test Campaign and enqueues its holdout (and any remaining) batches.
+     */
+    readonly pickAbWinner?: (
+      id: CampaignId,
+      variantId: AbVariantId,
+      enqueueBatches: (batches: readonly number[]) => Effect.Effect<void>,
+      dispatchWindowSize?: number
+    ) => Effect.Effect<
+      Campaign,
+      | CampaignNotFound
+      | CampaignNotSending
+      | CampaignNotAbTest
+      | CampaignAbWinnerAlreadySelected
+      | CampaignAbVariantNotFound
+      | OrganizationSuspended,
+      CurrentOrganization
+    >;
+    /**
      * Prunes per-recipient delivery rows in `campaign_recipients` belonging to
      * terminal (`sent` or `cancelled`) Campaigns finished strictly before
      * `before`, in bounded `FOR UPDATE SKIP LOCKED` chunks across all
@@ -705,7 +763,10 @@ const mapMissedScheduleReason = (reason: MissedScheduleReason) => {
     return "provider_deleted" as const;
   }
 
-  if (reason === "no-subscribed-contacts") {
+  if (
+    reason === "no-subscribed-contacts" ||
+    reason === "ab-test-audience-too-small"
+  ) {
     return "no_recipients" as const;
   }
 
@@ -793,12 +854,20 @@ const requireCampaignDeliveryReady = (
 const requireCampaignReadyToSend = (
   campaign: Pick<
     Campaign,
-    "from" | "listIds" | "segmentIds" | "trackClicks" | "trackOpens"
+    "abTest" | "from" | "listIds" | "segmentIds" | "trackClicks" | "trackOpens"
   >
 ) =>
   Effect.gen(function* checkCampaignReadyToSend() {
     if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
       return yield* new CampaignAudienceRequired();
+    }
+
+    if (
+      campaign.abTest !== null &&
+      campaign.abTest.winningMetric === "verified_human_ctr" &&
+      !campaign.trackClicks
+    ) {
+      return yield* new AbTestClickTrackingRequired();
     }
 
     return yield* requireCampaignDeliveryReady(campaign);
@@ -908,41 +977,295 @@ const prepareVisualCampaignDraft = (
     } satisfies typeof CampaignDraft.Type;
   });
 
-const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
-  Effect.gen(function* normalizeCampaignDraft() {
-    const format = draft.format ?? "html";
-    const utmConfig = normalizeUtmConfig(draft.utmConfig);
+const prepareVisualAbVariant = (
+  variant: NonNullable<typeof CampaignDraft.Type.abTest>["variants"][number]
+) =>
+  Effect.gen(function* normalizeVisualVariant() {
+    if (variant.document === undefined || variant.document === null) {
+      return yield* new InvalidTemplateContent({
+        detail: "Visual campaigns require a Mailquilt editor document.",
+      });
+    }
+
+    const loaded = loadBlocksDocument(variant.document);
+
+    if (!loaded.ok) {
+      return yield* new InvalidTemplateContent({
+        detail: `Invalid Mailquilt editor document: ${loaded.reason}`,
+      });
+    }
+
+    const decoded = decodeCampaignDocument(loaded.document);
+
+    if (Option.isNone(decoded)) {
+      return yield* new InvalidTemplateContent({
+        detail: "Invalid Mailquilt editor document.",
+      });
+    }
+
+    const document: TemplateDocumentValue = decoded.value;
+    const html = variant.html ?? "";
+
+    if (html === "") {
+      return yield* new InvalidTemplateContent({
+        detail: "Rendered email HTML cannot be empty.",
+      });
+    }
+
+    if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: "The HTML is too large to save. Keep it under 256 KB.",
+      });
+    }
+
+    if (
+      templateDocumentBytes(document) + campaignHtmlBytes(html) >
+      MAX_TEMPLATE_CONTENT_BYTES
+    ) {
+      return yield* new InvalidTemplateContent({
+        detail:
+          "The visual campaign content is too large to save. Keep the combined document and HTML under 900 KB.",
+      });
+    }
+
+    return {
+      document,
+      format: "visual" as const,
+      html,
+      id: variant.id,
+      markdown: null,
+      preheader: variant.preheader ?? null,
+      subject: variant.subject,
+    };
+  });
+
+const prepareContentAbVariant = <R>(
+  variant: NonNullable<typeof CampaignDraft.Type.abTest>["variants"][number],
+  getBrand: Effect.Effect<CampaignBrandKitState, never, R>
+) =>
+  Effect.gen(function* normalizeContentVariant() {
+    const format = variant.format ?? "html";
 
     if (format === "visual") {
-      return yield* prepareVisualCampaignDraft(draft, utmConfig);
+      return yield* prepareVisualAbVariant(variant);
     }
 
     if (
       format === "markdown" &&
-      draft.markdown !== null &&
-      draft.markdown !== undefined
+      variant.markdown !== undefined &&
+      variant.markdown !== null
     ) {
-      const brand = yield* loadOptionalCampaignBrandKit;
+      const brand = yield* getBrand;
 
       const html = yield* ensureCampaignHtmlWithinLimit(
-        renderMarkdownEmailHtml(draft.markdown, {
+        renderMarkdownEmailHtml(variant.markdown, {
           brandKit: brand.brandKit,
           organizationName: brand.name,
         })
       );
 
       return {
-        ...draft,
         document: null,
         format: "markdown" as const,
         html,
-        markdown: draft.markdown,
+        id: variant.id,
+        markdown: variant.markdown,
+        preheader: variant.preheader ?? null,
+        subject: variant.subject,
+      };
+    }
+
+    const html = variant.html ?? "";
+
+    if (html === "") {
+      return yield* new InvalidTemplateContent({
+        detail: "Rendered email HTML cannot be empty.",
+      });
+    }
+
+    if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: "The HTML is too large to save. Keep it under 256 KB.",
+      });
+    }
+
+    return {
+      document: null,
+      format: "html" as const,
+      html,
+      id: variant.id,
+      markdown: null,
+      preheader: variant.preheader ?? null,
+      subject: variant.subject,
+    };
+  });
+
+const prepareAbTestDraft = <R>(
+  draft: typeof CampaignDraft.Type,
+  brandLoader: Effect.Effect<CampaignBrandKitState, never, R>
+) =>
+  Effect.gen(function* normalizeAbTest() {
+    if (draft.abTest === undefined || draft.abTest === null) {
+      return {
+        abTest: draft.abTest,
+        topContent: null,
+        topPreheader: undefined,
+        topSubject: undefined,
+      };
+    }
+
+    const input = draft.abTest;
+    const samplePercent = input.samplePercent ?? AB_TEST_DEFAULT_SAMPLE_PERCENT;
+
+    const evaluationWindowHours =
+      input.evaluationWindowHours ?? AB_TEST_DEFAULT_EVALUATION_HOURS;
+
+    const winningMetric = input.winningMetric ?? "verified_human_ctr";
+
+    if (input.axis === "subject_preheader") {
+      const variants = input.variants.map((variant) => ({
+        id: variant.id,
+        preheader: variant.preheader ?? null,
+        subject: variant.subject,
+      }));
+
+      const [variantA] = variants;
+
+      return {
+        abTest: {
+          axis: "subject_preheader" as const,
+          evaluationWindowHours,
+          samplePercent,
+          variants,
+          winningMetric,
+        },
+        topContent: null,
+        topPreheader: variantA?.preheader ?? null,
+        topSubject: variantA?.subject,
+      };
+    }
+
+    let cachedBrand: CampaignBrandKitState | undefined;
+
+    const getBrand = Effect.gen(function* loadOnce() {
+      if (cachedBrand === undefined) {
+        cachedBrand = yield* brandLoader;
+      }
+
+      return cachedBrand;
+    });
+
+    const preparedVariants: {
+      readonly document: TemplateDocumentValue | null;
+      readonly format: "visual" | "html" | "markdown";
+      readonly html: string;
+      readonly id: AbVariantId;
+      readonly markdown: string | null;
+      readonly preheader: string | null;
+      readonly subject: string;
+    }[] = [];
+
+    for (const variant of input.variants) {
+      preparedVariants.push(yield* prepareContentAbVariant(variant, getBrand));
+    }
+
+    const [variantA] = preparedVariants;
+
+    return {
+      abTest: {
+        axis: "content" as const,
+        evaluationWindowHours,
+        samplePercent,
+        variants: preparedVariants,
+        winningMetric,
+      },
+      topContent:
+        variantA === undefined
+          ? null
+          : {
+              document: variantA.document,
+              format: variantA.format,
+              html: variantA.html,
+              markdown: variantA.markdown,
+            },
+      topPreheader: variantA?.preheader ?? null,
+      topSubject: variantA?.subject,
+    };
+  });
+
+const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
+  Effect.gen(function* normalizeCampaignDraft() {
+    const abPrepared = yield* prepareAbTestDraft(
+      draft,
+      loadOptionalCampaignBrandKit
+    );
+
+    const utmConfig = normalizeUtmConfig(draft.utmConfig);
+
+    if (abPrepared.topContent !== null) {
+      const result: typeof CampaignDraft.Type = {
+        ...draft,
+        document: abPrepared.topContent.document,
+        format: abPrepared.topContent.format,
+        html: abPrepared.topContent.html,
+        markdown: abPrepared.topContent.markdown,
+        preheader: abPrepared.topPreheader,
+        subject: abPrepared.topSubject ?? draft.subject,
+        utmConfig,
+      };
+
+      if (abPrepared.abTest !== undefined) {
+        return { ...result, abTest: abPrepared.abTest };
+      }
+
+      return result;
+    }
+
+    const format = draft.format ?? "html";
+
+    let syncedDraft: typeof CampaignDraft.Type = {
+      ...draft,
+      subject: abPrepared.topSubject ?? draft.subject,
+    };
+
+    if (abPrepared.abTest !== undefined) {
+      syncedDraft = { ...syncedDraft, abTest: abPrepared.abTest };
+    }
+
+    if (abPrepared.topPreheader !== undefined) {
+      syncedDraft = { ...syncedDraft, preheader: abPrepared.topPreheader };
+    }
+
+    if (format === "visual") {
+      return yield* prepareVisualCampaignDraft(syncedDraft, utmConfig);
+    }
+
+    if (
+      format === "markdown" &&
+      syncedDraft.markdown !== null &&
+      syncedDraft.markdown !== undefined
+    ) {
+      const brand = yield* loadOptionalCampaignBrandKit;
+
+      const html = yield* ensureCampaignHtmlWithinLimit(
+        renderMarkdownEmailHtml(syncedDraft.markdown, {
+          brandKit: brand.brandKit,
+          organizationName: brand.name,
+        })
+      );
+
+      return {
+        ...syncedDraft,
+        document: null,
+        format: "markdown" as const,
+        html,
+        markdown: syncedDraft.markdown,
         utmConfig,
       } satisfies typeof CampaignDraft.Type;
     }
 
     return {
-      ...draft,
+      ...syncedDraft,
       document: null,
       format: "html" as const,
       markdown: null,
@@ -1159,12 +1482,43 @@ const renderPreviewParts = (
   };
 };
 
+const resolveCampaignVariantContent = (
+  campaign: Pick<Campaign, "abTest" | "html" | "preheader" | "subject">,
+  variantId: AbVariantId | undefined
+) => {
+  if (variantId === undefined || campaign.abTest === null) {
+    return {
+      html: campaign.html,
+      preheader: campaign.preheader,
+      subject: campaign.subject,
+    };
+  }
+
+  const found = campaign.abTest.variants.find(
+    (variant) => variant.id === variantId
+  );
+
+  if (found === undefined) {
+    return {
+      html: campaign.html,
+      preheader: campaign.preheader,
+      subject: campaign.subject,
+    };
+  }
+
+  return {
+    html: found.html ?? campaign.html,
+    preheader: found.preheader,
+    subject: found.subject,
+  };
+};
+
 const resolvePreviewHtml = (
   request: {
     readonly html?: string | undefined;
     readonly markdown?: string | null | undefined;
   },
-  campaign: Pick<Campaign, "html">,
+  fallbackHtml: string,
   organization: {
     readonly brandKit: BrandKit | null;
     readonly name: string;
@@ -1183,7 +1537,7 @@ const resolvePreviewHtml = (
     );
   }
 
-  return Effect.succeed(campaign.html);
+  return Effect.succeed(fallbackHtml);
 };
 
 /**
@@ -1208,10 +1562,17 @@ export const previewCampaign = (
       PREVIEW_DEFAULT_EMAIL
     );
 
+    const variantBase = resolveCampaignVariantContent(
+      campaign,
+      request.variantId
+    );
+
     const rendered = renderPreviewParts(
-      request.subject ?? campaign.subject,
-      request.preheader === undefined ? campaign.preheader : request.preheader,
-      yield* resolvePreviewHtml(request, campaign, organization),
+      request.subject ?? variantBase.subject,
+      request.preheader === undefined
+        ? variantBase.preheader
+        : request.preheader,
+      yield* resolvePreviewHtml(request, variantBase.html, organization),
       context,
       organization,
       campaign.utmConfig
@@ -1237,7 +1598,16 @@ export const preflightCampaign = (
     const campaign = yield* campaigns.get(id);
     const organization = yield* organizations.current;
 
-    const html = yield* resolvePreviewHtml(request, campaign, organization);
+    const variantBase = resolveCampaignVariantContent(
+      campaign,
+      request.variantId
+    );
+
+    const html = yield* resolvePreviewHtml(
+      request,
+      variantBase.html,
+      organization
+    );
 
     const addressLine =
       organization.postalAddress === null
@@ -1252,12 +1622,12 @@ export const preflightCampaign = (
       locale: organization.recipientLocale,
       preheader:
         request.preheader === undefined
-          ? campaign.preheader
+          ? variantBase.preheader
           : request.preheader,
       publicPagesOrigin: Option.isSome(publicPages)
         ? publicPages.value.origin
         : null,
-      subject: request.subject ?? campaign.subject,
+      subject: request.subject ?? variantBase.subject,
       trackClicks: request.trackClicks ?? campaign.trackClicks,
       trackingDomain:
         organization.trackingDomainVerifiedAt === null
@@ -1308,10 +1678,17 @@ export const sendCampaignTest = (
 
     const organization = yield* organizations.current;
 
+    const variantBase = resolveCampaignVariantContent(
+      campaign,
+      request.variantId
+    );
+
     const rendered = renderPreviewParts(
-      request.subject ?? campaign.subject,
-      request.preheader === undefined ? campaign.preheader : request.preheader,
-      yield* resolvePreviewHtml(request, campaign, organization),
+      request.subject ?? variantBase.subject,
+      request.preheader === undefined
+        ? variantBase.preheader
+        : request.preheader,
+      yield* resolvePreviewHtml(request, variantBase.html, organization),
       context,
       organization,
       campaign.utmConfig
@@ -1686,6 +2063,17 @@ export const resumeCampaign = (id: CampaignId) =>
         return DateTime.isGreaterThan(at, now)
           ? scheduler.schedule(message, at)
           : queue.enqueue([message]);
+      },
+      (at) => {
+        const message = new EvaluateCampaignAbTest({
+          campaignId: id,
+          evaluateAt: at,
+          organizationId: organization.id,
+        });
+
+        return DateTime.isGreaterThan(at, now)
+          ? scheduler.schedule(message, at)
+          : queue.enqueue([message]);
       }
     );
 
@@ -1712,6 +2100,35 @@ export const cancelCampaign = (id: CampaignId) =>
     });
 
     return cancelled;
+  });
+
+/** Manually locks the winning variant of a running A/B Campaign and releases holdout dispatch. */
+export const pickCampaignAbWinner = (
+  id: CampaignId,
+  input: typeof PickAbWinnerInput.Type
+) =>
+  Effect.gen(function* pickOrganizationCampaignAbWinner() {
+    yield* requireOrganizationNotSuspended;
+    const campaigns = yield* Campaigns;
+
+    if (campaigns.pickAbWinner === undefined) {
+      return yield* Effect.die(
+        new Error("Campaigns.pickAbWinner port is not implemented")
+      );
+    }
+
+    const queue = yield* Queue;
+    const organization = yield* CurrentOrganization;
+    const lane = yield* resolveCampaignDispatchLane(organization.id);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    return yield* campaigns.pickAbWinner(
+      id,
+      input.variantId,
+      (batches) =>
+        queue.enqueue(batchMessages(organization.id, id, batches, lane)),
+      dispatchWindowSize
+    );
   });
 
 const startScheduledCampaign = (message: StartScheduledCampaign) =>
@@ -1769,6 +2186,8 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       ).pipe(
         Effect.map(Option.some),
         Effect.catchTags({
+          AbTestClickTrackingRequired: () =>
+            missed("tracking-domain-required")().pipe(Effect.as(Option.none())),
           CampaignAudienceRequired: () =>
             missed("no-subscribed-contacts")().pipe(Effect.as(Option.none())),
           CampaignSenderRequired: () =>
@@ -1819,6 +2238,14 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
         .pipe(
           Effect.map((started) => ({ _tag: "started" as const, started })),
           Effect.catchTags({
+            AbTestAudienceTooSmall: () =>
+              missed("ab-test-audience-too-small")().pipe(
+                Effect.as({ _tag: "done" as const })
+              ),
+            AbTestClickTrackingRequired: () =>
+              missed("tracking-domain-required")().pipe(
+                Effect.as({ _tag: "done" as const })
+              ),
             CampaignAudienceRequired: () =>
               missed("no-subscribed-contacts")().pipe(
                 Effect.as({ _tag: "done" as const })
@@ -2007,6 +2434,7 @@ const partitionChunkClaims = (
     deliverables.push({
       index,
       recipient: {
+        abVariantId: recipient.abVariantId,
         contactId: recipient.contactId,
         email: recipient.email,
         fields: recipient.fields,
@@ -2167,6 +2595,15 @@ const settleCampaignBatchWithRefill = (
             sliceAt: at,
           }),
           at
+        ),
+      (at) =>
+        scheduler.schedule(
+          new EvaluateCampaignAbTest({
+            campaignId: message.campaignId,
+            evaluateAt: at,
+            organizationId: message.organizationId,
+          }),
+          at
         )
     );
 
@@ -2220,6 +2657,56 @@ const compileBatchTemplate = (
     trackingDomain: batch.trackingDomain,
     trackOpens: batch.trackOpens,
     utmConfig: batch.utmConfig ?? null,
+  });
+
+const compileBatchVariantTemplates = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId,
+  canTrack: boolean,
+  batch: CampaignBatch
+) =>
+  Effect.gen(function* compileVariants() {
+    const compiled = new Map<
+      AbVariantId,
+      Effect.Success<ReturnType<typeof compileCampaignTemplate>>
+    >();
+
+    if (batch.abVariants === undefined || batch.abVariants.size === 0) {
+      return compiled;
+    }
+
+    const neededVariants = new Set<AbVariantId>();
+
+    for (const recipient of batch.recipients) {
+      if (
+        recipient.abVariantId !== undefined &&
+        recipient.abVariantId !== null
+      ) {
+        neededVariants.add(recipient.abVariantId);
+      }
+    }
+
+    for (const variantId of neededVariants) {
+      const variantContent = batch.abVariants.get(variantId);
+
+      if (variantContent !== undefined) {
+        const variantTemplate = yield* compileCampaignTemplate({
+          cacheKey: `campaign:${organizationId}:${campaignId}:${variantId}`,
+          canTrack,
+          html: variantContent.html,
+          preheader: variantContent.preheader,
+          subject: variantContent.subject,
+          trackClicks: batch.trackClicks,
+          trackingDomain: batch.trackingDomain,
+          trackOpens: batch.trackOpens,
+          utmConfig: batch.utmConfig ?? null,
+        });
+
+        compiled.set(variantId, variantTemplate);
+      }
+    }
+
+    return compiled;
   });
 
 const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
@@ -2279,6 +2766,13 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const canTrack = canTrackBatch(hosted, batch);
 
     const compiledTemplate = yield* compileBatchTemplate(
+      message.organizationId,
+      message.campaignId,
+      canTrack,
+      batch
+    );
+
+    const compiledVariantTemplates = yield* compileBatchVariantTemplates(
       message.organizationId,
       message.campaignId,
       canTrack,
@@ -2424,18 +2918,27 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           organizationId: message.organizationId,
         });
 
-        const rendered = yield* renderCompiledCampaignEmail(compiledTemplate, {
-          addressLine,
-          campaignId: message.campaignId,
-          contactId: recipient.contactId,
-          email: recipient.email,
-          fields: recipient.fields,
-          legalFooter: batch.legalFooter,
-          locale: batch.recipientLocale,
-          organizationId: message.organizationId,
-          preferencesUrl: preferences,
-          unsubscribeUrl: unsubscribe,
-        });
+        const templateForRecipient =
+          recipient.abVariantId !== undefined && recipient.abVariantId !== null
+            ? (compiledVariantTemplates.get(recipient.abVariantId) ??
+              compiledTemplate)
+            : compiledTemplate;
+
+        const rendered = yield* renderCompiledCampaignEmail(
+          templateForRecipient,
+          {
+            addressLine,
+            campaignId: message.campaignId,
+            contactId: recipient.contactId,
+            email: recipient.email,
+            fields: recipient.fields,
+            legalFooter: batch.legalFooter,
+            locale: batch.recipientLocale,
+            organizationId: message.organizationId,
+            preferencesUrl: preferences,
+            unsubscribeUrl: unsubscribe,
+          }
+        );
 
         const baseHeaders = marketingHeaders({
           displayName: batch.listIdName ?? batch.organizationName,
@@ -3269,6 +3772,57 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
     }
   }).pipe(asQueuedFor(message));
 
+const evaluateCampaignAbTest = (message: EvaluateCampaignAbTest) =>
+  Effect.gen(function* evaluateAbTest() {
+    const organizations = yield* Organizations;
+    const campaigns = yield* Campaigns;
+
+    const blockedByOrgState =
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly);
+
+    const withinVolumeLimit = blockedByOrgState
+      ? false
+      : yield* requireCampaignVolumeAvailable.pipe(
+          Effect.as(true),
+          Effect.catchTag("PlanVolumeLimitReached", () => Effect.succeed(false))
+        );
+
+    if (blockedByOrgState || !withinVolumeLimit) {
+      yield* campaigns.pause(message.campaignId).pipe(
+        Effect.catchTags({
+          CampaignNotFound: () => Effect.void,
+          CampaignNotSending: () => Effect.void,
+        })
+      );
+
+      return;
+    }
+
+    if (campaigns.evaluateAbTest === undefined) {
+      return;
+    }
+
+    const queue = yield* Queue;
+    const lane = yield* resolveCampaignDispatchLane(message.organizationId);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    yield* campaigns.evaluateAbTest(
+      message.campaignId,
+      message.evaluateAt,
+      (batches) =>
+        queue.enqueue(
+          batchMessages(
+            message.organizationId,
+            message.campaignId,
+            batches,
+            lane
+          )
+        ),
+      dispatchWindowSize
+    );
+  }).pipe(asQueuedFor(message));
+
 const advanceCampaignWarmup = (message: AdvanceCampaignWarmup) =>
   Effect.gen(function* advanceWarmup() {
     const organizations = yield* Organizations;
@@ -3360,6 +3914,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "DeliverOutboundWebhook") {
       return yield* deliverOutboundWebhook(message, attempt);
+    }
+
+    if (message._tag === "EvaluateCampaignAbTest") {
+      return yield* evaluateCampaignAbTest(message);
     }
 
     if (message._tag === "EvaluateCampaignSample") {

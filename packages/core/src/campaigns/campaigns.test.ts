@@ -148,6 +148,8 @@ const makeCampaign = (
   overrides?: { fromEmail?: string; schedule?: Campaign["schedule"] }
 ) =>
   new Campaign({
+    abState: null,
+    abTest: null,
     createdAt: CREATED_AT,
     document: null,
     excludedListIds: [],

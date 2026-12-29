@@ -148,6 +148,7 @@ export {
   handleQueueMessage,
   listCampaigns,
   pauseCampaign,
+  pickCampaignAbWinner,
   preflightCampaign,
   previewCampaign,
   pruneExpiredCampaignRecipients,
@@ -161,6 +162,7 @@ export {
 } from "./campaigns/campaigns.ts";
 
 export type {
+  CampaignBatchVariantContent,
   CampaignDeliveryIssueFilter,
   CampaignFilter,
   CheckedCampaignSend,
@@ -322,6 +324,7 @@ export { PollSmtpBounceMailbox } from "./providers/smtp/poll-smtp-bounce-mailbox
 
 export {
   AdvanceCampaignWarmup,
+  EvaluateCampaignAbTest,
   EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,

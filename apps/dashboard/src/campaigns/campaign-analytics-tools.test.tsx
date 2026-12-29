@@ -68,6 +68,7 @@ const CONTACT_PAGE = {
 };
 
 const HEALTHY_REPORT = {
+  abTest: null,
   botClicks: 48,
   bounced: 14,
   clicked: 412,
@@ -162,6 +163,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       ),
       http.get(REPORT, () =>
         HttpResponse.json({
+          abTest: null,
           botClicks: 0,
           bounced: 5,
           clicked: 0,
@@ -217,6 +219,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       ),
       http.get(REPORT, () =>
         HttpResponse.json({
+          abTest: null,
           botClicks: 18,
           bounced: 3,
           clicked: 120,
@@ -941,6 +944,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       ),
       http.get(REPORT, () =>
         HttpResponse.json({
+          abTest: null,
           botClicks: 0,
           bounced: 10,
           clicked: 0,

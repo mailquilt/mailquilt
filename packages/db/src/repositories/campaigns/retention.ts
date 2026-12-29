@@ -3,11 +3,15 @@ import {
   CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE,
   CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS,
 } from "@repo/core";
+import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect } from "effect";
 
-import { requirePositiveInteger } from "./shared.ts";
+import {
+  requirePositiveInteger,
+  snapshotAbSummaryForCampaign,
+} from "./shared.ts";
 
 const EXPIRED_CAMPAIGN_WINDOW_SIZE = 500;
 
@@ -23,7 +27,9 @@ interface ExpiredCampaignCursor {
 }
 
 interface ExpiredCampaignRow {
+  readonly ab_summary_missing: boolean;
   readonly id: string;
+  readonly organization_id: string;
   readonly terminal_at: string;
 }
 
@@ -47,6 +53,8 @@ const findExpiredTerminalCampaignWindow = (
     .execute<ExpiredCampaignRow>(sql`
       select
         c.id,
+        c.organization_id,
+        (c.ab_test_json is not null and c.ab_summary_json is null) as ab_summary_missing,
         coalesce(c.sent_at, c.updated_at)::text as terminal_at
       from campaigns as c
       where c.status in ('sent', 'cancelled')
@@ -128,6 +136,22 @@ const deleteExpiredRecipientChunk = (
     );
 };
 
+const snapshotMissingAbSummaries = (
+  db: EffectPgDatabase,
+  campaignRows: readonly ExpiredCampaignRow[]
+) =>
+  Effect.gen(function* persistWindowAbSummaries() {
+    for (const row of campaignRows) {
+      if (row.ab_summary_missing) {
+        yield* snapshotAbSummaryForCampaign(
+          db,
+          OrganizationIdSchema.make(row.organization_id),
+          CampaignIdSchema.make(row.id)
+        );
+      }
+    }
+  });
+
 export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
   ({
     pruneExpiredRecipients: (
@@ -162,6 +186,8 @@ export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
           if (campaignRows.length === 0) {
             return { deleted: totalDeleted, reachedLimit: false };
           }
+
+          yield* snapshotMissingAbSummaries(db, campaignRows);
 
           const windowCampaignIds = campaignRows.map((row) => row.id);
           const lastWindowRow = campaignRows.at(-1);

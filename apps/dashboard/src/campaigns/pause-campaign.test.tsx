@@ -266,6 +266,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
         reportCalls += 1;
 
         return HttpResponse.json({
+          abTest: null,
           botClicks: 0,
           bounced: reportCalls === 1 ? 0 : 1,
           clicked: 0,
@@ -326,6 +327,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
         reportCalls += 1;
 
         return HttpResponse.json({
+          abTest: null,
           botClicks: 0,
           bounced: 0,
           clicked: 0,
@@ -378,6 +380,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
         reportCalls += 1;
 
         return HttpResponse.json({
+          abTest: null,
           botClicks: 0,
           bounced: 0,
           clicked: 0,

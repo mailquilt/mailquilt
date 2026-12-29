@@ -26,6 +26,7 @@ const CONTACT_C = "cnt_01h455vb4pex5vsknk084sn02c";
 
 const makeReport = (overrides?: Partial<typeof CampaignReport.Type>) =>
   Schema.decodeUnknownSync(CampaignReport)({
+    abTest: null,
     botClicks: 0,
     bounced: 0,
     clicked: 0,

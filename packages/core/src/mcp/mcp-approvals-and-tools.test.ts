@@ -156,6 +156,8 @@ const makeCampaign = (overrides?: Partial<Campaign>) =>
     warmupDaySentCount: 0,
     warmupNextSliceAt: null,
     warmupRamp: null,
+    abState: null,
+    abTest: null,
     ...overrides,
   }) satisfies Campaign;
 
@@ -686,6 +688,7 @@ describe("MCP contacts:read scope enforcement", () => {
             get: () => Effect.succeed(makeCampaign({ status: "sent" })),
             report: () =>
               Effect.succeed({
+                abTest: null,
                 botClicks: 0,
                 bounced: 0,
                 clicked: 0,
@@ -898,17 +901,53 @@ describe("MCP draft validation and field preservation", () => {
   );
 
   it.effect(
-    "preserves replyTo when updating a draft campaign via draft_campaign_or_template",
+    "preserves replyTo and synchronizes Variant A on A/B drafts when updating via draft_campaign_or_template",
     () =>
-      Effect.gen(function* testPreserveReplyTo() {
+      Effect.gen(function* testPreserveReplyToAndAbTest() {
         let savedReplyTo: string | undefined;
+        let savedAbTest: unknown;
+
+        const abFixture = {
+          axis: "subject_preheader" as const,
+          evaluationWindowHours: 4,
+          samplePercent: 20,
+          variants: [
+            {
+              document: null,
+              format: null,
+              html: null,
+              id: "A" as const,
+              markdown: null,
+              preheader: "Old A",
+              subject: "Old A",
+            },
+            {
+              document: null,
+              format: null,
+              html: null,
+              id: "B" as const,
+              markdown: null,
+              preheader: "Keep B",
+              subject: "Keep B",
+            },
+          ],
+          winningMetric: "verified_human_ctr" as const,
+        };
 
         const layer = Layer.mock(Campaigns, {
           get: () =>
-            Effect.succeed(makeCampaign({ replyTo: "replies@alpha.example" })),
+            Effect.succeed(
+              makeCampaign({
+                abTest: abFixture,
+                preheader: "Old A",
+                replyTo: "replies@alpha.example",
+                trackClicks: true,
+              })
+            ),
           update: (_id, draft) =>
             Effect.sync(() => {
               savedReplyTo = draft.replyTo;
+              savedAbTest = draft.abTest;
 
               return makeCampaign({
                 replyTo: draft.replyTo ?? null,
@@ -922,6 +961,7 @@ describe("MCP draft validation and field preservation", () => {
           "draft_campaign_or_template",
           {
             campaignId: CAMPAIGN_ID,
+            preheader: "Updated A",
             resourceType: "campaign",
             subject: "Updated subject",
           }
@@ -929,6 +969,16 @@ describe("MCP draft validation and field preservation", () => {
 
         assert.strictEqual(isErrorResult(res), false);
         assert.strictEqual(savedReplyTo, "replies@alpha.example");
+        assert.deepStrictEqual(savedAbTest, {
+          axis: "subject_preheader",
+          evaluationWindowHours: 4,
+          samplePercent: 20,
+          variants: [
+            { id: "A", preheader: "Updated A", subject: "Updated subject" },
+            { id: "B", preheader: "Keep B", subject: "Keep B" },
+          ],
+          winningMetric: "verified_human_ctr",
+        });
       })
   );
 

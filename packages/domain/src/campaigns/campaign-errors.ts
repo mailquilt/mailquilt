@@ -54,3 +54,36 @@ export class ScheduleInPast extends Schema.TaggedError<ScheduleInPast>()(
   "ScheduleInPast",
   {}
 ) {}
+
+/** An A/B test Campaign's resolved audience is smaller than the minimum required for test + holdout. */
+export class AbTestAudienceTooSmall extends Schema.TaggedError<AbTestAudienceTooSmall>()(
+  "AbTestAudienceTooSmall",
+  {
+    actualRecipients: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    minimumRecipients: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  }
+) {}
+
+/** Sending or scheduling an A/B Campaign with `winningMetric: "verified_human_ctr"` requires `trackClicks: true`. */
+export class AbTestClickTrackingRequired extends Schema.TaggedError<AbTestClickTrackingRequired>()(
+  "AbTestClickTrackingRequired",
+  {}
+) {}
+
+/** Picking an A/B winner requires a Campaign configured with an A/B test. */
+export class CampaignNotAbTest extends Schema.TaggedError<CampaignNotAbTest>()(
+  "CampaignNotAbTest",
+  {}
+) {}
+
+/** The A/B Campaign already locked its winning variant and cannot change it. */
+export class CampaignAbWinnerAlreadySelected extends Schema.TaggedError<CampaignAbWinnerAlreadySelected>()(
+  "CampaignAbWinnerAlreadySelected",
+  {}
+) {}
+
+/** The requested variant ID is not configured on this A/B Campaign. */
+export class CampaignAbVariantNotFound extends Schema.TaggedError<CampaignAbVariantNotFound>()(
+  "CampaignAbVariantNotFound",
+  {}
+) {}

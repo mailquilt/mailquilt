@@ -1,14 +1,17 @@
 import { Banner, Button, Input } from "@cloudflare/kumo";
 import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
+  computeAbTestSplit,
   isFeedbackCapableConnection,
   MailAddress,
+  minimumRecipientsForAbTest,
   RateLimited,
   SendFailed,
   TEST_EMAIL_LIMIT,
 } from "@repo/domain";
 import type {
   Campaign,
+  CampaignAbTest,
   List,
   Organization,
   OrganizationBilling,
@@ -114,6 +117,36 @@ const reviewDeliveryProblemOf = ({
   }
 };
 
+const abReviewProblemOf = (
+  campaign: Campaign,
+  counted: number | undefined,
+  refusal: SendRefusal | undefined
+) => {
+  if (campaign.abTest === null) {
+    return;
+  }
+
+  const minNeeded = minimumRecipientsForAbTest(
+    campaign.abTest.samplePercent,
+    campaign.abTest.variants.length
+  );
+
+  if (
+    refusal === "ab-too-small" ||
+    (counted !== undefined && counted < minNeeded)
+  ) {
+    return "ab-too-small" satisfies Problem;
+  }
+
+  if (
+    refusal === "ab-clicks-required" ||
+    (campaign.abTest.winningMetric === "verified_human_ctr" &&
+      !campaign.trackClicks)
+  ) {
+    return "ab-clicks-required" satisfies Problem;
+  }
+};
+
 const reviewProblemOf = ({
   campaign,
   connection,
@@ -166,6 +199,12 @@ const reviewProblemOf = ({
 
   if (counted === 0 || refusal === "nobody") {
     return "nobody" satisfies Problem;
+  }
+
+  const abProblem = abReviewProblemOf(campaign, counted, refusal);
+
+  if (abProblem !== undefined) {
+    return abProblem;
   }
 
   if (
@@ -451,6 +490,113 @@ const InlineTestSend = ({
   );
 };
 
+const AbTestReviewSummaryRows = ({
+  ab,
+  counted,
+}: {
+  readonly ab: CampaignAbTest;
+  readonly counted: number | undefined;
+}) => {
+  const windowText = `${ab.evaluationWindowHours} ${ab.evaluationWindowHours === 1 ? "hour" : "hours"}`;
+
+  let splitLabel = `${Math.round(ab.samplePercent / 2)}% Variant A, ${Math.round(ab.samplePercent / 2)}% Variant B, ${100 - ab.samplePercent}% holdout sent after ${windowText}`;
+
+  if (counted !== undefined) {
+    const split = computeAbTestSplit(
+      counted,
+      ab.samplePercent,
+      ab.variants.length
+    );
+
+    if (split.valid) {
+      splitLabel = `${formatCount(split.perVariant)} Variant A, ${formatCount(split.perVariant)} Variant B, ${formatCount(split.holdoutCount)} holdout sent after ${windowText}`;
+    }
+  }
+
+  return (
+    <>
+      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+        <dt className="text-kumo-subtle">A/B test</dt>
+        <dd className="break-words text-kumo-strong">
+          {ab.axis === "subject_preheader"
+            ? "Subject & preheader (Variant A vs. Variant B)"
+            : "Email content (Variant A vs. Variant B)"}
+        </dd>
+      </div>
+      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+        <dt className="text-kumo-subtle">Split plan</dt>
+        <dd className="break-words text-kumo-strong tabular-nums">
+          {splitLabel}
+        </dd>
+      </div>
+      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+        <dt className="text-kumo-subtle">Winner rule</dt>
+        <dd className="break-words text-kumo-strong">
+          {ab.winningMetric === "verified_human_ctr"
+            ? "Verified human clicks (automatic)"
+            : "Manual winner selection"}
+        </dd>
+      </div>
+    </>
+  );
+};
+
+const ReviewSummaryList = ({
+  audienceSummary,
+  campaign,
+  connection,
+  counted,
+  deliveryParts,
+  fromSummary,
+  sizeSummary,
+}: {
+  readonly audienceSummary: string;
+  readonly campaign: Campaign;
+  readonly connection: ProviderConnection | undefined;
+  readonly counted: number | undefined;
+  readonly deliveryParts: readonly string[];
+  readonly fromSummary: string;
+  readonly sizeSummary: string;
+}) => (
+  <dl className="divide-y divide-kumo-hairline text-sm">
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 first:pt-0 max-sm:grid-cols-1 max-sm:gap-0.5">
+      <dt className="text-kumo-subtle">Subject</dt>
+      <dd className="font-medium break-words text-kumo-strong">
+        {campaign.subject}
+      </dd>
+    </div>
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+      <dt className="text-kumo-subtle">From</dt>
+      <dd className="break-words text-kumo-strong">{fromSummary}</dd>
+    </div>
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+      <dt className="text-kumo-subtle">Audience</dt>
+      <dd className="break-words text-kumo-strong">{audienceSummary}</dd>
+    </div>
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+      <dt className="text-kumo-subtle">Provider</dt>
+      <dd className="break-words text-kumo-strong">
+        {connection?.name ?? "Not chosen yet"}
+      </dd>
+    </div>
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+      <dt className="text-kumo-subtle">Message size</dt>
+      <dd className="text-kumo-strong tabular-nums">{sizeSummary}</dd>
+    </div>
+    {campaign.abTest === null ? null : (
+      <AbTestReviewSummaryRows ab={campaign.abTest} counted={counted} />
+    )}
+    {deliveryParts.length === 0 ? null : (
+      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+        <dt className="text-kumo-subtle">Delivery</dt>
+        <dd className="break-words text-kumo-strong">
+          {deliveryParts.join(", ")}
+        </dd>
+      </div>
+    )}
+  </dl>
+);
+
 /**
  * Flush-right desktop (`480px`) / swipeable phone bottom sheet (`86dvh`) for
  * reviewing a Campaign draft before sending or scheduling: summary list,
@@ -663,46 +809,15 @@ export const CampaignReviewDrawer = ({
                 />
               ) : (
                 <>
-                  <dl className="divide-y divide-kumo-hairline text-sm">
-                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 first:pt-0 max-sm:grid-cols-1 max-sm:gap-0.5">
-                      <dt className="text-kumo-subtle">Subject</dt>
-                      <dd className="font-medium break-words text-kumo-strong">
-                        {campaign.subject}
-                      </dd>
-                    </div>
-                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
-                      <dt className="text-kumo-subtle">From</dt>
-                      <dd className="break-words text-kumo-strong">
-                        {fromSummary}
-                      </dd>
-                    </div>
-                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
-                      <dt className="text-kumo-subtle">Audience</dt>
-                      <dd className="break-words text-kumo-strong">
-                        {audienceSummary}
-                      </dd>
-                    </div>
-                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
-                      <dt className="text-kumo-subtle">Provider</dt>
-                      <dd className="break-words text-kumo-strong">
-                        {connection?.name ?? "Not chosen yet"}
-                      </dd>
-                    </div>
-                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
-                      <dt className="text-kumo-subtle">Message size</dt>
-                      <dd className="text-kumo-strong tabular-nums">
-                        {sizeSummary}
-                      </dd>
-                    </div>
-                    {deliveryParts.length === 0 ? null : (
-                      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
-                        <dt className="text-kumo-subtle">Delivery</dt>
-                        <dd className="break-words text-kumo-strong">
-                          {deliveryParts.join(", ")}
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
+                  <ReviewSummaryList
+                    audienceSummary={audienceSummary}
+                    campaign={campaign}
+                    connection={connection}
+                    counted={counted}
+                    deliveryParts={deliveryParts}
+                    fromSummary={fromSummary}
+                    sizeSummary={sizeSummary}
+                  />
 
                   {clipEstimate !== null && clipEstimate.status !== "ok" ? (
                     <EmailClipMeter
@@ -765,7 +880,9 @@ export const CampaignReviewDrawer = ({
                 type="button"
                 variant="primary"
               >
-                Send now
+                {campaign?.abTest !== null && campaign?.abTest !== undefined
+                  ? "Start A/B test"
+                  : "Send now"}
               </Button>
             </div>
           </Drawer.Popup>

@@ -251,7 +251,41 @@ export {
 export type { MissedScheduleReason } from "./campaigns/campaign-schedule.ts";
 
 export {
+  AB_TEST_DEFAULT_EVALUATION_HOURS,
+  AB_TEST_DEFAULT_SAMPLE_PERCENT,
+  AbVariantIdSchema,
+  CampaignAbHoldoutReport,
+  CampaignAbReport,
+  CampaignAbState,
+  CampaignAbTest,
+  CampaignAbTestInput,
+  CampaignAbTestSummary,
+  CampaignAbVariantContent,
+  CampaignAbVariantReport,
+  CampaignAbVariantSummary,
+  computeAbTestSplit,
+  computeVerifiedHumanCtr,
+  deriveAbTestPhase,
+  minimumRecipientsForAbTest,
+  PickAbWinnerInput,
+  selectAbTestWinner,
+  StoredAbSummary,
+} from "./campaigns/campaign-ab-test.ts";
+
+export type {
+  AbTestAxis,
+  AbTestWinningMetric,
+  AbVariantId,
+  AbVariantTieBreakStats,
+} from "./campaigns/campaign-ab-test.ts";
+
+export {
+  AbTestAudienceTooSmall,
+  AbTestClickTrackingRequired,
+  CampaignAbVariantNotFound,
+  CampaignAbWinnerAlreadySelected,
   CampaignAudienceRequired,
+  CampaignNotAbTest,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,

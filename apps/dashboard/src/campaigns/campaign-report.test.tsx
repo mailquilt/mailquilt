@@ -30,6 +30,7 @@ const decodedSentCampaign = Schema.decodeUnknownSync(
 const makeReportPayload = (
   overrides: Partial<typeof CampaignReport.Encoded> = {}
 ) => ({
+  abTest: null,
   botClicks: 0,
   bounced: 0,
   clicked: 0,

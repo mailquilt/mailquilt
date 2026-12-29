@@ -1555,6 +1555,17 @@ export const campaigns = pgTable(
     warmupNextSliceAt: timestamp("warmup_next_slice_at", {
       withTimezone: true,
     }),
+    abTestJson: jsonb("ab_test_json"),
+    abVariantContentJson: jsonb("ab_variant_content_json"),
+    abTestCount: integer("ab_test_count").notNull().default(0),
+    abHoldoutCount: integer("ab_holdout_count").notNull().default(0),
+    abEvaluateAt: timestamp("ab_evaluate_at", { withTimezone: true }),
+    abWinnerVariantId: text("ab_winner_variant_id"),
+    abWinnerSelectedBy: text("ab_winner_selected_by"),
+    abWinnerSelectedAt: timestamp("ab_winner_selected_at", {
+      withTimezone: true,
+    }),
+    abSummaryJson: jsonb("ab_summary_json"),
     trackOpens: boolean("track_opens").notNull().default(false),
     trackClicks: boolean("track_clicks").notNull().default(false),
     publishedToArchive: boolean("published_to_archive")
@@ -1641,7 +1652,7 @@ export const campaigns = pgTable(
     ),
     check(
       "campaigns_schedule_missed_check",
-      sql`${table.scheduleMissed} in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended', 'tracking-domain-required', 'billing-read-only', 'plan-volume-limit-reached')`
+      sql`${table.scheduleMissed} in ('no-provider-connection', 'no-subscribed-contacts', 'ab-test-audience-too-small', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended', 'tracking-domain-required', 'billing-read-only', 'plan-volume-limit-reached')`
     ),
     check(
       "campaigns_recipients_counts_check",
@@ -1679,6 +1690,42 @@ export const campaigns = pgTable(
     check(
       "campaigns_warmup_state_check",
       sql`(${table.warmupDay} is null or ${table.warmupRampJson} is not null) and (${table.warmupNextSliceAt} is null or ${table.warmupDay} is not null)`
+    ),
+    check(
+      "campaigns_ab_test_json_check",
+      sql`${table.abTestJson} is null or jsonb_typeof(${table.abTestJson}) = 'object'`
+    ),
+    check(
+      "campaigns_ab_variant_content_json_check",
+      sql`${table.abVariantContentJson} is null or (${table.abTestJson} is not null and jsonb_typeof(${table.abVariantContentJson}) = 'array')`
+    ),
+    check(
+      "campaigns_ab_summary_json_check",
+      sql`${table.abSummaryJson} is null or (${table.abTestJson} is not null and jsonb_typeof(${table.abSummaryJson}) = 'object')`
+    ),
+    check(
+      "campaigns_ab_mutual_exclusion_check",
+      sql`${table.abTestJson} is null or (not ${table.sampleFirst} and ${table.warmupRampJson} is null)`
+    ),
+    check(
+      "campaigns_ab_counts_check",
+      sql`${table.abTestCount} >= 0 and ${table.abHoldoutCount} >= 0`
+    ),
+    check(
+      "campaigns_ab_winner_variant_check",
+      sql`${table.abWinnerVariantId} is null or ${table.abWinnerVariantId} in ('A', 'B', 'C')`
+    ),
+    check(
+      "campaigns_ab_winner_selected_by_check",
+      sql`${table.abWinnerSelectedBy} is null or ${table.abWinnerSelectedBy} in ('auto', 'manual')`
+    ),
+    check(
+      "campaigns_ab_winner_pair_check",
+      sql`(${table.abWinnerVariantId} is null) = (${table.abWinnerSelectedBy} is null) and (${table.abWinnerVariantId} is null) = (${table.abWinnerSelectedAt} is null)`
+    ),
+    check(
+      "campaigns_ab_state_check",
+      sql`(${table.abEvaluateAt} is null or ${table.abTestJson} is not null) and (${table.abWinnerVariantId} is null or ${table.abTestJson} is not null)`
     ),
     check(
       "campaigns_recipients_pruned_at_check",
@@ -1840,6 +1887,8 @@ export const campaignRecipients = pgTable(
     email: text("email"),
     batch: integer("batch").notNull(),
     isSample: boolean("is_sample").notNull().default(false),
+    abPhase: text("ab_phase"),
+    abVariantId: text("ab_variant_id"),
     status: text("status").notNull().default("queued"),
     providerMessageId: text("provider_message_id"),
     failureReason: text("failure_reason"),
@@ -1874,6 +1923,11 @@ export const campaignRecipients = pgTable(
       .where(
         sql`${table.isSample} and ${table.status} in ('queued', 'sending')`
       ),
+    index("campaign_recipients_org_campaign_ab_test_active_idx")
+      .on(table.organizationId, table.campaignId)
+      .where(
+        sql`${table.abPhase} = 'test' and ${table.status} in ('queued', 'sending')`
+      ),
     index("campaign_recipients_org_campaign_hard_bounced_idx")
       .on(table.organizationId, table.campaignId, table.contactId)
       .where(sql`${table.hardBouncedAt} is not null`),
@@ -1900,6 +1954,18 @@ export const campaignRecipients = pgTable(
       sql`(${table.failureReason} is null) = (${table.failureDetail} is null)`
     ),
     check("campaign_recipients_batch_check", sql`${table.batch} >= 0`),
+    check(
+      "campaign_recipients_ab_phase_check",
+      sql`${table.abPhase} is null or ${table.abPhase} in ('test', 'holdout')`
+    ),
+    check(
+      "campaign_recipients_ab_variant_id_check",
+      sql`${table.abVariantId} is null or ${table.abVariantId} in ('A', 'B', 'C')`
+    ),
+    check(
+      "campaign_recipients_ab_pair_check",
+      sql`(${table.abPhase} = 'test' and ${table.abVariantId} is not null) or (${table.abPhase} = 'holdout' and ${table.abVariantId} is null) or (${table.abPhase} is null and ${table.abVariantId} is null)`
+    ),
   ]
 );
 

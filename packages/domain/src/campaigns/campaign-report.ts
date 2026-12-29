@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { ContactIdSchema } from "../ids.ts";
 import { MailAddress } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
+import { CampaignAbReport } from "./campaign-ab-test.ts";
 import { MailboxProviderSchema } from "./mailbox-provider.ts";
 
 /**
@@ -132,4 +133,5 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   opensInflatedByPrivacyProtection: Schema.Boolean,
   links: Schema.Array(CampaignLinkClick),
   ispBreakdown: Schema.Array(CampaignIspBreakdown),
+  abTest: Schema.NullOr(CampaignAbReport),
 }) {}

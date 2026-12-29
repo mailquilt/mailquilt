@@ -7,12 +7,15 @@ import {
   formatWarmupRampSchedule,
   isAutoPauseReason,
   isFeedbackCapableConnection,
+  minimumRecipientsForAbTest,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   hasRole,
 } from "@repo/domain";
 import type {
   AutoPauseReason,
   Campaign,
+  CampaignAbState,
+  CampaignAbTest,
   CampaignId,
   CampaignReport,
   List,
@@ -772,6 +775,32 @@ const warmupRampFact = (campaign: Campaign, counted: number | undefined) => {
   return `${presetLabel} (${schedule}; ${campaign.warmupRamp.intervalHours} hours between slices)`;
 };
 
+const abTestFact = (
+  abTest: CampaignAbTest | null,
+  abState: CampaignAbState | null
+) => {
+  if (abTest === null) {
+    return null;
+  }
+
+  const axisLabel =
+    abTest.axis === "subject_preheader"
+      ? "Subject & preheader"
+      : "Email content";
+
+  const metricLabel =
+    abTest.winningMetric === "verified_human_ctr"
+      ? `Verified human clicks after ${abTest.evaluationWindowHours}h`
+      : "Manual winner selection";
+
+  const winnerClause =
+    abState?.winnerVariantId !== null && abState?.winnerVariantId !== undefined
+      ? `; Variant ${abState.winnerVariantId} won`
+      : "";
+
+  return `${axisLabel} (${abTest.samplePercent}% split, ${metricLabel}${winnerClause})`;
+};
+
 const deliveryAndTrackingFacts = (
   campaign: Campaign,
   connection: ProviderConnection | undefined,
@@ -780,7 +809,10 @@ const deliveryAndTrackingFacts = (
   canManage: boolean,
   trackingDomainRequired: boolean
 ) => {
+  const abFact = abTestFact(campaign.abTest, campaign.abState);
+
   const rows: (readonly [string, React.ReactNode])[] = [
+    ...(abFact === null ? [] : ([["A/B test", abFact]] as const)),
     [
       "Sample-first",
       sampleFirstFact(campaign, connection, counted, isUnsent(campaign)),
@@ -862,6 +894,28 @@ const domainAndAudienceProblemOf = (
 
   if (count === 0 || refusal === "nobody") {
     return "nobody" satisfies Problem;
+  }
+
+  if (campaign.abTest !== null) {
+    const minNeeded = minimumRecipientsForAbTest(
+      campaign.abTest.samplePercent,
+      campaign.abTest.variants.length
+    );
+
+    if (
+      refusal === "ab-too-small" ||
+      (count !== undefined && count < minNeeded)
+    ) {
+      return "ab-too-small" satisfies Problem;
+    }
+
+    if (
+      refusal === "ab-clicks-required" ||
+      (campaign.abTest.winningMetric === "verified_human_ctr" &&
+        !campaign.trackClicks)
+    ) {
+      return "ab-clicks-required" satisfies Problem;
+    }
   }
 
   if (exceedsTrialCap(campaign, trialCap, count)) {
@@ -1017,6 +1071,7 @@ const isVolumeLimitReached = (billing: OrganizationBilling | undefined) => {
 };
 
 const MISSED_AS_PROBLEM = {
+  "ab-test-audience-too-small": "ab-too-small",
   "no-provider-connection": "connection",
   "no-sending-domain": "domain",
   "no-subscribed-contacts": "nobody",
@@ -1032,6 +1087,8 @@ const MISSED_AS_PROBLEM = {
 >;
 
 const MISSED_WHY = {
+  "ab-test-audience-too-small":
+    "Fewer contacts than needed for the A/B test split would have received it then, so it went back to being a draft.",
   "billing-read-only":
     "This billing account was read-only then, so it went back to being a draft.",
   "no-provider-connection":
@@ -1213,6 +1270,15 @@ const ScheduledProblemBanner = ({
   }
 
   const said = {
+    "ab-clicks-required": {
+      description:
+        "Click tracking is turned off while this A/B test is set to pick a winner by verified human clicks. Turn click tracking back on or switch the winning metric to manual before then, or it goes back to being a draft at its time.",
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
+    },
+    "ab-too-small": {
+      description: `An A/B test needs at least ${campaign.abTest === null ? 20 : minimumRecipientsForAbTest(campaign.abTest.samplePercent, campaign.abTest.variants.length)} subscribed recipients so every variant and the holdout have enough contacts. Add contacts or turn off A/B testing before then, or it goes back to being a draft at its time.`,
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
+    },
     address: {
       description: canManage
         ? `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once in Organization settings.`

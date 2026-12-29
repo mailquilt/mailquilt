@@ -17,6 +17,7 @@ import {
   DeliveryEventPartitions,
   DeliveryFeedback,
   deploymentModeLayer,
+  EvaluateCampaignAbTest,
   EvaluateCampaignSample,
   EventRetention,
   ImapClient,
@@ -490,6 +491,11 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
                 campaignId,
                 organizationId: standardOrgId,
               }),
+              new EvaluateCampaignAbTest({
+                campaignId,
+                evaluateAt: DateTime.makeUnsafe("2026-12-25T13:00:00.000Z"),
+                organizationId: scaleOrgId,
+              }),
               new EvaluateCampaignSample({
                 campaignId,
                 evaluateAt: DateTime.makeUnsafe("2026-12-25T12:00:00.000Z"),
@@ -587,6 +593,13 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
               name: CAMPAIGN_QUEUE,
               singletonKey: null,
               tag: "VerifySignupAddress",
+            },
+            {
+              batch: undefined,
+              groupId: scaleOrgId,
+              name: CAMPAIGN_SCALE_QUEUE,
+              singletonKey: null,
+              tag: "EvaluateCampaignAbTest",
             },
             {
               batch: undefined,

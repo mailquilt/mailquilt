@@ -18,6 +18,7 @@ import {
   parseTagToken,
   SKIPPED_SUBTREE_TAGS,
 } from "./apple-intelligence-lint.ts";
+import { AbVariantIdSchema } from "./campaign-ab-test.ts";
 import {
   campaignHtmlBytes,
   CampaignPreheader,
@@ -109,6 +110,7 @@ export const CampaignPreflightRequest = Schema.Struct({
   subject: Schema.optionalKey(CampaignSubject),
   trackClicks: Schema.optionalKey(Schema.Boolean),
   trackOpens: Schema.optionalKey(Schema.Boolean),
+  variantId: Schema.optionalKey(AbVariantIdSchema),
 });
 
 export interface AnalyzeEmailPreflightInput {

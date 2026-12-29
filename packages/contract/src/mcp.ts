@@ -12,6 +12,8 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  AbTestAudienceTooSmallError,
+  AbTestClickTrackingRequiredError,
   AutomationArchivedError,
   AutomationInvalidDefinitionError,
   AutomationNotFoundError,
@@ -176,6 +178,8 @@ export class McpApi extends HttpApiGroup.make("mcp")
           CampaignNotDraftError,
           CampaignSenderRequiredError,
           CampaignAudienceRequiredError,
+          AbTestAudienceTooSmallError,
+          AbTestClickTrackingRequiredError,
           ScheduleInPastError,
           NoSubscribedContactsError,
           PostalAddressRequiredError,

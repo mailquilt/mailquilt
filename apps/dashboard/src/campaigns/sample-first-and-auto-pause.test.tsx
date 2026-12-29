@@ -110,6 +110,7 @@ const answerWith = (campaign: typeof DRAFT, status: number) => {
 const makeReport = (
   overrides: Partial<typeof CampaignReport.Encoded> = {}
 ) => ({
+  abTest: null,
   botClicks: 0,
   bounced: 0,
   clicked: 0,
@@ -557,6 +558,7 @@ describe("sample-first sending and auto-pause UI", () => {
       http.get(CAMPAIGN, () => HttpResponse.json(cancelledWithSends)),
       http.get(REPORT_URL, () =>
         HttpResponse.json({
+          abTest: null,
           botClicks: 0,
           bounced: 3,
           clicked: 14,
@@ -610,6 +612,7 @@ describe("sample-first sending and auto-pause UI", () => {
       http.get(CAMPAIGN, () => HttpResponse.json(sampleFailedZeroDelivered)),
       http.get(REPORT_URL, () =>
         HttpResponse.json({
+          abTest: null,
           botClicks: 0,
           bounced: 4,
           clicked: 0,
@@ -683,6 +686,7 @@ describe("sample-first sending and auto-pause UI", () => {
         ),
         http.get(REPORT_URL, () =>
           HttpResponse.json({
+            abTest: null,
             botClicks: 0,
             bounced: 0,
             clicked: 0,

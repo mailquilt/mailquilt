@@ -60,6 +60,8 @@ export const OFFERS = {
 };
 
 export const DRAFT = {
+  abState: null,
+  abTest: null,
   archiveSlug: null,
   archivedAt: null,
   createdAt: "2026-11-24T09:14:00.000Z",
@@ -182,6 +184,7 @@ export const ready = ({
 
 /** Empty CampaignReport payload with all counters zeroed. */
 export const EMPTY_CAMPAIGN_REPORT = {
+  abTest: null,
   botClicks: 0,
   bounced: 0,
   clicked: 0,

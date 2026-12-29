@@ -19,6 +19,21 @@ export class AdvanceCampaignWarmup extends Schema.TaggedClass<AdvanceCampaignWar
 ) {}
 
 /**
+ * Evaluates a Campaign A/B test after its wait window (`startAfter`, ADR 0017,
+ * ADR 0047), selecting the winning variant by Verified Human CTR with
+ * deterministic tie-breaking and dispatching the holdout audience only when
+ * the Campaign is still `sending` with no winner locked yet.
+ */
+export class EvaluateCampaignAbTest extends Schema.TaggedClass<EvaluateCampaignAbTest>()(
+  "EvaluateCampaignAbTest",
+  {
+    organizationId: OrganizationIdSchema,
+    campaignId: CampaignIdSchema,
+    evaluateAt: Schema.DateTimeUtcFromString,
+  }
+) {}
+
+/**
  * Evaluates a Sample-first Campaign's delivery health after its 30-minute
  * wait (`startAfter`, ADR 0017), dispatching remaining batches if healthy or
  * pausing with `sample-failed` and alerting Organization owners.
