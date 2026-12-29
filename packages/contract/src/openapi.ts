@@ -161,10 +161,12 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
     "contentBlocks.remove",
     requireAnyScope("templates:write", "campaigns:write"),
   ],
+  ["contentBlocks.sync", requireAnyScope("templates:write", "campaigns:write")],
   [
     "contentBlocks.update",
     requireAnyScope("templates:write", "campaigns:write"),
   ],
+  ["contentBlocks.usage", requireAnyScope("templates:read", "campaigns:read")],
   ["events.create", requireScope("events:write")],
   ["events.listForContact", requireScope("events:read")],
   ["events.listNames", requireScope("events:read")],
@@ -356,6 +358,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "sendingDomains.remove",
   "sendingDomains.startDomainConnect",
   "sendingDomains.update",
+  "templates.checkLinks",
 ]);
 
 interface OperationMetadata {
@@ -832,6 +835,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Deletes a Saved Reusable Content Block from the Organization.",
       summary: "Delete a Saved Content Block",
+    },
+  ],
+  [
+    "contentBlocks.usage",
+    {
+      description:
+        'Lists draft Campaigns and draft Templates in the Organization that reference a synced visual block (`kind: "visual_row"`). Sent, sending, scheduled, paused, and cancelled Campaigns are never included.',
+      summary: "Preview drafts using a synced visual block",
+    },
+  ],
+  [
+    "contentBlocks.sync",
+    {
+      description:
+        'Updates a synced visual block (`kind: "visual_row"`), increments its version, and propagates the updated Row across every matching draft Campaign and draft Template in the Organization in one transaction, re-rendering HTML and plain text while leaving sent Campaigns and published Template versions untouched.',
+      summary: "Update and propagate a synced visual block across drafts",
     },
   ],
   [
@@ -2168,6 +2187,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sanitizes and converts legacy Mailchimp, Klaviyo, or generic HTML/MJML template source into Mailquilt's Liquid syntax (up to 256 KiB HTML or 512 KiB MJML within the 1 MiB content-route JSON body limit). Supports `dryRun: true` to inspect conversion warnings without creating a Template, or save mode returning both the created draft Template and the conversion report.",
       summary: "Import an HTML or MJML Template",
+    },
+  ],
+  [
+    "templates.checkLinks",
+    {
+      description:
+        "Checks up to 25 `http://` or `https://` email links server-side for Check Mode through Mailquilt's IP-pinned SSRF-safe outbound guard (`HEAD` with bounded `GET` fallback on `405`/`501`, max 3 re-validated redirects, 5-second timeout, zero response body buffering). Session-only; rate-limited to 20 requests per 10 minutes per user.",
+      summary: "Check email links for broken destinations",
     },
   ],
   [

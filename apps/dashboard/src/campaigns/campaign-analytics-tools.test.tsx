@@ -628,7 +628,6 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     const previewRequests: unknown[] = [];
 
     server.use(
-      ...ready(),
       http.get(CONTACTS, ({ request }) => {
         const search = new URL(request.url).searchParams.get("search") ?? "";
 
@@ -644,6 +643,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
         return HttpResponse.json(CONTACT_PAGE);
       }),
+      ...ready(),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({
           ...DRAFT,
@@ -714,8 +714,8 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
   it("shows an inline error banner when sending a test email is rate-limited", async () => {
     server.use(
-      ...ready(),
       http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
+      ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.post(PREVIEW, () =>
         HttpResponse.json({

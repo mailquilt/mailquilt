@@ -603,8 +603,10 @@ export { Count } from "./shared/count.ts";
 export {
   BRAND_KIT_FONT_FAMILIES,
   BRAND_KIT_FONT_LABELS,
+  BRAND_KIT_MAX_HTML_KB_PRESETS,
   BrandKitSchema,
   DEFAULT_BRAND_KIT,
+  DEFAULT_BRAND_KIT_MAX_HTML_KB,
   MAX_BRAND_KIT_SOCIAL_LINKS,
   resolveBrandKitStyles,
 } from "./organizations/brand-kit.ts";
@@ -1660,14 +1662,36 @@ export {
   ContentBlockInput,
   ContentBlockLimitReached,
   ContentBlockNotFound,
+  ContentBlockRow,
+  MAX_CONTENT_BLOCK_BYTES,
   MAX_CONTENT_BLOCKS_PER_ORG,
+  SyncContentBlockInput,
+  SyncContentBlockResult,
+  SyncedBlockUsage,
 } from "./templates/content-block.ts";
 
 export type {
   ContentBlockCategory,
   ContentBlockFormat,
   ContentBlockInputValue,
+  ContentBlockKind,
+  ContentBlockRowValue,
+  SyncContentBlockInputValue,
+  SyncedBlockAffectedDraftValue,
 } from "./templates/content-block.ts";
+
+export {
+  LINK_CHECK_RATE_LIMIT,
+  LinkCheckRequest,
+  LinkCheckResponse,
+  MAX_LINK_CHECK_URL_LENGTH,
+  MAX_LINK_CHECK_URLS,
+} from "./templates/link-check.ts";
+
+export type {
+  LinkCheckItemResultValue,
+  LinkCheckRequestValue,
+} from "./templates/link-check.ts";
 
 /**
  * Required by `@repo/contract` declaration portability for `TemplateImportReport.warnings`.

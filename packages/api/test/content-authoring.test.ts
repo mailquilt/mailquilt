@@ -1,6 +1,6 @@
 import { assert, layer } from "@effect/vitest";
-import { SmtpOutbox } from "@repo/core/testing";
-import { ContentBlockIdSchema } from "@repo/domain";
+import { EmailLinkCheckerFixtures, SmtpOutbox } from "@repo/core/testing";
+import { ContentBlockIdSchema, LINK_CHECK_RATE_LIMIT } from "@repo/domain";
 import { Effect, Exit } from "effect";
 
 import {
@@ -10,6 +10,49 @@ import {
 } from "./accounts.ts";
 import { QueueWorker, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
+
+const makeFooterRow = (text: string, syncedRowId?: string) => ({
+  columns: [
+    {
+      blocks: [
+        {
+          id: "blk_footer_txt",
+          props: {
+            content: {
+              content: [
+                {
+                  content: [{ text, type: "text" }],
+                  type: "paragraph",
+                },
+              ],
+              type: "doc",
+            },
+          },
+          type: "text",
+        },
+      ],
+      id: "col_footer_1",
+      props: {},
+      width: 100,
+    },
+  ],
+  id: "row_footer_1",
+  props:
+    syncedRowId === undefined
+      ? {}
+      : { syncedRowId, syncedRowName: "Brand footer" },
+});
+
+const makeVisualDoc = (footerText: string, syncedRowId: string) => ({
+  kind: "blocks",
+  rows: [makeFooterRow(footerText, syncedRowId)],
+  settings: {
+    backgroundColor: "#ffffff",
+    fontFamily: "Arial, Helvetica, sans-serif",
+    width: 600,
+  },
+  version: 7,
+});
 
 const MISSING_BLOCK_ID = ContentBlockIdSchema.make(
   "blk_00000000000000000000000000"
@@ -32,9 +75,12 @@ layer(TestApp, { timeout: "120 seconds" })("content authoring", (it) => {
               brandKit: {
                 accentColor: "#B45309",
                 backgroundColor: "#FAF8F5",
+                enforceBrandInCheck: true,
                 fontFamily: "georgia",
                 footerAddress: "123 Market St",
+                lockEmailStyleForMembers: false,
                 logoUrl: null,
+                maxHtmlKilobytes: 102,
                 primaryColor: "#1F2937",
                 socialLinks: [],
                 textColor: "#18181B",
@@ -51,9 +97,12 @@ layer(TestApp, { timeout: "120 seconds" })("content authoring", (it) => {
             brandKit: {
               accentColor: "#B45309",
               backgroundColor: "#FAF8F5",
+              enforceBrandInCheck: true,
               fontFamily: "georgia",
               footerAddress: "Fernhill Roasters, Portland, OR",
+              lockEmailStyleForMembers: true,
               logoUrl: "https://cdn.fernhill.example/logo.png",
+              maxHtmlKilobytes: 102,
               primaryColor: "#1F2937",
               socialLinks: [
                 { label: "Website", url: "https://fernhill.example" },
@@ -474,6 +523,474 @@ layer(TestApp, { timeout: "120 seconds" })("content authoring", (it) => {
 
         assert.strictEqual(keepUrl.searchParams.get("utm_source"), "manual");
         assert.strictEqual(keepUrl.searchParams.get("utm_medium"), "email");
+      })
+  );
+
+  it.effect(
+    "propagates synced visual row updates strictly to draft Campaigns and draft Templates within the same Organization while leaving sent/scheduled Campaigns, published Template versions, and other Organizations untouched",
+    () =>
+      Effect.gen(function* testSyncedVisualBlocks() {
+        const { client, params } = yield* ownOrganization;
+        const { organizationId } = params;
+        const otherOrg = yield* ownOrganization;
+
+        const [connection, list] = yield* Effect.all([
+          client.providerConnections.create({
+            params,
+            payload: {
+              from: { email: "news@acme.example", name: "Acme" },
+              name: "Synced SMTP",
+              smtp: {
+                host: "smtp.acme.example",
+                port: 587,
+                security: "starttls",
+              },
+            },
+          }),
+          client.lists.create({
+            params,
+            payload: { name: "Subscribers" },
+          }),
+          client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "412 Cedar Lane, Portland, OR 97205" },
+          }),
+        ]);
+
+        yield* addReadySendingDomain({ client, params });
+
+        yield* client.contacts.create({
+          params,
+          payload: {
+            email: "reader@example.com",
+            listIds: [list.id],
+          },
+        });
+
+        const initialRow = makeFooterRow("Old Cedar Footer");
+
+        const syncedBlock = yield* client.contentBlocks.create({
+          params,
+          payload: {
+            category: "footer",
+            content: JSON.stringify(initialRow),
+            format: "visual",
+            kind: "visual_row",
+            name: "Brand footer",
+            row: initialRow,
+            rowDocumentVersion: 7,
+          },
+        });
+
+        assert.strictEqual(syncedBlock.kind, "visual_row");
+        assert.strictEqual(syncedBlock.version, 1);
+        assert.strictEqual(syncedBlock.rowDocumentVersion, 7);
+
+        const initialDoc = makeVisualDoc("Old Cedar Footer", syncedBlock.id);
+
+        const [
+          draftCampaign,
+          sentCampaign,
+          scheduledCampaign,
+          visualTemplate,
+          foreignDraftCampaign,
+        ] = yield* Effect.all([
+          client.campaigns.create({
+            params,
+            payload: {
+              document: initialDoc,
+              format: "visual",
+              from: { email: "news@acme.example" },
+              html: "<p>Old Cedar Footer</p>",
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject: "Draft Campaign Using Footer",
+            },
+          }),
+          client.campaigns.create({
+            params,
+            payload: {
+              document: initialDoc,
+              format: "visual",
+              from: { email: "news@acme.example" },
+              html: "<p>Old Cedar Footer</p>",
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject: "Sent Campaign Using Footer",
+            },
+          }),
+          client.campaigns.create({
+            params,
+            payload: {
+              document: initialDoc,
+              format: "visual",
+              from: { email: "news@acme.example" },
+              html: "<p>Old Cedar Footer</p>",
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject: "Scheduled Campaign Using Footer",
+            },
+          }),
+          client.templates.create({
+            params,
+            payload: {
+              document: initialDoc,
+              format: "visual",
+              html: "<p>Old Cedar Footer</p>",
+              name: "Monthly Dispatch Template",
+              subject: "Monthly Dispatch",
+            },
+          }),
+          otherOrg.client.campaigns.create({
+            params: otherOrg.params,
+            payload: {
+              document: initialDoc,
+              format: "visual",
+              from: { email: "other@example.com" },
+              html: "<p>Old Cedar Footer</p>",
+              providerConnectionId: null,
+              subject: "Other Org Draft",
+            },
+          }),
+        ]);
+
+        const publishedTemplate = yield* client.templates.publish({
+          params: { organizationId, templateId: visualTemplate.id },
+          payload: { note: "v1 frozen" },
+        });
+
+        const { publishedVersionId } = publishedTemplate;
+
+        if (publishedVersionId === null) {
+          return assert.fail("Expected publishedVersionId after publish");
+        }
+
+        const worker = yield* QueueWorker;
+
+        yield* client.campaigns.send({
+          params: { campaignId: sentCampaign.id, organizationId },
+        });
+        yield* worker.deliverAll;
+
+        yield* client.campaigns.schedule({
+          params: { campaignId: scheduledCampaign.id, organizationId },
+          payload: { localDateTime: "2030-01-01T12:00", timeZone: "UTC" },
+        });
+
+        const usage = yield* client.contentBlocks.usage({
+          params: { blockId: syncedBlock.id, organizationId },
+        });
+
+        assert.strictEqual(usage.blockName, "Brand footer");
+        assert.strictEqual(usage.campaignsCount, 1);
+        assert.strictEqual(usage.templatesCount, 1);
+        assert.strictEqual(usage.totalDrafts, 2);
+        assert.deepStrictEqual(
+          usage.drafts.map((item) => item.id).toSorted(),
+          [draftCampaign.id, visualTemplate.id].toSorted()
+        );
+
+        const crossOrgUsage = yield* Effect.exit(
+          otherOrg.client.contentBlocks.usage({
+            params: {
+              blockId: syncedBlock.id,
+              organizationId: otherOrg.params.organizationId,
+            },
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(crossOrgUsage));
+
+        const updatedRow = makeFooterRow(
+          "Updated Burnside Footer",
+          syncedBlock.id
+        );
+
+        const syncedResult = yield* client.contentBlocks.sync({
+          params: { blockId: syncedBlock.id, organizationId },
+          payload: {
+            row: updatedRow,
+            rowDocumentVersion: 7,
+          },
+        });
+
+        assert.strictEqual(syncedResult.block.version, 2);
+        assert.strictEqual(syncedResult.updatedCampaigns.length, 1);
+        assert.strictEqual(
+          syncedResult.updatedCampaigns[0]?.id,
+          draftCampaign.id
+        );
+        assert.strictEqual(syncedResult.updatedTemplates.length, 1);
+        assert.strictEqual(
+          syncedResult.updatedTemplates[0]?.id,
+          visualTemplate.id
+        );
+
+        const [
+          reloadedDraft,
+          reloadedSent,
+          reloadedScheduled,
+          reloadedTemplate,
+          frozenVersion,
+          reloadedForeign,
+        ] = yield* Effect.all([
+          client.campaigns.get({
+            params: { campaignId: draftCampaign.id, organizationId },
+          }),
+          client.campaigns.get({
+            params: { campaignId: sentCampaign.id, organizationId },
+          }),
+          client.campaigns.get({
+            params: { campaignId: scheduledCampaign.id, organizationId },
+          }),
+          client.templates.get({
+            params: { organizationId, templateId: visualTemplate.id },
+          }),
+          client.templates.getVersion({
+            params: {
+              organizationId,
+              templateId: visualTemplate.id,
+              versionId: publishedVersionId,
+            },
+          }),
+          otherOrg.client.campaigns.get({
+            params: {
+              campaignId: foreignDraftCampaign.id,
+              organizationId: otherOrg.params.organizationId,
+            },
+          }),
+        ]);
+
+        assert.include(reloadedDraft.html, "Updated Burnside Footer");
+        assert.include(
+          JSON.stringify(reloadedDraft.document),
+          "Updated Burnside Footer"
+        );
+        assert.strictEqual(
+          reloadedDraft.revision,
+          syncedResult.updatedCampaigns[0]?.revision
+        );
+
+        assert.include(reloadedSent.html, "Old Cedar Footer");
+        assert.notInclude(reloadedSent.html, "Updated Burnside Footer");
+        assert.include(reloadedScheduled.html, "Old Cedar Footer");
+        assert.notInclude(reloadedScheduled.html, "Updated Burnside Footer");
+
+        assert.include(reloadedTemplate.html, "Updated Burnside Footer");
+        assert.include(reloadedTemplate.text, "Updated Burnside Footer");
+        assert.isTrue(reloadedTemplate.hasUnpublishedChanges);
+        assert.strictEqual(
+          reloadedTemplate.revision,
+          syncedResult.updatedTemplates[0]?.revision
+        );
+        assert.include(frozenVersion.html, "Old Cedar Footer");
+        assert.notInclude(frozenVersion.html, "Updated Burnside Footer");
+
+        assert.include(reloadedForeign.html, "Old Cedar Footer");
+        assert.notInclude(reloadedForeign.html, "Updated Burnside Footer");
+      })
+  );
+
+  it.effect(
+    "rolls back synced visual block updates atomically when any referencing draft would exceed the rendered HTML size cap",
+    () =>
+      Effect.gen(function* testSyncedVisualRollback() {
+        const { client, params } = yield* ownOrganization;
+        const { organizationId } = params;
+
+        const initialRow = makeFooterRow("Compact footer");
+
+        const syncedBlock = yield* client.contentBlocks.create({
+          params,
+          payload: {
+            category: "footer",
+            content: JSON.stringify(initialRow),
+            format: "visual",
+            kind: "visual_row",
+            name: "Rollback footer",
+            row: initialRow,
+            rowDocumentVersion: 7,
+          },
+        });
+
+        const smallDraft = yield* client.campaigns.create({
+          params,
+          payload: {
+            document: makeVisualDoc("Compact footer", syncedBlock.id),
+            format: "visual",
+            from: null,
+            html: "<p>Compact footer</p>",
+            listIds: [],
+            providerConnectionId: null,
+            subject: "Small draft",
+          },
+        });
+
+        const heavyParagraph = "x".repeat(235 * 1024);
+
+        const nearCapDoc = {
+          kind: "blocks",
+          rows: [
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_heavy_txt",
+                      props: {
+                        content: {
+                          content: [
+                            {
+                              content: [{ text: heavyParagraph, type: "text" }],
+                              type: "paragraph",
+                            },
+                          ],
+                          type: "doc",
+                        },
+                      },
+                      type: "text",
+                    },
+                  ],
+                  id: "col_heavy_1",
+                  props: {},
+                  width: 100,
+                },
+              ],
+              id: "row_heavy_1",
+              props: {},
+            },
+            makeFooterRow("Compact footer", syncedBlock.id),
+          ],
+          settings: {
+            backgroundColor: "#ffffff",
+            fontFamily: "Arial, Helvetica, sans-serif",
+            width: 600,
+          },
+          version: 7,
+        };
+
+        const nearCapDraft = yield* client.campaigns.create({
+          params,
+          payload: {
+            document: nearCapDoc,
+            format: "visual",
+            from: null,
+            html: "<p>Near-cap visual draft</p>",
+            listIds: [],
+            providerConnectionId: null,
+            subject: "Near-cap draft",
+          },
+        });
+
+        const oversizedRow = makeFooterRow(
+          `Oversized footer ${"y".repeat(45 * 1024)}`,
+          syncedBlock.id
+        );
+
+        const syncExit = yield* Effect.exit(
+          client.contentBlocks.sync({
+            params: { blockId: syncedBlock.id, organizationId },
+            payload: {
+              row: oversizedRow,
+              rowDocumentVersion: 7,
+            },
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(syncExit));
+
+        const [blockAfter, smallAfter, nearCapAfter] = yield* Effect.all([
+          client.contentBlocks.get({
+            params: { blockId: syncedBlock.id, organizationId },
+          }),
+          client.campaigns.get({
+            params: { campaignId: smallDraft.id, organizationId },
+          }),
+          client.campaigns.get({
+            params: { campaignId: nearCapDraft.id, organizationId },
+          }),
+        ]);
+
+        assert.strictEqual(blockAfter.version, 1);
+        assert.include(blockAfter.content, "Compact footer");
+        assert.strictEqual(smallAfter.revision, smallDraft.revision);
+        assert.include(smallAfter.html, "Compact footer");
+        assert.notInclude(smallAfter.html, "Oversized footer");
+        assert.strictEqual(nearCapAfter.revision, nearCapDraft.revision);
+      })
+  );
+
+  it.effect(
+    "verifies external links via session-only check-links endpoint, rejects SSRF/private URLs, deduplicates URLs, and enforces rate limiting",
+    () =>
+      Effect.gen(function* testCheckLinksEndpoint() {
+        const { client, params } = yield* ownOrganization;
+        const fixtures = yield* EmailLinkCheckerFixtures;
+
+        yield* fixtures.clear;
+        yield* fixtures.register("https://fernhill.example/missing", {
+          ok: false,
+          reason: "Not Found",
+          status: 404,
+        });
+
+        const apiKey = yield* client.apiKeys.create({
+          params,
+          payload: { name: "LinkCheckKey", scopes: ["templates:read"] },
+        });
+
+        const keyClient = yield* clientWithApiKey(apiKey.token);
+
+        const apiKeyExit = yield* Effect.exit(
+          keyClient.templates.checkLinks({
+            params,
+            payload: { urls: ["https://fernhill.example/ok"] },
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(apiKeyExit));
+
+        const response = yield* client.templates.checkLinks({
+          params,
+          payload: {
+            urls: [
+              "https://fernhill.example/ok",
+              "https://fernhill.example/ok",
+              "https://fernhill.example/missing",
+              "http://127.0.0.1/secret",
+              "http://169.254.169.254/latest/meta-data/",
+              "file:///etc/passwd",
+            ],
+          },
+        });
+
+        assert.strictEqual(response.results.length, 5);
+        assert.strictEqual(response.results[0]?.ok, true);
+        assert.strictEqual(response.results[1]?.ok, false);
+        assert.strictEqual(response.results[1]?.status, 404);
+        assert.strictEqual(response.results[2]?.ok, false);
+        assert.strictEqual(response.results[3]?.ok, false);
+        assert.strictEqual(response.results[4]?.ok, false);
+
+        for (
+          let attempt = 1;
+          attempt < LINK_CHECK_RATE_LIMIT.max;
+          attempt += 1
+        ) {
+          yield* client.templates.checkLinks({
+            params,
+            payload: { urls: ["https://fernhill.example/ok"] },
+          });
+        }
+
+        const limitedExit = yield* Effect.exit(
+          client.templates.checkLinks({
+            params,
+            payload: { urls: ["https://fernhill.example/ok"] },
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(limitedExit));
       })
   );
 });

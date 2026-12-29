@@ -1,5 +1,7 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  asMemberOf,
+  checkEmailLinks,
   createCampaignFromTemplate,
   createTemplate,
   deleteTemplate,
@@ -12,12 +14,16 @@ import {
   rollbackTemplateVersion,
   updateTemplate,
 } from "@repo/core";
+import { LINK_CHECK_RATE_LIMIT } from "@repo/domain";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import {
   authorizeOrganization,
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
+import { signedIn } from "./auth/signed-in.ts";
 
 const TEMPLATE_READ_SCOPE = {
   anyOf: ["templates:read", "campaigns:read"],
@@ -55,6 +61,20 @@ export const TemplatesHandlers = HttpApiBuilder.group(
             role: "member",
             scope: TEMPLATE_WRITE_SCOPE,
           })
+        )
+      )
+      .handle("checkLinks", ({ params, payload }) =>
+        checkEmailLinks(payload.urls).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: LINK_CHECK_RATE_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asMemberOf(params.organizationId, "member"),
+          signedIn
         )
       )
       .handle("get", ({ params }) =>

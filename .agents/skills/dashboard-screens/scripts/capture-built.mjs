@@ -56,9 +56,12 @@ export const createDefaultCaptureFixtures = ({
       brandKit: {
         accentColor: "#B45309",
         backgroundColor: "#FAF8F5",
+        enforceBrandInCheck: true,
         fontFamily: "system-sans",
         footerAddress: "Fernhill Coffee Roasters, 412 Cedar Lane, Portland, OR 97205",
+        lockEmailStyleForMembers: true,
         logoUrl: null,
+        maxHtmlKilobytes: 102,
         primaryColor: "#1F2937",
         socialLinks: [
           { label: "Website", url: "https://fernhillcoffee.com" },
@@ -1110,15 +1113,69 @@ export const createDefaultCaptureFixtures = ({
     nextCursor: "2026-12-10T08:15:00.000000Z~ce:12",
   };
 
+  const syncedFooterRow = {
+    columns: [
+      {
+        blocks: [
+          {
+            id: "blk_sync_footer_1",
+            props: {
+              content: {
+                content: [
+                  {
+                    content: [
+                      {
+                        text: "Fernhill Coffee Roasters, 412 Cedar Lane, Portland, OR 97205.",
+                        type: "text",
+                      },
+                    ],
+                    type: "paragraph",
+                  },
+                ],
+                type: "doc",
+              },
+            },
+            type: "text",
+          },
+        ],
+        id: "col_sync_footer_1",
+        props: {},
+        width: 100,
+      },
+    ],
+    id: "row_sync_footer_1",
+    props: {
+      syncedRowId: "blk_01h455vb4pex5vsknk084sn02s",
+      syncedRowName: "Brand footer",
+    },
+  };
+
   const contentBlocks = [
+    {
+      category: "footer",
+      content: JSON.stringify(syncedFooterRow),
+      createdAt: "2026-12-01T09:00:00.000Z",
+      format: "visual",
+      id: "blk_01h455vb4pex5vsknk084sn02s",
+      kind: "visual_row",
+      name: "Brand footer",
+      row: syncedFooterRow,
+      rowDocumentVersion: 7,
+      updatedAt: "2026-12-03T10:00:00.000Z",
+      version: 1,
+    },
     {
       category: "cta",
       content: "[[Shop spring roasts]](https://fernhillcoffee.com/spring)",
       createdAt: "2026-12-01T09:00:00.000Z",
       format: "markdown",
       id: "blk_01h455vb4pex5vsknk084sn02q",
+      kind: "snippet",
       name: "Spring harvest CTA",
+      row: null,
+      rowDocumentVersion: null,
       updatedAt: "2026-12-02T10:00:00.000Z",
+      version: 1,
     },
     {
       category: "signature",
@@ -2325,8 +2382,57 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       return json(route, fixtures.contentBlocks);
     }
 
+    if (/\/blocks\/blk_[a-z0-9]+\/usage$/u.test(p)) {
+      return json(route, {
+        blockId: fixtures.contentBlocks[0].id,
+        blockName: fixtures.contentBlocks[0].name,
+        campaignsCount: 1,
+        drafts: [
+          {
+            id: fixtures.campaign.id,
+            kind: "campaign",
+            subject: fixtures.campaign.subject,
+            updatedAt: fixtures.campaign.updatedAt,
+          },
+          {
+            hasPublishedVersion: false,
+            id: fixtures.templates[0].id,
+            kind: "template",
+            name: fixtures.templates[0].name,
+            updatedAt: fixtures.templates[0].updatedAt,
+          },
+        ],
+        templatesCount: 1,
+        totalDrafts: 2,
+        version: 1,
+      });
+    }
+
+    if (/\/blocks\/blk_[a-z0-9]+\/sync$/u.test(p)) {
+      return json(route, {
+        block: { ...fixtures.contentBlocks[0], version: 2 },
+        updatedCampaigns: [{ id: fixtures.campaign.id, revision: 2 }],
+        updatedTemplates: [{ id: fixtures.templates[0].id, revision: 2 }],
+      });
+    }
+
     if (/\/blocks\/blk_[a-z0-9]+$/u.test(p)) {
       return json(route, fixtures.contentBlocks[0]);
+    }
+
+    if (p.endsWith("/templates/check-links")) {
+      const body = route.request().postDataJSON?.() ?? { urls: [] };
+      const urls = Array.isArray(body?.urls) ? body.urls : [];
+
+      return json(route, {
+        results: urls.map((url) => ({
+          ok: !String(url).includes("old-roast"),
+          ...(String(url).includes("old-roast")
+            ? { reason: "Not Found", status: 404 }
+            : { status: 200 }),
+          url: String(url),
+        })),
+      });
     }
 
     if (/\/campaigns\/cmp_[a-z0-9]+\/preflight$/u.test(p)) {

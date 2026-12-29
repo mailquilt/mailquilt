@@ -3,7 +3,9 @@ import {
   createContentBlock,
   deleteContentBlock,
   getContentBlock,
+  getContentBlockUsage,
   listContentBlocks,
+  syncVisualContentBlock,
   updateContentBlock,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
@@ -56,6 +58,22 @@ export const ContentBlocksHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateContentBlock(params.blockId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: BLOCK_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("usage", ({ params }) =>
+        getContentBlockUsage(params.blockId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: BLOCK_READ_SCOPE,
+          })
+        )
+      )
+      .handle("sync", ({ params, payload }) =>
+        syncVisualContentBlock(params.blockId, payload).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: BLOCK_WRITE_SCOPE,

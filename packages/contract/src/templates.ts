@@ -2,6 +2,8 @@ import {
   Campaign,
   CampaignFromTemplateDraft,
   ContactSearch,
+  LinkCheckRequest,
+  LinkCheckResponse,
   PublishTemplateRequest,
   RollbackTemplateVersionRequest,
   Template,
@@ -108,6 +110,22 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         params: organizationParams,
         payload: TemplateImportRequest,
         success: TemplateImportResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "checkLinks",
+      "/organizations/:organizationId/templates/check-links",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: LinkCheckRequest,
+        success: LinkCheckResponse,
       }
     )
   )

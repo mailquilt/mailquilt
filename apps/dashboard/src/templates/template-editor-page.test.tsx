@@ -64,6 +64,9 @@ const installStudioHandlers = () => {
     http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
       HttpResponse.json([])
     ),
+    http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+      HttpResponse.json([])
+    ),
     http.get(`*/api/organizations/${ACME.id}/contacts`, () =>
       HttpResponse.json({
         contacts: [],

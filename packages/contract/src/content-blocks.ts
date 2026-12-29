@@ -3,6 +3,9 @@ import {
   ContentBlockCategorySchema,
   ContentBlockIdSchema,
   ContentBlockInput,
+  SyncContentBlockInput,
+  SyncContentBlockResult,
+  SyncedBlockUsage,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -12,6 +15,7 @@ import {
   ContentBlockLimitReachedError,
   ContentBlockNotFoundError,
   InsufficientScopeError,
+  InvalidTemplateContentError,
   OrganizationNotFoundError,
   RateLimitedError,
   SignInRequiredError,
@@ -51,6 +55,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         ContentBlockLimitReachedError,
+        InvalidTemplateContentError,
         RateLimitedError,
       ],
       params: organizationParams,
@@ -85,12 +90,51 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
           OrganizationNotFoundError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
+          InvalidTemplateContentError,
           RateLimitedError,
           ContentBlockNotFoundError,
         ],
         params: blockParams,
         payload: ContentBlockInput,
         success: ContentBlock,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "usage",
+      "/organizations/:organizationId/blocks/:blockId/usage",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          InvalidTemplateContentError,
+          RateLimitedError,
+          ContentBlockNotFoundError,
+        ],
+        params: blockParams,
+        success: SyncedBlockUsage,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "sync",
+      "/organizations/:organizationId/blocks/:blockId/sync",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          InvalidTemplateContentError,
+          RateLimitedError,
+          ContentBlockNotFoundError,
+        ],
+        params: blockParams,
+        payload: SyncContentBlockInput,
+        success: SyncContentBlockResult,
       }
     )
   )

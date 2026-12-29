@@ -947,6 +947,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "void",
     tag: "contentBlocks",
   },
+  "contentBlocks.sync": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "sync",
+    operationId: "contentBlocks.sync",
+    path: "/api/organizations/{organizationId}/blocks/{blockId}/sync",
+    pathParamNames: ["blockId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "contentBlocks",
+  },
   "contentBlocks.update": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -958,6 +972,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     queryParamNames: [],
     requestContentTypes: ["application/json"],
     requestKind: "json",
+    responseKind: "json",
+    tag: "contentBlocks",
+  },
+  "contentBlocks.usage": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "GET",
+    methodName: "usage",
+    operationId: "contentBlocks.usage",
+    path: "/api/organizations/{organizationId}/blocks/{blockId}/usage",
+    pathParamNames: ["blockId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
     responseKind: "json",
     tag: "contentBlocks",
   },
@@ -1870,7 +1898,9 @@ export const TAG_OPERATIONS = {
     get: "contentBlocks.get",
     list: "contentBlocks.list",
     remove: "contentBlocks.remove",
+    sync: "contentBlocks.sync",
     update: "contentBlocks.update",
+    usage: "contentBlocks.usage",
   },
   events: {
     create: "events.create",
@@ -2104,8 +2134,12 @@ export interface MailquiltResources<TOptions> {
     readonly list: OperationMethod<"contentBlocks.list", TOptions>;
     /** Delete a Saved Content Block */
     readonly remove: OperationMethod<"contentBlocks.remove", TOptions>;
+    /** Update and propagate a synced visual block across drafts */
+    readonly sync: OperationMethod<"contentBlocks.sync", TOptions>;
     /** Update a Saved Content Block */
     readonly update: OperationMethod<"contentBlocks.update", TOptions>;
+    /** Preview drafts using a synced visual block */
+    readonly usage: OperationMethod<"contentBlocks.usage", TOptions>;
   };
   readonly events: {
     /** Record a Contact Event */

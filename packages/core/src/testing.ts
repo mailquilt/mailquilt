@@ -133,3 +133,8 @@ export {
   McpCimdFixtureStore,
   RecordingMcpCimdFetcherLive,
 } from "./mcp/mcp-cimd-outbox.ts";
+
+export {
+  EmailLinkCheckerFixtures,
+  RecordingEmailLinkCheckerLive,
+} from "./templates/link-checker-outbox.ts";

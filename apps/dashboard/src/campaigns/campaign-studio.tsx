@@ -10,6 +10,7 @@ import {
   ProviderConnectionNotFound,
   renderMarkdownEmailHtml,
   SegmentNotFound,
+  SendFailed,
   TrackingDomainRequired,
 } from "@repo/domain";
 import type {
@@ -20,6 +21,7 @@ import type {
   ProviderConnection,
   Segment,
   SegmentId,
+  SyncContentBlockResult,
   Template,
 } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
@@ -983,9 +985,11 @@ const StudioBodyPane = ({
   onMountMeasure,
   onReloadLatest,
   onRetrySave,
+  onSyncedBlockApplied,
   organization,
   reloadingConflict,
   saveState,
+  sendTest,
 }: {
   readonly contentError?: string | undefined;
   readonly draft: CampaignStudioDraft;
@@ -1003,9 +1007,17 @@ const StudioBodyPane = ({
   readonly onMountMeasure: () => void;
   readonly onReloadLatest: () => void;
   readonly onRetrySave: () => void;
+  readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
   readonly reloadingConflict: boolean;
   readonly saveState: SaveState;
+  readonly sendTest?:
+    | ((email: {
+        html: string;
+        subject: string | undefined;
+        text: string;
+      }) => Promise<void>)
+    | undefined;
 }) => (
   <>
     {saveState.kind === "conflict" ? (
@@ -1050,8 +1062,10 @@ const StudioBodyPane = ({
           onClearError={onClearError}
           onError={onError}
           onMountMeasure={onMountMeasure}
+          onSyncedBlockApplied={onSyncedBlockApplied}
           organization={organization}
           preset="simple"
+          sendTest={sendTest}
           strings={STUDIO_EDITOR_STRINGS}
           subject={draft.subject}
         />
@@ -1233,6 +1247,7 @@ export const CampaignStudio = ({
         connections,
         initialSegmentId,
         lists,
+        organization,
         starterDraft,
         template,
       }),
@@ -1241,6 +1256,7 @@ export const CampaignStudio = ({
       initialCampaign,
       initialSegmentId,
       lists,
+      organization,
       starterDraft,
       template,
     ]
@@ -1418,6 +1434,15 @@ export const CampaignStudio = ({
       const conflict = readCampaignRevisionConflict(failure);
 
       if (conflict !== null) {
+        if (
+          conflict.currentRevision !== null &&
+          conflict.currentRevision === revisionRef.current
+        ) {
+          setSaveState({ kind: "idle" });
+
+          return;
+        }
+
         setSaveState({
           currentRevision: conflict.currentRevision,
           kind: "conflict",
@@ -1793,6 +1818,114 @@ export const CampaignStudio = ({
     testDialog.setOpen(true);
   };
 
+  const handleCheckModeSendTest = useCallback(
+    async (email: {
+      readonly html: string;
+      readonly subject: string | undefined;
+      readonly text: string;
+    }) => {
+      const active =
+        savedCampaignRef.current === null || isDirty
+          ? await persistDraft({ silentValidation: false })
+          : savedCampaignRef.current;
+
+      if (active === null) {
+        if (draftRef.current.subject.trim() === "") {
+          throw new Error("Add a subject line before sending a test.");
+        }
+
+        const fieldErrors = Object.values(
+          validateStudioFields(draftRef.current)
+        );
+
+        throw new Error(
+          fieldErrors[0] ??
+            "Save this draft before sending a test. Check any highlighted fields or your connection."
+        );
+      }
+
+      try {
+        const trimmedSubject = email.subject?.trim();
+
+        const payload =
+          trimmedSubject !== undefined && trimmedSubject !== ""
+            ? { html: email.html, subject: trimmedSubject }
+            : { html: email.html };
+
+        await callApi((client) =>
+          client.campaigns.testSend({
+            params: { campaignId: active.id, organizationId: organization.id },
+            payload,
+          })
+        );
+      } catch (error) {
+        throw new Error(
+          matchApiError(
+            error instanceof Error ? error : new Error(String(error)),
+            {
+              fallback: (failure) =>
+                failure instanceof SendFailed && failure.detail.trim() !== ""
+                  ? `The provider couldn’t send the test email: ${failure.detail}`
+                  : "Couldn’t send the test email. Check your connection and try again.",
+              overrides: {
+                BillingAccountReadOnly:
+                  "This billing account is in read-only mode. Reactivate your plan to send test emails.",
+                CampaignSenderRequired:
+                  "Choose a From address in Settings before sending a test.",
+                DnsLookupFailed:
+                  "Couldn’t verify your sending domain DNS right now. Try again shortly.",
+                InvalidTemplateContent: (failure) =>
+                  failure instanceof InvalidTemplateContent &&
+                  failure.detail !== ""
+                    ? failure.detail
+                    : "The email content isn’t valid for test sending.",
+                OrganizationSuspended:
+                  "This organization is suspended and cannot send email.",
+                ProviderConnectionNotFound:
+                  "Choose a provider connection in Settings before sending a test.",
+                RateLimited:
+                  "You’ve sent too many test emails recently. Wait a few minutes and try again.",
+                SendingDomainNotReady:
+                  "Your sending domain isn’t ready yet. Check DKIM and DMARC in Domains.",
+                SendingDomainRequired:
+                  "Add your From domain in Domains before sending a test.",
+              },
+            }
+          ),
+          { cause: error }
+        );
+      }
+    },
+    [isDirty, organization.id, persistDraft]
+  );
+
+  const handleSyncedBlockApplied = useCallback(
+    (result: SyncContentBlockResult) => {
+      const { current } = savedCampaignRef;
+
+      if (current === null) {
+        return;
+      }
+
+      const matched = result.updatedCampaigns.find(
+        (item) => item.id === current.id
+      );
+
+      if (matched !== undefined) {
+        revisionRef.current = matched.revision;
+        setSavedCampaign((prev) =>
+          prev === null ? null : { ...prev, revision: matched.revision }
+        );
+        setSaveState((prev) =>
+          prev.kind === "conflict" && prev.currentRevision === matched.revision
+            ? { kind: "idle" }
+            : prev
+        );
+      }
+    },
+    []
+  );
+
   if (!editorReady) {
     return (
       <CorruptVisualFallback
@@ -1922,9 +2055,15 @@ export const CampaignStudio = ({
         onRetrySave={() => {
           void persistDraft({ silentValidation: false });
         }}
+        onSyncedBlockApplied={handleSyncedBlockApplied}
         organization={organization}
         reloadingConflict={reloadingConflict}
         saveState={saveState}
+        sendTest={
+          connections.length > 0 && saveState.kind !== "conflict"
+            ? handleCheckModeSendTest
+            : undefined
+        }
       />
 
       <CampaignSettingsDrawer

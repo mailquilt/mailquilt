@@ -13,6 +13,8 @@ export { DnsFromEnv } from "./dns.ts";
 
 export { DomainConnectLive } from "./domain-connect.ts";
 
+export { EmailLinkCheckerLive } from "./email-link-checker.ts";
+
 export { EmailLinksFromEnv } from "./email-links.ts";
 
 export { noRedirectFetchHttpClientLayer } from "./http-client.ts";

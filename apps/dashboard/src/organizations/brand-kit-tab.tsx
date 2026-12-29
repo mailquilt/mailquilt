@@ -1,9 +1,11 @@
-import { Banner, Button, Input } from "@cloudflare/kumo";
+import { Banner, Button, Input, Switch } from "@cloudflare/kumo";
 import {
   BRAND_KIT_FONT_FAMILIES,
   BRAND_KIT_FONT_LABELS,
+  BRAND_KIT_MAX_HTML_KB_PRESETS,
   BrandKitSchema,
   DEFAULT_BRAND_KIT,
+  DEFAULT_BRAND_KIT_MAX_HTML_KB,
   hasRole,
   MAX_BRAND_KIT_SOCIAL_LINKS,
   renderMarkdownEmailHtml,
@@ -15,6 +17,7 @@ import { useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -25,12 +28,40 @@ import { useUpdateBrandKit } from "./organizations.tsx";
 const decodeBrandKit = Schema.decodeUnknownResult(BrandKitSchema);
 const standardBrandKit = Schema.toStandardSchemaV1(BrandKitSchema);
 
+const MAX_HTML_NONE_VALUE = "none";
+
+const formatMaxHtmlOptionLabel = (kb: number) =>
+  kb === DEFAULT_BRAND_KIT_MAX_HTML_KB
+    ? `${kb} KB (Gmail clip limit)`
+    : `${kb} KB`;
+
+const buildMaxHtmlSelectItems = (current: number | null) => {
+  const values: number[] = [...BRAND_KIT_MAX_HTML_KB_PRESETS];
+
+  if (current !== null && !values.includes(current)) {
+    values.push(current);
+    values.sort((a, b) => a - b);
+  }
+
+  const entries: (readonly [string, string])[] = [
+    [MAX_HTML_NONE_VALUE, "Gmail default (102 KB)"],
+    ...values.map((kb) => [String(kb), formatMaxHtmlOptionLabel(kb)] as const),
+  ];
+
+  const items = Object.fromEntries(entries);
+
+  return { items, values };
+};
+
 const BRAND_KIT_FIELD_LABEL_MAP = new Map<string, string>([
   ["accentColor", "Accent color"],
   ["backgroundColor", "Background color"],
+  ["enforceBrandInCheck", "Brand Check"],
   ["fontFamily", "Email font stack"],
   ["footerAddress", "Brand footer line"],
+  ["lockEmailStyleForMembers", "Lock email style panel"],
   ["logoUrl", "Logo URL"],
+  ["maxHtmlKilobytes", "Maximum email HTML size"],
   ["primaryColor", "Primary color"],
   ["socialLinks", "Social links"],
   ["textColor", "Body text color"],
@@ -54,9 +85,12 @@ interface BrandKitValidationError {
 interface BrandKitCandidate {
   readonly accentColor: string;
   readonly backgroundColor: string;
+  readonly enforceBrandInCheck: boolean;
   readonly fontFamily: BrandKit["fontFamily"];
   readonly footerAddress: string | null;
+  readonly lockEmailStyleForMembers: boolean;
   readonly logoUrl: string | null;
+  readonly maxHtmlKilobytes: number | null;
   readonly primaryColor: string;
   readonly socialLinks: readonly {
     readonly label: string;
@@ -256,9 +290,12 @@ const initialDraftFrom = (brandKit: BrandKit | null) => {
     accentColor: effective.accentColor ?? DEFAULT_BRAND_KIT.accentColor,
     backgroundColor:
       effective.backgroundColor ?? DEFAULT_BRAND_KIT.backgroundColor,
+    enforceBrandInCheck: effective.enforceBrandInCheck,
     fontFamily: effective.fontFamily,
     footerAddress: effective.footerAddress ?? "",
+    lockEmailStyleForMembers: effective.lockEmailStyleForMembers,
     logoUrl: effective.logoUrl ?? "",
+    maxHtmlKilobytes: effective.maxHtmlKilobytes,
     primaryColor: effective.primaryColor ?? DEFAULT_BRAND_KIT.primaryColor,
     socialLinks: effective.socialLinks.map((link, index) => ({
       key: `saved-${index}-${link.url}`,
@@ -274,9 +311,12 @@ type BrandKitDraft = ReturnType<typeof initialDraftFrom>;
 const brandKitDraftEquals = (left: BrandKitDraft, right: BrandKitDraft) =>
   left.accentColor === right.accentColor &&
   left.backgroundColor === right.backgroundColor &&
+  left.enforceBrandInCheck === right.enforceBrandInCheck &&
   left.fontFamily === right.fontFamily &&
   left.footerAddress === right.footerAddress &&
+  left.lockEmailStyleForMembers === right.lockEmailStyleForMembers &&
   left.logoUrl === right.logoUrl &&
+  left.maxHtmlKilobytes === right.maxHtmlKilobytes &&
   left.primaryColor === right.primaryColor &&
   left.textColor === right.textColor &&
   left.socialLinks.length === right.socialLinks.length &&
@@ -356,10 +396,13 @@ const buildBrandKitCandidate = (draft: BrandKitDraft) => {
     candidate: {
       accentColor: draft.accentColor.trim(),
       backgroundColor: draft.backgroundColor.trim(),
+      enforceBrandInCheck: draft.enforceBrandInCheck,
       fontFamily: draft.fontFamily,
       footerAddress:
         draft.footerAddress.trim() === "" ? null : draft.footerAddress.trim(),
+      lockEmailStyleForMembers: draft.lockEmailStyleForMembers,
       logoUrl: draft.logoUrl.trim() === "" ? null : draft.logoUrl.trim(),
+      maxHtmlKilobytes: draft.maxHtmlKilobytes,
       primaryColor: draft.primaryColor.trim(),
       socialLinks,
       textColor: draft.textColor.trim(),
@@ -402,10 +445,416 @@ const BrandKitFormFooter = ({
   </>
 );
 
+const ReadOnlySwatchToken = ({
+  color,
+  label,
+}: {
+  readonly color: string;
+  readonly label: string;
+}) => (
+  <div className="flex flex-col gap-1">
+    <span className="text-xs font-medium text-kumo-subtle">{label}</span>
+    <div className="flex items-center gap-2">
+      <span
+        aria-hidden="true"
+        className="size-3.5 shrink-0 rounded-xs border border-kumo-line bg-(--mq-swatch)"
+        // SAFETY: `--mq-swatch` is a CSS custom property accepted at runtime by React inline styles.
+        style={{ "--mq-swatch": color } as React.CSSProperties}
+      />
+      <span className="font-mono text-sm text-kumo-strong uppercase">
+        {color}
+      </span>
+    </div>
+  </div>
+);
+
+const ReadOnlyBrandIdentity = ({
+  styles,
+}: {
+  readonly styles: ReturnType<typeof resolveBrandKitStyles>;
+}) => (
+  <div className="flex flex-col gap-5">
+    <div className="grid grid-cols-2 gap-4">
+      <ReadOnlySwatchToken color={styles.primaryColor} label="Primary color" />
+      <ReadOnlySwatchToken color={styles.accentColor} label="Accent color" />
+      <ReadOnlySwatchToken
+        color={styles.backgroundColor}
+        label="Background color"
+      />
+      <ReadOnlySwatchToken color={styles.textColor} label="Body text color" />
+    </div>
+
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-kumo-subtle">
+        Email font stack
+      </span>
+      <span className="text-sm text-kumo-strong">
+        {BRAND_KIT_FONT_LABELS[styles.fontFamily]}
+      </span>
+    </div>
+
+    {styles.logoUrl === null ? null : (
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-kumo-subtle">Logo URL</span>
+        <span className="truncate font-mono text-sm text-kumo-strong">
+          {styles.logoUrl}
+        </span>
+      </div>
+    )}
+
+    {styles.footerAddress === null ? null : (
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-kumo-subtle">
+          Brand footer line
+        </span>
+        <span className="text-sm text-kumo-strong">{styles.footerAddress}</span>
+      </div>
+    )}
+  </div>
+);
+
+const GuardrailToggleRow = ({
+  checked,
+  description,
+  id,
+  label,
+  labelId,
+  onCheckedChange,
+}: {
+  readonly checked: boolean;
+  readonly description: string;
+  readonly id: string;
+  readonly label: string;
+  readonly labelId: string;
+  readonly onCheckedChange: (next: boolean) => void;
+}) => (
+  <div className="flex items-start justify-between gap-4 py-4 first:pt-0">
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <label
+        className="text-sm font-medium text-kumo-strong"
+        htmlFor={id}
+        id={labelId}
+      >
+        {label}
+      </label>
+      <p className="text-xs text-kumo-subtle">{description}</p>
+    </div>
+    <div className="shrink-0 pt-0.5">
+      <Switch
+        aria-labelledby={labelId}
+        checked={checked}
+        id={id}
+        onCheckedChange={(next) => onCheckedChange(Boolean(next))}
+      />
+    </div>
+  </div>
+);
+
+const DerivedTokensStrip = ({
+  styles,
+}: {
+  readonly styles: ReturnType<typeof resolveBrandKitStyles>;
+}) => {
+  const tokens = [
+    { color: styles.primaryColor, label: "Primary" },
+    { color: styles.accentColor, label: "Accent" },
+    { color: styles.backgroundColor, label: "Background" },
+    { color: styles.textColor, label: "Body text" },
+  ] as const;
+
+  return (
+    <div className="flex flex-col gap-2.5 pt-4">
+      <span className="text-xs font-medium text-kumo-subtle">
+        Approved tokens derived from Brand identity
+      </span>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
+        {tokens.map((token) => (
+          <div className="flex min-w-0 flex-col gap-0.5" key={token.label}>
+            <div className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="size-3 shrink-0 rounded-xs border border-kumo-line bg-(--mq-swatch)"
+                // SAFETY: `--mq-swatch` is a CSS custom property accepted at runtime by React inline styles.
+                style={{ "--mq-swatch": token.color } as React.CSSProperties}
+              />
+              <span className="font-mono text-xs text-kumo-strong uppercase">
+                {token.color}
+              </span>
+            </div>
+            <span className="text-xs text-kumo-subtle">{token.label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-kumo-subtle">
+        Approved font stack:{" "}
+        <span className="font-medium text-kumo-strong">
+          {BRAND_KIT_FONT_LABELS[styles.fontFamily]}
+        </span>
+      </p>
+    </div>
+  );
+};
+
+const ReadOnlyBrandGuardrails = ({
+  draft,
+  styles,
+}: {
+  readonly draft: BrandKitDraft;
+  readonly styles: ReturnType<typeof resolveBrandKitStyles>;
+}) => (
+  <div className="flex flex-col divide-y divide-kumo-hairline">
+    <div className="flex items-start justify-between gap-4 pb-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-sm font-medium text-kumo-strong">
+          Require brand colors and fonts in Check Mode
+        </span>
+        <p className="text-xs text-kumo-subtle">
+          Flags off-brand hex values and font stacks in Campaign Studio and
+          Templates, suggesting the nearest approved Brand Kit token.
+        </p>
+      </div>
+      <SquareChip>{draft.enforceBrandInCheck ? "On" : "Off"}</SquareChip>
+    </div>
+
+    <div className="flex items-start justify-between gap-4 py-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-sm font-medium text-kumo-strong">
+          Lock email style panel for non-admins
+        </span>
+        <p className="text-xs text-kumo-subtle">
+          Hides global colors, typography, and button corners in the visual
+          editor for members. Owners and admins keep full access.
+        </p>
+      </div>
+      <SquareChip>{draft.lockEmailStyleForMembers ? "On" : "Off"}</SquareChip>
+    </div>
+
+    <div className="flex items-start justify-between gap-4 py-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-sm font-medium text-kumo-strong">
+          Maximum email HTML size
+        </span>
+        <p className="text-xs text-kumo-subtle">
+          Warn in Check Mode before Gmail clips the rendered message.
+        </p>
+      </div>
+      <span className="shrink-0 text-sm font-medium text-kumo-strong tabular-nums">
+        {draft.maxHtmlKilobytes === null
+          ? "102 KB (Gmail default)"
+          : `${draft.maxHtmlKilobytes} KB`}
+      </span>
+    </div>
+
+    <div className="flex flex-col gap-2 pt-4 text-xs text-kumo-subtle">
+      <p>
+        Checks against the 4 brand colors and{" "}
+        <span className="font-medium text-kumo-strong">
+          {BRAND_KIT_FONT_LABELS[styles.fontFamily]}
+        </span>{" "}
+        stack shown in Brand identity above.
+      </p>
+      <p>
+        Only an organization owner or admin can change the brand kit and
+        guardrails.
+      </p>
+    </div>
+  </div>
+);
+
+const validHexColorOrFallback = (value: string, fallback: string) =>
+  /^#[0-9a-fA-F]{6}$/u.test(value.trim()) ? value.trim() : fallback;
+
+const buildPreviewBrandKit = (draft: BrandKitDraft) => {
+  const candidateLogo = draft.logoUrl.trim();
+
+  const parsedLogo =
+    candidateLogo === ""
+      ? null
+      : decodeBrandKit({
+          ...DEFAULT_BRAND_KIT,
+          logoUrl: candidateLogo,
+        });
+
+  const safeLogoUrl =
+    parsedLogo !== null && Result.isSuccess(parsedLogo)
+      ? parsedLogo.success.logoUrl
+      : null;
+
+  const safeLinks: { readonly label: string; readonly url: string }[] = [];
+
+  for (const link of draft.socialLinks) {
+    const checked = decodeBrandKit({
+      ...DEFAULT_BRAND_KIT,
+      socialLinks: [{ label: link.label.trim(), url: link.url.trim() }],
+    });
+
+    if (Result.isSuccess(checked) && checked.success.socialLinks[0]) {
+      safeLinks.push(checked.success.socialLinks[0]);
+    }
+  }
+
+  return {
+    accentColor: validHexColorOrFallback(
+      draft.accentColor,
+      DEFAULT_BRAND_KIT.accentColor
+    ),
+    backgroundColor: validHexColorOrFallback(
+      draft.backgroundColor,
+      DEFAULT_BRAND_KIT.backgroundColor
+    ),
+    enforceBrandInCheck: draft.enforceBrandInCheck,
+    fontFamily: draft.fontFamily,
+    footerAddress:
+      draft.footerAddress.trim() === "" ? null : draft.footerAddress.trim(),
+    lockEmailStyleForMembers: draft.lockEmailStyleForMembers,
+    logoUrl: safeLogoUrl,
+    maxHtmlKilobytes: draft.maxHtmlKilobytes,
+    primaryColor: validHexColorOrFallback(
+      draft.primaryColor,
+      DEFAULT_BRAND_KIT.primaryColor
+    ),
+    socialLinks: safeLinks,
+    textColor: validHexColorOrFallback(
+      draft.textColor,
+      DEFAULT_BRAND_KIT.textColor
+    ),
+  } satisfies BrandKit;
+};
+
+const BrandGuardrailsEditable = ({
+  draft,
+  enforceSwitchId,
+  enforceSwitchLabelId,
+  lockStyleSwitchId,
+  lockStyleSwitchLabelId,
+  maxHtmlLabelId,
+  maxHtmlOptions,
+  previewStyles,
+  updateDraft,
+  updateError,
+  validationError,
+  validationErrorId,
+}: {
+  readonly draft: BrandKitDraft;
+  readonly enforceSwitchId: string;
+  readonly enforceSwitchLabelId: string;
+  readonly lockStyleSwitchId: string;
+  readonly lockStyleSwitchLabelId: string;
+  readonly maxHtmlLabelId: string;
+  readonly maxHtmlOptions: ReturnType<typeof buildMaxHtmlSelectItems>;
+  readonly previewStyles: ReturnType<typeof resolveBrandKitStyles>;
+  readonly updateDraft: (
+    updater: (prev: BrandKitDraft) => BrandKitDraft
+  ) => void;
+  readonly updateError: Error | null;
+  readonly validationError: BrandKitValidationError | null;
+  readonly validationErrorId: string;
+}) => (
+  <div className="flex flex-col">
+    <div className="flex flex-col divide-y divide-kumo-hairline">
+      <GuardrailToggleRow
+        checked={draft.enforceBrandInCheck}
+        description="Flags off-brand hex values and font stacks in Campaign Studio and Templates, suggesting the nearest approved Brand Kit token."
+        id={enforceSwitchId}
+        label="Require brand colors and fonts in Check Mode"
+        labelId={enforceSwitchLabelId}
+        onCheckedChange={(enforceBrandInCheck) =>
+          updateDraft((prev) => ({ ...prev, enforceBrandInCheck }))
+        }
+      />
+
+      <GuardrailToggleRow
+        checked={draft.lockEmailStyleForMembers}
+        description="Hides global colors, typography, and button corners in the visual editor for members. Owners and admins keep full access."
+        id={lockStyleSwitchId}
+        label="Lock email style panel for non-admins"
+        labelId={lockStyleSwitchLabelId}
+        onCheckedChange={(lockEmailStyleForMembers) =>
+          updateDraft((prev) => ({
+            ...prev,
+            lockEmailStyleForMembers,
+          }))
+        }
+      />
+
+      <div className="flex flex-col gap-2 py-4">
+        <div className="flex flex-col gap-1">
+          <span
+            className="text-sm font-medium text-kumo-strong"
+            id={maxHtmlLabelId}
+          >
+            Maximum email HTML size
+          </span>
+          <p className="text-xs text-kumo-subtle">
+            Warn in Check Mode before Gmail clips the rendered message.
+          </p>
+        </div>
+        <LabeledSelect
+          aria-labelledby={maxHtmlLabelId}
+          className="w-full"
+          items={maxHtmlOptions.items}
+          onValueChange={(value) => {
+            if (value === MAX_HTML_NONE_VALUE) {
+              updateDraft((prev) => ({
+                ...prev,
+                maxHtmlKilobytes: null,
+              }));
+
+              return;
+            }
+
+            const parsedKb = Number(value);
+
+            if (Number.isInteger(parsedKb)) {
+              updateDraft((prev) => ({
+                ...prev,
+                maxHtmlKilobytes: parsedKb,
+              }));
+            }
+          }}
+          touchTall
+          value={
+            draft.maxHtmlKilobytes === null
+              ? MAX_HTML_NONE_VALUE
+              : String(draft.maxHtmlKilobytes)
+          }
+        >
+          <LabeledSelect.Option value={MAX_HTML_NONE_VALUE}>
+            Gmail default (102 KB)
+          </LabeledSelect.Option>
+          {maxHtmlOptions.values.map((kb) => (
+            <LabeledSelect.Option key={kb} value={String(kb)}>
+              {formatMaxHtmlOptionLabel(kb)}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+      </div>
+
+      <DerivedTokensStrip styles={previewStyles} />
+    </div>
+
+    {validationError === null ? null : (
+      <div className="pt-4" id={validationErrorId}>
+        <Banner role="alert" title={validationError.message} variant="error" />
+      </div>
+    )}
+
+    {updateError === null ? null : (
+      <div className="pt-4">
+        <Banner
+          role="alert"
+          title={brandKitErrorMessage(updateError)}
+          variant="error"
+        />
+      </div>
+    )}
+  </div>
+);
+
 /**
  * Organization Settings Brand Kit tab: configures logo, hex color tokens,
- * email-safe font stack, optional brand footer address, and social links
- * applied as defaults in Mailquilt's Markdown and visual email renderers.
+ * email-safe font stack, optional brand footer address, social links, and
+ * Check Mode guardrails applied across Markdown and visual email authoring.
  */
 export const BrandKitTab = ({
   organization,
@@ -422,6 +871,11 @@ export const BrandKitTab = ({
   const textId = useId();
   const logoId = useId();
   const addressId = useId();
+  const enforceSwitchId = useId();
+  const enforceSwitchLabelId = useId();
+  const lockStyleSwitchId = useId();
+  const lockStyleSwitchLabelId = useId();
+  const maxHtmlLabelId = useId();
   const validationErrorId = useId();
   const logoInputRef = useRef<HTMLInputElement>(null);
   const primaryInputRef = useRef<HTMLInputElement>(null);
@@ -467,60 +921,16 @@ export const BrandKitTab = ({
     });
   };
 
-  const previewBrandKit = useMemo<BrandKit>(() => {
-    const validColor = (value: string, fallback: string) =>
-      /^#[0-9a-fA-F]{6}$/u.test(value.trim()) ? value.trim() : fallback;
-
-    const candidateLogo = draft.logoUrl.trim();
-
-    const parsedLogo =
-      candidateLogo === ""
-        ? null
-        : decodeBrandKit({
-            ...DEFAULT_BRAND_KIT,
-            logoUrl: candidateLogo,
-          });
-
-    const safeLogoUrl =
-      parsedLogo !== null && Result.isSuccess(parsedLogo)
-        ? parsedLogo.success.logoUrl
-        : null;
-
-    const safeLinks: { readonly label: string; readonly url: string }[] = [];
-
-    for (const link of draft.socialLinks) {
-      const checked = decodeBrandKit({
-        ...DEFAULT_BRAND_KIT,
-        socialLinks: [{ label: link.label.trim(), url: link.url.trim() }],
-      });
-
-      if (Result.isSuccess(checked) && checked.success.socialLinks[0]) {
-        safeLinks.push(checked.success.socialLinks[0]);
-      }
-    }
-
-    return {
-      accentColor: validColor(draft.accentColor, DEFAULT_BRAND_KIT.accentColor),
-      backgroundColor: validColor(
-        draft.backgroundColor,
-        DEFAULT_BRAND_KIT.backgroundColor
-      ),
-      fontFamily: draft.fontFamily,
-      footerAddress:
-        draft.footerAddress.trim() === "" ? null : draft.footerAddress.trim(),
-      logoUrl: safeLogoUrl,
-      primaryColor: validColor(
-        draft.primaryColor,
-        DEFAULT_BRAND_KIT.primaryColor
-      ),
-      socialLinks: safeLinks,
-      textColor: validColor(draft.textColor, DEFAULT_BRAND_KIT.textColor),
-    };
-  }, [draft]);
+  const previewBrandKit = useMemo(() => buildPreviewBrandKit(draft), [draft]);
 
   const previewStyles = useMemo(
     () => resolveBrandKitStyles(previewBrandKit),
     [previewBrandKit]
+  );
+
+  const maxHtmlOptions = useMemo(
+    () => buildMaxHtmlSelectItems(draft.maxHtmlKilobytes),
+    [draft.maxHtmlKilobytes]
   );
 
   const previewHtml = useMemo(
@@ -598,260 +1008,247 @@ export const BrandKitTab = ({
   };
 
   return (
-    <div className="flex flex-col">
+    <form
+      className="flex flex-col"
+      id={formId}
+      noValidate
+      onSubmit={handleSave}
+    >
       <SettingsSection
         about="Applied automatically as defaults in Markdown emails and visual starters. Every color must be a 6-digit hex value and links must use https://."
-        footer={
-          canManage ? (
-            <BrandKitFormFooter
-              busy={update.isPending}
-              formId={formId}
-              hasBrandKit={organization.brandKit !== null}
-              onReset={handleReset}
-            />
-          ) : undefined
-        }
         title="Brand identity"
       >
-        <form
-          className="flex flex-col gap-5"
-          id={formId}
-          noValidate
-          onSubmit={handleSave}
-        >
-          <div className="flex flex-col gap-1.5">
-            <label
-              className="text-sm font-medium text-kumo-strong"
-              htmlFor={logoId}
-            >
-              Logo URL (optional)
-            </label>
-            <Input
-              aria-describedby={
-                validationError?.field === "logoUrl"
-                  ? validationErrorId
-                  : undefined
-              }
-              aria-invalid={
-                validationError?.field === "logoUrl" ? true : undefined
-              }
-              aria-label="Logo URL (optional)"
-              className={FIELD_CLASS}
-              disabled={!canManage}
-              id={logoId}
-              onValueChange={(logoUrl) =>
-                updateDraft((prev) => ({ ...prev, logoUrl }))
-              }
-              placeholder="https://cdn.example.com/logo.png"
-              ref={logoInputRef}
-              value={draft.logoUrl}
-            />
-            <p className="text-xs text-kumo-subtle">
-              Use an https:// URL or a Mailquilt uploaded image path
-              (/images/...).
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <ColorSwatchField
-              disabled={!canManage}
-              errorId={validationErrorId}
-              id={primaryId}
-              inputRef={primaryInputRef}
-              invalid={validationError?.field === "primaryColor"}
-              label="Primary color"
-              onChange={(primaryColor) =>
-                updateDraft((prev) => ({ ...prev, primaryColor }))
-              }
-              value={draft.primaryColor}
-            />
-            <ColorSwatchField
-              disabled={!canManage}
-              errorId={validationErrorId}
-              id={accentId}
-              inputRef={accentInputRef}
-              invalid={validationError?.field === "accentColor"}
-              label="Accent color"
-              onChange={(accentColor) =>
-                updateDraft((prev) => ({ ...prev, accentColor }))
-              }
-              value={draft.accentColor}
-            />
-            <ColorSwatchField
-              disabled={!canManage}
-              errorId={validationErrorId}
-              id={bgId}
-              inputRef={bgInputRef}
-              invalid={validationError?.field === "backgroundColor"}
-              label="Background color"
-              onChange={(backgroundColor) =>
-                updateDraft((prev) => ({ ...prev, backgroundColor }))
-              }
-              value={draft.backgroundColor}
-            />
-            <ColorSwatchField
-              disabled={!canManage}
-              errorId={validationErrorId}
-              id={textId}
-              inputRef={textInputRef}
-              invalid={validationError?.field === "textColor"}
-              label="Body text color"
-              onChange={(textColor) =>
-                updateDraft((prev) => ({ ...prev, textColor }))
-              }
-              value={draft.textColor}
-            />
-          </div>
-
-          <LabeledSelect
-            className="w-full"
-            disabled={!canManage}
-            items={BRAND_KIT_FONT_LABELS}
-            label="Email font stack"
-            onValueChange={(value) => {
-              const matched = BRAND_KIT_FONT_FAMILIES.find(
-                (family) => family === value
-              );
-
-              if (matched !== undefined) {
-                updateDraft((prev) => ({
-                  ...prev,
-                  fontFamily: matched,
-                }));
-              }
-            }}
-            touchTall
-            value={draft.fontFamily}
-          >
-            {BRAND_KIT_FONT_FAMILIES.map((family) => (
-              <LabeledSelect.Option key={family} value={family}>
-                {BRAND_KIT_FONT_LABELS[family]}
-              </LabeledSelect.Option>
-            ))}
-          </LabeledSelect>
-
-          <div className="flex flex-col gap-1.5">
-            <label
-              className="text-sm font-medium text-kumo-strong"
-              htmlFor={addressId}
-            >
-              Brand footer line (optional)
-            </label>
-            <Input
-              aria-describedby={
-                validationError?.field === "footerAddress"
-                  ? validationErrorId
-                  : undefined
-              }
-              aria-invalid={
-                validationError?.field === "footerAddress" ? true : undefined
-              }
-              aria-label="Brand footer line (optional)"
-              className={FIELD_CLASS}
-              disabled={!canManage}
-              id={addressId}
-              onValueChange={(footerAddress) =>
-                updateDraft((prev) => ({ ...prev, footerAddress }))
-              }
-              placeholder="Acme Inc., 123 Main St, Austin, TX"
-              ref={addressInputRef}
-              value={draft.footerAddress}
-            />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-kumo-strong">
-                Social links ({draft.socialLinks.length}/
-                {MAX_BRAND_KIT_SOCIAL_LINKS})
-              </span>
-              {canManage &&
-              draft.socialLinks.length < MAX_BRAND_KIT_SOCIAL_LINKS ? (
-                <Button
-                  className="h-8 max-sm:h-10 max-sm:text-base"
-                  onClick={() => {
-                    nextLinkKeyRef.current += 1;
-                    const newKey = `new-${nextLinkKeyRef.current}`;
-
-                    updateDraft((prev) => ({
-                      ...prev,
-                      socialLinks: [
-                        ...prev.socialLinks,
-                        { key: newKey, label: "", url: "" },
-                      ],
-                    }));
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  <PlusIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                  Add link
-                </Button>
-              ) : null}
+        {canManage ? (
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-1.5">
+              <label
+                className="text-sm font-medium text-kumo-strong"
+                htmlFor={logoId}
+              >
+                Logo URL (optional)
+              </label>
+              <Input
+                aria-describedby={
+                  validationError?.field === "logoUrl"
+                    ? validationErrorId
+                    : undefined
+                }
+                aria-invalid={
+                  validationError?.field === "logoUrl" ? true : undefined
+                }
+                aria-label="Logo URL (optional)"
+                className={FIELD_CLASS}
+                id={logoId}
+                onValueChange={(logoUrl) =>
+                  updateDraft((prev) => ({ ...prev, logoUrl }))
+                }
+                placeholder="https://cdn.example.com/logo.png"
+                ref={logoInputRef}
+                value={draft.logoUrl}
+              />
+              <p className="text-xs text-kumo-subtle">
+                Use an https:// URL or a Mailquilt uploaded image path
+                (/images/...).
+              </p>
             </div>
 
-            {draft.socialLinks.length === 0 ? (
-              <p className="text-xs text-kumo-subtle">
-                Add up to {MAX_BRAND_KIT_SOCIAL_LINKS} https:// links shown in
-                Markdown email footers.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {draft.socialLinks.map((link, index) => {
-                  const labelKey: BrandKitFieldKey = `socialLinks.${index}.label`;
-                  const urlKey: BrandKitFieldKey = `socialLinks.${index}.url`;
-                  const labelInvalid = validationError?.field === labelKey;
-                  const urlInvalid = validationError?.field === urlKey;
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <ColorSwatchField
+                disabled={false}
+                errorId={validationErrorId}
+                id={primaryId}
+                inputRef={primaryInputRef}
+                invalid={validationError?.field === "primaryColor"}
+                label="Primary color"
+                onChange={(primaryColor) =>
+                  updateDraft((prev) => ({ ...prev, primaryColor }))
+                }
+                value={draft.primaryColor}
+              />
+              <ColorSwatchField
+                disabled={false}
+                errorId={validationErrorId}
+                id={accentId}
+                inputRef={accentInputRef}
+                invalid={validationError?.field === "accentColor"}
+                label="Accent color"
+                onChange={(accentColor) =>
+                  updateDraft((prev) => ({ ...prev, accentColor }))
+                }
+                value={draft.accentColor}
+              />
+              <ColorSwatchField
+                disabled={false}
+                errorId={validationErrorId}
+                id={bgId}
+                inputRef={bgInputRef}
+                invalid={validationError?.field === "backgroundColor"}
+                label="Background color"
+                onChange={(backgroundColor) =>
+                  updateDraft((prev) => ({ ...prev, backgroundColor }))
+                }
+                value={draft.backgroundColor}
+              />
+              <ColorSwatchField
+                disabled={false}
+                errorId={validationErrorId}
+                id={textId}
+                inputRef={textInputRef}
+                invalid={validationError?.field === "textColor"}
+                label="Body text color"
+                onChange={(textColor) =>
+                  updateDraft((prev) => ({ ...prev, textColor }))
+                }
+                value={draft.textColor}
+              />
+            </div>
 
-                  return (
-                    <div
-                      className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_1fr_auto]"
-                      key={link.key}
-                    >
-                      <Input
-                        aria-describedby={
-                          labelInvalid ? validationErrorId : undefined
-                        }
-                        aria-invalid={labelInvalid ? true : undefined}
-                        aria-label={`Social link ${index + 1} label`}
-                        className={FIELD_CLASS}
-                        disabled={!canManage}
-                        onValueChange={(label) =>
-                          updateSocialLink(index, { label })
-                        }
-                        placeholder="Website"
-                        ref={(node) => {
-                          if (node === null) {
-                            socialInputRefs.current.delete(labelKey);
-                          } else {
-                            socialInputRefs.current.set(labelKey, node);
+            <LabeledSelect
+              className="w-full"
+              items={BRAND_KIT_FONT_LABELS}
+              label="Email font stack"
+              onValueChange={(value) => {
+                const matched = BRAND_KIT_FONT_FAMILIES.find(
+                  (family) => family === value
+                );
+
+                if (matched !== undefined) {
+                  updateDraft((prev) => ({
+                    ...prev,
+                    fontFamily: matched,
+                  }));
+                }
+              }}
+              touchTall
+              value={draft.fontFamily}
+            >
+              {BRAND_KIT_FONT_FAMILIES.map((family) => (
+                <LabeledSelect.Option key={family} value={family}>
+                  {BRAND_KIT_FONT_LABELS[family]}
+                </LabeledSelect.Option>
+              ))}
+            </LabeledSelect>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                className="text-sm font-medium text-kumo-strong"
+                htmlFor={addressId}
+              >
+                Brand footer line (optional)
+              </label>
+              <Input
+                aria-describedby={
+                  validationError?.field === "footerAddress"
+                    ? validationErrorId
+                    : undefined
+                }
+                aria-invalid={
+                  validationError?.field === "footerAddress" ? true : undefined
+                }
+                aria-label="Brand footer line (optional)"
+                className={FIELD_CLASS}
+                id={addressId}
+                onValueChange={(footerAddress) =>
+                  updateDraft((prev) => ({ ...prev, footerAddress }))
+                }
+                placeholder="Acme Inc., 123 Main St, Austin, TX"
+                ref={addressInputRef}
+                value={draft.footerAddress}
+              />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-kumo-strong">
+                  Social links ({draft.socialLinks.length}/
+                  {MAX_BRAND_KIT_SOCIAL_LINKS})
+                </span>
+                {draft.socialLinks.length < MAX_BRAND_KIT_SOCIAL_LINKS ? (
+                  <Button
+                    className="h-8 max-sm:h-10 max-sm:text-base"
+                    onClick={() => {
+                      nextLinkKeyRef.current += 1;
+                      const newKey = `new-${nextLinkKeyRef.current}`;
+
+                      updateDraft((prev) => ({
+                        ...prev,
+                        socialLinks: [
+                          ...prev.socialLinks,
+                          { key: newKey, label: "", url: "" },
+                        ],
+                      }));
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    <PlusIcon
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0"
+                    />
+                    Add link
+                  </Button>
+                ) : null}
+              </div>
+
+              {draft.socialLinks.length === 0 ? (
+                <p className="text-xs text-kumo-subtle">
+                  Add up to {MAX_BRAND_KIT_SOCIAL_LINKS} https:// links shown in
+                  Markdown email footers.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {draft.socialLinks.map((link, index) => {
+                    const labelKey: BrandKitFieldKey = `socialLinks.${index}.label`;
+                    const urlKey: BrandKitFieldKey = `socialLinks.${index}.url`;
+                    const labelInvalid = validationError?.field === labelKey;
+                    const urlInvalid = validationError?.field === urlKey;
+
+                    return (
+                      <div
+                        className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_1fr_auto]"
+                        key={link.key}
+                      >
+                        <Input
+                          aria-describedby={
+                            labelInvalid ? validationErrorId : undefined
                           }
-                        }}
-                        value={link.label}
-                      />
-                      <Input
-                        aria-describedby={
-                          urlInvalid ? validationErrorId : undefined
-                        }
-                        aria-invalid={urlInvalid ? true : undefined}
-                        aria-label={`Social link ${index + 1} URL`}
-                        className={FIELD_CLASS}
-                        disabled={!canManage}
-                        onValueChange={(url) =>
-                          updateSocialLink(index, { url })
-                        }
-                        placeholder="https://example.com"
-                        ref={(node) => {
-                          if (node === null) {
-                            socialInputRefs.current.delete(urlKey);
-                          } else {
-                            socialInputRefs.current.set(urlKey, node);
+                          aria-invalid={labelInvalid ? true : undefined}
+                          aria-label={`Social link ${index + 1} label`}
+                          className={FIELD_CLASS}
+                          onValueChange={(label) =>
+                            updateSocialLink(index, { label })
                           }
-                        }}
-                        value={link.url}
-                      />
-                      {canManage ? (
+                          placeholder="Website"
+                          ref={(node) => {
+                            if (node === null) {
+                              socialInputRefs.current.delete(labelKey);
+                            } else {
+                              socialInputRefs.current.set(labelKey, node);
+                            }
+                          }}
+                          value={link.label}
+                        />
+                        <Input
+                          aria-describedby={
+                            urlInvalid ? validationErrorId : undefined
+                          }
+                          aria-invalid={urlInvalid ? true : undefined}
+                          aria-label={`Social link ${index + 1} URL`}
+                          className={FIELD_CLASS}
+                          onValueChange={(url) =>
+                            updateSocialLink(index, { url })
+                          }
+                          placeholder="https://example.com"
+                          ref={(node) => {
+                            if (node === null) {
+                              socialInputRefs.current.delete(urlKey);
+                            } else {
+                              socialInputRefs.current.set(urlKey, node);
+                            }
+                          }}
+                          value={link.url}
+                        />
                         <Button
                           aria-label={`Remove social link ${index + 1}`}
                           className="h-[38px] w-[38px] justify-center px-0 max-sm:h-11 max-sm:w-full max-sm:px-3 max-sm:text-base pointer-coarse:h-11 pointer-coarse:min-w-11"
@@ -875,38 +1272,50 @@ export const BrandKitTab = ({
                             Remove link
                           </span>
                         </Button>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {validationError === null ? null : (
-            <div id={validationErrorId}>
-              <Banner
-                role="alert"
-                title={validationError.message}
-                variant="error"
-              />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
+          </div>
+        ) : (
+          <ReadOnlyBrandIdentity styles={previewStyles} />
+        )}
+      </SettingsSection>
 
-          {update.isError ? (
-            <Banner
-              role="alert"
-              title={brandKitErrorMessage(update.error)}
-              variant="error"
+      <SettingsSection
+        about="Checks visual emails against your saved colors and font stack before sending, with one-click undoable fixes."
+        footer={
+          canManage ? (
+            <BrandKitFormFooter
+              busy={update.isPending}
+              formId={formId}
+              hasBrandKit={organization.brandKit !== null}
+              onReset={handleReset}
             />
-          ) : null}
-
-          {canManage ? null : (
-            <p className="text-sm text-kumo-subtle">
-              Only an organization owner or admin can change the brand kit.
-            </p>
-          )}
-        </form>
+          ) : undefined
+        }
+        title="Brand guardrails"
+      >
+        {canManage ? (
+          <BrandGuardrailsEditable
+            draft={draft}
+            enforceSwitchId={enforceSwitchId}
+            enforceSwitchLabelId={enforceSwitchLabelId}
+            lockStyleSwitchId={lockStyleSwitchId}
+            lockStyleSwitchLabelId={lockStyleSwitchLabelId}
+            maxHtmlLabelId={maxHtmlLabelId}
+            maxHtmlOptions={maxHtmlOptions}
+            previewStyles={previewStyles}
+            updateDraft={updateDraft}
+            updateError={update.isError ? update.error : null}
+            validationError={validationError}
+            validationErrorId={validationErrorId}
+          />
+        ) : (
+          <ReadOnlyBrandGuardrails draft={draft} styles={previewStyles} />
+        )}
       </SettingsSection>
 
       <SettingsSection
@@ -922,6 +1331,6 @@ export const BrandKitTab = ({
           />
         </div>
       </SettingsSection>
-    </div>
+    </form>
   );
 };

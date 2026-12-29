@@ -1,0 +1,248 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bc2cdd6b-164b-4b14-824b-8519b65601db",
+  "prevIds": ["af0effab-c4c6-4fa2-8389-d26ac3f66e00"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "content_blocks", "kind"],
+      "writes": [
+        "s|col|public.content_blocks.kind",
+        "n|col|public.content_blocks.kind",
+        "e|col|public.content_blocks.kind"
+      ],
+      "reads": ["n|tbl|public.content_blocks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "content_blocks", "row_json"],
+      "writes": [
+        "s|col|public.content_blocks.row_json",
+        "n|col|public.content_blocks.row_json",
+        "e|col|public.content_blocks.row_json"
+      ],
+      "reads": ["n|tbl|public.content_blocks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "content_blocks",
+        "row_document_version"
+      ],
+      "writes": [
+        "s|col|public.content_blocks.row_document_version",
+        "n|col|public.content_blocks.row_document_version",
+        "e|col|public.content_blocks.row_document_version"
+      ],
+      "reads": ["n|tbl|public.content_blocks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "content_blocks", "version"],
+      "writes": [
+        "s|col|public.content_blocks.version",
+        "n|col|public.content_blocks.version",
+        "e|col|public.content_blocks.version"
+      ],
+      "reads": ["n|tbl|public.content_blocks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": [
+        "s|ck|public.content_blocks.content_blocks_kind_check",
+        "n|ck|public.content_blocks.content_blocks_kind_check",
+        "e|ck|public.content_blocks.content_blocks_kind_check",
+        "n|con|public.content_blocks.content_blocks_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.kind"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": [
+        "s|ck|public.content_blocks.content_blocks_version_check",
+        "n|ck|public.content_blocks.content_blocks_version_check",
+        "e|ck|public.content_blocks.content_blocks_version_check",
+        "n|con|public.content_blocks.content_blocks_version_check"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.version"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": [
+        "s|ck|public.content_blocks.content_blocks_row_json_check",
+        "n|ck|public.content_blocks.content_blocks_row_json_check",
+        "e|ck|public.content_blocks.content_blocks_row_json_check",
+        "n|con|public.content_blocks.content_blocks_row_json_check"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.row_json"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": [
+        "s|ck|public.content_blocks.content_blocks_row_document_version_check",
+        "n|ck|public.content_blocks.content_blocks_row_document_version_check",
+        "e|ck|public.content_blocks.content_blocks_row_document_version_check",
+        "n|con|public.content_blocks.content_blocks_row_document_version_check"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.row_document_version"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": [
+        "s|ck|public.content_blocks.content_blocks_kind_row_check",
+        "n|ck|public.content_blocks.content_blocks_kind_row_check",
+        "e|ck|public.content_blocks.content_blocks_kind_row_check",
+        "n|con|public.content_blocks.content_blocks_kind_row_check"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.kind",
+        "n|col|public.content_blocks.row_json",
+        "n|col|public.content_blocks.row_document_version",
+        "n|col|public.content_blocks.format"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'snippet'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "row_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "row_document_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_kind_check",
+        "value": "\"kind\" in ('snippet', 'visual_row')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_version_check",
+        "value": "\"version\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_row_json_check",
+        "value": "\"row_json\" is null or jsonb_typeof(\"row_json\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_row_document_version_check",
+        "value": "\"row_document_version\" is null or \"row_document_version\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_kind_row_check",
+        "value": "(\"kind\" = 'snippet' and \"row_json\" is null and \"row_document_version\" is null)\n        or (\"kind\" = 'visual_row' and \"format\" = 'visual' and \"row_json\" is not null and \"row_document_version\" is not null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

@@ -156,6 +156,16 @@ export const ready = ({
   http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json(lists)),
   http.get(`${ORGANIZATION}/segments`, () => HttpResponse.json(segments)),
   http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
+  http.get(`${ORGANIZATION}/blocks`, () => HttpResponse.json([])),
+  http.get(`${ORGANIZATION}/contacts`, () =>
+    HttpResponse.json({
+      contacts: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
   http.get(RECIPIENT_COUNT, () => HttpResponse.json({ recipients })),
 ];
 

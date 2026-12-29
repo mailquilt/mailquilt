@@ -10,6 +10,7 @@
     "./cloudflare-dns": "./src/cloudflare-dns.ts",
     "./creem": "./src/creem.ts",
     "./domain-connect": "./src/domain-connect.ts",
+    "./email-link-checker": "./src/email-link-checker.ts",
     "./imap": "./src/imap.ts",
     "./lettermint": "./src/lettermint.ts",
     "./live-contact-importer": "./src/live-contact-importer.ts",

@@ -141,7 +141,7 @@
       "name": "mailquilt",
       "version": "0.10.0",
       "bin": {
-        "mailquilt": "./dist/mailquilt.mjs",
+        "mailquilt": "dist/mailquilt.mjs",
       },
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
@@ -169,6 +169,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@mailquilt/core": "catalog:",
+        "@mailquilt/renderer": "catalog:",
         "@repo/domain": "workspace:*",
         "effect": "catalog:",
         "html-to-text": "catalog:",

@@ -1,18 +1,44 @@
+import type { Row } from "@mailquilt/core";
 import type {
   ContentBlock,
   ContentBlockCategory,
+  ContentBlockFormat,
   ContentBlockId,
   ContentBlockInputValue,
+  ContentBlockKind,
   ContentBlockLimitReached,
   ContentBlockNotFound,
+  InvalidTemplateContent,
+  SyncContentBlockInputValue,
+  SyncContentBlockResult,
+  SyncedBlockUsage,
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import { validateVisualRow } from "./synced-row.ts";
 
 /** Optional filter when listing an Organization's Saved Content Blocks. */
 export interface ContentBlockFilter {
   readonly category?: ContentBlockCategory | undefined;
+}
+
+/** Validated, normalized Content Block input passed to the persistence port. */
+export interface NormalizedContentBlockInput {
+  readonly category: ContentBlockCategory;
+  readonly content: string;
+  readonly format: ContentBlockFormat;
+  readonly kind: ContentBlockKind;
+  readonly name: string;
+  readonly row: Row | null;
+  readonly rowDocumentVersion: number | null;
+}
+
+/** Validated synced visual row update passed to the persistence port. */
+export interface NormalizedSyncVisualRowInput {
+  readonly name?: string | undefined;
+  readonly row: Row;
+  readonly rowDocumentVersion: number;
 }
 
 /** Port: Organization-scoped Saved Reusable Content Blocks (`blk_…`). */
@@ -20,10 +46,10 @@ export class ContentBlocks extends Context.Service<
   ContentBlocks,
   {
     readonly create: (
-      input: ContentBlockInputValue
+      input: NormalizedContentBlockInput
     ) => Effect.Effect<
       ContentBlock,
-      ContentBlockLimitReached,
+      ContentBlockLimitReached | InvalidTemplateContent,
       CurrentOrganization
     >;
     readonly get: (
@@ -35,12 +61,63 @@ export class ContentBlocks extends Context.Service<
     readonly remove: (
       id: ContentBlockId
     ) => Effect.Effect<void, ContentBlockNotFound, CurrentOrganization>;
+    readonly syncVisualRow: (
+      id: ContentBlockId,
+      input: NormalizedSyncVisualRowInput
+    ) => Effect.Effect<
+      SyncContentBlockResult,
+      ContentBlockNotFound | InvalidTemplateContent,
+      CurrentOrganization
+    >;
     readonly update: (
       id: ContentBlockId,
-      input: ContentBlockInputValue
-    ) => Effect.Effect<ContentBlock, ContentBlockNotFound, CurrentOrganization>;
+      input: NormalizedContentBlockInput
+    ) => Effect.Effect<
+      ContentBlock,
+      ContentBlockNotFound | InvalidTemplateContent,
+      CurrentOrganization
+    >;
+    readonly usage: (
+      id: ContentBlockId
+    ) => Effect.Effect<
+      SyncedBlockUsage,
+      ContentBlockNotFound | InvalidTemplateContent,
+      CurrentOrganization
+    >;
   }
 >()("@repo/core/ContentBlocks") {}
+
+const normalizeContentBlockInput = (input: ContentBlockInputValue) =>
+  Effect.gen(function* normalizeBlock() {
+    const kind: ContentBlockKind = input.kind ?? "snippet";
+
+    if (kind === "visual_row") {
+      const validated = yield* validateVisualRow(
+        input.row,
+        input.rowDocumentVersion ?? 7
+      );
+
+      return {
+        category: input.category,
+        content: input.content,
+        format: "visual" as const,
+        kind: "visual_row" as const,
+        name: input.name,
+        row: validated.row,
+        rowDocumentVersion: validated.rowDocumentVersion,
+      } satisfies NormalizedContentBlockInput;
+    }
+
+    return {
+      category: input.category,
+      content: input.content,
+      format: input.format,
+      kind: "snippet" as const,
+      name: input.name,
+      row: null,
+      rowDocumentVersion: null,
+    } satisfies NormalizedContentBlockInput;
+  });
 
 /** Lists an Organization's Saved Reusable Content Blocks (up to 100), newest first. */
 export const listContentBlocks = (filter?: ContentBlockFilter) =>
@@ -62,8 +139,9 @@ export const getContentBlock = (id: ContentBlockId) =>
 export const createContentBlock = (input: ContentBlockInputValue) =>
   Effect.gen(function* createOrgContentBlock() {
     const blocks = yield* ContentBlocks;
+    const normalized = yield* normalizeContentBlockInput(input);
 
-    return yield* blocks.create(input);
+    return yield* blocks.create(normalized);
   });
 
 /** Updates an existing Saved Content Block in the current Organization. */
@@ -73,8 +151,9 @@ export const updateContentBlock = (
 ) =>
   Effect.gen(function* updateOrgContentBlock() {
     const blocks = yield* ContentBlocks;
+    const normalized = yield* normalizeContentBlockInput(input);
 
-    return yield* blocks.update(id, input);
+    return yield* blocks.update(id, normalized);
   });
 
 /** Deletes a Saved Content Block from the current Organization. */
@@ -83,4 +162,39 @@ export const deleteContentBlock = (id: ContentBlockId) =>
     const blocks = yield* ContentBlocks;
 
     return yield* blocks.remove(id);
+  });
+
+/**
+ * Previews all draft Campaigns and draft Templates in the current Organization
+ * that reference a synced visual block (`kind: "visual_row"`).
+ */
+export const getContentBlockUsage = (id: ContentBlockId) =>
+  Effect.gen(function* getOrgContentBlockUsage() {
+    const blocks = yield* ContentBlocks;
+
+    return yield* blocks.usage(id);
+  });
+
+/**
+ * Validates an updated visual Row, increments the synced block's version, and
+ * propagates it across all matching draft Campaigns and draft Templates in the
+ * current Organization inside a single transaction.
+ */
+export const syncVisualContentBlock = (
+  id: ContentBlockId,
+  input: SyncContentBlockInputValue
+) =>
+  Effect.gen(function* syncOrgVisualContentBlock() {
+    const blocks = yield* ContentBlocks;
+
+    const validated = yield* validateVisualRow(
+      input.row,
+      input.rowDocumentVersion
+    );
+
+    return yield* blocks.syncVisualRow(id, {
+      name: input.name,
+      row: validated.row,
+      rowDocumentVersion: validated.rowDocumentVersion,
+    });
   });

@@ -87,7 +87,9 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["contentBlocks.get", ["templates:read", "campaigns:read"]],
   ["contentBlocks.list", ["templates:read", "campaigns:read"]],
   ["contentBlocks.remove", ["templates:write", "campaigns:write"]],
+  ["contentBlocks.sync", ["templates:write", "campaigns:write"]],
   ["contentBlocks.update", ["templates:write", "campaigns:write"]],
+  ["contentBlocks.usage", ["templates:read", "campaigns:read"]],
   ["events.create", ["events:write"]],
   ["events.listForContact", ["events:read"]],
   ["events.listNames", ["events:read"]],
@@ -276,6 +278,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "sendingDomains.remove",
   "sendingDomains.startDomainConnect",
   "sendingDomains.update",
+  "templates.checkLinks",
 ];
 
 const EXPECTED_PUBLIC_OPERATIONS = [
