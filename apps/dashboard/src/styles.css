@@ -1429,6 +1429,7 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
 [data-theme="mailquilt"]:has(
     [role="dialog"] [data-popup-open],
     [role="alertdialog"] [data-popup-open],
+    dialog[open] [data-popup-open],
     .mq-auto-inspector [data-popup-open]
   )
   [data-base-ui-portal]

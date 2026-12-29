@@ -1024,43 +1024,58 @@ const CommandPaletteBody = ({
     (isDebouncing || liveSearch.isLoading);
 
   const runNavigation = useCallback(
-    (action: () => void) => {
+    (targetPathname: string, action: () => void) => {
+      if (pathname === targetPathname) {
+        onClose();
+
+        return;
+      }
+
       onCloseForSelection();
       requestLeaveWithUnsavedChanges(action);
     },
-    [onCloseForSelection]
+    [onClose, onCloseForSelection, pathname]
   );
 
   const callbacks = useMemo<PaletteNavigationCallbacks>(
     () => ({
       openCampaign: (campaignId) =>
-        runNavigation(() => {
+        runNavigation(`/campaigns/${campaignId}`, () => {
           void navigate({
             params: { campaignId },
             to: "/campaigns/$campaignId",
           });
         }),
       openContact: (contactId) =>
-        runNavigation(() => {
+        runNavigation(`/contacts/${contactId}`, () => {
           void navigate({
             params: { contactId },
             to: "/contacts/$contactId",
           });
         }),
       openList: (listId) =>
-        runNavigation(() => {
+        runNavigation(`/lists/${listId}`, () => {
           void navigate({ params: { listId }, to: "/lists/$listId" });
         }),
-      openNewAutomation: () =>
-        runNavigation(() => {
+      openNewAutomation: () => {
+        onCloseForSelection();
+
+        if (pathname === "/automations") {
           void navigate({ search: { new: "1" }, to: "/automations" });
-        }),
+
+          return;
+        }
+
+        requestLeaveWithUnsavedChanges(() => {
+          void navigate({ search: { new: "1" }, to: "/automations" });
+        });
+      },
       openRoute: (to) =>
-        runNavigation(() => {
+        runNavigation(to, () => {
           void navigate({ to });
         }),
       openTemplate: (templateId) =>
-        runNavigation(() => {
+        runNavigation(`/templates/${templateId}`, () => {
           void navigate({
             params: { templateId },
             to: "/templates/$templateId",

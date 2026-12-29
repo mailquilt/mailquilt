@@ -62,6 +62,7 @@ import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
+import { hasOpenModalInDom } from "../layout/keyboard-shortcuts.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { createBrandedEmail } from "../templates/brand-email.ts";
 import {
@@ -2509,6 +2510,10 @@ export const SendStepEmailEditorDialog = ({
     closeRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (hasOpenModalInDom(dialogRef.current)) {
+        return;
+      }
+
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         event.stopPropagation();
@@ -2899,7 +2904,7 @@ export const SendStepEmailEditorDialog = ({
     <dialog
       aria-label="Edit email content"
       aria-modal="true"
-      className="fixed inset-0 z-70 m-0 flex h-full w-full max-w-none items-center justify-center border-0 bg-transparent p-3 sm:p-6"
+      className="fixed inset-0 z-58 m-0 flex h-full w-full max-w-none items-center justify-center border-0 bg-transparent p-3 sm:p-6"
       open
       ref={dialogRef}
     >

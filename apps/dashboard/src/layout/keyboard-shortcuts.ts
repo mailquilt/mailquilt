@@ -8,8 +8,10 @@ const MAC_PLATFORM_PATTERN = /Mac|iPhone|iPad|iPod/iu;
 const EDITABLE_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA"]);
 const EDITABLE_ROLES = new Set(["combobox", "searchbox", "textbox"]);
 
-const OPEN_OVERLAY_SELECTOR =
-  '[role="dialog"], [role="alertdialog"], [role="menu"], [data-side] [role="listbox"], [data-kumo-component="Popover"][data-kumo-part="popup"]';
+const OPEN_MODAL_SELECTOR =
+  'dialog[open], [role="dialog"], [role="alertdialog"]';
+
+const OPEN_OVERLAY_SELECTOR = `${OPEN_MODAL_SELECTOR}, [role="menu"], [data-side] [role="listbox"], [data-kumo-component="Popover"][data-kumo-part="popup"]`;
 
 /** Static route targets reachable via global keyboard shortcuts. */
 export type ShortcutRoute =
@@ -128,6 +130,37 @@ const isVisibleOverlay = (element: Element) =>
 const hasOpenOverlayInDom = () => {
   for (const element of document.querySelectorAll(OPEN_OVERLAY_SELECTOR)) {
     if (isVisibleOverlay(element)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/** Returns whether any visible modal dialog/alertdialog (following `exclude` in DOM order when provided) is open. */
+export const hasOpenModalInDom = (exclude?: Element | null) => {
+  for (const element of document.querySelectorAll(OPEN_MODAL_SELECTOR)) {
+    const followsExclude =
+      exclude === null ||
+      exclude === undefined ||
+      (element !== exclude &&
+        !exclude.contains(element) &&
+        Math.floor(
+          exclude.compareDocumentPosition(element) /
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ) %
+          2 ===
+          1);
+
+    if (
+      followsExclude &&
+      isVisibleOverlay(element) &&
+      !(
+        element instanceof HTMLElement &&
+        element.dataset.kumoComponent === "Popover"
+      ) &&
+      element.closest("[data-side][data-align]") === null
+    ) {
       return true;
     }
   }
@@ -315,7 +348,10 @@ export const useGlobalKeyboardShortcuts = ({
       if (isCommandPaletteChord(event, lowerKey)) {
         clearPendingChord();
 
-        if (!isEventInsideEditor(event)) {
+        if (
+          !isEventInsideEditor(event) &&
+          (isOverlayOpen || !hasOpenModalInDom())
+        ) {
           event.preventDefault();
           onToggleCommandPalette();
         }

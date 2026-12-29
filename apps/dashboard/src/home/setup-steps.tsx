@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useContactPage, useLists } from "../audience/audience-api.ts";
 import type { ContactSearch } from "../audience/contacts/contact-search.ts";
-import { formatCappedCount, formatCount } from "../audience/format.ts";
+import { formatCount } from "../audience/format.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { useCampaignOverview } from "../campaigns/campaigns-api.ts";
@@ -461,127 +461,55 @@ const DomainAction = ({
 
 const Step4Done = ({
   apiKeyCount,
-  contactCount,
-  contactCountCapped,
-  hasSignupForm,
   state,
-  track,
 }: {
   readonly apiKeyCount?: number;
-  readonly contactCount?: number;
-  readonly contactCountCapped?: boolean;
-  readonly hasSignupForm: boolean;
   readonly state: StepState;
-  readonly track: SetupTrack;
 }) => {
   if (state !== "done") {
     return null;
   }
 
-  if (track === "transactional_api") {
-    return (
-      <p className="mt-1 text-base text-kumo-default">
-        {apiKeyCount !== undefined && apiKeyCount > 0 ? (
-          <>
-            <span className="font-medium text-kumo-strong">
-              {formatCount(apiKeyCount)}{" "}
-              {apiKeyCount === 1 ? "API key" : "API keys"}
-            </span>{" "}
-            created.{" "}
-          </>
-        ) : (
-          "API key ready. "
-        )}
-        <Link
-          className={INLINE_LINK}
-          search={{ tab: "api-keys" }}
-          to="/settings"
-        >
-          Manage API keys
-        </Link>
-      </p>
-    );
-  }
-
-  if (contactCount !== undefined && contactCount > 0) {
-    return (
-      <p className="mt-1 text-base text-kumo-default">
-        <span className="font-medium text-kumo-strong">
-          {formatCappedCount(contactCount, contactCountCapped)}{" "}
-          {contactCount === 1 && !contactCountCapped ? "contact" : "contacts"}
-        </span>{" "}
-        in your audience.{" "}
-        <Link className={INLINE_LINK} to="/contacts">
-          View in Contacts
-        </Link>
-      </p>
-    );
-  }
-
-  if (hasSignupForm) {
-    return (
-      <p className="mt-1 text-base text-kumo-default">
-        Signup form published.{" "}
-        <Link className={INLINE_LINK} to="/lists">
-          View in Lists
-        </Link>
-      </p>
-    );
-  }
-
-  return null;
+  return (
+    <p className="mt-1 text-base text-kumo-default">
+      {apiKeyCount !== undefined && apiKeyCount > 0 ? (
+        <>
+          <span className="font-medium text-kumo-strong">
+            {formatCount(apiKeyCount)}{" "}
+            {apiKeyCount === 1 ? "API key" : "API keys"}
+          </span>{" "}
+          created.{" "}
+        </>
+      ) : (
+        "API key ready. "
+      )}
+      <Link className={INLINE_LINK} search={{ tab: "api-keys" }} to="/settings">
+        Manage API keys
+      </Link>
+    </p>
+  );
 };
 
 const Step4Action = ({
   canManage,
-  onAddTestContact,
   primary,
-  testContactTriggerRef,
-  track,
 }: {
   readonly canManage: boolean;
-  readonly onAddTestContact: () => void;
   readonly primary: boolean;
-  readonly testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
-  readonly track: SetupTrack;
-}) => {
-  if (track === "transactional_api") {
-    return canManage ? (
-      <LinkButton
-        className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-        href="/settings?tab=api-keys"
-        variant={primary ? "primary" : "secondary"}
-      >
-        Create API key
-      </LinkButton>
-    ) : (
-      <p className="mt-1.5 max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-        Ask an organization admin or owner to create an API key in Settings.
-      </p>
-    );
-  }
-
-  return (
-    <div className="mt-3.5 flex flex-wrap items-center gap-2.5 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-      <LinkButton
-        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-        href="/contacts/import"
-        icon={PlusIcon}
-        variant={primary ? "primary" : "secondary"}
-      >
-        Import CSV
-      </LinkButton>
-      <Button
-        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-        onClick={onAddTestContact}
-        ref={testContactTriggerRef}
-        variant="secondary"
-      >
-        Add a test contact
-      </Button>
-    </div>
+}) =>
+  canManage ? (
+    <LinkButton
+      className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+      href="/settings?tab=api-keys"
+      variant={primary ? "primary" : "secondary"}
+    >
+      Create API key
+    </LinkButton>
+  ) : (
+    <p className="mt-1.5 max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+      Ask an organization admin or owner to create an API key in Settings.
+    </p>
   );
-};
 
 const Step5Done = ({
   state,
@@ -706,6 +634,15 @@ const Step5Action = ({
           </>
         ) : null}
       </div>
+      {needsAudience ? (
+        <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+          Migrating from another tool?{" "}
+          <Link className={INLINE_LINK} to="/suppressions">
+            Import suppressions
+          </Link>{" "}
+          first.
+        </p>
+      ) : null}
     </div>
   );
 };
@@ -822,9 +759,6 @@ const StepDoneDetail = ({
   campaignTotal,
   canManage,
   connectedProvider,
-  contactCount,
-  contactCountCapped,
-  hasSignupForm,
   justCreated,
   onGoalChange,
   onOrganizationCreated,
@@ -838,9 +772,6 @@ const StepDoneDetail = ({
   campaignTotal?: number;
   canManage: boolean;
   connectedProvider?: string;
-  contactCount?: number;
-  contactCountCapped?: boolean;
-  hasSignupForm: boolean;
   justCreated: boolean;
   onGoalChange: (goal: OnboardingGoal | null) => void;
   onOrganizationCreated: (created: Organization) => void;
@@ -884,16 +815,7 @@ const StepDoneDetail = ({
   }
 
   if (stepId === "activate") {
-    return (
-      <Step4Done
-        apiKeyCount={apiKeyCount}
-        contactCount={contactCount}
-        contactCountCapped={contactCountCapped}
-        hasSignupForm={hasSignupForm}
-        state={state}
-        track={track}
-      />
-    );
+    return <Step4Done apiKeyCount={apiKeyCount} state={state} />;
   }
 
   if (stepId === "first-send") {
@@ -939,15 +861,7 @@ const StepNextAction = ({
   unreadyDomain?: SendingDomain;
 }) => {
   if (stepId === "activate" && (state === "next" || unlocked)) {
-    return (
-      <Step4Action
-        canManage={canManage}
-        onAddTestContact={onAddTestContact}
-        primary={step4Primary}
-        testContactTriggerRef={testContactTriggerRef}
-        track={track}
-      />
-    );
+    return <Step4Action canManage={canManage} primary={step4Primary} />;
   }
 
   if (stepId === "first-send" && (state === "next" || unlocked)) {
@@ -1011,18 +925,6 @@ const StepDescription = ({
     );
   }
 
-  if (step.id === "activate" && track === "campaigns") {
-    return (
-      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-        {step.about} Migrating from another tool?{" "}
-        <Link className={INLINE_LINK} to="/suppressions">
-          Import suppressions
-        </Link>{" "}
-        first.
-      </p>
-    );
-  }
-
   if (step.id === "activate" && track === "transactional_api") {
     return (
       <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
@@ -1046,7 +948,6 @@ const StepRow = ({
   canManage,
   connectedProvider,
   contactCount,
-  contactCountCapped,
   domainSecondary,
   hasOrganization,
   hasSignupForm,
@@ -1075,7 +976,6 @@ const StepRow = ({
   canManage: boolean;
   connectedProvider?: string;
   contactCount?: number;
-  contactCountCapped?: boolean;
   domainSecondary: boolean;
   hasOrganization: boolean;
   hasSignupForm: boolean;
@@ -1152,9 +1052,6 @@ const StepRow = ({
           campaignTotal={campaignTotal}
           canManage={canManage}
           connectedProvider={connectedProvider}
-          contactCount={contactCount}
-          contactCountCapped={contactCountCapped}
-          hasSignupForm={hasSignupForm}
           justCreated={justCreated}
           onGoalChange={onGoalChange}
           onOrganizationCreated={onOrganizationCreated}
@@ -1241,7 +1138,6 @@ interface SetupProgress {
   readonly campaignTotal?: number;
   readonly connectedProvider?: string;
   readonly contactCount?: number;
-  readonly contactCountCapped?: boolean;
   readonly doneCount: number;
   readonly failed?: {
     readonly retry: () => void;
@@ -1296,7 +1192,6 @@ const audienceStatusOf = (
     return {
       campaignTotal,
       contactsTotal: 0,
-      contactsTotalCapped: false,
       hasActiveCampaign,
       hasAudienceData: false,
       isMature: hasActiveCampaign,
@@ -1306,7 +1201,6 @@ const audienceStatusOf = (
   return {
     campaignTotal,
     contactsTotal: contacts.data.total,
-    contactsTotalCapped: contacts.data.totalCapped === true,
     hasActiveCampaign,
     hasAudienceData: true,
     isMature: hasActiveCampaign,
@@ -1753,12 +1647,28 @@ const failedTransactionalForCampaignSetup = (
   !isMature &&
   failedWithoutRealData(transactional);
 
+const failedSidebarCountsForCampaignSetup = <
+  T extends Parameters<typeof failedWithoutRealData>[0],
+>(
+  skipEmptyChildWait: boolean,
+  isMature: boolean,
+  campaignTotal: number,
+  sidebarCounts: T
+) =>
+  !skipEmptyChildWait &&
+  !isMature &&
+  campaignTotal === 0 &&
+  failedWithoutRealData(sidebarCounts)
+    ? sidebarCounts
+    : undefined;
+
 const setupFailureProgress = ({
   audienceQueries,
   hasSetupData,
   isMature,
   lists,
   setupQueries,
+  sidebarCountsFailed,
   skipEmptyChildWait,
   transactional,
 }: {
@@ -1781,6 +1691,13 @@ const setupFailureProgress = ({
     readonly isFetching: boolean;
     readonly refetch: () => Promise<object>;
   })[];
+  readonly sidebarCountsFailed:
+    | {
+        readonly isError: boolean;
+        readonly isFetching: boolean;
+        readonly refetch: () => Promise<object>;
+      }
+    | undefined;
   readonly skipEmptyChildWait: boolean;
   readonly transactional:
     | {
@@ -1811,6 +1728,7 @@ const setupFailureProgress = ({
       ...setupQueries,
       ...audienceQueries,
       ...(listsFailed ? [lists] : []),
+      ...(sidebarCountsFailed === undefined ? [] : [sidebarCountsFailed]),
       ...(transactionalFailed && transactional !== undefined
         ? [transactional]
         : []),
@@ -1827,6 +1745,7 @@ const setupFailureProgress = ({
     const failedQueries = [
       ...audienceQueries,
       ...(listsFailed ? [lists] : []),
+      ...(sidebarCountsFailed === undefined ? [] : [sidebarCountsFailed]),
       transactional,
     ];
 
@@ -1837,10 +1756,16 @@ const setupFailureProgress = ({
     } satisfies SetupProgress;
   }
 
-  if (listsFailed) {
+  if (listsFailed || sidebarCountsFailed !== undefined) {
+    const failedQueries = [
+      ...audienceQueries,
+      ...(listsFailed ? [lists] : []),
+      ...(sidebarCountsFailed === undefined ? [] : [sidebarCountsFailed]),
+    ];
+
     return {
       doneCount: 1,
-      failed: retryFailedQueries([...audienceQueries, lists]),
+      failed: retryFailedQueries(failedQueries),
       isMature: false,
     } satisfies SetupProgress;
   }
@@ -1850,7 +1775,6 @@ const buildCampaignInProgressState = ({
   campaignTotal,
   connections,
   contactsTotal,
-  contactsTotalCapped,
   domains,
   lists,
   sidebarCounts,
@@ -1858,7 +1782,6 @@ const buildCampaignInProgressState = ({
   readonly campaignTotal: number;
   readonly connections: readonly { readonly name: string }[];
   readonly contactsTotal: number;
-  readonly contactsTotalCapped: boolean;
   readonly domains: readonly SendingDomain[];
   readonly lists: readonly { readonly signupFormUrl: string | null }[];
   readonly sidebarCounts: { readonly templates: number } | undefined;
@@ -1881,7 +1804,6 @@ const buildCampaignInProgressState = ({
     campaignTotal,
     connectedProvider: first?.name,
     contactCount: contactsTotal,
-    contactCountCapped: contactsTotalCapped,
     doneCount,
     hasFirstEmail,
     hasSignupForm,
@@ -1959,8 +1881,11 @@ const resolveCampaignSetupState = ({
   readonly sidebarCounts: {
     readonly data: { readonly templates: number } | undefined;
     readonly errorUpdatedAt: number;
+    readonly isError: boolean;
+    readonly isFetching: boolean;
     readonly isPending: boolean;
     readonly isPlaceholderData: boolean;
+    readonly refetch: () => Promise<object>;
   };
   readonly skipEmptyChildWait?: boolean;
   readonly transactional?: {
@@ -1979,7 +1904,6 @@ const resolveCampaignSetupState = ({
   const {
     campaignTotal,
     contactsTotal,
-    contactsTotalCapped,
     hasActiveCampaign,
     hasAudienceData,
     isMature,
@@ -2017,12 +1941,20 @@ const resolveCampaignSetupState = ({
     } satisfies SetupProgress;
   }
 
+  const sidebarCountsFailed = failedSidebarCountsForCampaignSetup(
+    skipEmptyChildWait,
+    isMature,
+    campaignTotal,
+    sidebarCounts
+  );
+
   const failure = setupFailureProgress({
     audienceQueries,
     hasSetupData: connections.data !== undefined && domains.data !== undefined,
     isMature,
     lists,
     setupQueries,
+    sidebarCountsFailed,
     skipEmptyChildWait,
     transactional,
   });
@@ -2043,7 +1975,6 @@ const resolveCampaignSetupState = ({
     campaignTotal,
     connections: connections.data ?? [],
     contactsTotal,
-    contactsTotalCapped,
     domains: domains.data ?? [],
     lists: lists.data ?? [],
     sidebarCounts: sidebarCounts.data,
@@ -2509,7 +2440,6 @@ export const SetupSteps = ({
     campaignTotal,
     connectedProvider,
     contactCount,
-    contactCountCapped,
     doneCount,
     failed,
     hasFirstEmail = false,
@@ -2575,7 +2505,6 @@ export const SetupSteps = ({
               canManage={canManage}
               connectedProvider={connectedProvider}
               contactCount={contactCount}
-              contactCountCapped={contactCountCapped}
               domainSecondary={domainSecondary}
               hasOrganization={hasOrganization}
               hasSignupForm={hasSignupForm}

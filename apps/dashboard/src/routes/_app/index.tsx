@@ -93,6 +93,7 @@ const Home = () => {
         </p>
         <SetupSteps
           justCreated={justCreated}
+          key={active?.id ?? "none"}
           onOrganizationCreated={(created) => setJustCreatedOrgId(created.id)}
           onSelectedGoalChange={setSelectedGoal}
           selectedGoal={selectedGoal}
