@@ -1,554 +1,634 @@
 ---
-import BetaFinale from "../src/components/beta-finale.astro";
-import KumoSlider from "../src/components/kumo-slider.astro";
 import MarketingLayout from "../src/components/marketing-layout.astro";
 import {
-  CAMPAIGNS_SLIDER,
-  CLOUD_VS_SELF_HOST_ROWS,
   CONTACTS_SLIDER,
   PRICING,
-  PRICING_FAQS,
-  PROVIDER_RATES,
   calculateSingleOrgBill,
+  parseHttpsUrl,
 } from "../src/facts.ts";
 
 const initialBill = calculateSingleOrgBill({
   annual: false,
   campaignsPerMonth: 4,
-  contactsK: 100,
+  contactsK: CONTACTS_SLIDER.defaultValue,
   provider: "ses",
 });
+
+const initialPct =
+  (CONTACTS_SLIDER.defaultValue - CONTACTS_SLIDER.min) /
+  (CONTACTS_SLIDER.max - CONTACTS_SLIDER.min);
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/docs/quickstart");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+
+const emailFreqStops = [1, 2, 4, 8, 12] as const;
+
+const providerChoices = [
+  { id: "ses", name: "Amazon SES", note: "$0.10 per 1,000" },
+  { id: "lettermint", name: "Lettermint", note: "EU-based" },
+  { id: "postmark", name: "Postmark", note: "No sandbox" },
+  { id: "mailgun", name: "Mailgun", note: "" },
+  { id: "sendgrid", name: "SendGrid", note: "" },
+  { id: "smtp", name: "SMTP relay", note: "" },
+] as const;
 ---
 
 <MarketingLayout
   activePage="pricing"
-  betaAnchor="pr-beta"
-  description="Flat-price email marketing on your own Provider: Starter $19/mo (100k), Pro $49/mo (1M, 2 Orgs), Agency $149/mo (5M pool, 5 Orgs), Scale $249/mo (10M, 3 Orgs). 14-day free trial, no credit card required."
+  description="Four plans priced by emails sent, from $19 a month. Every feature, unlimited subscribers and teammates on every plan. Your provider bills sending at cost."
+  headerVariant="blue"
   idPrefix="pr"
   includeSoftwareSchema
   markdownAlternate="/pricing.md"
   route="/pricing"
-  title="Pricing — Mailquilt"
+  title="Mailquilt pricing: from $19 a month, unlimited subscribers"
 >
-  <section class="mq-sub-hero">
-    <div class="mq-wrap">
-      <div class="pr-hero-head">
+  <div class="blue-band" data-pricing-plans>
+    <section class="wrap phead">
+      <div class="phead-grid align-end">
         <div>
-          <h1 class="mq-h1-sub">
-            Simple flat pricing.
-            <br />
-            <span class="mq-tone">Your Provider’s wholesale rate.</span>
+          <h1 class="d1">
+            Priced by emails sent. <span class="mute">Never by subscribers.</span>
           </h1>
-          <p class="mq-sub-deck">
-            Unlimited Contacts, zero feature gates, and zero markup on email
-            volume. Mailquilt Cloud starts with a {PRICING.trialDaysAtLaunch}
-            -day free trial (no credit card required, up to 10,000 emails and 2
-            Organizations), or self-host the AGPL-3.0 core free on Docker.
+        </div>
+        <div>
+          <p class="lede">
+            Every plan includes every feature, unlimited subscribers and
+            unlimited teammates. Your sending provider bills you separately, at
+            its own rates.
           </p>
-        </div>
-        <div
-          aria-atomic="true"
-          aria-live="polite"
-          class="mq-sr-only"
-          data-billing-live
-        ></div>
-        <div
-          aria-label="Billing cycle"
-          class="mq-view-tabs"
-          data-billing-toggle
-          role="group"
-        >
-          <button
-            aria-pressed="true"
-            class="mq-view-tab"
-            data-cycle="monthly"
-            type="button"
-          >
-            Monthly
-          </button>
-          <button
-            aria-pressed="false"
-            class="mq-view-tab"
-            data-cycle="annual"
-            type="button"
-          >
-            Annual ({PRICING.annualMonthsFree} months free)
-          </button>
-        </div>
-      </div>
-
-      <div class="pr-plans" data-pricing-plans>
-        <article class="mq-tier pr-tier-pro">
-          <div>
-            <div class="mq-tier-top">
-              <h2 class="mq-tier-name">Starter</h2>
-              <div class="mq-tier-cost mq-num">
-                <span class="pr-price-val" data-plan-price="starter">
-                  ${PRICING.starterMonthly}
-                </span>{" "}
-                <span class="pr-price-unit" data-plan-unit>
-                  / mo
-                </span>
-              </div>
-            </div>
-            <div class="mq-tier-beta" data-plan-sub="starter">
-              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
-              required
-            </div>
-            <p class="pr-tier-desc">
-              Every core Mailquilt feature for indie newsletters, SaaS apps, and
-              growing lists up to {PRICING.starterMaxMonthlyLabel}.
-            </p>
-            <ul class="pr-check-list">
-              <li>Unlimited Contacts, Lists, Campaigns &amp; Members</li>
-              <li>Up to {PRICING.starterMaxMonthlyLabel} on Mailquilt Cloud</li>
-              <li>Visual, MJML &amp; raw HTML Templates</li>
-              <li>Amazon SES, Mailgun, Postmark, SendGrid &amp; SMTP</li>
-              <li>
-                Tags, Segments, Automations, Events &amp; Transactional API
-              </li>
-              <li>Hosted signup pages, embeddable forms &amp; REST API</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>
-              {PRICING.starterIncludedOrgs} Organization · Up to{" "}
-              {PRICING.starterMaxMonthlyLabel}
-            </span>
-            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
-              Start Starter trial
-            </a>
-          </div>
-        </article>
-
-        <article class="mq-tier pr-tier-pro">
-          <div>
-            <div class="mq-tier-top">
-              <h2 class="mq-tier-name">Pro</h2>
-              <div class="mq-tier-cost mq-num">
-                <span class="pr-price-val" data-plan-price="pro">
-                  ${PRICING.proMonthly}
-                </span>{" "}
-                <span class="pr-price-unit" data-plan-unit>
-                  / mo
-                </span>
-              </div>
-            </div>
-            <div class="mq-tier-beta" data-plan-sub="pro">
-              {PRICING.trialDaysAtLaunch}-day free trial · Includes{" "}
-              {PRICING.proIncludedOrgs} Orgs
-            </div>
-            <p class="pr-tier-desc">
-              Everything a business needs for up to {PRICING.proIncludedOrgs}{" "}
-              Organizations and {PRICING.proMaxMonthlyLabel} — with +1M burst
-              packs when you spike.
-            </p>
-            <ul class="pr-check-list">
-              <li>
-                Includes {PRICING.proIncludedOrgs} isolated Organizations (+$
-                {PRICING.extraOrgMonthly}/mo each extra)
-              </li>
-              <li>Up to {PRICING.proMaxMonthlyLabel} included</li>
-              <li>
-                +${PRICING.extraBurstMonthly}/mo per extra +1M burst pack (no
-                forced tier jump)
-              </li>
-              <li>Unlimited Contacts, Lists, Campaigns &amp; Members</li>
-              <li>
-                Tags, Segments, Automations, Events &amp; Transactional API
-              </li>
-              <li>Zero per-email markup — pay your Provider wholesale</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>
-              {PRICING.proIncludedOrgs} Orgs · +${PRICING.extraBurstMonthly}/mo
-              per +1M burst
-            </span>
-            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
-              Start Pro trial
-            </a>
-          </div>
-        </article>
-
-        <article class="mq-tier pr-tier-agency">
-          <div>
-            <div class="mq-tier-top">
-              <h2 class="mq-tier-name">Agency</h2>
-              <div class="mq-tier-cost mq-num">
-                <span class="pr-price-val" data-plan-price="agency">
-                  ${PRICING.agencyMonthly}
-                </span>{" "}
-                <span class="pr-price-unit" data-plan-unit>
-                  / mo
-                </span>
-              </div>
-            </div>
-            <div class="mq-tier-beta" data-plan-sub="agency">
-              {PRICING.trialDaysAtLaunch}-day free trial · Includes{" "}
-              {PRICING.agencyIncludedOrgs} Orgs (+$
-              {PRICING.agencyExtraOrgMonthly}/mo extra)
-            </div>
-            <p class="pr-tier-desc">
-              Isolated Organizations under one login with a shared{" "}
-              {PRICING.agencyMaxMonthlyLabel} send pool — no artificial per-Org
-              wall.
-            </p>
-            <ul class="pr-check-list">
-              <li>
-                Includes {PRICING.agencyIncludedOrgs} isolated Organizations (+$
-                {PRICING.agencyExtraOrgMonthly}/mo per extra Org)
-              </li>
-              <li>
-                {PRICING.agencyMaxMonthlyLabel} shared pool (+$
-                {PRICING.extraBurstMonthly}/1M burst or +$
-                {PRICING.scaleExtraBlockMonthly}/10M block)
-              </li>
-              <li>
-                Per-Organization Provider Connections &amp; Sending Domains
-              </li>
-              <li>Strict isolation of Contacts, Lists &amp; Suppressions</li>
-              <li>No per-Member fees or per-Contact penalties</li>
-              <li>White-label &amp; approval workflow (planned in Phase 4)</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>
-              {PRICING.agencyIncludedOrgs} Orgs ·{" "}
-              {PRICING.agencyMaxMonthlyLabel} shared pool
-            </span>
-            <a class="mq-btn mq-btn-paper mq-btn-sm" href="#pr-beta">
-              Start Agency trial
-            </a>
-          </div>
-        </article>
-
-        <article class="mq-tier pr-tier-pro">
-          <div>
-            <div class="mq-tier-top">
-              <h2 class="mq-tier-name">Scale</h2>
-              <div class="mq-tier-cost mq-num">
-                <span class="pr-price-val" data-plan-price="scale">
-                  ${PRICING.scaleMonthly}
-                </span>{" "}
-                <span class="pr-price-unit" data-plan-unit>
-                  / mo
-                </span>
-              </div>
-            </div>
-            <div class="mq-tier-beta" data-plan-sub="scale">
-              {PRICING.trialDaysAtLaunch}-day free trial · Priority throughput
-            </div>
-            <p class="pr-tier-desc">
-              High-volume Cloud sending for large newsletters, SaaS, and
-              e-commerce stores up to {PRICING.scaleMaxMonthlyLabel} — and
-              beyond.
-            </p>
-            <ul class="pr-check-list">
-              <li>
-                Includes {PRICING.scaleIncludedOrgs} isolated Organizations (+$
-                {PRICING.extraOrgMonthly}/mo each extra)
-              </li>
-              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
-              <li>
-                +${PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
-                {PRICING.scaleExtraBlockLabel} (50M: $849 · 100M: $1,599)
-              </li>
-              <li>Priority sending throughput &amp; worker concurrency</li>
-              <li>Zero per-email markup — pay your Provider wholesale</li>
-              <li>Full REST API, webhooks &amp; custom tracking domains</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>
-              {PRICING.scaleIncludedOrgs} Orgs · +$
-              {PRICING.scaleExtraBlockMonthly}/mo per extra 10M
-            </span>
-            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
-              Start Scale trial
-            </a>
-          </div>
-        </article>
-      </div>
-
-      <p class="pr-guarantee">
-        Every core feature is included on every Cloud plan, and email delivery
-        cost is paid directly to your Provider. Need to run inside your own AWS
-        VPC?{" "}
-        <a class="pr-inline-link" href="/docs/self-hosting/docker">
-          Self-host the AGPL-3.0 stack free
-        </a>
-        , or add a self-hosted commercial license in Phase 4 ($
-        {PRICING.eeBusinessYearly}/yr Business, $
-        {PRICING.eeAgencyYearly.toLocaleString("en-US")}/yr Agency, or
-        Enterprise VPC + AGPL commercial exemption from $
-        {PRICING.eeEnterpriseStartingYearly.toLocaleString("en-US")}/yr).
-      </p>
-    </div>
-  </section>
-
-  <section class="mq-band-paper-sec" id="cloud-vs-self-host">
-    <div class="mq-wrap">
-      <h2 class="mq-h2">Cloud vs. self-hosted.</h2>
-      <p class="mq-sub-p">
-        Same codebase, same PostgreSQL schema, and the same five Providers —
-        choose whether Mailquilt runs the infrastructure or you do.
-      </p>
-      <div class="pr-compare-wrap">
-        <table class="pr-compare-table">
-          <thead>
-            <tr>
-              <th scope="col">Area</th>
-              <th scope="col">Mailquilt Cloud</th>
-              <th scope="col">Self-Hosted (Docker + PostgreSQL)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {CLOUD_VS_SELF_HOST_ROWS.map((row) => (
-              <tr>
-                <th scope="row">{row.label}</th>
-                <td>{row.cloud}</td>
-                <td>{row.selfHosted}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section class="mq-band-alt-sec" data-pr-calc id="pr-calc">
-    <div class="mq-wrap pr-calc-grid">
-      <div>
-        <h2 class="mq-h2">Estimate your real monthly bill.</h2>
-        <p class="mq-sub-p">
-          Pick your list size, how often you send each month, and your sending
-          Provider.
-        </p>
-
-        <div class="pr-control-group">
-          <KumoSlider
-            controlName="pr-contacts"
-            id="pr-contacts-slider"
-            label="Contacts in your Organization"
-            max={CONTACTS_SLIDER.max}
-            maxLabel={`${CONTACTS_SLIDER.max}k`}
-            min={CONTACTS_SLIDER.min}
-            minLabel={`${CONTACTS_SLIDER.min}k`}
-            step={CONTACTS_SLIDER.step}
-            value={CONTACTS_SLIDER.defaultValue}
-            valueLabel={`${CONTACTS_SLIDER.defaultValue}k`}
-            valueText={`${(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")} Contacts`}
-          />
-        </div>
-
-        <div class="pr-control-group">
-          <KumoSlider
-            controlName="pr-freq"
-            id="pr-freq-slider"
-            label="Campaigns sent per month"
-            max={CAMPAIGNS_SLIDER.max}
-            maxLabel={`${CAMPAIGNS_SLIDER.max} / mo`}
-            min={CAMPAIGNS_SLIDER.min}
-            minLabel={`${CAMPAIGNS_SLIDER.min} / mo`}
-            step={CAMPAIGNS_SLIDER.step}
-            value={CAMPAIGNS_SLIDER.defaultValue}
-            valueLabel={`${CAMPAIGNS_SLIDER.defaultValue} / mo`}
-            valueText={`${CAMPAIGNS_SLIDER.defaultValue} Campaigns per month`}
-          />
-        </div>
-
-        <div class="pr-control-group">
-          <div class="pr-control-label" id="pr-lbl-p">
-            Your connected Provider
-          </div>
-          <div
-            aria-labelledby="pr-lbl-p"
-            class="mq-view-tabs pr-prov-tabs"
-            role="group"
-          >
-            <button
-              aria-pressed="true"
-              class="mq-view-tab"
-              data-p="ses"
-              type="button"
-            >
-              {PROVIDER_RATES.ses.label}
-            </button>
-            <button
-              aria-pressed="false"
-              class="mq-view-tab"
-              data-p="smtp"
-              type="button"
-            >
-              {PROVIDER_RATES.smtp.label}
-            </button>
-          </div>
-        </div>
-
-        <p class="mq-calc-note">
-          Illustrative comparison against typical published per-Contact tiers.
-          Provider email cost is billed directly by your Provider.
-        </p>
-      </div>
-
-      <aside aria-label="Estimated monthly bill" class="pr-receipt">
-        <div
-          aria-atomic="true"
-          aria-live="polite"
-          class="mq-sr-only"
-          data-r-live
-        ></div>
-        <div class="pr-receipt-head">
-          <span>Estimated monthly breakdown</span>
-          <span class="mq-num pr-nowrap" data-r-emails>
-            {initialBill.emailsFullLabel}
-          </span>
-        </div>
-
-        <div class="pr-receipt-rows">
-          <div class="pr-receipt-row">
-            <div>
-              <strong data-r-plan-name>{initialBill.planName}</strong>
-              <span data-r-plan-sub>Flat software fee</span>
-            </div>
-            <span class="mq-num pr-row-amt" data-r-plan-amt>
-              ${initialBill.planMonthly}
-            </span>
-          </div>
-          <div class="pr-receipt-row">
-            <div>
-              <strong data-r-prov-name>{initialBill.providerName}</strong>
-              <span data-r-prov-rate>{initialBill.providerDescription}</span>
-            </div>
-            <span class="mq-num pr-row-amt" data-r-prov-cost>
-              ${initialBill.providerCost}
-            </span>
-          </div>
-        </div>
-
-        <div class="pr-receipt-total">
-          <div>
-            <div class="pr-tot-label">Combined total</div>
-            <div class="pr-tot-sub" data-r-beta-note>
-              {PRICING.trialDaysAtLaunch}-day free trial, no card required
-            </div>
-          </div>
-          <div class="pr-tot-num mq-num">
-            <span data-r-total-val>${initialBill.combinedMonthly}</span>
-            <span class="pr-tot-unit">/mo</span>
-          </div>
-        </div>
-
-        <div class="pr-receipt-compare">
-          <div class="pr-cmp-line">
-            <span>Typical per-Contact email platform</span>
-            <span class="mq-num pr-nowrap" data-r-esp>
-              ~${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}/mo
-            </span>
-          </div>
-          <div
-            class="mq-savings-patch mq-num"
-            data-r-save
-            style="margin-top:12px;"
-          >
-            Keep ~${initialBill.annualSavings.toLocaleString("en-US")} every
-            year
-          </div>
-          <p class="mq-calc-note pr-no-save" data-r-no-save hidden>
-            High-volume SMTP relays cost more per send — switching to Amazon SES
-            ($0.10/1k) restores flat-price savings.
-          </p>
-          <p class="mq-calc-note pr-fair-use" data-r-scale-note hidden>
-            Above 5M emails/month, automatically priced on Scale ($
-            {PRICING.scaleMonthly}/mo up to {PRICING.scaleMaxMonthlyLabel} with
-            priority throughput, then +${PRICING.scaleExtraBlockMonthly}/mo per
-            extra 10M).
-          </p>
-          <p class="mq-calc-note pr-fair-use" data-r-extra-block hidden>
-            Above {PRICING.scaleMaxMonthlyLabel}, adds +$
-            {PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
-            {PRICING.scaleExtraBlockLabel} block on Mailquilt Cloud.
-          </p>
-        </div>
-      </aside>
-    </div>
-  </section>
-
-  <section class="mq-band-paper-sec">
-    <div class="mq-wrap">
-      <h2 class="mq-h2">No lock-in, written into the policy.</h2>
-      <div class="pr-policy-grid">
-        <div class="pr-policy-col">
-          <div class="pr-policy-stat mq-num">
-            {PRICING.rawEventRetentionMonths} months
-          </div>
-          <h3>Raw delivery event retention</h3>
-          <p>
-            Per-Contact delivery, open, click, and bounce events are retained
-            for {PRICING.rawEventRetentionMonths} months. Aggregate Campaign
-            totals and Contact engagement summaries remain as long as your plan
-            is active.
-          </p>
-        </div>
-        <div class="pr-policy-col">
-          <div class="pr-policy-stat mq-num">
-            {PRICING.postCancelExportDays} days
-          </div>
-          <h3>Read-only export after cancelling</h3>
-          <p>
-            Cancel anytime without losing access overnight. Your Organization
-            stays read-only for {PRICING.postCancelExportDays} days with full
-            data export before permanent deletion.
-          </p>
-        </div>
-        <div class="pr-policy-col">
-          <div class="pr-policy-stat mq-num">0%</div>
-          <h3>Markup on sending — plus full portability</h3>
-          <p>
-            Your Provider Connection and Sending Domain reputation stay yours.
-            If you ever choose to move to your own servers, the AGPL-3.0 core
-            runs on Docker and PostgreSQL, with an optional commercial Business
-            license (white-label, SSO/SAML, full audit log) planned in Phase 4.
-          </p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="mq-band-soft-sec">
-    <div class="mq-wrap pr-faq-wrap">
-      <h2 class="mq-h2">Common questions.</h2>
-      <div class="pr-faq-list">
-        {PRICING_FAQS.map((faq, index) => (
-          <details class="pr-faq" open={index === 0}>
-            <summary>
-              {faq.question}
-              <svg
-                aria-hidden="true"
-                class="mq-faq-chev"
-                fill="none"
-                height="16"
-                stroke="currentColor"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="1.8"
-                viewBox="0 0 16 16"
-                width="16"
+          <div style="margin-top:1.5rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
+            <div aria-label="Billing period" class="toggle" data-billing-toggle role="group">
+              <button
+                aria-pressed="true"
+                class="on"
+                data-cycle="monthly"
+                type="button"
               >
-                <polyline points="4 6 8 10 12 6" />
-              </svg>
-            </summary>
-            <p>{faq.answer}</p>
-          </details>
-        ))}
+                Monthly
+              </button>
+              <button
+                aria-pressed="false"
+                data-cycle="annual"
+                type="button"
+              >
+                Yearly, {PRICING.annualMonthsFree} months free
+              </button>
+            </div>
+            <span style="font-size:.9375rem;color:rgba(255,255,255,.82)">
+              {PRICING.trialDaysAtLaunch}-day trial, no card
+            </span>
+          </div>
+          <div aria-atomic="true" aria-live="polite" class="sr-only" data-billing-live></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap plans">
+      <div class="plan">
+        <div class="pst stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div
+                class="stamp-art"
+                style="background:#f6f5f1;color:#111113;box-shadow:inset 0 0 0 1px rgba(17,17,19,.12)"
+              >
+                <span class="pname">Starter</span>
+                <span class="pden num">
+                  <sup>$</sup>
+                  <span data-plan-price="starter">{PRICING.starterMonthly}</span>
+                </span>
+                <span class="pper">
+                  <span data-plan-period>a month</span>
+                  <br />
+                  100,000 emails
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pinfo">
+          <b>One brand getting started</b>
+          <ul>
+            <li>1 workspace</li>
+            <li>Every feature</li>
+            <li data-plan-yearly="starter">
+              ${PRICING.starterAnnualYearly} a year if paid yearly
+            </li>
+          </ul>
+        </div>
+        <a
+          class="btn btn-ghost-w"
+          href={trialHref}
+          rel={isExternalTrial ? "noopener noreferrer" : undefined}
+          target={isExternalTrial ? "_blank" : undefined}
+        >
+          Start free trial
+        </a>
+      </div>
+
+      <div class="plan rec">
+        <span class="rec-flag">MOST TEAMS</span>
+        <div class="pst stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art" style="background:#d4380f;color:#fff">
+                <span class="pname">Pro</span>
+                <span class="pden num">
+                  <sup>$</sup>
+                  <span data-plan-price="pro">{PRICING.proMonthly}</span>
+                </span>
+                <span class="pper">
+                  <span data-plan-period>a month</span>
+                  <br />
+                  1M emails
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pinfo">
+          <b>Growing products and newsletters</b>
+          <ul>
+            <li>
+              {PRICING.proIncludedOrgs} workspaces, ${PRICING.extraOrgMonthly} each extra
+            </li>
+            <li>
+              Add 1M emails for ${PRICING.extraBurstMonthly}, up to 10M
+            </li>
+            <li data-plan-yearly="pro">
+              ${PRICING.proAnnualYearly} a year if paid yearly
+            </li>
+          </ul>
+        </div>
+        <a
+          class="btn btn-paper"
+          href={trialHref}
+          rel={isExternalTrial ? "noopener noreferrer" : undefined}
+          target={isExternalTrial ? "_blank" : undefined}
+        >
+          Start free trial
+        </a>
+      </div>
+
+      <div class="plan">
+        <div class="pst stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art" style="background:#111113;color:#fff">
+                <span class="pname">Agency</span>
+                <span class="pden num">
+                  <sup>$</sup>
+                  <span data-plan-price="agency">{PRICING.agencyMonthly}</span>
+                </span>
+                <span class="pper">
+                  <span data-plan-period>a month</span>
+                  <br />
+                  5M emails, shared
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pinfo">
+          <b>Agencies running client email</b>
+          <ul>
+            <li>
+              {PRICING.agencyIncludedOrgs} client workspaces, $
+              {PRICING.agencyExtraOrgMonthly} each extra
+            </li>
+            <li>
+              Add 1M for ${PRICING.extraBurstMonthly} or 10M for $
+              {PRICING.scaleExtraBlockMonthly}
+            </li>
+            <li data-plan-yearly="agency">
+              ${PRICING.agencyAnnualYearly.toLocaleString("en-US")} a year if paid yearly
+            </li>
+          </ul>
+        </div>
+        <a
+          class="btn btn-ghost-w"
+          href={trialHref}
+          rel={isExternalTrial ? "noopener noreferrer" : undefined}
+          target={isExternalTrial ? "_blank" : undefined}
+        >
+          Start free trial
+        </a>
+      </div>
+
+      <div class="plan">
+        <div class="pst stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art" style="background:#e9b83b;color:#111113">
+                <span class="pname">Scale</span>
+                <span class="pden num">
+                  <sup>$</sup>
+                  <span data-plan-price="scale">{PRICING.scaleMonthly}</span>
+                </span>
+                <span class="pper">
+                  <span data-plan-period>a month</span>
+                  <br />
+                  10M emails
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pinfo">
+          <b>High-volume senders</b>
+          <ul>
+            <li>{PRICING.scaleIncludedOrgs} workspaces, priority sending</li>
+            <li>Add 10M emails for ${PRICING.scaleExtraBlockMonthly}</li>
+            <li data-plan-yearly="scale">
+              ${PRICING.scaleAnnualYearly.toLocaleString("en-US")} a year if paid yearly
+            </li>
+          </ul>
+        </div>
+        <a
+          class="btn btn-ghost-w"
+          href={trialHref}
+          rel={isExternalTrial ? "noopener noreferrer" : undefined}
+          target={isExternalTrial ? "_blank" : undefined}
+        >
+          Start free trial
+        </a>
+      </div>
+    </section>
+  </div>
+
+  <section class="sec" data-pricing-builder id="calculator">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">
+          What will you pay? <span class="mute">Build your receipt.</span>
+        </h2>
+        <p>
+          The Mailquilt line is what we charge. The provider line is paid to
+          them directly and never appears on our invoice.
+        </p>
+      </div>
+
+      <div class="builder">
+        <div class="ctrl">
+          <div class="fld" data-slider-box="pr-contacts" style={`--pct:${initialPct}`}>
+            <label for="pr-contacts-slider">
+              <span>Subscribers</span>
+              <b class="num" data-pb-subs>
+                {(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")}
+              </b>
+            </label>
+            <div class="slider-shell">
+              <input
+                aria-label="Subscribers (in thousands)"
+                class="slider-range"
+                data-pb-contacts
+                id="pr-contacts-slider"
+                max={CONTACTS_SLIDER.max}
+                min={CONTACTS_SLIDER.min}
+                step={CONTACTS_SLIDER.step}
+                type="range"
+                value={CONTACTS_SLIDER.defaultValue}
+              />
+              <div aria-hidden="true" class="trk2">
+                <i></i>
+                <b></b>
+              </div>
+            </div>
+          </div>
+
+          <div class="fld">
+            <div class="fld-label" id="pb-freq-label">
+              Emails to each subscriber, per month
+            </div>
+            <div aria-labelledby="pb-freq-label" class="seg" role="group">
+              {emailFreqStops.map((count) => (
+                <button
+                  aria-pressed={count === 4 ? "true" : "false"}
+                  class={count === 4 ? "on" : undefined}
+                  data-pb-freq={String(count)}
+                  type="button"
+                >
+                  {count}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="fld">
+            <div class="fld-label" id="pb-prov-label">
+              Sending provider
+            </div>
+            <div aria-labelledby="pb-prov-label" class="provs" role="group">
+              {providerChoices.map((provider) => (
+                <button
+                  aria-pressed={provider.id === "ses" ? "true" : "false"}
+                  class:list={["prov", provider.id === "ses" && "on"]}
+                  data-pb-prov={provider.id}
+                  type="button"
+                >
+                  {provider.name}
+                  {provider.note && <small>{provider.note}</small>}
+                </button>
+              ))}
+            </div>
+            <p class="fld-note">
+              SES Essentials is $0.16 per 1,000. Rates for the others depend on
+              your provider plan.
+            </p>
+          </div>
+        </div>
+
+        <div class="out">
+          <div aria-atomic="true" aria-live="polite" class="sr-only" data-pb-live></div>
+          <div class="rc-shadow">
+            <div class="receipt">
+              <div class="hd">
+                <img alt="Mailquilt" height="22" src="/mailquilt-logo.svg" width="95" />
+                <span data-pb-statement>Estimated monthly statement</span>
+              </div>
+              <div class="row">
+                <span data-pb-plan>{initialBill.planName}</span>
+                <span class="num" data-pb-plan-price>
+                  ${initialBill.planMonthly}.00
+                </span>
+              </div>
+              <div class="sub" data-pb-plan-cap>
+                fits up to 1,000,000 emails
+              </div>
+              <div class="row">
+                <span data-pb-prov-name>Amazon SES</span>
+                <span class="num" data-pb-prov-cost>
+                  ${initialBill.providerCost.toFixed(2)}
+                </span>
+              </div>
+              <div class="sub" data-pb-prov-sub>
+                400,000 × $0.10/1k, paid to AWS
+              </div>
+              <div class="row">
+                <span data-pb-subs-row>Subscribers ×100,000</span>
+                <span class="num">$0.00</span>
+              </div>
+              <div class="rule"></div>
+              <div class="tot">
+                <span>TOTAL</span>
+                <span class="num" data-pb-total>
+                  ${initialBill.combinedMonthly}
+                </span>
+              </div>
+              <div class="rule"></div>
+              <div class="row" style="color:#55555c">
+                <span>Typical per-contact plan</span>
+                <span class="num">
+                  <s data-pb-typical>
+                    ≈ ${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}
+                  </s>
+                </span>
+              </div>
+              <div aria-hidden="true" class="bar"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 
-  <BetaFinale
-    deck="Start a 14-day free trial (no credit card required, up to 10,000 emails and 2 Organizations), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
-    headline="Start free or self-host on Docker."
-    id="pr-beta"
-  />
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">Every plan, the same contents.</h2>
+        <p>
+          Plans differ only in email volume and workspaces. Unticked boxes are
+          planned and arrive on every plan when they ship.
+        </p>
+      </div>
+
+      <div class="customs">
+        <div class="customs-h">
+          <b>CONTENTS DECLARED</b>
+          <span>FORM MQ-1, ALL PLANS</span>
+        </div>
+
+        <div class="customs-grid">
+          <div class="customs-col">
+            <h3>WRITE</h3>
+            <ul>
+              <li>Visual, Markdown, MJML and HTML editors</li>
+              <li>Brand kit and saved blocks</li>
+              <li>Version history</li>
+              <li>50 recipient languages</li>
+              <li>AI writing with your own key</li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>AUTOMATE</h3>
+            <ul>
+              <li>Visual journeys</li>
+              <li>Wait for events, goals, exits</li>
+              <li>A/B split steps</li>
+              <li>Dry-run simulator</li>
+              <li class="s">Link triggers</li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>SEND</h3>
+            <ul>
+              <li>Transactional API and SMTP relay</li>
+              <li>Attachments, CC, scheduling</li>
+              <li>Delete bodies on delivery</li>
+              <li>Six provider types</li>
+              <li class="s">Provider failover</li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>DELIVER</h3>
+            <ul>
+              <li>DKIM and DMARC send gate</li>
+              <li>Auto-pause on bounces</li>
+              <li>Sample-first and warm-up</li>
+              <li>Human-click filtering</li>
+              <li class="s">Postmaster Tools and BIMI</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="customs-grid customs-row2">
+          <div class="customs-col">
+            <h3>AUDIENCE</h3>
+            <ul>
+              <li>Unlimited subscribers</li>
+              <li>Segments, tags, custom fields</li>
+              <li>Signup forms with consent records</li>
+              <li class="s">Forms and popups</li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>MEASURE</h3>
+            <ul>
+              <li>Reports by inbox provider</li>
+              <li>Growth and transactional analytics</li>
+              <li>Public web archive</li>
+              <li>Campaign A/B tests</li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>DEVELOPERS &amp; AI</h3>
+            <ul>
+              <li>REST API and TypeScript SDK</li>
+              <li>CLI with templates in Git</li>
+              <li>MCP with approval to send</li>
+              <li>Signed webhooks</li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>TEAMS</h3>
+            <ul>
+              <li>Unlimited teammates</li>
+              <li>Roles and two-factor</li>
+              <li>Signed EU DPA</li>
+              <li class="s">SSO and audit log</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">The small print, in large type.</h2>
+      </div>
+      <div class="print">
+        <div>
+          <h3>The trial</h3>
+          <p>
+            {PRICING.trialDaysAtLaunch} days, no card, up to 10,000 emails and
+            2 workspaces. Not sent anything yet? Extend it once by 7 days.
+          </p>
+        </div>
+        <div>
+          <h3>Near your limit</h3>
+          <p>
+            We email you at 80% and 100% of your plan’s emails. Add a burst
+            pack or move up a plan.
+          </p>
+        </div>
+        <div>
+          <h3>Your provider’s bill</h3>
+          <p>
+            AWS, Postmark or whoever you connect bills you directly at their
+            rates. Mailquilt adds no markup.
+          </p>
+        </div>
+        <div>
+          <h3>Cancelling</h3>
+          <p>
+            Cancel anytime. Your workspace stays readable for{" "}
+            {PRICING.postCancelExportDays} days so you can export everything.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink" id="self-host">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">
+          Rather collect it yourself?{" "}
+          <span class="mute">Self-host the open-source core.</span>
+        </h2>
+        <p>
+          Free on Docker and PostgreSQL, with no license key and no send caps.
+          Company licenses add governance and support.{" "}
+          <a class="inline-link" href="/docs/self-hosting/docker">
+            Read the Docker guide
+          </a>.
+        </p>
+      </div>
+
+      <div class="boxes">
+        <div class="pobox">
+          <span aria-hidden="true" class="keyhole"></span>
+          <span class="no">BOX 001</span>
+          <b>Community</b>
+          <span class="pr num">$0</span>
+          <p>The full AGPL-3.0 core, unlimited contacts and sends.</p>
+        </div>
+        <div class="pobox soonbox">
+          <span aria-hidden="true" class="keyhole"></span>
+          <span class="no">BOX 002, PLANNED</span>
+          <b>Business</b>
+          <span class="pr num">
+            ${PRICING.eeBusinessYearly}
+            <small> /yr</small>
+          </span>
+          <p>Up to 3 workspaces, SSO, audit log, priority support.</p>
+        </div>
+        <div class="pobox soonbox">
+          <span aria-hidden="true" class="keyhole"></span>
+          <span class="no">BOX 003, PLANNED</span>
+          <b>Agency</b>
+          <span class="pr num">
+            ${PRICING.eeAgencyYearly.toLocaleString("en-US")}
+            <small> /yr</small>
+          </span>
+          <p>Up to 15 workspaces and white-label portals.</p>
+        </div>
+        <div class="pobox soonbox">
+          <span aria-hidden="true" class="keyhole"></span>
+          <span class="no">BOX 004, PLANNED</span>
+          <b>Enterprise VPC</b>
+          <span class="pr num">
+            ${PRICING.eeEnterpriseStartingYearly.toLocaleString("en-US")}
+            <small>+ /yr</small>
+          </span>
+          <p>Inside your own cloud, with an SLA and AGPL waiver.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap faq">
+      <h2 class="d2">Questions about pricing</h2>
+      <div class="faq-l">
+        <details open>
+          <summary>Why don’t you charge per subscriber?</summary>
+          <p>
+            Storing a subscriber costs almost nothing. Sending costs your
+            provider money, and you pay them directly. So we charge for the
+            software and the volume it handles.
+          </p>
+        </details>
+        <details>
+          <summary>Do I need an Amazon SES account?</summary>
+          <p>
+            No. Connect SES, Lettermint, Postmark, Mailgun, SendGrid or any
+            SMTP relay. Lettermint and Postmark need no sandbox approval.
+          </p>
+        </details>
+        <details>
+          <summary>Is there a free plan?</summary>
+          <p>
+            Not on Mailquilt Cloud. The free option is self-hosting the
+            open-source core.
+          </p>
+        </details>
+        <details>
+          <summary>Who handles VAT and invoices?</summary>
+          <p>
+            Creem is our merchant of record and handles VAT and sales tax
+            worldwide.
+          </p>
+        </details>
+      </div>
+    </div>
+  </section>
 </MarketingLayout>

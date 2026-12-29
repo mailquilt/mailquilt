@@ -1,0 +1,223 @@
+---
+import type { AstroComponentFactory } from "astro/runtime/server/index.js";
+import data from "blume:data";
+
+import MarketingLayout from "../../src/components/marketing-layout.astro";
+import Postmark from "../../src/components/postmark.astro";
+import {
+  formatPostmarkDate,
+  parseBlogFrontmatter,
+  slugFromBlogPath,
+  stampPalette,
+} from "../../src/blog/posts.ts";
+import type {
+  BlogFrontmatter,
+  BlogPostHeading,
+  RawBlogFrontmatter,
+} from "../../src/blog/posts.ts";
+import { SITE_URL } from "../../src/facts.ts";
+import { buildBlogPostingJsonLd } from "../../src/schema.ts";
+
+interface MdxModule {
+  default: AstroComponentFactory;
+  frontmatter?: RawBlogFrontmatter;
+  getHeadings?: () => BlogPostHeading[];
+}
+
+interface StaticPostItem {
+  Content: AstroComponentFactory;
+  frontmatter: BlogFrontmatter;
+  headings: BlogPostHeading[];
+  href: string;
+  slug: string;
+}
+
+export const getStaticPaths = () => {
+  const modules = import.meta.glob<MdxModule>(
+    "../../content/blog/*/index.{md,mdx}",
+    { eager: true }
+  );
+
+  const allPosts: StaticPostItem[] = Object.entries(modules)
+    .map(([filePath, mod]) => {
+      const slug = slugFromBlogPath(filePath);
+      const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
+
+      return {
+        Content: mod.default,
+        frontmatter,
+        headings: mod.getHeadings?.() ?? [],
+        href: `/blog/${slug}`,
+        slug,
+      };
+    })
+    .filter((post) => !post.frontmatter.draft)
+    .toSorted((a, b) => b.frontmatter.date.localeCompare(a.frontmatter.date));
+
+  return allPosts.map((post) => ({
+    params: { slug: post.slug },
+    props: {
+      post,
+      related: allPosts.filter((other) => other.slug !== post.slug).slice(0, 3),
+    },
+  }));
+}
+
+interface Props {
+  post: StaticPostItem;
+  related: StaticPostItem[];
+}
+
+const { post, related } = Astro.props;
+const { Content, frontmatter, headings, href, slug } = post;
+const pm = formatPostmarkDate(frontmatter.date);
+const tocHeadings = headings.filter((heading) => heading.depth === 2);
+const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
+const ogImagePath = frontmatter.ogImage ?? "/og/blog.png";
+
+const ogImageUrl = ogImagePath.startsWith("http")
+  ? ogImagePath
+  : `${siteBase}${ogImagePath}`;
+
+const blogJsonLd = buildBlogPostingJsonLd(
+  {
+    authorName: frontmatter.author,
+    authorRole: frontmatter.authorRole,
+    dateModified: frontmatter.updated,
+    datePublished: frontmatter.date,
+    description: frontmatter.description,
+    ogImageUrl,
+    route: href,
+    title: frontmatter.title,
+  },
+  siteBase
+);
+---
+
+<MarketingLayout
+  activePage="blog"
+  articleMeta={{
+    modifiedTime: frontmatter.updated,
+    publishedTime: frontmatter.date,
+  }}
+  customJsonLd={blogJsonLd}
+  description={frontmatter.description}
+  headerVariant="light"
+  idPrefix={`post-${slug}`}
+  ogImage={ogImagePath}
+  ogType="article"
+  route={href}
+  title={`${frontmatter.title} | Mailquilt`}
+>
+  <div class="wrap">
+    <header class="letter-head">
+      <div>
+        <span class="kicker">
+          {frontmatter.category}, {frontmatter.readMinutes} min read
+        </span>
+        <h1 class="d1">{frontmatter.title}</h1>
+        <p class="lede">{frontmatter.description}</p>
+        <div class="byline">
+          <span aria-hidden="true" class="avatar">
+            {frontmatter.authorInitials}
+          </span>
+          <span class="who">
+            {frontmatter.author}
+            <small>{frontmatter.authorRole}</small>
+          </span>
+        </div>
+      </div>
+      <Postmark
+        className="letter-pm"
+        day={pm.day}
+        id={`pm-article-${slug}`}
+        variant="auto"
+        year={pm.year}
+      />
+    </header>
+
+    <div class="letter">
+      {tocHeadings.length > 0 ? (
+        <nav aria-label="On this page" class="toc">
+          <b>On this page</b>
+          <ol>
+            {tocHeadings.map((heading, index) => (
+              <li class={index === 0 ? "on" : undefined}>
+                <a href={`#${heading.slug}`}>{heading.text}</a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      ) : (
+        <div aria-hidden="true"></div>
+      )}
+
+      <article class="prose">
+        <Content />
+        <div class="signoff">
+          <svg
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-width="2.6"
+            style="color:var(--text)"
+            viewBox="0 0 220 70"
+          >
+            <path d="M8 48c12-30 20-36 24-18s-6 24 6 14 18-30 26-18-4 22 8 14 16-20 24-12 2 16 14 8 18-12 30-8" />
+            <path d="M150 52c20-4 38-5 60-3" />
+          </svg>
+          <small>
+            {frontmatter.author}, {frontmatter.authorRole}
+          </small>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  {related.length > 0 && (
+    <section class="sec sec-alt">
+      <div class="wrap">
+        <div class="head">
+          <h2 class="d2">More letters</h2>
+        </div>
+        <div class="envs">
+          {related.map((other) => {
+            const otherPm = formatPostmarkDate(other.frontmatter.date);
+            const palette = stampPalette(other.frontmatter.stampColor);
+
+            return (
+              <a class="envc" href={other.href}>
+                <div class:list={["e", other.frontmatter.airmail && "air"]}>
+                  <div class="es stamp-wrap">
+                    <div class="stamp">
+                      <div class="stamp-in">
+                        <div
+                          class="stamp-art"
+                          style={`background:${palette.background};color:${palette.color}`}
+                        >
+                          {other.frontmatter.stampCode}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <Postmark
+                    className="epm"
+                    day={otherPm.day}
+                    id={`pm-rel-${other.slug}`}
+                    year={otherPm.year}
+                  />
+                  <div class="eaddr">
+                    <small>{other.frontmatter.category}</small>
+                    {other.frontmatter.envelopeHeading}
+                  </div>
+                </div>
+                <h3>{other.frontmatter.title}</h3>
+              </a>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  )}
+</MarketingLayout>

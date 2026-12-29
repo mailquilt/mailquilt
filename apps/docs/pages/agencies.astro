@@ -1,396 +1,428 @@
 ---
-import BetaFinale from "../src/components/beta-finale.astro";
-import FlyingGeeseQuilt from "../src/components/flying-geese-quilt.astro";
-import KumoSlider from "../src/components/kumo-slider.astro";
+import LetterboxCta from "../src/components/letterbox-cta.astro";
 import MarketingLayout from "../src/components/marketing-layout.astro";
-import StepBlock from "../src/components/step-block.astro";
-import ThemeShot from "../src/components/theme-shot.astro";
 import {
-  AGENCY_AVG_SLIDER,
   AGENCY_ORGS_SLIDER,
+  AGENCY_RETAINER_SLIDER,
   PRICING,
-  SUPPORTED_PROVIDERS,
-  calculateAgencyMargin,
+  parseHttpsUrl,
 } from "../src/facts.ts";
 
-const initialMargin = calculateAgencyMargin({
-  avgContactsK: 25,
-  organizations: 10,
+const initialOrgs = AGENCY_ORGS_SLIDER.defaultValue;
+const initialRetainer = AGENCY_RETAINER_SLIDER.defaultValue;
+const initialExtraOrgs = Math.max(0, initialOrgs - PRICING.agencyIncludedOrgs);
+const initialExtraCost = initialExtraOrgs * PRICING.agencyExtraOrgMonthly;
+const initialRetainerTotal = initialOrgs * initialRetainer;
+
+const initialKeep =
+  initialRetainerTotal - PRICING.agencyMonthly - initialExtraCost;
+
+const orgsPct =
+  (initialOrgs - AGENCY_ORGS_SLIDER.min) /
+  (AGENCY_ORGS_SLIDER.max - AGENCY_ORGS_SLIDER.min);
+
+const retainerPct =
+  (initialRetainer - AGENCY_RETAINER_SLIDER.min) /
+  (AGENCY_RETAINER_SLIDER.max - AGENCY_RETAINER_SLIDER.min);
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
 });
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 ---
 
 <MarketingLayout
   activePage="agencies"
-  betaAnchor="ag-beta"
-  description="Run isolated customer Organizations under one Agency plan ($149/mo for 5 Orgs and 5M pooled emails + $15/mo per extra Org; 14-day free trial, no credit card required) with per-Organization Sending Domains, Suppressions, and Providers."
+  description="Run every client in a separate workspace under one login. Separate domains, suppressions and provider accounts. Five clients for $149 a month."
+  headerVariant="light"
   idPrefix="ag"
   markdownAlternate="/agencies.md"
   route="/agencies"
-  title="Agencies — Mailquilt"
+  title="Email marketing for agencies with separate client workspaces | Mailquilt"
 >
-  <section class="mq-hero">
-    <div class="mq-wrap mq-hero-grid">
-      <div class="mq-hero-copy">
-        <h1 class="mq-h1">Every customer Organization. Simple flat pricing.</h1>
-        <p class="mq-hero-deck">
-          Stop juggling ten separate per-Contact subscriptions. Run isolated
-          Organizations under one login — each with its own Contacts, Sending
-          Domains, Suppressions, and Provider Connections.
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">For agencies</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Every client in a separate workspace. <span class="mute">One login.</span>
+        </h1>
+        <p class="lede">
+          Each client has a separate workspace with its own contacts, domains,
+          suppressions and provider account, all under your one login. A bounce
+          problem at one client never reaches another.
         </p>
-        <div class="mq-hero-actions">
-          <a class="mq-btn mq-btn-primary" href="#ag-beta">
-            Start Agency trial
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
           </a>
-          <a class="mq-btn mq-btn-secondary" href="#ag-calc">
-            Estimate agency margin
+          <a class="btn btn-ghost" href="#margin">
+            Work out your margin
           </a>
         </div>
-        <p class="mq-hero-note">
-          <strong>
-            {PRICING.trialDaysAtLaunch}-day free trial, no credit card required
-          </strong>{" "}
-          (up to 10,000 emails and 2 Organizations). Agency is $
-          {PRICING.agencyMonthly}/mo for {PRICING.agencyIncludedOrgs}{" "}
-          Organizations and a {PRICING.agencyMaxMonthlyLabel} shared pool (+$
-          {PRICING.agencyExtraOrgMonthly}/mo per extra Org). Above{" "}
-          {PRICING.agencyMaxMonthlyLabel}, add +${PRICING.extraBurstMonthly}/mo
-          per +1M burst pack or +${PRICING.scaleExtraBlockMonthly}/mo per +10M
-          block.
+        <p style="margin-top:1rem;font-size:.9375rem;color:var(--grey)">
+          Agency plan: five clients for ${PRICING.agencyMonthly} a month, then $
+          {PRICING.agencyExtraOrgMonthly} for each extra.
         </p>
       </div>
 
-      <div class="mq-quilt-stage">
-        <FlyingGeeseQuilt cols={4} height={700} threadCol={2} />
-
-        <div class="ag-hero-switcher">
-          <ThemeShot
-            alt="Mailquilt Organization Switcher listing Fernhill Coffee, Northstar Press, Kestrel Goods, and New organization"
-            asset="cropSwitcher"
-            eager
-          />
-        </div>
-
-        <figure class="mq-sewn-label">
-          <p class="mq-sewn-head mq-num">
-            10 Organizations.
-            <br />
-            250,000 Contacts.
-            <br />
-            <span class="mq-sewn-accent">
-              ${initialMargin.agencyPlanMonthly}/mo software.
-            </span>
-          </p>
-          <figcaption class="mq-sewn-cap">
-            ${PRICING.agencyMonthly}/mo for {PRICING.agencyIncludedOrgs} Orgs +
-            ${PRICING.agencyExtraOrgMonthly}/mo per extra Org, plus each
-            Organization’s wholesale Provider bill directly to AWS or SMTP.
-          </figcaption>
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <section class="mq-band-alt-sec" data-ag-calc id="ag-calc">
-    <div class="mq-wrap">
-      <div
-        aria-atomic="true"
-        aria-live="polite"
-        class="mq-sr-only"
-        data-ag-live
-      ></div>
-      <div class="mq-econ-top">
-        <div>
-          <h2 class="mq-h2">Keep the software margin you create.</h2>
-          <p class="mq-econ-sub">
-            Weekly sending (4 Campaigns/month per Organization) via Amazon SES
-            vs. separate per-Contact platform subscriptions.
-          </p>
-        </div>
+      <div>
         <div
-          aria-label="Billing cycle"
-          class="mq-view-tabs"
-          data-ag-billing-toggle
-          role="group"
+          aria-label="A wall of pigeonholes, one per client"
+          class="holes"
+          role="img"
         >
-          <button
-            aria-pressed="true"
-            class="mq-view-tab"
-            data-cycle="monthly"
-            type="button"
-          >
-            Monthly
-          </button>
-          <button
-            aria-pressed="false"
-            class="mq-view-tab"
-            data-cycle="annual"
-            type="button"
-          >
-            Annual ({PRICING.annualMonthsFree} months free)
-          </button>
-        </div>
-      </div>
-
-      <div class="ag-calc-controls">
-        <KumoSlider
-          controlName="ag-orgs"
-          id="ag-orgs-slider"
-          label="Organizations managed"
-          max={AGENCY_ORGS_SLIDER.max}
-          maxLabel={`${AGENCY_ORGS_SLIDER.max} Orgs`}
-          min={AGENCY_ORGS_SLIDER.min}
-          minLabel={`${AGENCY_ORGS_SLIDER.min} Org`}
-          step={AGENCY_ORGS_SLIDER.step}
-          value={AGENCY_ORGS_SLIDER.defaultValue}
-          valueLabel={`${AGENCY_ORGS_SLIDER.defaultValue} Orgs`}
-          valueText={`${AGENCY_ORGS_SLIDER.defaultValue} Organizations`}
-        />
-
-        <KumoSlider
-          controlName="ag-avg"
-          id="ag-avg-slider"
-          label="Average Contacts per Organization"
-          max={AGENCY_AVG_SLIDER.max}
-          maxLabel={`${AGENCY_AVG_SLIDER.max}k avg`}
-          min={AGENCY_AVG_SLIDER.min}
-          minLabel={`${AGENCY_AVG_SLIDER.min}k avg`}
-          step={AGENCY_AVG_SLIDER.step}
-          value={AGENCY_AVG_SLIDER.defaultValue}
-          valueLabel={`${AGENCY_AVG_SLIDER.defaultValue}k avg`}
-          valueText={`${(AGENCY_AVG_SLIDER.defaultValue * 1000).toLocaleString("en-US")} average Contacts per Organization`}
-        />
-      </div>
-
-      <div class="mq-econ-grid">
-        <div>
-          <div class="mq-econ-label" data-ag-lbl>
-            Mailquilt Agency + Amazon SES (10 Orgs ·{" "}
-            {initialMargin.contactsLabel} Contacts)
+          <div class="hole">
+            <span class="ltr b"></span>
+            <span class="ltr"></span>
+            <span class="tag">Fernhill Coffee</span>
           </div>
-          <div class="mq-econ-num-row">
-            <span class="mq-econ-big mq-num" data-ag-total>
-              ${initialMargin.combinedMonthly.toLocaleString("en-US")}
-            </span>
-            <span class="mq-econ-unit">/ month</span>
+          <div class="hole">
+            <span class="flag">PAUSED</span>
+            <span class="ltr"></span>
+            <span class="tag">Northstar Press</span>
           </div>
-          <p class="mq-econ-detail">
-            <strong data-ag-fee>
-              ${initialMargin.agencyPlanMonthly} Agency fee ($
-              {PRICING.agencyMonthly} base + {initialMargin.extraOrganizations}{" "}
-              extra × ${PRICING.agencyExtraOrgMonthly})
-            </strong>{" "}
-            <span class="mq-num" data-ag-per-org>
-              (${initialMargin.perOrgMonthly}/Org/mo)
-            </span>{" "}
-            +{" "}
-            <strong data-ag-ses>
-              ${initialMargin.sesCost.toLocaleString("en-US")}
-            </strong>{" "}
-            combined Amazon SES wholesale across{" "}
-            <span data-ag-emails>{initialMargin.emailsLabel} emails/month</span>
-            . Start with a{" "}
-            <strong>{PRICING.trialDaysAtLaunch}-day free trial</strong> (no
-            credit card required, up to 10,000 emails and 2 Organizations).
-            <span data-ag-extra-block hidden>
-              {" "}
-              Includes +${PRICING.extraBurstMonthly}/mo per +1M burst or +$
-              {PRICING.scaleExtraBlockMonthly}/mo per +10M block above{" "}
-              {PRICING.agencyMaxMonthlyLabel}.
-            </span>
-          </p>
-        </div>
-
-        <div aria-hidden="true" class="mq-econ-divider"></div>
-
-        <div>
-          <div class="mq-econ-label">Separate per-Contact platform plans</div>
-          <div class="mq-econ-num-row">
-            <span class="mq-econ-big is-muted mq-num" data-ag-esp>
-              ~${initialMargin.separatePlatformsMonthly.toLocaleString("en-US")}
-            </span>
-            <span class="mq-econ-unit">/ month</span>
+          <div class="hole">
+            <span class="ltr"></span>
+            <span class="ltr b"></span>
+            <span class="tag">Kestrel Goods</span>
           </div>
-          <div class="mq-savings-patch mq-num" data-ag-save>
-            Retain ~${initialMargin.annualSavings.toLocaleString("en-US")} every
-            year
+          <div class="hole">
+            <span class="ltr b"></span>
+            <span class="tag">Oakline Dental</span>
           </div>
-          <p class="mq-calc-note pr-no-save" data-ag-no-save hidden>
-            Running 1–2 Organizations? Mailquilt Pro (${PRICING.proMonthly}/mo
-            includes {PRICING.proIncludedOrgs} Organizations) fits smaller
-            setups better than Agency.
-          </p>
-        </div>
-      </div>
-
-      <p class="mq-calc-note">
-        Illustrative comparison against typical published per-Contact tiers.
-        Amazon SES sending costs are billed directly to each Organization’s AWS
-        account.
-      </p>
-    </div>
-  </section>
-
-  <section class="mq-band-paper-sec">
-    <div class="mq-wrap">
-      <h2 class="mq-h2">
-        Strict Organization isolation.{" "}
-        <span class="mq-tone">Built into every table.</span>
-      </h2>
-      <p class="mq-sub-p">
-        Every database query, Provider Connection, Sending Domain, and
-        Suppression is scoped to a single Organization — never mixed across
-        customers.
-      </p>
-
-      <div class="mq-bento" style="margin-top:36px;">
-        <div class="mq-bento-row-a is-agency">
-          <article class="mq-panel mq-panel-light">
-            <div class="mq-panel-head">
-              <h3>Each Sending Domain verified independently.</h3>
-              <p>
-                One customer’s unverified DKIM selector holds only that
-                Organization’s Campaign — never blocking another customer’s
-                scheduled dispatch.
-              </p>
-              <div class="mq-crop-hint">
-                Swipe horizontally to inspect full view
-              </div>
-            </div>
-            <div
-              class="mq-crop-dns-well"
-              data-scroll-crop="Scrollable DNS verification screenshot"
-            >
-              <div class="mq-crop-dns-inner">
-                <ThemeShot
-                  alt="1:1 Mailquilt Sending Domain DNS checks passing for fernhillcoffee.com"
-                  asset="cropDns"
-                />
-              </div>
-            </div>
-          </article>
-
-          <article class="mq-panel mq-panel-ink">
-            <div class="mq-panel-head">
-              <h3>Stakeholder-ready Campaign reports.</h3>
-              <p>
-                Share real delivery rates, Amazon SES hard vs. soft bounces,
-                clicks, and clear Apple Mail Privacy Protection open disclosures
-                — zero vanity spin.
-              </p>
-            </div>
-            <div class="mq-crop-b-stage">
-              <div class="mq-crop-report-inner">
-                <ThemeShot
-                  alt="1:1 dark-mode Mailquilt Campaign Report showing 99.6 percent delivered and Apple Mail Privacy Protection disclosure"
-                  asset="cropReport"
-                  fixedTheme="dark"
-                />
-              </div>
-            </div>
-          </article>
-        </div>
-
-          <article class="mq-panel mq-panel-light">
-            <div class="ag-wide-row">
-              <div class="mq-panel-head ag-wide-head">
-                <h3>Connect each Organization to its own sending Provider.</h3>
-                <p>
-                  Attach each Organization directly to its own Amazon SES,
-                  Mailgun, Postmark, SendGrid, or SMTP Provider Connection.
-                  Reputation stays isolated, and each customer pays its own
-                  sending bill directly.
-                </p>
-              </div>
-              <div class="ag-wide-media">
-                <ul
-                  aria-label="Supported sending providers"
-                  class="mq-prov-list is-compact"
-                >
-                  {SUPPORTED_PROVIDERS.map((provider) => (
-                    <li class="mq-prov-row">
-                      <div class="mq-prov-row-main">
-                        <a class="mq-prov-name" href={provider.href}>
-                          {provider.name}
-                        </a>
-                        <span class="mq-prov-setup">{provider.setup}</span>
-                      </div>
-                      <span class="mq-prov-feedback">{provider.feedback}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </article>
-      </div>
-    </div>
-  </section>
-
-  <section class="mq-band-soft-sec">
-    <div class="mq-wrap">
-      <h2 class="mq-h2">What’s shipped in v0.10.0 vs. what’s coming next.</h2>
-      <div class="ag-honest-grid">
-        <div class="ag-honest-col">
-          <div class="ag-state-row">
-            <StepBlock state="done" />
-            <h3>Shipped in v0.10.0 (Phases 1 &amp; 2 + Waves 1–2)</h3>
+          <div class="hole">
+            <span class="ltr"></span>
+            <span class="ltr"></span>
+            <span class="tag">Harbor Yoga</span>
           </div>
-          <ul class="pr-check-list" style="margin-top:18px;">
-            <li>Isolated Organizations under one sign-in</li>
-            <li>Owner, Admin &amp; Member roles with email invitations</li>
-            <li>
-              Per-Organization Contacts, Lists, Suppressions, Tags &amp;
-              Segments
-            </li>
-            <li>
-              Switcher importers (Mailchimp, Klaviyo, Beehiiv, Brevo, Kit,
-              Substack, Sendy &amp; listmonk) plus live-API &amp; HTML imports
-            </li>
-            <li>
-              Per-Organization Providers (SES, Lettermint, Mailgun, Postmark,
-              SendGrid, SMTP), Domain Connect DNS &amp; Tracking Domains
-            </li>
-            <li>
-              Automations v2, Events API, Incoming &amp; Outbound Webhooks,
-              Transactional Messages, SMTP relay, MCP server, CLI &amp; SDK
-            </li>
-            <li>Zero per-Member fees and CSV / GDPR JSON export</li>
-          </ul>
-        </div>
-
-        <div class="ag-honest-col">
-          <div class="ag-state-row">
-            <StepBlock state="planned" />
-            <h3>Planned on the roadmap</h3>
+          <div class="hole">
+            <span class="ltr b"></span>
+            <span class="ltr"></span>
+            <span class="tag">Tallow &amp; Wick</span>
           </div>
-          <ul class="ag-planned-list">
-            <li>
-              <strong>Phase 2b (v0.11 – v1.0):</strong> Writing-first Campaign
-              Studio, native Stripe sync, AWS SES Tenant Isolation, Multi-Org
-              Health Dashboard, zero-seat client proofing &amp; cross-org
-              cloning
-            </li>
-            <li>
-              <strong>Phase 3:</strong> Visual forms &amp; popups, WooCommerce
-              &amp; Shopify revenue reporting, Deliverability v2 &amp; B2B
-              Account Objects
-            </li>
-            <li>
-              <strong>Phase 4:</strong> White-label branding, SSO/SAML, pre-send
-              approval workflow, agency-wide governance &amp; SIEM audit log
-            </li>
-          </ul>
-          <p class="mq-exit-note" style="margin-top:16px;">
-            See full phase exit bars on the{" "}
-            <a href="/roadmap">public roadmap</a>.
-          </p>
+          <div class="hole">
+            <span class="ltr"></span>
+            <span class="tag">Brightline Legal</span>
+          </div>
+          <div class="hole">
+            <span class="ltr b"></span>
+            <span class="ltr"></span>
+            <span class="tag">Marlow Studio</span>
+          </div>
+          <div class="hole empty">
+            <span class="tag">Next client, ${PRICING.agencyExtraOrgMonthly}</span>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <BetaFinale
-    deck="Start a 14-day free trial (no credit card required, up to 10,000 emails and 2 Organizations), then connect each Organization’s Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider."
-    headline="Bring your first customer Organization over today."
-    id="ag-beta"
+  <section class="sec sec-alt">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Isolation</span>
+        <h2 class="d2">One client’s bad week stays with that client.</h2>
+        <p class="lede">
+          Northstar’s complaints passed 0.08%, so their sending paused on its
+          own. Fernhill, Kestrel and the rest kept sending, because no list,
+          domain or suppression file is shared between workspaces.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Separate suppression lists.</b> An unsubscribe at one client
+              never removes someone from another.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Roles per workspace.</b> A client’s marketer sees their
+              workspace and nothing else.
+            </span>
+          </li>
+          <li class="s">
+            <span>
+              <b>SES tenant per client and per-client quotas.</b> Planned.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="fwd tilt-left">
+          <div class="fwd-h">
+            <b>Northstar Press</b>
+            <span class="alert">SENDING PAUSED</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box alert"></span>
+            <span>
+              Complaints reached 0.08%
+              <small>After 4,120 of 18,400 sends</small>
+            </span>
+            <span class="v">14:02</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Remaining 14,280 held
+              <small>Nothing else went out</small>
+            </span>
+            <span class="v">HELD</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Other client workspaces
+              <small>Fernhill, Kestrel, Oakline and 3 more</small>
+            </span>
+            <span class="v">SENDING</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">Client approval</span>
+        <h2 class="d2">Clients sign for the email without a seat.</h2>
+        <p class="lede">
+          Send a private link. The client comments on the email itself and signs
+          it off. If anyone edits it afterwards, the signature clears and it
+          goes back for approval.
+        </p>
+        <ul class="ticks">
+          <li class="s">
+            <span>
+              <b>
+                Proofing links, live report links and reusable templates across
+                clients.
+              </b>{" "}
+              Planned.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="slip">
+          <div class="slip-top planned">
+            <span>CLIENT SIGN-OFF</span>
+            <span>PLANNED</span>
+          </div>
+          <div class="slip-body">
+            <div class="slip-f">
+              <span>EMAIL</span>
+              <b>Winter catalogue, version 3</b>
+            </div>
+            <div class="slip-f">
+              <span>COMMENT</span>
+              <span>
+                “Swap the hero photo for the winter cover.” Dana, Northstar
+                Press
+              </span>
+            </div>
+            <div class="sig">
+              <div>
+                <div class="sig-line">
+                  <svg
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="#1d3fbf"
+                    stroke-linecap="round"
+                    stroke-width="3"
+                    viewBox="0 0 220 60"
+                  >
+                    <path d="M8 40c10-24 20-30 26-14s4 18 14 6 16-22 24-10-2 18 10 10 22-16 32-8 6 10 18 4" />
+                  </svg>
+                </div>
+                <div class="sig-cap">SIGNED BY THE CLIENT, NO LOGIN</div>
+              </div>
+              <span aria-hidden="true" class="slip-pill btn-ink">
+                Send for sign-off
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink" data-agency-margin id="margin">
+    <div class="wrap rc-grid">
+      <div class="rc-copy">
+        <span class="kicker">Margin</span>
+        <h2 class="d2" style="margin-top:1.25rem">
+          What you keep each month.
+        </h2>
+        <p class="lede" style="margin-top:1.25rem">
+          You set what clients pay. Mailquilt costs the same however many
+          subscribers they have, and each client pays their own provider for
+          sending.
+        </p>
+
+        <div class="slider-w" data-slider-box="ag-orgs" style={`--pct:${orgsPct}`}>
+          <label for="ag-orgs-slider">
+            <span>Clients</span>
+            <b class="num" data-ag-orgs-val>{initialOrgs}</b>
+          </label>
+          <div class="slider-shell">
+            <input
+              aria-label="Number of agency clients"
+              class="slider-range"
+              data-ag-orgs
+              id="ag-orgs-slider"
+              max={AGENCY_ORGS_SLIDER.max}
+              min={AGENCY_ORGS_SLIDER.min}
+              step={AGENCY_ORGS_SLIDER.step}
+              type="range"
+              value={initialOrgs}
+            />
+            <div aria-hidden="true" class="slider-t">
+              <i></i>
+              <b></b>
+            </div>
+          </div>
+          <div aria-hidden="true" class="slider-s num">
+            <span>{AGENCY_ORGS_SLIDER.min}</span>
+            <span>{AGENCY_ORGS_SLIDER.max}</span>
+          </div>
+        </div>
+
+        <div
+          class="slider-w"
+          data-slider-box="ag-retainer"
+          style={`--pct:${retainerPct}`}
+        >
+          <label for="ag-retainer-slider">
+            <span>You charge each client</span>
+            <b class="num" data-ag-retainer-val>${initialRetainer}</b>
+          </label>
+          <div class="slider-shell">
+            <input
+              aria-label="Monthly fee charged to each client"
+              class="slider-range"
+              data-ag-retainer
+              id="ag-retainer-slider"
+              max={AGENCY_RETAINER_SLIDER.max}
+              min={AGENCY_RETAINER_SLIDER.min}
+              step={AGENCY_RETAINER_SLIDER.step}
+              type="range"
+              value={initialRetainer}
+            />
+            <div aria-hidden="true" class="slider-t">
+              <i></i>
+              <b></b>
+            </div>
+          </div>
+          <div aria-hidden="true" class="slider-s num">
+            <span>${AGENCY_RETAINER_SLIDER.min}</span>
+            <span>${AGENCY_RETAINER_SLIDER.max}</span>
+          </div>
+        </div>
+
+        <div aria-atomic="true" aria-live="polite" class="sr-only" data-ag-live></div>
+      </div>
+
+      <div class="rc-pair single">
+        <div
+          class="rc-shadow"
+          style="max-width:24rem;justify-self:center;width:100%"
+        >
+          <div class="receipt">
+            <div class="hd">
+              <b>Your agency</b>
+              <span>Monthly margin</span>
+            </div>
+            <div class="row">
+              <span data-ag-retainers-label>
+                Client retainers ×{initialOrgs}
+              </span>
+              <span class="num" data-ag-retainers-val>
+                ${initialRetainerTotal.toLocaleString("en-US")}.00
+              </span>
+            </div>
+            <div class="row">
+              <span>Mailquilt Agency</span>
+              <span class="num">−${PRICING.agencyMonthly}.00</span>
+            </div>
+            <div class="sub">{PRICING.agencyIncludedOrgs} workspaces included</div>
+            <div class="row" data-ag-extra-row>
+              <span data-ag-extra-label>
+                Extra workspaces ×{initialExtraOrgs}
+              </span>
+              <span class="num" data-ag-extra-val>
+                −${initialExtraCost}.00
+              </span>
+            </div>
+            <div class="row">
+              <span>Subscribers, all clients</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="rule"></div>
+            <div class="tot">
+              <span>YOU KEEP</span>
+              <span class="num" data-ag-keep>
+                ${initialKeep.toLocaleString("en-US")}
+              </span>
+            </div>
+            <div aria-hidden="true" class="bar"></div>
+            <div class="thanks">
+              Sending is billed to each client’s provider
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap faq">
+      <h2 class="d2">Agency questions</h2>
+      <div class="faq-l">
+        <details open>
+          <summary>Can clients log in to their own workspace?</summary>
+          <p>
+            Yes. Invite them to their workspace only. They never see your other
+            clients.
+          </p>
+        </details>
+        <details>
+          <summary>Who pays for sending?</summary>
+          <p>
+            Each workspace connects its own provider account, either the
+            client’s or yours.
+          </p>
+        </details>
+        <details>
+          <summary>Can I hand a workspace over to a client?</summary>
+          <p>Moving a workspace to another billing account is planned.</p>
+        </details>
+        <details>
+          <summary>Can I white-label Mailquilt?</summary>
+          <p>
+            White-label portals are planned for the self-hosted Agency license
+            and later on Cloud.
+          </p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Client no. 6"
+    heading="Bring your first client over."
+    lede="Import their list, connect their provider and verify their domain, all inside a new workspace."
   />
 </MarketingLayout>

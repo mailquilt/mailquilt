@@ -1,0 +1,75 @@
+---
+import { parseHttpsUrl } from "../facts.ts";
+
+interface Props {
+  envelopeLine1: string;
+  envelopeLine2?: string;
+  heading: string;
+  id?: string;
+  lede: string;
+  note?: string;
+  secondaryHref?: string;
+  secondaryLabel?: string;
+}
+
+const {
+  envelopeLine1,
+  envelopeLine2,
+  heading,
+  id,
+  lede,
+  note,
+  secondaryHref,
+  secondaryLabel,
+} = Astro.props;
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+---
+
+<section class="final" id={id}>
+  <div class="wrap final-grid">
+    <div>
+      <h2 class="d2">{heading}</h2>
+      <p class="lede" style="margin-top:1.25rem">{lede}</p>
+      <div class="actions" style="margin-top:2rem">
+        <a
+          class="btn btn-paper"
+          href={trialHref}
+          rel={isExternalTrial ? "noopener noreferrer" : undefined}
+          target={isExternalTrial ? "_blank" : undefined}
+        >
+          Start 14-day free trial
+        </a>
+        {secondaryHref && secondaryLabel && (
+          <a class="btn btn-ghost-w" href={secondaryHref}>
+            {secondaryLabel}
+          </a>
+        )}
+      </div>
+      {note && <p class="final-note">{note}</p>}
+    </div>
+    <div aria-hidden="true" class="letterbox">
+      <div class="lb-plate"></div>
+      <div class="lb-env">
+        <i></i>
+        <span>
+          {envelopeLine1}
+          {envelopeLine2 && (
+            <>
+              <br />
+              {envelopeLine2}
+            </>
+          )}
+        </span>
+      </div>
+      <div class="lb-slot"></div>
+      <span class="lb-label">LETTERS</span>
+    </div>
+  </div>
+</section>

@@ -7,7 +7,7 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
-export const SITE_LAST_MODIFIED = "2026-12-28";
+export const SITE_LAST_MODIFIED = "2026-12-29";
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 
@@ -908,12 +908,138 @@ export const NON_GOALS = [
   },
 ] as const;
 
+export const AGENCY_RETAINER_SLIDER = {
+  defaultValue: 250,
+  max: 500,
+  min: 50,
+  step: 10,
+} as const;
+
+export interface RoadmapAlbumStamp {
+  readonly badge: string;
+  readonly color?: "blue" | "ink" | "ochre" | "paper" | "red";
+  readonly issued: boolean;
+  readonly name: string;
+}
+
+export interface RoadmapAlbumPage {
+  readonly issued: boolean;
+  readonly stamps: readonly RoadmapAlbumStamp[];
+  readonly statusLabel: string;
+  readonly subtitle: string;
+  readonly title: string;
+}
+
+export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
+  {
+    issued: true,
+    stamps: [
+      { badge: "ISSUED", color: "red", issued: true, name: "Writing studio" },
+      { badge: "ISSUED", color: "ink", issued: true, name: "Command palette" },
+      { badge: "ISSUED", color: "ochre", issued: true, name: "AI writing" },
+      {
+        badge: "ISSUED",
+        color: "blue",
+        issued: true,
+        name: "Campaign A/B tests",
+      },
+      { badge: "ISSUED", color: "paper", issued: true, name: "Stripe sync" },
+    ],
+    statusLabel: "ISSUED",
+    subtitle: "Writing studio",
+    title: "v0.11",
+  },
+  {
+    issued: false,
+    stamps: [
+      { badge: "PLANNED", issued: false, name: "SES tenant per client" },
+      { badge: "PLANNED", issued: false, name: "All-client health screen" },
+      { badge: "PLANNED", issued: false, name: "Client sign-off links" },
+      { badge: "PLANNED", issued: false, name: "Reuse across clients" },
+      { badge: "PLANNED", issued: false, name: "Language variants" },
+    ],
+    statusLabel: "NEXT",
+    subtitle: "Agencies",
+    title: "v0.12",
+  },
+  {
+    issued: false,
+    stamps: [
+      {
+        badge: "V0.13",
+        issued: false,
+        name: "Quebec, France and Canada consent rules",
+      },
+      { badge: "V0.13", issued: false, name: "Required two-factor" },
+      { badge: "V0.14", issued: false, name: "Snooze and topics" },
+      {
+        badge: "V0.14",
+        issued: false,
+        name: "Custom domains for public pages",
+      },
+      { badge: "V1.0", issued: false, name: "Free DNS and clip tools" },
+      { badge: "V1.0", issued: false, name: "Fully EU-hosted stack" },
+    ],
+    statusLabel: "PLANNED",
+    subtitle: "Privacy laws, retention and the Cloud launch",
+    title: "v0.13 to v1.0",
+  },
+  {
+    issued: false,
+    stamps: [
+      {
+        badge: "V1.1",
+        issued: false,
+        name: "Forms, popups and landing pages",
+      },
+      { badge: "V1.1", issued: false, name: "Native integrations" },
+      { badge: "V1.2", issued: false, name: "Shopify and WooCommerce" },
+      { badge: "V1.3", issued: false, name: "Postmaster Tools and BIMI" },
+      { badge: "V1.3", issued: false, name: "Reply tracking" },
+      { badge: "V1.4", issued: false, name: "SSO and white-label" },
+    ],
+    statusLabel: "LATER",
+    subtitle: "Forms, commerce, deliverability and teams",
+    title: "v1.1 to v1.4",
+  },
+  {
+    issued: true,
+    stamps: [
+      { badge: "V0.1", color: "red", issued: true, name: "Campaigns" },
+      {
+        badge: "V0.2",
+        color: "blue",
+        issued: true,
+        name: "Segments and importers",
+      },
+      { badge: "V0.3", color: "ink", issued: true, name: "Automations" },
+      { badge: "V0.6", color: "ochre", issued: true, name: "Six providers" },
+      { badge: "V0.9", color: "paper", issued: true, name: "Auto-pause" },
+      {
+        badge: "V0.10",
+        color: "red",
+        issued: true,
+        name: "MCP, CLI and SDK",
+      },
+    ],
+    statusLabel: "ISSUED",
+    subtitle: "Already in your album",
+    title: "v0.1 to v0.10",
+  },
+] as const;
+
 export const PRIMARY_NAV_ITEMS = [
-  { href: "/", id: "product", label: "Product" },
-  { href: "/pricing", id: "pricing", label: "Pricing" },
+  { href: "/deliverability", id: "deliverability", label: "Deliverability" },
   { href: "/agencies", id: "agencies", label: "Agencies" },
-  { href: "/roadmap", id: "roadmap", label: "Roadmap" },
+  { href: "/pricing", id: "pricing", label: "Pricing" },
+  { href: "/blog", id: "blog", label: "Blog" },
   { href: "/docs", id: "docs", label: "Docs" },
 ] as const;
 
-export type MarketingPageId = "agencies" | "pricing" | "product" | "roadmap";
+export type MarketingPageId =
+  | "agencies"
+  | "blog"
+  | "deliverability"
+  | "pricing"
+  | "product"
+  | "roadmap";

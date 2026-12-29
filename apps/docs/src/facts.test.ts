@@ -8,7 +8,7 @@ import {
   estimateTypicalPlatformMonthly,
   parseHttpsUrl,
 } from "./facts.ts";
-import { buildMarketingJsonLd } from "./schema.ts";
+import { buildBlogPostingJsonLd, buildMarketingJsonLd } from "./schema.ts";
 
 describe("external URL parsing", () => {
   it("accepts valid https URLs and strips trailing slashes for base origins", () => {
@@ -256,14 +256,14 @@ describe("marketing cost calculators", () => {
 });
 
 describe("marketing JSON-LD schema graph", () => {
-  it("aligns slashless entity @ids and urls with Blume docs and emits only active LimitedAvailability beta offer", () => {
+  it("aligns slashless entity @ids and urls with Blume docs and emits all four Cloud offers plus $0 self-hosted", () => {
     const schema = buildMarketingJsonLd(
       {
         description: "Flat-price email marketing on your own Provider.",
         includeSoftwareApplication: true,
         ogImageUrl: "https://mailquilt.com/og/index.png",
         route: "/",
-        title: "Mailquilt — Email marketing at your Provider’s price",
+        title: "Mailquilt: email marketing with no per-subscriber pricing",
       },
       "https://mailquilt.com/"
     );
@@ -297,16 +297,32 @@ describe("marketing JSON-LD schema graph", () => {
 
     expect(software).toMatchObject({
       applicationCategory: "BusinessApplication",
-      offers: {
-        "@type": "Offer",
-        availability: "https://schema.org/LimitedAvailability",
-        price: "0",
-        priceCurrency: "USD",
-      },
+      offers: [
+        {
+          "@type": "Offer",
+          name: "Starter",
+          price: "19",
+          priceCurrency: "USD",
+        },
+        { "@type": "Offer", name: "Pro", price: "49", priceCurrency: "USD" },
+        {
+          "@type": "Offer",
+          name: "Agency",
+          price: "149",
+          priceCurrency: "USD",
+        },
+        { "@type": "Offer", name: "Scale", price: "249", priceCurrency: "USD" },
+        {
+          "@type": "Offer",
+          name: "Self-hosted Community (AGPL-3.0)",
+          price: "0",
+          priceCurrency: "USD",
+        },
+      ],
     });
   });
 
-  it("emits BreadcrumbList with ordered items on subpages and omits SoftwareApplication", () => {
+  it("emits BreadcrumbList with ordered items on subpages and CollectionPage on /blog", () => {
     const schema = buildMarketingJsonLd({
       description: "Public four-phase Mailquilt roadmap.",
       ogImageUrl: "https://mailquilt.com/og/roadmap.png",
@@ -340,6 +356,56 @@ describe("marketing JSON-LD schema graph", () => {
           position: 2,
         },
       ],
+    });
+
+    const blogIndexSchema = buildMarketingJsonLd({
+      description: "Deliverability, engineering and email craft.",
+      ogImageUrl: "https://mailquilt.com/og/blog.png",
+      route: "/blog",
+      title: "Mailquilt blog",
+    });
+
+    expect(
+      blogIndexSchema["@graph"].map((node) => node["@type"])
+    ).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "CollectionPage",
+      "BreadcrumbList",
+    ]);
+  });
+
+  it("emits BlogPosting with Person author and 3-level BreadcrumbList for blog articles", () => {
+    const schema = buildBlogPostingJsonLd({
+      authorName: "Vishal Lohar",
+      authorRole: "Founder of Mailquilt",
+      datePublished: "2026-12-29",
+      description: "How tracking links affect Gmail 102 KB clipping.",
+      ogImageUrl: "https://mailquilt.com/og/blog.png",
+      route: "/blog/gmail-clip-102kb",
+      title: "Gmail clips at 102 KB",
+    });
+
+    expect(schema["@graph"].map((node) => node["@type"])).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "BlogPosting",
+      "BreadcrumbList",
+    ]);
+
+    const posting = schema["@graph"].find(
+      (node) => node["@type"] === "BlogPosting"
+    );
+
+    expect(posting).toMatchObject({
+      author: {
+        "@type": "Person",
+        jobTitle: "Founder of Mailquilt",
+        name: "Vishal Lohar",
+      },
+      dateModified: "2026-12-29",
+      datePublished: "2026-12-29",
+      headline: "Gmail clips at 102 KB",
     });
   });
 });

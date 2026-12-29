@@ -1,654 +1,1168 @@
 ---
-import BetaFinale from "../src/components/beta-finale.astro";
-import FlyingGeeseQuilt from "../src/components/flying-geese-quilt.astro";
-import KumoSlider from "../src/components/kumo-slider.astro";
+import LetterboxCta from "../src/components/letterbox-cta.astro";
 import MarketingLayout from "../src/components/marketing-layout.astro";
-import ThemeShot from "../src/components/theme-shot.astro";
+import Postmark from "../src/components/postmark.astro";
+import RouteMap from "../src/components/route-map.astro";
 import {
   CONTACTS_SLIDER,
-  GITHUB_REPO_URL,
-  HERO_CAMPAIGN_SIZES,
   PRICING,
-  SUPPORTED_PROVIDERS,
-  calculateHeroCampaignCost,
   calculateSingleOrgBill,
+  parseHttpsUrl,
 } from "../src/facts.ts";
-
-const initialHero = calculateHeroCampaignCost(12_480);
 
 const initialBill = calculateSingleOrgBill({
   annual: false,
   campaignsPerMonth: 4,
-  contactsK: 100,
+  contactsK: CONTACTS_SLIDER.defaultValue,
   provider: "ses",
 });
 
-const initialMqFrac = Math.max(
-  0.025,
-  PRICING.proMonthly / initialBill.typicalPlatformMonthly
-);
+const initialPct =
+  (CONTACTS_SLIDER.defaultValue - CONTACTS_SLIDER.min) /
+  (CONTACTS_SLIDER.max - CONTACTS_SLIDER.min);
 
-const initialCombinedFrac = Math.max(
-  initialMqFrac + 0.015,
-  initialBill.combinedMonthly / initialBill.typicalPlatformMonthly
-);
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 ---
 
 <MarketingLayout
   activePage="product"
-  betaAnchor="beta"
-  description="Write Campaigns, verify your Sending Domain, and dispatch through your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider — for one flat monthly fee."
+  description="Campaigns, automations and transactional email in one workspace. Priced by emails sent, never by list size, and sent through your own provider. 14-day free trial."
+  headerVariant="blue"
   idPrefix="home"
   includeSoftwareSchema
   route="/"
-  title="Mailquilt — Email marketing at your Provider’s price"
+  title="Mailquilt: email marketing with no per-subscriber pricing"
 >
-  <section class="mq-hero" id="top">
-    <div class="mq-wrap mq-hero-grid">
-      <div class="mq-hero-copy">
-        <h1 class="mq-h1">Email marketing at your Provider’s price.</h1>
-        <p class="mq-hero-deck">
-          Write Campaigns, verify your Sending Domain, and dispatch through your
-          own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider — for
-          one flat monthly fee.
+  <div class="hero">
+    <section class="wrap hx">
+      <div class="hx-copy">
+        <span class="hx-kicker">
+          Email marketing, automations and product email
+        </span>
+        <h1 class="d1">
+          Every subscriber included. <span>Every email in one place.</span>
+        </h1>
+        <p class="lede">
+          Campaigns, automated journeys and product emails from one workspace.
+          You pay for emails sent, not subscribers, and mail goes out through
+          your own provider.
         </p>
-        <div class="mq-hero-actions">
-          <a class="mq-btn mq-btn-primary" href="#beta">
+        <div class="actions">
+          <a
+            class="btn btn-paper"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
             Start 14-day free trial
           </a>
-          <a class="mq-btn mq-btn-secondary" href="/docs/self-hosting/docker">
-            Self-host with Docker
+          <a class="btn btn-ghost-w" href="#bill">
+            See your bill
           </a>
         </div>
-        <p class="mq-hero-note">
-          <strong>{PRICING.trialDaysAtLaunch}-day free trial, no credit card required</strong>{" "}
-          (up to 10,000 emails and 2 Organizations). Plans start at $
-          {PRICING.starterMonthly}/mo (up to {PRICING.starterMaxMonthlyLabel})
-          with unlimited Contacts. Or <a href="#economics">compare monthly cost</a>.
+        <p class="note">
+          No credit card. Plans from ${PRICING.starterMonthly} a month.
         </p>
       </div>
 
-      <div class="mq-quilt-stage">
-        <FlyingGeeseQuilt cols={4} height={740} threadCol={1} />
-
-        <div class="mq-hero-canvas-layer">
-          <ThemeShot
-            alt="Mailquilt visual Template editor showing Fernhill Coffee Autumn harvest dispatch with merge tags"
-            asset="cropStudio"
-            eager
-            fixedTheme="light"
-          />
-        </div>
-
-        <figure class="mq-sewn-label" id="mq-sewn-hero">
-          <p aria-atomic="true" aria-live="polite" class="mq-sewn-head mq-num">
-            <span data-sewn-contacts>{initialHero.contactsFormatted}</span>{" "}
-            Contacts.
-            <br />
-            One Campaign.
-            <br />
-            <span class="mq-sewn-accent">
-              <span data-sewn-cost>{initialHero.costFormatted}</span> to send
-              it.
-            </span>
-          </p>
-          <figcaption class="mq-sewn-cap">
-            Sent through your own Amazon SES at $0.10 per 1,000 emails.
-            Mailquilt never charges per Contact.
-          </figcaption>
-          <div
-            aria-label="Sample Campaign size"
-            class="mq-sewn-pills"
-            role="group"
-          >
-            {HERO_CAMPAIGN_SIZES.map((size) => (
-              <button
-                aria-pressed={size === 12_480 ? "true" : "false"}
-                class="mq-sewn-pill"
-                data-sewn={String(size)}
-                type="button"
-              >
-                {size.toLocaleString("en-US")}
-              </button>
-            ))}
-          </div>
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <section class="mq-stage-sec" id="product">
-    <div class="mq-wrap">
-      <h2 class="mq-h2">
-        Built like the paid tools.{" "}
-        <span class="mq-tone">Without the contact tax.</span>
-      </h2>
-      <div class="mq-stage-toolbar">
-        <div
-          aria-label="Mailquilt screens"
-          class="mq-view-tabs mq-stage-tabs-mob"
-          data-stage-tabs
-          role="tablist"
-        >
-          <button
-            aria-controls="panel-home"
-            aria-selected="true"
-            class="mq-view-tab"
-            data-view="home"
-            id="tab-home"
-            role="tab"
-            tabindex="0"
-            type="button"
-          >
-            Overview
-          </button>
-          <button
-            aria-controls="panel-studio"
-            aria-selected="false"
-            class="mq-view-tab"
-            data-view="studio"
-            id="tab-studio"
-            role="tab"
-            tabindex="-1"
-            type="button"
-          >
-            Templates
-          </button>
-          <button
-            aria-controls="panel-domain"
-            aria-selected="false"
-            class="mq-view-tab"
-            data-view="domain"
-            id="tab-domain"
-            role="tab"
-            tabindex="-1"
-            type="button"
-          >
-            Sending Domains
-          </button>
-          <button
-            aria-controls="panel-campaign"
-            aria-selected="false"
-            class="mq-view-tab"
-            data-view="campaign"
-            id="tab-campaign"
-            role="tab"
-            tabindex="-1"
-            type="button"
-          >
-            Campaign Report
-          </button>
-        </div>
-        <span class="mq-stage-meta">
-          Actual Mailquilt dashboard — Fernhill Coffee
-        </span>
-      </div>
-
-      <div class="mq-window-wrap">
-        <div
-          aria-labelledby="tab-home"
-          class="mq-window-frame"
-          data-view-panel="home"
-          id="panel-home"
-          role="tabpanel"
-          tabindex="0"
-        >
-          <ThemeShot
-            alt="Mailquilt Home Overview for Fernhill Coffee showing 14,820 Contacts, 194,280 emails sent, recent Campaigns, Lists, and Sending Domains"
-            asset="home"
-          />
-        </div>
-        <div
-          aria-labelledby="tab-studio"
-          class="mq-window-frame"
-          data-view-panel="studio"
-          hidden
-          id="panel-studio"
-          role="tabpanel"
-          tabindex="0"
-        >
-          <ThemeShot
-            alt="Mailquilt visual Template editor with block palette, merge tag pill, and style inspector"
-            asset="studio"
-          />
-        </div>
-        <div
-          aria-labelledby="tab-domain"
-          class="mq-window-frame"
-          data-view-panel="domain"
-          hidden
-          id="panel-domain"
-          role="tabpanel"
-          tabindex="0"
-        >
-          <ThemeShot
-            alt="Mailquilt Sending Domain verification timeline for fernhillcoffee.com"
-            asset="domain"
-          />
-        </div>
-        <div
-          aria-labelledby="tab-campaign"
-          class="mq-window-frame"
-          data-view-panel="campaign"
-          hidden
-          id="panel-campaign"
-          role="tabpanel"
-          tabindex="0"
-        >
-          <ThemeShot
-            alt="Mailquilt Campaign Report showing 99.6 percent delivered and Apple Mail Privacy Protection notice"
-            asset="campaign"
-          />
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="mq-mosaic-sec" id="deliverability">
-    <div class="mq-wrap">
-      <div class="mq-mosaic-intro">
-        <h2 class="mq-h2">Every sharp edge handled before you send.</h2>
-      </div>
-
-      <div class="mq-bento">
-        <div class="mq-bento-row-a">
-          <article class="mq-panel mq-panel-light">
-            <div class="mq-panel-head">
-              <h3>Blocked until DNS passes.</h3>
-              <p>
-                Mailquilt requires DKIM and DMARC to pass before a Campaign can
-                send, warns on custom return-path or SPF issues, and adds
-                missing Cloudflare records with a one-time token it never
-                stores.
-              </p>
-              <div class="mq-crop-hint">
-                Swipe horizontally to inspect full view
+      <div aria-hidden="true" class="hx-art">
+        <div class="hxb-st hxb-st-1 st c-paper stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art">
+                <span class="st-den">$0<small>extra</small></span>
+                <svg
+                  class="st-ill"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linejoin="round"
+                  stroke-width="5"
+                  viewBox="0 0 100 80"
+                >
+                  <rect height="56" rx="4" width="88" x="6" y="18" />
+                  <path d="M6 22 50 52 94 22" />
+                </svg>
+                <span class="st-name">Campaigns</span>
+                <span class="st-sub">Visual, Markdown, HTML</span>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div class="hxb-st hxb-st-2 st c-ink stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art">
+                <span class="st-den">$0<small>extra</small></span>
+                <svg
+                  class="st-ill"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-width="5"
+                  viewBox="0 0 100 80"
+                >
+                  <circle cx="16" cy="40" r="10" />
+                  <path d="M26 40h18M44 40c10 0 10-22 22-22h6M44 40c10 0 10 22 22 22h6" />
+                  <rect fill="currentColor" height="20" rx="3" width="20" x="74" y="8" />
+                  <rect height="20" rx="3" width="20" x="74" y="52" />
+                </svg>
+                <span class="st-name">Automations</span>
+                <span class="st-sub">Journeys that wait</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hxb-st hxb-st-3 st c-ochre stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art">
+                <span class="st-den">$0<small>extra</small></span>
+                <svg
+                  class="st-ill"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="5"
+                  viewBox="0 0 100 80"
+                >
+                  <path d="M50 4 86 16v22c0 20-16 32-36 38C30 70 14 58 14 38V16Z" />
+                  <path d="m34 40 11 11 22-22" />
+                </svg>
+                <span class="st-name">Deliverability</span>
+                <span class="st-sub">Checks and auto-pause</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hxb-st hxb-st-4 st c-ink stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art">
+                <span class="st-den">$0<small>extra</small></span>
+                <svg
+                  class="st-ill"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="5"
+                  viewBox="0 0 100 80"
+                >
+                  <rect height="44" rx="6" width="80" x="10" y="8" />
+                  <text
+                    fill="currentColor"
+                    font-family="Funnel Display"
+                    font-size="16"
+                    font-weight="700"
+                    stroke="none"
+                    text-anchor="middle"
+                    x="50"
+                    y="37"
+                  >
+                    482 913
+                  </text>
+                </svg>
+                <span class="st-name">Product email</span>
+                <span class="st-sub">API, SDK, SMTP</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hxb-big stamp-wrap">
+          <div class="stamp">
+            <div class="stamp-in">
+              <div class="stamp-art">
+                <span class="den">
+                  $0<small>per subscriber, on every plan</small>
+                </span>
+                <img alt="" src="/mailquilt-mark-mono-white.svg" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <Postmark
+          className="hxb-pm"
+          day="29 DEC"
+          id="hero-pm"
+          ring="SENT THROUGH YOUR OWN PROVIDER ✦ "
+          variant="white"
+          year="2026"
+        />
+      </div>
+    </section>
+  </div>
+
+  <section class="sec" id="product">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">
+          The whole product, on one sheet.{" "}
+          <span class="mute">Every stamp is on every plan.</span>
+        </h2>
+        <p>
+          Printed stamps are live today. Empty slots are planned, and the{" "}
+          <a class="inline-link" href="/roadmap">roadmap</a> says when.
+        </p>
+      </div>
+
+      <div class="sheet">
+        <div aria-hidden="true" class="selvage top">
+          <span>MAILQUILT DEFINITIVE SERIES</span>
+          <span class="hide-sm">
+            <i style="background:#d4380f"></i>
+            <i style="background:#1d3fbf"></i>
+            <i style="background:#e9b83b"></i>
+            <i style="background:#111113"></i>
+          </span>
+          <span>SHEET OF 12</span>
+        </div>
+
+        <div class="stamps">
+          <div class="st c-red stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linejoin="round"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <rect height="56" rx="4" width="88" x="6" y="18" />
+                    <path d="M6 22 50 52 94 22" />
+                    <path d="M22 6h56" stroke-dasharray="6 6" />
+                  </svg>
+                  <span class="st-name">Campaigns</span>
+                  <span class="st-sub">Visual, Markdown or HTML</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-blue stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <circle cx="16" cy="40" r="10" />
+                    <path d="M26 40h18M44 40c10 0 10-22 22-22h6M44 40c10 0 10 22 22 22h6" />
+                    <rect fill="currentColor" height="20" rx="3" width="20" x="74" y="8" />
+                    <rect height="20" rx="3" width="20" x="74" y="52" />
+                  </svg>
+                  <span class="st-name">Automations</span>
+                  <span class="st-sub">Journeys that wait for events</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-ink stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <rect height="44" rx="6" width="80" x="10" y="8" />
+                    <text
+                      fill="currentColor"
+                      font-family="Funnel Display"
+                      font-size="16"
+                      font-weight="700"
+                      letter-spacing="1.5"
+                      stroke="none"
+                      text-anchor="middle"
+                      x="50"
+                      y="38"
+                    >
+                      482 913
+                    </text>
+                    <path d="M30 52 22 72 44 54" stroke-linejoin="round" />
+                  </svg>
+                  <span class="st-name">Product email</span>
+                  <span class="st-sub">API, SDK and SMTP relay</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-ochre stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <path d="M50 4 86 16v22c0 20-16 32-36 38C30 70 14 58 14 38V16Z" />
+                    <path d="m34 40 11 11 22-22" />
+                  </svg>
+                  <span class="st-name">Deliverability</span>
+                  <span class="st-sub">Checks and auto-pause</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-paper stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <path d="M70 6 90 26 46 70 22 74l4-24Z" />
+                    <path d="M60 16l20 20" />
+                    <path d="M6 76c10-8 18 4 28-4" stroke="#d4380f" />
+                  </svg>
+                  <span class="st-name">AI agents</span>
+                  <span class="st-sub">MCP, with a person to approve</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-blue stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="currentColor"
+                    viewBox="0 0 100 80"
+                  >
+                    <rect height="24" rx="2" width="14" x="8" y="50" />
+                    <rect height="38" rx="2" width="14" x="30" y="36" />
+                    <rect height="52" rx="2" width="14" x="52" y="22" />
+                    <rect fill="#e9b83b" height="68" rx="2" width="14" x="74" y="6" />
+                  </svg>
+                  <span class="st-name">Reports</span>
+                  <span class="st-sub">By inbox, with bot clicks removed</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-red stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linejoin="round"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <path d="M14 36a20 20 0 0 1 40 0v40H14Z" />
+                    <path d="M34 16h40a20 20 0 0 1 20 20v40H54" />
+                    <path d="M76 40V8h14v10H76" fill="currentColor" />
+                  </svg>
+                  <span class="st-name">Signup forms</span>
+                  <span class="st-sub">Double opt-in, consent kept</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-ink stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <rect height="32" rx="3" width="32" x="22" y="4" />
+                    <rect fill="#d4380f" height="32" rx="3" stroke="#d4380f" width="32" x="62" y="4" />
+                    <rect height="32" rx="3" width="32" x="22" y="44" />
+                    <rect height="32" rx="3" width="32" x="62" y="44" />
+                  </svg>
+                  <span class="st-name">Client workspaces</span>
+                  <span class="st-sub">One login, clients kept apart</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="st c-ochre stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <span class="st-den">$0<small>extra</small></span>
+                  <svg
+                    aria-hidden="true"
+                    class="st-ill"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-width="5"
+                    viewBox="0 0 100 80"
+                  >
+                    <path d="M10 40h22M32 40c8 0 8-22 18-22h12M32 40c8 0 8 22 18 22h12" />
+                    <text
+                      fill="currentColor"
+                      font-family="Funnel Display"
+                      font-size="18"
+                      font-weight="700"
+                      stroke="none"
+                      x="74"
+                      y="25"
+                    >
+                      A
+                    </text>
+                    <text
+                      fill="currentColor"
+                      font-family="Funnel Display"
+                      font-size="18"
+                      font-weight="700"
+                      stroke="none"
+                      x="74"
+                      y="69"
+                    >
+                      B
+                    </text>
+                  </svg>
+                  <span class="st-name">A/B tests</span>
+                  <span class="st-sub">Winner picked on human clicks</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="slot-st">
+            <span aria-hidden="true" class="hinge"></span>
+            <span class="ni">NOT YET ISSUED</span>
+            <span class="st-name">Forms &amp; popups</span>
+            <span class="st-sub">Designed visually, no code</span>
+          </div>
+
+          <div class="slot-st">
+            <span aria-hidden="true" class="hinge"></span>
+            <span class="ni">NOT YET ISSUED</span>
+            <span class="st-name">Landing pages</span>
+            <span class="st-sub">Lead magnets and polls</span>
+          </div>
+
+          <div class="slot-st">
+            <span aria-hidden="true" class="hinge"></span>
+            <span class="ni">NOT YET ISSUED</span>
+            <span class="st-name">Shopify &amp; WooCommerce</span>
+            <span class="st-sub">Carts, coupons, revenue</span>
+          </div>
+        </div>
+
+        <div aria-hidden="true" class="selvage bot">
+          <span>UNLIMITED SUBSCRIBERS</span>
+          <span class="hide-sm">PRINTED IN THE EU</span>
+          <span>VALID ON EVERY PLAN</span>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span><i aria-hidden="true"></i>Live today</span>
+        <span><i aria-hidden="true" class="d"></i>Planned</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink" data-home-bill id="bill">
+    <div class="wrap rc-grid">
+      <div class="rc-copy">
+        <span class="kicker">Pricing</span>
+        <h2 class="d2" style="margin-top:1.25rem">
+          Your bill, itemised. <span class="mute">Subscribers are free.</span>
+        </h2>
+        <p class="lede" style="margin-top:1.25rem">
+          Mailquilt charges for the software and the volume it sends. Your
+          provider charges for delivery, at its own rate, on its own invoice.
+          Nothing on either bill counts the people on your list.
+        </p>
+
+        <div class="slider-w" data-slider-box="home-contacts" style={`--pct:${initialPct}`}>
+          <label for="home-contacts-slider">
+            <span>Subscribers, emailed weekly</span>
+            <b class="num" data-hb-subs>
+              {(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")}
+            </b>
+          </label>
+          <div class="slider-shell">
+            <input
+              aria-label="Subscribers emailed weekly (in thousands)"
+              class="slider-range"
+              data-home-contacts
+              id="home-contacts-slider"
+              max={CONTACTS_SLIDER.max}
+              min={CONTACTS_SLIDER.min}
+              step={CONTACTS_SLIDER.step}
+              type="range"
+              value={CONTACTS_SLIDER.defaultValue}
+            />
+            <div aria-hidden="true" class="slider-t">
+              <i></i>
+              <b></b>
+            </div>
+          </div>
+          <div aria-hidden="true" class="slider-s num">
+            <span>10,000</span>
+            <span>500,000</span>
+          </div>
+        </div>
+
+        <div aria-atomic="true" aria-live="polite" class="sr-only" data-hb-live></div>
+
+        <div class="actions" style="margin-top:2.5rem">
+          <a class="btn btn-paper" href="/pricing">
+            See all plans
+          </a>
+        </div>
+      </div>
+
+      <div class="rc-pair">
+        <div class="rc-shadow">
+          <div class="receipt">
+            <div class="hd">
+              <img alt="Mailquilt" height="22" src="/mailquilt-logo.svg" width="95" />
+              <span>Monthly statement</span>
+            </div>
+            <div class="row">
+              <span data-hb-plan>{initialBill.planName}</span>
+              <span class="num" data-hb-plan-price>
+                ${initialBill.planMonthly}.00
+              </span>
+            </div>
+            <div class="sub" data-hb-plan-cap>
+              up to 1,000,000 emails
+            </div>
+            <div class="row">
+              <span>Amazon SES</span>
+              <span class="num" data-hb-ses>
+                ${initialBill.providerCost.toFixed(2)}
+              </span>
+            </div>
+            <div class="sub" data-hb-ses-sub>
+              400,000 × $0.10/1k, paid to AWS
+            </div>
+            <div class="row">
+              <span data-hb-subs-row>Subscribers ×100,000</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="row">
+              <span>Teammates ×9</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="row">
+              <span>Automations</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="row">
+              <span>Transactional</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="rule"></div>
+            <div class="tot">
+              <span>TOTAL</span>
+              <span class="num" data-hb-total>
+                ${initialBill.combinedMonthly}
+              </span>
+            </div>
+            <div aria-hidden="true" class="bar"></div>
+            <div class="thanks" data-hb-thanks>
+              Same price at 100,001 subscribers
+            </div>
+          </div>
+        </div>
+
+        <div class="rc-long-wrap">
+          <div class="rc-shadow">
             <div
-              class="mq-crop-dns-well"
-              data-scroll-crop="Scrollable DNS verification screenshot"
+              aria-label="A typical per-contact plan estimate"
+              class="receipt long"
+              role="region"
             >
-              <div class="mq-crop-dns-inner">
-                <ThemeShot
-                  alt="1:1 view of Mailquilt DNS verification timeline showing three Amazon SES DKIM selectors, DMARC, and return path passing"
-                  asset="cropDns"
-                />
+              <div class="hd">
+                <b style="color:#55555c">Per-contact plan</b>
+                <span>Monthly statement</span>
               </div>
-            </div>
-          </article>
-
-          <article class="mq-panel mq-panel-ink">
-            <div class="mq-panel-head">
-              <h3>Every Organization isolated.</h3>
-              <p>
-                Run multiple businesses or customer Organizations from one
-                login. Contacts, Lists, Suppressions, Sending Domains, and
-                Provider Connections stay separated per Organization.
-              </p>
-            </div>
-            <div class="mq-crop-org-stage">
-              <div class="mq-org-popover-cutout">
-                <ThemeShot
-                  alt="1:1 Mailquilt Organization Switcher showing Fernhill Coffee, Northstar Press, Kestrel Goods, and New organization"
-                  asset="cropSwitcher"
-                />
-              </div>
-              <div class="mq-org-foot">
-                <span>
-                  <strong>Role-based invites</strong> (Owner, Admin, Member)
-                </span>
-                <span>No per-Member fees</span>
-              </div>
-            </div>
-          </article>
-        </div>
-
-        <div class="mq-bento-row-b">
-          <article class="mq-panel mq-panel-ink">
-            <div class="mq-panel-head">
-              <h3>Honest Campaign reports, not vanity opens.</h3>
-              <p>
-                Delivered totals, clicks, unsubscribes, and hard/soft bounces
-                and complaints across your Providers — plus an explicit notice
-                right under Opens reminding you that Apple Mail Privacy
-                Protection pre-fetches inflate open counts.
-              </p>
-            </div>
-            <div class="mq-crop-b-stage">
-              <div class="mq-crop-report-inner">
-                <ThemeShot
-                  alt="1:1 dark-mode Mailquilt Campaign Report showing 99.6 percent delivered, bounce breakdown, and Apple Mail Privacy Protection pre-fetch notice"
-                  asset="cropReport"
-                  fixedTheme="dark"
-                />
-              </div>
-              <div class="mq-b-foot">
-                <span>
-                  <strong>Auto-suppression</strong> on hard bounces, 3 soft
-                  bounces &amp; complaints
-                </span>
-                <span>Totals kept after raw events expire</span>
-              </div>
-            </div>
-          </article>
-
-          <article class="mq-panel mq-panel-light">
-            <div class="mq-panel-head">
-              <h3>Five supported Providers. Zero markup.</h3>
-              <p>
-                Connect native Amazon SES, Mailgun, Postmark, or SendGrid with
-                bounce and complaint webhooks, or bring any SMTP relay (with
-                presets for Cloudflare Email, Resend, Brevo, and Microsoft
-                365).
-              </p>
-            </div>
-            <div class="mq-crop-b-stage">
-              <ul aria-label="Supported sending providers" class="mq-prov-list">
-                {SUPPORTED_PROVIDERS.map((provider) => (
-                  <li class="mq-prov-row">
-                    <div class="mq-prov-row-main">
-                      <a class="mq-prov-name" href={provider.href}>
-                        {provider.name}
-                      </a>
-                      <span class="mq-prov-setup">{provider.setup}</span>
-                    </div>
-                    <span class="mq-prov-feedback">{provider.feedback}</span>
-                  </li>
-                ))}
-              </ul>
-              <div class="mq-b-foot">
-                <span>
-                  <strong>Per-connection rate limits</strong> enforced
-                  automatically
-                </span>
-                <span>
-                  <strong>Switch Providers</strong> without migrating Contacts
+              <div class="row">
+                <span data-hb-typ-tier>Plan tier, 100,000 contacts</span>
+                <span class="num" data-hb-typ-cost>
+                  ≈ ${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}
                 </span>
               </div>
+              <div class="sub">priced by list size</div>
+              <div class="row">
+                <span>Extra seats</span>
+                <span>varies</span>
+              </div>
+              <div class="row">
+                <span>Advanced automations</span>
+                <span>higher plan</span>
+              </div>
+              <div class="row">
+                <span>Transactional email</span>
+                <span>separate</span>
+              </div>
+              <div class="row">
+                <span>Dedicated IP</span>
+                <span>add-on</span>
+              </div>
+              <div class="rule"></div>
+              <div class="tot">
+                <span>TOTAL</span>
+                <span class="num" data-hb-typ-total>
+                  ≈ ${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}
+                </span>
+              </div>
+              <div class="sub" style="margin-top:1.25rem">
+                as your list grows
+              </div>
+              <div class="row">
+                <span data-hb-grow="0">At 150,000 contacts</span>
+                <span>higher</span>
+              </div>
+              <div class="row">
+                <span data-hb-grow="1">At 200,000 contacts</span>
+                <span>higher</span>
+              </div>
+              <div class="row">
+                <span data-hb-grow="2">At 250,000 contacts</span>
+                <span>higher</span>
+              </div>
+              <div class="row">
+                <span data-hb-grow="3">At 300,000 contacts</span>
+                <span>higher</span>
+              </div>
+              <div class="row">
+                <span data-hb-grow="4">At 400,000 contacts</span>
+                <span>higher</span>
+              </div>
             </div>
-          </article>
+          </div>
+          <span aria-hidden="true" class="rc-mark rc-on-fade">ESTIMATE</span>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="mq-econ-sec" data-econ id="economics">
-    <div class="mq-wrap">
-      <div
-        aria-atomic="true"
-        aria-live="polite"
-        class="mq-sr-only"
-        data-e-live
-      ></div>
-      <div class="mq-econ-top has-slider">
-        <div>
-          <h2 class="mq-h2">Pay for software, not for growing your list.</h2>
-          <p class="mq-econ-sub">
-            Comparing weekly sending (4 Campaigns/month) on Mailquilt Pro +
-            Amazon SES vs. bundled per-Contact email platforms.
-          </p>
-        </div>
-        <div class="mq-econ-slider">
-          <KumoSlider
-            controlName="home-contacts"
-            id="home-contacts-slider"
-            label="Contacts in your Organization"
-            max={CONTACTS_SLIDER.max}
-            maxLabel={`${CONTACTS_SLIDER.max}k`}
-            min={CONTACTS_SLIDER.min}
-            minLabel={`${CONTACTS_SLIDER.min}k`}
-            step={CONTACTS_SLIDER.step}
-            value={CONTACTS_SLIDER.defaultValue}
-            valueLabel={`${CONTACTS_SLIDER.defaultValue}k`}
-            valueText={`${(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")} Contacts`}
-          />
-        </div>
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">Every email takes the same checked route.</h2>
+        <p>
+          Campaigns, journeys and product email share one set of checks before
+          anything reaches your provider, and one set of brakes if something
+          goes wrong.
+        </p>
       </div>
-
-      <div class="mq-econ-grid">
-        <div>
-          <div class="mq-econ-label" data-e-plan-label>
-            {initialBill.planName} + Amazon SES (4 sends/month)
-          </div>
-          <div class="mq-econ-num-row">
-            <span class="mq-econ-big mq-num" data-e-total>
-              ${initialBill.combinedMonthly}
-            </span>
-            <span class="mq-econ-unit">/ month</span>
-          </div>
-          <p class="mq-econ-detail">
-            <strong data-e-plan-fee>${initialBill.planMonthly} flat fee</strong>{" "}
-            + <strong data-e-ses>${initialBill.providerCost}</strong> paid
-            directly to Amazon SES for{" "}
-            <span data-e-emails>{initialBill.emailsCompactLabel} emails</span>{" "}
-            ($0.10 / 1,000). Start with a{" "}
-            <strong>{PRICING.trialDaysAtLaunch}-day free trial</strong> (no
-            credit card required).
-          </p>
-        </div>
-
-        <div aria-hidden="true" class="mq-econ-divider"></div>
-
-        <div>
-          <div class="mq-econ-label">Typical per-Contact email platform</div>
-          <div class="mq-econ-num-row">
-            <span class="mq-econ-big is-muted mq-num" data-e-esp>
-              ~${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}
-            </span>
-            <span class="mq-econ-unit">/ month</span>
-          </div>
-          <div class="mq-savings-patch mq-num" data-e-save>
-            Keep ~${initialBill.annualSavings.toLocaleString("en-US")} every
-            year
-          </div>
-        </div>
-      </div>
-
-      <div class="mq-scale-wrap">
-        <div class="mq-scale-row">
-          <span style="font-weight:500;">Mailquilt + SES</span>
-          <div aria-hidden="true" class="mq-scale-track">
-            <div
-              class="mq-scale-layer mq-scale-ses"
-              data-bar-combined
-              style={`transform:scaleX(${initialCombinedFrac.toFixed(4)})`}
-            ></div>
-            <div
-              class="mq-scale-layer mq-scale-mq"
-              data-bar-mq
-              style={`transform:scaleX(${initialMqFrac.toFixed(4)})`}
-            ></div>
-          </div>
-          <span class="mq-scale-val mq-num" data-e-total-sm>
-            ${initialBill.combinedMonthly}/mo
-          </span>
-        </div>
-        <div class="mq-scale-row">
-          <span style="color:var(--mq-grey);">Per-Contact platform</span>
-          <div aria-hidden="true" class="mq-scale-track">
-            <div
-              class="mq-scale-layer mq-scale-esp"
-              style="transform:scaleX(1)"
-            ></div>
-          </div>
-          <span class="mq-scale-val is-muted mq-num" data-e-esp-sm>
-            ~${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}/mo
-          </span>
-        </div>
-        <div class="mq-scale-legend">
-          <span class="mq-legend-item">
-            <span class="mq-swatch" style="background:var(--mq-ink);"></span>
-            <span data-e-legend-plan>
-              {initialBill.planName} (${initialBill.planMonthly}/mo)
-            </span>
-          </span>
-          <span class="mq-legend-item">
-            <span class="mq-swatch" style="background:var(--mq-accent);"></span>
-            Amazon SES ($0.10 / 1k emails)
-          </span>
-          <span class="mq-legend-item">
-            <span
-              class="mq-swatch"
-              style="background:var(--mq-bar-other);"
-            ></span>
-            Typical per-Contact email platform
-          </span>
-        </div>
-      </div>
-
-      <p class="mq-calc-note" data-e-scale-note hidden>
-        Above {PRICING.proMaxMonthlyLabel}, Pro adds +$
-        {PRICING.extraBurstMonthly}/mo per extra 1M burst pack (or upgrade to
-        Scale at ${PRICING.scaleMonthly}/mo for up to{" "}
-        {PRICING.scaleMaxMonthlyLabel}).
-      </p>
-
-      <p class="mq-calc-note">
-        Illustrative comparison against typical published per-Contact tiers.
-        Provider email cost is billed directly by your Provider.
-      </p>
+      <RouteMap />
     </div>
   </section>
 
-  <section class="mq-price-sec" id="pricing">
-    <div class="mq-wrap">
-      <h2 class="mq-h2">
-        Four flat Cloud plans.{" "}
-        <span class="mq-tone">
-          {PRICING.trialDaysAtLaunch}-day free trial, no card required.
-        </span>
-      </h2>
-
-      <div class="mq-price-grid">
-        <article class="mq-tier pr-tier-pro">
-          <div>
-            <div class="mq-tier-top">
-              <h3 class="mq-tier-name">Starter</h3>
-              <div class="mq-tier-cost mq-num">
-                ${PRICING.starterMonthly} <span class="pr-price-unit">/ mo</span>
-              </div>
-            </div>
-            <div class="mq-tier-beta">
-              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
-              required
-            </div>
-            <ul class="mq-tier-list">
-              <li>Unlimited Contacts &amp; Lists</li>
-              <li>Up to {PRICING.starterMaxMonthlyLabel}</li>
-              <li>Every core feature included</li>
-              <li>Amazon SES, Mailgun, Postmark, SendGrid &amp; SMTP</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>{PRICING.starterIncludedOrgs} Organization · Mailquilt Cloud</span>
-            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
-              Start Starter trial
-            </a>
-          </div>
-        </article>
-
-        <article class="mq-tier pr-tier-pro">
-          <div>
-            <div class="mq-tier-top">
-              <h3 class="mq-tier-name">Pro</h3>
-              <div class="mq-tier-cost mq-num">
-                ${PRICING.proMonthly} <span class="pr-price-unit">/ mo</span>
-              </div>
-            </div>
-            <div class="mq-tier-beta">
-              {PRICING.trialDaysAtLaunch}-day free trial ·{" "}
-              {PRICING.proIncludedOrgs} Orgs included
-            </div>
-            <ul class="mq-tier-list">
-              <li>{PRICING.proIncludedOrgs} isolated Organizations (+${PRICING.extraOrgMonthly}/mo extra)</li>
-              <li>Up to {PRICING.proMaxMonthlyLabel} (+${PRICING.extraBurstMonthly}/mo per +1M burst)</li>
-              <li>Visual, MJML &amp; HTML Templates</li>
-              <li>Unlimited Contacts &amp; Members</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>{PRICING.proIncludedOrgs} Organizations · Mailquilt Cloud</span>
-            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
-              Start Pro trial
-            </a>
-          </div>
-        </article>
-
-        <article class="mq-tier pr-tier-agency">
-          <div>
-            <div class="mq-tier-top">
-              <h3 class="mq-tier-name">Agency</h3>
-              <div class="mq-tier-cost mq-num">
-                ${PRICING.agencyMonthly} <span class="pr-price-unit">/ mo</span>
-              </div>
-            </div>
-            <div class="mq-tier-beta">
-              {PRICING.trialDaysAtLaunch}-day free trial ·{" "}
-              {PRICING.agencyIncludedOrgs} Orgs included (+$
-              {PRICING.agencyExtraOrgMonthly}/mo extra)
-            </div>
-            <ul class="mq-tier-list">
-              <li>
-                {PRICING.agencyIncludedOrgs} isolated Organizations included
-              </li>
-              <li>{PRICING.agencyMaxMonthlyLabel} shared send pool</li>
-              <li>Per-Organization Providers &amp; Sending Domains</li>
-              <li>Unlimited Contacts &amp; Members</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>Best for agencies &amp; multi-brand teams</span>
-            <a class="mq-btn mq-btn-paper mq-btn-sm" href="#beta">
-              Start Agency trial
-            </a>
-          </div>
-        </article>
-
-        <article class="mq-tier pr-tier-pro">
-          <div>
-            <div class="mq-tier-top">
-              <h3 class="mq-tier-name">Scale</h3>
-              <div class="mq-tier-cost mq-num">
-                ${PRICING.scaleMonthly} <span class="pr-price-unit">/ mo</span>
-              </div>
-            </div>
-            <div class="mq-tier-beta">
-              {PRICING.trialDaysAtLaunch}-day free trial · +$
-              {PRICING.scaleExtraBlockMonthly}/mo per extra 10M
-            </div>
-            <ul class="mq-tier-list">
-              <li>{PRICING.scaleIncludedOrgs} isolated Organizations (+${PRICING.extraOrgMonthly}/mo extra)</li>
-              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
-              <li>Priority sending throughput</li>
-              <li>Scales to 100M+ on Cloud ($1,599 at 100M)</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>{PRICING.scaleIncludedOrgs} Organizations · High volume</span>
-            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
-              Start Scale trial
-            </a>
-          </div>
-        </article>
+  <section class="sec">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">For developers</span>
+        <h2 class="d2">Receipts and sign-in codes from the same templates.</h2>
+        <p class="lede">
+          Send receipts, sign-in codes and alerts with the SDK, REST, the CLI
+          or the SMTP relay. They use the same templates and suppression list as
+          your campaigns, and every message has a tracking ID you can look up.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Retries never send twice.</b> Pass an idempotency key.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Sensitive bodies deleted on delivery</b>, for codes and health
+              data.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Templates live in Git</b> with <code>mailquilt templates pull</code>.
+            </span>
+          </li>
+        </ul>
       </div>
 
-      <p class="mq-exit-note">
-        See the full <a href="/pricing">plan breakdown and bill estimator</a>,
-        explore <a href="/agencies">agency isolation</a>, follow the{" "}
-        <a href="/roadmap">public roadmap</a>, or{" "}
-        <a href={GITHUB_REPO_URL} rel="noopener noreferrer" target="_blank">
-          self-host the AGPL-3.0 stack
-        </a>{" "}
-        on your own infrastructure anytime.
-      </p>
+      <div class="art">
+        <div class="label" data-code-tabs>
+          <div class="lr">
+            <div>
+              <div class="lk">FROM</div>
+              <div class="lv">receipts@fernhill.coffee</div>
+            </div>
+            <div>
+              <div class="lk">TO</div>
+              <div class="lv">ada@example.com</div>
+            </div>
+          </div>
+          <div class="lr">
+            <div>
+              <div class="lk">SERVICE</div>
+              <div class="big">TX</div>
+            </div>
+            <div>
+              <div class="lk">CONTENTS</div>
+              <div class="lv">
+                Order #1042 confirmed
+                <br />
+                <span class="lv-sub">tpl_order_confirmed, v4</span>
+              </div>
+            </div>
+          </div>
+          <div aria-label="Code example format" class="tabs" role="tablist">
+            <button
+              aria-controls="tx-panel-ts"
+              aria-selected="true"
+              class="on"
+              data-code-tab="ts"
+              id="tx-tab-ts"
+              role="tab"
+              tabindex="0"
+              type="button"
+            >
+              TypeScript
+            </button>
+            <button
+              aria-controls="tx-panel-curl"
+              aria-selected="false"
+              data-code-tab="curl"
+              id="tx-tab-curl"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              cURL
+            </button>
+            <button
+              aria-controls="tx-panel-cli"
+              aria-selected="false"
+              data-code-tab="cli"
+              id="tx-tab-cli"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              CLI
+            </button>
+            <button
+              aria-controls="tx-panel-smtp"
+              aria-selected="false"
+              data-code-tab="smtp"
+              id="tx-tab-smtp"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              SMTP
+            </button>
+          </div>
+
+          <pre
+            aria-labelledby="tx-tab-ts"
+            data-code-panel="ts"
+            id="tx-panel-ts"
+            role="tabpanel"
+          ><span class="k">await</span> mailquilt.transactional.send(
+  {"{"} body: {"{"}
+      to: <span class="s">"ada@example.com"</span>,
+      templateId: <span class="s">"tpl_order_confirmed"</span>,
+      variables: {"{"} order: <span class="s">"1042"</span> {"}"},
+  {"}"} {"}"},
+  {"{"} idempotencyKey: <span class="s">"order-1042"</span> {"}"},
+);</pre>
+
+          <pre
+            aria-labelledby="tx-tab-curl"
+            data-code-panel="curl"
+            hidden
+            id="tx-panel-curl"
+            role="tabpanel"
+          >curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+  -H <span class="s">"Authorization: Bearer $MQ_API_KEY"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -H <span class="s">"Idempotency-Key: order-1042"</span> \
+  -d <span class="s">'{"{"}"to":"ada@example.com","templateId":"tpl_order_confirmed"{"}"}'</span></pre>
+
+          <pre
+            aria-labelledby="tx-tab-cli"
+            data-code-panel="cli"
+            hidden
+            id="tx-panel-cli"
+            role="tabpanel"
+          >mailquilt templates pull --dir ./mailquilt/templates
+<span class="c"># edit HTML/MJML in Git, then publish</span>
+mailquilt templates push --dir ./mailquilt/templates --publish</pre>
+
+          <pre
+            aria-labelledby="tx-tab-smtp"
+            data-code-panel="smtp"
+            hidden
+            id="tx-panel-smtp"
+            role="tabpanel"
+          >HOST=smtp.mail.example.com  PORT=2587
+USER=mailquilt              PASS=$MQ_API_KEY
+<span class="c"># STARTTLS submission with your Organization’s API key</span></pre>
+
+          <div class="barcode">
+            <div aria-hidden="true" class="bc"></div>
+            <div class="trk">
+              TRACKING
+              <br />
+              trx_01JH8Q2RX9
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
-  <BetaFinale
-    deck="Start a 14-day free trial (no credit card required, up to 10,000 emails and 2 Organizations), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
-    headline="Keep your audience."
-    headlineSecondLine="Keep your margin."
-    id="beta"
+  <section class="sec sec-alt">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">AI agents</span>
+        <h2 class="d2">Your AI assistant drafts it. A teammate signs for it.</h2>
+        <p class="lede">
+          Connect Claude, ChatGPT or Cursor to Mailquilt over MCP. Agents can
+          build segments, draft campaigns and read reports. Anything that sends
+          or deletes waits for a person to approve it.
+        </p>
+      </div>
+
+      <div class="art">
+        <div class="slip">
+          <div class="slip-top">
+            <span>SIGNATURE REQUIRED</span>
+            <span>REQ-2291</span>
+          </div>
+          <div class="slip-body">
+            <div class="slip-f">
+              <span>DRAFTED BY</span>
+              <b>Claude, connected over MCP</b>
+            </div>
+            <div class="slip-f">
+              <span>ON BEHALF OF</span>
+              <span>maya@fernhill.coffee</span>
+            </div>
+            <div class="slip-f">
+              <span>CONTENTS</span>
+              <span>
+                <b>Send “Spring subscription is open”</b>
+                <br />
+                to Active subscribers, 4,312 people, now
+              </span>
+            </div>
+            <div class="sig">
+              <div>
+                <div class="sig-line">
+                  <svg
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="#1d3fbf"
+                    stroke-linecap="round"
+                    stroke-width="3"
+                    viewBox="0 0 220 60"
+                  >
+                    <path d="M6 44c14-30 22-34 24-20s-8 24 2 18 18-30 24-20-6 22 4 16 14-18 22-12 4 16 14 10 20-14 30-10 10 8 22 2" />
+                    <path d="M150 46c20-4 40-6 62-4" />
+                  </svg>
+                </div>
+                <div class="sig-cap">APPROVED BY A TEAMMATE</div>
+              </div>
+              <div aria-hidden="true" class="actions">
+                <span class="slip-pill btn-ink">Approve and send</span>
+                <span class="slip-pill btn-ghost-ink">Decline</span>
+              </div>
+            </div>
+          </div>
+          <svg
+            aria-hidden="true"
+            class="stampmark"
+            style="filter:url(#rough)"
+            viewBox="0 0 120 120"
+          >
+            <g fill="none" stroke="#d4380f" stroke-width="4">
+              <circle cx="60" cy="60" r="54" />
+              <circle cx="60" cy="60" r="40" stroke-width="2" />
+            </g>
+            <text
+              fill="#d4380f"
+              font-family="Funnel Display"
+              font-size="15"
+              font-weight="700"
+              text-anchor="middle"
+              x="60"
+              y="56"
+            >
+              HUMAN
+            </text>
+            <text
+              fill="#d4380f"
+              font-family="Funnel Display"
+              font-size="11"
+              font-weight="700"
+              letter-spacing="1.5"
+              text-anchor="middle"
+              x="60"
+              y="74"
+            >
+              IN THE LOOP
+            </text>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">Made for SaaS teams, agencies and EU companies.</h2>
+      </div>
+      <div class="cards">
+        <a class="card" href="/docs/guides/transactional-messages">
+          <div class="msg">
+            <b>One tool for launches, onboarding and password resets.</b>
+            <p>
+              Newsletters, trial journeys and product email share one list and
+              one suppression file.
+            </p>
+            <span class="go">Mailquilt for SaaS</span>
+          </div>
+          <div class="adr">
+            <div aria-hidden="true" class="mini stamp-wrap">
+              <div class="stamp">
+                <div class="stamp-in">
+                  <div class="stamp-art" style="background:#1d3fbf">
+                    <svg viewBox="0 0 40 40" width="60%">
+                      <rect
+                        fill="none"
+                        height="22"
+                        rx="2"
+                        stroke="#fff"
+                        stroke-width="3"
+                        width="32"
+                        x="4"
+                        y="10"
+                      />
+                      <path
+                        d="M4 12 20 24 36 12"
+                        fill="none"
+                        stroke="#fff"
+                        stroke-width="3"
+                      />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="al">
+              <span>To: SaaS teams</span>
+              <span>and newsletters</span>
+              <span>Everywhere</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="/agencies">
+          <div class="msg">
+            <b>Every client in a separate workspace, under one login.</b>
+            <p>
+              Five clients for ${PRICING.agencyMonthly} a month, then $
+              {PRICING.agencyExtraOrgMonthly} for each extra. Their suppressions
+              never mix.
+            </p>
+            <span class="go">Mailquilt for agencies</span>
+          </div>
+          <div class="adr">
+            <div aria-hidden="true" class="mini stamp-wrap">
+              <div class="stamp">
+                <div class="stamp-in">
+                  <div class="stamp-art" style="background:#111113">
+                    <svg viewBox="0 0 40 40" width="60%">
+                      <rect fill="#fff" height="14" rx="2" width="14" x="4" y="4" />
+                      <rect fill="#d4380f" height="14" rx="2" width="14" x="22" y="4" />
+                      <rect fill="#fff" height="14" rx="2" width="14" x="4" y="22" />
+                      <rect fill="#fff" height="14" rx="2" width="14" x="22" y="22" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="al">
+              <span>To: Agencies</span>
+              <span>running client email</span>
+              <span>5 to 50 clients</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="/docs/legal/dpa">
+          <div class="msg">
+            <b>Hosted in the EU, with a signed DPA.</b>
+            <p>
+              Your data stays on servers in the EU. Or run the open-source core
+              inside your own cloud.
+            </p>
+            <span class="go">Mailquilt in the EU</span>
+          </div>
+          <div class="adr">
+            <div aria-hidden="true" class="mini stamp-wrap">
+              <div class="stamp">
+                <div class="stamp-in">
+                  <div class="stamp-art" style="background:#e9b83b">
+                    <svg viewBox="0 0 40 40" width="62%">
+                      <g fill="#111113">
+                        <circle cx="20" cy="6" r="2.4" />
+                        <circle cx="27" cy="8" r="2.4" />
+                        <circle cx="32" cy="13" r="2.4" />
+                        <circle cx="34" cy="20" r="2.4" />
+                        <circle cx="32" cy="27" r="2.4" />
+                        <circle cx="27" cy="32" r="2.4" />
+                        <circle cx="20" cy="34" r="2.4" />
+                        <circle cx="13" cy="32" r="2.4" />
+                        <circle cx="8" cy="27" r="2.4" />
+                        <circle cx="6" cy="20" r="2.4" />
+                        <circle cx="8" cy="13" r="2.4" />
+                        <circle cx="13" cy="8" r="2.4" />
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="al">
+              <span>To: EU and regulated</span>
+              <span>teams</span>
+              <span>European Union</span>
+            </div>
+          </div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">No lock-in</span>
+        <h2 class="d2">If you leave, everything comes with you.</h2>
+        <p class="lede">
+          Mail goes out from your own provider account, so your sending
+          reputation was always yours. Export everything whenever you like, and
+          the code is open source under AGPL-3.0 if you’d rather host it
+          yourself.
+        </p>
+      </div>
+      <div class="art">
+        <div class="fwd">
+          <div class="fwd-h">
+            <b>Forwarding order</b>
+            <span>FORM MQ-30</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Contacts and consent records
+              <small>CSV export, plus each contact’s consent history</small>
+            </span>
+            <span class="v">EXPORT</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Templates
+              <small>Pull them into Git with the CLI</small>
+            </span>
+            <span class="v">EXPORT</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Your sending reputation
+              <small>It stays on your domain and provider account</small>
+            </span>
+            <span class="v">ALREADY YOURS</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Time to collect after cancelling
+              <small>Your workspace stays readable</small>
+            </span>
+            <span class="v">{PRICING.postCancelExportDays} DAYS</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Your list"
+    envelopeLine2="of 48,210"
+    heading="Bring your list over."
+    lede="Import from Mailchimp, Kit, Beehiiv, Substack, Klaviyo, Brevo, Sendy or listmonk. Mailchimp, Kit and listmonk can be pulled straight from their APIs."
+    note="No credit card. 10,000 emails included in the trial."
+    secondaryHref="/docs/migrating"
+    secondaryLabel="Migration guides"
   />
 </MarketingLayout>

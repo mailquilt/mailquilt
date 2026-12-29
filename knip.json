@@ -15,7 +15,9 @@
   ],
   "ignoreIssues": {
     "apps/dashboard/src/icons/icons.tsx": ["exports", "duplicates"],
+    "apps/docs/src/blog/posts.ts": ["exports", "types"],
     "apps/docs/src/facts.ts": ["exports", "types"],
+    "apps/docs/src/schema.ts": ["types"],
     "oxfmt.config.mts": ["exports"],
     "oxlint.config.mts": ["exports"],
     "packages/sdk/src/webhooks.ts": ["duplicates"]
@@ -36,7 +38,12 @@
       "ignoreDependencies": ["cheerio"]
     },
     "apps/docs": {
-      "entry": ["scripts/*.ts", "src/marketing-client.ts", "src/schema.ts"]
+      "entry": [
+        "scripts/*.ts",
+        "src/blog/posts.ts",
+        "src/marketing-client.ts",
+        "src/schema.ts"
+      ]
     },
     "packages/db": {
       "entry": ["scripts/*.ts"]

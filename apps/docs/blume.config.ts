@@ -21,8 +21,10 @@ export default defineConfig({
     copyright: "© Mailquilt",
     links: [
       { href: "/", label: "Product" },
+      { href: "/deliverability", label: "Deliverability" },
       { href: "/pricing", label: "Pricing" },
       { href: "/agencies", label: "Agencies" },
+      { href: "/blog", label: "Blog" },
       { href: "/roadmap", label: "Roadmap" },
       { href: "/docs", label: "Docs" },
       { href: "/docs/legal/dpa", label: "DPA" },
@@ -48,9 +50,10 @@ export default defineConfig({
   },
   navigation: {
     tabs: [
-      { label: "Pricing", path: "/pricing" },
+      { label: "Deliverability", path: "/deliverability" },
       { label: "Agencies", path: "/agencies" },
-      { label: "Roadmap", path: "/roadmap" },
+      { label: "Pricing", path: "/pricing" },
+      { label: "Blog", path: "/blog" },
       { label: "Docs", path: "/docs" },
       { label: "API", path: "/docs/reference" },
     ],
@@ -96,10 +99,13 @@ export default defineConfig({
       },
       site: "mailquilt.com",
       titles: {
-        "/": "Email marketing at your Provider’s price",
-        "/agencies": "Every customer Organization. Simple flat agency pricing.",
-        "/pricing": "Simple flat tiers. Your Provider’s wholesale rate.",
-        "/roadmap": "Public roadmap — Mailquilt",
+        "/": "Every subscriber included. Every email in one place.",
+        "/agencies": "Every client in a separate workspace. One login.",
+        "/blog": "Letters from the build: Mailquilt Blog",
+        "/deliverability":
+          "Checked at the counter. Held at the first sign of trouble.",
+        "/pricing": "Priced by emails sent. Never by subscribers.",
+        "/roadmap": "Mailquilt roadmap: what has shipped and what is next",
       },
     },
     organization: {

@@ -1,181 +1,66 @@
 ---
-import BetaFinale from "../src/components/beta-finale.astro";
 import MarketingLayout from "../src/components/marketing-layout.astro";
-import StepBlock from "../src/components/step-block.astro";
-import { NON_GOALS, ROADMAP_PHASES } from "../src/facts.ts";
+import { ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
 ---
 
 <MarketingLayout
   activePage="roadmap"
-  betaAnchor="rm-beta"
-  description="Public Mailquilt roadmap: Phases 1 & 2 and Phase 2b Waves 1–2 shipped through v0.10.0, Studio & SaaS UX (v0.11.0) and Wave 3 leading to Cloud GA next, and what Mailquilt will not build."
+  description="Every Mailquilt feature by release, from v0.1 to v1.4. Shipped features are live on every plan."
+  headerVariant="light"
   idPrefix="rm"
   markdownAlternate="/roadmap.md"
   route="/roadmap"
-  title="Roadmap — Mailquilt"
+  title="Mailquilt roadmap: what has shipped and what is next"
 >
-  <section class="mq-sub-hero" style="padding-bottom:44px;">
-    <div class="mq-wrap">
-      <h1 class="mq-h1-sub">Public roadmap.</h1>
-      <p class="mq-sub-deck">
-        Mailquilt ships in four phases, each ending with a clear exit bar.
-        Security ships in the same phase as the feature it protects — never
-        postponed to a later hardening pass.
-      </p>
-
-      <div class="rm-bar">
-        <div class="rm-legend">
-          <span class="rm-leg-item">
-            <StepBlock small state="done" />
-            Shipped (v0.1.0 – v0.10.0)
-          </span>
-          <span class="rm-leg-item">
-            <StepBlock label="2b" small state="next" />
-            Building next
-          </span>
-          <span class="rm-leg-item">
-            <StepBlock label="3" small state="planned" />
-            Planned
-          </span>
-        </div>
-
-        <div
-          aria-atomic="true"
-          aria-live="polite"
-          class="mq-sr-only"
-          data-rm-live
-        ></div>
-        <div
-          aria-label="Filter roadmap phases"
-          class="mq-view-tabs rm-filter-tabs"
-          data-rm-filter
-          role="group"
-        >
-          <button
-            aria-pressed="true"
-            class="mq-view-tab"
-            data-phase="all"
-            type="button"
-          >
-            All phases
-          </button>
-          {ROADMAP_PHASES.map((phase) => (
-            <button
-              aria-pressed="false"
-              class="mq-view-tab"
-              data-phase={phase.id}
-              type="button"
-            >
-              {phase.tabLabel}
-            </button>
-          ))}
-        </div>
-      </div>
+  <section class="wrap phead">
+    <h1 class="d1">
+      The stamp album. <span class="mute">Issued, and still to come.</span>
+    </h1>
+    <p class="lede">
+      Every feature is a stamp. Printed stamps are live for every customer.
+      Empty slots are planned, page by page, in the order we’ll build them.
+    </p>
+    <div class="legend">
+      <span><i aria-hidden="true"></i>Issued</span>
+      <span><i aria-hidden="true" class="d"></i>Planned</span>
     </div>
   </section>
 
-  <section class="mq-band-alt-sec" style="padding-top:56px;">
-    <div class="mq-wrap">
-      <ol class="rm-timeline" data-rm-timeline>
-        {ROADMAP_PHASES.map((phase, index) => {
-          const isLast = index === ROADMAP_PHASES.length - 1;
-          let colsClass = "rm-cols";
-          if (phase.columns.length === 3) {
-            colsClass = "rm-cols rm-cols-3";
-          } else if (phase.columns.length === 2) {
-            colsClass = "rm-cols rm-cols-2";
-          }
-          let statusClass = "rm-status";
-          if (phase.state === "done") {
-            statusClass = "rm-status is-done";
-          } else if (phase.state === "next") {
-            statusClass = "rm-status is-next";
-          }
-
-          return (
-            <li class="rm-item" data-phase-item={phase.id}>
-              {!isLast && (
-                <div
-                  aria-hidden="true"
-                  class:list={[
-                    "rm-seam",
-                    phase.state === "done" ? "is-done" : "is-dashed",
-                  ]}
-                />
-              )}
-              <div aria-hidden="true" class="rm-marker">
-                <StepBlock label={phase.number} state={phase.state} />
-              </div>
-
-              <div
-                class:list={["rm-card", phase.state === "next" && "is-active"]}
-              >
-                <div class="rm-card-top">
-                  <div class="rm-card-head-row">
-                    <StepBlock
-                      label={phase.number}
-                      mobileInline
-                      state={phase.state}
-                    />
-                    <div>
-                      <span class={statusClass}>{phase.statusLabel}</span>
-                      <h2>{phase.title}</h2>
+  <section style="padding-bottom:8rem">
+    <div class="wrap album">
+      {ROADMAP_ALBUM_PAGES.map((page) => (
+        <div class="apage">
+          <div class="apage-h">
+            <b>{page.title}</b>
+            <span>{page.subtitle}</span>
+            <span class:list={["st8", page.issued ? "issued" : "planned"]}>
+              {page.statusLabel}
+            </span>
+          </div>
+          <div class="arow">
+            {page.stamps.map((stamp) =>
+              stamp.issued ? (
+                <div class:list={["ast", `c-${stamp.color ?? "red"}`, "stamp-wrap"]}>
+                  <div class="stamp">
+                    <div class="stamp-in">
+                      <div class="stamp-art">
+                        <span class="av">{stamp.badge}</span>
+                        <span class="an">{stamp.name}</span>
+                      </div>
                     </div>
                   </div>
-                  <span class="rm-outcome">{phase.exitBar}</span>
                 </div>
-
-                <p class="rm-exit">{phase.summary}</p>
-
-                <div class={colsClass}>
-                  {phase.columns.map((column) => (
-                    <div>
-                      <h3>{column.heading}</h3>
-                      <ul>
-                        {column.items.map((item) => (
-                          <li>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
+              ) : (
+                <div class="aslot">
+                  <span aria-hidden="true" class="hinge"></span>
+                  <span class="av">{stamp.badge}</span>
+                  <span class="an">{stamp.name}</span>
                 </div>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+              )
+            )}
+          </div>
+        </div>
+      ))}
     </div>
   </section>
-
-  <section class="rm-not-planned">
-    <div class="mq-wrap">
-      <div class="rm-np-grid">
-        <div>
-          <h2 class="mq-h2">What we’re deliberately not building.</h2>
-          <p class="rm-np-lead">
-            Saying no keeps Mailquilt fast, predictable, and aligned with why
-            you switched in the first place.
-          </p>
-          <p class="rm-np-later">
-            <strong>Deferred past Phase 4:</strong> native first-party SMS and
-            WhatsApp carrier operations beyond Phase 3’s BYO-SMS webhook step.
-          </p>
-        </div>
-        <div class="rm-np-list">
-          {NON_GOALS.map((item) => (
-            <div class="rm-np-row">
-              <strong>{item.title}</strong>
-              <p>{item.description}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <BetaFinale
-    deck="Mailquilt v0.10.0 is live. Tell us which Phase 2b studio workflow, agency control, or integration you need next."
-    headline="Help shape Phase 2b."
-    id="rm-beta"
-  />
 </MarketingLayout>

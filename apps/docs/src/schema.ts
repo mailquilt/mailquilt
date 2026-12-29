@@ -14,7 +14,23 @@ export interface MarketingSchemaInput {
   title: string;
 }
 
+export interface BlogPostingSchemaInput {
+  authorName: string;
+  authorRole: string;
+  dateModified?: string;
+  datePublished: string;
+  description: string;
+  ogImageUrl: string;
+  route: string;
+  title: string;
+}
+
 type JsonLdValue = JsonLdNode | JsonLdValue[] | number | string;
+
+export interface MarketingJsonLdGraph {
+  readonly "@context": "https://schema.org";
+  readonly "@graph": JsonLdNode[];
+}
 
 interface JsonLdNode {
   [key: string]: JsonLdValue;
@@ -32,9 +48,65 @@ const resolveAbsoluteUrl = (siteBase: string, route: string) => {
 
 const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
   ["/agencies", "Agencies"],
+  ["/blog", "Blog"],
+  ["/deliverability", "Deliverability"],
   ["/pricing", "Pricing"],
   ["/roadmap", "Roadmap"],
 ]);
+
+const buildSoftwareOffers = (cleanBase: string) => {
+  const pricingUrl = `${cleanBase}/pricing`;
+  const selfHostUrl = `${cleanBase}/docs/self-hosting/docker`;
+
+  return [
+    {
+      "@type": "Offer",
+      availability: "https://schema.org/InStock",
+      description: `Up to ${PRICING.starterMaxMonthlyLabel}, ${PRICING.starterIncludedOrgs} workspace, unlimited subscribers and teammates, ${PRICING.trialDaysAtLaunch}-day free trial.`,
+      name: "Starter",
+      price: String(PRICING.starterMonthly),
+      priceCurrency: "USD",
+      url: pricingUrl,
+    },
+    {
+      "@type": "Offer",
+      availability: "https://schema.org/InStock",
+      description: `Up to ${PRICING.proMaxMonthlyLabel}, ${PRICING.proIncludedOrgs} workspaces (+$${PRICING.extraOrgMonthly}/mo each extra), optional +1M burst packs (+$${PRICING.extraBurstMonthly}/mo).`,
+      name: "Pro",
+      price: String(PRICING.proMonthly),
+      priceCurrency: "USD",
+      url: pricingUrl,
+    },
+    {
+      "@type": "Offer",
+      availability: "https://schema.org/InStock",
+      description: `${PRICING.agencyIncludedOrgs} isolated client workspaces (+$${PRICING.agencyExtraOrgMonthly}/mo each extra), ${PRICING.agencyMaxMonthlyLabel} shared pool.`,
+      name: "Agency",
+      price: String(PRICING.agencyMonthly),
+      priceCurrency: "USD",
+      url: pricingUrl,
+    },
+    {
+      "@type": "Offer",
+      availability: "https://schema.org/InStock",
+      description: `Up to ${PRICING.scaleMaxMonthlyLabel}, ${PRICING.scaleIncludedOrgs} workspaces, priority sending, +$${PRICING.scaleExtraBlockMonthly}/mo per extra 10M block.`,
+      name: "Scale",
+      price: String(PRICING.scaleMonthly),
+      priceCurrency: "USD",
+      url: pricingUrl,
+    },
+    {
+      "@type": "Offer",
+      availability: "https://schema.org/InStock",
+      description:
+        "Self-hosted AGPL-3.0 core on Docker and PostgreSQL with no license key and no send caps.",
+      name: "Self-hosted Community (AGPL-3.0)",
+      price: "0",
+      priceCurrency: "USD",
+      url: selfHostUrl,
+    },
+  ] satisfies JsonLdNode[];
+};
 
 /**
  * Build schema.org JSON-LD `@graph` for Mailquilt marketing pages.
@@ -71,7 +143,7 @@ export const buildMarketingJsonLd = (
     },
     {
       "@id": `${pageUrl}#webpage`,
-      "@type": "WebPage",
+      "@type": input.route === "/blog" ? "CollectionPage" : "WebPage",
       dateModified: SITE_LAST_MODIFIED,
       description: input.description,
       image: input.ogImageUrl,
@@ -89,19 +161,10 @@ export const buildMarketingJsonLd = (
       "@type": "SoftwareApplication",
       applicationCategory: "BusinessApplication",
       description:
-        "Flat-price email marketing platform that sends through your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider with unlimited Contacts, live DKIM and DMARC verification, visual/MJML/HTML Templates, Tags, Segments, Core Automations, Transactional Messages, and isolated Organizations.",
+        "Flat-price email marketing, automations, and transactional email platform that sends through your own Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP provider with unlimited subscribers.",
       license: LICENSE_URL,
       name: "Mailquilt",
-      offers: {
-        "@type": "Offer",
-        availability: "https://schema.org/LimitedAvailability",
-        description:
-          "Mailquilt Cloud starts with a 14-day free trial (no credit card required, up to 10,000 emails and 2 Organizations). Starter ($19/mo up to 100k emails, 1 Organization), Pro ($49/mo up to 1M emails, 2 Organizations, +$25/mo per +1M burst), Agency ($149/mo for 5 Organizations and 5M pooled emails + $15/extra Org), and Scale ($249/mo up to 10M emails, 3 Organizations, +$150/mo per extra 10M block). The AGPL-3.0 core is free to self-host on Docker and PostgreSQL.",
-        name: "Mailquilt Cloud",
-        price: String(PRICING.betaMonthlyPrice),
-        priceCurrency: "USD",
-        url: `${cleanBase}/pricing`,
-      },
+      offers: buildSoftwareOffers(cleanBase),
       operatingSystem: "Web, Docker",
       publisher: { "@id": organizationId },
       sameAs: [GITHUB_REPO_URL],
@@ -130,6 +193,88 @@ export const buildMarketingJsonLd = (
       ],
     });
   }
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": graph,
+  };
+};
+
+/**
+ * Build schema.org JSON-LD `@graph` with `BlogPosting` and `Person` author
+ * attribution for Mailquilt blog articles.
+ */
+export const buildBlogPostingJsonLd = (
+  input: BlogPostingSchemaInput,
+  siteUrl: string = SITE_URL
+) => {
+  const cleanBase = siteUrl.replace(/\/$/u, "");
+  const rootUrl = `${cleanBase}/`;
+  const blogIndexUrl = `${cleanBase}/blog`;
+  const pageUrl = resolveAbsoluteUrl(cleanBase, input.route);
+  const organizationId = `${cleanBase}#organization`;
+  const websiteId = `${cleanBase}#website`;
+
+  const graph: JsonLdNode[] = [
+    {
+      "@id": websiteId,
+      "@type": "WebSite",
+      inLanguage: "en",
+      name: "Mailquilt",
+      publisher: { "@id": organizationId },
+      url: cleanBase,
+    },
+    {
+      "@id": organizationId,
+      "@type": "Organization",
+      logo: `${cleanBase}/mailquilt-logo.svg`,
+      name: "Mailquilt",
+      sameAs: [GITHUB_REPO_URL],
+      url: cleanBase,
+    },
+    {
+      "@id": `${pageUrl}#article`,
+      "@type": "BlogPosting",
+      author: {
+        "@type": "Person",
+        jobTitle: input.authorRole,
+        name: input.authorName,
+      },
+      dateModified: input.dateModified ?? input.datePublished,
+      datePublished: input.datePublished,
+      description: input.description,
+      headline: input.title,
+      image: input.ogImageUrl,
+      inLanguage: "en",
+      isPartOf: { "@id": websiteId },
+      mainEntityOfPage: pageUrl,
+      publisher: { "@id": organizationId },
+      url: pageUrl,
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          item: rootUrl,
+          name: "Mailquilt",
+          position: 1,
+        },
+        {
+          "@type": "ListItem",
+          item: blogIndexUrl,
+          name: "Blog",
+          position: 2,
+        },
+        {
+          "@type": "ListItem",
+          item: pageUrl,
+          name: input.title,
+          position: 3,
+        },
+      ],
+    },
+  ];
 
   return {
     "@context": "https://schema.org",
