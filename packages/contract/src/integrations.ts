@@ -1,6 +1,12 @@
 import {
   AddressVerificationIntegration,
+  AiCompleteInput,
+  AiCompleteResponse,
+  AiWritingIntegrationStatus,
   ConnectAddressVerificationInput,
+  SaveAiWritingIntegrationInput,
+  TestAiWritingIntegrationInput,
+  TestAiWritingIntegrationResult,
   UpdateAddressVerificationInput,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -8,7 +14,11 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   AddressVerificationUnavailableError,
+  AiWritingNotConfiguredError,
+  AiWritingUnavailableError,
+  AiWritingUrlBlockedError,
   BillingAccountReadOnlyError,
+  CredentialsRequiredError,
   InsufficientRoleError,
   IntegrationNotFoundError,
   InvalidIntegrationApiKeyError,
@@ -19,11 +29,12 @@ import {
 import { organizationParams } from "./params.ts";
 
 /**
- * Customer-owned third-party Integrations for an Organization, starting with
- * BYO address verification (ZeroBounce, MillionVerifier, Bouncer). All
- * endpoints are session-only: members may read status and policies; admins and
- * owners manage credentials and settings. API keys are strictly write-only and
- * never returned.
+ * Customer-owned third-party Integrations for an Organization, including
+ * address verification (ZeroBounce, MillionVerifier, Bouncer) and the optional
+ * AI writing assistant (OpenRouter, OpenAI-compatible/Gateway, OpenAI, Gemini,
+ * Anthropic). All endpoints are session-only: members may read status and
+ * invoke AI completions when enabled; admins and owners manage credentials and
+ * settings. API keys are strictly write-only and never returned.
  */
 export class IntegrationsApi extends HttpApiGroup.make("integrations")
   .add(
@@ -96,6 +107,104 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         ],
         params: organizationParams,
         success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getAiWriting",
+      "/organizations/:organizationId/integrations/ai-writing",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: AiWritingIntegrationStatus,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "saveAiWriting",
+      "/organizations/:organizationId/integrations/ai-writing",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          CredentialsRequiredError,
+          InvalidIntegrationApiKeyError,
+          AiWritingUrlBlockedError,
+          AiWritingUnavailableError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: SaveAiWritingIntegrationInput,
+        success: AiWritingIntegrationStatus,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "testAiWriting",
+      "/organizations/:organizationId/integrations/ai-writing/test",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          CredentialsRequiredError,
+          AiWritingNotConfiguredError,
+          InvalidIntegrationApiKeyError,
+          AiWritingUrlBlockedError,
+          AiWritingUnavailableError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: TestAiWritingIntegrationInput,
+        success: TestAiWritingIntegrationResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "removeAiWriting",
+      "/organizations/:organizationId/integrations/ai-writing",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          AiWritingNotConfiguredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "completeAiWriting",
+      "/organizations/:organizationId/ai/complete",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          BillingAccountReadOnlyError,
+          AiWritingNotConfiguredError,
+          InvalidIntegrationApiKeyError,
+          AiWritingUrlBlockedError,
+          AiWritingUnavailableError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: AiCompleteInput,
+        success: AiCompleteResponse,
       }
     )
   ) {}

@@ -40,7 +40,10 @@ import {
 } from "./template-editor-page.tsx";
 import { listEditorImages, uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
-import { TEMPLATE_VERSION_DEFAULTS } from "./test-templates.ts";
+import {
+  TEMPLATE_VERSION_DEFAULTS,
+  unconfiguredAiWritingHandler,
+} from "./test-templates.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const boltOrganization = Schema.decodeUnknownSync(Organization)(BOLT);
@@ -176,6 +179,7 @@ describe("templates dashboard UI", () => {
       http.get(`*/api/organizations/:organizationId/blocks`, () =>
         HttpResponse.json([])
       ),
+      unconfiguredAiWritingHandler(),
       http.get(`*/api/organizations/:organizationId/contacts`, () =>
         HttpResponse.json({
           contacts: [],

@@ -2,6 +2,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  AiWritingIntegrationStatus,
   Automation,
   AutomationRunPage,
   AutomationStepCount,
@@ -56,6 +57,7 @@ const CAPTURE_BUILT_PATH = path.resolve(
 );
 
 const CaptureFixturesSchema = Schema.Struct({
+  aiWriting: AiWritingIntegrationStatus,
   automation: Automation,
   automationRuns: AutomationRunPage,
   automationStepCounts: Schema.Array(AutomationStepCount),

@@ -1,5 +1,7 @@
 export { AddressVerifierLive } from "./address-verifier.ts";
 
+export { AiWritingClientLive } from "./ai-writing.ts";
+
 export { BillingProviderFromEnv } from "./billing.ts";
 
 export {

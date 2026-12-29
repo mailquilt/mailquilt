@@ -1,4 +1,19 @@
 import type { TemplateFormat } from "@repo/domain";
+import { http, HttpResponse } from "msw";
+
+/** Shared MSW handler returning unconfigured AI writing status for visual editor tests. */
+export const unconfiguredAiWritingHandler = () =>
+  http.get("*/api/organizations/:organizationId/integrations/ai-writing", () =>
+    HttpResponse.json({
+      baseUrl: null,
+      configured: false,
+      enabled: false,
+      keyHint: null,
+      lastVerifiedAt: null,
+      model: null,
+      provider: null,
+    })
+  );
 
 /** Shared base fields for TemplateSummary / Template MSW fixtures in tests. */
 export const TEMPLATE_VERSION_DEFAULTS = {

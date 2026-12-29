@@ -948,6 +948,15 @@ export const deleteOrganizationRows = (
       `)
     );
 
+    yield* executeBatchDelete(sql`
+      with removed as (
+        delete from organization_ai_integrations
+        where organization_id = ${organizationId}
+        returning 1
+      )
+      select count(*)::int as deleted from removed
+    `);
+
     yield* deleteInBatches(() =>
       executeBatchDelete(sql`
         with doomed as (

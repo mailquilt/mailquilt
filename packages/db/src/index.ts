@@ -5,6 +5,7 @@ import { DatabaseHealthLive, DatabaseLive } from "./database.ts";
 import { ContactEventPartitionsLive } from "./partitions/contact-event-partitions.ts";
 import { DeliveryEventPartitionsLive } from "./partitions/delivery-event-partitions.ts";
 import { AccountSessionsLive } from "./repositories/account-sessions.ts";
+import { AiWritingIntegrationsLive } from "./repositories/ai-writing.ts";
 import { ApiKeysLive } from "./repositories/api-keys.ts";
 import { AutomationsLive } from "./repositories/automations.ts";
 import { BillingAccountsLive } from "./repositories/billing-accounts.ts";
@@ -72,6 +73,7 @@ export { OperationalRetentionLive } from "./repositories/retention.ts";
  */
 export const DatabasePortsLive = Layer.mergeAll(
   AccountSessionsLive,
+  AiWritingIntegrationsLive,
   ApiKeysLive,
   AutomationsLive,
   BillingAccountsLive,

@@ -20,4 +20,4 @@ Replace `https://YOUR_MAILQUILT_HOST` with your Mailquilt Cloud or self-hosted `
 
 - `mcp:read` (default): Read-only diagnostics (`discover_capabilities`, `diagnose_delivery`, `preflight_campaign`, `inspect_automation_run`, `inspect_workspace_health`, `get_approval_status`) and read-only MCP resources.
 - `mcp:write` (explicit opt-in): Safe draft writes (`draft_campaign_or_template`) and submitting pending human approval requests (`request_campaign_start_approval`, `request_automation_activation_approval`).
-- Bulk Campaign sends, Campaign schedules, and live Automation activations can never be executed directly over MCP or API keys — an Organization owner or admin must review and approve each `mpa_…` request in **Settings → MCP & agents**.
+- Bulk Campaign sends, Campaign schedules, and live Automation activations can never be executed directly over MCP or API keys — an Organization owner or admin must review and approve each `mpa_…` request in **Settings → AI & agents**.

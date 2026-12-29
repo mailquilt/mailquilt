@@ -44,6 +44,7 @@ import {
 } from "@repo/core";
 import type {
   AddressVerifier,
+  AiWritingClient,
   BatchDeferred,
   BatchStillSending,
   BillingProvider,
@@ -79,6 +80,7 @@ import type {
 } from "@repo/core";
 import type {
   AddressVerifierOutbox,
+  AiWritingClientOutbox,
   DnsZone,
   CloudflareDnsOutbox,
   DomainConnectOutbox,
@@ -103,6 +105,7 @@ import {
   makeScriptedDns,
   QueueInbox,
   RecordingAddressVerifierLive,
+  RecordingAiWritingClientLive,
   RecordingCloudflareDnsLive,
   RecordingDomainConnectLive,
   RecordingEmailLinkCheckerLive,
@@ -185,6 +188,8 @@ type DatabasePorts =
 type Fakes =
   | AddressVerifier
   | AddressVerifierOutbox
+  | AiWritingClient
+  | AiWritingClientOutbox
   | BillingProvider
   | CampaignDispatchLaneResolver
   | Captcha
@@ -624,6 +629,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         Layer.mergeAll(
           SystemMailerOutboxLive,
           RecordingAddressVerifierLive,
+          RecordingAiWritingClientLive,
           RecordingImapClientLive,
           RecordingLiveContactImporterLive,
           RecordingOutboundWebhookSenderLive,

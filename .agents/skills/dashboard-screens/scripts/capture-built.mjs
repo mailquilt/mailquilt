@@ -1539,6 +1539,15 @@ export const createDefaultCaptureFixtures = ({
       updateAvailable: false,
     },
     lists,
+    aiWriting: {
+      baseUrl: null,
+      configured: false,
+      enabled: false,
+      keyHint: null,
+      lastVerifiedAt: null,
+      model: null,
+      provider: null,
+    },
     mcpApprovals,
     mcpAuthorizePreview,
     mcpGrants,
@@ -2757,6 +2766,50 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p === "/api/oauth/authorize/preview") {
       return json(route, fixtures.mcpAuthorizePreview);
+    }
+
+    if (p.endsWith("/integrations/ai-writing")) {
+      const requestMethod = route.request().method();
+
+      if (requestMethod === "DELETE") {
+        return route.fulfill({ status: 204 });
+      }
+
+      if (requestMethod === "PUT") {
+        const body = route.request().postDataJSON?.() ?? {};
+
+        if (fixtures.aiWritingSaveError) {
+          return json(route, fixtures.aiWritingSaveError.body, fixtures.aiWritingSaveError.status ?? 400);
+        }
+
+        return json(route, {
+          baseUrl: body.baseUrl ?? null,
+          configured: true,
+          enabled: body.enabled ?? true,
+          keyHint: "sk-or-••••4k9a",
+          lastVerifiedAt: "2026-12-28T10:00:00.000Z",
+          model: body.model ?? "anthropic/claude-sonnet-4",
+          provider: body.provider ?? "openrouter",
+        });
+      }
+
+      return json(route, fixtures.aiWriting);
+    }
+
+    if (p.endsWith("/integrations/ai-writing/test")) {
+      return json(route, {
+        model: fixtures.aiWriting?.model ?? "anthropic/claude-sonnet-4",
+        ok: true,
+        verifiedAt: "2026-12-28T10:00:00.000Z",
+      });
+    }
+
+    if (p.endsWith("/ai/complete")) {
+      return json(route, {
+        model: fixtures.aiWriting?.model ?? "anthropic/claude-sonnet-4",
+        text: '{"suggested":"Crisp updated email copy."}',
+        usage: { inputTokens: 120, outputTokens: 28 },
+      });
     }
 
     if (p.endsWith("/mcp/approvals")) {

@@ -2,6 +2,9 @@ import {
   AccountAlreadyExists,
   AddressBlocked,
   AddressVerificationUnavailable,
+  AiWritingNotConfigured,
+  AiWritingUnavailable,
+  AiWritingUrlBlocked,
   ApiKeyNotFound,
   ArchiveSlugRequired,
   ArchiveSlugTaken,
@@ -751,5 +754,20 @@ export const McpOAuthInvalidClientError = McpOAuthInvalidClient.pipe(
 
 /** One or more requested OAuth scopes are unknown or disallowed. */
 export const McpOAuthInvalidScopeError = McpOAuthInvalidScope.pipe(
+  HttpApiSchema.status(400)
+);
+
+/** No AI writing integration is configured or enabled for this Organization. */
+export const AiWritingNotConfiguredError = AiWritingNotConfigured.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The configured AI provider could not be reached, timed out, or returned an invalid response. */
+export const AiWritingUnavailableError = AiWritingUnavailable.pipe(
+  HttpApiSchema.status(502)
+);
+
+/** The configured AI provider base URL failed validation or was refused by the outbound guard. */
+export const AiWritingUrlBlockedError = AiWritingUrlBlocked.pipe(
   HttpApiSchema.status(400)
 );

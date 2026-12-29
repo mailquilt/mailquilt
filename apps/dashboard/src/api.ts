@@ -64,6 +64,8 @@ const RETRIES = 3;
 export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "AccountAlreadyExists",
   "AddressBlocked",
+  "AiWritingNotConfigured",
+  "AiWritingUrlBlocked",
   "ApiKeyNotFound",
   "ArchiveSlugRequired",
   "ArchiveSlugTaken",

@@ -27,6 +27,8 @@ const SettingsTabSchema = Schema.Literals([
   "members",
   "api-keys",
   "mcp-approvals",
+  "mcp",
+  "ai",
   "incoming-webhooks",
   "outbound-webhooks",
   "address-checks",
@@ -100,7 +102,11 @@ const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
       decoded.checkout === "success"
         ? { checkout: "success", tab: "billing" }
         : { tab: "billing" };
-  } else if (decoded.tab === "mcp-approvals") {
+  } else if (
+    decoded.tab === "mcp-approvals" ||
+    decoded.tab === "mcp" ||
+    decoded.tab === "ai"
+  ) {
     normalized =
       decoded.approvalId === undefined
         ? { tab: "mcp-approvals" }
@@ -137,6 +143,18 @@ const clearOrganizationCursors = (search: SettingsSearchValue) => {
   return { tab: search.tab } satisfies SettingsSearchValue;
 };
 
+const resolveActiveSettingsTab = (tab: SettingsSearchValue["tab"]) => {
+  if (tab === undefined || tab === "billing") {
+    return "general" satisfies OrganizationSettingsTab;
+  }
+
+  if (tab === "mcp" || tab === "ai") {
+    return "mcp-approvals" satisfies OrganizationSettingsTab;
+  }
+
+  return tab satisfies OrganizationSettingsTab;
+};
+
 const Settings = () => {
   const { active } = useOrganizations();
   const instanceStatus = useInstanceStatus();
@@ -151,10 +169,7 @@ const Settings = () => {
     search: rawSearch,
   });
 
-  const activeTab: OrganizationSettingsTab =
-    search.tab === undefined || search.tab === "billing"
-      ? "general"
-      : search.tab;
+  const activeTab = resolveActiveSettingsTab(search.tab);
 
   const hosted = instanceStatus.data?.hosted === true;
 

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./address-verifier": "./src/address-verifier.ts",
+    "./ai-writing-http": "./src/ai-writing-http.ts",
     "./bouncer": "./src/bouncer.ts",
     "./ses": "./src/ses.ts",
     "./cloudflare-dns": "./src/cloudflare-dns.ts",

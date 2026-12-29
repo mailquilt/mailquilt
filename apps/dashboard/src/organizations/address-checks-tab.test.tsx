@@ -97,7 +97,7 @@ describe("Organization settings: Address checks tab", () => {
         "Brand kit",
         "Members",
         "API keys",
-        "MCP & agents",
+        "AI & agents",
         "Incoming webhooks",
         "Outbound webhooks",
         "Address checks",
