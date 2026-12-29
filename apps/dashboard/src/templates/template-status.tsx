@@ -37,7 +37,7 @@ export const TemplateStatusLabel = ({
       return (
         <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle tabular-nums">
           <QuiltStatusBlock tone="warn" />
-          <span>{`v${template.publishedVersionNumber} · Unpublished changes`}</span>
+          <span>{`v${template.publishedVersionNumber}, unpublished changes`}</span>
         </span>
       );
     }

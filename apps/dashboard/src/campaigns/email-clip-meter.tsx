@@ -1,4 +1,5 @@
 import { Banner, Popover } from "@cloudflare/kumo";
+import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
   estimateDeliveredEmailSize,
   GMAIL_CLIP_LIMIT_BYTES,
@@ -7,7 +8,8 @@ import {
 import type { Organization } from "@repo/domain";
 import { useMemo, useState } from "react";
 
-import { WarningCircleIcon } from "../icons/icons.tsx";
+import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
+import { MIN_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 
 const KIB = 1024;
 const LIMIT_KIB = Math.round(GMAIL_CLIP_LIMIT_BYTES / KIB);
@@ -165,7 +167,7 @@ const EmailClipSecondarySpan = ({
   readonly title?: string;
 }) => (
   <>
-    {" · "}
+    {", "}
     <span
       className={overLimit ? "font-medium text-kumo-danger" : undefined}
       data-over-limit={overLimit ? "true" : undefined}
@@ -202,7 +204,7 @@ const EmailClipInlineReadout = ({
         title={secondaryTitle}
       />
     )}
-    {status === "ok" ? null : ` · ${meterStatusLabel(status)}`}
+    {status === "ok" ? null : `, ${meterStatusLabel(status)}`}
   </p>
 );
 
@@ -344,6 +346,7 @@ export const StudioEmailClipMeter = ({
   readonly trackOpens: boolean;
 }) => {
   const [open, setOpen] = useState(false);
+  const isDesktop = useMediaQuery(MIN_SM_QUERY, true);
 
   const estimate = useMemo(
     () =>
@@ -380,9 +383,9 @@ export const StudioEmailClipMeter = ({
 
   const isClipping = estimate.status === "clipping";
 
-  const triggerLabel = isClipping
-    ? `${sizeLabel} (clips in Gmail)`
-    : `${sizeLabel} (near Gmail limit)`;
+  const triggerSuffix = isClipping
+    ? " (clips in Gmail)"
+    : " (near Gmail limit)";
 
   const triggerClasses = isClipping
     ? "border-kumo-danger/40 bg-kumo-danger-tint text-kumo-danger hover:bg-kumo-danger-tint"
@@ -393,26 +396,80 @@ export const StudioEmailClipMeter = ({
       ? `Includes ~${formatClipKiB(estimate.clickTrackingDeltaBytes)} for ${estimate.trackedLinkCount} tracked ${estimate.trackedLinkCount === 1 ? "link" : "links"}. `
       : "";
 
+  const detailTitle = clipBannerTitle(estimate.status, estimate.totalBytes);
+  const detailDescription = `${trackingSummary}Gmail hides footers over ${LIMIT_KIB} KB. Full preflight details also appear in Review & send.`;
+
+  if (!isDesktop) {
+    return (
+      <Drawer.Root onOpenChange={setOpen} open={open} swipeDirection="down">
+        <button
+          aria-expanded={open}
+          aria-label={detailTitle}
+          className={`mq-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${triggerClasses}`}
+          onClick={() => setOpen(true)}
+          type="button"
+        >
+          <WarningCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          <span>{sizeLabel}</span>
+        </button>
+        <Drawer.Portal>
+          <Drawer.Backdrop className="fixed inset-0 z-55 bg-(--mq-scrim) opacity-100 transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+          <Drawer.Viewport className="fixed inset-0 z-56 flex items-end">
+            <Drawer.Popup className="mq-sheet-popup flex w-full flex-col rounded-t-2xl border-t border-kumo-line bg-kumo-base pb-2 shadow-2xl transition-transform duration-200 ease-out outline-none data-[ending-style]:translate-y-full data-[starting-style]:translate-y-full">
+              <div className="flex justify-center pt-2.5 pb-1">
+                <span
+                  aria-hidden="true"
+                  className="h-1 w-9 rounded-full bg-kumo-line"
+                />
+              </div>
+              <div className="flex items-start justify-between gap-3 px-5 pt-2 pb-5">
+                <div className="min-w-0 flex-1">
+                  <Drawer.Title
+                    className={`text-base font-semibold ${isClipping ? "text-kumo-danger" : "text-(--mq-warning-text)"}`}
+                  >
+                    {detailTitle}
+                  </Drawer.Title>
+                  <Drawer.Description className="mt-1.5 text-sm leading-relaxed text-kumo-subtle">
+                    {detailDescription}
+                  </Drawer.Description>
+                </div>
+                <Drawer.Close
+                  aria-label="Close message size details"
+                  className="mq-press -mt-1 -mr-1.5 inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                >
+                  <XIcon aria-hidden="true" className="size-4" />
+                </Drawer.Close>
+              </div>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    );
+  }
+
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <Popover.Trigger
-        aria-label={clipBannerTitle(estimate.status, estimate.totalBytes)}
+        aria-label={detailTitle}
         className={`mq-press inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${triggerClasses}`}
         type="button"
       >
         <WarningCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        <span>{triggerLabel}</span>
+        <span>
+          {sizeLabel}
+          <span className="hidden sm:inline">{triggerSuffix}</span>
+        </span>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner align="start" side="bottom" sideOffset={6}>
+        <Popover.Positioner align="end" side="bottom" sideOffset={6}>
           <Popover.Popup className="z-62 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-kumo-line bg-kumo-base p-3.5 shadow-lg outline-none">
             <p
               className={`text-sm font-semibold ${isClipping ? "text-kumo-danger" : "text-(--mq-warning-text)"}`}
             >
-              {clipBannerTitle(estimate.status, estimate.totalBytes)}
+              {detailTitle}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-kumo-subtle">
-              {`${trackingSummary}Gmail hides footers over ${LIMIT_KIB} KB. Full preflight details also appear in Review & send.`}
+              {detailDescription}
             </p>
           </Popover.Popup>
         </Popover.Positioner>

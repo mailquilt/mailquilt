@@ -413,17 +413,22 @@ describe("Campaign A/B testing setup and report UI", () => {
 
     await screen.findByDisplayValue("Subject A");
 
-    const sawVariantA =
-      screen.queryByText("Editing Variant A body (10% split)") !== null;
+    const variantATab = screen.getByRole("tab", { name: "Variant A" });
+    const variantBTab = screen.getByRole("tab", { name: "Variant B" });
 
-    fireEvent.click(screen.getByRole("tab", { name: "Variant B" }));
+    const sawVariantA =
+      variantATab.getAttribute("aria-selected") === "true" &&
+      screen.queryByText("10% each, 80% holdout after 4 hours") !== null;
+
+    fireEvent.click(variantBTab);
 
     await screen.findByDisplayValue("Subject B");
 
     expect({
       sawVariantA,
       sawVariantB:
-        screen.queryByText("Editing Variant B body (10% split)") !== null,
+        variantBTab.getAttribute("aria-selected") === "true" &&
+        screen.queryByText("10% each, 80% holdout after 4 hours") !== null,
     }).toStrictEqual({
       sawVariantA: true,
       sawVariantB: true,

@@ -347,29 +347,30 @@ const StudioTopBar = ({
   readonly trackOpens: boolean;
 }) => (
   <header className="sticky top-0 z-20 shrink-0 border-b border-kumo-hairline bg-kumo-base">
-    <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-2.5 max-sm:flex-col max-sm:items-stretch max-sm:px-4 max-sm:py-3">
-      <div className="flex min-w-0 items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5 max-sm:gap-2">
-          <Link
-            className="inline-flex min-h-6 items-center text-sm text-kumo-subtle hover:text-kumo-strong focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus"
-            to="/campaigns"
-          >
-            Campaigns
-          </Link>
-          <span aria-hidden="true" className="text-sm text-kumo-subtle/60">
-            /
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-kumo-strong">
-            <CampaignBlock status="draft" />
-            <span>Draft</span>
-          </span>
-          <StudioStatusText
-            hasSavedCampaign={hasSavedCampaign}
-            isDirty={isDirty}
-            onRetry={onRetrySave}
-            saveState={saveState}
-          />
-        </div>
+    <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-2.5 max-sm:px-4 max-sm:py-3 sm:flex-nowrap">
+      <div className="order-1 flex min-w-0 items-center gap-2.5 max-sm:gap-2">
+        <Link
+          className="inline-flex min-h-6 items-center text-sm text-kumo-subtle hover:text-kumo-strong focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          to="/campaigns"
+        >
+          Campaigns
+        </Link>
+        <span aria-hidden="true" className="text-sm text-kumo-subtle/60">
+          /
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-kumo-strong">
+          <CampaignBlock status="draft" />
+          <span>Draft</span>
+        </span>
+        <StudioStatusText
+          hasSavedCampaign={hasSavedCampaign}
+          isDirty={isDirty}
+          onRetry={onRetrySave}
+          saveState={saveState}
+        />
+      </div>
+
+      <div className="order-2 ml-auto flex shrink-0 items-center">
         <StudioEmailClipMeter
           html={effectiveHtml}
           organization={organization}
@@ -380,7 +381,7 @@ const StudioTopBar = ({
         />
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:gap-1.5">
+      <div className="order-3 flex shrink-0 items-center gap-2 max-sm:w-full max-sm:gap-1.5">
         <div className="-m-px hidden p-px sm:block">
           <Tabs
             onValueChange={(value) => {
@@ -397,7 +398,7 @@ const StudioTopBar = ({
           />
         </div>
 
-        <div className="w-[5.75rem] shrink-0 sm:hidden">
+        <div className="shrink-0 sm:hidden">
           <LabeledSelect
             aria-label="Editor format"
             items={FORMAT_LABELS}
@@ -422,14 +423,15 @@ const StudioTopBar = ({
         </div>
 
         <Button
-          className="h-9 shrink-0 whitespace-nowrap max-sm:h-11 max-sm:px-2 max-sm:text-base pointer-coarse:h-11"
+          aria-label="Settings"
+          className="h-9 shrink-0 whitespace-nowrap max-sm:size-11 max-sm:justify-center max-sm:px-0 pointer-coarse:h-11"
           icon={GearSixIcon}
           onClick={onOpenSettings}
           ref={settingsButtonRef}
           type="button"
           variant="secondary"
         >
-          Settings
+          <span className="hidden sm:inline">Settings</span>
         </Button>
 
         <BusyButton
@@ -490,26 +492,26 @@ const AbContentVariantBar = ({
   const windowText = `${evaluationWindowHours} ${evaluationWindowHours === 1 ? "hour" : "hours"}`;
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-kumo-hairline bg-kumo-elevated/60 px-5 py-2 max-sm:flex-col max-sm:items-start max-sm:px-4">
-      <div className="flex flex-wrap items-center gap-3 max-sm:w-full max-sm:flex-col max-sm:items-start max-sm:gap-1.5">
-        <Tabs
-          onValueChange={(value) => {
-            if (value === "A" || value === "B") {
-              onSelectVariant(value);
-            }
-          }}
-          tabs={[
-            { label: "Variant A", value: "A" },
-            { label: "Variant B", value: "B" },
-          ]}
-          value={activeVariant}
-        />
-        <span className="text-xs text-kumo-subtle tabular-nums">
-          {`Editing Variant ${activeVariant} body (${perVariantPct}% split)`}
-        </span>
-      </div>
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-kumo-hairline bg-kumo-elevated/60 px-5 py-2 max-sm:px-4">
+      <Tabs
+        onValueChange={(value) => {
+          if (value === "A" || value === "B") {
+            onSelectVariant(value);
+          }
+        }}
+        tabs={[
+          { label: "Variant A", value: "A" },
+          { label: "Variant B", value: "B" },
+        ]}
+        value={activeVariant}
+      />
       <span className="text-xs text-kumo-subtle tabular-nums">
-        {`Holdout: ${holdoutPct}% after ${windowText}`}
+        <span className="sm:hidden">
+          {`${perVariantPct}% split, ${holdoutPct}% holdout (${evaluationWindowHours}h)`}
+        </span>
+        <span className="hidden sm:inline">
+          {`${perVariantPct}% each, ${holdoutPct}% holdout after ${windowText}`}
+        </span>
       </span>
     </div>
   );
@@ -635,7 +637,7 @@ const SubjectAbEnvelopeHeader = ({
 
         {showPreheaderRows ? (
           <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1.5">
-            <div className="flex h-9 w-24 shrink-0 items-center gap-2 max-sm:h-auto max-sm:w-full">
+            <div className="flex h-9 w-24 shrink-0 items-center justify-between gap-2 max-sm:h-auto max-sm:w-full">
               <label
                 className="inline-flex items-center gap-2 text-sm text-kumo-subtle max-sm:font-medium"
                 htmlFor="campaign-studio-preheader"
@@ -646,6 +648,13 @@ const SubjectAbEnvelopeHeader = ({
                 />
                 <span>Preview</span>
               </label>
+              <button
+                className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-kumo-subtle underline underline-offset-4 hover:text-kumo-strong focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
+                onClick={handleHidePreheaders}
+                type="button"
+              >
+                Remove
+              </button>
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
               <div className="flex items-center gap-2">
@@ -663,7 +672,7 @@ const SubjectAbEnvelopeHeader = ({
                 />
                 <button
                   aria-label="Hide preview text"
-                  className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-11.5 pointer-coarse:size-11.5"
+                  className="mq-press hidden size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:flex pointer-coarse:size-11.5"
                   onClick={handleHidePreheaders}
                   type="button"
                 >
@@ -899,7 +908,13 @@ const EnvelopeHeader = ({
                 {editingPhonePreheader ? (
                   <button
                     className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
-                    onClick={() => setEditingPhonePreheader(false)}
+                    onClick={() => {
+                      setEditingPhonePreheader(false);
+
+                      if (preheader.trim() === "") {
+                        setPreheaderOpen(false);
+                      }
+                    }}
                     type="button"
                   >
                     Done
@@ -922,7 +937,7 @@ const EnvelopeHeader = ({
                   />
                   <button
                     aria-label="Hide preview text"
-                    className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-11.5 pointer-coarse:size-11.5"
+                    className="mq-press hidden size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:flex pointer-coarse:size-11.5"
                     onClick={handleClearPreheader}
                     type="button"
                   >

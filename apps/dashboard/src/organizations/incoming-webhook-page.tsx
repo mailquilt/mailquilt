@@ -1319,26 +1319,27 @@ const ConnectionSection = ({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2.5">
-          <Switch
-            aria-labelledby={enabledId}
-            checked={canEnable ? enabled : false}
-            disabled={!canEnable}
-            onCheckedChange={onEnabledChange}
-          />
+      <div className="flex items-start justify-between gap-4 border-t border-kumo-hairline pt-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span
             className={`text-sm font-medium ${canEnable ? "text-kumo-strong" : "text-kumo-subtle"}`}
             id={enabledId}
           >
             {enabledSwitchLabel(canEnable, enabled)}
           </span>
-        </div>
-        {canEnable ? null : (
           <p className="text-sm text-kumo-subtle">
-            Add a contact email JSON path below before turning this webhook on.
+            {canEnable
+              ? "Accept and process signed requests sent to this endpoint."
+              : "Add a contact email JSON path below before turning this webhook on."}
           </p>
-        )}
+        </div>
+        <Switch
+          aria-labelledby={enabledId}
+          checked={canEnable ? enabled : false}
+          className="mt-0.5 shrink-0"
+          disabled={!canEnable}
+          onCheckedChange={onEnabledChange}
+        />
       </div>
     </SettingsSection>
   );

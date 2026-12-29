@@ -110,7 +110,7 @@ describe(EmailClipMeter, () => {
 
     expect(
       screen.getByText(
-        /Est\. ~.*102 KB Gmail clip · Over 102 KB, Gmail will clip/u
+        /Est\. ~.*102 KB Gmail clip, Over 102 KB, Gmail will clip/u
       )
     ).toBeTruthy();
     expect(screen.queryByText(/Gmail will clip this email/u)).toBeNull();

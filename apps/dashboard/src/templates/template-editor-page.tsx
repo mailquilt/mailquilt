@@ -1969,11 +1969,13 @@ const StudioTopBar = ({
         />
       </div>
       {initial === null ? null : (
-        <div className="order-2 ml-auto shrink-0 sm:order-3 sm:ml-0">
+        <div className="order-2 ml-auto shrink-0 sm:order-3 sm:ml-auto">
           <TemplateStatusLabel template={initial} unified />
         </div>
       )}
-      <div className="order-4 flex w-full shrink-0 items-center gap-2 sm:ml-auto sm:w-auto">
+      <div
+        className={`order-4 flex w-full shrink-0 items-center gap-2 sm:w-auto ${initial === null ? "sm:ml-auto" : ""}`}
+      >
         <BusyButton
           busy={saving}
           busyLabel="Saving…"

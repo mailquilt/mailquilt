@@ -1258,16 +1258,27 @@ const ConfiguredAiWritingSection = ({
       <SettingsSection
         about="Use your own API key to enable optional writing help inside visual editors."
         footer={
-          <BusyButton
-            busy={save.isPending && !toggling}
-            busyLabel="Saving…"
-            disabled={!isDirty || toggling}
-            form={formId}
-            type="submit"
-            variant="primary"
-          >
-            Save changes
-          </BusyButton>
+          <>
+            <Button
+              className="text-kumo-danger max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base sm:mr-auto pointer-coarse:h-11 pointer-coarse:text-base"
+              onClick={() => removeDialog.setOpen(true)}
+              ref={removeButtonRef}
+              type="button"
+              variant="secondary"
+            >
+              Remove key
+            </Button>
+            <BusyButton
+              busy={save.isPending && !toggling}
+              busyLabel="Saving…"
+              disabled={!isDirty || toggling}
+              form={formId}
+              type="submit"
+              variant="primary"
+            >
+              Save changes
+            </BusyButton>
+          </>
         }
         headingRef={headingRef}
         title="AI writing assistant"
@@ -1392,28 +1403,11 @@ const ConfiguredAiWritingSection = ({
             ) : null}
           </form>
 
-          <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-4">
-            <p className="text-sm font-medium text-kumo-strong">
-              Provider access
-            </p>
-            <p className="text-sm text-pretty text-kumo-subtle">
-              Prompts and selected email blocks go directly to{" "}
-              {providerHostCopy(status.provider, status.baseUrl)} under your own
-              account. Remove the key to hide all AI controls immediately.
-            </p>
-            <div>
-              <Button
-                className="-ml-2 text-kumo-danger max-sm:ml-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-                onClick={() => removeDialog.setOpen(true)}
-                ref={removeButtonRef}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                Remove key
-              </Button>
-            </div>
-          </div>
+          <p className="text-sm text-pretty text-kumo-subtle">
+            Prompts and selected email blocks go directly to{" "}
+            {providerHostCopy(status.provider, status.baseUrl)} under your own
+            account. Remove the key to hide all AI controls immediately.
+          </p>
         </div>
       </SettingsSection>
 
