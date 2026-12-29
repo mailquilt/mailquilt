@@ -16,9 +16,16 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import {
+  makeTemplateSummaryFixture,
+  TEMPLATE_VERSION_DEFAULTS,
+} from "../templates/test-templates.ts";
 import { server } from "../test-setup.ts";
 import { EditCampaignPage } from "./campaign-form-pages.tsx";
 import { CampaignReportSection } from "./campaign-report.tsx";
+import { CampaignReviewDrawer } from "./campaign-studio-review-drawer.tsx";
+import { useRecipientCount } from "./campaigns-api.ts";
+import { SendCampaignDialog } from "./send-campaign-dialog.tsx";
 import {
   CAMPAIGN,
   CAMPAIGNS,
@@ -36,6 +43,48 @@ const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const REPORT_URL = `${CAMPAIGN}/report`;
 const ISSUES_URL = `${CAMPAIGN}/issues`;
 const AB_WINNER_URL = `${CAMPAIGN}/ab-winner`;
+
+const noop = () => {
+  void 0;
+};
+
+const ReviewDrawerWithCount = ({
+  campaign,
+}: {
+  readonly campaign: Campaign;
+}) => {
+  const recipientCount = useRecipientCount(ORG_ID, {
+    excludedListIds: [],
+    excludedSegmentIds: [],
+    listIds: campaign.listIds,
+    segmentIds: [],
+  });
+
+  const ref = { current: null };
+
+  return (
+    <CampaignReviewDrawer
+      billing={undefined}
+      campaign={campaign}
+      connections={[]}
+      domains={[]}
+      lists={[]}
+      onOpenChange={noop}
+      onOpenSchedule={noop}
+      onOpenSend={noop}
+      onOpenSettings={noop}
+      open
+      organization={organization}
+      publicPagesOrigin={null}
+      recipientCount={recipientCount}
+      refusal={undefined}
+      savingBeforeReview={false}
+      segments={[]}
+      trackingDomainRequired={false}
+      triggerRef={ref}
+    />
+  );
+};
 
 const decodeCampaign = Schema.decodeUnknownSync(Schema.toCodecJson(Campaign));
 const decodeDraftPayload = Schema.decodeUnknownSync(CampaignDraft);
@@ -667,5 +716,417 @@ describe("Campaign A/B testing setup and report UI", () => {
       spikeAlertCount: 1,
       spikeHoistedAboveAb: true,
     });
+  });
+
+  it("shows manual holdout copy across AbContentVariantBar, Settings, and Review and renders 3-variant splits dynamically", async () => {
+    const threeVariantDraft = decodeCampaign({
+      ...DRAFT,
+      abTest: {
+        axis: "content",
+        evaluationWindowHours: 4,
+        samplePercent: 30,
+        variants: [
+          {
+            document: null,
+            format: "html",
+            html: "<p>Body A</p>",
+            id: "A",
+            markdown: null,
+            preheader: null,
+            subject: "Subject A",
+          },
+          {
+            document: null,
+            format: "html",
+            html: "<p>Body B</p>",
+            id: "B",
+            markdown: null,
+            preheader: null,
+            subject: "Subject B",
+          },
+          {
+            document: null,
+            format: "html",
+            html: "<p>Body C</p>",
+            id: "C",
+            markdown: null,
+            preheader: null,
+            subject: "Subject C",
+          },
+        ],
+        winningMetric: "manual",
+      },
+      format: "html",
+      html: "<p>Body A</p>",
+      listIds: [ROAST.id],
+      providerConnectionId: POSTMARK.id,
+      subject: "Subject A",
+    });
+
+    server.use(
+      http.get(`${CAMPAIGNS}/${DRAFT.id}`, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          abTest: threeVariantDraft.abTest,
+          format: "html",
+          html: "<p>Body A</p>",
+          listIds: [ROAST.id],
+          providerConnectionId: POSTMARK.id,
+          subject: "Subject A",
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByDisplayValue("Subject A");
+    expect(
+      screen.getByText("15% each, 70% holdout until winner picked")
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    const settingsDialog = await screen.findByRole("dialog", {
+      name: "Campaign settings",
+    });
+
+    expect(settingsDialog.textContent).toContain(
+      "holdout waits until you pick a winner"
+    );
+    fireEvent.click(
+      within(settingsDialog).getByRole("button", { name: "Done" })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+
+    const reviewDialog = await screen.findByRole("dialog", {
+      name: "Review & send",
+    });
+
+    expect(reviewDialog.textContent).toContain(
+      "Variant A vs. Variant B vs. Variant C"
+    );
+    expect(reviewDialog.textContent).toContain(
+      "100 Variant A, 100 Variant B, 100 Variant C, 700 holdout waits until you pick a winner"
+    );
+
+    const ref = { current: null };
+
+    renderWithOrganizations(
+      <SendCampaignDialog
+        campaign={threeVariantDraft}
+        connectionName="Postmark"
+        count={1000}
+        finalFocus={ref}
+        lists={[]}
+        onExited={noop}
+        onOpenChange={noop}
+        onRefused={noop}
+        onSent={noop}
+        open
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByText(
+        /100 Variant A, Variant B, and Variant C emails through Postmark, waits for you to pick a winner before sending to the remaining 700/u
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it("checks Variant B for Gmail clip limits and Apple Intelligence warnings in Review & send", async () => {
+    const hugeVariantBHtml = `<p>${"roast ".repeat(20_000)}</p>`;
+
+    const abClipCampaign = decodeCampaign({
+      ...DRAFT,
+      abTest: {
+        axis: "content",
+        evaluationWindowHours: 4,
+        samplePercent: 20,
+        variants: [
+          {
+            document: null,
+            format: "html",
+            html: "<p>Hi Ada, here is a clean concise newsletter.</p>",
+            id: "A",
+            markdown: null,
+            preheader: null,
+            subject: "Subject A",
+          },
+          {
+            document: null,
+            format: "html",
+            html: hugeVariantBHtml,
+            id: "B",
+            markdown: null,
+            preheader: null,
+            subject: "Subject B",
+          },
+        ],
+        winningMetric: "manual",
+      },
+      format: "html",
+      html: "<p>Hi Ada, here is a clean concise newsletter.</p>",
+      listIds: [ROAST.id],
+      providerConnectionId: POSTMARK.id,
+      subject: "Subject A",
+    });
+
+    renderWithOrganizations(
+      <ReviewDrawerWithCount campaign={abClipCampaign} />
+    );
+
+    await expect(
+      screen.findByText(/Gmail will clip Variant B/u)
+    ).resolves.toBeDefined();
+    expect(screen.getByText(/Variant B clips in Gmail/u)).toBeDefined();
+  });
+
+  it("switches to Variant A and surfaces Variant A error when Review & send is clicked on Variant B with empty Variant A subject", async () => {
+    server.use(
+      http.get(`${CAMPAIGNS}/${DRAFT.id}`, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          abTest: {
+            axis: "content",
+            evaluationWindowHours: 4,
+            samplePercent: 20,
+            variants: [
+              {
+                document: null,
+                format: "html",
+                html: "<p>Body A</p>",
+                id: "A",
+                markdown: null,
+                preheader: null,
+                subject: "Subject A",
+              },
+              {
+                document: null,
+                format: "html",
+                html: "<p>Body B</p>",
+                id: "B",
+                markdown: null,
+                preheader: null,
+                subject: "Subject B",
+              },
+            ],
+            winningMetric: "manual",
+          },
+          format: "html",
+          html: "<p>Body A</p>",
+          listIds: [ROAST.id],
+          providerConnectionId: POSTMARK.id,
+          subject: "Subject A",
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    const subjectInput = await screen.findByDisplayValue("Subject A");
+    fireEvent.change(subjectInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Variant B" }));
+    await screen.findByDisplayValue("Subject B");
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+
+    await expect(
+      screen.findByText("Enter a subject line before sending.")
+    ).resolves.toBeDefined();
+    expect(
+      screen
+        .getByRole("tab", { name: "Variant A" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+  });
+
+  it("applies Start from template only to Variant B when editing Variant B", async () => {
+    let savedPayload: typeof CampaignDraft.Type | undefined;
+
+    server.use(
+      http.get(`${CAMPAIGNS}/${DRAFT.id}`, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          abTest: {
+            axis: "content",
+            evaluationWindowHours: 4,
+            samplePercent: 20,
+            variants: [
+              {
+                document: null,
+                format: "html",
+                html: "<p>Original A</p>",
+                id: "A",
+                markdown: null,
+                preheader: null,
+                subject: "Subject A",
+              },
+              {
+                document: null,
+                format: "html",
+                html: "<p>Original B</p>",
+                id: "B",
+                markdown: null,
+                preheader: null,
+                subject: "Subject B",
+              },
+            ],
+            winningMetric: "manual",
+          },
+          format: "html",
+          html: "<p>Original A</p>",
+          listIds: [ROAST.id],
+          providerConnectionId: POSTMARK.id,
+          subject: "Subject A",
+        })
+      ),
+      http.get("*/api/organizations/*/templates", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [
+            makeTemplateSummaryFixture({
+              format: "html",
+              id: "tpl_01h455vb4pex5vsknk084sn02z",
+              name: "Promo Template",
+              subject: "Promo subject",
+            }),
+          ],
+          total: 1,
+          totalCapped: false,
+        })
+      ),
+      http.get(
+        "*/api/organizations/*/templates/tpl_01h455vb4pex5vsknk084sn02z",
+        () =>
+          HttpResponse.json({
+            ...TEMPLATE_VERSION_DEFAULTS,
+            createdAt: "2026-11-20T09:00:00.000Z",
+            document: null,
+            format: "html",
+            html: "<p>Picked template HTML</p>",
+            id: "tpl_01h455vb4pex5vsknk084sn02z",
+            markdown: null,
+            mjml: null,
+            name: "Promo Template",
+            requiredVariables: [],
+            subject: "Promo subject",
+            text: "Picked template HTML",
+            updatedAt: "2026-11-20T09:00:00.000Z",
+          })
+      ),
+      http.put(CAMPAIGN, async ({ request }) => {
+        savedPayload = decodeDraftPayload(await request.json());
+
+        return HttpResponse.json({ ...DRAFT, revision: 2 });
+      })
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByDisplayValue("Subject A");
+    fireEvent.click(screen.getByRole("tab", { name: "Variant B" }));
+    await screen.findByDisplayValue("Subject B");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Start from template" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Promo Template/u })
+    );
+
+    await expect(
+      screen.findByDisplayValue("<p>Picked template HTML</p>")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+
+    await waitFor(() => {
+      expect(savedPayload).toBeDefined();
+    });
+
+    expect(savedPayload?.html).toBe("<p>Original A</p>");
+    expect(savedPayload?.abTest?.variants[0]?.html).toBe("<p>Original A</p>");
+    expect(savedPayload?.abTest?.variants[1]?.html).toBe(
+      "<p>Picked template HTML</p>"
+    );
+  });
+
+  it("shows accurate paused and cancelled copy on A/B test comparison report", async () => {
+    const cancelledAb = decodeCampaign({
+      ...SENT,
+      abTest: {
+        axis: "subject_preheader",
+        evaluationWindowHours: 4,
+        samplePercent: 20,
+        variants: [
+          {
+            document: null,
+            format: null,
+            html: null,
+            id: "A",
+            markdown: null,
+            preheader: null,
+            subject: "Autumn harvest is here",
+          },
+          {
+            document: null,
+            format: null,
+            html: null,
+            id: "B",
+            markdown: null,
+            preheader: null,
+            subject: "Taste this week’s washed Ethiopian micro-lot",
+          },
+        ],
+        winningMetric: "verified_human_ctr",
+      },
+      sentAt: null,
+      status: "cancelled",
+    });
+
+    const baseReport = makeAbRunningReport();
+
+    const cancelledReport = {
+      ...baseReport,
+      abTest: {
+        ...baseReport.abTest,
+        phase: "halted" as const,
+      },
+    };
+
+    server.use(http.get(REPORT_URL, () => HttpResponse.json(cancelledReport)));
+
+    renderWithOrganizations(
+      <CampaignReportSection campaign={cancelledAb} organizationId={ORG_ID} />
+    );
+
+    await expect(
+      screen.findByText(/Campaign cancelled before holdout was sent\./u)
+    ).resolves.toBeDefined();
+    expect(screen.getByText("Cancelled")).toBeDefined();
+    expect(screen.queryByText(/until this campaign resumes/u)).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
   });
 });

@@ -1,5 +1,13 @@
+import { LinkProvider, Sidebar, Toasty } from "@cloudflare/kumo";
 import { createEmail, richText } from "@mailquilt/core";
 import { CampaignIdSchema, Organization, TemplateIdSchema } from "@repo/domain";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import {
   fireEvent,
   render,
@@ -12,11 +20,15 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { RouterLink } from "../layout/router-link.tsx";
+import { AccountContext } from "../layout/session-gates.tsx";
 import {
   ACME,
   renderWithOrganizations,
+  TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
 import { TEMPLATE_VERSION_DEFAULTS } from "../templates/test-templates.ts";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditCampaignPage, NewCampaignPage } from "./campaign-form-pages.tsx";
 import { StudioEmailClipMeter } from "./email-clip-meter.tsx";
@@ -594,5 +606,319 @@ describe("Campaign Studio (#921)", () => {
         .getByRole("button", { name: "Send now" })
         .hasAttribute("disabled")
     ).toBeTruthy();
+  });
+
+  it("stops retrying autosave after a non-conflict save failure until the user edits", async () => {
+    let putCount = 0;
+
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 3 }),
+      ...campaignPageDefaults,
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          revision: 1,
+          subject: "Original subject",
+        })
+      ),
+      http.put(CAMPAIGN, () => {
+        putCount += 1;
+
+        return HttpResponse.json(
+          { _tag: "BillingAccountReadOnly" },
+          { status: 402 }
+        );
+      })
+    );
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    try {
+      renderWithOrganizations(
+        <EditCampaignPage
+          campaignId={CampaignIdSchema.make(DRAFT.id)}
+          organization={organization}
+        />
+      );
+
+      const subject = await screen.findByLabelText<HTMLInputElement>("Subject");
+      fireEvent.change(subject, { target: { value: "Edited once" } });
+      await vi.advanceTimersByTimeAsync(1300);
+
+      await waitFor(() => {
+        expect(putCount).toBe(1);
+      });
+
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(putCount).toBe(1);
+
+      fireEvent.change(subject, { target: { value: "Edited twice" } });
+      await vi.advanceTimersByTimeAsync(1300);
+
+      await waitFor(() => {
+        expect(putCount).toBe(2);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes Review & send drawer when clicking Edit email on a clip warning", async () => {
+    const hugeHtml = `<p>${"roast ".repeat(20_000)}</p>`;
+
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 3 }),
+      ...campaignPageDefaults,
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          format: "html",
+          html: hugeHtml,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Review & send" })
+    );
+
+    const reviewDrawer = await screen.findByRole("dialog", {
+      name: "Review & send",
+    });
+
+    fireEvent.click(
+      within(reviewDrawer).getByRole("button", { name: "Edit email" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Review & send" })
+      ).toBeNull();
+    });
+  });
+
+  it("surfaces gone and already refusals inside Review & send drawer with error banners", async () => {
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 3 }),
+      ...campaignPageDefaults,
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(`${CAMPAIGN}/send`, () =>
+        HttpResponse.json(
+          { _tag: "CampaignNotFound", campaignId: DRAFT.id },
+          { status: 404 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Review & send" })
+    );
+
+    const reviewDrawer = await screen.findByRole("dialog", {
+      name: "Review & send",
+    });
+
+    fireEvent.click(
+      within(reviewDrawer).getByRole("button", { name: "Send now" })
+    );
+
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "Send this campaign now?",
+    });
+
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", { name: "Send now" })
+    );
+
+    await expect(
+      within(reviewDrawer).findByText("This campaign was deleted")
+    ).resolves.toBeDefined();
+    expect(
+      within(reviewDrawer)
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
+  });
+
+  it("keeps Review & send drawer open when pressing Escape inside SendCampaignDialog", async () => {
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 3 }),
+      ...campaignPageDefaults,
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Review & send" })
+    );
+
+    const reviewDrawer = await screen.findByRole("dialog", {
+      name: "Review & send",
+    });
+
+    fireEvent.click(
+      within(reviewDrawer).getByRole("button", { name: "Send now" })
+    );
+
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "Send this campaign now?",
+    });
+
+    fireEvent.keyDown(confirmDialog, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Send this campaign now?" })
+      ).toBeNull();
+    });
+
+    expect(screen.getByRole("dialog", { name: "Review & send" })).toBeDefined();
+  });
+
+  it("clears stale recipient counts when removing all lists in Settings", async () => {
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 500 }),
+      ...campaignPageDefaults
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+
+    const settingsDrawer = await screen.findByRole("dialog", {
+      name: "Campaign settings",
+    });
+
+    fireEvent.click(
+      within(settingsDrawer).getByRole("switch", { name: "A/B test" })
+    );
+    await expect(
+      within(settingsDrawer).findByText(
+        /10% Variant A \(50\), 10% Variant B \(50\)/u
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      within(settingsDrawer).getByRole("button", {
+        name: `Remove list ${ROAST.name}`,
+      })
+    );
+
+    await expect(
+      within(settingsDrawer).findByText(
+        "Split: 10% Variant A, 10% Variant B, 80% holdout sent after 4 hours."
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps CampaignSettingsDrawer open when pressing Escape while a sibling dialog is open", async () => {
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 500 }),
+      ...campaignPageDefaults
+    );
+
+    renderWithOrganizations(
+      <>
+        <NewCampaignPage organization={organization} />
+        <dialog aria-label="Sibling dialog" open>
+          <button type="button">Inside sibling</button>
+        </dialog>
+      </>
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+
+    const settingsDrawer = await screen.findByRole("dialog", {
+      name: "Campaign settings",
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(settingsDrawer).toBeDefined();
+    expect(
+      screen.getByRole("dialog", { name: "Campaign settings" })
+    ).toBeDefined();
+  });
+
+  it("syncs TanStack Router location from /campaigns/new to /campaigns/:id/edit on first save", async () => {
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST], recipients: 3 }),
+      ...campaignPageDefaults,
+      http.post(CAMPAIGNS, () =>
+        HttpResponse.json(
+          {
+            ...DRAFT,
+            revision: 1,
+            subject: "Router synced draft",
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    const history = createMemoryHistory({
+      initialEntries: ["/campaigns/new"],
+    });
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <AccountContext
+          value={{
+            email: "ada@example.com",
+            id: "u",
+            instanceAdmin: false,
+            name: "Ada",
+          }}
+        >
+          <TestOrganizationsProvider>
+            <LinkProvider component={RouterLink}>
+              <Toasty>
+                <Sidebar.Provider>
+                  <NewCampaignPage organization={organization} />
+                </Sidebar.Provider>
+              </Toasty>
+            </LinkProvider>
+          </TestOrganizationsProvider>
+        </AccountContext>
+      ),
+    });
+
+    const router = createRouter({ history, routeTree: rootRoute });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+
+    const subject = await screen.findByLabelText("Subject");
+    fireEvent.change(subject, { target: { value: "Router synced draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        `/campaigns/${DRAFT.id}/edit`
+      );
+    });
   });
 });

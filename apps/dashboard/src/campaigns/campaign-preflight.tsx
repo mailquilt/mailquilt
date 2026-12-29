@@ -113,6 +113,10 @@ type CheckAction =
       readonly label: string;
     }
   | {
+      readonly kind: "edit-email";
+      readonly label: string;
+    }
+  | {
       readonly kind: "open-settings";
       readonly label: string;
     }
@@ -951,92 +955,230 @@ const buildSesSandboxCheck = ({
   } satisfies PreflightCheck;
 };
 
+const CLIP_STATUS_RANK = {
+  clipping: 2,
+  ok: 0,
+  warning: 1,
+} as const;
+
+const campaignVariantContents = (campaign: Campaign) => {
+  if (campaign.abTest?.axis !== "content") {
+    return [
+      {
+        html: campaign.html,
+        preheader: campaign.preheader,
+        variantId: null,
+      },
+    ];
+  }
+
+  return campaign.abTest.variants.map((variant) => ({
+    html: variant.id === "A" ? campaign.html : (variant.html ?? ""),
+    preheader:
+      variant.id === "A" ? campaign.preheader : (variant.preheader ?? null),
+    variantId: variant.id,
+  }));
+};
+
+/** Evaluates Gmail clip size across all Campaign content variants and returns the worst case. */
+export const worstVariantClipEstimate = ({
+  campaign,
+  organization,
+  publicPagesOrigin,
+}: {
+  readonly campaign: Campaign;
+  readonly organization: Organization;
+  readonly publicPagesOrigin: string | null | undefined;
+}) => {
+  let worst: {
+    readonly estimate: ReturnType<typeof estimateForOrganization>;
+    readonly html: string;
+    readonly preheader: string | null;
+    readonly variantId: string | null;
+  } | null = null;
+
+  for (const variant of campaignVariantContents(campaign)) {
+    if (variant.html.trim() === "") {
+      continue;
+    }
+
+    const estimate = estimateForOrganization({
+      html: variant.html,
+      organization,
+      preheader: variant.preheader,
+      publicPagesOrigin,
+      targetKind: "campaign",
+      trackClicks: campaign.trackClicks,
+      trackOpens: campaign.trackOpens,
+    });
+
+    if (
+      worst === null ||
+      CLIP_STATUS_RANK[estimate.status] >
+        CLIP_STATUS_RANK[worst.estimate.status] ||
+      (CLIP_STATUS_RANK[estimate.status] ===
+        CLIP_STATUS_RANK[worst.estimate.status] &&
+        estimate.totalBytes > worst.estimate.totalBytes)
+    ) {
+      worst = {
+        estimate,
+        html: variant.html,
+        preheader: variant.preheader,
+        variantId: variant.variantId,
+      };
+    }
+  }
+
+  return worst;
+};
+
+const buildEditEmailAction = (
+  editHref: string,
+  hasEditEmailHandler: boolean
+) =>
+  hasEditEmailHandler
+    ? ({ kind: "edit-email", label: "Edit email" } satisfies CheckAction)
+    : ({ href: editHref, label: "Edit email" } satisfies CheckAction);
+
 const buildGmailClipCheck = ({
   campaign,
   editHref,
+  hasEditEmailHandler,
   organization,
   publicPagesOrigin,
 }: {
   readonly campaign: Campaign;
   readonly editHref: string;
+  readonly hasEditEmailHandler: boolean;
   readonly organization: Organization;
   readonly publicPagesOrigin: string | null | undefined;
 }) => {
-  const estimate = estimateForOrganization({
-    html: campaign.html,
+  const worst = worstVariantClipEstimate({
+    campaign,
     organization,
-    preheader: campaign.preheader,
     publicPagesOrigin,
-    targetKind: "campaign",
-    trackClicks: campaign.trackClicks,
-    trackOpens: campaign.trackOpens,
   });
 
-  if (estimate.status === "ok") {
+  if (worst === null || worst.estimate.status === "ok") {
     return;
   }
 
+  const { estimate, variantId } = worst;
   const sizeLabel = formatClipKiB(estimate.totalBytes);
+
+  const targetLabel =
+    variantId === null ? "this email" : `Variant ${variantId}`;
 
   const trackingDetail =
     estimate.clickTrackingDeltaBytes > 0
       ? ` Click tracking across ${estimate.trackedLinkCount} ${estimate.trackedLinkCount === 1 ? "link" : "links"} adds about ${formatClipKiB(estimate.clickTrackingDeltaBytes)}.`
       : "";
 
+  const action = buildEditEmailAction(editHref, hasEditEmailHandler);
+
   if (estimate.status === "clipping") {
     return {
-      action: { href: editHref, label: "Edit email" },
+      action,
       description: `Gmail clips messages over 102 KB and hides footers and unsubscribe links behind a “View entire message” link.${trackingDetail}`,
       id: "gmail-clip",
       mark: "warn",
-      title: `Gmail will clip this email (~${sizeLabel})`,
+      title: `Gmail will clip ${targetLabel} (~${sizeLabel})`,
     } satisfies PreflightCheck;
   }
 
   return {
-    action: { href: editHref, label: "Edit email" },
+    action,
     description: `Gmail clips messages over 102 KB and hides footers and unsubscribe links.${trackingDetail}`,
     id: "gmail-clip",
     mark: "warn",
-    title: `Approaching Gmail’s 102 KB clip limit (~${sizeLabel})`,
+    title:
+      variantId === null
+        ? `Approaching Gmail’s 102 KB clip limit (~${sizeLabel})`
+        : `Approaching Gmail’s 102 KB clip limit on Variant ${variantId} (~${sizeLabel})`,
   } satisfies PreflightCheck;
 };
 
 const buildAppleIntelligenceCheck = ({
   campaign,
   editHref,
+  hasEditEmailHandler,
 }: {
   readonly campaign: Campaign;
   readonly editHref: string;
+  readonly hasEditEmailHandler: boolean;
 }) => {
-  const warnings = lintAppleIntelligenceOpening(campaign.html);
+  const variantFindings: {
+    readonly variantId: string | null;
+    readonly warnings: ReturnType<typeof lintAppleIntelligenceOpening>;
+  }[] = [];
 
-  if (warnings.length === 0) {
+  for (const variant of campaignVariantContents(campaign)) {
+    const warnings = lintAppleIntelligenceOpening(variant.html);
+
+    if (warnings.length > 0) {
+      variantFindings.push({ variantId: variant.variantId, warnings });
+    }
+  }
+
+  if (variantFindings.length === 0) {
     return;
   }
 
-  if (warnings.length === 1) {
-    const [warning] = warnings;
+  const action = buildEditEmailAction(editHref, hasEditEmailHandler);
 
-    if (warning === undefined) {
+  if (variantFindings.length === 1) {
+    const [only] = variantFindings;
+
+    if (only === undefined) {
       return;
     }
 
+    const prefix =
+      only.variantId === null || only.variantId === "A"
+        ? ""
+        : `Variant ${only.variantId}: `;
+
+    if (only.warnings.length === 1) {
+      const [warning] = only.warnings;
+
+      if (warning === undefined) {
+        return;
+      }
+
+      return {
+        action,
+        description: warning.message,
+        id: "apple-intelligence",
+        mark: "warn",
+        title: `${prefix}${warning.title}`,
+      } satisfies PreflightCheck;
+    }
+
     return {
-      action: { href: editHref, label: "Edit email" },
-      description: warning.message,
+      action,
+      description: only.warnings.map((warning) => warning.message).join(" "),
       id: "apple-intelligence",
       mark: "warn",
-      title: warning.title,
+      title:
+        only.variantId === null
+          ? "Apple Mail may summarize this email poorly"
+          : `Apple Mail may summarize Variant ${only.variantId} poorly`,
     } satisfies PreflightCheck;
   }
 
+  const description = variantFindings
+    .map(
+      (item) =>
+        `Variant ${item.variantId}: ${item.warnings.map((warning) => warning.message).join(" ")}`
+    )
+    .join(" ");
+
   return {
-    action: { href: editHref, label: "Edit email" },
-    description: warnings.map((warning) => warning.message).join(" "),
+    action,
+    description,
     id: "apple-intelligence",
     mark: "warn",
-    title: "Apple Mail may summarize this email poorly",
+    title: "Apple Mail may summarize A/B variants poorly",
   } satisfies PreflightCheck;
 };
 
@@ -1049,6 +1191,7 @@ const buildPreflightChecks = ({
   domain,
   editHref,
   lists,
+  onEditEmail,
   onOpenSettings,
   organization,
   publicPagesOrigin,
@@ -1083,6 +1226,7 @@ const buildPreflightChecks = ({
   }
 
   const hasSettingsHandler = onOpenSettings !== undefined;
+  const hasEditEmailHandler = onEditEmail !== undefined;
 
   checks.push(
     buildConnectionCheck({
@@ -1180,6 +1324,7 @@ const buildPreflightChecks = ({
   const gmailClip = buildGmailClipCheck({
     campaign,
     editHref,
+    hasEditEmailHandler,
     organization,
     publicPagesOrigin,
   });
@@ -1188,7 +1333,11 @@ const buildPreflightChecks = ({
     checks.push(gmailClip);
   }
 
-  const appleLint = buildAppleIntelligenceCheck({ campaign, editHref });
+  const appleLint = buildAppleIntelligenceCheck({
+    campaign,
+    editHref,
+    hasEditEmailHandler,
+  });
 
   if (appleLint !== undefined) {
     checks.push(appleLint);
@@ -1300,16 +1449,32 @@ const PreflightActionButton = ({
   action,
   mark,
   onAddPostalAddress,
+  onEditEmail,
   onOpenSettings,
   postalTriggerRef,
 }: {
   readonly action: CheckAction;
   readonly mark: CheckMark;
   readonly onAddPostalAddress: () => void;
+  readonly onEditEmail?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   if ("kind" in action) {
+    if (action.kind === "edit-email") {
+      return (
+        <Button
+          className="h-9 max-sm:w-full max-sm:justify-center"
+          onClick={() => onEditEmail?.()}
+          size="base"
+          type="button"
+          variant={mark === "fail" ? "primary" : "secondary"}
+        >
+          {action.label}
+        </Button>
+      );
+    }
+
     if (action.kind === "open-settings") {
       return (
         <Button
@@ -1377,11 +1542,13 @@ const PreflightActionButton = ({
 const PreflightRow = ({
   check,
   onAddPostalAddress,
+  onEditEmail,
   onOpenSettings,
   postalTriggerRef,
 }: {
   readonly check: PreflightCheck;
   readonly onAddPostalAddress: () => void;
+  readonly onEditEmail?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
@@ -1399,6 +1566,7 @@ const PreflightRow = ({
             key={action.label}
             mark={check.mark}
             onAddPostalAddress={onAddPostalAddress}
+            onEditEmail={onEditEmail}
             onOpenSettings={onOpenSettings}
             postalTriggerRef={postalTriggerRef}
           />
@@ -1456,6 +1624,7 @@ interface CampaignPreflightProps {
   readonly domain: SendingDomain | undefined;
   readonly editHref: string;
   readonly lists: readonly List[];
+  readonly onEditEmail?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly organization: Organization;
   readonly problem: Problem | undefined;
@@ -1498,6 +1667,7 @@ const showPassedLabel = (passed: number, expanded: boolean) => {
  */
 export const CampaignPreflight = ({
   defaultExpanded = false,
+  onEditEmail,
   onOpenSettings,
   problem,
   ...rest
@@ -1510,7 +1680,7 @@ export const CampaignPreflight = ({
     return null;
   }
 
-  const checks = buildPreflightChecks({ ...rest, onOpenSettings });
+  const checks = buildPreflightChecks({ ...rest, onEditEmail, onOpenSettings });
   const handleAddPostalAddress = () => postalDialog.setOpen(true);
 
   const nonPassingChecks: PreflightCheck[] = [];
@@ -1586,6 +1756,7 @@ export const CampaignPreflight = ({
                   check={check}
                   key={check.id}
                   onAddPostalAddress={handleAddPostalAddress}
+                  onEditEmail={onEditEmail}
                   onOpenSettings={onOpenSettings}
                   postalTriggerRef={postalTriggerRef}
                 />
@@ -1636,6 +1807,7 @@ export const CampaignPreflight = ({
                   check={check}
                   key={check.id}
                   onAddPostalAddress={handleAddPostalAddress}
+                  onEditEmail={onEditEmail}
                   onOpenSettings={onOpenSettings}
                   postalTriggerRef={postalTriggerRef}
                 />
@@ -1681,6 +1853,7 @@ export const CampaignPreflight = ({
                   check={check}
                   key={check.id}
                   onAddPostalAddress={handleAddPostalAddress}
+                  onEditEmail={onEditEmail}
                   onOpenSettings={onOpenSettings}
                   postalTriggerRef={postalTriggerRef}
                 />

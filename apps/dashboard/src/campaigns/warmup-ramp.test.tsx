@@ -42,12 +42,9 @@ describe("Campaign progressive warm-up ramp UI", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Add list or segment/u })
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Roast of the month/u })
-    );
+    await expect(
+      screen.findByText("Roast of the month")
+    ).resolves.toBeDefined();
 
     const toggle = await screen.findByRole("switch", {
       name: "Progressive warm-up ramp",
@@ -104,12 +101,9 @@ describe("Campaign progressive warm-up ramp UI", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Add list or segment/u })
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Roast of the month/u })
-    );
+    await expect(
+      screen.findByText("Roast of the month")
+    ).resolves.toBeDefined();
 
     fireEvent.click(
       await screen.findByRole("switch", {
@@ -385,12 +379,9 @@ describe("Campaign progressive warm-up ramp UI", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Add list or segment/u })
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Roast of the month/u })
-    );
+    await expect(
+      screen.findByText("Roast of the month")
+    ).resolves.toBeDefined();
 
     fireEvent.click(
       await screen.findByRole("switch", {
@@ -522,12 +513,9 @@ describe("Campaign progressive warm-up ramp UI", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Add list or segment/u })
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Roast of the month/u })
-    );
+    await expect(
+      screen.findByText("Roast of the month")
+    ).resolves.toBeDefined();
 
     fireEvent.click(
       await screen.findByRole("switch", {
