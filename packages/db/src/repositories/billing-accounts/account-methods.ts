@@ -55,6 +55,7 @@ import {
   organizations,
   users,
 } from "../../schema.ts";
+import { makeBillingOrganizationsHealthMethods } from "./organizations-health.ts";
 import {
   addDaysDate,
   betaUpdateFor,
@@ -219,6 +220,77 @@ const matchesExpectedPlanState = (
   existing.providerSubscriptionId === expected.providerSubscriptionId &&
   existing.status === expected.status;
 
+const evaluateSendVolumeLimits = (
+  snapshot: {
+    readonly accountRow: { readonly ownerUserId: string | null } | null;
+    readonly billingAccountId: string | null;
+    readonly combinedAllowance: number;
+    readonly combinedSentCount: number;
+    readonly monthlyHardSendQuota: number | null;
+    readonly orgSentCount: number;
+    readonly perOrgAllowance: number | null;
+    readonly plan: BillingAccount["plan"] | null;
+  },
+  mode: SendVolumeGateMode,
+  actingUserId: UserId | null
+) => {
+  if (snapshot.billingAccountId === null || snapshot.plan === null) {
+    return null;
+  }
+
+  if (
+    snapshot.monthlyHardSendQuota !== null &&
+    snapshot.orgSentCount >= snapshot.monthlyHardSendQuota
+  ) {
+    return new PlanVolumeLimitReached({
+      allowance: snapshot.monthlyHardSendQuota,
+      limit: snapshot.monthlyHardSendQuota,
+      plan: snapshot.plan,
+      scope: "organization",
+      sentCount: snapshot.orgSentCount,
+    });
+  }
+
+  if (snapshot.perOrgAllowance !== null) {
+    const perOrgLimit =
+      mode === "campaign"
+        ? snapshot.perOrgAllowance
+        : softBufferLimitFor(snapshot.perOrgAllowance);
+
+    if (snapshot.orgSentCount >= perOrgLimit) {
+      return new PlanVolumeLimitReached({
+        allowance: snapshot.perOrgAllowance,
+        limit: perOrgLimit,
+        plan: snapshot.plan,
+        scope: "organization",
+        sentCount: snapshot.orgSentCount,
+      });
+    }
+  }
+
+  const combinedLimit =
+    mode === "campaign"
+      ? snapshot.combinedAllowance
+      : softBufferLimitFor(snapshot.combinedAllowance);
+
+  if (snapshot.combinedSentCount >= combinedLimit) {
+    const ownerUserId = snapshot.accountRow?.ownerUserId ?? null;
+
+    const isBillingAccountOwner =
+      actingUserId !== null && ownerUserId === actingUserId;
+
+    return new PlanVolumeLimitReached({
+      allowance: isBillingAccountOwner ? snapshot.combinedAllowance : null,
+      limit: isBillingAccountOwner ? combinedLimit : null,
+      plan: snapshot.plan,
+      scope: "account",
+      sentCount: isBillingAccountOwner ? snapshot.combinedSentCount : null,
+    });
+  }
+
+  return null;
+};
+
 export const makeBillingAccountMethods = (deps: {
   readonly coalesceUsage: boolean;
   readonly db: EffectPgDatabase;
@@ -229,6 +301,12 @@ export const makeBillingAccountMethods = (deps: {
   Effect.gen(function* billingAccountMethods() {
     const { coalesceUsage, db, guardCacheTtlMs, shared, usageFlusher } = deps;
     const random = yield* SecureRandom.SecureRandom;
+
+    const healthMethods = makeBillingOrganizationsHealthMethods({
+      coalesceUsage,
+      db,
+      usageFlusher,
+    });
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
@@ -345,10 +423,14 @@ export const makeBillingAccountMethods = (deps: {
             combinedSentCount: 0,
             expiresAtMs: nowMs + guardCacheTtlMs,
             firstSendRecorded: true,
+            hasOrgSentCount: false,
             hasUsageSnapshot: false,
             limits: null,
+            monthlyHardSendQuota: null,
+            monthlySoftSendQuota: null,
             organizationName: "",
             orgSentCount: 0,
+            orgSoftQuotaAlertSent: false,
             periodEnd: null,
             periodStart: null,
             perOrgAllowance: null,
@@ -386,10 +468,14 @@ export const makeBillingAccountMethods = (deps: {
           combinedSentCount: 0,
           expiresAtMs: nowMs + guardCacheTtlMs,
           firstSendRecorded: true,
+          hasOrgSentCount: false,
           hasUsageSnapshot: false,
           limits: null,
+          monthlyHardSendQuota: null,
+          monthlySoftSendQuota: null,
           organizationName: "",
           orgSentCount: 0,
+          orgSoftQuotaAlertSent: false,
           periodEnd: null,
           periodStart: null,
           perOrgAllowance: null,
@@ -780,49 +866,14 @@ export const makeBillingAccountMethods = (deps: {
             now
           );
 
-          if (snapshot.billingAccountId === null || snapshot.plan === null) {
-            return;
-          }
+          const exceeded = evaluateSendVolumeLimits(
+            snapshot,
+            mode,
+            actingUserId
+          );
 
-          if (snapshot.perOrgAllowance !== null) {
-            const perOrgLimit =
-              mode === "campaign"
-                ? snapshot.perOrgAllowance
-                : softBufferLimitFor(snapshot.perOrgAllowance);
-
-            if (snapshot.orgSentCount >= perOrgLimit) {
-              return yield* new PlanVolumeLimitReached({
-                allowance: snapshot.perOrgAllowance,
-                limit: perOrgLimit,
-                plan: snapshot.plan,
-                scope: "organization",
-                sentCount: snapshot.orgSentCount,
-              });
-            }
-          }
-
-          const combinedLimit =
-            mode === "campaign"
-              ? snapshot.combinedAllowance
-              : softBufferLimitFor(snapshot.combinedAllowance);
-
-          if (snapshot.combinedSentCount >= combinedLimit) {
-            const ownerUserId = snapshot.accountRow?.ownerUserId ?? null;
-
-            const isBillingAccountOwner =
-              actingUserId !== null && ownerUserId === actingUserId;
-
-            return yield* new PlanVolumeLimitReached({
-              allowance: isBillingAccountOwner
-                ? snapshot.combinedAllowance
-                : null,
-              limit: isBillingAccountOwner ? combinedLimit : null,
-              plan: snapshot.plan,
-              scope: "account",
-              sentCount: isBillingAccountOwner
-                ? snapshot.combinedSentCount
-                : null,
-            });
+          if (exceeded !== null) {
+            return yield* exceeded;
           }
         }),
 
@@ -1766,10 +1817,15 @@ export const makeBillingAccountMethods = (deps: {
         }),
 
       flushUsage: usageFlusher.flushPendingUsage,
+      organizationsHealthForCurrentBillingAccount:
+        healthMethods.organizationsHealthForCurrentBillingAccount,
+      setOrganizationSendQuota: healthMethods.setOrganizationSendQuota,
     } satisfies Pick<
       BillingAccounts["Service"],
       | "createHostedOrganization"
       | "forCurrentOrganization"
+      | "organizationsHealthForCurrentBillingAccount"
+      | "setOrganizationSendQuota"
       | "isCurrentOrganizationReadOnly"
       | "isOrganizationReadOnly"
       | "planStatusForOrganization"

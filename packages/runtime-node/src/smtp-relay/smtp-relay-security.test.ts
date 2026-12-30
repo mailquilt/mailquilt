@@ -310,6 +310,8 @@ const makeSecurityHarness = (options: SecurityHarnessOptions = {}) =>
       isCurrentOrganizationReadOnly: Effect.succeed(false),
       isOrganizationReadOnly: () => Effect.succeed(false),
       listAll: () => Effect.succeed([]),
+      organizationsHealthForCurrentBillingAccount: () =>
+        Effect.succeed(Option.none()),
       planStatusForOrganization: () => Effect.succeed(Option.none()),
       purgeExpiredOrganizations: () => Effect.succeed([]),
       recordAcceptedSend: () => Effect.succeed(Option.none()),
@@ -317,6 +319,7 @@ const makeSecurityHarness = (options: SecurityHarnessOptions = {}) =>
       requestHighVolumeVerification: () => Effect.succeed(false),
       setBeta: () => unused,
       setHighVolumeVerified: () => unused,
+      setOrganizationSendQuota: () => Effect.succeed(Option.none()),
       updateSubscriptionPlan: () => unused,
     });
 

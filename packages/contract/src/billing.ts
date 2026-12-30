@@ -1,8 +1,12 @@
 import {
+  BillingAccountOrganizationsHealth,
   BillingCheckoutSession,
   BillingPortalSession,
   CreateBillingCheckoutInput,
   OrganizationBilling,
+  OrganizationIdSchema,
+  OrganizationSendQuota,
+  SetOrganizationSendQuotaInput,
   UpdateBillingPlanInput,
 } from "@repo/domain";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
@@ -128,6 +132,44 @@ export class BillingApi extends HttpApiGroup.make("billing")
         ],
         params: organizationParams,
         success: OrganizationBilling,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "organizationsHealth",
+      "/organizations/:organizationId/billing/organizations-health",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: BillingAccountOrganizationsHealth,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "setOrganizationQuota",
+      "/organizations/:organizationId/billing/organizations/:targetOrganizationId/quota",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          RateLimitedError,
+        ],
+        params: {
+          organizationId: OrganizationIdSchema,
+          targetOrganizationId: OrganizationIdSchema,
+        },
+        payload: SetOrganizationSendQuotaInput,
+        success: OrganizationSendQuota,
       }
     )
   ) {}

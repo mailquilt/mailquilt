@@ -7,6 +7,7 @@ import {
   emailVerificationContent,
   invitationEmailContent,
   magicLinkEmailContent,
+  organizationSoftQuotaAlertEmailContent,
   passwordResetEmailContent,
   securityAlertEmailContent,
   SendFailed,
@@ -516,6 +517,36 @@ export const sendBillingUsageAlertEmail = (input: {
       softBufferLimit: input.softBufferLimit,
       status: input.status,
       threshold: input.threshold,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends a once-per-period per-Organization monthly soft send quota alert email
+ * to the hosted Billing Account owner via the System Mailer with a link to
+ * `/billing`.
+ */
+export const sendOrganizationSoftQuotaAlertEmail = (input: {
+  readonly hardSendQuota: number | null;
+  readonly organizationName: string;
+  readonly sentCount: number;
+  readonly softSendQuota: number;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendOrgSoftQuotaAlert() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const billingUrl = appOrigin === null ? null : `${appOrigin}/billing`;
+
+    const rendered = organizationSoftQuotaAlertEmailContent({
+      appOrigin,
+      billingUrl,
+      hardSendQuota: input.hardSendQuota,
+      organizationName: input.organizationName,
+      sentCount: input.sentCount,
+      softSendQuota: input.softSendQuota,
     });
 
     yield* mailer.send({ ...rendered, to: input.to });

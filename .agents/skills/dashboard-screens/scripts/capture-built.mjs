@@ -840,6 +840,96 @@ export const createDefaultCaptureFixtures = ({
       : null,
   };
 
+  const billingOrganizationsHealth = {
+    billingAccountId: DEFAULT_BILLING_ACCOUNT_ID,
+    combinedAllowance: 5_000_000,
+    combinedSentCount: 210_750,
+    organizations: [
+      {
+        bounced30d: 850,
+        complained30d: 42,
+        dns: {
+          dmarcFailingDomains: 0,
+          failingDomains: 0,
+          primaryIssueDomain: null,
+          primaryIssueKind: null,
+          status: "passing",
+          totalDomains: 2,
+          warningDomains: 0,
+        },
+        hardBounced30d: 420,
+        ispAnomalies: [],
+        monthlyHardSendQuota: 150_000,
+        monthlySentCount: 142_300,
+        monthlySoftSendQuota: 120_000,
+        organizationId: DEFAULT_ORG_ID,
+        organizationName: "Fernhill Coffee",
+        orgSoftQuotaAlertSentAt: nowIso,
+        pausedCampaigns: [],
+        provider: {
+          primaryProvider: "ses",
+          sesEnforcementStatus: "HEALTHY",
+          sesTenantStatus: "ENABLED",
+        },
+        role: "owner",
+        sent30d: 142_300,
+        suspended: false,
+      },
+      {
+        bounced30d: 2680,
+        complained30d: 123,
+        dns: {
+          dmarcFailingDomains: 1,
+          failingDomains: 1,
+          primaryIssueDomain: "alderroasters.example",
+          primaryIssueKind: "dmarc-missing",
+          status: "failing",
+          totalDomains: 1,
+          warningDomains: 0,
+        },
+        hardBounced30d: 2100,
+        ispAnomalies: [
+          {
+            bounceDenominator: 20_000,
+            complained: 18,
+            complaintSpike: true,
+            hardBounced: 1280,
+            hardBounceSpike: true,
+            provider: "outlook",
+            sent: 20_000,
+          },
+        ],
+        monthlyHardSendQuota: 80_000,
+        monthlySentCount: 68_450,
+        monthlySoftSendQuota: 65_000,
+        organizationId: SECOND_ORG_ID,
+        organizationName: "Alder Roasters",
+        orgSoftQuotaAlertSentAt: nowIso,
+        pausedCampaigns: [
+          {
+            id: DEFAULT_CAMPAIGN_ID,
+            pauseDetail:
+              "Complaint rate reached 0.18% (123 of 68,450 sent, limit: 0.08%).",
+            pauseReason: "complaint-rate",
+            subject: "Winter seasonal blends",
+          },
+        ],
+        provider: {
+          primaryProvider: "ses",
+          sesEnforcementStatus: "HEALTHY",
+          sesTenantStatus: "REINSTATED",
+        },
+        role: "owner",
+        sent30d: 68_450,
+        suspended: false,
+      },
+    ],
+    periodEnd: periodEndIso,
+    periodStart: nowIso,
+    plan: "agency",
+    status: "active",
+  };
+
   const segments = [
     {
       createdAt: nowIso,
@@ -1510,6 +1600,7 @@ export const createDefaultCaptureFixtures = ({
     automationStepCounts,
     automations,
     billing,
+    billingOrganizationsHealth,
     campaign,
     campaignOverview,
     campaignReport,
@@ -2207,6 +2298,44 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/billing")) {
       return json(route, fixtures.billing);
+    }
+
+    if (p.endsWith("/billing/organizations-health")) {
+      return json(route, fixtures.billingOrganizationsHealth);
+    }
+
+    if (
+      method === "PUT" &&
+      p.includes("/billing/organizations/") &&
+      p.endsWith("/quota")
+    ) {
+      const body = route.request().postDataJSON?.() ?? {};
+      const match = /\/billing\/organizations\/([^/]+)\/quota$/u.exec(p);
+      const targetOrgId = match?.[1] ?? DEFAULT_ORG_ID;
+
+      const nextSoft = body.monthlySoftSendQuota ?? null;
+      const nextHard = body.monthlyHardSendQuota ?? null;
+
+      fixtures.billingOrganizationsHealth = {
+        ...fixtures.billingOrganizationsHealth,
+        organizations: fixtures.billingOrganizationsHealth.organizations.map(
+          (row) =>
+            row.organizationId === targetOrgId
+              ? {
+                  ...row,
+                  monthlyHardSendQuota: nextHard,
+                  monthlySoftSendQuota: nextSoft,
+                }
+              : row
+        ),
+      };
+
+      return json(route, {
+        monthlyHardSendQuota: nextHard,
+        monthlySoftSendQuota: nextSoft,
+        organizationId: targetOrgId,
+        orgSoftQuotaAlertSentAt: null,
+      });
     }
 
     if (p.endsWith("/analytics/growth")) {

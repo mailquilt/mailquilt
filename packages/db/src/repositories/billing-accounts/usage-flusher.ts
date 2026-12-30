@@ -1,6 +1,7 @@
-import type { BillingUsageAlert } from "@repo/core";
+import type { BillingUsageAlert, OrganizationSoftQuotaAlert } from "@repo/core";
 import {
   billingUsagePeriodFor,
+  hasReachedSoftSendQuota,
   hasReachedUsageThreshold,
   monthlySendLimitFor,
   organizationLimitFor,
@@ -50,6 +51,8 @@ interface PendingUsageDelta {
     readonly plan: Plan;
     readonly status: BillingStatus;
   };
+  readonly monthlyHardSendQuota: number | null;
+  readonly monthlySoftSendQuota: number | null;
   readonly organizationId: OrganizationId;
   readonly organizationName: string;
   readonly periodEnd: Date;
@@ -64,6 +67,7 @@ export interface CachedBillingGuard {
   combinedSentCount: number;
   readonly expiresAtMs: number;
   firstSendRecorded: boolean;
+  hasOrgSentCount: boolean;
   readonly hasUsageSnapshot: boolean;
   readonly limits: {
     readonly betaMonthlyLimit: number | null;
@@ -72,8 +76,11 @@ export interface CachedBillingGuard {
     readonly plan: Plan;
     readonly status: BillingStatus;
   } | null;
+  readonly monthlyHardSendQuota: number | null;
+  readonly monthlySoftSendQuota: number | null;
   readonly organizationName: string;
   orgSentCount: number;
+  orgSoftQuotaAlertSent: boolean;
   readonly periodEnd: Date | null;
   readonly periodStart: Date | null;
   readonly perOrgAllowance: number | null;
@@ -89,6 +96,78 @@ const usageKeyOf = (
 
 const isUnder75Percent = (sentCount: number, allowance: number) =>
   sentCount * 4 < allowance * 3;
+
+const combineAlerts = (
+  planAlert: Option.Option<BillingUsageAlert>,
+  softAlert: Option.Option<OrganizationSoftQuotaAlert>,
+  plan: Plan,
+  status: BillingStatus
+) => {
+  if (Option.isSome(planAlert)) {
+    return Option.isSome(softAlert)
+      ? Option.some<BillingUsageAlert>({
+          ...planAlert.value,
+          orgSoftQuotaAlert: softAlert.value,
+        })
+      : planAlert;
+  }
+
+  if (Option.isSome(softAlert)) {
+    return Option.some<BillingUsageAlert>({
+      allowance: softAlert.value.softSendQuota,
+      organizationName: softAlert.value.organizationName,
+      orgSoftQuotaAlert: softAlert.value,
+      ownerEmails: softAlert.value.ownerEmails,
+      plan,
+      scope: "organization",
+      sentCount: softAlert.value.sentCount,
+      softBufferLimit:
+        softAlert.value.hardSendQuota ?? softAlert.value.softSendQuota,
+      status,
+      threshold: "org_soft_quota",
+    });
+  }
+
+  return Option.none<BillingUsageAlert>();
+};
+
+const mergeExistingGuardSnapshot = (
+  snapshot: CachedBillingGuard,
+  existing: CachedBillingGuard | undefined,
+  nowMs: number,
+  periodStart: Date
+) => {
+  if (
+    existing === undefined ||
+    nowMs >= existing.expiresAtMs ||
+    !existing.hasUsageSnapshot ||
+    existing.billingAccountId !== snapshot.billingAccountId ||
+    existing.periodStart === null ||
+    existing.periodStart.getTime() !== periodStart.getTime()
+  ) {
+    return;
+  }
+
+  snapshot.combinedSentCount = Math.max(
+    existing.combinedSentCount,
+    snapshot.combinedSentCount
+  );
+
+  if (existing.hasOrgSentCount && snapshot.hasOrgSentCount) {
+    snapshot.orgSentCount = Math.max(
+      existing.orgSentCount,
+      snapshot.orgSentCount
+    );
+  }
+
+  snapshot.firstSendRecorded =
+    existing.firstSendRecorded || snapshot.firstSendRecorded;
+
+  if (existing.monthlySoftSendQuota === snapshot.monthlySoftSendQuota) {
+    snapshot.orgSoftQuotaAlertSent =
+      existing.orgSoftQuotaAlertSent || snapshot.orgSoftQuotaAlertSent;
+  }
+};
 
 export const logDroppedRequeue = (dropped: {
   readonly droppedDelta: number;
@@ -219,10 +298,10 @@ export const makeBillingUsageFlusher = (deps: {
         );
 
         if (orgId === input.organizationId) {
-          cached.orgSentCount = Math.max(
-            cached.orgSentCount,
-            input.orgSentCount
-          );
+          cached.orgSentCount = cached.hasOrgSentCount
+            ? Math.max(cached.orgSentCount, input.orgSentCount)
+            : input.orgSentCount;
+          cached.hasOrgSentCount = true;
         }
       }
     };
@@ -346,6 +425,10 @@ export const makeBillingUsageFlusher = (deps: {
       }
 
       if (entry.perOrgAllowance !== null) {
+        if (!entry.hasOrgSentCount) {
+          return false;
+        }
+
         const effectiveOrg =
           entry.orgSentCount +
           pendingDeltaForOrg(
@@ -356,6 +439,39 @@ export const makeBillingUsageFlusher = (deps: {
           extraDelta;
 
         if (!isUnder75Percent(effectiveOrg, entry.perOrgAllowance)) {
+          return false;
+        }
+      }
+
+      if (
+        entry.monthlyHardSendQuota !== null ||
+        (entry.monthlySoftSendQuota !== null && !entry.orgSoftQuotaAlertSent)
+      ) {
+        if (!entry.hasOrgSentCount) {
+          return false;
+        }
+
+        const effectiveOrg =
+          entry.orgSentCount +
+          pendingDeltaForOrg(
+            entry.billingAccountId,
+            organizationId,
+            entry.periodStart
+          ) +
+          extraDelta;
+
+        if (
+          entry.monthlyHardSendQuota !== null &&
+          !isUnder75Percent(effectiveOrg, entry.monthlyHardSendQuota)
+        ) {
+          return false;
+        }
+
+        if (
+          entry.monthlySoftSendQuota !== null &&
+          !entry.orgSoftQuotaAlertSent &&
+          !isUnder75Percent(effectiveOrg, entry.monthlySoftSendQuota)
+        ) {
           return false;
         }
       }
@@ -373,6 +489,8 @@ export const makeBillingUsageFlusher = (deps: {
         const [joined] = yield* db
           .select({
             account: billingAccounts,
+            monthlyHardSendQuota: organizations.monthlyHardSendQuota,
+            monthlySoftSendQuota: organizations.monthlySoftSendQuota,
             organizationName: organizations.name,
             rankIndex: sql<number>`case when ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
             select count(*)::int
@@ -397,10 +515,14 @@ export const makeBillingUsageFlusher = (deps: {
             combinedSentCount: 0,
             expiresAtMs: nowMs + guardCacheTtlMs,
             firstSendRecorded: true,
+            hasOrgSentCount: false,
             hasUsageSnapshot: true,
             limits: null,
+            monthlyHardSendQuota: null,
+            monthlySoftSendQuota: null,
             organizationName: "",
             orgSentCount: 0,
+            orgSoftQuotaAlertSent: false,
             periodEnd: null,
             periodStart: null,
             perOrgAllowance: null,
@@ -413,7 +535,14 @@ export const makeBillingUsageFlusher = (deps: {
           return unlinked;
         }
 
-        const { account, organizationName, rankIndex } = joined;
+        const {
+          account,
+          monthlyHardSendQuota,
+          monthlySoftSendQuota,
+          organizationName,
+          rankIndex,
+        } = joined;
+
         const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
         const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
 
@@ -437,24 +566,25 @@ export const makeBillingUsageFlusher = (deps: {
         const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
         const combinedAllowance = monthlySendLimitFor(limits);
 
-        const orgUsage =
-          perOrgAllowance === null
-            ? undefined
-            : yield* shared.orgPeriodUsageRow(
-                account.id,
-                organizationId,
-                period.periodStart
-              );
+        const needsOrgRow =
+          perOrgAllowance !== null ||
+          monthlyHardSendQuota !== null ||
+          monthlySoftSendQuota !== null;
+
+        const orgUsage = needsOrgRow
+          ? yield* shared.orgPeriodUsageRow(
+              account.id,
+              organizationId,
+              period.periodStart
+            )
+          : undefined;
 
         const combinedSentCount = yield* shared.sumSentCountForAccountPeriod(
           account.id,
           period.periodStart
         );
 
-        const orgSentCount =
-          perOrgAllowance === null
-            ? combinedSentCount
-            : toSafeCount(orgUsage?.sentCount);
+        const orgSentCount = needsOrgRow ? toSafeCount(orgUsage?.sentCount) : 0;
 
         let readOnly = false;
 
@@ -477,10 +607,16 @@ export const makeBillingUsageFlusher = (deps: {
           combinedSentCount,
           expiresAtMs: nowMs + guardCacheTtlMs,
           firstSendRecorded: account.firstSendAt !== null,
+          hasOrgSentCount: needsOrgRow,
           hasUsageSnapshot: true,
           limits,
+          monthlyHardSendQuota,
+          monthlySoftSendQuota,
           organizationName,
           orgSentCount,
+          orgSoftQuotaAlertSent:
+            orgUsage?.orgSoftQuotaAlertSentAt !== null &&
+            orgUsage?.orgSoftQuotaAlertSentAt !== undefined,
           periodEnd: period.periodEnd,
           periodStart: period.periodStart,
           perOrgAllowance,
@@ -488,27 +624,12 @@ export const makeBillingUsageFlusher = (deps: {
           readOnly,
         };
 
-        const existing = guardCache.get(organizationId);
-
-        if (
-          existing !== undefined &&
-          nowMs < existing.expiresAtMs &&
-          existing.hasUsageSnapshot &&
-          existing.billingAccountId === snapshot.billingAccountId &&
-          existing.periodStart !== null &&
-          existing.periodStart.getTime() === period.periodStart.getTime()
-        ) {
-          snapshot.combinedSentCount = Math.max(
-            existing.combinedSentCount,
-            snapshot.combinedSentCount
-          );
-          snapshot.orgSentCount = Math.max(
-            existing.orgSentCount,
-            snapshot.orgSentCount
-          );
-          snapshot.firstSendRecorded =
-            existing.firstSendRecorded || snapshot.firstSendRecorded;
-        }
+        mergeExistingGuardSnapshot(
+          snapshot,
+          guardCache.get(organizationId),
+          nowMs,
+          period.periodStart
+        );
 
         setCachedGuard(organizationId, snapshot);
 
@@ -545,11 +666,20 @@ export const makeBillingUsageFlusher = (deps: {
       return { droppedDelta, droppedEntries };
     };
 
+    const markSoftQuotaAlertSentInCache = (organizationId: string) => {
+      const cached = guardCache.get(organizationId);
+
+      if (cached !== undefined) {
+        cached.orgSoftQuotaAlertSent = true;
+      }
+    };
+
     const claimAndDispatchAlertForFlushedRow = (
       entry: PendingUsageDelta,
       row: {
         readonly alert80SentAt: Date | null;
         readonly alert100SentAt: Date | null;
+        readonly orgSoftQuotaAlertSentAt: Date | null;
         readonly otherSentCount: string | number;
         readonly sentCount: string | number;
       }
@@ -572,14 +702,14 @@ export const makeBillingUsageFlusher = (deps: {
         const combinedAllowance = monthlySendLimitFor(entry.limits);
         const nowDate = DateTime.toDateUtc(entry.latestNow);
 
-        let claimed: Option.Option<BillingUsageAlert> = Option.none();
+        let planAlert: Option.Option<BillingUsageAlert> = Option.none();
 
         if (perOrgAllowance === null) {
           if (
             row.alert100SentAt === null &&
             hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 100)
           ) {
-            claimed = yield* usageAlerts.claimAccountScopeAlert({
+            planAlert = yield* usageAlerts.claimAccountScopeAlert({
               accountRow: entry.accountRow,
               allowance: combinedAllowance,
               nowDate,
@@ -592,7 +722,7 @@ export const makeBillingUsageFlusher = (deps: {
             row.alert80SentAt === null &&
             hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 80)
           ) {
-            claimed = yield* usageAlerts.claimAccountScopeAlert({
+            planAlert = yield* usageAlerts.claimAccountScopeAlert({
               accountRow: entry.accountRow,
               allowance: combinedAllowance,
               nowDate,
@@ -603,7 +733,7 @@ export const makeBillingUsageFlusher = (deps: {
             });
           }
         } else {
-          claimed = yield* usageAlerts.claimAgencyUsageAlert({
+          planAlert = yield* usageAlerts.claimAgencyUsageAlert({
             account: entry.accountRow,
             alert100SentAt: row.alert100SentAt,
             alert80SentAt: row.alert80SentAt,
@@ -619,6 +749,37 @@ export const makeBillingUsageFlusher = (deps: {
             plan: entry.plan,
           });
         }
+
+        let softAlert: Option.Option<OrganizationSoftQuotaAlert> =
+          Option.none();
+
+        if (
+          row.orgSoftQuotaAlertSentAt === null &&
+          entry.monthlySoftSendQuota !== null &&
+          hasReachedSoftSendQuota(orgSentCount, entry.monthlySoftSendQuota)
+        ) {
+          softAlert = yield* usageAlerts.claimOrganizationSoftQuotaAlert({
+            accountRow: entry.accountRow,
+            hardSendQuota: entry.monthlyHardSendQuota,
+            nowDate,
+            organizationId: entry.organizationId,
+            organizationName: entry.organizationName,
+            orgSentCount,
+            periodStart: entry.periodStart,
+            softSendQuota: entry.monthlySoftSendQuota,
+          });
+
+          if (Option.isSome(softAlert)) {
+            markSoftQuotaAlertSentInCache(entry.organizationId);
+          }
+        }
+
+        const claimed = combineAlerts(
+          planAlert,
+          softAlert,
+          entry.plan,
+          entry.limits.status
+        );
 
         if (Option.isSome(claimed)) {
           yield* usageAlerts.dispatchClaimedAlertBestEffort(claimed.value);
@@ -717,6 +878,7 @@ export const makeBillingUsageFlusher = (deps: {
                     readonly alert100SentAt: Date | null;
                     readonly billingAccountId: string;
                     readonly organizationId: string;
+                    readonly orgSoftQuotaAlertSentAt: Date | null;
                     readonly otherSentCount: string | number;
                     readonly periodStart: Date;
                     readonly sentCount: string | number;
@@ -764,7 +926,8 @@ export const makeBillingUsageFlusher = (deps: {
                       period_start as "periodStart",
                       sent_count as "sentCount",
                       alert_80_sent_at as "alert80SentAt",
-                      alert_100_sent_at as "alert100SentAt"
+                      alert_100_sent_at as "alert100SentAt",
+                      org_soft_quota_alert_sent_at as "orgSoftQuotaAlertSentAt"
                   )
                   select
                     u."billingAccountId",
@@ -773,6 +936,7 @@ export const makeBillingUsageFlusher = (deps: {
                     u."sentCount",
                     u."alert80SentAt",
                     u."alert100SentAt",
+                    u."orgSoftQuotaAlertSentAt",
                     (
                       coalesce((
                         select sum(u2."sentCount")::bigint
@@ -999,6 +1163,8 @@ export const makeBillingUsageFlusher = (deps: {
           const [joined] = yield* db
             .select({
               account: billingAccounts,
+              monthlyHardSendQuota: organizations.monthlyHardSendQuota,
+              monthlySoftSendQuota: organizations.monthlySoftSendQuota,
               organizationName: organizations.name,
             })
             .from(organizations)
@@ -1016,7 +1182,13 @@ export const makeBillingUsageFlusher = (deps: {
             return null;
           }
 
-          const { account, organizationName } = joined;
+          const {
+            account,
+            monthlyHardSendQuota,
+            monthlySoftSendQuota,
+            organizationName,
+          } = joined;
+
           const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
           const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
 
@@ -1044,6 +1216,8 @@ export const makeBillingUsageFlusher = (deps: {
               delta,
               latestNow: now,
               limits,
+              monthlyHardSendQuota,
+              monthlySoftSendQuota,
               organizationId,
               organizationName,
               periodEnd: period.periodEnd,
@@ -1072,6 +1246,7 @@ export const makeBillingUsageFlusher = (deps: {
                   .execute<{
                     readonly alert80SentAt: Date | null;
                     readonly alert100SentAt: Date | null;
+                    readonly orgSoftQuotaAlertSentAt: Date | null;
                     readonly otherSentCount: string | number;
                     readonly sentCount: string | number;
                   }>(sql`
@@ -1097,12 +1272,14 @@ export const makeBillingUsageFlusher = (deps: {
                     returning
                       sent_count as "sentCount",
                       alert_80_sent_at as "alert80SentAt",
-                      alert_100_sent_at as "alert100SentAt"
+                      alert_100_sent_at as "alert100SentAt",
+                      org_soft_quota_alert_sent_at as "orgSoftQuotaAlertSentAt"
                   )
                   select
                     u."sentCount",
                     u."alert80SentAt",
                     u."alert100SentAt",
+                    u."orgSoftQuotaAlertSentAt",
                     coalesce((
                       select sum(other.sent_count)::bigint
                       from billing_usage_periods other
@@ -1147,6 +1324,8 @@ export const makeBillingUsageFlusher = (deps: {
                   combinedSentCount,
                   incremented,
                   limits,
+                  monthlyHardSendQuota,
+                  monthlySoftSendQuota,
                   nowDate,
                   organizationName,
                   orgSentCount,
@@ -1167,6 +1346,8 @@ export const makeBillingUsageFlusher = (deps: {
           combinedSentCount,
           incremented,
           limits,
+          monthlyHardSendQuota,
+          monthlySoftSendQuota,
           nowDate,
           organizationName,
           orgSentCount,
@@ -1177,19 +1358,14 @@ export const makeBillingUsageFlusher = (deps: {
         const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
         const combinedAllowance = monthlySendLimitFor(limits);
 
-        if (perOrgAllowance === null) {
-          if (
-            incremented.alert100SentAt !== null &&
-            incremented.alert80SentAt !== null
-          ) {
-            return Option.none<BillingUsageAlert>();
-          }
+        let planAlert: Option.Option<BillingUsageAlert> = Option.none();
 
+        if (perOrgAllowance === null) {
           if (
             incremented.alert100SentAt === null &&
             hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 100)
           ) {
-            return yield* usageAlerts.claimAccountScopeAlert({
+            planAlert = yield* usageAlerts.claimAccountScopeAlert({
               accountRow: account,
               allowance: combinedAllowance,
               nowDate,
@@ -1198,13 +1374,11 @@ export const makeBillingUsageFlusher = (deps: {
               sentCount: combinedSentCount,
               threshold: 100,
             });
-          }
-
-          if (
+          } else if (
             incremented.alert80SentAt === null &&
             hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 80)
           ) {
-            return yield* usageAlerts.claimAccountScopeAlert({
+            planAlert = yield* usageAlerts.claimAccountScopeAlert({
               accountRow: account,
               allowance: combinedAllowance,
               nowDate,
@@ -1214,25 +1388,49 @@ export const makeBillingUsageFlusher = (deps: {
               threshold: 80,
             });
           }
-
-          return Option.none<BillingUsageAlert>();
+        } else {
+          planAlert = yield* usageAlerts.claimAgencyUsageAlert({
+            account,
+            alert100SentAt: incremented.alert100SentAt,
+            alert80SentAt: incremented.alert80SentAt,
+            combinedAllowance,
+            combinedSentCount,
+            nowDate,
+            organizationId,
+            organizationName,
+            orgSentCount,
+            periodEnd: period.periodEnd,
+            periodStart: period.periodStart,
+            perOrgAllowance,
+            plan,
+          });
         }
 
-        return yield* usageAlerts.claimAgencyUsageAlert({
-          account,
-          alert100SentAt: incremented.alert100SentAt,
-          alert80SentAt: incremented.alert80SentAt,
-          combinedAllowance,
-          combinedSentCount,
-          nowDate,
-          organizationId,
-          organizationName,
-          orgSentCount,
-          periodEnd: period.periodEnd,
-          periodStart: period.periodStart,
-          perOrgAllowance,
-          plan,
-        });
+        let softAlert: Option.Option<OrganizationSoftQuotaAlert> =
+          Option.none();
+
+        if (
+          incremented.orgSoftQuotaAlertSentAt === null &&
+          monthlySoftSendQuota !== null &&
+          hasReachedSoftSendQuota(orgSentCount, monthlySoftSendQuota)
+        ) {
+          softAlert = yield* usageAlerts.claimOrganizationSoftQuotaAlert({
+            accountRow: account,
+            hardSendQuota: monthlyHardSendQuota,
+            nowDate,
+            organizationId,
+            organizationName,
+            orgSentCount,
+            periodStart: period.periodStart,
+            softSendQuota: monthlySoftSendQuota,
+          });
+
+          if (Option.isSome(softAlert)) {
+            markSoftQuotaAlertSentInCache(organizationId);
+          }
+        }
+
+        return combineAlerts(planAlert, softAlert, plan, limits.status);
       });
 
     const bufferPendingUsage = (
@@ -1379,6 +1577,8 @@ export const makeBillingUsageFlusher = (deps: {
             delta,
             latestNow: now,
             limits: snapshot.limits,
+            monthlyHardSendQuota: snapshot.monthlyHardSendQuota,
+            monthlySoftSendQuota: snapshot.monthlySoftSendQuota,
             organizationId,
             organizationName: snapshot.organizationName,
             periodEnd: snapshot.periodEnd,

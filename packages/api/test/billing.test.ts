@@ -2052,6 +2052,7 @@ layer(
       "POST /api/organizations/{organizationId}/billing/extend-trial",
       "POST /api/organizations/{organizationId}/billing/high-volume-verification-request",
       "POST /api/organizations/{organizationId}/billing/portal",
+      "PUT /api/organizations/{organizationId}/billing/organizations/{targetOrganizationId}/quota",
       "PUT /api/organizations/{organizationId}/billing/plan",
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preflight",
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preview",

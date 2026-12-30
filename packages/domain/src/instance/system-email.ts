@@ -103,6 +103,11 @@ export const billingUsageAlertEmailSubject = (
   return "Heads up: you've reached 80% of your Mailquilt send volume";
 };
 
+/** Subject line for the once-per-period per-Organization soft send quota alert email. */
+export const organizationSoftQuotaAlertEmailSubject = (
+  organizationName: string
+) => `${organizationName} reached its monthly soft send alert threshold`;
+
 /** The subject of a >10M/month high-volume verification decision email sent to Billing Account owners. */
 export const billingHighVolumeVerificationEmailSubject = (
   outcome: "approved" | "declined" | "revoked"
@@ -1294,6 +1299,108 @@ const usageUpgradeRecommendation = (
   }
 
   return "Add a +$150/mo (+10M emails/month) capacity block from Billing settings whenever you're ready.";
+};
+
+/**
+ * Renders the HTML and plain-text parts of the once-per-period per-Organization
+ * monthly soft send quota alert email sent to the hosted Billing Account owner.
+ * Reaching the soft threshold alerts the owner without blocking sends.
+ */
+export const organizationSoftQuotaAlertEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly billingUrl?: string | null | undefined;
+  readonly hardSendQuota: number | null;
+  readonly organizationName: string;
+  readonly sentCount: number;
+  readonly softSendQuota: number;
+}) => {
+  const subject = organizationSoftQuotaAlertEmailSubject(
+    input.organizationName
+  );
+
+  const trimmedUrl = input.billingUrl?.trim() ?? "";
+  const safeBillingHref = trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+  const sentLabel = input.sentCount.toLocaleString("en-US");
+  const softLabel = input.softSendQuota.toLocaleString("en-US");
+
+  const hardLabel =
+    input.hardSendQuota === null
+      ? null
+      : input.hardSendQuota.toLocaleString("en-US");
+
+  const heading = "Monthly soft send threshold reached";
+
+  const hardNote =
+    hardLabel === null
+      ? "No hard send cap is set for this organization, so it will keep drawing from your billing account's shared monthly pool."
+      : `Sending will continue until this organization reaches its monthly hard send cap of ${hardLabel} emails, which stops new sends for this organization without affecting sibling organizations.`;
+
+  const bodyText = `${input.organizationName} has sent ${sentLabel} emails in the current billing period, crossing its monthly soft alert threshold of ${softLabel} emails. Sending has not been blocked. ${hardNote}`;
+
+  const rows: DetailRow[] = [
+    {
+      emphasis: true,
+      label: "Organization",
+      value: input.organizationName,
+    },
+    {
+      label: "Sent this period",
+      value: `${sentLabel} emails`,
+    },
+    {
+      label: "Soft alert threshold",
+      value: `${softLabel} emails`,
+    },
+    {
+      label: "Hard send cap",
+      value: hardLabel === null ? "None (shared pool)" : `${hardLabel} emails`,
+    },
+  ];
+
+  const textLines = [
+    heading,
+    "",
+    bodyText,
+    "",
+    `Organization: ${input.organizationName}`,
+    `Sent this period: ${sentLabel} emails`,
+    `Soft alert threshold: ${softLabel} emails`,
+    `Hard send cap: ${hardLabel === null ? "None (shared pool)" : `${hardLabel} emails`}`,
+  ];
+
+  if (safeBillingHref !== null) {
+    textLines.push(
+      "",
+      "Review organizations health & quotas:",
+      "",
+      safeBillingHref
+    );
+  }
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(bodyText),
+      followUpSection:
+        safeBillingHref === null
+          ? undefined
+          : {
+              buttonLabel: "Open organizations health",
+              kind: "action",
+              url: safeBillingHref,
+            },
+      heading,
+      note: "This alert is sent once per billing period when an organization crosses its soft threshold. You can adjust or clear per-organization quotas anytime in Billing.",
+      preheader: `${input.organizationName} has sent ${sentLabel} of ${softLabel} monthly soft alert emails.`,
+      section: {
+        kind: "details",
+        rows,
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
 };
 
 /**

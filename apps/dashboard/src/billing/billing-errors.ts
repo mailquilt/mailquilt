@@ -26,6 +26,10 @@ export const planVolumeLimitMessage = (error: PlanVolumeLimitReached) => {
   const allowance = formatCount(error.allowance);
 
   if (error.scope === "organization") {
+    if (error.limit !== null && error.limit === error.allowance) {
+      return `This organization has reached its monthly hard send cap (${sent} of ${allowance} emails sent). New campaigns, automations, and transactional sends for this organization are paused until the billing account owner adjusts the cap in Billing or the next billing period begins.`;
+    }
+
     return `This organization has reached its monthly send cap (${sent} of ${allowance} emails sent). New campaigns are paused until the next billing period; transactional emails and active automations keep your 10% soft buffer.`;
   }
 
