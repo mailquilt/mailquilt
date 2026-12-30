@@ -503,12 +503,13 @@ printf '%s\\n' "$*" >> "${chownLogFile}"
 describe("official 1-click PaaS deployment templates", () => {
   const knownServerVars = new Set(discoverServerEnvVars());
 
-  it("keeps infra/paas/README.md indexed across all 5 PaaS targets", () => {
+  it("keeps infra/paas/README.md indexed across all 6 PaaS targets", () => {
     const readme = readFileSync(path.join(PAAS_ROOT, "README.md"), "utf-8");
 
     for (const platform of [
       "Coolify",
       "Dokploy",
+      "Openship",
       "Cloudron",
       "Railway",
       "PikaPods",

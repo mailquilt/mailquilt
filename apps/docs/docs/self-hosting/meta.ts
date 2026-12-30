@@ -8,6 +8,7 @@ export default defineMeta({
     "docker",
     "coolify",
     "dokploy",
+    "openship",
     "cloudron",
     "railway",
     "pikapods",
