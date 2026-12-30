@@ -36,6 +36,100 @@ Second, `campaigns.next_dispatch_batch` tracks a bounded sliding window. Startin
 
 On a 200,000-contact send, the queue holds 4 pending rows instead of 2,000. Smaller campaigns interleave right behind those 4 batches, and password resets on `send-transactional` bypass campaign queues altogether. Later releases doubled worker concurrency and widened the Scale lane to 12 batches (`CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE = 12`).
 
+<figure class="exhibit exhibit-map">
+  <div class="exhibit-card">
+    <div class="exhibit-head">
+      <b>Dispatch Lanes · Four pg-boss priority queues</b>
+      <span>ADR 0027 · Sliding window</span>
+    </div>
+    <div class="exhibit-map-stage">
+      <svg
+        role="img"
+        aria-label="Route map of Mailquilt's four pg-boss priority lanes: send-transactional runs on an express red lane bypassing bulk sends, send-automation runs on a dedicated blue lane, send-campaign-scale carries hosted Scale plans with a 12-batch window, and send-campaign caps Tenant A at 4 active batches (A1 through A4) so Tenant B (B1) interleaves immediately."
+        viewBox="0 0 760 354"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 224 44 H 604" stroke="#d4380f" stroke-width="10" />
+          <path d="M 224 106 H 604" stroke="#1d3fbf" stroke-width="9" />
+          <path d="M 224 168 H 604" stroke="#111113" stroke-width="9" />
+          <path d="M 224 234 H 604" stroke="#d8d6ce" stroke-width="10" />
+        </g>
+
+        <text x="16" y="40" font-family="Fragment Mono, monospace" font-size="13" font-weight="700" fill="#b82e0a">send-transactional</text>
+        <text x="16" y="57" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Resets, receipts, opt-in</text>
+
+        <text x="16" y="102" font-family="Fragment Mono, monospace" font-size="13" font-weight="700" fill="#1d3fbf">send-automation</text>
+        <text x="16" y="119" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Lifecycle flows &amp; waits</text>
+
+        <text x="16" y="164" font-family="Fragment Mono, monospace" font-size="13" font-weight="700" fill="#111113">send-campaign-scale</text>
+        <text x="16" y="181" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Hosted Scale tier</text>
+
+        <text x="16" y="230" font-family="Fragment Mono, monospace" font-size="13" font-weight="700" fill="#111113">send-campaign</text>
+        <text x="16" y="247" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Standard &amp; self-hosted</text>
+
+        <rect x="358" y="28" width="110" height="32" rx="16" fill="#ffffff" stroke="#d4380f" stroke-width="4" />
+        <text x="413" y="49" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="11.5" font-weight="700" fill="#b82e0a">EXPRESS</text>
+
+        <rect x="358" y="90" width="110" height="32" rx="16" fill="#ffffff" stroke="#1d3fbf" stroke-width="4" />
+        <text x="413" y="111" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="11.5" font-weight="700" fill="#1d3fbf">DEDICATED</text>
+
+        <rect x="332" y="152" width="162" height="32" rx="16" fill="#ffffff" stroke="#111113" stroke-width="4" />
+        <text x="413" y="173" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="11.5" font-weight="700" fill="#111113">12-BATCH WINDOW</text>
+
+        <g font-family="Fragment Mono, monospace" font-size="12" font-weight="700" text-anchor="middle">
+          <rect x="240" y="216" width="54" height="36" rx="10" fill="#111113" />
+          <text x="267" y="239" fill="#ffffff">A1</text>
+          <rect x="304" y="216" width="54" height="36" rx="10" fill="#111113" />
+          <text x="331" y="239" fill="#ffffff">A2</text>
+          <rect x="368" y="216" width="54" height="36" rx="10" fill="#111113" />
+          <text x="395" y="239" fill="#ffffff">A3</text>
+          <rect x="432" y="216" width="54" height="36" rx="10" fill="#111113" />
+          <text x="459" y="239" fill="#ffffff">A4</text>
+          <rect x="502" y="216" width="64" height="36" rx="10" fill="#e9b83b" stroke="#111113" stroke-width="3.5" />
+          <text x="534" y="239" fill="#111113">B1</text>
+        </g>
+
+        <circle cx="604" cy="44" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="624" y="40" font-family="Funnel Display, sans-serif" font-size="14.5" font-weight="700" fill="#b82e0a">Bypasses bulk</text>
+        <text x="624" y="57" font-family="Funnel Sans, sans-serif" font-size="12" fill="#55555d">8 workers (cap 4)</text>
+
+        <circle cx="604" cy="106" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="624" y="102" font-family="Funnel Display, sans-serif" font-size="14.5" font-weight="700" fill="#1d3fbf">Isolated lane</text>
+        <text x="624" y="119" font-family="Funnel Sans, sans-serif" font-size="12" fill="#55555d">8 workers (cap 4)</text>
+
+        <circle cx="604" cy="168" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="624" y="164" font-family="Funnel Display, sans-serif" font-size="14.5" font-weight="700" fill="#111113">Scale fast lane</text>
+        <text x="624" y="181" font-family="Funnel Sans, sans-serif" font-size="12" fill="#55555d">8 workers (cap 4)</text>
+
+        <circle cx="604" cy="234" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="624" y="230" font-family="Funnel Display, sans-serif" font-size="14.5" font-weight="700" fill="#111113">4-batch cap</text>
+        <text x="624" y="247" font-family="Funnel Sans, sans-serif" font-size="12" fill="#55555d">4 workers (cap 2)</text>
+
+        <g transform="translate(274 282) rotate(-1.5)">
+          <rect x="0" y="0" width="332" height="54" rx="8" fill="#ffffff" stroke="#d4380f" stroke-width="2.5" />
+          <text x="16" y="23" font-family="Funnel Display, sans-serif" font-size="14.5" font-weight="700" fill="#b82e0a">Refills 1 batch as each finishes</text>
+          <text x="16" y="42" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#44444c">4 queued rows for 200k sends — Tenant B never waits</text>
+          <path d="M 186 0 L 186 -26" stroke="#d4380f" stroke-dasharray="4 4" stroke-width="2.5" />
+        </g>
+      </svg>
+    </div>
+    <div class="exhibit-map-key">
+      <span><i style="background:#d4380f"></i>Transactional express</span>
+      <span><i style="background:#1d3fbf"></i>Automations</span>
+      <span><i style="background:#111113"></i>Bulk campaign lanes (Scale &amp; Tenant A)</span>
+      <span><i style="background:#e9b83b"></i>Tenant B interleaves</span>
+    </div>
+
+  </div>
+  <p class="exhibit-swipe">Swipe sideways to see the whole lane diagram.</p>
+  <figcaption>
+    Tenant A's 200,000-contact send holds only 4 active slots in
+    <code>send-campaign</code>, letting Tenant B interleave immediately while
+    transactional mail runs on its own dedicated lane.
+  </figcaption>
+</figure>
+
 `CampaignDispatchLaneResolver` routes `active` and `past_due` hosted Scale plans onto `send-campaign-scale` and leaves self-hosted installs on `send-campaign`. Pausing stops in-flight batches before their next email and halts refills; resuming scans remaining queued or claimed batches and refills the lane window; cancelling stops refills and leaves remaining recipients unsent.
 
 We also cached immutable list-only target IDs inside `CampaignsLive.claim` for active sending campaigns, removing two redundant database round-trips per recipient while keeping live SQL reloads for segment-targeted sends.

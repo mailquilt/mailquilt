@@ -1136,6 +1136,270 @@ const initBlogToc = (signal: AbortSignal) => {
   );
 };
 
+const CODE_LANGUAGE_LABELS = new Map<string, string>([
+  ["bash", "BASH"],
+  ["css", "CSS"],
+  ["dockerfile", "DOCKERFILE"],
+  ["env", "ENV"],
+  ["html", "HTML"],
+  ["http", "HTTP"],
+  ["javascript", "JS"],
+  ["js", "JS"],
+  ["json", "JSON"],
+  ["md", "MD"],
+  ["mdx", "MDX"],
+  ["plaintext", "TEXT"],
+  ["sh", "SHELL"],
+  ["shell", "SHELL"],
+  ["sql", "SQL"],
+  ["text", "TEXT"],
+  ["toml", "TOML"],
+  ["ts", "TS"],
+  ["tsx", "TSX"],
+  ["typescript", "TS"],
+  ["xml", "XML"],
+  ["yaml", "YAML"],
+  ["yml", "YAML"],
+]);
+
+const COPY_SVG_NS = "http://www.w3.org/2000/svg";
+
+const createCopyIcon = (copied: boolean) => {
+  const svg = document.createElementNS(COPY_SVG_NS, "svg");
+
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("viewBox", "0 0 16 16");
+
+  if (copied) {
+    const check = document.createElementNS(COPY_SVG_NS, "path");
+
+    check.setAttribute("d", "M3.25 8.5 6.5 11.75 12.75 4.5");
+    svg.append(check);
+
+    return svg;
+  }
+
+  const front = document.createElementNS(COPY_SVG_NS, "rect");
+
+  front.setAttribute("height", "9");
+  front.setAttribute("rx", "1.5");
+  front.setAttribute("width", "8");
+  front.setAttribute("x", "5.5");
+  front.setAttribute("y", "5");
+
+  const back = document.createElementNS(COPY_SVG_NS, "path");
+
+  back.setAttribute(
+    "d",
+    "M3.5 11H3a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 3 1h5.5A1.5 1.5 0 0 1 10 2.5V3"
+  );
+  svg.append(front, back);
+
+  return svg;
+};
+
+const setCopyButtonState = (
+  button: HTMLButtonElement,
+  state: "copied" | "error" | "idle",
+  liveRegion: HTMLElement | null
+) => {
+  if (state === "copied") {
+    button.dataset.copied = "true";
+    button.setAttribute("aria-label", "Copied code");
+  } else if (state === "error") {
+    button.dataset.copied = "error";
+    button.setAttribute("aria-label", "Copy failed");
+  } else {
+    button.dataset.copied = "false";
+    button.setAttribute("aria-label", "Copy code");
+  }
+
+  const label = document.createElement("span");
+
+  if (state === "copied") {
+    label.textContent = "Copied";
+  } else if (state === "error") {
+    label.textContent = "Copy failed";
+  } else {
+    label.textContent = "Copy";
+  }
+
+  button.replaceChildren(createCopyIcon(state === "copied"), label);
+
+  if (liveRegion) {
+    if (state === "copied") {
+      liveRegion.textContent = "Copied to clipboard";
+    } else if (state === "error") {
+      liveRegion.textContent = "Unable to copy code";
+    } else {
+      liveRegion.textContent = "";
+    }
+  }
+};
+
+const copyViaSelection = (text: string) => {
+  const area = document.createElement("textarea");
+
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  area.style.pointerEvents = "none";
+  document.body.append(area);
+  area.select();
+
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+  }
+};
+
+const copyTextToClipboard = async (text: string) => {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+
+      return true;
+    } catch {
+      return copyViaSelection(text);
+    }
+  }
+
+  return copyViaSelection(text);
+};
+
+const formatCodeLanguage = (raw: string | undefined) => {
+  const key = (raw ?? "").trim().toLowerCase();
+
+  return CODE_LANGUAGE_LABELS.get(key) ?? (key ? key.toUpperCase() : "CODE");
+};
+
+const ensureBlogCodeWrapper = (pre: HTMLPreElement) => {
+  const existing = pre.closest<HTMLElement>(".mq-codeblock");
+
+  if (existing) {
+    return {
+      button: existing.querySelector<HTMLButtonElement>(".mq-codeblock-copy"),
+      liveRegion: existing.querySelector<HTMLElement>(".mq-codeblock-live"),
+    };
+  }
+
+  const wrapper = document.createElement("div");
+
+  wrapper.className = "mq-codeblock";
+
+  const bar = document.createElement("div");
+
+  bar.className = "mq-codeblock-bar";
+
+  const lang = document.createElement("span");
+
+  lang.className = "mq-codeblock-lang";
+  lang.textContent = formatCodeLanguage(pre.dataset.language);
+
+  const liveRegion = document.createElement("span");
+
+  liveRegion.className = "sr-only mq-codeblock-live";
+  liveRegion.setAttribute("aria-live", "polite");
+
+  const button = document.createElement("button");
+
+  button.className = "mq-codeblock-copy";
+  button.type = "button";
+  setCopyButtonState(button, "idle", null);
+
+  bar.append(lang, liveRegion, button);
+  pre.before(wrapper);
+  wrapper.append(bar, pre);
+
+  return { button, liveRegion };
+};
+
+const initBlogCodeBlocks = (signal: AbortSignal) => {
+  const blocks = [...document.querySelectorAll<HTMLPreElement>(".prose pre")];
+
+  for (const pre of blocks) {
+    const { button, liveRegion } = ensureBlogCodeWrapper(pre);
+
+    if (!button) {
+      continue;
+    }
+
+    let resetTimer: number | undefined;
+
+    button.addEventListener(
+      "click",
+      async () => {
+        const text = (
+          pre.querySelector("code")?.textContent ??
+          pre.textContent ??
+          ""
+        ).replace(/\n$/u, "");
+
+        if (!text) {
+          return;
+        }
+
+        const ok = await copyTextToClipboard(text);
+
+        setCopyButtonState(button, ok ? "copied" : "error", liveRegion);
+
+        if (resetTimer !== undefined) {
+          window.clearTimeout(resetTimer);
+        }
+
+        resetTimer = window.setTimeout(() => {
+          setCopyButtonState(button, "idle", liveRegion);
+          resetTimer = undefined;
+        }, 1800);
+      },
+      { signal }
+    );
+
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (resetTimer !== undefined) {
+          window.clearTimeout(resetTimer);
+        }
+      },
+      { once: true }
+    );
+  }
+};
+
+const initBlogTables = () => {
+  const tables = [
+    ...document.querySelectorAll<HTMLTableElement>(".prose table"),
+  ];
+
+  for (const table of tables) {
+    if (table.closest(".mq-table-wrap")) {
+      continue;
+    }
+
+    const wrap = document.createElement("div");
+
+    wrap.className = "mq-table-wrap";
+    table.before(wrap);
+    wrap.append(table);
+
+    const hint = document.createElement("p");
+
+    hint.className = "exhibit-swipe";
+    hint.textContent = "Swipe sideways to read all columns.";
+    wrap.after(hint);
+  }
+};
+
 const initNotFoundRoute = () => {
   const pathEl = document.querySelector<HTMLElement>("[data-nf-path]");
 
@@ -1163,6 +1427,8 @@ export const initMarketingPage = () => {
   initAgencyMargin(signal);
   initBlogFilters(signal);
   initBlogToc(signal);
+  initBlogCodeBlocks(signal);
+  initBlogTables();
   initCompareFilters(signal);
   initCompareReceipt(signal);
   initNotFoundRoute();

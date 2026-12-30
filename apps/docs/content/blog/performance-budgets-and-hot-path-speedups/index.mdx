@@ -1,0 +1,242 @@
+---
+title: "Cutting Hot-Path Latency 100× With Nightly CI Budgets"
+description: "How a 20-PR audit pushed Mailquilt to 1,111 emails/sec and 10,849 click RPS, and how nightly CI budgets caught a 114× query-plan cliff."
+date: "2026-12-29"
+category: "Engineering"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 9
+stampCode: "PERF"
+stampColor: "red"
+airmail: true
+envelopeTo: "Engineers chasing predictable p95 latency"
+envelopeHeading: "100× hot-path speedups & CI budgets"
+ogImage: "/images/blog/og-performance-budgets-and-hot-path-speedups.png"
+---
+
+Most performance work decays within six weeks. Someone adds a helpful join inside an auth check, forgets an index on a new status column, or calls an async helper inside a per-recipient loop, and p95 latency quietly doubles before anyone notices.
+
+Across twenty pull requests in `v0.8.0` (`#676` through `#698`, `#721`) and a follow-up regression fix in PR `#997`, we rebuilt Mailquilt's sending, tracking, webhook, rate-limiting, and dashboard read paths — then locked those numbers behind deterministic PR query budgets and a nightly Docker benchmark guard that opens a bug issue whenever a regression lands on `main`.
+
+## Measured hot-path numbers after the overhaul
+
+Every number below comes from `scripts/bench/run.ts --check-budgets` run on a single-node Apple Silicon (`darwin/arm64`) host booting the compiled `apps/server/dist/main.mjs` against ephemeral PostgreSQL `18.7-alpine` and Mailpit containers, enforcing 23 deterministic and throughput assertions (the nightly 2-vCPU `ubuntu-24.04` runner runs the same harness against the lower regression ceilings shown in column 3):
+
+| Workload | Measured result | CI budget ceiling | What changed |
+| --- | --- | --- | --- |
+| Campaign send burst (`W2b`) | `1,111 emails/sec` | `>= 200 emails/s` + query cap | Streaming fiber pool (`25–50`), batch-leased `send_slots`, micro-batch claims, pre-compiled templates, sync `node:crypto` HMAC |
+| Noisy-neighbor transactional lag (`W3`) | `10.4 ms` p95 | Queue-isolation ceiling | Separate `pg-boss` queues, `LISTEN`/`NOTIFY`, per-org fair-share groups |
+| Open tracking burst (`W4a`, `/t/o`) | `10,745 RPS` · `0.02 q/req` | `<= 0.10 q/req` | 250 ms micro-batching + 3-statement CTE flush (`10 → 3` SQL statements) |
+| Click tracking burst (`W4b`, `/t/c`) | `10,849 RPS` · `0.02 q/req` | `<= 0.10 q/req` | Same 3-statement CTE flush; `0` synchronous DB queries on the HTTP request |
+| Contacts page on 50k unanalyzed rows (`W6`) | `3.23 ms` (`366.6 ms` before, **`114×`**) | `>= 150 RPS`, `<= 8 q/req` | `OFFSET 0` optimization fences + single-statement first-page CTE (`668–722 RPS`, `2.22–2.23 q/req`) |
+| Concurrent rate-limit burst (`W6`) | `1.72 ms` (`280.15 ms` before, **`163×`**) | Bound within `W6` RPS | Zero-delay in-flight single-key coalescing in `RateLimiterLive` |
+
+<figure class="exhibit">
+  <div class="exhibit-card">
+    <div class="exhibit-head">
+      <b>Form MQ-997 · Hot-path benchmark ledger</b>
+      <span>Single-node PostgreSQL 18.7</span>
+    </div>
+    <div class="exhibit-body exhibit-bench">
+      <div class="exhibit-bench-row">
+        <div class="exhibit-bench-top">
+          <div class="exhibit-bench-title">
+            GET /contacts (50k unanalyzed rows)
+            <small>OFFSET 0 optimization fences + single-statement first-page CTE</small>
+          </div>
+          <div class="exhibit-bench-stat">
+            <span class="exhibit-bench-num">3.23 ms</span>
+            <span class="exhibit-pill exhibit-pill-red">114× faster</span>
+          </div>
+        </div>
+        <div class="exhibit-bars">
+          <div class="exhibit-bar-line">
+            <span class="exhibit-bar-tag">Before</span>
+            <div class="exhibit-track">
+              <span class="exhibit-fill exhibit-fill-muted" style="width:100%"></span>
+            </div>
+            <span class="exhibit-bar-val">366.6 ms</span>
+          </div>
+          <div class="exhibit-bar-line">
+            <span class="exhibit-bar-tag exhibit-bar-tag-strong">After</span>
+            <div class="exhibit-track">
+              <span class="exhibit-fill exhibit-fill-red" style="width:1.6%"></span>
+            </div>
+            <span class="exhibit-bar-val exhibit-bar-val-strong">3.23 ms (668–722 RPS)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="exhibit-bench-row">
+        <div class="exhibit-bench-top">
+          <div class="exhibit-bench-title">
+            Concurrent rate-limit burst DB time
+            <small>Zero-delay in-flight single-key coalescing in RateLimiterLive</small>
+          </div>
+          <div class="exhibit-bench-stat">
+            <span class="exhibit-bench-num">1.72 ms</span>
+            <span class="exhibit-pill exhibit-pill-blue">163× cut</span>
+          </div>
+        </div>
+        <div class="exhibit-bars">
+          <div class="exhibit-bar-line">
+            <span class="exhibit-bar-tag">Before</span>
+            <div class="exhibit-track">
+              <span class="exhibit-fill exhibit-fill-muted" style="width:76%"></span>
+            </div>
+            <span class="exhibit-bar-val">280.15 ms</span>
+          </div>
+          <div class="exhibit-bar-line">
+            <span class="exhibit-bar-tag exhibit-bar-tag-strong">After</span>
+            <div class="exhibit-track">
+              <span class="exhibit-fill exhibit-fill-blue" style="width:1.2%"></span>
+            </div>
+            <span class="exhibit-bar-val exhibit-bar-val-strong">1.72 ms (fail-closed)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="exhibit-bench-row">
+        <div class="exhibit-bench-top">
+          <div class="exhibit-bench-title">
+            Click-tracking micro-batch flush (/t/c)
+            <small>2 ordered locks (contacts + recipients) + 1 data-modifying CTE</small>
+          </div>
+          <div class="exhibit-bench-stat">
+            <span class="exhibit-bench-num">3 SQL</span>
+            <span class="exhibit-pill exhibit-pill-ink">0.02 q/req</span>
+          </div>
+        </div>
+        <div class="exhibit-bars">
+          <div class="exhibit-bar-line">
+            <span class="exhibit-bar-tag">Before</span>
+            <div class="exhibit-track">
+              <span class="exhibit-fill exhibit-fill-muted" style="width:100%"></span>
+            </div>
+            <span class="exhibit-bar-val">10 statements / flush</span>
+          </div>
+          <div class="exhibit-bar-line">
+            <span class="exhibit-bar-tag exhibit-bar-tag-strong">After</span>
+            <div class="exhibit-track">
+              <span class="exhibit-fill exhibit-fill-ink" style="width:30%"></span>
+            </div>
+            <span class="exhibit-bar-val exhibit-bar-val-strong">3 statements · 10,849 RPS</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="exhibit-foot">
+      <span>{"scripts/bench/run.ts --check-budgets · PG 18.7 + Mailpit"}</span>
+      <span class="exhibit-seal">23 / 23 PASS</span>
+    </div>
+
+  </div>
+  <figcaption>
+    Single-node Apple Silicon (<code>darwin/arm64</code>) results from{" "}
+    <code>{"scripts/bench/run.ts --check-budgets"}</code> and PR #997 against
+    PostgreSQL 18.7-alpine.
+  </figcaption>
+</figure>
+
+## Turning per-email sends into micro-batched pipelines
+
+Before PR `#684`, campaign workers processed one recipient at a time: check `send_slots`, claim the recipient, re-parse template HTML/plain text, sign every tracking link with async Web Crypto `crypto.subtle`, send, update `campaign_recipients`, increment `campaign_totals`, and update `billing_usage_periods`. Every single email paid multiple sequential PostgreSQL round-trips and repeated CPU work.
+
+We restructured the entire sending loop without sacrificing ADR 0014 at-most-once delivery or ADR 0018 provider rate limits:
+
+1. **Pre-compiled templates & sync native crypto (`#684`, `#693`):** Campaign HTML and plain text compile once per batch instead of per recipient. Signed links and provider credentials moved from async Web Crypto `crypto.subtle` to synchronous `node:crypto` (`hkdfSync`, `createHmac`, `timingSafeEqual`), and `html-to-text` moved from per-call `convert()` to a hoisted `compile()`.
+2. **Batch-leased `send_slots` & streaming fiber pool (`#684`, `#694`):** Instead of hitting `send_slots` on every message, workers lease a slice of send tokens in one `UPSERT` and dispatch across a bounded concurrent fiber pool (`25–50` for HTTP providers, `4` for SMTP, `1` slow-start probe on batch 0).
+3. **One bulk outcome CTE & 500 ms coalesced hot-row counters (`#684`, `#697`):** `Campaigns.recordOutcomesBatch` writes `campaign_recipients`, `campaign_totals`, `contact_engagement`, and `campaigns` in a single bulk CTE. Hot counters (`billing_usage_periods` and `automation_step_counts`) coalesce in memory over a 500 ms window with `Semaphore`-serialized, `Effect.uninterruptible` LIFO shutdown drains so a `SIGTERM` never drops a count.
+4. **Provider connection efficiency (`#677`, `#680`, `#694`):** SMTP gained bounded IP-pinned connection pooling (preserving DNS SSRF checks on every socket), Amazon SES caches `MaxSendRate` and deduplicates STS `AssumeRole` calls, and Postmark uses `/email/batch`.
+5. **Zero-overhead burst endpoints (`#682`, `#683`, `#693`):** Open and click tracking (`/t/o`, `/t/c`) buffer into 250 ms micro-batches (`0` DB statements on the HTTP request itself), webhook feedback batches writes via `jsonb_to_recordset`, dashboard bundles and `/api/openapi.json` precompress to `.br`/`.gz` at build time, and burst routes skip noisy per-request OTLP spans.
+
+## Postgres at scale: zero-downtime indexes, `unnest()`, and capped counts
+
+Database bottlenecks show up unevenly: an endpoint that feels instant with 500 contacts stalls at 50,000. Across `#681`, `#686`, `#687`, `#696`, and `#698`, we tackled every query that scales with table size:
+
+- **`CREATE INDEX CONCURRENTLY` migrations (`#696`):** Added `-- mailquilt:no-transaction` migration support so tenant-scoped `btree_gin`, partial, and trigram indexes build without blocking writes during rolling upgrades, paired with hot-table `fillfactor` and autovacuum tuning.
+- **2–3× faster bulk imports & streaming ZIPs (`#686`, `#696`):** Staged CSV and ZIP imports now stream entries instead of buffering whole archives, upsert contacts with `unnest()` + `IS DISTINCT FROM` to skip no-op row churn, and chunk campaigns over `20,000` recipients into background `preparing` batches (covered in [v0.8 horizontal scaling](/blog/v0-8-horizontal-scaling-local-storage)).
+- **Capped pagination totals (`#686`, `#687`, `#698`):** Large list endpoints cap `COUNT(*)` at `PAGE_TOTAL_CAP` (`totalCapped: true`) and sidebar counts consolidate into a single `GET /api/organizations/:organizationId/sidebar-counts` call capped at `10,000`, removing full-table count scans on every dashboard navigation.
+- **Bounded retention pruning (`#696`):** Background maintenance prunes terminal `campaign_recipients`, raw link clicks, old automation runs, and skipped import rows while keeping permanent aggregate totals intact.
+
+## The three-layer performance regression guard
+
+Optimization without enforcement is temporary. PR `#721` put three distinct gates in front of every commit and release:
+
+<figure class="exhibit">
+  <div class="exhibit-card">
+    <div class="exhibit-head exhibit-head-ink">
+      <b>Form MQ-721 · Three-gate regression guard</b>
+      <span>Every PR → Nightly main</span>
+    </div>
+    <div class="exhibit-gates">
+      <div class="exhibit-gate">
+        <div class="exhibit-gate-top">
+          <span class="exhibit-gate-num">01</span>
+          <span class="exhibit-gate-when">Every PR</span>
+        </div>
+        <h3>Static lint bans</h3>
+        <ul>
+          <li>Blocks <code>crypto.subtle</code> on core hot paths</li>
+          <li>Blocks raw <code>html-to-text</code> <code>convert()</code></li>
+          <li>Runs in <code>oxlint.config.mts</code> before boot</li>
+        </ul>
+        <div class="exhibit-gate-foot">0% flake · &lt; 2s</div>
+      </div>
+
+      <div class="exhibit-gate exhibit-gate-blue">
+        <div class="exhibit-gate-top">
+          <span class="exhibit-gate-num">02</span>
+          <span class="exhibit-gate-when">Every PR</span>
+        </div>
+        <h3>Deterministic budgets</h3>
+        <ul>
+          <li><code>pg_stat_statements</code> exact SQL query caps</li>
+          <li><code>public-pages.css &lt;= 32 KiB</code> ceiling</li>
+          <li>Precompressed <code>.br</code> / <code>.gz</code> sidecars</li>
+        </ul>
+        <div class="exhibit-gate-foot">0% flake · verify:pr</div>
+      </div>
+
+      <div class="exhibit-gate exhibit-gate-red">
+        <div class="exhibit-gate-top">
+          <span class="exhibit-gate-num">03</span>
+          <span class="exhibit-gate-when">Nightly 03:17 UTC</span>
+        </div>
+        <h3>Docker perf guard</h3>
+        <ul>
+          <li>Boots real PG 18.7 + Mailpit containers</li>
+          <li>Asserts 23 throughput &amp; latency budgets</li>
+          <li>Auto-opens a GitHub bug issue on failure</li>
+        </ul>
+        <div class="exhibit-gate-foot">perf-guard.yml</div>
+      </div>
+    </div>
+
+  </div>
+  <figcaption>
+    Fast deterministic checks block every pull request with zero timing flake,
+    while the nightly Docker benchmark catches planner cliffs and throughput
+    regressions automatically.
+  </figcaption>
+</figure>
+
+- **Layer 1 (static lint rules in `oxlint.config.mts`):** Bans `crypto.subtle` on backend core hot paths and raw `html-to-text` `convert()` before code even runs.
+- **Layer 2 (0%-flake PR budgets):** `scripts/check-budgets.ts` gates `public-pages.css` (`<= 32 KiB`), dashboard `modulepreload` links (`<= 28`), `.br`/`.gz` precompressed sidecars on every `.js`/`.css` asset over 4 KiB, and the compiled server bundle size. Alongside it, `packages/api/test/query-budgets.test.ts` resets `pg_stat_statements` against real Postgres and enforces exact SQL statement ceilings across `GET /contacts`, `GET /lists`, `GET /sidebar-counts`, `GET /t/c`, transactional send + delivery, and a 100-event SMTP webhook batch.
+- **Layer 3 (nightly `.github/workflows/perf-guard.yml`):** Runs `scripts/bench/run.ts --check-budgets` at `03:17 UTC` daily (and on any PR labeled `perf-bench`), uploading `bench-report.json` and automatically opening or updating a GitHub issue on failure.
+
+## Proof the guard works: catching Issue #996
+
+Five days after `perf-guard.yml` shipped, the nightly run failed three budgets on `main` and automatically filed Issue `#996`:
+
+- `W4b /t/c` climbed to `0.12` DB queries/req (budget: `<= 0.10`) because a 10-statement micro-batch click flush split across two ticks.
+- `W6a` signed-in `GET /contacts` fell to `119.61 RPS` and `W6b` API-key `GET /contacts` fell to `141.92 RPS` (budget: `>= 150 RPS`).
+
+Instead of loosening a single budget, PR `#997` traced all three failures to root cause with zero database migrations:
+
+1. **Tracking CTE collapse (`10 → 3` SQL statements):** `packages/db/src/repositories/tracking.ts` now takes two ordered locks (`lockContactsForKeyShare` on `contacts` plus a PK-ordered `SELECT ... FOR NO KEY UPDATE` on `campaign_recipients`) and executes one data-modifying CTE across `delivery_events`, recipient flags, link deduplication, `campaign_totals`, `isp_totals`, and `contact_engagement`. Both `/t/o` and `/t/c` dropped to **`0.02` DB queries/req** at **`10,745`–`10,849 RPS`**.
+2. **`OFFSET 0` optimization fences (`366.6 ms → 3.23 ms`):** After a 50k-row bulk import before autovacuum ran `ANALYZE`, PostgreSQL picked a generic plan that scanned child tables for `subscriptions`, `contact_tags`, and `contact_field_values`. Adding `OFFSET 0` fences and a single-statement `loadFirstContactsPage` CTE made the unanalyzed 50k query **`114×` faster** (`668`–`722 RPS`, `2.22–2.23 q/req`).
+3. **In-flight rate-limit coalescing (`280.15 ms → 1.72 ms`):** Under concurrent bursts against one key, Postgres serialized every `rate_limits` upsert on WAL locks. Zero-delay in-flight single-key coalescing in `packages/db/src/repositories/rate-limiter.ts` batches concurrent increments into one atomic `count + delta` upsert inside `Effect.uninterruptibleMask` with hard memory caps (`10,000` buckets, `4,096` waiters), cutting DB time **`163×`** while preserving strict fail-closed semantics.
+
+Every regression fix was locked back into `packages/api/test/query-budgets.test.ts` (tightening `GET /contacts <= 4` and `GET /t/c <= 5` statements) so those three paths stay fast permanently. You can inspect the benchmark harness directly in [`scripts/bench/run.ts`](https://github.com/mailquilt/mailquilt/blob/main/scripts/bench/run.ts) or explore the single-node and multi-replica deployment architecture on [/self-host](/self-host) and in the [Scaling docs](/docs/self-hosting/scaling).

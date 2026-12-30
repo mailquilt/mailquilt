@@ -2,9 +2,6 @@
 import type { AstroComponentFactory } from "astro/runtime/server/index.js";
 import data from "blume:data";
 
-import BlogLink from "../../src/components/blog-link.astro";
-import MarketingLayout from "../../src/components/marketing-layout.astro";
-import Postmark from "../../src/components/postmark.astro";
 import {
   formatPostmarkDate,
   parseBlogFrontmatter,
@@ -12,14 +9,17 @@ import {
   slugFromBlogPath,
   sortBlogPosts,
   stampPalette,
-} from "../../src/blog/posts.ts";
+} from "../blog/posts.ts";
 import type {
   BlogFrontmatter,
   BlogPostHeading,
   RawBlogFrontmatter,
-} from "../../src/blog/posts.ts";
-import { SITE_URL } from "../../src/facts.ts";
-import { buildBlogPostingJsonLd } from "../../src/schema.ts";
+} from "../blog/posts.ts";
+import { SITE_URL } from "../facts.ts";
+import { buildBlogPostingJsonLd } from "../schema.ts";
+import BlogLink from "./blog-link.astro";
+import MarketingLayout from "./marketing-layout.astro";
+import Postmark from "./postmark.astro";
 
 interface MdxModule {
   default: AstroComponentFactory;
@@ -35,45 +35,42 @@ interface StaticPostItem {
   slug: string;
 }
 
-export const getStaticPaths = () => {
-  const modules = import.meta.glob<MdxModule>(
-    "../../content/blog/*/index.{md,mdx}",
-    { eager: true }
-  );
-
-  const allPosts: StaticPostItem[] = sortBlogPosts(
-    Object.entries(modules)
-      .map(([filePath, mod]) => {
-        const slug = slugFromBlogPath(filePath);
-        const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
-
-        return {
-          Content: mod.default,
-          frontmatter,
-          headings: mod.getHeadings?.() ?? [],
-          href: `/blog/${slug}`,
-          slug,
-        };
-      })
-      .filter((post) => !post.frontmatter.draft)
-  );
-
-  return allPosts.map((post) => ({
-    params: { slug: post.slug },
-    props: {
-      post,
-      related: selectRelatedBlogPosts(allPosts, post.slug, 3),
-    },
-  }));
-}
-
 interface Props {
-  post: StaticPostItem;
-  related: StaticPostItem[];
+  slug: string;
 }
 
-const { post, related } = Astro.props;
-const { Content, frontmatter, headings, href, slug } = post;
+const { slug } = Astro.props;
+
+const modules = import.meta.glob<MdxModule>(
+  "../../content/blog/*/index.{md,mdx}",
+  { eager: true }
+);
+
+const allPosts: StaticPostItem[] = sortBlogPosts(
+  Object.entries(modules)
+    .map(([filePath, mod]) => {
+      const itemSlug = slugFromBlogPath(filePath);
+      const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, itemSlug);
+
+      return {
+        Content: mod.default,
+        frontmatter,
+        headings: mod.getHeadings?.() ?? [],
+        href: `/blog/${itemSlug}`,
+        slug: itemSlug,
+      };
+    })
+    .filter((item) => !item.frontmatter.draft)
+);
+
+const post = allPosts.find((item) => item.slug === slug);
+
+if (!post) {
+  throw new Error(`Unknown or draft blog post slug: "${slug}".`);
+}
+
+const related = selectRelatedBlogPosts(allPosts, post.slug, 3);
+const { Content, frontmatter, headings, href } = post;
 const pm = formatPostmarkDate(frontmatter.date);
 const tocHeadings = headings.filter((heading) => heading.depth === 2);
 const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");

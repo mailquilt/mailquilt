@@ -27,6 +27,86 @@ We benchmarked Mailquilt `v0.4.0` inside Linux cgroup-limited 1-vCPU containers 
 | Bun 1.5 JIT (`runtime-jit`) | `~248 MB` | `~100 MB` / `~270–300 MB` | `~2x–2.5x` vs Node 24 |
 | Bun 1.5 AOT (`runtime-aot`) | `~165 MB` | `~37 MB` / `~69–80 MB` | `~2.5x–3.3x` (`1,335 req/s`, `~209 ms` warm boot) |
 
+<figure class="exhibit">
+  <div class="exhibit-card">
+    <div class="exhibit-head">
+      <b>ADR 0029 · 1-vCPU cgroup spec card</b>
+      <span>{"--cpus=1 · 256 MB zero-swap"}</span>
+    </div>
+    <div class="exhibit-body exhibit-spec-bars">
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Node.js 24
+          <small>v0.4.0 baseline</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:30.4%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          406 req/s
+          <small>1.0×</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Bun 1.5 JIT
+          <small>runtime-jit (latest)</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-blue" style="width:68%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          {"~2×–2.5×"}
+          <small>default image</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Bun 1.5 AOT
+          <small>runtime-aot (opt-in)</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-red" style="width:100%"></span>
+        </div>
+        <div class="exhibit-spec-val exhibit-spec-val-red">
+          1,335 req/s
+          <small>{"~2.5×–3.3×"}</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="exhibit-split">
+      <div class="exhibit-split-col">
+        <div class="exhibit-split-k">Bun 1.5 JIT · Default</div>
+        <div class="exhibit-split-big">
+          {"~100 MB"}
+          <small>idle RSS</small>
+        </div>
+        <div class="exhibit-split-meta">
+          {"Peak ~270–300 MB · ~248 MB image · Standard JS stack traces"}
+        </div>
+      </div>
+      <div class="exhibit-split-col">
+        <div class="exhibit-split-k">Bun 1.5 AOT · Opt-in</div>
+        <div class="exhibit-split-big">
+          {"~37 MB"}
+          <small>idle RSS</small>
+        </div>
+        <div class="exhibit-split-meta">
+          {"Peak ~69–80 MB · ~165 MB image · ~209 ms warm boot · 0 soak errors"}
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <figcaption>
+    1-vCPU Linux cgroup throughput and memory footprint recorded in ADR 0029
+    under a hard 256 MB zero-swap cap.
+  </figcaption>
+</figure>
+
 The default JIT image publishes under `latest`, `0.5.0`, and `0.5` on `oven/bun:1.5.0-alpine`; the opt-in AOT binary publishes under `latest-aot`, `0.5.0-aot`, and `0.5-aot` on `alpine:3.21`.
 
 Under a 300,000-request soak test on 1 vCPU with a hard `256 MB` zero-swap cap, the AOT binary completed with `0` errors, flat cgroup memory between `64.8 MB` and `68.9 MB`, `1.1 MB` peak drift, and a `133 ms` `SIGTERM` shutdown. It also passed the full Playwright E2E suite.

@@ -557,4 +557,61 @@ describe("marketing DOM widgets", () => {
       preset1Pressed: "true",
     });
   });
+
+  it("adds language header and copy button to blog prose code blocks idempotently", () => {
+    document.body.innerHTML = `
+      <article class="prose">
+        <pre class="astro-code" data-language="bash"><code>bun install\nbun lint\n</code></pre>
+        <pre class="astro-code" data-language="typescript"><code>const ok = true;\n</code></pre>
+      </article>
+    `;
+
+    initMarketingPage();
+    initMarketingPage();
+
+    const wrappers = document.querySelectorAll(".mq-codeblock");
+
+    const langs = [...document.querySelectorAll(".mq-codeblock-lang")].map(
+      (el) => el.textContent
+    );
+
+    const buttons = [
+      ...document.querySelectorAll<HTMLButtonElement>(".mq-codeblock-copy"),
+    ];
+
+    expect({
+      ariaLabels: buttons.map((btn) => btn.getAttribute("aria-label")),
+      buttonTexts: buttons.map((btn) => btn.textContent),
+      copiedStates: buttons.map((btn) => btn.dataset.copied),
+      langs,
+      liveRegions: document.querySelectorAll(".mq-codeblock-live").length,
+      wrapperCount: wrappers.length,
+    }).toStrictEqual({
+      ariaLabels: ["Copy code", "Copy code"],
+      buttonTexts: ["Copy", "Copy"],
+      copiedStates: ["false", "false"],
+      langs: ["BASH", "TS"],
+      liveRegions: 2,
+      wrapperCount: 2,
+    });
+  });
+
+  it("wraps blog prose tables in scroll frames with swipe hint idempotently", () => {
+    document.body.innerHTML = `
+      <article class="prose">
+        <table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>
+      </article>
+    `;
+
+    initMarketingPage();
+    initMarketingPage();
+
+    expect({
+      hints: document.querySelectorAll(".exhibit-swipe").length,
+      wrappers: document.querySelectorAll(".mq-table-wrap").length,
+    }).toStrictEqual({
+      hints: 1,
+      wrappers: 1,
+    });
+  });
 });
