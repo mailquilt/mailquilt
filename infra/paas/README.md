@@ -4,7 +4,7 @@ Maintained deployment templates for running Mailquilt (`ghcr.io/mailquilt/mailqu
 
 Every template follows Mailquilt's single-node architecture ([ADR 0022](../../docs/adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0031](../../docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)):
 
-- **Container image:** `ghcr.io/mailquilt/mailquilt` (Bun 1.5 JIT by default; pin a release tag such as `0.10.0` or `0.10.0-aot` for low-RAM containers)
+- **Container image:** `ghcr.io/mailquilt/mailquilt` (Bun 1.5 JIT by default; pin a release tag such as `0.11.0` or `0.11.0-aot` for low-RAM containers)
 - **Database:** PostgreSQL 18 with automatic boot migrations behind a Postgres advisory lock (no separate migration job or Redis required)
 - **Image storage:** Persistent local disk volume at `/var/lib/mailquilt/storage` (or `/app/data/storage` via `STORAGE_LOCAL_DIR` on Cloudron), with optional S3/R2 override via `S3_*`
 - **Health check:** `GET /health` on port `3000`

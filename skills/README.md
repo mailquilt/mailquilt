@@ -29,7 +29,7 @@ cp skills/mailquilt-sdk/SKILL.md .agents/skills/mailquilt-sdk/SKILL.md
 
 | Skill | Directory | When to use |
 | --- | --- | --- |
-| `mailquilt-api` | `skills/mailquilt-api/SKILL.md` | Calling Mailquilt's 126 bearer-authenticated OpenAPI 3.1 HTTP endpoints across 16 tags, binary CSV/image uploads, 0-day body redaction, deliverability guardrails, and HMAC-SHA256 webhook verification. |
+| `mailquilt-api` | `skills/mailquilt-api/SKILL.md` | Calling Mailquilt's 129 bearer-authenticated OpenAPI 3.1 HTTP endpoints across 16 tags, binary CSV/image uploads, 0-day body redaction, deliverability guardrails, and HMAC-SHA256 webhook verification. |
 | `mailquilt-sdk` | `skills/mailquilt-sdk/SKILL.md` | Writing TypeScript or JavaScript integrations using the MIT-licensed `@mailquilt/sdk`, binary uploads, `paginateCursor`, `MailquiltApiError` `_tag` helpers (`isTag`, `hasErrorTag`), and `verifyWebhookSignature`. |
 | `mailquilt-cli` | `skills/mailquilt-cli/SKILL.md` | Running `mailquilt` CLI workflows for GitOps Template pull/push across `visual`, `mjml`, `html`, and `markdown` formats with `--dry-run`, `expectedRevision` / exit code `3`, local webhook forwarding, and `agent-context`. |
 | `mailquilt-mcp` | `skills/mailquilt-mcp/SKILL.md` | Connecting coding agents to `/mcp` over OAuth 2.1 CIMD, calling all 9 composite tools under `mcp:read` default, drafting content, and following non-bypassable human approval gates (`/settings?tab=mcp-approvals&approvalId=mpa_…`). |

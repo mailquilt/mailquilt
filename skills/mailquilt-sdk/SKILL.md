@@ -1,6 +1,6 @@
 ---
 name: mailquilt-sdk
-description: Use when building TypeScript or JavaScript integrations with the MIT-licensed @mailquilt/sdk, including client setup, all 126 bearerAuth operations across 16 namespaces, binary CSV/image uploads, idempotent retries, sandbox and 0-day redaction, paginateCursor, MailquiltApiError _tag helpers, and verifyWebhookSignature.
+description: Use when building TypeScript or JavaScript integrations with the MIT-licensed @mailquilt/sdk, including client setup, all 129 bearerAuth operations across 16 namespaces, binary CSV/image uploads, idempotent retries, sandbox and 0-day redaction, paginateCursor, MailquiltApiError _tag helpers, and verifyWebhookSignature.
 ---
 
 # Mailquilt TypeScript SDK (`@mailquilt/sdk`)
@@ -32,9 +32,9 @@ const mailquilt = createMailquiltClient({
 - `baseUrl` must be `http://` or `https://` with no embedded credentials, query parameters, or fragments.
 - Setting `organizationId` binds a default Organization for all tenant-scoped operations; pass `{ organizationId: "org_..." }` on any call to override it.
 
-## Scoped Resource Namespaces (16 Tags, 126 `bearerAuth` Operations)
+## Scoped Resource Namespaces (16 Tags, 129 `bearerAuth` Operations)
 
-`@mailquilt/sdk` intentionally generates only the **126 bearer-authenticated operations across 16 namespaces** that accept API keys (cookie-only browser admin routes are excluded):
+`@mailquilt/sdk` intentionally generates only the **129 bearer-authenticated operations across 16 namespaces** that accept API keys (cookie-only browser admin routes are excluded):
 
 - Audience: `contacts`, `lists`, `segments`, `tags`, `contactFields`, `contactImports`, `suppressions`, `events`
 - Authoring & Sending: `templates`, `contentBlocks`, `images`, `campaigns`, `automations`, `transactional`
