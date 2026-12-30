@@ -535,10 +535,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      # Reads bun.lock, so it needs no install. All 32 active reviewed
+      # Reads bun.lock, so it needs no install. All 52 active reviewed
       # test/docs/client-only/unreachable advisories are ignored explicitly until
       # upstream parents bump majors:
-      # - tar@7 (@mapbox/node-pre-gyp -> @vercel/nft -> @astrojs/vercel -> blume, apps/docs build-only): 22 advisories
+      # - tar@7 (@mapbox/node-pre-gyp -> @vercel/nft -> @astrojs/vercel -> blume, apps/docs build-only): 33 advisories
+      # - minimatch@11 (filelist -> jake -> ejs -> epub-gen-memory -> blume, apps/docs build-only): GHSA-p9q2-3w37-w9wr
+      # - html-minifier-terser@7 (mjml-browser, apps/dashboard client-only; server re-sanitizes all HTML via @repo/domain/shared/html-scan.ts): 8 advisories
       # - css-what@6/7 (cheerio-select/css-select -> cheerio [dashboard client-only] & epub-gen-memory -> blume / svgo -> astro [apps/docs build-only]):
       #   GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
       # - parse5@7 (cheerio, dashboard client-only): GHSA-wp8c-jm64-5g84
@@ -570,6 +572,26 @@ jobs:
             --ignore=GHSA-rgjp-p5j7-w36x \
             --ignore=GHSA-wpwg-r92p-fjjh \
             --ignore=GHSA-xm6h-2993-3ch9 \
+            --ignore=GHSA-9pfw-68pj-348w \
+            --ignore=GHSA-hjrx-998g-jwmr \
+            --ignore=GHSA-2h56-6pjq-xv8m \
+            --ignore=GHSA-5vw7-xqq4-x9hg \
+            --ignore=GHSA-p4w4-63wp-74wq \
+            --ignore=GHSA-5mp5-f8vr-fwgg \
+            --ignore=GHSA-qm2x-gh7j-rqqf \
+            --ignore=GHSA-8282-h5g3-523j \
+            --ignore=GHSA-844h-fxvq-x544 \
+            --ignore=GHSA-fv35-hr65-fh5c \
+            --ignore=GHSA-q375-c72j-q2hj \
+            --ignore=GHSA-p9q2-3w37-w9wr \
+            --ignore=GHSA-rhj3-8v7v-9x9v \
+            --ignore=GHSA-8hjf-fpv2-qp3w \
+            --ignore=GHSA-64vc-xmc6-68xc \
+            --ignore=GHSA-w94h-pxwq-2r67 \
+            --ignore=GHSA-8qm5-hj8f-2jcg \
+            --ignore=GHSA-fqqw-8w82-9whr \
+            --ignore=GHSA-xj2w-hgmw-33h3 \
+            --ignore=GHSA-xwg2-h89f-j6f4 \
             --ignore=GHSA-2xp8-p559-r942 \
             --ignore=GHSA-4x64-245j-54h4 \
             --ignore=GHSA-9j36-46c5-8qff \

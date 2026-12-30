@@ -66,7 +66,7 @@ Here is a verified request and response against the OpenAPI contract (using `tra
 
 ```bash
 curl -X POST "https://api.mailquilt.example/api/organizations/org_01h455vb4pex5vsknk084sn02q/transactional/send" \
-  -H "Authorization: Bearer mq_live_your_key" \
+  -H "Authorization: Bearer $MQ_API_KEY" \
   -H "Idempotency-Key: reset-user-8421-20261219" \
   -H "Content-Type: application/json" \
   -d '{

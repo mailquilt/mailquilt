@@ -6,3 +6,6 @@ d1d1e28616d5b4a7acb61f1704efef8f94320079:.agents/skills/playwright-best-practice
 # A made-up DKIM public key fragment in Sending Domain tests (#31); the constants were renamed after.
 79a9db6a69fa7dccc4fea133227b5a31a7805fa7:packages/core/src/sending-domain-check.test.ts:generic-api-key:16
 79a9db6a69fa7dccc4fea133227b5a31a7805fa7:packages/api/test/ready-sending-domain.ts:generic-api-key:12
+
+# Placeholder API key string ("mq_live_your_key") in the v0.3 blog curl example (replaced with $MQ_API_KEY in follow-up commit).
+3dfba9e2f56767987439751d199305bad31dc3b1:apps/docs/content/blog/v0-3-visual-automations-transactional-api-webhooks/index.mdx:curl-auth-header:68
