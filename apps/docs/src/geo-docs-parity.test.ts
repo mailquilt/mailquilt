@@ -574,4 +574,81 @@ describe("GEO and machine-readable markdown parity", () => {
       ],
     });
   });
+
+  it("includes every blog post and compare route in dist/sitemap.xml, emits dist/blog/rss.xml, and caches assets in dist/_headers when built", () => {
+    const sitemapPath = nodePath.resolve(DIST_DIR, "sitemap.xml");
+    const headersPath = nodePath.resolve(DIST_DIR, "_headers");
+    const rssPath = nodePath.resolve(DIST_DIR, "blog/rss.xml");
+    const blogDir = nodePath.resolve(DOCS_ROOT, "content/blog");
+
+    const blogSlugs = existsSync(blogDir)
+      ? readdirSync(blogDir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+      : [];
+
+    const missingSitemapUrls: string[] = [];
+
+    if (existsSync(sitemapPath)) {
+      const sitemap = readFileSync(sitemapPath, "utf-8");
+
+      for (const slug of blogSlugs) {
+        const loc = `<loc>${SITE_URL}/blog/${slug}</loc>`;
+
+        if (!sitemap.includes(loc)) {
+          missingSitemapUrls.push(loc);
+        }
+      }
+
+      for (const tool of COMPARE_TOOLS) {
+        const loc = `<loc>${SITE_URL}/compare/${tool.slug}</loc>`;
+
+        if (!sitemap.includes(loc)) {
+          missingSitemapUrls.push(loc);
+        }
+      }
+    }
+
+    const missingRssLinks: string[] = [];
+
+    if (existsSync(rssPath)) {
+      const rss = readFileSync(rssPath, "utf-8");
+
+      for (const slug of blogSlugs) {
+        const link = `<link>${SITE_URL}/blog/${slug}</link>`;
+
+        if (!rss.includes(link)) {
+          missingRssLinks.push(link);
+        }
+      }
+    }
+
+    const missingHeaderTokens: string[] = [];
+
+    if (existsSync(headersPath)) {
+      const headers = readFileSync(headersPath, "utf-8");
+
+      for (const token of [
+        "/fonts/*",
+        "max-age=31536000, immutable",
+        "/_astro/*",
+        "/images/*",
+        "/og/*",
+      ]) {
+        if (!headers.includes(token)) {
+          missingHeaderTokens.push(token);
+        }
+      }
+    }
+
+    expect({
+      missingHeaderTokens,
+      missingRssLinks,
+      missingSitemapUrls,
+    }).toStrictEqual({
+      missingHeaderTokens: [],
+      missingRssLinks: [],
+      missingSitemapUrls: [],
+    });
+  });
 });

@@ -15,6 +15,7 @@ import type { RawBlogFrontmatter } from "./posts.ts";
 
 const DOCS_ROOT = path.resolve(import.meta.dirname, "../..");
 const BLOG_CONTENT_DIR = path.resolve(DOCS_ROOT, "content/blog");
+const BLOG_PAGES_DIR = path.resolve(DOCS_ROOT, "pages/blog");
 const PUBLIC_DIR = path.resolve(DOCS_ROOT, "public");
 
 const FRONTMATTER_BLOCK_RE =
@@ -286,14 +287,21 @@ describe("code-first blog loader helpers", () => {
 
       if (post) {
         parsedPosts.push(post);
+
+        if (
+          !post.frontmatter.draft &&
+          !existsSync(path.resolve(BLOG_PAGES_DIR, `${slug}.astro`))
+        ) {
+          allIssues.push(
+            `${slug}: missing static route pages/blog/${slug}.astro (required so Blume indexes the post in sitemap.xml)`
+          );
+        }
       }
     }
 
     const ordered = sortBlogPosts(parsedPosts);
 
-    const orderedVersions = ordered.map((item) =>
-      item.slug.split("-").slice(0, 2).join("-")
-    );
+    const orderedSlugs = ordered.map((item) => item.slug);
 
     const relatedForMid = selectRelatedBlogPosts(
       ordered,
@@ -302,18 +310,19 @@ describe("code-first blog loader helpers", () => {
     );
 
     expect(allIssues).toStrictEqual([]);
-    expect(orderedVersions).toStrictEqual([
-      "v0-11",
-      "v0-10",
-      "v0-9",
-      "v0-8",
-      "v0-7",
-      "v0-6",
-      "v0-5",
-      "v0-4",
-      "v0-3",
-      "v0-2",
-      "v0-1",
+    expect(orderedSlugs).toStrictEqual([
+      "v0-11-campaign-studio-ab-testing-stripe",
+      "performance-budgets-and-hot-path-speedups",
+      "v0-10-mcp-server-cli-lettermint-transactional",
+      "v0-9-bot-click-filtering-auto-pause-locales",
+      "v0-8-horizontal-scaling-local-storage",
+      "v0-7-system-mailer-blueprints-transactional-inspector",
+      "v0-6-mailgun-postmark-sendgrid-smtp-feedback",
+      "v0-5-moving-mailquilt-to-bun-aot",
+      "v0-4-fair-sending-queues-cloud-billing",
+      "v0-3-visual-automations-transactional-api-webhooks",
+      "v0-2-live-sql-segments-importers-deliverability-guardrails",
+      "v0-1-why-we-built-mailquilt-phase-1-mvp",
     ]);
     expect(relatedForMid.map((post) => post.slug.slice(0, 4))).toContain(
       "v0-6"

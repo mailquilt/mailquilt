@@ -37,6 +37,108 @@ Every replica validates its environment on boot and acquires a PostgreSQL adviso
 | Campaign snapshot (`> 20,000` recipients) | Background `preparing` chunks | Background `preparing` chunks across workers |
 | Queue and drain grace period | `stop_grace_period: 90s` | `stop_grace_period: 90s` |
 
+<figure class="exhibit exhibit-map">
+  <div class="exhibit-card">
+    <div class="exhibit-head">
+      <b>Route Map · One image, two topologies</b>
+      <span>MAILQUILT_RUNTIME_MODE</span>
+    </div>
+    <div class="exhibit-map-stage">
+      <svg
+        role="img"
+        aria-label="Route map comparing Single-Box Default (one mailquilt all container connected to PostgreSQL 18 and a local disk volume) with Multi-Replica Scale (split api and worker replicas both connected to PostgreSQL 18 via PgBouncer plus direct DDL and worker LISTEN bypass, Valkey for rate limits, Lua send slots and Pub/Sub, and S3 or R2 shared image storage)."
+        viewBox="0 0 760 386"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <text x="20" y="24" font-family="Fragment Mono, monospace" font-size="11" font-weight="700" fill="#5c5c66" letter-spacing="1">01 · SINGLE-BOX DEFAULT</text>
+
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 24 88 H 142" stroke="#111113" stroke-width="9" />
+          <path d="M 230 78 H 312 Q 346 78 364 62 Q 380 52 412 52 H 492" stroke="#1d3fbf" stroke-width="8" />
+          <path d="M 230 98 H 312 Q 346 98 364 112 Q 380 122 412 122 H 492" stroke="#d99f18" stroke-width="8" />
+        </g>
+
+        <rect x="142" y="60" width="88" height="56" rx="16" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="186" y="48" text-anchor="middle" font-family="Funnel Display, sans-serif" font-size="15.5" font-weight="700" fill="#111113">mailquilt</text>
+        <text x="186" y="93" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="13.5" font-weight="700" fill="#111113">mode=all</text>
+        <text x="186" y="135" text-anchor="middle" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">HTTP + pg-boss</text>
+
+        <circle cx="492" cy="52" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="514" y="49" font-family="Funnel Display, sans-serif" font-size="16" font-weight="700" fill="#111113">PostgreSQL 18</text>
+        <text x="514" y="67" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Data, queues, rate limits</text>
+
+        <circle cx="492" cy="122" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="514" y="119" font-family="Funnel Display, sans-serif" font-size="16" font-weight="700" fill="#111113">Local Disk Volume</text>
+        <text x="514" y="137" font-family="Fragment Mono, monospace" font-size="11.5" fill="#55555d">/var/lib/mailquilt/storage</text>
+
+        <line x1="20" y1="158" x2="740" y2="158" stroke="rgba(17,17,19,0.16)" stroke-dasharray="6 6" stroke-width="1.5" />
+
+        <text x="20" y="182" font-family="Fragment Mono, monospace" font-size="11" font-weight="700" fill="#1d3fbf" letter-spacing="1">02 · MULTI-REPLICA SCALE</text>
+
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 274 224 Q 288 188 364 188 Q 440 188 456 224" stroke="#8a8a93" stroke-dasharray="2 9" stroke-width="4.5" />
+
+          <path d="M 24 236 H 88" stroke="#111113" stroke-width="9" />
+          <path d="M 24 328 H 88" stroke="#111113" stroke-width="9" />
+
+          <path d="M 192 224 H 320" stroke="#1d3fbf" stroke-width="8" />
+          <path d="M 192 314 C 244 314 252 232 320 232" stroke="#1d3fbf" stroke-width="8" />
+          <path d="M 408 224 H 492" stroke="#1d3fbf" stroke-width="8" />
+
+          <path d="M 192 238 C 248 238 258 286 304 286 H 492" stroke="#ffffff" stroke-width="13" />
+          <path d="M 192 328 C 254 328 264 286 304 286" stroke="#ffffff" stroke-width="13" />
+          <path d="M 192 238 C 248 238 258 286 304 286 H 492" stroke="#d4380f" stroke-width="8" />
+          <path d="M 192 328 C 254 328 264 286 304 286" stroke="#d4380f" stroke-width="8" />
+
+          <path d="M 192 252 C 234 252 246 346 304 346 H 492" stroke="#ffffff" stroke-width="13" />
+          <path d="M 192 342 C 236 342 256 346 304 346" stroke="#ffffff" stroke-width="13" />
+          <path d="M 192 252 C 234 252 246 346 304 346 H 492" stroke="#d99f18" stroke-width="8" />
+          <path d="M 192 342 C 236 342 256 346 304 346" stroke="#d99f18" stroke-width="8" />
+        </g>
+
+        <text x="364" y="179" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="10.5" font-weight="700" fill="#5c5c66">DIRECT (DDL · WORKER LISTEN)</text>
+
+        <rect x="88" y="212" width="104" height="48" rx="14" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="140" y="241" text-anchor="middle" font-family="Funnel Display, sans-serif" font-size="15.5" font-weight="700" fill="#111113">api × N</text>
+        <text x="140" y="204" text-anchor="middle" font-family="Funnel Sans, sans-serif" font-size="12" fill="#55555d">HTTP · /t/c · uploads</text>
+
+        <rect x="88" y="304" width="104" height="48" rx="14" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="140" y="333" text-anchor="middle" font-family="Funnel Display, sans-serif" font-size="15.5" font-weight="700" fill="#111113">worker × N</text>
+        <text x="140" y="369" text-anchor="middle" font-family="Funnel Sans, sans-serif" font-size="12" fill="#55555d">Sends · prep · pruning</text>
+
+        <rect x="320" y="206" width="88" height="36" rx="12" fill="#ffffff" stroke="#1d3fbf" stroke-width="4" />
+        <text x="364" y="229" text-anchor="middle" font-family="Funnel Display, sans-serif" font-size="13.5" font-weight="700" fill="#1d3fbf">PgBouncer</text>
+
+        <circle cx="492" cy="224" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="514" y="221" font-family="Funnel Display, sans-serif" font-size="16" font-weight="700" fill="#111113">PostgreSQL 18</text>
+        <text x="514" y="238" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Tx pool (PREPARE=false)</text>
+
+        <circle cx="492" cy="286" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="514" y="283" font-family="Funnel Display, sans-serif" font-size="16" font-weight="700" fill="#111113">Valkey / Redis</text>
+        <text x="514" y="300" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Rate limits, Lua slots, Pub/Sub</text>
+
+        <circle cx="492" cy="346" r="11" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="514" y="343" font-family="Funnel Display, sans-serif" font-size="16" font-weight="700" fill="#111113">S3 / R2</text>
+        <text x="514" y="360" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Uploads, serving &amp; sync</text>
+      </svg>
+    </div>
+    <div class="exhibit-map-key">
+      <span><i style="background:#111113"></i>App traffic</span>
+      <span><i style="background:#1d3fbf"></i>PostgreSQL / PgBouncer</span>
+      <span><i style="background:#d4380f"></i>Valkey / Redis</span>
+      <span><i style="background:#d99f18"></i>Image storage</span>
+      <span><i style="background:none;border-top:3px dotted #8a8a93;height:0;border-radius:0"></i>DATABASE_DIRECT_URL</span>
+    </div>
+
+  </div>
+  <p class="exhibit-swipe">Swipe sideways to see the whole topology.</p>
+  <figcaption>
+    The same container image runs single-node with zero Redis or scales out to
+    independent <code>api</code> and <code>worker</code> pools behind PgBouncer,
+    Valkey, and shared object storage.
+  </figcaption>
+</figure>
+
 ## Optional Redis and transaction-mode PgBouncer
 
 When `REDIS_URL` (`redis://` or `rediss://`) is unset, Mailquilt runs strictly on PostgreSQL and executes zero Redis code. When you set `REDIS_URL` across multiple replicas, three hot paths move off Postgres:
@@ -57,7 +159,7 @@ DATABASE_PREPARE=false
 # Direct PostgreSQL URL for session-level and DDL operations
 DATABASE_DIRECT_URL=postgres://mailquilt:<password>@postgres:5432/mailquilt
 
-# Optional Valkey / Redis coordinator for rate limits, send_slots, and cache eviction
+# Optional Valkey / Redis for rate limits, send_slots, and cache eviction
 REDIS_URL=redis://:<password>@valkey:6379
 ```
 
@@ -81,7 +183,7 @@ If your integration switches exhaustively on `Campaign.status`, handle `"prepari
 
 Set `METRICS_SECRET` to enable the Bearer-protected Prometheus endpoint at `GET /api/internal/metrics` (unset leaves it disabled), alongside OTLP operational metrics export. We also added `scripts/bench/run.ts`, query and bundle gates in `scripts/check-budgets.ts` and `packages/api/test/query-budgets.test.ts`, and a nightly `.github/workflows/perf-guard.yml` job. Keep `/api/internal/*` blocked at your reverse proxy per our [self-hosting guide](/docs/self-hosting).
 
-Migration `20261224093231_retention_columns_partition_indexes_and_storage_tuning` pairs with bounded background jobs that prune terminal `campaign_recipients`, link clicks, automation run history, and contact import skipped rows. `v0.8.0` also added IP-pinned SMTP connection pooling, SES send-rate caching with STS `AssumeRole` deduplication, micro-batched tracking, and batched webhook feedback writes.
+Migration `20261224093231_retention_columns_partition_indexes_and_storage_tuning` pairs with bounded background jobs that prune terminal `campaign_recipients`, link clicks, automation run history, and contact import skipped rows. `v0.8.0` also shipped a 20-PR hot-path performance overhaul — IP-pinned SMTP connection pooling, SES send-rate caching with STS `AssumeRole` deduplication, batch-leased `send_slots`, micro-batched tracking, and batched webhook feedback — covered in full with benchmark charts in our [performance budgets deep dive](/blog/performance-budgets-and-hot-path-speedups).
 
 ## Local disk uploads and zero-downtime indexes in v0.8.1
 

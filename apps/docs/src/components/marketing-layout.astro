@@ -1,4 +1,5 @@
 ---
+import { ClientRouter } from "astro:transitions";
 import DiscoveryLinks from "blume/components/layout/DiscoveryLinks.astro";
 import Favicon from "blume/components/layout/Favicon.astro";
 import data from "blume:data";
@@ -159,6 +160,13 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
       discovery={data.config.discovery}
       markdownMirror={resolvedMarkdownMirror}
     />
+    <link
+      href="/blog/rss.xml"
+      rel="alternate"
+      title="Mailquilt Blog RSS"
+      type="application/rss+xml"
+    />
+    <ClientRouter />
     {!noindex && (
       <script is:inline set:html={jsonLdText} type="application/ld+json" />
     )}
@@ -196,9 +204,48 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
       <MarketingFooter />
     </div>
     <script>
-      import { initMarketingPage } from "../marketing-client.ts";
+      import {
+        cleanupMarketingPage,
+        initMarketingPage,
+      } from "../marketing-client.ts";
 
-      initMarketingPage();
+      const enforceLightTheme = (root: Document) => {
+        if (!root.querySelector(".mq-page-root")) {
+          return false;
+        }
+
+        root.documentElement.dataset.theme = "light";
+        root.documentElement.classList.remove("dark");
+
+        return true;
+      };
+
+      const mountMarketingPage = () => {
+        if (!enforceLightTheme(document)) {
+          cleanupMarketingPage();
+
+          return;
+        }
+
+        initMarketingPage();
+      };
+
+      document.addEventListener("astro:before-swap", (event) => {
+        cleanupMarketingPage();
+
+        if (
+          "newDocument" in event &&
+          event.newDocument instanceof Document
+        ) {
+          enforceLightTheme(event.newDocument);
+        }
+      });
+
+      document.addEventListener("astro:after-swap", () => {
+        enforceLightTheme(document);
+      });
+
+      document.addEventListener("astro:page-load", mountMarketingPage);
     </script>
   </body>
 </html>
