@@ -1032,13 +1032,14 @@ export const PRIMARY_NAV_ITEMS = [
   { href: "/deliverability", id: "deliverability", label: "Deliverability" },
   { href: "/agencies", id: "agencies", label: "Agencies" },
   { href: "/pricing", id: "pricing", label: "Pricing" },
-  { href: "/blog", id: "blog", label: "Blog" },
+  { href: "/compare", id: "compare", label: "Compare" },
   { href: "/docs", id: "docs", label: "Docs" },
 ] as const;
 
 export type MarketingPageId =
   | "agencies"
   | "blog"
+  | "compare"
   | "deliverability"
   | "pricing"
   | "product"

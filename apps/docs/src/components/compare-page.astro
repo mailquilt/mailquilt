@@ -7,6 +7,7 @@ import {
   getCompareSliderSpec,
 } from "../compare/calculator.ts";
 import type { CompareTool } from "../compare/data.ts";
+import { COMPARE_TOOLS } from "../compare/data.ts";
 import { SITE_URL, parseHttpsUrl } from "../facts.ts";
 import { buildCompareJsonLd } from "../schema.ts";
 import LetterboxCta from "./letterbox-cta.astro";
@@ -77,6 +78,11 @@ const fallbackPoint =
 
 const initialRow = initialSliderState ?? fallbackPoint;
 
+const relatedTools = COMPARE_TOOLS.filter(
+  (candidate) =>
+    candidate.category === tool.category && candidate.slug !== tool.slug
+).slice(0, 4);
+
 const initialPct =
   sliderSpec && sliderSpec.max > sliderSpec.min
     ? (
@@ -87,12 +93,13 @@ const initialPct =
 ---
 
 <MarketingLayout
+  activePage="compare"
   customJsonLd={customJsonLd}
   description={tool.description}
   headerVariant="light"
   idPrefix={`cmp-${tool.slug}`}
   route={route}
-  title={`${tool.title} | Mailquilt`}
+  title={tool.title}
 >
   <section class="wrap phead" style="padding-bottom:4rem">
     <div class="cmp-head-grid">
@@ -499,6 +506,25 @@ const initialPct =
           </a>
         </div>
       </div>
+
+      {relatedTools.length > 0 && (
+        <nav aria-label="Related comparisons" class="preset-standards">
+          <b>Related comparisons</b>
+          {relatedTools.map((peer) => (
+            <a class="inline-link" href={`/compare/${peer.slug}`}>
+              Mailquilt vs {peer.name}
+            </a>
+          ))}
+          <a class="inline-link" href="/providers">
+            Sending providers
+          </a>
+          {tool.category === "open-source" && (
+            <a class="inline-link" href="/self-host">
+              Self-hosting
+            </a>
+          )}
+        </nav>
+      )}
     </div>
   </section>
 

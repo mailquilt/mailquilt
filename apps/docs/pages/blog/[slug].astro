@@ -188,7 +188,10 @@ const blogJsonLd = buildBlogPostingJsonLd(
 
             return (
               <a class="envc" href={other.href}>
-                <div class:list={["e", other.frontmatter.airmail && "air"]}>
+                <div
+                  aria-hidden="true"
+                  class:list={["e", other.frontmatter.airmail && "air"]}
+                >
                   <div class="es stamp-wrap">
                     <div class="stamp">
                       <div class="stamp-in">

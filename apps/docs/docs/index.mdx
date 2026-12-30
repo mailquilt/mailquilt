@@ -161,7 +161,7 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
     href="/guides/cloud-billing-and-plans"
     icon="credit-card"
   >
-    Understand Mailquilt Cloud Billing Accounts, Pro/Scale/Agency Plans,
+    Understand Mailquilt Cloud Billing Accounts, Starter/Pro/Agency/Scale Plans,
     metering, soft buffers, and self-hosted bypass.
   </Card>
   <Card title="Public API Guide" href="/api-reference" icon="key-round">
@@ -190,12 +190,12 @@ Mailquilt uses a small, consistent vocabulary across the dashboard, documentatio
 | **List & Subscription** | A named consent group (**List**) and a Contact's membership status in it (**Subscription**: `pending`, `subscribed`, or `unsubscribed`), with optional double opt-in and hosted signup forms. |
 | **Opt-out & Suppression** | An **Opt-out** is a Contact's refusal of all marketing email (liftable only by the Contact). A **Suppression** is an Organization-wide block from a hard bounce, repeated soft bounces, spam complaint, or manual block. |
 | **Template & Campaign** | A reusable email design (**Template**, authored visually, in MJML, or in raw HTML) and a one-time email (**Campaign**) that copies its content independently and sends now or on a schedule. |
-| **Provider Connection** | One Organization's encrypted credentials and optional sending rate for Amazon SES, Mailgun, Postmark, SendGrid, or SMTP. |
+| **Provider Connection** | One Organization's encrypted credentials and optional sending rate for Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP. |
 | **Sending Domain** | A domain your Organization sends from whose live DKIM, DMARC, SPF, and return-path DNS records Mailquilt checks before every Campaign send. |
 | **Tracking Domain** | An Organization’s custom CNAME hostname serving open pixels (`/t/o`) and click redirects (`/t/c`) so tracked emails never share a hosted link domain. |
 | **Tag & Segment** | A flat **Tag** records something known about a Contact (no consent meaning). A **Segment** is a live SQL-evaluated rule tree over fields, Tags, Subscriptions, engagement, address flags, and Events. |
 | **Event & Incoming Webhook** | A named fact (**Event**, `evt_…`) reported about a Contact through the API or a signed **Incoming Webhook** (`whk_…`) with JSON-path mapping. |
 | **Transactional Message** | A single-recipient application email (`trx_…`) sent via API that bypasses marketing Subscriptions/Opt-outs while honoring bounce and complaint Suppressions. |
 | **Automation** | An acyclic, versioned multi-step flow (`aut_…`) enrolling Contacts on a Trigger and moving them through send, wait, branch, Tag, and field Steps. |
-| **Billing Account & Plan** | Hosted-only billing owner (`bac_…`) holding a Mailquilt Cloud **Plan** (`pro`, `scale`, or `agency`), monthly send-volume metering, and Creem subscription state; unused on self-hosted installs (`MAILQUILT_HOSTED=false`). |
+| **Billing Account & Plan** | Hosted-only billing owner (`bac_…`) holding a Mailquilt Cloud **Plan** (`starter`, `pro`, `agency`, or `scale`), monthly send-volume metering, and Creem subscription state; unused on self-hosted installs (`MAILQUILT_HOSTED=false`). |
 | **System Mailer** | The instance-level sender used exclusively for Mailquilt's own account emails (verification, magic links, password resets, invitations, and security alerts). |

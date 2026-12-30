@@ -73,8 +73,9 @@ const resolveOgImageUrl = (
 
 const ogImageUrl = resolveOgImageUrl(siteBase, ogSlug, ogImage);
 
-const resolvedMarkdownMirror =
-  markdownAlternate ?? (route === "/" ? "/index.md" : null);
+const resolvedMarkdownMirror = noindex
+  ? null
+  : (markdownAlternate ?? (route === "/" ? "/index.md" : `/${ogSlug}.md`));
 
 const jsonLd =
   customJsonLd ??
@@ -182,7 +183,7 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
       </defs>
     </svg>
     <div class="mq-page-root">
-      <a class="mq-skip-link" href="#main-content">
+      <a class="mq-skip-link" href="#blume-content">
         Skip to main content
       </a>
       <MarketingHeader
@@ -190,7 +191,7 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
         idPrefix={idPrefix}
         variant={headerVariant}
       />
-      <main id="main-content" tabindex="-1">
+      <main id="blume-content" tabindex="-1">
         <slot />
       </main>
       <MarketingFooter />

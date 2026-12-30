@@ -64,7 +64,7 @@ const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
 
 const buildSoftwareOffers = (cleanBase: string) => {
   const pricingUrl = `${cleanBase}/pricing`;
-  const selfHostUrl = `${cleanBase}/docs/self-hosting/docker`;
+  const selfHostUrl = `${cleanBase}/self-host`;
 
   return [
     {
@@ -151,7 +151,10 @@ export const buildMarketingJsonLd = (
     },
     {
       "@id": `${pageUrl}#webpage`,
-      "@type": input.route === "/blog" ? "CollectionPage" : "WebPage",
+      "@type":
+        input.route === "/blog" || input.route === "/compare"
+          ? "CollectionPage"
+          : "WebPage",
       dateModified: SITE_LAST_MODIFIED,
       description: input.description,
       image: input.ogImageUrl,
@@ -253,6 +256,7 @@ export const buildCompareJsonLd = (
       "@type": "WebPage",
       dateModified: SITE_LAST_MODIFIED,
       description: input.description,
+      image: input.ogImageUrl,
       inLanguage: "en",
       isPartOf: { "@id": websiteId },
       name: input.title,
@@ -260,6 +264,7 @@ export const buildCompareJsonLd = (
         "@type": "ImageObject",
         url: input.ogImageUrl,
       },
+      publisher: { "@id": organizationId },
       url: pageUrl,
     },
     {

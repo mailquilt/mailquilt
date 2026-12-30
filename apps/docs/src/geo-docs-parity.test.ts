@@ -26,7 +26,7 @@ const MARKDOWN_LINK_RE = /\[[^\]]+\]\((?<href>[^)\s]+)\)/gu;
 const HTML_HREF_RE = /\bhref=(?:"(?<dq>[^"]+)"|'(?<sq>[^']+)')/gu;
 
 const BROKEN_DOCS_TOP_LEVEL_LINK_RE =
-  /\/docs\/(?:pricing|roadmap|agencies|compare)(?:[^A-Za-z0-9_-]|$)/gu;
+  /\/docs\/(?:pricing|roadmap|agencies|compare|campaigns|automations|transactional|ai-agents|self-host|blog)(?:[^A-Za-z0-9_-]|$)/gu;
 
 const BLUME_GENERATED_PATHS = new Set([
   "/agent-readability.json",
@@ -37,13 +37,19 @@ const BLUME_GENERATED_PATHS = new Set([
 
 const NON_DOCS_TOP_LEVEL_PREFIXES = [
   "/agencies",
+  "/ai-agents",
+  "/automations",
+  "/blog",
+  "/campaigns",
   "/compare",
   "/llms",
   "/llms-full.txt",
   "/llms.txt",
   "/pricing",
   "/roadmap",
+  "/self-host",
   "/specs",
+  "/transactional",
 ] as const;
 
 const listMdxSlugs = (subDir: string) =>

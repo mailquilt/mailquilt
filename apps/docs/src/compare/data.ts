@@ -149,7 +149,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Plunk covering six sending providers vs Amazon SES only, flat Cloud pricing vs €0.001 per email, deliverability checks and workspaces.",
+      "Mailquilt vs Plunk: six sending providers vs Amazon SES only, flat Cloud tiers vs €0.001/email, deliverability brakes and agency workspaces.",
     features: [
       {
         area: "License and hosting",
@@ -331,7 +331,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and listmonk covering visual automations, email editors, deliverability checks, multi-tenant workspaces, resource footprint and EU cloud hosting.",
+      "Mailquilt vs listmonk: visual automations, block editor, deliverability brakes, client workspaces, resource footprint and optional EU Cloud.",
     features: [
       {
         area: "License",
@@ -484,7 +484,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Sendy covering one-time $69 PHP licensing vs AGPL-3.0 Docker and EU Cloud, six providers vs Amazon SES only, and modern automations.",
+      "Mailquilt vs Sendy: $69 PHP classic vs AGPL-3.0 Docker and EU Cloud, six sending providers vs Amazon SES only, and visual automations.",
     features: [
       {
         area: "Pricing and license",
@@ -620,7 +620,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Notifuse covering AGPL-3.0 vs BSL-1.1 licensing, flat send volume vs 30-day active contacts, self-hosted workspace limits and deliverability checks.",
+      "Mailquilt vs Notifuse: AGPL-3.0 vs BSL-1.1, flat send volume vs 30-day active contacts, unlimited self-hosted workspaces and deliverability checks.",
     features: [
       {
         area: "License",
@@ -759,7 +759,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and useSend covering multi-provider flexibility vs Amazon SES only, visual automations, dynamic segments, SDKs and Cloud pricing.",
+      "Mailquilt vs useSend: six sending providers vs Amazon SES only, visual automations, live segments, SDKs and flat Cloud pricing.",
     features: [
       {
         area: "License",
@@ -913,7 +913,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Mautic covering Docker and PostgreSQL vs PHP/Symfony and MySQL, live segments vs cron jobs, transactional email and CRM scope.",
+      "Mailquilt vs Mautic: Docker and PostgreSQL vs PHP/Symfony and MySQL, live segments without cron jobs, transactional email and CRM scope.",
     features: [
       {
         area: "License",
@@ -1055,7 +1055,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Mailchimp covering per-contact tiers vs flat volume, Mandrill transactional add-on costs, deliverability checks and migration.",
+      "Mailquilt vs Mailchimp: flat volume vs per-contact tiers, Mandrill add-on costs, deliverability brakes and ZIP migration.",
     features: [
       {
         area: "Pricing model",
@@ -1197,7 +1197,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Klaviyo covering active-profile pricing vs flat email volume, native Shopify and SMS depth today, and Mailquilt’s commerce roadmap.",
+      "Mailquilt vs Klaviyo: flat email volume vs active-profile tiers, native Shopify and SMS depth today, and Mailquilt’s commerce roadmap.",
     features: [
       {
         area: "Pricing model",
@@ -1341,7 +1341,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Kit (formerly ConvertKit) covering subscriber tiers ($139 to $679) vs flat email volume, creator monetization, automations and transactional email.",
+      "Mailquilt vs Kit: flat email volume vs Creator subscriber tiers ($139–$679), creator monetization, automations and transactional email.",
     features: [
       {
         area: "Pricing model",
@@ -1495,7 +1495,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Beehiiv covering flat email volume vs Lite/Pro subscriber tiers, hosted publication CMS and ad network vs own-provider email.",
+      "Mailquilt vs Beehiiv: flat email volume vs Lite/Pro subscriber tiers, hosted publication CMS and ad network vs own-provider email.",
     features: [
       {
         area: "Pricing model",
@@ -1642,7 +1642,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Resend covering Resend’s split transactional and per-contact broadcast pricing vs Mailquilt’s unified volume tiers, automations and own-provider sending.",
+      "Mailquilt vs Resend: unified flat volume vs split transactional and per-contact Broadcasts pricing, visual automations and own-provider sending.",
     features: [
       {
         area: "Marketing / Broadcast pricing",
@@ -1794,7 +1794,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Brevo covering wholesale own-provider sending vs managed EU volume tiers, branding removal, CRM scope and open-source ownership.",
+      "Mailquilt vs Brevo: wholesale own-provider sending vs managed EU volume tiers, no branding fee, CRM scope and AGPL-3.0 ownership.",
     features: [
       {
         area: "Pricing model",
@@ -1944,7 +1944,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and Loops covering contact-bracket pricing ($49 to $399) vs flat volume tiers, own-provider sending, EU hosting and self-hosting.",
+      "Mailquilt vs Loops: flat volume tiers vs contact brackets ($49–$399), own-provider sending, EU hosting and open-source self-hosting.",
     features: [
       {
         area: "Pricing model",
@@ -2092,7 +2092,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
     ],
     description:
-      "Honest comparison of Mailquilt and MailerLite covering Comfort and Power subscriber tiers vs flat volume, built-in transactional API vs MailerSend, and agency workspaces.",
+      "Mailquilt vs MailerLite: flat volume vs Comfort/Power subscriber tiers, built-in transactional API vs MailerSend, and agency workspaces.",
     features: [
       {
         area: "Pricing model",
