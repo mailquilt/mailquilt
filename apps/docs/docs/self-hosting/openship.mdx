@@ -1,0 +1,93 @@
+---
+title: Deploy on Openship
+description: Deploy Mailquilt and PostgreSQL 18 on Openship with auto-generated secrets, HTTPS domain routing, persistent local disk storage, and curated day-2 settings.
+---
+
+Mailquilt ships an official [Openship](https://github.com/oblien/openship) app template under [`infra/paas/openship/`](https://github.com/mailquilt/mailquilt/tree/main/infra/paas/openship) (`mailquilt.json` and `README.md`) conforming to `https://openship.io/app.schema.json` (`minEngine: "0.9.0"`). Openship generates `POSTGRES_PASSWORD`, `AUTH_SECRET`, and `ENCRYPTION_KEY_HEX` on first install, isolates PostgreSQL 18 to the internal project network, routes HTTPS traffic to port `3000`, and mounts persistent volumes for PostgreSQL and local disk image storage.
+
+## Deploy with Openship
+
+<Steps>
+  <Step title="Add Mailquilt to Openship">
+    In your Openship dashboard, open **Apps → Add a custom app** and upload [`infra/paas/openship/mailquilt.json`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/openship/mailquilt.json) (or select **Mailquilt** directly once listed in the curated catalog).
+
+    You can also upload the template through the Openship API:
+
+    ```bash
+    curl -X POST https://your-openship-host/api/apps/custom \
+      -H "Authorization: Bearer $OPENSHIP_TOKEN" \
+      -H "Content-Type: application/json" \
+      --data @infra/paas/openship/mailquilt.json
+    ```
+
+  </Step>
+
+  <Step title="Choose HTTPS domain routing">
+    In the install wizard, keep **Domain** routing selected for the **`mailquilt`** HTTP endpoint (container port **`3000`**)—either your own custom domain (for example `mail.example.com`) or an Openship `*.opsh.io` HTTPS domain.
+
+    Openship injects the chosen URL into `APP_URL` via `{{publicUrl:mailquilt}}` and sets `CLIENT_IP_HEADER=X-Real-IP` to match Openship's OpenResty edge proxy. The **`mailquilt-db`** PostgreSQL 18 service stays locked to `internal` mode so the database port is never exposed publicly.
+
+    <Callout type="warning" title="Use HTTPS off localhost">
+      Browsers drop Mailquilt's `Secure` sign-in cookie over plain HTTP on any non-localhost hostname. Always pick Domain routing with HTTPS rather than port-only HTTP before running first-run setup.
+    </Callout>
+
+  </Step>
+
+  <Step title="Review generated secrets and settings">
+    On install, Openship generates 32-byte hex secrets (`generate: "secret"`) and stores them encrypted via `secretEnv`:
+
+    - `POSTGRES_PASSWORD` → dedicated `mailquilt-db` password, inlined into `DATABASE_URL`
+    - `AUTH_SECRET` → 64-character secret for Better Auth sessions and 2FA encryption
+    - `ENCRYPTION_KEY_HEX` → 32-byte random key converted automatically on boot into `ENCRYPTION_KEYS=1:<32-byte-base64>` (unless you supply an explicit `ENCRYPTION_KEYS` override in Settings for key rotation)
+
+    After install, use Openship's curated **Settings** tab to configure optional S3/R2 storage (`S3_*`), Google/GitHub OAuth, Cloudflare Turnstile, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, `BLOCK_PRIVATE_NETWORKS`, or `DISABLE_TELEMETRY`—or switch `CLIENT_IP_HEADER` to `CF-Connecting-IP` if Cloudflare proxies in front of Openship.
+
+  </Step>
+
+  <Step title="Deploy and complete first-run setup">
+    Click **Deploy**. Openship starts `mailquilt-db` first (`mailquilt` may briefly restart while initial PostgreSQL `initdb` finishes), then Mailquilt runs Drizzle and `pg-boss` migrations automatically on boot behind an advisory lock and serves `GET /health` on port `3000`.
+
+    Once healthy, open the **Dashboard** link on Openship's Connection card to create the Instance admin account.
+
+  </Step>
+</Steps>
+
+## Operational notes
+
+- **Back up `ENCRYPTION_KEY_HEX` and both volumes.** Reveal **Encryption key (hex)** on Openship's Connection card and save it in your password manager alongside backups of `mailquilt_postgres` (`/var/lib/postgresql`) and `mailquilt_storage` (`/var/lib/mailquilt/storage`).
+- **Rotating `ENCRYPTION_KEYS`.** To rotate from key version `1` to version `2`, print the current base64 v1 entry inside the `mailquilt` container and set **Settings → Networking & Security → Encryption keys override** to `2:<new-base64>,1:<current-base64>`:
+
+  ```bash
+  bun -e 'console.log("1:" + Buffer.from(process.env.ENCRYPTION_KEY_HEX ?? "", "hex").toString("base64"))'
+  ```
+
+  When `ENCRYPTION_KEYS` is non-empty, Mailquilt uses it directly instead of deriving version `1` from `ENCRYPTION_KEY_HEX`.
+
+- **Migrating local uploads to S3/R2.** After filling all `S3_*` fields under **Settings → S3 / R2 Image Storage** and redeploying, run `sync-local-to-s3` inside the `mailquilt` container:
+
+  ```bash
+  bun apps/server/dist/main.mjs sync-local-to-s3
+  ```
+
+- **Graceful stops.** `stopGracePeriod: "90s"` lets `pg-boss` workers and buffered metric flushers finish cleanly during redeployments (`exec bun apps/server/dist/main.mjs` runs as PID 1 so `SIGTERM` reaches Mailquilt directly).
+- **Upstream catalog submission.** [`infra/paas/openship/mailquilt.json`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/openship/mailquilt.json) matches `oblien/openship`'s catalog schema (unused host port `8227`, `minEngine: "0.9.0"`, private TCP database endpoint). See [`infra/paas/openship/README.md`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/openship/README.md) for regenerating `catalog.json` when contributing it upstream.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Configure S3 image storage, System Mailer, OAuth sign-in, Turnstile,
+    retention, and telemetry.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Backups, upgrades, key rotation, Prometheus metrics, and common fixes.
+  </Card>
+</CardGroup>

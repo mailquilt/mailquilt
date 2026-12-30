@@ -17,14 +17,15 @@ Every template follows Mailquilt's single-node architecture ([ADR 0022](../../do
 | --- | --- | --- | --- | --- |
 | **Coolify** | [`compose.coolify.yaml`](../../compose.coolify.yaml), [`coolify/mailquilt.yaml`](coolify/mailquilt.yaml), [`coolify/service.json`](coolify/service.json) | `SERVICE_BASE64_64_AUTH`, `SERVICE_REALBASE64_32_ENCRYPTION`, `SERVICE_PASSWORD_POSTGRES` | Named volume `storage:/var/lib/mailquilt/storage` | [Deploy on Coolify](https://mailquilt.com/docs/self-hosting/coolify) |
 | **Dokploy** | [`dokploy/docker-compose.yml`](dokploy/docker-compose.yml), [`dokploy/template.toml`](dokploy/template.toml), [`dokploy/meta.json`](dokploy/meta.json) | `${base64:32}` (`AUTH_SECRET`, `ENCRYPTION_KEYS`), `${hash:32}` (`POSTGRES_PASSWORD`) | Named volume `storage:/var/lib/mailquilt/storage` | [Deploy on Dokploy](https://mailquilt.com/docs/self-hosting/dokploy) |
+| **Openship** | [`openship/mailquilt.json`](openship/mailquilt.json), [`openship/README.md`](openship/README.md) | `generate: "secret"` (`POSTGRES_PASSWORD`, `AUTH_SECRET`, `ENCRYPTION_KEY_HEX` → `ENCRYPTION_KEYS=1:<base64>`) | Named volume `mailquilt_storage:/var/lib/mailquilt/storage` | [Deploy on Openship](https://mailquilt.com/docs/self-hosting/openship) |
 | **Cloudron** | [`cloudron/CloudronManifest.json`](cloudron/CloudronManifest.json), [`cloudron/Dockerfile`](cloudron/Dockerfile), [`cloudron/start.sh`](cloudron/start.sh) | First-boot `openssl rand -base64 32` persisted to `/app/data/secrets.env` (`0600`) | Cloudron `localstorage` addon (`STORAGE_LOCAL_DIR=/app/data/storage`) | [Deploy on Cloudron](https://mailquilt.com/docs/self-hosting/cloudron) |
 | **Railway** | [`railway/railway.toml`](railway/railway.toml), [`railway/template.json`](railway/template.json) | `${{secret(64)}}`, canonical 32-byte base64 `${{secret(42, …)}}`, hex Postgres password | Railway volume at `/var/lib/mailquilt/storage` | [Deploy on Railway](https://mailquilt.com/docs/self-hosting/railway) |
 | **PikaPods** | [`pikapods/docker-compose.yml`](pikapods/docker-compose.yml), [`pikapods/manifest.json`](pikapods/manifest.json), [`pikapods/README.md`](pikapods/README.md) | Platform-injected pod env vars (`AUTH_SECRET`, `ENCRYPTION_KEYS`, `DATABASE_URL`) | Pod persistent volume at `/var/lib/mailquilt/storage` | [Deploy on PikaPods](https://mailquilt.com/docs/self-hosting/pikapods) |
 
 ## Mechanical validation
 
-All templates in this directory are validated by `packages/runtime-node/test/paas-templates.test.ts` (YAML/JSON/TOML syntax, server environment variable manifest parity, `/health` health check, persistent storage mount, pinned Postgres digest, Coolify sync parity, and zero hardcoded placeholder secrets):
+All templates in this directory are validated by `packages/runtime-node/test/paas-templates.test.ts` and `packages/runtime-node/test/paas-openship.test.ts` (YAML/JSON/TOML syntax, server environment variable manifest parity, `/health` health check, persistent storage mount, pinned Postgres digest, Coolify sync parity, Openship boot key derivation, and zero hardcoded placeholder secrets):
 
 ```bash
-bun --filter @repo/runtime-node test -- test/env-manifests.test.ts test/paas-templates.test.ts
+bun --filter @repo/runtime-node test -- test/env-manifests.test.ts test/paas-templates.test.ts test/paas-openship.test.ts
 ```
