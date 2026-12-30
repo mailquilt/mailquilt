@@ -706,6 +706,12 @@ const initAgencyMargin = (signal: AbortSignal) => {
   window.addEventListener("pageshow", render, { signal });
 };
 
+const readBlogUrlPage = () => {
+  const raw = Number(new URLSearchParams(window.location.search).get("page"));
+
+  return Number.isInteger(raw) && raw >= 1 ? raw : 1;
+};
+
 const initBlogFilters = (signal: AbortSignal) => {
   const root = document.querySelector<HTMLElement>("[data-blog-index]");
 
@@ -718,12 +724,134 @@ const initBlogFilters = (signal: AbortSignal) => {
   ];
 
   const cards = [...root.querySelectorAll<HTMLElement>("[data-post-cat]")];
+  const pager = root.querySelector<HTMLElement>("[data-blog-pager]");
+  const prevBtn = root.querySelector<HTMLButtonElement>("[data-blog-prev]");
+  const nextBtn = root.querySelector<HTMLButtonElement>("[data-blog-next]");
+  const pagesBox = root.querySelector<HTMLElement>("[data-blog-pages]");
+  const statusEl = root.querySelector<HTMLElement>("[data-blog-status]");
+  const rawPageSize = Number(root.dataset.pageSize);
+
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize >= 1 ? rawPageSize : 10;
+
+  const state = {
+    activeCategory: "All",
+    currentPage: pager ? readBlogUrlPage() : 1,
+  };
+
+  const syncPageUrl = (page: number) => {
+    if (!pager) {
+      return;
+    }
+
+    const url = new URL(window.location.href);
+
+    if (page <= 1) {
+      url.searchParams.delete("page");
+    } else {
+      url.searchParams.set("page", String(page));
+    }
+
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  };
+
+  const renderPageButtons = (totalPages: number) => {
+    if (!pagesBox) {
+      return;
+    }
+
+    pagesBox.textContent = "";
+
+    for (let page = 1; page <= totalPages; page += 1) {
+      const btn = document.createElement("button");
+
+      btn.type = "button";
+      btn.dataset.blogPage = String(page);
+      btn.textContent = String(page);
+
+      if (page === state.currentPage) {
+        btn.classList.add("on");
+        btn.setAttribute("aria-current", "page");
+      }
+
+      btn.addEventListener(
+        "click",
+        () => {
+          goToPage(page, true);
+        },
+        { signal }
+      );
+
+      pagesBox.append(btn);
+    }
+  };
+
+  const render = (shouldScroll: boolean) => {
+    const matching = cards.filter(
+      (card) =>
+        state.activeCategory === "All" ||
+        card.dataset.postCat === state.activeCategory
+    );
+
+    const totalPages = pager
+      ? Math.max(1, Math.ceil(matching.length / pageSize))
+      : 1;
+
+    state.currentPage = Math.min(Math.max(1, state.currentPage), totalPages);
+
+    const start = pager ? (state.currentPage - 1) * pageSize : 0;
+    const end = pager ? start + pageSize : matching.length;
+    const visibleSet = new Set(matching.slice(start, end));
+
+    for (const card of cards) {
+      card.hidden = !visibleSet.has(card);
+    }
+
+    if (pager) {
+      pager.hidden = totalPages <= 1;
+
+      if (prevBtn) {
+        prevBtn.disabled = state.currentPage <= 1;
+      }
+
+      if (nextBtn) {
+        nextBtn.disabled = state.currentPage >= totalPages;
+      }
+
+      renderPageButtons(totalPages);
+
+      if (statusEl) {
+        const noun = matching.length === 1 ? "letter" : "letters";
+
+        statusEl.textContent = `Page ${state.currentPage} of ${totalPages} · ${matching.length} ${noun}`;
+      }
+
+      syncPageUrl(state.currentPage);
+    }
+
+    if (shouldScroll) {
+      const reducedMotion = window.matchMedia?.(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+
+      root.scrollIntoView?.({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  };
+
+  const goToPage = (page: number, shouldScroll: boolean) => {
+    state.currentPage = page;
+    render(shouldScroll);
+  };
 
   for (const button of buttons) {
     button.addEventListener(
       "click",
       () => {
-        const selected = button.dataset.blogCat ?? "All";
+        state.activeCategory = button.dataset.blogCat ?? "All";
+        state.currentPage = 1;
 
         for (const candidate of buttons) {
           const active = candidate === button;
@@ -732,13 +860,29 @@ const initBlogFilters = (signal: AbortSignal) => {
           candidate.setAttribute("aria-pressed", String(active));
         }
 
-        for (const card of cards) {
-          card.hidden = selected !== "All" && card.dataset.postCat !== selected;
-        }
+        render(false);
       },
       { signal }
     );
   }
+
+  prevBtn?.addEventListener(
+    "click",
+    () => {
+      goToPage(state.currentPage - 1, true);
+    },
+    { signal }
+  );
+
+  nextBtn?.addEventListener(
+    "click",
+    () => {
+      goToPage(state.currentPage + 1, true);
+    },
+    { signal }
+  );
+
+  render(false);
 };
 
 const initCompareFilters = (signal: AbortSignal) => {

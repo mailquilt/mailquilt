@@ -3,6 +3,7 @@ import MarketingLayout from "../../src/components/marketing-layout.astro";
 import Postmark from "../../src/components/postmark.astro";
 import {
   BLOG_CATEGORIES,
+  BLOG_PAGE_SIZE,
   formatPostmarkDate,
   parseBlogFrontmatter,
   slugFromBlogPath,
@@ -50,6 +51,8 @@ const blogCollectionItems = posts.map((post) => ({
   name: post.frontmatter.title,
   url: post.href,
 }));
+
+const initialTotalPages = Math.max(1, Math.ceil(posts.length / BLOG_PAGE_SIZE));
 ---
 
 <MarketingLayout
@@ -62,7 +65,7 @@ const blogCollectionItems = posts.map((post) => ({
   route="/blog"
   title="Mailquilt blog: deliverability and email engineering"
 >
-  <div data-blog-index>
+  <div data-blog-index data-page-size={String(BLOG_PAGE_SIZE)}>
     <section class="wrap phead" style="padding-bottom:3rem">
       <h1 class="d1">Letters from the build.</h1>
       <p class="lede">
@@ -130,9 +133,20 @@ const blogCollectionItems = posts.map((post) => ({
                       {leadPost.frontmatter.description}
                     </p>
                     <div class="byline">
-                      <span aria-hidden="true" class="avatar">
-                        {leadPost.frontmatter.authorInitials}
-                      </span>
+                      {leadPost.frontmatter.authorAvatar ? (
+                        <img
+                          alt={leadPost.frontmatter.author}
+                          class="avatar avatar-img"
+                          decoding="async"
+                          height="44"
+                          src={leadPost.frontmatter.authorAvatar}
+                          width="44"
+                        />
+                      ) : (
+                        <span aria-hidden="true" class="avatar">
+                          {leadPost.frontmatter.authorInitials}
+                        </span>
+                      )}
                       <span class="who">
                         {leadPost.frontmatter.author}
                         <small>{leadPost.frontmatter.authorRole}</small>
@@ -193,6 +207,39 @@ const blogCollectionItems = posts.map((post) => ({
                 })}
               </div>
             )}
+
+            <nav
+              aria-label="Blog pages"
+              class="pager"
+              data-blog-pager
+              hidden={initialTotalPages <= 1}
+            >
+              <button data-blog-prev disabled type="button">
+                Previous
+              </button>
+              <div class="pager-nums" data-blog-pages>
+                {Array.from({ length: initialTotalPages }, (_, idx) => (
+                  <button
+                    aria-current={idx === 0 ? "page" : undefined}
+                    class={idx === 0 ? "on" : undefined}
+                    data-blog-page={String(idx + 1)}
+                    type="button"
+                  >
+                    {idx + 1}
+                  </button>
+                ))}
+              </div>
+              <button
+                data-blog-next
+                disabled={initialTotalPages <= 1}
+                type="button"
+              >
+                Next
+              </button>
+              <span aria-live="polite" class="pager-meta" data-blog-status>
+                Page 1 of {initialTotalPages} · {posts.length} letters
+              </span>
+            </nav>
           </>
         ) : (
           <div class="blog-empty">

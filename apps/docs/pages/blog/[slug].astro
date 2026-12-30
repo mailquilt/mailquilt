@@ -78,12 +78,18 @@ const tocHeadings = headings.filter((heading) => heading.depth === 2);
 const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
 const ogImagePath = frontmatter.ogImage ?? "/og/blog.png";
 
-const ogImageUrl = ogImagePath.startsWith("http")
-  ? ogImagePath
-  : `${siteBase}${ogImagePath}`;
+const resolveAssetUrl = (assetPath: string, base: string) =>
+  assetPath.startsWith("http") ? assetPath : `${base}${assetPath}`;
+
+const ogImageUrl = resolveAssetUrl(ogImagePath, siteBase);
+
+const authorImageUrl = frontmatter.authorAvatar
+  ? resolveAssetUrl(frontmatter.authorAvatar, siteBase)
+  : undefined;
 
 const blogJsonLd = buildBlogPostingJsonLd(
   {
+    authorImageUrl,
     authorName: frontmatter.author,
     authorRole: frontmatter.authorRole,
     dateModified: frontmatter.updated,
@@ -121,9 +127,20 @@ const blogJsonLd = buildBlogPostingJsonLd(
         <h1 class="d1">{frontmatter.title}</h1>
         <p class="lede">{frontmatter.description}</p>
         <div class="byline">
-          <span aria-hidden="true" class="avatar">
-            {frontmatter.authorInitials}
-          </span>
+          {frontmatter.authorAvatar ? (
+            <img
+              alt={frontmatter.author}
+              class="avatar avatar-img"
+              decoding="async"
+              height="44"
+              src={frontmatter.authorAvatar}
+              width="44"
+            />
+          ) : (
+            <span aria-hidden="true" class="avatar">
+              {frontmatter.authorInitials}
+            </span>
+          )}
           <span class="who">
             {frontmatter.author}
             <small>{frontmatter.authorRole}</small>
@@ -157,23 +174,30 @@ const blogJsonLd = buildBlogPostingJsonLd(
 
       <article class="prose">
         <Content />
-        <div class="signoff">
-          <svg
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-linecap="round"
-            stroke-width="2.6"
-            style="color:var(--text)"
-            viewBox="0 0 220 70"
-          >
-            <path d="M8 48c12-30 20-36 24-18s-6 24 6 14 18-30 26-18-4 22 8 14 16-20 24-12 2 16 14 8 18-12 30-8" />
-            <path d="M150 52c20-4 38-5 60-3" />
-          </svg>
-          <small>
-            {frontmatter.author}, {frontmatter.authorRole}
-          </small>
-        </div>
+        <footer class="signoff">
+          <span aria-hidden="true" class="signoff-rule"></span>
+          <div class="byline">
+            {frontmatter.authorAvatar ? (
+              <img
+                alt={frontmatter.author}
+                class="avatar avatar-img"
+                decoding="async"
+                height="44"
+                loading="lazy"
+                src={frontmatter.authorAvatar}
+                width="44"
+              />
+            ) : (
+              <span aria-hidden="true" class="avatar">
+                {frontmatter.authorInitials}
+              </span>
+            )}
+            <span class="who">
+              {frontmatter.author}
+              <small>{frontmatter.authorRole}</small>
+            </span>
+          </div>
+        </footer>
       </article>
     </div>
   </div>

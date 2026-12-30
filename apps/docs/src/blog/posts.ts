@@ -11,9 +11,16 @@ export type BlogCategory = (typeof BLOG_CATEGORIES)[number];
 
 export type BlogStampColor = "blue" | "ink" | "ochre" | "red";
 
+export const BLOG_PAGE_SIZE = 10;
+
+const DEFAULT_AUTHOR_AVATARS = new Map<string, string>([
+  ["Vishal Lohar", "/images/authors/vishal-lohar.webp"],
+]);
+
 export interface RawBlogFrontmatter {
   readonly airmail?: boolean | undefined;
   readonly author?: string | undefined;
+  readonly authorAvatar?: string | undefined;
   readonly authorInitials?: string | undefined;
   readonly authorRole?: string | undefined;
   readonly category?: string | undefined;
@@ -33,6 +40,7 @@ export interface RawBlogFrontmatter {
 export interface BlogFrontmatter {
   readonly airmail: boolean;
   readonly author: string;
+  readonly authorAvatar: string | undefined;
   readonly authorInitials: string;
   readonly authorRole: string;
   readonly category: BlogCategory;
@@ -180,6 +188,9 @@ export const parseBlogFrontmatter = (raw: RawBlogFrontmatter, slug: string) => {
   const authorInitials =
     optionalText(raw.authorInitials) ?? deriveInitials(author);
 
+  const authorAvatar =
+    optionalText(raw.authorAvatar) ?? DEFAULT_AUTHOR_AVATARS.get(author);
+
   const rawMinutes = Number(raw.readMinutes);
 
   if (!Number.isFinite(rawMinutes) || rawMinutes < 1) {
@@ -201,6 +212,7 @@ export const parseBlogFrontmatter = (raw: RawBlogFrontmatter, slug: string) => {
   return {
     airmail: Boolean(raw.airmail),
     author,
+    authorAvatar,
     authorInitials,
     authorRole,
     category,

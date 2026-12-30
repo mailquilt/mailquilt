@@ -19,6 +19,7 @@ export interface MarketingSchemaInput {
 }
 
 export interface BlogPostingSchemaInput {
+  authorImageUrl?: string | undefined;
   authorName: string;
   authorRole: string;
   dateModified?: string;
@@ -378,6 +379,16 @@ export const buildBlogPostingJsonLd = (
   const organizationId = `${cleanBase}#organization`;
   const websiteId = `${cleanBase}#website`;
 
+  const authorNode: JsonLdNode = {
+    "@type": "Person",
+    jobTitle: input.authorRole,
+    name: input.authorName,
+  };
+
+  if (input.authorImageUrl) {
+    authorNode.image = input.authorImageUrl;
+  }
+
   const graph: JsonLdNode[] = [
     {
       "@id": websiteId,
@@ -391,11 +402,7 @@ export const buildBlogPostingJsonLd = (
     {
       "@id": `${pageUrl}#article`,
       "@type": "BlogPosting",
-      author: {
-        "@type": "Person",
-        jobTitle: input.authorRole,
-        name: input.authorName,
-      },
+      author: authorNode,
       dateModified: input.dateModified ?? input.datePublished,
       datePublished: input.datePublished,
       description: input.description,

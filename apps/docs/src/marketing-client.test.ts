@@ -339,6 +339,62 @@ describe("marketing DOM widgets", () => {
     ).toBeTruthy();
   });
 
+  it("paginates blog envelopes and resets to page 1 when filtering categories", () => {
+    document.body.innerHTML = `
+      <div data-blog-index data-page-size="2">
+        <button aria-pressed="true" class="on" data-blog-cat="All" type="button">All</button>
+        <button aria-pressed="false" data-blog-cat="Engineering" type="button">Engineering</button>
+        <a data-post-cat="Product updates" href="/blog/1">Post 1</a>
+        <a data-post-cat="Engineering" href="/blog/2">Post 2</a>
+        <a data-post-cat="Deliverability" href="/blog/3">Post 3</a>
+        <nav data-blog-pager>
+          <button data-blog-prev type="button">Previous</button>
+          <div data-blog-pages></div>
+          <button data-blog-next type="button">Next</button>
+          <span data-blog-status></span>
+        </nav>
+      </div>
+    `;
+
+    initMarketingPage();
+
+    const cards = [
+      ...document.querySelectorAll<HTMLElement>("[data-post-cat]"),
+    ];
+
+    const pager = document.querySelector<HTMLElement>("[data-blog-pager]");
+
+    expect({
+      hidden: cards.map((card) => card.hidden),
+      status: document.querySelector("[data-blog-status]")?.textContent,
+    }).toStrictEqual({
+      hidden: [false, false, true],
+      status: "Page 1 of 2 · 3 letters",
+    });
+
+    document.querySelector<HTMLButtonElement>("[data-blog-next]")?.click();
+
+    expect({
+      hidden: cards.map((card) => card.hidden),
+      status: document.querySelector("[data-blog-status]")?.textContent,
+    }).toStrictEqual({
+      hidden: [true, true, false],
+      status: "Page 2 of 2 · 3 letters",
+    });
+
+    document
+      .querySelector<HTMLButtonElement>('[data-blog-cat="Engineering"]')
+      ?.click();
+
+    expect({
+      hidden: cards.map((card) => card.hidden),
+      pagerHidden: pager?.hidden,
+    }).toStrictEqual({
+      hidden: [true, false, true],
+      pagerHidden: true,
+    });
+  });
+
   it("filters compare tariff sections by category", () => {
     document.body.innerHTML = `
       <div data-compare-filters>

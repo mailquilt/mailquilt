@@ -151,6 +151,13 @@ const auditCommittedPost = (slug: string) => {
     issues.push(`${slug}: missing OG file ${parsed.ogImage}`);
   }
 
+  if (
+    parsed.authorAvatar?.startsWith("/") &&
+    !existsSync(path.resolve(PUBLIC_DIR, parsed.authorAvatar.slice(1)))
+  ) {
+    issues.push(`${slug}: missing authorAvatar ${parsed.authorAvatar}`);
+  }
+
   if ((body.match(H2_RE) ?? []).length < 3) {
     issues.push(`${slug}: fewer than 3 H2 sections`);
   }
@@ -189,6 +196,7 @@ describe("code-first blog loader helpers", () => {
     expect(parsed).toStrictEqual({
       airmail: true,
       author: "Vishal Lohar",
+      authorAvatar: "/images/authors/vishal-lohar.webp",
       authorInitials: "VL",
       authorRole: "Founder of Mailquilt",
       category: "Deliverability",
