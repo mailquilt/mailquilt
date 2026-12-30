@@ -1808,6 +1808,26 @@ export type ContentBlockNotFoundEncoded = {
 };
 
 /**
+ * Create Public Share Link Input schema.
+ * @public
+ */
+export type CreatePublicShareLinkInput = {
+  readonly expiresInDays?: number | null | undefined;
+};
+
+/**
+ * Create Team Proofing Comment Input schema.
+ * @public
+ */
+export type CreateTeamProofingCommentInput = {
+  readonly blockId?: string | null | undefined;
+  readonly blockLabel?: string | null | undefined;
+  readonly body: string;
+  readonly parentCommentId?: string | null | undefined;
+  readonly targetType?: "email" | "row" | "block" | undefined;
+};
+
+/**
  * Created Outbound Webhook schema.
  * @public
  */
@@ -2588,11 +2608,135 @@ export type PostalAddressRequiredEncoded = {
 };
 
 /**
+ * Proofing Approval Summary schema.
+ * @public
+ */
+export type ProofingApprovalSummaryEncoded = {
+  readonly approvedAt: string;
+  readonly approverEmail: string | null;
+  readonly approverName: string;
+  readonly contentSha256: string;
+  readonly id: string;
+  readonly invalidatedAt: string | null;
+  readonly invalidatedReason: "edited" | "content_block_synced" | "rolled_back" | null;
+  readonly note: string | null;
+  readonly verificationId: string;
+  readonly versionId: string;
+  readonly versionNumber: number;
+};
+
+/**
+ * Proofing Block Anchor schema.
+ * @public
+ */
+export type ProofingBlockAnchorEncoded = {
+  readonly id: string;
+  readonly index: number;
+  readonly kind: "row" | "block";
+  readonly label: string;
+};
+
+/**
+ * Proofing Comment Item schema.
+ * @public
+ */
+export type ProofingCommentItemEncoded = {
+  readonly authorEmail: string | null;
+  readonly authorKind: "team" | "client";
+  readonly authorName: string;
+  readonly authorUserId: string | null;
+  readonly blockId: string | null;
+  readonly blockLabel: string | null;
+  readonly body: string;
+  readonly createdAt: string;
+  readonly id: string;
+  readonly parentCommentId: string | null;
+  readonly resolvedAt: string | null;
+  readonly resolvedByName: string | null;
+  readonly resolvedByUserId: string | null;
+  readonly targetType: "email" | "row" | "block";
+  readonly versionId: string;
+  readonly versionNumber: number;
+};
+
+/**
+ * Returned with `404` when the requested Proofing Comment does not exist in this scope.
+ * @public
+ */
+export type ProofingCommentNotFoundEncoded = {
+  readonly _tag: "ProofingCommentNotFound";
+};
+
+/**
+ * Proofing Not Available schema.
+ * @public
+ */
+export type ProofingNotAvailableEncoded = {
+  readonly _tag: "ProofingNotAvailable";
+  readonly detail: string;
+};
+
+/**
+ * Proofing Status schema.
+ * @public
+ */
+export type ProofingStatusEncoded = {
+  readonly comments: readonly (ProofingCommentItemEncoded)[];
+  readonly currentVersion: ProofingVersionSummaryEncoded | null;
+  readonly invalidatedApproval: ProofingApprovalSummaryEncoded | null;
+  readonly latestApproval: ProofingApprovalSummaryEncoded | null;
+  readonly liveReportLink: PublicShareLinkSummaryEncoded | null;
+  readonly proofingLink: PublicShareLinkSummaryEncoded | null;
+  readonly targetId: string;
+  readonly targetKind: "campaign" | "template";
+  readonly versions: readonly (ProofingVersionSummaryEncoded)[];
+};
+
+/**
+ * Proofing Version Summary schema.
+ * @public
+ */
+export type ProofingVersionSummaryEncoded = {
+  readonly approval: ProofingApprovalSummaryEncoded | null;
+  readonly blockAnchors: readonly (ProofingBlockAnchorEncoded)[];
+  readonly contentSha256: string;
+  readonly createdAt: string;
+  readonly createdByName: string | null;
+  readonly id: string;
+  readonly preheader: string | null;
+  readonly subject: string;
+  readonly verificationId: string;
+  readonly versionNumber: number;
+};
+
+/**
  * Returned with `404` when the requested Provider Connection does not exist in this scope.
  * @public
  */
 export type ProviderConnectionNotFoundEncoded = {
   readonly _tag: "ProviderConnectionNotFound";
+};
+
+/**
+ * Returned with `404` when the requested Public Share Link does not exist in this scope.
+ * @public
+ */
+export type PublicShareLinkNotFoundEncoded = {
+  readonly _tag: "PublicShareLinkNotFound";
+};
+
+/**
+ * Public Share Link Summary schema.
+ * @public
+ */
+export type PublicShareLinkSummaryEncoded = {
+  readonly createdAt: string;
+  readonly expiresAt: string | null;
+  readonly id: string;
+  readonly kind: "proofing" | "live_report";
+  readonly targetId: string;
+  readonly targetKind: "campaign" | "template";
+  readonly url: string;
 };
 
 /**
@@ -2623,6 +2767,14 @@ export type RecordEventPayload = {
   readonly idempotencyKey?: string | undefined;
   readonly name: string;
   readonly properties?: Readonly<Record<string, string | number | boolean | null>> | undefined;
+};
+
+/**
+ * Resolve Proofing Comment Input schema.
+ * @public
+ */
+export type ResolveProofingCommentInput = {
+  readonly resolved: boolean;
 };
 
 /**
@@ -3624,7 +3776,10 @@ export type MailquiltErrorTag =
   | "OutboundWebhookUrlBlocked"
   | "PlanVolumeLimitReached"
   | "PostalAddressRequired"
+  | "ProofingCommentNotFound"
+  | "ProofingNotAvailable"
   | "ProviderConnectionNotFound"
+  | "PublicShareLinkNotFound"
   | "RateLimited"
   | "RecipientSuppressed"
   | "ScheduleInPast"
@@ -3962,6 +4117,39 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/campaigns";
     readonly response: CampaignEncoded;
   };
+  readonly "campaigns.createLiveReportLink": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly campaignId: string;
+    readonly organizationId?: string | undefined;
+    readonly body: CreatePublicShareLinkInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/report/link";
+    readonly response: PublicShareLinkSummaryEncoded;
+  };
+  readonly "campaigns.createProofingComment": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly campaignId: string;
+    readonly organizationId?: string | undefined;
+    readonly body: CreateTeamProofingCommentInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/comments";
+    readonly response: ProofingCommentItemEncoded;
+  };
+  readonly "campaigns.createProofingLink": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly campaignId: string;
+    readonly organizationId?: string | undefined;
+    readonly body: CreatePublicShareLinkInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/link";
+    readonly response: PublicShareLinkSummaryEncoded;
+  };
   readonly "campaigns.delete": {
     readonly hasRequiredParams: true;
     readonly method: "DELETE";
@@ -3970,6 +4158,17 @@ export interface MailquiltOperations {
     readonly organizationId?: string | undefined;
   };
     readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}";
+    readonly response: void;
+  };
+  readonly "campaigns.deleteProofingComment": {
+    readonly hasRequiredParams: true;
+    readonly method: "DELETE";
+    readonly params: {
+    readonly campaignId: string;
+    readonly commentId: string;
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/comments/{commentId}";
     readonly response: void;
   };
   readonly "campaigns.duplicate": {
@@ -3991,6 +4190,16 @@ export interface MailquiltOperations {
   };
     readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}";
     readonly response: CampaignEncoded;
+  };
+  readonly "campaigns.getProofing": {
+    readonly hasRequiredParams: true;
+    readonly method: "GET";
+    readonly params: {
+    readonly campaignId: string;
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing";
+    readonly response: ProofingStatusEncoded;
   };
   readonly "campaigns.issues": {
     readonly hasRequiredParams: true;
@@ -4104,6 +4313,18 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/report";
     readonly response: CampaignReportEncoded;
   };
+  readonly "campaigns.resolveProofingComment": {
+    readonly hasRequiredParams: true;
+    readonly method: "PATCH";
+    readonly params: {
+    readonly campaignId: string;
+    readonly commentId: string;
+    readonly organizationId?: string | undefined;
+    readonly body: ResolveProofingCommentInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/comments/{commentId}";
+    readonly response: ProofingCommentItemEncoded;
+  };
   readonly "campaigns.resume": {
     readonly hasRequiredParams: true;
     readonly method: "POST";
@@ -4113,6 +4334,26 @@ export interface MailquiltOperations {
   };
     readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/resume";
     readonly response: CampaignEncoded;
+  };
+  readonly "campaigns.revokeLiveReportLink": {
+    readonly hasRequiredParams: true;
+    readonly method: "DELETE";
+    readonly params: {
+    readonly campaignId: string;
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/report/link";
+    readonly response: void;
+  };
+  readonly "campaigns.revokeProofingLink": {
+    readonly hasRequiredParams: true;
+    readonly method: "DELETE";
+    readonly params: {
+    readonly campaignId: string;
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/link";
+    readonly response: void;
   };
   readonly "campaigns.schedule": {
     readonly hasRequiredParams: true;
@@ -5227,6 +5468,39 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/templates/{templateId}/campaigns";
     readonly response: CampaignEncoded;
   };
+  readonly "templates.createProofingComment": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly templateId: string;
+    readonly body: CreateTeamProofingCommentInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/comments";
+    readonly response: ProofingCommentItemEncoded;
+  };
+  readonly "templates.createProofingLink": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly templateId: string;
+    readonly body: CreatePublicShareLinkInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/link";
+    readonly response: PublicShareLinkSummaryEncoded;
+  };
+  readonly "templates.deleteProofingComment": {
+    readonly hasRequiredParams: true;
+    readonly method: "DELETE";
+    readonly params: {
+    readonly commentId: string;
+    readonly organizationId?: string | undefined;
+    readonly templateId: string;
+  };
+    readonly path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/comments/{commentId}";
+    readonly response: void;
+  };
   readonly "templates.get": {
     readonly hasRequiredParams: true;
     readonly method: "GET";
@@ -5236,6 +5510,16 @@ export interface MailquiltOperations {
   };
     readonly path: "/api/organizations/{organizationId}/templates/{templateId}";
     readonly response: TemplateEncoded;
+  };
+  readonly "templates.getProofing": {
+    readonly hasRequiredParams: true;
+    readonly method: "GET";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly templateId: string;
+  };
+    readonly path: "/api/organizations/{organizationId}/templates/{templateId}/proofing";
+    readonly response: ProofingStatusEncoded;
   };
   readonly "templates.getVersion": {
     readonly hasRequiredParams: true;
@@ -5316,6 +5600,28 @@ export interface MailquiltOperations {
     readonly templateId: string;
   };
     readonly path: "/api/organizations/{organizationId}/templates/{templateId}";
+    readonly response: void;
+  };
+  readonly "templates.resolveProofingComment": {
+    readonly hasRequiredParams: true;
+    readonly method: "PATCH";
+    readonly params: {
+    readonly commentId: string;
+    readonly organizationId?: string | undefined;
+    readonly templateId: string;
+    readonly body: ResolveProofingCommentInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/comments/{commentId}";
+    readonly response: ProofingCommentItemEncoded;
+  };
+  readonly "templates.revokeProofingLink": {
+    readonly hasRequiredParams: true;
+    readonly method: "DELETE";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly templateId: string;
+  };
+    readonly path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/link";
     readonly response: void;
   };
   readonly "templates.rollback": {

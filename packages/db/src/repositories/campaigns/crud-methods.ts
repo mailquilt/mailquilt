@@ -93,7 +93,9 @@ import {
   campaigns,
   contacts,
   lists as listsTable,
+  proofingVersions,
   providerConnections,
+  publicShareLinks,
   segments as segmentsTable,
   smtpBounceMailboxes,
   suppressions,
@@ -1683,17 +1685,48 @@ export const makeCampaignCrudMethods = (deps: {
       Effect.gen(function* deleteDraft() {
         const organization = yield* currentOrganizationId;
 
-        const [deleted] = yield* db
-          .delete(campaigns)
-          .where(
-            and(inOrganization(organization, id), eq(campaigns.status, "draft"))
-          )
-          .returning({ id: campaigns.id })
-          .pipe(Effect.orDie);
+        return yield* db
+          .transaction(() =>
+            Effect.gen(function* deleteDraftTx() {
+              const [deleted] = yield* db
+                .delete(campaigns)
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    eq(campaigns.status, "draft")
+                  )
+                )
+                .returning({ id: campaigns.id })
+                .pipe(Effect.orDie);
 
-        if (deleted === undefined) {
-          return yield* lookups.notDraftOrMissing(organization, id);
-        }
+              if (deleted === undefined) {
+                return yield* lookups.notDraftOrMissing(organization, id);
+              }
+
+              yield* db
+                .delete(publicShareLinks)
+                .where(
+                  and(
+                    eq(publicShareLinks.organizationId, organization),
+                    eq(publicShareLinks.targetKind, "campaign"),
+                    eq(publicShareLinks.targetId, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              yield* db
+                .delete(proofingVersions)
+                .where(
+                  and(
+                    eq(proofingVersions.organizationId, organization),
+                    eq(proofingVersions.targetKind, "campaign"),
+                    eq(proofingVersions.targetId, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
       }),
 
     duplicate: (id) =>

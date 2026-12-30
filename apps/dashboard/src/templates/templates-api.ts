@@ -35,6 +35,7 @@ import { matchApiError } from "../api-errors.ts";
 import { callApi, updateQueryData } from "../api.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
 import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
+import { invalidateTemplateProofing } from "../proofing/proofing-api.ts";
 import type { TemplateSearch } from "./template-search.ts";
 
 const templatesKey = (organizationId: OrganizationId) =>
@@ -254,6 +255,7 @@ export const useUpdateTemplate = (
       void queryClient.invalidateQueries({
         queryKey: allTemplatesKey(organizationId),
       });
+      invalidateTemplateProofing(queryClient, organizationId, updated.id);
     },
   });
 };
@@ -353,6 +355,7 @@ export const useRollbackTemplateVersion = (
       void queryClient.invalidateQueries({
         queryKey: templateVersionsKey(organizationId, updated.id),
       });
+      invalidateTemplateProofing(queryClient, organizationId, updated.id);
     },
   });
 };

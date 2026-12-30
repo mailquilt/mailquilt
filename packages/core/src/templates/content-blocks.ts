@@ -18,6 +18,7 @@ import { Context, Effect } from "effect";
 
 import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import { notifySyncedDraftsEdited } from "../proofing/proofing.ts";
 import { validateVisualRow } from "./synced-row.ts";
 
 /** Optional filter when listing an Organization's Saved Content Blocks. */
@@ -198,10 +199,17 @@ export const syncVisualContentBlock = (
       input.rowDocumentVersion
     );
 
-    return yield* blocks.syncVisualRow(id, {
+    const result = yield* blocks.syncVisualRow(id, {
       canBypassLocks,
       name: input.name,
       row: validated.row,
       rowDocumentVersion: validated.rowDocumentVersion,
     });
+
+    yield* notifySyncedDraftsEdited({
+      campaignIds: result.updatedCampaigns.map((entry) => entry.id),
+      templateIds: result.updatedTemplates.map((entry) => entry.id),
+    });
+
+    return result;
   });

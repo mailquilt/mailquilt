@@ -8,6 +8,10 @@ import type {
   AvailableLocale,
   BlocksDocument,
   CheckRule,
+  CommentAuthor,
+  CommentThread,
+  CreateCommentInput,
+  DeleteCommentInput,
   EditorAiClient,
   MailquiltChangeEvent,
   MailquiltChrome,
@@ -17,6 +21,8 @@ import type {
   MailquiltStrings,
   MailquiltViewChangeEvent,
   MediaLibraryProvider,
+  ReplyCommentInput,
+  ResolveCommentInput,
   SavedRow,
   StarterEmail,
   SyncedRowChangeDetail,
@@ -522,6 +528,10 @@ export const MailquiltEditorHost = ({
   checkRules,
   chrome = "docked",
   className = "mq-editor-host block min-h-[600px] w-full flex-1",
+  comments,
+  createComment,
+  currentUser,
+  deleteComment,
   documentValue,
   editorRef,
   hideTopBar,
@@ -543,6 +553,8 @@ export const MailquiltEditorHost = ({
   organization,
   preset,
   presets,
+  replyToComment,
+  resolveComment,
   sendTest,
   strings,
   subject,
@@ -552,6 +564,14 @@ export const MailquiltEditorHost = ({
   readonly checkRules?: readonly CheckRule[] | undefined;
   readonly chrome?: MailquiltChrome | undefined;
   readonly className?: string | undefined;
+  readonly comments?: readonly CommentThread[] | undefined;
+  readonly createComment?:
+    | ((input: CreateCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly currentUser?: CommentAuthor | undefined;
+  readonly deleteComment?:
+    | ((input: DeleteCommentInput) => Promise<void> | void)
+    | undefined;
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly hideTopBar?: boolean | undefined;
@@ -578,6 +598,12 @@ export const MailquiltEditorHost = ({
   >;
   readonly preset?: MailquiltPreset | undefined;
   readonly presets?: readonly MailquiltPreset[] | undefined;
+  readonly replyToComment?:
+    | ((input: ReplyCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly resolveComment?:
+    | ((input: ResolveCommentInput) => Promise<void> | void)
+    | undefined;
   readonly sendTest?:
     | ((email: {
         html: string;
@@ -941,7 +967,11 @@ export const MailquiltEditorHost = ({
         checkRules={checkRules}
         chrome={chrome}
         className={`${className} outline-none`}
+        comments={comments}
         compatibility
+        createComment={createComment}
+        currentUser={currentUser}
+        deleteComment={deleteComment}
         hideEmailStyle={hideEmailStyle}
         hideTopBar={hideTopBar}
         media={media}
@@ -951,6 +981,8 @@ export const MailquiltEditorHost = ({
         preset={preset}
         presets={presets}
         ref={setEditorNode}
+        replyToComment={replyToComment}
+        resolveComment={resolveComment}
         saveRow={saveRow}
         savedRows={savedRows}
         sendTest={sendTest}

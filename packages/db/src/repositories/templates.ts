@@ -28,7 +28,12 @@ import {
   newestFirstPage,
   withRepeatableReadReadOnly,
 } from "../helpers/newest-first-page.ts";
-import { templates, templateVersions } from "../schema.ts";
+import {
+  proofingVersions,
+  publicShareLinks,
+  templates,
+  templateVersions,
+} from "../schema.ts";
 
 const decodeTemplate = Schema.decodeUnknownEffect(Template);
 const decodePage = Schema.decodeUnknownEffect(TemplatePage);
@@ -627,20 +632,48 @@ export const TemplatesLive = Layer.effect(
         Effect.gen(function* removeTemplateRow() {
           const organizationId = yield* currentOrganizationId;
 
-          const [deleted] = yield* db
-            .delete(templates)
-            .where(
-              and(
-                eq(templates.organizationId, organizationId),
-                eq(templates.id, id)
-              )
-            )
-            .returning({ id: templates.id })
-            .pipe(Effect.orDie);
+          return yield* db
+            .transaction((tx) =>
+              Effect.gen(function* removeTemplateTx() {
+                const [deleted] = yield* tx
+                  .delete(templates)
+                  .where(
+                    and(
+                      eq(templates.organizationId, organizationId),
+                      eq(templates.id, id)
+                    )
+                  )
+                  .returning({ id: templates.id })
+                  .pipe(Effect.orDie);
 
-          if (deleted === undefined) {
-            return yield* new TemplateNotFound();
-          }
+                if (deleted === undefined) {
+                  return yield* new TemplateNotFound();
+                }
+
+                yield* tx
+                  .delete(publicShareLinks)
+                  .where(
+                    and(
+                      eq(publicShareLinks.organizationId, organizationId),
+                      eq(publicShareLinks.targetKind, "template"),
+                      eq(publicShareLinks.targetId, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                yield* tx
+                  .delete(proofingVersions)
+                  .where(
+                    and(
+                      eq(proofingVersions.organizationId, organizationId),
+                      eq(proofingVersions.targetKind, "template"),
+                      eq(proofingVersions.targetId, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       rollback: (templateId, versionId, options) =>

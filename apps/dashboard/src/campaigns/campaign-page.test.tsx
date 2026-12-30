@@ -1609,7 +1609,7 @@ describe("one campaign's page", () => {
         .map(
           (button) => button.textContent || button.getAttribute("aria-label")
         )
-    ).toStrictEqual(["Schedule", "Send now", "More campaign actions"]);
+    ).toStrictEqual(["Share", "Schedule", "Send now", "More campaign actions"]);
   });
 
   it("shows a problem toast when ?sendTest=1 cannot open the test dialog", async () => {

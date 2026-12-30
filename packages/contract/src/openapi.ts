@@ -74,9 +74,14 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.cancelSchedule", requireScope("campaigns:write")],
   ["campaigns.countRecipients", requireScope("campaigns:read")],
   ["campaigns.create", requireScope("campaigns:write")],
+  ["campaigns.createLiveReportLink", requireScope("campaigns:write")],
+  ["campaigns.createProofingComment", requireScope("campaigns:write")],
+  ["campaigns.createProofingLink", requireScope("campaigns:write")],
   ["campaigns.delete", requireScope("campaigns:write")],
+  ["campaigns.deleteProofingComment", requireScope("campaigns:write")],
   ["campaigns.duplicate", requireScope("campaigns:write")],
   ["campaigns.get", requireScope("campaigns:read")],
+  ["campaigns.getProofing", requireScope("campaigns:read")],
   ["campaigns.issues", requireAllScopes("campaigns:read", "contacts:read")],
   ["campaigns.list", requireScope("campaigns:read")],
   ["campaigns.overview", requireScope("campaigns:read")],
@@ -90,7 +95,10 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
     ]),
   ],
   ["campaigns.report", requireScope("campaigns:read")],
+  ["campaigns.resolveProofingComment", requireScope("campaigns:write")],
   ["campaigns.resume", requireScope("campaigns:write")],
+  ["campaigns.revokeLiveReportLink", requireScope("campaigns:write")],
+  ["campaigns.revokeProofingLink", requireScope("campaigns:write")],
   ["campaigns.schedule", requireScope("campaigns:write")],
   ["campaigns.send", requireScope("campaigns:write")],
   ["campaigns.update", requireScope("campaigns:write")],
@@ -205,7 +213,23 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["tags.update", requireScope("tags:write")],
   ["templates.create", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.createCampaign", requireScope("campaigns:write")],
+  [
+    "templates.createProofingComment",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
+  [
+    "templates.createProofingLink",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
+  [
+    "templates.deleteProofingComment",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
   ["templates.get", requireAnyScope("templates:read", "campaigns:read")],
+  [
+    "templates.getProofing",
+    requireAnyScope("templates:read", "campaigns:read"),
+  ],
   ["templates.getVersion", requireAnyScope("templates:read", "campaigns:read")],
   ["templates.import", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.list", requireAnyScope("templates:read", "campaigns:read")],
@@ -215,6 +239,14 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ],
   ["templates.publish", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.remove", requireAnyScope("templates:write", "campaigns:write")],
+  [
+    "templates.resolveProofingComment",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
+  [
+    "templates.revokeProofingLink",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
   ["templates.rollback", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.update", requireAnyScope("templates:write", "campaigns:write")],
   ["transactional.cancel", requireScope("transactional:send")],
@@ -2305,6 +2337,68 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "campaigns.getProofing",
+    {
+      description:
+        "Returns a Campaign's active client proofing and live report links, numbered proofing versions, review comments, and approval status.",
+      summary: "Get Campaign proofing and share status",
+    },
+  ],
+  [
+    "campaigns.createProofingLink",
+    {
+      description:
+        "Creates or returns the active revocable zero-seat client proofing link for a draft Campaign and ensures an initial proofing version snapshot exists.",
+      summary: "Create Campaign client proofing link",
+    },
+  ],
+  [
+    "campaigns.revokeProofingLink",
+    {
+      description:
+        "Immediately revokes the active client proofing link for a Campaign while preserving its version, comment, and approval history.",
+      summary: "Revoke Campaign client proofing link",
+    },
+  ],
+  [
+    "campaigns.createLiveReportLink",
+    {
+      description:
+        "Creates or returns the active revocable read-only live report link for a Campaign that has started sending. The shared report exposes strictly aggregate metrics with zero Contact PII.",
+      summary: "Create Campaign live report link",
+    },
+  ],
+  [
+    "campaigns.revokeLiveReportLink",
+    {
+      description:
+        "Immediately revokes the active signed live report link for a Campaign.",
+      summary: "Revoke Campaign live report link",
+    },
+  ],
+  [
+    "campaigns.createProofingComment",
+    {
+      description:
+        "Posts an authenticated team comment or reply anchored to the email, a row, or a visual block on a Campaign.",
+      summary: "Post Campaign review comment",
+    },
+  ],
+  [
+    "campaigns.resolveProofingComment",
+    {
+      description: "Resolves or reopens a Campaign review comment thread.",
+      summary: "Resolve or reopen Campaign comment",
+    },
+  ],
+  [
+    "campaigns.deleteProofingComment",
+    {
+      description: "Deletes a Campaign review comment or thread.",
+      summary: "Delete Campaign comment",
+    },
+  ],
+  [
     "templates.list",
     {
       description:
@@ -2405,6 +2499,52 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Clones a Template into another Organization where the signed-in user is an admin or owner (session-only; requires the same Billing Account on hosted installs). Creates an unpublished draft copy, preserves locked brand regions, strips cross-Organization synced row links, duplicates referenced internal images into destination storage, and returns a structured resolution checklist.",
       summary: "Clone a Template to another Organization",
+    },
+  ],
+  [
+    "templates.getProofing",
+    {
+      description:
+        "Returns a Template's active client proofing link, numbered proofing versions, review comments, and approval status.",
+      summary: "Get Template proofing and share status",
+    },
+  ],
+  [
+    "templates.createProofingLink",
+    {
+      description:
+        "Creates or returns the active revocable zero-seat client proofing link for a Template and ensures an initial proofing version snapshot exists.",
+      summary: "Create Template client proofing link",
+    },
+  ],
+  [
+    "templates.revokeProofingLink",
+    {
+      description:
+        "Immediately revokes the active client proofing link for a Template while preserving its version, comment, and approval history.",
+      summary: "Revoke Template client proofing link",
+    },
+  ],
+  [
+    "templates.createProofingComment",
+    {
+      description:
+        "Posts an authenticated team comment or reply anchored to the email, a row, or a visual block on a Template.",
+      summary: "Post Template review comment",
+    },
+  ],
+  [
+    "templates.resolveProofingComment",
+    {
+      description: "Resolves or reopens a Template review comment thread.",
+      summary: "Resolve or reopen Template comment",
+    },
+  ],
+  [
+    "templates.deleteProofingComment",
+    {
+      description: "Deletes a Template review comment or thread.",
+      summary: "Delete Template comment",
     },
   ],
   [
@@ -2936,6 +3076,13 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     {
       description: "Suppression record identifier (`sup_…`).",
       example: `sup_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:commentId",
+    {
+      description: "Proofing review comment identifier (`pfc_…`).",
+      example: `pfc_${SAMPLE_ULID}`,
     },
   ],
   [

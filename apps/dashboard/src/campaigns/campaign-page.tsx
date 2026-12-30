@@ -58,6 +58,7 @@ import {
   CalendarIcon,
   CopyIcon,
   DotsThreeIcon,
+  LinkIcon,
   PaperPlaneTiltIcon,
   PauseIcon,
   PencilSimpleIcon,
@@ -78,6 +79,9 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { Tabs } from "../layout/tabs.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { organizationsQueryKey } from "../organizations/organizations.tsx";
+import { InvalidatedApprovalBanner } from "../proofing/invalidated-approval-banner.tsx";
+import { useProofingStatus } from "../proofing/proofing-api.ts";
+import { ShareProofingDialog } from "../proofing/share-proofing-dialog.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { CampaignArchiveSection } from "./campaign-archive-section.tsx";
 import { formatMoment, formatSince } from "./campaign-dates.ts";
@@ -2164,6 +2168,7 @@ const CampaignHeaderActions = ({
   onOpenResume,
   onOpenSchedule,
   onOpenSend,
+  onOpenShare,
   onOpenTest,
   onPause,
   onResume,
@@ -2174,6 +2179,7 @@ const CampaignHeaderActions = ({
   resuming,
   scheduleButton,
   sendButton,
+  shareButton,
 }: {
   readonly allowSendTest: boolean;
   readonly campaign: Campaign;
@@ -2190,6 +2196,7 @@ const CampaignHeaderActions = ({
   readonly onOpenResume: () => void;
   readonly onOpenSchedule: () => void;
   readonly onOpenSend: () => void;
+  readonly onOpenShare: () => void;
   readonly onOpenTest: (trigger: HTMLButtonElement | null) => void;
   readonly onPause: () => void;
   readonly onResume: () => void;
@@ -2200,7 +2207,20 @@ const CampaignHeaderActions = ({
   readonly resuming: boolean;
   readonly scheduleButton: React.RefObject<HTMLButtonElement | null>;
   readonly sendButton: React.RefObject<HTMLButtonElement | null>;
+  readonly shareButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const shareAction = (
+    <Button
+      icon={LinkIcon}
+      onClick={onOpenShare}
+      ref={shareButton}
+      type="button"
+      variant="secondary"
+    >
+      Share
+    </Button>
+  );
+
   if (campaign.status === "preparing") {
     return (
       <>
@@ -2217,6 +2237,7 @@ const CampaignHeaderActions = ({
   if (campaign.status === "sending") {
     return (
       <>
+        {shareAction}
         {cancelCampaign}
         <BusyButton
           busy={pausing}
@@ -2246,6 +2267,7 @@ const CampaignHeaderActions = ({
 
     return (
       <>
+        {shareAction}
         {cancelCampaign}
         <BusyButton
           busy={!autoPaused && resuming}
@@ -2305,6 +2327,7 @@ const CampaignHeaderActions = ({
 
     return (
       <>
+        {shareAction}
         <EditLink href={editHref} variant="secondary" />
         <Button
           disabled={blocked}
@@ -2346,21 +2369,24 @@ const CampaignHeaderActions = ({
   }
 
   return (
-    <BusyButton
-      busy={duplicating}
-      busyLabel={
-        <>
-          <CopyIcon aria-hidden="true" className="size-4" />
-          Duplicating…
-        </>
-      }
-      onClick={() => onDuplicate(duplicateButton.current)}
-      ref={duplicateButton}
-      variant="secondary"
-    >
-      <CopyIcon aria-hidden="true" className="size-4" />
-      Duplicate
-    </BusyButton>
+    <>
+      {shouldShowCampaignReport(campaign) ? shareAction : null}
+      <BusyButton
+        busy={duplicating}
+        busyLabel={
+          <>
+            <CopyIcon aria-hidden="true" className="size-4" />
+            Duplicating…
+          </>
+        }
+        onClick={() => onDuplicate(duplicateButton.current)}
+        ref={duplicateButton}
+        variant="secondary"
+      >
+        <CopyIcon aria-hidden="true" className="size-4" />
+        Duplicate
+      </BusyButton>
+    </>
   );
 };
 
@@ -2589,11 +2615,13 @@ const CampaignView = ({
   const stopping = useDialog();
   const deleting = useDialog();
   const resumingGuardrail = useDialog();
+  const sharing = useDialog();
   const testing = useDialog();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const sendButton = useRef<HTMLButtonElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
+  const shareButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
   const moreActionsButton = useRef<HTMLButtonElement>(null);
   const duplicateButton = useRef<HTMLButtonElement>(null);
@@ -2620,6 +2648,12 @@ const CampaignView = ({
     inSampleCheck || isAutoPaused || shouldShowCampaignReport(campaign),
     { poll: campaign.status === "sending" }
   );
+
+  const proofingTarget = { campaignId: campaign.id, kind: "campaign" as const };
+
+  const proofingStatus = useProofingStatus(organization.id, proofingTarget, {
+    enabled: campaign.status === "draft",
+  });
 
   const sendingDomain = sendingDomainOf(campaign, domains);
 
@@ -2877,6 +2911,10 @@ const CampaignView = ({
         returnFocus.current = sendButton.current;
         sending.setOpen(true);
       }}
+      onOpenShare={() => {
+        returnFocus.current = shareButton.current;
+        sharing.setOpen(true);
+      }}
       onOpenTest={(trigger) => {
         returnFocus.current = trigger;
         testing.setOpen(true);
@@ -2890,6 +2928,7 @@ const CampaignView = ({
       resuming={resuming.isPending}
       scheduleButton={scheduleButton}
       sendButton={sendButton}
+      shareButton={shareButton}
     />
   );
 
@@ -2922,6 +2961,17 @@ const CampaignView = ({
           report={liveReport.data}
         />
         <WarmupProgressCard campaign={campaign} />
+        {campaign.status === "draft" ? (
+          <InvalidatedApprovalBanner
+            className="mb-6"
+            onOpenShare={() => {
+              returnFocus.current = shareButton.current;
+              sharing.setOpen(true);
+            }}
+            status={proofingStatus.data}
+            targetNoun="campaign"
+          />
+        ) : null}
         <CampaignReportSection
           campaign={campaign}
           canManage={canManage}
@@ -3137,6 +3187,17 @@ const CampaignView = ({
         onOpenChange={testing.handleOpenChange}
         open={testing.open}
         organization={organization}
+      />
+      <ShareProofingDialog
+        canManage={canWrite}
+        finalFocus={returnFocus}
+        key={sharing.key}
+        mode={campaign.status === "draft" ? "proofing" : "live_report"}
+        onExited={sharing.handleExited}
+        onOpenChange={sharing.handleOpenChange}
+        open={sharing.open}
+        organizationId={organization.id}
+        target={proofingTarget}
       />
       <DeleteDraftDialog
         campaign={campaign}

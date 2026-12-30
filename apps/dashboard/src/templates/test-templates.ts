@@ -15,6 +15,24 @@ export const unconfiguredAiWritingHandler = () =>
     })
   );
 
+/** Shared MSW handler returning empty Template proofing status for editor tests. */
+export const emptyTemplateProofingHandler = () =>
+  http.get(
+    "*/api/organizations/:organizationId/templates/:templateId/proofing",
+    ({ params }) =>
+      HttpResponse.json({
+        comments: [],
+        currentVersion: null,
+        invalidatedApproval: null,
+        latestApproval: null,
+        liveReportLink: null,
+        proofingLink: null,
+        targetId: String(params.templateId),
+        targetKind: "template",
+        versions: [],
+      })
+  );
+
 /** Shared base fields for TemplateSummary / Template MSW fixtures in tests. */
 export const TEMPLATE_VERSION_DEFAULTS = {
   defaultLocale: "en",

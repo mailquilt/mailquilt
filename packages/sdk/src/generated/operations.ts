@@ -303,6 +303,48 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "campaigns",
   },
+  "campaigns.createLiveReportLink": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "createLiveReportLink",
+    operationId: "campaigns.createLiveReportLink",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/report/link",
+    pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "campaigns",
+  },
+  "campaigns.createProofingComment": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "createProofingComment",
+    operationId: "campaigns.createProofingComment",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/comments",
+    pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "campaigns",
+  },
+  "campaigns.createProofingLink": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "createProofingLink",
+    operationId: "campaigns.createProofingLink",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/link",
+    pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "campaigns",
+  },
   "campaigns.delete": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -311,6 +353,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     operationId: "campaigns.delete",
     path: "/api/organizations/{organizationId}/campaigns/{campaignId}",
     pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "void",
+    tag: "campaigns",
+  },
+  "campaigns.deleteProofingComment": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "DELETE",
+    methodName: "deleteProofingComment",
+    operationId: "campaigns.deleteProofingComment",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/comments/{commentId}",
+    pathParamNames: ["campaignId", "commentId", "organizationId"],
     queryParamNames: [],
     requestContentTypes: [],
     requestKind: "none",
@@ -338,6 +394,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     methodName: "get",
     operationId: "campaigns.get",
     path: "/api/organizations/{organizationId}/campaigns/{campaignId}",
+    pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "json",
+    tag: "campaigns",
+  },
+  "campaigns.getProofing": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "GET",
+    methodName: "getProofing",
+    operationId: "campaigns.getProofing",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing",
     pathParamNames: ["campaignId", "organizationId"],
     queryParamNames: [],
     requestContentTypes: [],
@@ -457,6 +527,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "campaigns",
   },
+  "campaigns.resolveProofingComment": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "PATCH",
+    methodName: "resolveProofingComment",
+    operationId: "campaigns.resolveProofingComment",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/comments/{commentId}",
+    pathParamNames: ["campaignId", "commentId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "campaigns",
+  },
   "campaigns.resume": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -469,6 +553,34 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     requestContentTypes: [],
     requestKind: "none",
     responseKind: "json",
+    tag: "campaigns",
+  },
+  "campaigns.revokeLiveReportLink": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "DELETE",
+    methodName: "revokeLiveReportLink",
+    operationId: "campaigns.revokeLiveReportLink",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/report/link",
+    pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "void",
+    tag: "campaigns",
+  },
+  "campaigns.revokeProofingLink": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "DELETE",
+    methodName: "revokeProofingLink",
+    operationId: "campaigns.revokeProofingLink",
+    path: "/api/organizations/{organizationId}/campaigns/{campaignId}/proofing/link",
+    pathParamNames: ["campaignId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "void",
     tag: "campaigns",
   },
   "campaigns.schedule": {
@@ -1605,6 +1717,48 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "templates",
   },
+  "templates.createProofingComment": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "createProofingComment",
+    operationId: "templates.createProofingComment",
+    path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/comments",
+    pathParamNames: ["organizationId", "templateId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "templates",
+  },
+  "templates.createProofingLink": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "createProofingLink",
+    operationId: "templates.createProofingLink",
+    path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/link",
+    pathParamNames: ["organizationId", "templateId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "templates",
+  },
+  "templates.deleteProofingComment": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "DELETE",
+    methodName: "deleteProofingComment",
+    operationId: "templates.deleteProofingComment",
+    path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/comments/{commentId}",
+    pathParamNames: ["commentId", "organizationId", "templateId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "void",
+    tag: "templates",
+  },
   "templates.get": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -1612,6 +1766,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     methodName: "get",
     operationId: "templates.get",
     path: "/api/organizations/{organizationId}/templates/{templateId}",
+    pathParamNames: ["organizationId", "templateId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "json",
+    tag: "templates",
+  },
+  "templates.getProofing": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "GET",
+    methodName: "getProofing",
+    operationId: "templates.getProofing",
+    path: "/api/organizations/{organizationId}/templates/{templateId}/proofing",
     pathParamNames: ["organizationId", "templateId"],
     queryParamNames: [],
     requestContentTypes: [],
@@ -1696,6 +1864,34 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     methodName: "remove",
     operationId: "templates.remove",
     path: "/api/organizations/{organizationId}/templates/{templateId}",
+    pathParamNames: ["organizationId", "templateId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "void",
+    tag: "templates",
+  },
+  "templates.resolveProofingComment": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "PATCH",
+    methodName: "resolveProofingComment",
+    operationId: "templates.resolveProofingComment",
+    path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/comments/{commentId}",
+    pathParamNames: ["commentId", "organizationId", "templateId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "templates",
+  },
+  "templates.revokeProofingLink": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "DELETE",
+    methodName: "revokeProofingLink",
+    operationId: "templates.revokeProofingLink",
+    path: "/api/organizations/{organizationId}/templates/{templateId}/proofing/link",
     pathParamNames: ["organizationId", "templateId"],
     queryParamNames: [],
     requestContentTypes: [],
@@ -1858,9 +2054,14 @@ export const TAG_OPERATIONS = {
     cancelSchedule: "campaigns.cancelSchedule",
     countRecipients: "campaigns.countRecipients",
     create: "campaigns.create",
+    createLiveReportLink: "campaigns.createLiveReportLink",
+    createProofingComment: "campaigns.createProofingComment",
+    createProofingLink: "campaigns.createProofingLink",
     delete: "campaigns.delete",
+    deleteProofingComment: "campaigns.deleteProofingComment",
     duplicate: "campaigns.duplicate",
     get: "campaigns.get",
+    getProofing: "campaigns.getProofing",
     issues: "campaigns.issues",
     list: "campaigns.list",
     overview: "campaigns.overview",
@@ -1869,7 +2070,10 @@ export const TAG_OPERATIONS = {
     preflight: "campaigns.preflight",
     preview: "campaigns.preview",
     report: "campaigns.report",
+    resolveProofingComment: "campaigns.resolveProofingComment",
     resume: "campaigns.resume",
+    revokeLiveReportLink: "campaigns.revokeLiveReportLink",
+    revokeProofingLink: "campaigns.revokeProofingLink",
     schedule: "campaigns.schedule",
     send: "campaigns.send",
     update: "campaigns.update",
@@ -1975,13 +2179,19 @@ export const TAG_OPERATIONS = {
   templates: {
     create: "templates.create",
     createCampaign: "templates.createCampaign",
+    createProofingComment: "templates.createProofingComment",
+    createProofingLink: "templates.createProofingLink",
+    deleteProofingComment: "templates.deleteProofingComment",
     get: "templates.get",
+    getProofing: "templates.getProofing",
     getVersion: "templates.getVersion",
     import: "templates.import",
     list: "templates.list",
     listVersions: "templates.listVersions",
     publish: "templates.publish",
     remove: "templates.remove",
+    resolveProofingComment: "templates.resolveProofingComment",
+    revokeProofingLink: "templates.revokeProofingLink",
     rollback: "templates.rollback",
     update: "templates.update",
   },
@@ -2049,12 +2259,22 @@ export interface MailquiltResources<TOptions> {
     readonly countRecipients: OperationMethod<"campaigns.countRecipients", TOptions>;
     /** Create a Campaign */
     readonly create: OperationMethod<"campaigns.create", TOptions>;
+    /** Create Campaign live report link */
+    readonly createLiveReportLink: OperationMethod<"campaigns.createLiveReportLink", TOptions>;
+    /** Post Campaign review comment */
+    readonly createProofingComment: OperationMethod<"campaigns.createProofingComment", TOptions>;
+    /** Create Campaign client proofing link */
+    readonly createProofingLink: OperationMethod<"campaigns.createProofingLink", TOptions>;
     /** Delete a draft Campaign */
     readonly delete: OperationMethod<"campaigns.delete", TOptions>;
+    /** Delete Campaign comment */
+    readonly deleteProofingComment: OperationMethod<"campaigns.deleteProofingComment", TOptions>;
     /** Duplicate a Campaign */
     readonly duplicate: OperationMethod<"campaigns.duplicate", TOptions>;
     /** Get a Campaign */
     readonly get: OperationMethod<"campaigns.get", TOptions>;
+    /** Get Campaign proofing and share status */
+    readonly getProofing: OperationMethod<"campaigns.getProofing", TOptions>;
     /** List Campaign delivery issues */
     readonly issues: OperationMethod<"campaigns.issues", TOptions>;
     /** List Campaigns */
@@ -2071,8 +2291,14 @@ export interface MailquiltResources<TOptions> {
     readonly preview: OperationMethod<"campaigns.preview", TOptions>;
     /** Get Campaign report */
     readonly report: OperationMethod<"campaigns.report", TOptions>;
+    /** Resolve or reopen Campaign comment */
+    readonly resolveProofingComment: OperationMethod<"campaigns.resolveProofingComment", TOptions>;
     /** Resume a Campaign */
     readonly resume: OperationMethod<"campaigns.resume", TOptions>;
+    /** Revoke Campaign live report link */
+    readonly revokeLiveReportLink: OperationMethod<"campaigns.revokeLiveReportLink", TOptions>;
+    /** Revoke Campaign client proofing link */
+    readonly revokeProofingLink: OperationMethod<"campaigns.revokeProofingLink", TOptions>;
     /** Schedule a Campaign */
     readonly schedule: OperationMethod<"campaigns.schedule", TOptions>;
     /** Send a Campaign now */
@@ -2259,8 +2485,16 @@ export interface MailquiltResources<TOptions> {
     readonly create: OperationMethod<"templates.create", TOptions>;
     /** Create Campaign from Template */
     readonly createCampaign: OperationMethod<"templates.createCampaign", TOptions>;
+    /** Post Template review comment */
+    readonly createProofingComment: OperationMethod<"templates.createProofingComment", TOptions>;
+    /** Create Template client proofing link */
+    readonly createProofingLink: OperationMethod<"templates.createProofingLink", TOptions>;
+    /** Delete Template comment */
+    readonly deleteProofingComment: OperationMethod<"templates.deleteProofingComment", TOptions>;
     /** Get a Template */
     readonly get: OperationMethod<"templates.get", TOptions>;
+    /** Get Template proofing and share status */
+    readonly getProofing: OperationMethod<"templates.getProofing", TOptions>;
     /** Get a Template version */
     readonly getVersion: OperationMethod<"templates.getVersion", TOptions>;
     /** Import an HTML or MJML Template */
@@ -2273,6 +2507,10 @@ export interface MailquiltResources<TOptions> {
     readonly publish: OperationMethod<"templates.publish", TOptions>;
     /** Delete a Template */
     readonly remove: OperationMethod<"templates.remove", TOptions>;
+    /** Resolve or reopen Template comment */
+    readonly resolveProofingComment: OperationMethod<"templates.resolveProofingComment", TOptions>;
+    /** Revoke Template client proofing link */
+    readonly revokeProofingLink: OperationMethod<"templates.revokeProofingLink", TOptions>;
     /** Roll back a Template to a version */
     readonly rollback: OperationMethod<"templates.rollback", TOptions>;
     /** Update a Template */

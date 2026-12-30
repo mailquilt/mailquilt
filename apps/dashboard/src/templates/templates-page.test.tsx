@@ -41,6 +41,7 @@ import {
 import { listEditorImages, uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 import {
+  emptyTemplateProofingHandler,
   TEMPLATE_VERSION_DEFAULTS,
   unconfiguredAiWritingHandler,
 } from "./test-templates.ts";
@@ -180,6 +181,7 @@ describe("templates dashboard UI", () => {
         HttpResponse.json([])
       ),
       unconfiguredAiWritingHandler(),
+      emptyTemplateProofingHandler(),
       http.get(`*/api/organizations/:organizationId/contacts`, () =>
         HttpResponse.json({
           contacts: [],

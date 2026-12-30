@@ -88,6 +88,9 @@ import {
   McpOAuthInvalidScope,
   MemberAlreadyExists,
   MemberNotFound,
+  ProofingCommentNotFound,
+  ProofingNotAvailable,
+  PublicShareLinkNotFound,
   NoSubscribedContacts,
   OrganizationLimitReached,
   OrganizationNotFound,
@@ -835,3 +838,18 @@ export const LockedRegionModificationNotAllowedError =
 /** Cross-Organization cloning is not permitted for the selected destination Organization. */
 export const CrossOrganizationCloneNotAllowedError =
   CrossOrganizationCloneNotAllowed.pipe(HttpApiSchema.status(403));
+
+/** No active public share link exists for this target in the Organization. */
+export const PublicShareLinkNotFoundError = PublicShareLinkNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** No proofing comment with this ID exists on this target in the Organization. */
+export const ProofingCommentNotFoundError = ProofingCommentNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** Proofing or live report sharing is unavailable in the target's current state. */
+export const ProofingNotAvailableError = ProofingNotAvailable.pipe(
+  HttpApiSchema.status(409)
+);

@@ -49,6 +49,7 @@ import {
   OutboundWebhooksHandlers,
 } from "./outbound-webhooks.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
+import { ProofingPublicRoutes } from "./proofing/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
 import { extractRequestHostname, hostnameFromOrigin } from "./request-host.ts";
 import { SecurityEventsHandlers } from "./security-events.ts";
@@ -252,6 +253,8 @@ const PUBLIC_PAGES_ONLY_PREFIXES = [
   "/preferences",
   "/confirm",
   "/subscribe",
+  "/proof",
+  "/report",
   "/legal",
   "/abuse",
   "/images",
@@ -551,6 +554,7 @@ export const ApiLive = Layer.mergeAll(
     OnboardingUnsubscribeRoutes,
     OpenApiRoutes,
     PreferencesRoutes,
+    ProofingPublicRoutes,
     CreemWebhookRoutes,
     IncomingWebhookIngestionRoutes,
     LettermintWebhookRoutes,

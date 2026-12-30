@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
 import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
+import { invalidateCampaignProofing } from "../proofing/proofing-api.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
 
 /** How often a Campaign that is sending is asked for again, until it's sent. */
@@ -523,6 +524,7 @@ export const useCreateCampaign = (organizationId: OrganizationId) => {
 /** Replaces a draft's content, optionally enforcing `expectedRevision`. */
 export const useUpdateCampaign = (organizationId: OrganizationId) => {
   const keep = useKeepCampaign(organizationId);
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({
@@ -538,7 +540,10 @@ export const useUpdateCampaign = (organizationId: OrganizationId) => {
           payload: draft,
         })
       ),
-    onSuccess: keep,
+    onSuccess: async (updated) => {
+      await keep(updated);
+      invalidateCampaignProofing(queryClient, organizationId, updated.id);
+    },
   });
 };
 

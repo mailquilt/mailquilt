@@ -1302,3 +1302,42 @@ export {
   cloneSegmentToOrganization,
   cloneTemplateToOrganization,
 } from "./organizations/cross-org-clone.ts";
+
+export { Proofing } from "./proofing/proofing-port.ts";
+
+export type {
+  ProofingDraftSnapshotInput,
+  PublicLiveReportLookupResult,
+  PublicProofingLookupResult,
+  PublicProofingWriteResult,
+  StoredProofingState,
+  StoredProofingVersion,
+  StoredPublicShareLink,
+  VerifiedCampaignLiveReportToken,
+  VerifiedClientProofingToken,
+} from "./proofing/proofing-port.ts";
+
+export {
+  approvePublicProofingVersion,
+  createCampaignLiveReportLink,
+  createCampaignProofingComment,
+  createCampaignProofingLink,
+  createTemplateProofingComment,
+  createTemplateProofingLink,
+  deleteCampaignProofingComment,
+  deleteTemplateProofingComment,
+  getCampaignProofingStatus,
+  getPublicLiveReportData,
+  getPublicProofingPageData,
+  getTemplateProofingStatus,
+  postPublicProofingComment,
+  resolveCampaignProofingComment,
+  resolveTemplateProofingComment,
+  revokeCampaignLiveReportLink,
+  revokeCampaignProofingLink,
+  revokeTemplateProofingLink,
+  signCampaignLiveReportToken,
+  signClientProofingToken,
+} from "./proofing/proofing.ts";
+
+export type { PublicLiveReportResult } from "./proofing/proofing.ts";

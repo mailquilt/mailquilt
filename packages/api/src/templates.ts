@@ -6,13 +6,19 @@ import {
   cloneTemplateToOrganization,
   createCampaignFromTemplate,
   createTemplate,
+  createTemplateProofingComment,
+  createTemplateProofingLink,
   deleteTemplate,
+  deleteTemplateProofingComment,
   getTemplate,
+  getTemplateProofingStatus,
   getTemplateVersion,
   importTemplate,
   listTemplates,
   listTemplateVersions,
   publishTemplate,
+  resolveTemplateProofingComment,
+  revokeTemplateProofingLink,
   rollbackTemplateVersion,
   updateTemplate,
 } from "@repo/core";
@@ -152,5 +158,57 @@ export const TemplatesHandlers = HttpApiBuilder.group(
           params.templateId,
           payload.targetOrganizationId
         ).pipe(asMemberOf(params.organizationId, "admin"), signedIn)
+      )
+      .handle("getProofing", ({ params }) =>
+        getTemplateProofingStatus(params.templateId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_READ_SCOPE,
+          })
+        )
+      )
+      .handle("createProofingLink", ({ params, payload }) =>
+        createTemplateProofingLink(params.templateId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("revokeProofingLink", ({ params }) =>
+        revokeTemplateProofingLink(params.templateId).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("createProofingComment", ({ params, payload }) =>
+        createTemplateProofingComment(params.templateId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("resolveProofingComment", ({ params, payload }) =>
+        resolveTemplateProofingComment(
+          params.templateId,
+          params.commentId,
+          payload
+        ).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("deleteProofingComment", ({ params }) =>
+        deleteTemplateProofingComment(params.templateId, params.commentId).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
       )
 );

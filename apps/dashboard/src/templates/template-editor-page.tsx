@@ -10,9 +10,15 @@ import type {
   AvailableLocale,
   BlocksDocument,
   CheckRule,
+  CommentAuthor,
+  CommentThread,
+  CreateCommentInput,
+  DeleteCommentInput,
   MailquiltEditor,
   MailquiltStrings,
   MediaLibraryProvider,
+  ReplyCommentInput,
+  ResolveCommentInput,
 } from "@mailquilt/editor";
 import {
   campaignHtmlBytes,
@@ -92,11 +98,13 @@ import {
 } from "../i18n/locale-ui.tsx";
 import {
   ArrowSquareOutIcon,
+  ChatCircleIcon,
   CheckIcon,
   ClockIcon,
   CopyIcon,
   CopySimpleIcon,
   DotsThreeIcon,
+  LinkIcon,
   LockSimpleIcon,
   MegaphoneIcon,
 } from "../icons/icons.tsx";
@@ -120,6 +128,14 @@ import {
 import { MAX_BELOW_LG_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { CloneToOrganizationDialog } from "../organizations/clone-to-organization-dialog.tsx";
 import type { CloneTargetItem } from "../organizations/clone-to-organization-dialog.tsx";
+import { InvalidatedApprovalBanner } from "../proofing/invalidated-approval-banner.tsx";
+import {
+  countOpenProofingThreads,
+  useEditorCommentsAdapter,
+  useProofingStatus,
+} from "../proofing/proofing-api.ts";
+import { ProofingCommentsDrawer } from "../proofing/proofing-comments-drawer.tsx";
+import { ShareProofingDialog } from "../proofing/share-proofing-dialog.tsx";
 import { createBrandedEmail } from "./brand-email.ts";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
 import {
@@ -1950,6 +1966,10 @@ const CodeTemplatePane = ({
 
 const MailquiltEditorSurface = ({
   availableLocales,
+  comments,
+  createComment,
+  currentUser,
+  deleteComment,
   documentValue,
   editorRef,
   instanceLoading,
@@ -1964,10 +1984,20 @@ const MailquiltEditorSurface = ({
   onMountMeasure,
   onSyncedBlockApplied,
   organization,
+  replyToComment,
+  resolveComment,
   subject,
   uploadImage,
 }: {
   readonly availableLocales?: readonly AvailableLocale[] | undefined;
+  readonly comments?: readonly CommentThread[] | undefined;
+  readonly createComment?:
+    | ((input: CreateCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly currentUser?: CommentAuthor | undefined;
+  readonly deleteComment?:
+    | ((input: DeleteCommentInput) => Promise<void> | void)
+    | undefined;
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly instanceLoading: boolean;
@@ -1982,6 +2012,12 @@ const MailquiltEditorSurface = ({
   readonly onMountMeasure: (() => void) | undefined;
   readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
+  readonly replyToComment?:
+    | ((input: ReplyCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly resolveComment?:
+    | ((input: ResolveCommentInput) => Promise<void> | void)
+    | undefined;
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -1994,6 +2030,10 @@ const MailquiltEditorSurface = ({
     availableLocales={availableLocales}
     checkRules={TEMPLATE_CHECK_RULES}
     chrome="docked"
+    comments={comments}
+    createComment={createComment}
+    currentUser={currentUser}
+    deleteComment={deleteComment}
     documentValue={documentValue}
     editorRef={editorRef}
     instanceLoading={instanceLoading}
@@ -2008,6 +2048,8 @@ const MailquiltEditorSurface = ({
     onMountMeasure={onMountMeasure}
     onSyncedBlockApplied={onSyncedBlockApplied}
     organization={organization}
+    replyToComment={replyToComment}
+    resolveComment={resolveComment}
     strings={EDITOR_STRINGS}
     subject={subject}
     uploadImage={uploadImage}
@@ -2016,6 +2058,10 @@ const MailquiltEditorSurface = ({
 
 const VisualTemplatePane = ({
   availableLocales,
+  comments,
+  createComment,
+  currentUser,
+  deleteComment,
   documentValue,
   editorRef,
   instanceLoading,
@@ -2030,10 +2076,20 @@ const VisualTemplatePane = ({
   onMountMeasure,
   onSyncedBlockApplied,
   organization,
+  replyToComment,
+  resolveComment,
   subject,
   uploadImage,
 }: {
   readonly availableLocales?: readonly AvailableLocale[] | undefined;
+  readonly comments?: readonly CommentThread[] | undefined;
+  readonly createComment?:
+    | ((input: CreateCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly currentUser?: CommentAuthor | undefined;
+  readonly deleteComment?:
+    | ((input: DeleteCommentInput) => Promise<void> | void)
+    | undefined;
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly instanceLoading: boolean;
@@ -2048,6 +2104,12 @@ const VisualTemplatePane = ({
   readonly onMountMeasure: (() => void) | undefined;
   readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
+  readonly replyToComment?:
+    | ((input: ReplyCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly resolveComment?:
+    | ((input: ResolveCommentInput) => Promise<void> | void)
+    | undefined;
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -2060,6 +2122,10 @@ const VisualTemplatePane = ({
     <div className="flex min-h-[600px] flex-1 flex-col">
       <MailquiltEditorSurface
         availableLocales={availableLocales}
+        comments={comments}
+        createComment={createComment}
+        currentUser={currentUser}
+        deleteComment={deleteComment}
         documentValue={documentValue}
         editorRef={editorRef}
         instanceLoading={instanceLoading}
@@ -2074,6 +2140,8 @@ const VisualTemplatePane = ({
         onMountMeasure={onMountMeasure}
         onSyncedBlockApplied={onSyncedBlockApplied}
         organization={organization}
+        replyToComment={replyToComment}
+        resolveComment={resolveComment}
         subject={subject}
         uploadImage={uploadImage}
       />
@@ -2156,6 +2224,8 @@ const initialSourcesFor = (initial: Template | null) => ({
 });
 
 const StudioTopBar = ({
+  commentsButtonRef,
+  commentsOpen,
   initial,
   isDirty,
   lockedRegionCount,
@@ -2163,14 +2233,20 @@ const StudioTopBar = ({
   onChangeName,
   onClone,
   onCopyId,
+  onOpenComments,
   onOpenPublish,
+  onOpenShare,
   onOpenVersions,
   onSave,
+  openCommentsCount,
   publishButtonRef,
   savedId,
   saving,
+  shareButtonRef,
   versionsButtonRef,
 }: {
+  readonly commentsButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly commentsOpen: boolean;
   readonly initial: Template | null;
   readonly isDirty: boolean;
   readonly lockedRegionCount: number;
@@ -2178,142 +2254,201 @@ const StudioTopBar = ({
   readonly onChangeName: (value: string) => void;
   readonly onClone?: () => void;
   readonly onCopyId: () => void;
+  readonly onOpenComments: () => void;
   readonly onOpenPublish: () => void;
+  readonly onOpenShare: () => void;
   readonly onOpenVersions: () => void;
   readonly onSave: () => void;
+  readonly openCommentsCount: number;
   readonly publishButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly savedId: TemplateId | null;
   readonly saving: boolean;
+  readonly shareButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly versionsButtonRef: React.RefObject<HTMLButtonElement | null>;
-}) => (
-  <div className="border-b border-kumo-hairline bg-kumo-base px-6 pt-4 pb-3 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-3">
-    <h1 className="sr-only">
-      {savedId === null
-        ? "New template"
-        : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
-    </h1>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 lg:flex-nowrap">
-      <nav
-        aria-label="Breadcrumb"
-        className="order-1 inline-flex shrink-0 items-center gap-2 text-sm text-kumo-subtle"
-      >
-        <Link
-          className="inline-flex min-h-6 items-center text-kumo-subtle hover:text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-          to="/templates"
+}) => {
+  const commentsLabel =
+    openCommentsCount > 0 ? `Comments (${openCommentsCount})` : "Comments";
+
+  const commentsAriaLabel =
+    openCommentsCount > 0 ? `Comments (${openCommentsCount} open)` : "Comments";
+
+  return (
+    <div className="border-b border-kumo-hairline bg-kumo-base px-6 pt-4 pb-3 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-3">
+      <h1 className="sr-only">
+        {savedId === null
+          ? "New template"
+          : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
+      </h1>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 lg:flex-nowrap">
+        <nav
+          aria-label="Breadcrumb"
+          className="order-1 inline-flex shrink-0 items-center gap-2 text-sm text-kumo-subtle"
         >
-          Templates
-        </Link>
-        <span aria-hidden="true" className="text-kumo-subtle">
-          /
-        </span>
-      </nav>
-      <div className="order-3 w-full min-w-0 sm:order-2 sm:w-56 sm:max-w-xs sm:shrink">
-        <label className="sr-only" htmlFor="template-name">
-          Name
-        </label>
-        <Input
-          aria-label="Template name"
-          className="h-9 w-full min-w-0 font-semibold text-kumo-strong max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-          id="template-name"
-          onValueChange={onChangeName}
-          placeholder="Template name"
-          value={name}
-        />
-      </div>
-      {initial !== null || lockedRegionCount > 0 ? (
-        <div className="order-2 ml-auto flex shrink-0 items-center gap-2.5 sm:order-3 sm:ml-auto">
-          {initial === null ? null : (
-            <TemplateStatusLabel template={initial} unified />
-          )}
-          {initial !== null && lockedRegionCount > 0 ? (
-            <span aria-hidden="true" className="h-3.5 w-px bg-kumo-hairline" />
-          ) : null}
-          {lockedRegionCount > 0 ? (
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-subtle tabular-nums">
-              <LockSimpleIcon
-                aria-hidden="true"
-                className="size-3.5 shrink-0"
-              />
-              <span>{`${lockedRegionCount} locked`}</span>
-            </span>
-          ) : null}
+          <Link
+            className="inline-flex min-h-6 items-center text-kumo-subtle hover:text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            to="/templates"
+          >
+            Templates
+          </Link>
+          <span aria-hidden="true" className="text-kumo-subtle">
+            /
+          </span>
+        </nav>
+        <div className="order-3 w-full min-w-0 sm:order-2 sm:w-56 sm:max-w-xs sm:shrink">
+          <label className="sr-only" htmlFor="template-name">
+            Name
+          </label>
+          <Input
+            aria-label="Template name"
+            className="h-9 w-full min-w-0 font-semibold text-kumo-strong max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+            id="template-name"
+            onValueChange={onChangeName}
+            placeholder="Template name"
+            value={name}
+          />
         </div>
-      ) : null}
-      <div
-        className={`order-4 flex w-full shrink-0 items-center gap-2 sm:w-auto ${initial === null && lockedRegionCount === 0 ? "sm:ml-auto" : ""}`}
-      >
-        <BusyButton
-          busy={saving}
-          busyLabel="Saving…"
-          className="h-9 shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-          onClick={onSave}
-          type="button"
-          variant={savedId === null || isDirty ? "primary" : "secondary"}
-        >
-          Save
-        </BusyButton>
-        {savedId === null ? null : (
-          <Button
-            className="h-9 shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-            disabled={saving}
-            onClick={onOpenPublish}
-            ref={publishButtonRef}
-            type="button"
-            variant={isDirty ? "secondary" : "primary"}
-          >
-            Publish
-          </Button>
-        )}
-        <DropdownMenu>
-          <DropdownMenu.Trigger
-            className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
-            ref={versionsButtonRef}
-            render={<button aria-label="More template actions" type="button" />}
-          >
-            <DotsThreeIcon
-              aria-hidden="true"
-              className="size-5"
-              weight="bold"
-            />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
-            {savedId === null ? null : (
-              <>
-                <DropdownMenu.Item icon={CopyIcon} onClick={onCopyId}>
-                  Copy template ID
-                </DropdownMenu.Item>
-                {onClone === undefined ? null : (
-                  <DropdownMenu.Item icon={CopySimpleIcon} onClick={onClone}>
-                    Clone to another organization
-                  </DropdownMenu.Item>
-                )}
-                <DropdownMenu.Item icon={ClockIcon} onClick={onOpenVersions}>
-                  Versions
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  href={`/campaigns/new?templateId=${savedId}`}
-                  icon={MegaphoneIcon}
-                >
-                  Use in campaign
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator />
-              </>
+        {initial !== null || lockedRegionCount > 0 ? (
+          <div className="order-2 ml-auto flex shrink-0 items-center gap-2.5 sm:order-3 sm:ml-auto">
+            {initial === null ? null : (
+              <TemplateStatusLabel template={initial} unified />
             )}
-            <DropdownMenu.LinkItem
-              href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
-              icon={ArrowSquareOutIcon}
-              rel="noopener noreferrer"
-              target="_blank"
+            {initial !== null && lockedRegionCount > 0 ? (
+              <span
+                aria-hidden="true"
+                className="h-3.5 w-px bg-kumo-hairline"
+              />
+            ) : null}
+            {lockedRegionCount > 0 ? (
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-subtle tabular-nums">
+                <LockSimpleIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span>{`${lockedRegionCount} locked`}</span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <div
+          className={`order-4 flex w-full shrink-0 items-center gap-2 sm:w-auto ${initial === null && lockedRegionCount === 0 ? "sm:ml-auto" : ""}`}
+        >
+          {savedId === null ? null : (
+            <>
+              <Button
+                aria-expanded={commentsOpen}
+                aria-haspopup="dialog"
+                aria-label={commentsAriaLabel}
+                className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
+                icon={ChatCircleIcon}
+                onClick={onOpenComments}
+                ref={commentsButtonRef}
+                type="button"
+                variant="secondary"
+              >
+                <span className="hidden md:inline">{commentsLabel}</span>
+              </Button>
+              <Button
+                aria-label="Share"
+                className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
+                icon={LinkIcon}
+                onClick={onOpenShare}
+                ref={shareButtonRef}
+                type="button"
+                variant="secondary"
+              >
+                <span className="hidden md:inline">Share</span>
+              </Button>
+            </>
+          )}
+          <BusyButton
+            busy={saving}
+            busyLabel="Saving…"
+            className="h-9 shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+            onClick={onSave}
+            type="button"
+            variant={savedId === null || isDirty ? "primary" : "secondary"}
+          >
+            Save
+          </BusyButton>
+          {savedId === null ? null : (
+            <Button
+              className="h-9 shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              disabled={saving}
+              onClick={onOpenPublish}
+              ref={publishButtonRef}
+              type="button"
+              variant={isDirty ? "secondary" : "primary"}
             >
-              Read the guide
-              <span className="sr-only"> (opens in a new tab)</span>
-            </DropdownMenu.LinkItem>
-          </DropdownMenu.Content>
-        </DropdownMenu>
+              Publish
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenu.Trigger
+              className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
+              ref={versionsButtonRef}
+              render={
+                <button aria-label="More template actions" type="button" />
+              }
+            >
+              <DotsThreeIcon
+                aria-hidden="true"
+                className="size-5"
+                weight="bold"
+              />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
+              {savedId === null ? null : (
+                <>
+                  <DropdownMenu.Item
+                    className="sm:hidden"
+                    icon={ChatCircleIcon}
+                    onClick={onOpenComments}
+                  >
+                    {commentsLabel}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    className="sm:hidden"
+                    icon={LinkIcon}
+                    onClick={onOpenShare}
+                  >
+                    Share proofing link
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item icon={CopyIcon} onClick={onCopyId}>
+                    Copy template ID
+                  </DropdownMenu.Item>
+                  {onClone === undefined ? null : (
+                    <DropdownMenu.Item icon={CopySimpleIcon} onClick={onClone}>
+                      Clone to another organization
+                    </DropdownMenu.Item>
+                  )}
+                  <DropdownMenu.Item icon={ClockIcon} onClick={onOpenVersions}>
+                    Versions
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    href={`/campaigns/new?templateId=${savedId}`}
+                    icon={MegaphoneIcon}
+                  >
+                    Use in campaign
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Separator />
+                </>
+              )}
+              <DropdownMenu.LinkItem
+                href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
+                icon={ArrowSquareOutIcon}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Read the guide
+                <span className="sr-only"> (opens in a new tab)</span>
+              </DropdownMenu.LinkItem>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const exportVisualSnapshot = async (
   node: MailquiltEditor,
@@ -3017,7 +3152,11 @@ const copyTemplateIdToClipboard = async (
 const VisualTemplateWorkspace = ({
   activeLocale,
   availableLocales,
+  comments,
   contentBytes,
+  createComment,
+  currentUser,
+  deleteComment,
   documentValue,
   isDefaultLocale,
   isMultilingual,
@@ -3037,7 +3176,9 @@ const VisualTemplateWorkspace = ({
   onVariablesOpenChange,
   organization,
   overCap,
+  replyToComment,
   requiredVariables,
+  resolveComment,
   showVariableValidation,
   subject,
   uploadImage,
@@ -3046,7 +3187,15 @@ const VisualTemplateWorkspace = ({
 }: {
   readonly activeLocale: RecipientLocale;
   readonly availableLocales: readonly AvailableLocale[] | undefined;
+  readonly comments?: readonly CommentThread[] | undefined;
   readonly contentBytes: number;
+  readonly createComment?:
+    | ((input: CreateCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly currentUser?: CommentAuthor | undefined;
+  readonly deleteComment?:
+    | ((input: DeleteCommentInput) => Promise<void> | void)
+    | undefined;
   readonly documentValue: BlocksDocument;
   readonly isDefaultLocale: boolean;
   readonly isMultilingual: boolean;
@@ -3068,7 +3217,13 @@ const VisualTemplateWorkspace = ({
   readonly onVariablesOpenChange: (open: boolean) => void;
   readonly organization: Organization;
   readonly overCap: boolean;
+  readonly replyToComment?:
+    | ((input: ReplyCommentInput) => Promise<void> | void)
+    | undefined;
   readonly requiredVariables: readonly EditableTemplateVariable[];
+  readonly resolveComment?:
+    | ((input: ResolveCommentInput) => Promise<void> | void)
+    | undefined;
   readonly showVariableValidation: boolean;
   readonly subject: string;
   readonly uploadImage:
@@ -3110,6 +3265,10 @@ const VisualTemplateWorkspace = ({
       </div>
       <VisualTemplatePane
         availableLocales={availableLocales}
+        comments={comments}
+        createComment={createComment}
+        currentUser={currentUser}
+        deleteComment={deleteComment}
         documentValue={documentValue}
         editorRef={editorRef}
         instanceLoading={instanceLoading}
@@ -3124,6 +3283,8 @@ const VisualTemplateWorkspace = ({
         onMountMeasure={onMountMeasure}
         onSyncedBlockApplied={onSyncedBlockApplied}
         organization={organization}
+        replyToComment={replyToComment}
+        resolveComment={resolveComment}
         subject={subject}
         uploadImage={uploadImage}
       />
@@ -3512,6 +3673,33 @@ const TemplateStudio = ({
 
   const [activeLocale, setActiveLocale] =
     useState<RecipientLocale>(defaultLocale);
+
+  const shareDialog = useDialog();
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const commentsButtonRef = useRef<HTMLButtonElement>(null);
+  const shareButtonRef = useRef<HTMLButtonElement>(null);
+
+  const proofingTarget = useMemo(
+    () =>
+      initialValues.id === null
+        ? null
+        : ({ kind: "template", templateId: initialValues.id } as const),
+    [initialValues.id]
+  );
+
+  const proofingStatusQuery = useProofingStatus(
+    organization.id,
+    proofingTarget
+  );
+
+  const editorComments = useEditorCommentsAdapter({
+    organizationId: organization.id,
+    status: proofingStatusQuery.data,
+    target: proofingTarget,
+  });
+
+  const openCommentsCount = countOpenProofingThreads(proofingStatusQuery.data);
+  const canManageProofing = hasRole(organization.role, "member");
 
   const localeView = resolveTemplateActiveLocaleView(
     defaultLocale,
@@ -3945,6 +4133,8 @@ const TemplateStudio = ({
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] w-full flex-col lg:min-h-[calc(100svh-1rem)]">
       <StudioTopBar
+        commentsButtonRef={commentsButtonRef}
+        commentsOpen={commentsOpen}
         initial={initial}
         isDirty={synced.isDirty}
         lockedRegionCount={lockedRegionCount}
@@ -3955,17 +4145,28 @@ const TemplateStudio = ({
         }}
         onClone={canClone ? () => cloneDialog.setOpen(true) : undefined}
         onCopyId={handleCopyId}
+        onOpenComments={() => setCommentsOpen((current) => !current)}
         onOpenPublish={handleOpenPublish}
+        onOpenShare={() => shareDialog.setOpen(true)}
         onOpenVersions={() => {
           versionsDialog.setOpen(true);
         }}
         onSave={() => {
           void handleSave();
         }}
+        openCommentsCount={openCommentsCount}
         publishButtonRef={publishButtonRef}
         savedId={initialValues.id}
         saving={saving}
+        shareButtonRef={shareButtonRef}
         versionsButtonRef={versionsButtonRef}
+      />
+
+      <InvalidatedApprovalBanner
+        className="border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4"
+        onOpenShare={() => shareDialog.setOpen(true)}
+        status={proofingStatusQuery.data}
+        targetNoun="template"
       />
 
       <NewTemplateFormatBar
@@ -4013,7 +4214,11 @@ const TemplateStudio = ({
         <VisualTemplateWorkspace
           activeLocale={effectiveActiveLocale}
           availableLocales={localeView.availableLocales}
+          comments={editorComments.comments}
           contentBytes={budget.contentBytes}
+          createComment={editorComments.createComment}
+          currentUser={editorComments.currentUser}
+          deleteComment={editorComments.deleteComment}
           documentValue={documentValue}
           isDefaultLocale={localeView.isDefaultLocale}
           isMultilingual={localeView.isMultilingual}
@@ -4077,7 +4282,9 @@ const TemplateStudio = ({
           onVariablesOpenChange={setVariablesOpen}
           organization={organization}
           overCap={budget.overCap}
+          replyToComment={editorComments.replyToComment}
           requiredVariables={requiredVariables}
+          resolveComment={editorComments.resolveComment}
           showVariableValidation={showVariableValidation}
           subject={localeView.effectiveSubject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
@@ -4220,6 +4427,26 @@ const TemplateStudio = ({
           sourceOrganization={organization}
         />
       )}
+      <ProofingCommentsDrawer
+        canManage={canManageProofing}
+        onOpenChange={setCommentsOpen}
+        open={commentsOpen}
+        organizationId={organization.id}
+        status={proofingStatusQuery.data}
+        target={proofingTarget}
+        triggerRef={commentsButtonRef}
+      />
+      <ShareProofingDialog
+        canManage={canManageProofing}
+        finalFocus={shareButtonRef}
+        key={shareDialog.key}
+        mode="proofing"
+        onExited={shareDialog.handleExited}
+        onOpenChange={shareDialog.handleOpenChange}
+        open={shareDialog.open}
+        organizationId={organization.id}
+        target={proofingTarget}
+      />
     </div>
   );
 };

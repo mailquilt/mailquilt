@@ -4,18 +4,26 @@ import {
   cancelCampaignSchedule,
   countRecipients,
   createCampaign,
+  createCampaignLiveReportLink,
+  createCampaignProofingComment,
+  createCampaignProofingLink,
   deleteCampaign,
+  deleteCampaignProofingComment,
   duplicateCampaign,
   getCampaign,
   getCampaignDeliveryIssues,
   getCampaignOverview,
+  getCampaignProofingStatus,
   getCampaignReport,
   listCampaigns,
   pauseCampaign,
   pickCampaignAbWinner,
   preflightCampaign,
   previewCampaign,
+  resolveCampaignProofingComment,
   resumeCampaign,
+  revokeCampaignLiveReportLink,
+  revokeCampaignProofingLink,
   scheduleCampaign,
   sendCampaign,
   sendCampaignTest,
@@ -215,6 +223,74 @@ export const CampaignsHandlers = HttpApiBuilder.group(
           ),
           asWritableMemberOf(params.organizationId, "member"),
           signedIn
+        )
+      )
+      .handle("getProofing", ({ params }) =>
+        getCampaignProofingStatus(params.campaignId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
+          })
+        )
+      )
+      .handle("createProofingLink", ({ params, payload }) =>
+        createCampaignProofingLink(params.campaignId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("revokeProofingLink", ({ params }) =>
+        revokeCampaignProofingLink(params.campaignId).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("createLiveReportLink", ({ params, payload }) =>
+        createCampaignLiveReportLink(params.campaignId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("revokeLiveReportLink", ({ params }) =>
+        revokeCampaignLiveReportLink(params.campaignId).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("createProofingComment", ({ params, payload }) =>
+        createCampaignProofingComment(params.campaignId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("resolveProofingComment", ({ params, payload }) =>
+        resolveCampaignProofingComment(
+          params.campaignId,
+          params.commentId,
+          payload
+        ).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("deleteProofingComment", ({ params }) =>
+        deleteCampaignProofingComment(params.campaignId, params.commentId).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
 );
