@@ -4448,6 +4448,18 @@ summary:focus-visible,
 }
 
 /* ============ public product & audience pages ============ */
+.cmp-source-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 0.25em;
+  transition: color 0.15s ease;
+}
+
+.cmp-source-link:hover {
+  color: var(--text);
+}
+
 .split:not(.flip) .art .rc-shadow {
   margin-inline-start: auto;
 }

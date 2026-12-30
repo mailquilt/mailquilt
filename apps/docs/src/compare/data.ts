@@ -86,6 +86,7 @@ export interface CompareTool {
   readonly ogTitle: string;
   readonly receipt: CompareReceiptConfig;
   readonly slug: string;
+  readonly sourceUrl: string;
   readonly stamp: CompareStampSpec;
   readonly title: string;
 }
@@ -286,6 +287,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Emails a month",
     },
     slug: "plunk",
+    sourceUrl: "https://www.useplunk.com/pricing",
     stamp: {
       specs: ["Amazon SES only", "AGPL\u20113.0, EU Cloud"],
       sub: "Per email, €0 base",
@@ -442,6 +444,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Deployment",
     },
     slug: "listmonk",
+    sourceUrl: "https://listmonk.app/",
     stamp: {
       specs: ["Your own SMTP", "Single Go binary"],
       sub: "Self-hosted only",
@@ -581,6 +584,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Deployment",
     },
     slug: "sendy",
+    sourceUrl: "https://sendy.co/",
     stamp: {
       specs: ["Amazon SES only", "PHP + MySQL"],
       sub: "One-time per domain",
@@ -715,6 +719,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Scenario",
     },
     slug: "notifuse",
+    sourceUrl: "https://www.notifuse.com/pricing/",
     stamp: {
       specs: ["Your own provider", "BSL\u20111.1, 3 orgs free"],
       sub: "30-day active contacts",
@@ -872,6 +877,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Emails a month",
     },
     slug: "usesend",
+    sourceUrl: "https://usesend.com/#pricing",
     stamp: {
       specs: ["Amazon SES only", "AGPL\u20113.0, 4 SDKs"],
       sub: "25k tx on Cloud, or $0",
@@ -1005,6 +1011,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Deployment",
     },
     slug: "mautic",
+    sourceUrl: "https://mautic.org/",
     stamp: {
       specs: ["Transport plugins", "GPL\u20113.0, PHP + MySQL"],
       sub: "Self-hosted suite",
@@ -1154,6 +1161,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "mailchimp",
+    sourceUrl: "https://mailchimp.com/pricing/marketing/",
     stamp: {
       specs: ["Managed IPs", "Mandrill sold extra"],
       sub: "Standard at 10k subs",
@@ -1292,6 +1300,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Active profiles (weekly sends)",
     },
     slug: "klaviyo",
+    sourceUrl: "https://www.klaviyo.com/pricing",
     stamp: {
       specs: ["Managed IPs + SMS", "Native Shopify sync"],
       sub: "10k active profiles",
@@ -1450,6 +1459,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "kit",
+    sourceUrl: "https://kit.com/pricing",
     stamp: {
       specs: ["Managed sending", "Creator Network"],
       sub: "Creator at 10k subs",
@@ -1596,6 +1606,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "beehiiv",
+    sourceUrl: "https://www.beehiiv.com/pricing",
     stamp: {
       specs: ["Managed sending", "Web CMS + Ad Network"],
       sub: "Lite at 10k subs",
@@ -1747,6 +1758,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Broadcast contacts (weekly sends)",
     },
     slug: "resend",
+    sourceUrl: "https://resend.com/pricing",
     stamp: {
       specs: ["Managed sending", "Tx billed separately"],
       sub: "10k broadcast contacts",
@@ -1896,6 +1908,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Emails a month",
     },
     slug: "brevo",
+    sourceUrl: "https://www.brevo.com/pricing/",
     stamp: {
       specs: ["Managed EU IPs", "Bundled CRM + SMS"],
       sub: "Standard from 5k/mo",
@@ -2043,6 +2056,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribed contacts (weekly sends)",
     },
     slug: "loops",
+    sourceUrl: "https://loops.so/pricing",
     stamp: {
       specs: ["Managed sending", "Unlimited sends"],
       sub: "From 5k contacts",
@@ -2188,6 +2202,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "mailerlite",
+    sourceUrl: "https://www.mailerlite.com/pricing",
     stamp: {
       specs: ["Managed sending", "MailerSend separate"],
       sub: "Comfort from 5k subs",

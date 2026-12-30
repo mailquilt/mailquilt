@@ -121,7 +121,16 @@ const initialPct =
               Compare at your volume
             </a>
           </div>
-          <span class="kicker">{tool.checkedLabel}</span>
+          <span class="kicker">
+            <a
+              class="cmp-source-link"
+              href={tool.sourceUrl}
+              rel="nofollow noopener noreferrer"
+              target="_blank"
+            >
+              {tool.checkedLabel}
+            </a>
+          </span>
         </div>
       </div>
 

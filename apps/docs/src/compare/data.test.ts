@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { parseHttpsUrl } from "../facts.ts";
 import {
   calculateCompareSliderState,
   calculateMailquiltVolumeReceipt,
@@ -24,6 +25,10 @@ describe("compare data integrity", () => {
 
       if (getCompareTool(tool.slug) !== tool) {
         issues.push(`${tool.slug}: lookup mismatch`);
+      }
+
+      if (!parseHttpsUrl(tool.sourceUrl)) {
+        issues.push(`${tool.slug}: invalid sourceUrl`);
       }
 
       if (
