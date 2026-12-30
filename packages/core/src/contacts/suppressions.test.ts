@@ -11,11 +11,15 @@ import { DateTime, Effect, Layer, Redacted } from "effect";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
+import { Queue } from "../queue/queue.ts";
+import type { QueueMessage } from "../queue/queue.ts";
 import {
   addSuppressions,
   removeSuppression,
   Suppressions,
+  syncSesTenantSuppressions,
 } from "./suppressions.ts";
+import { SyncSesTenantSuppressions } from "./sync-ses-tenant-suppressions-job.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 
@@ -67,7 +71,126 @@ const makeSesConnection = (
 
 describe("manual suppression SES tenant sync", () => {
   it.effect(
-    "best-effort syncs added and removed manual suppressions only to SES connections with tenantName and never fails on IAM denial",
+    "enqueues async SyncSesTenantSuppressions only for newly inserted emails so already-suppressed complaints are never synced as BOUNCE",
+    () =>
+      Effect.gen(function* enqueuesOnlyNewEmailsWithoutBlocking() {
+        const tenantConn = makeSesConnection(TENANT_CONN_ID, "client-acme");
+        const plainConn = makeSesConnection(PLAIN_CONN_ID, null);
+        const existingComplaints = new Set(["complained@example.com"]);
+        const enqueued: QueueMessage[] = [];
+        let syncSesCallsDuringRequest = 0;
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Queue, {
+            enqueue: (messages) =>
+              Effect.sync(() => {
+                enqueued.push(...messages);
+              }),
+          }),
+          Layer.mock(Suppressions, {
+            add: (emails) => {
+              const addedEmails = emails.filter(
+                (email) => !existingComplaints.has(email.toLowerCase())
+              );
+
+              return Effect.succeed({
+                addedEmails,
+                result: {
+                  added: addedEmails.length,
+                  alreadySuppressed: emails.length - addedEmails.length,
+                },
+              });
+            },
+            removeReturningEmail: () => Effect.succeed("removed@example.com"),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([tenantConn, plainConn]),
+          }),
+          Layer.mock(SesProvider, {
+            deleteSuppressedDestination: () =>
+              Effect.sync(() => {
+                syncSesCallsDuringRequest += 1;
+              }),
+            putSuppressedDestination: () =>
+              Effect.sync(() => {
+                syncSesCallsDuringRequest += 1;
+              }),
+          })
+        );
+
+        const added = yield* addSuppressions([
+          "complained@example.com",
+          "newly-added@example.com",
+        ]).pipe(Effect.provide(layer));
+
+        assert.deepStrictEqual(added, { added: 1, alreadySuppressed: 1 });
+        assert.strictEqual(syncSesCallsDuringRequest, 0);
+
+        const onlyExisting = yield* addSuppressions([
+          "complained@example.com",
+        ]).pipe(Effect.provide(layer));
+
+        assert.deepStrictEqual(onlyExisting, {
+          added: 0,
+          alreadySuppressed: 1,
+        });
+
+        yield* removeSuppression(SUPPRESSION_ID).pipe(Effect.provide(layer));
+        assert.strictEqual(syncSesCallsDuringRequest, 0);
+
+        assert.deepStrictEqual(enqueued, [
+          new SyncSesTenantSuppressions({
+            action: "add",
+            emails: ["newly-added@example.com"],
+            organizationId: ORG_ID,
+          }),
+          new SyncSesTenantSuppressions({
+            action: "remove",
+            emails: ["removed@example.com"],
+            organizationId: ORG_ID,
+          }),
+        ]);
+      })
+  );
+
+  it.effect(
+    "skips enqueuing SyncSesTenantSuppressions when no SES connection configures a tenantName",
+    () =>
+      Effect.gen(function* skipsWhenNoTenantConnection() {
+        const plainConn = makeSesConnection(PLAIN_CONN_ID, null);
+        const enqueued: QueueMessage[] = [];
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Queue, {
+            enqueue: (messages) =>
+              Effect.sync(() => {
+                enqueued.push(...messages);
+              }),
+          }),
+          Layer.mock(Suppressions, {
+            add: (emails) =>
+              Effect.succeed({
+                addedEmails: [...emails],
+                result: { added: emails.length, alreadySuppressed: 0 },
+              }),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([plainConn]),
+          })
+        );
+
+        yield* addSuppressions(["manual@example.com"]).pipe(
+          Effect.provide(layer)
+        );
+
+        assert.lengthOf(enqueued, 0);
+      })
+  );
+
+  it.effect(
+    "syncSesTenantSuppressions best-effort syncs added and removed manual suppressions only to SES connections with tenantName and never fails on IAM denial",
     () =>
       Effect.gen(function* syncsManualSuppressionsSafely() {
         const tenantConn = makeSesConnection(TENANT_CONN_ID, "client-acme");
@@ -76,6 +199,7 @@ describe("manual suppression SES tenant sync", () => {
         const sesOps: {
           readonly emailAddress: string;
           readonly op: "delete" | "put";
+          readonly reason?: string;
           readonly tenantName: string | null;
         }[] = [];
 
@@ -83,11 +207,6 @@ describe("manual suppression SES tenant sync", () => {
 
         const layer = Layer.mergeAll(
           Layer.succeed(CurrentOrganization, { id: ORG_ID }),
-          Layer.mock(Suppressions, {
-            add: (emails) =>
-              Effect.succeed({ added: emails.length, alreadySuppressed: 0 }),
-            removeReturningEmail: () => Effect.succeed("removed@example.com"),
-          }),
           Layer.mock(ProviderConnections, {
             all: Effect.succeed([tenantConn, plainConn]),
             withCredentials: (id) =>
@@ -123,6 +242,7 @@ describe("manual suppression SES tenant sync", () => {
               sesOps.push({
                 emailAddress: input.emailAddress,
                 op: "put",
+                reason: input.reason,
                 tenantName: settings.account.tenantName ?? null,
               });
 
@@ -140,28 +260,43 @@ describe("manual suppression SES tenant sync", () => {
           })
         );
 
-        const added = yield* addSuppressions(["manual@example.com"]).pipe(
-          Effect.provide(layer)
-        );
-
-        assert.strictEqual(added.added, 1);
+        yield* syncSesTenantSuppressions(
+          new SyncSesTenantSuppressions({
+            action: "add",
+            emails: ["manual@example.com"],
+            organizationId: ORG_ID,
+          })
+        ).pipe(Effect.provide(layer));
 
         failSes = true;
 
-        yield* addSuppressions(["iam-denied@example.com"]).pipe(
-          Effect.provide(layer)
-        );
-        yield* removeSuppression(SUPPRESSION_ID).pipe(Effect.provide(layer));
+        yield* syncSesTenantSuppressions(
+          new SyncSesTenantSuppressions({
+            action: "add",
+            emails: ["iam-denied@example.com"],
+            organizationId: ORG_ID,
+          })
+        ).pipe(Effect.provide(layer));
+
+        yield* syncSesTenantSuppressions(
+          new SyncSesTenantSuppressions({
+            action: "remove",
+            emails: ["removed@example.com"],
+            organizationId: ORG_ID,
+          })
+        ).pipe(Effect.provide(layer));
 
         assert.deepStrictEqual(sesOps, [
           {
             emailAddress: "manual@example.com",
             op: "put",
+            reason: "BOUNCE",
             tenantName: "client-acme",
           },
           {
             emailAddress: "iam-denied@example.com",
             op: "put",
+            reason: "BOUNCE",
             tenantName: "client-acme",
           },
           {

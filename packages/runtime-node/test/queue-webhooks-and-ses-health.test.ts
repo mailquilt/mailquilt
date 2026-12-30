@@ -38,6 +38,7 @@ import {
   SignedTokens,
   SignupPageCache,
   SmtpBounceMailboxes,
+  SyncSesTenantSuppressions,
   SmtpProvider,
   Storage,
   SystemMailer,
@@ -235,6 +236,11 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
               organizationId: orgId,
               providerConnectionId: connectionId,
             }),
+            new SyncSesTenantSuppressions({
+              action: "add",
+              emails: ["manual@example.com"],
+              organizationId: orgId,
+            }),
           ]);
         }).pipe(
           Effect.provide(PgBossQueueLive),
@@ -246,8 +252,9 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
 
         const feedbackBatch = byQueue.get(WEBHOOK_FEEDBACK_QUEUE);
         assert.isDefined(feedbackBatch);
-        assert.strictEqual(feedbackBatch?.jobs.length, 1);
+        assert.strictEqual(feedbackBatch?.jobs.length, 2);
         assert.strictEqual(feedbackBatch?.jobs[0]?.group?.id, orgId);
+        assert.strictEqual(feedbackBatch?.jobs[1]?.group?.id, orgId);
 
         const healthBatch = byQueue.get(POLL_SES_HEALTH_QUEUE);
         assert.isDefined(healthBatch);

@@ -65,8 +65,6 @@ const IDENTITIES_PATH = "/v2/email/email-identities";
 
 const SUPPRESSION_ADDRESSES_PATH = "/v2/email/suppression/addresses";
 
-const SUPPRESSION_DESTINATIONS_PATH = "/v2/email/suppression/destinations";
-
 const TENANTS_GET_PATH = "/v2/email/tenants/get";
 
 const REPUTATION_ENTITIES_PATH = "/v2/email/reputation/entities/RESOURCE";
@@ -227,7 +225,7 @@ const sendSimpleEmailRequest = (
   return JSON.stringify(request);
 };
 
-const buildRawMimeBase64 = (email: OutgoingEmail, tenantName?: string | null) =>
+const buildRawMimeBase64 = (email: OutgoingEmail) =>
   Effect.tryPromise({
     catch: () =>
       new SendFailed({
@@ -275,22 +273,11 @@ const buildRawMimeBase64 = (email: OutgoingEmail, tenantName?: string | null) =>
         options.cc = [...email.cc];
       }
 
-      const validTenant = validTenantNameOf(tenantName);
-
       if (
-        (email.headers !== undefined &&
-          Object.keys(email.headers).length > 0) ||
-        validTenant !== null
+        email.headers !== undefined &&
+        Object.keys(email.headers).length > 0
       ) {
-        const mimeHeaders = new Map<string, string>(
-          Object.entries(email.headers ?? {})
-        );
-
-        if (validTenant !== null) {
-          mimeHeaders.set("X-SES-TENANT", validTenant);
-        }
-
-        options.headers = Object.fromEntries(mimeHeaders);
+        options.headers = { ...email.headers };
       }
 
       if (email.html !== undefined) {
@@ -322,7 +309,7 @@ const sendEmailRequest = (
     );
   }
 
-  return buildRawMimeBase64(email, tenantName).pipe(
+  return buildRawMimeBase64(email).pipe(
     Effect.map((rawData) => {
       const request: SendRawEmailRequest = {
         Content: {
@@ -788,6 +775,9 @@ const encodeRfc3986 = (value: string) =>
     RFC3986_EXTRA,
     (ch) => `%${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}`
   );
+
+const encodeRfc3986Component = (value: string) =>
+  encodeRfc3986(encodeURIComponent(value));
 
 const sha256Hex = (data: string) =>
   data.length === 0
@@ -1428,7 +1418,7 @@ export const sesProviderLayer = Layer.effect(
         const response = yield* request(
           settings,
           "GET",
-          `${IDENTITIES_PATH}/${encodeURIComponent(name)}`
+          `${IDENTITIES_PATH}/${encodeRfc3986Component(name)}`
         ).pipe(
           Effect.timeout(REQUEST_TIMEOUT),
           Effect.orElseSucceed(() => null)
@@ -1558,7 +1548,7 @@ export const sesProviderLayer = Layer.effect(
             const mailFromResponse = yield* request(
               settings,
               "PUT",
-              `${IDENTITIES_PATH}/${encodeURIComponent(domain)}/mail-from`,
+              `${IDENTITIES_PATH}/${encodeRfc3986Component(domain)}/mail-from`,
               JSON.stringify({
                 BehaviorOnMxFailure: "USE_DEFAULT_VALUE",
                 MailFromDomain: candidate,
@@ -1597,12 +1587,12 @@ export const sesProviderLayer = Layer.effect(
           const query =
             validTenant === null
               ? ""
-              : `?TenantName=${encodeURIComponent(validTenant)}`;
+              : `?TenantName=${encodeRfc3986Component(validTenant)}`;
 
           const response = yield* request(
             settings,
             "DELETE",
-            `${SUPPRESSION_ADDRESSES_PATH}/${encodeURIComponent(emailAddress)}${query}`
+            `${SUPPRESSION_ADDRESSES_PATH}/${encodeRfc3986Component(emailAddress)}${query}`
           ).pipe(
             Effect.catchTag("HttpClientError", (error) =>
               Effect.fail(toSendFailedOnly(unanswered("SES", error)))
@@ -1762,8 +1752,8 @@ export const sesProviderLayer = Layer.effect(
 
           const path =
             queryString === ""
-              ? SUPPRESSION_DESTINATIONS_PATH
-              : `${SUPPRESSION_DESTINATIONS_PATH}?${queryString}`;
+              ? SUPPRESSION_ADDRESSES_PATH
+              : `${SUPPRESSION_ADDRESSES_PATH}?${queryString}`;
 
           const response = yield* request(settings, "GET", path).pipe(
             Effect.catchTag("HttpClientError", (error) =>
@@ -2025,7 +2015,7 @@ export const sesProviderLayer = Layer.effect(
             const repResponse = yield* request(
               settings,
               "GET",
-              `${REPUTATION_ENTITIES_PATH}/${encodeURIComponent(tenantArn)}`
+              `${REPUTATION_ENTITIES_PATH}/${encodeRfc3986Component(tenantArn)}`
             ).pipe(Effect.orElseSucceed(() => null));
 
             if (repResponse !== null) {

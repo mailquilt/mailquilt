@@ -16,6 +16,7 @@ const AllowAllGuardLive = Layer.succeed(OutboundGuard, {
 });
 
 interface RecordedRequest {
+  readonly authorization: string | undefined;
   readonly body: string;
   readonly method: string;
   readonly url: string;
@@ -109,7 +110,12 @@ const makeHarness = (
 
         yield* Ref.update(requests, (existing) => [
           ...existing,
-          { body, method: request.method, url: request.url },
+          {
+            authorization: request.headers.authorization,
+            body,
+            method: request.method,
+            url: request.url,
+          },
         ]);
 
         return HttpClientResponse.fromWeb(request, handler(request, body));
@@ -126,7 +132,7 @@ const makeHarness = (
 
 describe("SES Provider tenant isolation", () => {
   it.effect(
-    "attaches TenantName on Simple and Raw SendEmail calls and X-SES-TENANT header on Raw MIME",
+    "attaches TenantName on Simple and Raw SendEmail calls without duplicating X-SES-TENANT in Raw MIME",
     () =>
       Effect.gen(function* sendsWithTenantName() {
         const { layer, requests } = yield* makeHarness(() =>
@@ -158,19 +164,19 @@ describe("SES Provider tenant isolation", () => {
         const rawData = rawPayload.Content?.Raw?.Data ?? "";
         const decodedMime = Buffer.from(rawData, "base64").toString("utf-8");
 
-        assert.match(decodedMime, /^X-SES-TENANT: client-acme_01\r?$/imu);
+        assert.notMatch(decodedMime, /^X-SES-TENANT:/imu);
         assert.match(decodedMime, /^X-Custom-Header: custom-val\r?$/imu);
       })
   );
 
   it.effect(
-    "puts, deletes, and lists per-tenant SES suppressed destinations with TenantName scoping",
+    "puts, deletes, and lists per-tenant SES suppressed destinations with TenantName scoping and RFC 3986 path encoding",
     () =>
       Effect.gen(function* managesPerTenantSuppressions() {
         const { layer, requests } = yield* makeHarness((request) => {
           if (
             request.method === "GET" &&
-            request.url.includes("/v2/email/suppression/destinations")
+            request.url.includes("/v2/email/suppression/addresses")
           ) {
             return Response.json(
               {
@@ -239,6 +245,11 @@ describe("SES Provider tenant isolation", () => {
 
           yield* ses.deleteSuppressedDestination(
             tenantSettings,
+            "o'brien@example.com"
+          );
+
+          yield* ses.deleteSuppressedDestination(
+            tenantSettings,
             "missing@example.com"
           );
 
@@ -250,7 +261,7 @@ describe("SES Provider tenant isolation", () => {
 
         const recorded = yield* Ref.get(requests);
 
-        assert.lengthOf(recorded, 5);
+        assert.lengthOf(recorded, 6);
 
         assert.strictEqual(recorded[0]?.method, "PUT");
         assert.deepStrictEqual(JSON.parse(recorded[0]?.body ?? "{}"), {
@@ -271,10 +282,20 @@ describe("SES Provider tenant isolation", () => {
           "https://email.us-east-1.amazonaws.com/v2/email/suppression/addresses/bounced%40example.com?TenantName=tenant-alpha"
         );
 
-        assert.strictEqual(recorded[4]?.method, "GET");
+        assert.strictEqual(recorded[3]?.method, "DELETE");
         assert.strictEqual(
-          recorded[4]?.url,
-          "https://email.us-east-1.amazonaws.com/v2/email/suppression/destinations?TenantName=tenant-alpha&NextToken=tok-1&PageSize=50"
+          recorded[3]?.url,
+          "https://email.us-east-1.amazonaws.com/v2/email/suppression/addresses/o%27brien%40example.com?TenantName=tenant-alpha"
+        );
+        assert.match(
+          recorded[3]?.authorization ?? "",
+          /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/\d{8}\/us-east-1\/ses\/aws4_request, SignedHeaders=host;x-amz-date, Signature=[0-9a-f]{64}$/u
+        );
+
+        assert.strictEqual(recorded[5]?.method, "GET");
+        assert.strictEqual(
+          recorded[5]?.url,
+          "https://email.us-east-1.amazonaws.com/v2/email/suppression/addresses?TenantName=tenant-alpha&NextToken=tok-1&PageSize=50"
         );
 
         assert.strictEqual(page.nextToken, "page-2");

@@ -124,6 +124,7 @@ describe(receiveSesNotification, () => {
                 tenantStatusEvent: Option.some({
                   cause: "Bounce rate exceeded limit",
                   origin: "AWS_SES" as const,
+                  region: "us-east-1",
                   status: "DISABLED" as const,
                   tenantName: "client-acme",
                   updatedAt: now,
@@ -150,6 +151,7 @@ describe(receiveSesNotification, () => {
         assert.strictEqual(job?._tag, "ProcessProviderFeedback");
         assert.strictEqual(job?.providerConnectionId, CONNECTION_ID);
         assert.strictEqual(job?.sesTenantStatus?.tenantName, "client-acme");
+        assert.strictEqual(job?.sesTenantStatus?.region, "us-east-1");
         assert.strictEqual(job?.sesTenantStatus?.status, "DISABLED");
         assert.strictEqual(job?.sesTenantStatus?.origin, "AWS_SES");
         assert.strictEqual(

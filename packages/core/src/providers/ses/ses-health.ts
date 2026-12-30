@@ -123,7 +123,6 @@ export const notifyOwnersSesTenantDisabled = (input: {
 
 const pollSesTenantHealthForConnection = (input: {
   readonly connections: typeof ProviderConnections.Service;
-  readonly now: DateTime.Utc;
   readonly providerConnectionId: ProviderConnectionId;
   readonly ses: typeof SesProvider.Service;
   readonly sesSettings: {
@@ -156,9 +155,10 @@ const pollSesTenantHealthForConnection = (input: {
       {
         cause: tenantSnapshot.value.cause,
         origin: tenantSnapshot.value.origin,
+        region: input.sesSettings.account.region,
         status: tenantSnapshot.value.status,
         tenantName: tenantSnapshot.value.tenantName,
-        updatedAt: tenantSnapshot.value.updatedAt ?? input.now,
+        updatedAt: tenantSnapshot.value.updatedAt,
       }
     );
 
@@ -285,7 +285,6 @@ export const pollSesAccountHealth = (
 
     yield* pollSesTenantHealthForConnection({
       connections,
-      now,
       providerConnectionId,
       ses,
       sesSettings,

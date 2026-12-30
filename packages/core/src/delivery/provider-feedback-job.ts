@@ -304,16 +304,9 @@ const syncSesTenantSuppressionsForOutcomes = (
   });
 
 const processSesTenantStatus = (
-  feedback: DeliveryFeedback["Service"],
   entry: NonNullable<ProcessProviderFeedback["sesTenantStatus"]>
 ) =>
   Effect.gen(function* handleSesTenantStatus() {
-    const fresh = yield* feedback.claimMessage(entry.message);
-
-    if (!fresh) {
-      return "Ignored duplicate SES tenant status event.";
-    }
-
     const connectionsOpt = yield* Effect.serviceOption(ProviderConnections);
 
     if (
@@ -328,6 +321,8 @@ const processSesTenantStatus = (
       {
         cause: entry.cause,
         origin: entry.origin,
+        region: entry.region ?? null,
+        replayMessage: entry.message,
         status: entry.status,
         tenantName: entry.tenantName,
         updatedAt: entry.updatedAt,
@@ -335,7 +330,7 @@ const processSesTenantStatus = (
     );
 
     if (Option.isNone(outcome)) {
-      return "Ignored SES tenant status event for non-matching or stale tenant.";
+      return "Ignored duplicate, non-matching, or stale SES tenant status event.";
     }
 
     if (outcome.value.shouldAlert) {
@@ -372,10 +367,7 @@ export const processProviderFeedback = (
     const feedback = yield* DeliveryFeedback;
 
     if (message.sesTenantStatus !== undefined) {
-      const detail = yield* processSesTenantStatus(
-        feedback,
-        message.sesTenantStatus
-      );
+      const detail = yield* processSesTenantStatus(message.sesTenantStatus);
 
       if (message.providerWebhookDeliveryId !== undefined) {
         yield* markIncomingProviderWebhookProcessed(

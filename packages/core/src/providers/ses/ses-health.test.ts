@@ -234,7 +234,12 @@ describe(pollSesAccountHealth, () => {
         const emails: { readonly subject: string; readonly text: string }[] =
           [];
 
-        const tenantUpdates: string[] = [];
+        const tenantUpdates: {
+          readonly region: string | null | undefined;
+          readonly status: string;
+          readonly updatedAt: DateTime.Utc | null;
+        }[] = [];
+
         let tenantAlerted = false;
 
         let currentTenantHealth: Option.Option<{
@@ -291,7 +296,11 @@ describe(pollSesAccountHealth, () => {
               ),
             recordSesTenantStatus: (_id, input) =>
               Effect.sync(() => {
-                tenantUpdates.push(input.status);
+                tenantUpdates.push({
+                  region: input.region,
+                  status: input.status,
+                  updatedAt: input.updatedAt,
+                });
 
                 const shouldAlert =
                   input.status === "DISABLED" && !tenantAlerted;
@@ -317,10 +326,21 @@ describe(pollSesAccountHealth, () => {
           })
         );
 
-        yield* Effect.gen(function* runTwiceThenNone() {
+        yield* Effect.gen(function* runTwiceThenFallbackThenNone() {
           yield* pollSesAccountHealth(CONNECTION_ID).pipe(
             asQueuedFor(POLL_JOB)
           );
+          yield* pollSesAccountHealth(CONNECTION_ID).pipe(
+            asQueuedFor(POLL_JOB)
+          );
+
+          currentTenantHealth = Option.some({
+            cause: null,
+            origin: null,
+            status: "ENABLED",
+            tenantName: "client-acme",
+            updatedAt: null,
+          });
           yield* pollSesAccountHealth(CONNECTION_ID).pipe(
             asQueuedFor(POLL_JOB)
           );
@@ -331,7 +351,23 @@ describe(pollSesAccountHealth, () => {
           );
         }).pipe(Effect.provide(layer));
 
-        assert.deepStrictEqual(tenantUpdates, ["DISABLED", "DISABLED"]);
+        assert.deepStrictEqual(tenantUpdates, [
+          {
+            region: "us-east-1",
+            status: "DISABLED",
+            updatedAt: DateTime.makeUnsafe("2026-12-30T10:00:00.000Z"),
+          },
+          {
+            region: "us-east-1",
+            status: "DISABLED",
+            updatedAt: DateTime.makeUnsafe("2026-12-30T10:00:00.000Z"),
+          },
+          {
+            region: "us-east-1",
+            status: "ENABLED",
+            updatedAt: null,
+          },
+        ]);
         assert.lengthOf(emails, 1);
         assert.include(emails[0]?.subject ?? "", "client-acme");
         assert.include(emails[0]?.text ?? "", "Elevated bounce rate");

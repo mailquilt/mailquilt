@@ -14,6 +14,7 @@ import type {
 } from "@repo/core";
 import type {
   OrganizationId,
+  ProviderConnectionId,
   SmtpCredentials,
   StoredLettermintCredentials,
   StoredMailgunCredentials,
@@ -1329,6 +1330,65 @@ export const ProviderConnectionsLive = Layer.effect(
         return { entered, settings };
       });
 
+    const pauseActiveCampaignsForSesTenant = (
+      organization: OrganizationId,
+      connectionId: ProviderConnectionId,
+      tenantName: string,
+      cause: string | null
+    ) =>
+      Effect.gen(function* pauseTenantCampaigns() {
+        const trimmedCause = cause?.trim() ?? "";
+
+        const detailSuffix = trimmedCause === "" ? "" : ` (${trimmedCause})`;
+
+        const pauseDetail = `AWS SES disabled sending for tenant "${tenantName}"${detailSuffix}.`;
+
+        const { rows: pausedRows } = yield* db
+          .execute<{
+            readonly id: string;
+            readonly recipients_failed: number;
+            readonly recipients_sent: number;
+            readonly recipients_total: number;
+            readonly subject: string;
+          }>(sql`
+            with target_campaigns as (
+              select id
+              from campaigns
+              where organization_id = ${organization}
+                and provider_connection_id = ${connectionId}
+                and status = 'sending'
+                and recipients_sent + recipients_failed < recipients_total
+              order by id asc
+              for update
+            )
+            update campaigns as c
+            set status = 'paused',
+              pause_reason = 'ses-tenant-disabled',
+              pause_detail = ${pauseDetail},
+              updated_at = now()
+            from target_campaigns as tc
+            where c.id = tc.id
+            returning c.id, c.subject, c.recipients_total, c.recipients_sent, c.recipients_failed
+          `)
+          .pipe(Effect.orDie);
+
+        return pausedRows.map(
+          (paused) =>
+            ({
+              campaignId: CampaignIdSchema.make(paused.id),
+              campaignSubject: paused.subject,
+              detail: pauseDetail,
+              reason: "ses-tenant-disabled",
+              remaining: Math.max(
+                0,
+                paused.recipients_total -
+                  paused.recipients_sent -
+                  paused.recipients_failed
+              ),
+            }) satisfies AutoPausedCampaign
+        );
+      });
+
     return {
       all: Effect.gen(function* allConnections() {
         const organization = yield* currentOrganizationId;
@@ -1818,12 +1878,34 @@ export const ProviderConnectionsLive = Layer.effect(
             Effect.gen(function* recordTenantStatus() {
               const organization = yield* currentOrganizationId;
 
+              if (input.replayMessage !== undefined) {
+                const { rows: fresh } = yield* db
+                  .execute(sql`
+                    insert into sns_messages (organization_id, message_id, expires_at)
+                    values (${organization}, ${input.replayMessage.id}, ${DateTime.formatIso(input.replayMessage.expiresAt)})
+                    on conflict (organization_id, message_id) do update
+                      set expires_at = excluded.expires_at
+                      where sns_messages.expires_at <= now()
+                    returning 1
+                  `)
+                  .pipe(Effect.orDie);
+
+                if (fresh.length === 0) {
+                  return Option.none();
+                }
+              }
+
               const [existing] = yield* db
                 .select({
                   name: providerConnections.name,
                   provider: providerConnections.provider,
+                  sesTenantStatus: providerConnections.sesTenantStatus,
                   sesTenantStatusAlertedStatus:
                     providerConnections.sesTenantStatusAlertedStatus,
+                  sesTenantStatusCause:
+                    providerConnections.sesTenantStatusCause,
+                  sesTenantStatusOrigin:
+                    providerConnections.sesTenantStatusOrigin,
                   sesTenantStatusUpdatedAt:
                     providerConnections.sesTenantStatusUpdatedAt,
                   settings: providerConnections.settings,
@@ -1854,6 +1936,15 @@ export const ProviderConnectionsLive = Layer.effect(
               }
 
               if (
+                input.region !== undefined &&
+                input.region !== null &&
+                input.region !== sesSettings.region
+              ) {
+                return Option.none();
+              }
+
+              if (
+                input.updatedAt !== null &&
                 existing.sesTenantStatusUpdatedAt !== null &&
                 DateTime.isLessThan(
                   input.updatedAt,
@@ -1870,65 +1961,44 @@ export const ProviderConnectionsLive = Layer.effect(
                 existing.sesTenantStatusAlertedStatus !== "DISABLED";
 
               const nextAlertedStatus = isDisabled ? "DISABLED" : null;
+              const statusUnchanged = existing.sesTenantStatus === input.status;
+
+              const nextUpdatedAt =
+                input.updatedAt === null
+                  ? existing.sesTenantStatusUpdatedAt
+                  : DateTime.toDateUtc(input.updatedAt);
+
+              const nextCause =
+                input.cause === null && statusUnchanged
+                  ? existing.sesTenantStatusCause
+                  : input.cause;
+
+              const nextOrigin =
+                input.origin === null && statusUnchanged
+                  ? existing.sesTenantStatusOrigin
+                  : input.origin;
 
               yield* db
                 .update(providerConnections)
                 .set({
                   sesTenantStatus: input.status,
                   sesTenantStatusAlertedStatus: nextAlertedStatus,
-                  sesTenantStatusCause: input.cause,
-                  sesTenantStatusOrigin: input.origin,
-                  sesTenantStatusUpdatedAt: DateTime.toDateUtc(input.updatedAt),
+                  sesTenantStatusCause: nextCause,
+                  sesTenantStatusOrigin: nextOrigin,
+                  sesTenantStatusUpdatedAt: nextUpdatedAt,
                   updatedAt: sql`now()`,
                 })
                 .where(inOrganization(organization, id))
                 .pipe(Effect.orDie);
 
-              const pausedCampaigns: AutoPausedCampaign[] = [];
-
-              if (isDisabled) {
-                const detailSuffix =
-                  input.cause !== null && input.cause.trim() !== ""
-                    ? ` (${input.cause.trim()})`
-                    : "";
-
-                const pauseDetail = `AWS SES disabled sending for tenant "${sesSettings.tenantName}"${detailSuffix}.`;
-
-                const { rows: pausedRows } = yield* db
-                  .execute<{
-                    readonly id: string;
-                    readonly recipients_failed: number;
-                    readonly recipients_sent: number;
-                    readonly recipients_total: number;
-                    readonly subject: string;
-                  }>(sql`
-                    update campaigns
-                    set status = 'paused',
-                      pause_reason = 'ses-tenant-disabled',
-                      pause_detail = ${pauseDetail},
-                      updated_at = now()
-                    where organization_id = ${organization}
-                      and provider_connection_id = ${id}
-                      and status = 'sending'
-                    returning id, subject, recipients_total, recipients_sent, recipients_failed
-                  `)
-                  .pipe(Effect.orDie);
-
-                for (const paused of pausedRows) {
-                  pausedCampaigns.push({
-                    campaignId: CampaignIdSchema.make(paused.id),
-                    campaignSubject: paused.subject,
-                    detail: pauseDetail,
-                    reason: "ses-tenant-disabled",
-                    remaining: Math.max(
-                      0,
-                      paused.recipients_total -
-                        paused.recipients_sent -
-                        paused.recipients_failed
-                    ),
-                  });
-                }
-              }
+              const pausedCampaigns = isDisabled
+                ? yield* pauseActiveCampaignsForSesTenant(
+                    organization,
+                    id,
+                    sesSettings.tenantName,
+                    nextCause
+                  )
+                : [];
 
               return Option.some({
                 connectionName: existing.name,

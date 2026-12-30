@@ -660,7 +660,7 @@ const COLUMNS = helper.columns([
             </span>
             {degradedSes === null ? null : (
               <span
-                className={`hidden items-center gap-1.5 text-sm font-medium max-xl:inline-flex ${
+                className={`hidden items-center gap-1.5 text-sm font-medium max-xl:flex ${
                   degradedSes.severity === "danger"
                     ? "text-kumo-danger"
                     : "text-(--mq-warning-text)"
@@ -671,7 +671,7 @@ const COLUMNS = helper.columns([
               </span>
             )}
             {healthySesTenant === null ? null : (
-              <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
+              <span className="flex items-center gap-1.5 text-sm text-kumo-subtle">
                 <QuiltStatusBlock tone={healthySesTenant.tone} />
                 {healthySesTenant.label}
               </span>

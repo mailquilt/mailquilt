@@ -22,6 +22,7 @@ import {
   StartScheduledCampaign,
 } from "../campaigns/campaign-jobs.ts";
 import { ProcessContactImport } from "../contacts/process-contact-import.ts";
+import { SyncSesTenantSuppressions } from "../contacts/sync-ses-tenant-suppressions-job.ts";
 import {
   SendConfirmationEmail,
   VerifySignupAddress,
@@ -107,6 +108,11 @@ const ALL_VARIANTS: readonly QueueMessage[] = [
   new StartScheduledCampaign({
     at: TIMESTAMP,
     campaignId: CAMPAIGN_ID,
+    organizationId: ORG_ID,
+  }),
+  new SyncSesTenantSuppressions({
+    action: "add",
+    emails: ["manual@example.com"],
     organizationId: ORG_ID,
   }),
   new VerifySignupAddress({

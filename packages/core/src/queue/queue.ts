@@ -10,6 +10,7 @@ import {
   StartScheduledCampaign,
 } from "../campaigns/campaign-jobs.ts";
 import { ProcessContactImport } from "../contacts/process-contact-import.ts";
+import { SyncSesTenantSuppressions } from "../contacts/sync-ses-tenant-suppressions-job.ts";
 import { ProcessProviderFeedback } from "../delivery/provider-feedback-message.ts";
 import {
   SendConfirmationEmail,
@@ -41,6 +42,7 @@ export const QueueMessageSchema = Schema.Union([
   SendConfirmationEmail,
   SendTransactionalMessage,
   StartScheduledCampaign,
+  SyncSesTenantSuppressions,
   VerifySignupAddress,
 ]);
 

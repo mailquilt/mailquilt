@@ -12,7 +12,7 @@ import type {
   SesTenantStatusEvent,
   SnsMessage,
 } from "@repo/core";
-import { SesTenantName } from "@repo/domain";
+import { SesRegion, SesTenantName } from "@repo/domain";
 import type { SesTenantStatus, SesTenantStatusOrigin } from "@repo/domain";
 import {
   DateTime,
@@ -192,6 +192,18 @@ const AWS_ACCOUNT_ID_PATTERN = /^\d{12}$/u;
 
 const isSesTenantName = Schema.is(SesTenantName);
 
+const isSesRegion = Schema.is(SesRegion);
+
+const normalizeAwsRegion = (raw: string | undefined) => {
+  if (raw === undefined) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+
+  return isSesRegion(trimmed) ? trimmed : null;
+};
+
 const EventBridgeTimestamp = Schema.Union([Schema.Number, Schema.String]);
 
 const EventBridgeSesDetail = Schema.Struct({
@@ -217,6 +229,7 @@ const EventBridgeSesDetail = Schema.Struct({
 const EventBridgeSesMessage = Schema.Struct({
   detail: Schema.optionalKey(EventBridgeSesDetail),
   "detail-type": Schema.optionalKey(Schema.String),
+  region: Schema.optionalKey(Schema.String),
   resources: Schema.optionalKey(Schema.Array(Schema.String)),
   source: Schema.String,
   time: Schema.optionalKey(Schema.String),
@@ -226,14 +239,14 @@ const decodeEventBridgeSesMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(EventBridgeSesMessage)
 );
 
-const extractTenantNameFromArn = (arn: string) => {
+const extractTenantFromArn = (arn: string) => {
   const parts = arn.split(":");
 
   if (parts.length !== 6) {
     return null;
   }
 
-  const [prefix, partition, service, , account, resource] = parts;
+  const [prefix, partition, service, rawRegion, account, resource] = parts;
 
   if (
     prefix !== "arn" ||
@@ -248,24 +261,29 @@ const extractTenantNameFromArn = (arn: string) => {
 
   const candidate = resource.split("/")[1] ?? "";
 
-  return isSesTenantName(candidate) ? candidate : null;
+  if (!isSesTenantName(candidate)) {
+    return null;
+  }
+
+  return {
+    region: normalizeAwsRegion(rawRegion),
+    tenantName: candidate,
+  };
 };
 
 const parseEventBridgeStatus = (
   detailType: string | undefined,
   detail: typeof EventBridgeSesDetail.Type | undefined
 ) => {
-  const explicit =
-    detail?.SendingStatusAggregate ??
-    detail?.data?.SendingStatusAggregate ??
-    detail?.data?.record?.status;
+  const aggregate =
+    detail?.SendingStatusAggregate ?? detail?.data?.SendingStatusAggregate;
 
   if (
-    explicit === "ENABLED" ||
-    explicit === "REINSTATED" ||
-    explicit === "DISABLED"
+    aggregate === "ENABLED" ||
+    aggregate === "REINSTATED" ||
+    aggregate === "DISABLED"
   ) {
-    return explicit satisfies SesTenantStatus;
+    return aggregate satisfies SesTenantStatus;
   }
 
   if (detailType === "Sending Status Disabled") {
@@ -273,6 +291,12 @@ const parseEventBridgeStatus = (
   }
 
   if (detailType === "Sending Status Enabled") {
+    const recordStatus = detail?.data?.record?.status;
+
+    if (recordStatus === "REINSTATED" || recordStatus === "ENABLED") {
+      return recordStatus satisfies SesTenantStatus;
+    }
+
     return "ENABLED" as const satisfies SesTenantStatus;
   }
 
@@ -336,14 +360,17 @@ const parseEventBridgeTimestamp = (
   return envelopeTimestamp;
 };
 
-const extractEventBridgeTenantName = (
-  event: typeof EventBridgeSesMessage.Type
-) => {
+const extractEventBridgeTenant = (event: typeof EventBridgeSesMessage.Type) => {
+  const eventRegion = normalizeAwsRegion(event.region);
+
   for (const arn of event.resources ?? []) {
-    const extracted = extractTenantNameFromArn(arn);
+    const extracted = extractTenantFromArn(arn);
 
     if (extracted !== null) {
-      return extracted;
+      return {
+        region: extracted.region ?? eventRegion,
+        tenantName: extracted.tenantName,
+      };
     }
   }
 
@@ -353,7 +380,10 @@ const extractEventBridgeTenantName = (
     const trimmed = fallbackTenant.trim();
 
     if (isSesTenantName(trimmed)) {
-      return trimmed;
+      return {
+        region: eventRegion,
+        tenantName: trimmed,
+      };
     }
   }
 
@@ -376,17 +406,18 @@ const tenantStatusEventOf = (
         return Option.none<SesTenantStatusEvent>();
       }
 
-      const tenantName = extractEventBridgeTenantName(event);
+      const tenant = extractEventBridgeTenant(event);
 
-      if (tenantName === null) {
+      if (tenant === null) {
         return Option.none<SesTenantStatusEvent>();
       }
 
       return Option.some({
         cause: parseEventBridgeCause(event.detail?.data?.record?.cause),
         origin: parseEventBridgeOrigin(event.detail?.data?.origin),
+        region: tenant.region,
         status,
-        tenantName,
+        tenantName: tenant.tenantName,
         updatedAt: parseEventBridgeTimestamp(
           event.detail?.data?.record?.lastUpdatedTimestamp,
           event.time,

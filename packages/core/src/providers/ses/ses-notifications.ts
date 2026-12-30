@@ -39,6 +39,7 @@ import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
 export interface SesTenantStatusEvent {
   readonly cause: string | null;
   readonly origin: SesTenantStatusOrigin | null;
+  readonly region: string | null;
   readonly status: SesTenantStatus;
   readonly tenantName: typeof SesTenantName.Type;
   readonly updatedAt: DateTime.Utc;
@@ -277,6 +278,7 @@ export const receiveSesNotification = (
           },
           origin: tenantEvent.origin,
           providerConnectionId: target.providerConnectionId,
+          region: tenantEvent.region,
           status: tenantEvent.status,
           tenantName: tenantEvent.tenantName,
           updatedAt: tenantEvent.updatedAt,

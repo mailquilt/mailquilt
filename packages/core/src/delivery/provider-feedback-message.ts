@@ -76,6 +76,7 @@ const SesTenantStatusPayloadSchema = Schema.Struct({
   message: ReceivedWebhookEventSchema,
   origin: Schema.NullOr(SesTenantStatusOriginSchema),
   providerConnectionId: ProviderConnectionIdSchema,
+  region: Schema.optionalKey(Schema.NullOr(Schema.String)),
   status: SesTenantStatusSchema,
   tenantName: SesTenantName,
   updatedAt: Schema.DateTimeUtc,

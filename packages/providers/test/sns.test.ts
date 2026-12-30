@@ -834,6 +834,7 @@ describe("EventBridge SES tenant status notifications over SNS", () => {
                     tenantEvent.value.tenantName,
                     "client-acme"
                   );
+                  assert.strictEqual(tenantEvent.value.region, "us-east-1");
                   assert.strictEqual(tenantEvent.value.status, "DISABLED");
                   assert.strictEqual(tenantEvent.value.origin, "AWS_SES");
                   assert.strictEqual(
@@ -878,6 +879,10 @@ describe("EventBridge SES tenant status notifications over SNS", () => {
               Option.isSome(reinstatedMsg.tenantStatusEvent)
             ) {
               assert.strictEqual(
+                reinstatedMsg.tenantStatusEvent.value.region,
+                "eu-west-1"
+              );
+              assert.strictEqual(
                 reinstatedMsg.tenantStatusEvent.value.status,
                 "REINSTATED"
               );
@@ -886,6 +891,79 @@ describe("EventBridge SES tenant status notifications over SNS", () => {
                 "CUSTOMER_MANAGED"
               );
               assert.isNull(reinstatedMsg.tenantStatusEvent.value.cause);
+            }
+
+            const disabledPrecedenceEvent = JSON.stringify({
+              detail: {
+                data: {
+                  origin: "AWS_SES",
+                  record: {
+                    cause: "AWS reputation pause",
+                    status: "ENABLED",
+                  },
+                },
+                tenantName: "client-acme",
+              },
+              "detail-type": "Sending Status Disabled",
+              region: "ap-southeast-1",
+              source: "aws.ses",
+            });
+
+            const disabledPrecedenceMsg = yield* notifications.read(
+              JSON.stringify(signer.sign(notification(disabledPrecedenceEvent)))
+            );
+
+            assert.strictEqual(disabledPrecedenceMsg.type, "Notification");
+
+            if (
+              disabledPrecedenceMsg.type === "Notification" &&
+              disabledPrecedenceMsg.tenantStatusEvent !== undefined &&
+              Option.isSome(disabledPrecedenceMsg.tenantStatusEvent)
+            ) {
+              assert.strictEqual(
+                disabledPrecedenceMsg.tenantStatusEvent.value.status,
+                "DISABLED"
+              );
+              assert.strictEqual(
+                disabledPrecedenceMsg.tenantStatusEvent.value.region,
+                "ap-southeast-1"
+              );
+              assert.strictEqual(
+                disabledPrecedenceMsg.tenantStatusEvent.value.tenantName,
+                "client-acme"
+              );
+            } else {
+              assert.fail(
+                "Expected tenantStatusEvent with DISABLED precedence"
+              );
+            }
+
+            const unrelatedDetailTypeEvent = JSON.stringify({
+              detail: {
+                data: {
+                  origin: "AWS_SES",
+                  record: {
+                    status: "DISABLED",
+                  },
+                },
+              },
+              "detail-type": "Reputation Metric Updated",
+              resources: [
+                "arn:aws:ses:us-east-1:123456789012:tenant/client-acme/tn-001",
+              ],
+              source: "aws.ses",
+            });
+
+            const ignoredDetailTypeMsg = yield* notifications.read(
+              JSON.stringify(
+                signer.sign(notification(unrelatedDetailTypeEvent))
+              )
+            );
+
+            assert.strictEqual(ignoredDetailTypeMsg.type, "Notification");
+
+            if (ignoredDetailTypeMsg.type === "Notification") {
+              assert.isUndefined(ignoredDetailTypeMsg.tenantStatusEvent);
             }
 
             const nonSesEvent = JSON.stringify({

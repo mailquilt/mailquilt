@@ -82,10 +82,11 @@ describe(processProviderFeedback, () => {
   );
 
   it.effect(
-    "processes EventBridge sesTenantStatus once, alerts owners, notifies paused campaigns, and ignores replays or non-matching tenants",
+    "claims EventBridge sesTenantStatus atomically inside recordSesTenantStatus, forwards region, alerts owners once, and ignores replays or non-matching tenants/regions",
     () =>
       Effect.gen(function* handleTenantStatusEvent() {
         const claimed = new Set<string>();
+        let separateClaimCalls = 0;
 
         const sentEmails: {
           readonly subject: string;
@@ -113,13 +114,9 @@ describe(processProviderFeedback, () => {
               }),
           }),
           Layer.mock(DeliveryFeedback, {
-            claimMessage: (msg) =>
+            claimMessage: () =>
               Effect.sync(() => {
-                if (claimed.has(msg.id)) {
-                  return false;
-                }
-
-                claimed.add(msg.id);
+                separateClaimCalls += 1;
 
                 return true;
               }),
@@ -127,7 +124,20 @@ describe(processProviderFeedback, () => {
           Layer.mock(ProviderConnections, {
             recordSesTenantStatus: (_id, input) =>
               Effect.sync(() => {
-                if (input.tenantName !== "client-acme") {
+                if (input.replayMessage !== undefined) {
+                  if (claimed.has(input.replayMessage.id)) {
+                    return Option.none();
+                  }
+
+                  claimed.add(input.replayMessage.id);
+                }
+
+                if (
+                  input.tenantName !== "client-acme" ||
+                  (input.region !== undefined &&
+                    input.region !== null &&
+                    input.region !== "us-east-1")
+                ) {
                   return Option.none();
                 }
 
@@ -168,6 +178,23 @@ describe(processProviderFeedback, () => {
             message: { expiresAt: NOW, id: "sns-eb-disabled-1" },
             origin: "AWS_SES",
             providerConnectionId: CONN_ID,
+            region: "us-east-1",
+            status: "DISABLED",
+            tenantName: "client-acme",
+            updatedAt: NOW,
+          },
+        });
+
+        const wrongRegionJob = new ProcessProviderFeedback({
+          items: [],
+          organizationId: ORG_ID,
+          providerConnectionId: CONN_ID,
+          sesTenantStatus: {
+            cause: "EU region sibling",
+            message: { expiresAt: NOW, id: "sns-eb-eu-2" },
+            origin: "AWS_SES",
+            providerConnectionId: CONN_ID,
+            region: "eu-west-1",
             status: "DISABLED",
             tenantName: "client-acme",
             updatedAt: NOW,
@@ -180,9 +207,10 @@ describe(processProviderFeedback, () => {
           providerConnectionId: CONN_ID,
           sesTenantStatus: {
             cause: "Sibling tenant",
-            message: { expiresAt: NOW, id: "sns-eb-foreign-2" },
+            message: { expiresAt: NOW, id: "sns-eb-foreign-3" },
             origin: "AWS_SES",
             providerConnectionId: CONN_ID,
+            region: "us-east-1",
             status: "DISABLED",
             tenantName: "other-org-tenant",
             updatedAt: NOW,
@@ -190,11 +218,13 @@ describe(processProviderFeedback, () => {
         });
 
         yield* Effect.gen(function* runJobs() {
+          yield* processProviderFeedback(wrongRegionJob);
           yield* processProviderFeedback(disabledJob);
           yield* processProviderFeedback(disabledJob);
           yield* processProviderFeedback(foreignTenantJob);
         }).pipe(Effect.provide(baseLayer));
 
+        assert.strictEqual(separateClaimCalls, 0);
         assert.lengthOf(sentEmails, 2);
         assert.include(sentEmails[0]?.subject ?? "", "client-acme");
         assert.include(sentEmails[0]?.text ?? "", "Bounce rate spike");

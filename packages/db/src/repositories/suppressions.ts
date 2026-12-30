@@ -99,12 +99,17 @@ export const SuppressionsLive = Layer.effect(
               }))
             )
             .onConflictDoNothing()
-            .returning({ id: suppressions.id });
+            .returning({ email: suppressions.email });
 
-          return yield* decodeAdded({
+          const result = yield* decodeAdded({
             added: added.length,
             alreadySuppressed: addresses.length - added.length,
           });
+
+          return {
+            addedEmails: added.map((row) => row.email),
+            result,
+          };
         }).pipe(Effect.orDie),
 
       exportBatch: (filter, after, limit) =>

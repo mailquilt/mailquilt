@@ -422,6 +422,8 @@ export {
   Suppressions,
 } from "./contacts/suppressions.ts";
 
+export { SyncSesTenantSuppressions } from "./contacts/sync-ses-tenant-suppressions-job.ts";
+
 export { checkHealth, DatabaseHealth } from "./instance/health.ts";
 
 export {

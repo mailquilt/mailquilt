@@ -629,9 +629,14 @@ export class ProviderConnections extends Context.Service<
       input: {
         readonly cause: string | null;
         readonly origin: SesTenantStatusOrigin | null;
+        readonly region?: string | null;
+        readonly replayMessage?: {
+          readonly expiresAt: DateTime.Utc;
+          readonly id: string;
+        };
         readonly status: SesTenantStatus;
         readonly tenantName: typeof SesTenantName.Type;
-        readonly updatedAt: DateTime.Utc;
+        readonly updatedAt: DateTime.Utc | null;
       }
     ) => Effect.Effect<
       Option.Option<{
