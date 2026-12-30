@@ -499,7 +499,7 @@ describe("cookieless client proofing and live campaign report routes", () => {
           );
           assert.isTrue(html.includes("99.1%"));
           assert.isTrue(html.includes("6.4%"));
-          assert.isTrue(html.includes("fernhillcoffee.com"));
+          assert.isTrue(html.includes("/releases/yirgacheffe-jan"));
           assert.isTrue(html.includes("Gmail"));
           assert.isFalse(html.includes("cnt_"));
         } finally {

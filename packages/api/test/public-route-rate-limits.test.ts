@@ -47,6 +47,7 @@ const ROUTE_POLICY = new Map<
     "preferences/routes.ts",
     { kind: "rate-limited", marker: "consumeRateLimit" },
   ],
+  ["proofing/routes.ts", { kind: "rate-limited", marker: "consumeRateLimit" }],
   ["signup/routes.ts", { kind: "rate-limited", marker: "submitSignupForm" }],
   [
     "tracking/routes.ts",
