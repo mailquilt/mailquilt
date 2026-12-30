@@ -437,7 +437,10 @@ pre[tabindex="0"]:focus-visible,
 
 /* mobile drawer */
 .mob-drawer {
-  position: relative;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
   z-index: 30;
   border-top: 1px solid var(--line);
   background: var(--bg);
@@ -644,11 +647,6 @@ pre[tabindex="0"]:focus-visible,
   left: 0%;
   transform: rotate(-14deg);
   z-index: 1;
-}
-
-.hxb-st-1 .st-ill {
-  left: 8cqw;
-  right: auto;
 }
 
 .hxb-st-2 {
