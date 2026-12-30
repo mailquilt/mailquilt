@@ -180,6 +180,10 @@ const initHomeBill = (signal: AbortSignal) => {
     const contacts = contactsK * 1000;
     const emails = contacts * 4;
 
+    slider.setAttribute(
+      "aria-valuetext",
+      `${contacts.toLocaleString("en-US")} subscribers`
+    );
     syncSliderPct(slider);
 
     const bill = calculateSingleOrgBill({
@@ -506,6 +510,10 @@ const initPricingPage = (signal: AbortSignal) => {
     const emails = contacts * state.freq;
 
     if (slider) {
+      slider.setAttribute(
+        "aria-valuetext",
+        `${contacts.toLocaleString("en-US")} subscribers`
+      );
       syncSliderPct(slider);
     }
 
@@ -683,7 +691,10 @@ const initAgencyMargin = (signal: AbortSignal) => {
   const render = () => {
     const orgs = Math.max(1, Number(orgsSlider.value) || 10);
     const retainer = Math.max(50, Number(retainerSlider.value) || 250);
+    const clientNoun = orgs === 1 ? "client" : "clients";
 
+    orgsSlider.setAttribute("aria-valuetext", `${orgs} ${clientNoun}`);
+    retainerSlider.setAttribute("aria-valuetext", `$${retainer} per client`);
     syncSliderPct(orgsSlider);
     syncSliderPct(retainerSlider);
 
@@ -715,8 +726,6 @@ const initAgencyMargin = (signal: AbortSignal) => {
       keep < 0
         ? `−$${Math.abs(keep).toLocaleString("en-US")}`
         : `$${keep.toLocaleString("en-US")}`;
-
-    const clientNoun = orgs === 1 ? "client" : "clients";
 
     const agencyNote =
       orgs <= 2

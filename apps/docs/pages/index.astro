@@ -519,13 +519,13 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <div class="slider-w" data-slider-box="home-contacts" style={`--pct:${initialPct}`}>
           <label for="home-contacts-slider">
             <span>Subscribers, emailed weekly</span>
-            <b class="num" data-hb-subs>
+            <b aria-hidden="true" class="num" data-hb-subs>
               {(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")}
             </b>
           </label>
           <div class="slider-shell">
             <input
-              aria-label="Subscribers emailed weekly (in thousands)"
+              aria-valuetext={`${(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")} subscribers`}
               class="slider-range"
               data-home-contacts
               id="home-contacts-slider"

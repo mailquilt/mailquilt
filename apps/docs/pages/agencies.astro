@@ -291,11 +291,11 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <div class="slider-w" data-slider-box="ag-orgs" style={`--pct:${orgsPct}`}>
           <label for="ag-orgs-slider">
             <span>Clients</span>
-            <b class="num" data-ag-orgs-val>{initialOrgs}</b>
+            <b aria-hidden="true" class="num" data-ag-orgs-val>{initialOrgs}</b>
           </label>
           <div class="slider-shell">
             <input
-              aria-label="Number of agency clients"
+              aria-valuetext={`${initialOrgs} clients`}
               class="slider-range"
               data-ag-orgs
               id="ag-orgs-slider"
@@ -323,11 +323,13 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         >
           <label for="ag-retainer-slider">
             <span>You charge each client</span>
-            <b class="num" data-ag-retainer-val>${initialRetainer}</b>
+            <b aria-hidden="true" class="num" data-ag-retainer-val>
+              ${initialRetainer}
+            </b>
           </label>
           <div class="slider-shell">
             <input
-              aria-label="Monthly fee charged to each client"
+              aria-valuetext={`$${initialRetainer} per client`}
               class="slider-range"
               data-ag-retainer
               id="ag-retainer-slider"

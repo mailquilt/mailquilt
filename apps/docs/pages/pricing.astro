@@ -279,13 +279,13 @@ const providerChoices = [
           <div class="fld" data-slider-box="pr-contacts" style={`--pct:${initialPct}`}>
             <label for="pr-contacts-slider">
               <span>Subscribers</span>
-              <b class="num" data-pb-subs>
+              <b aria-hidden="true" class="num" data-pb-subs>
                 {(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")}
               </b>
             </label>
             <div class="slider-shell">
               <input
-                aria-label="Subscribers (in thousands)"
+                aria-valuetext={`${(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")} subscribers`}
                 class="slider-range"
                 data-pb-contacts
                 id="pr-contacts-slider"
