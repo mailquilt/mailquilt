@@ -90,3 +90,12 @@ export class ArchiveSlugTaken extends Schema.TaggedError<ArchiveSlugTaken>()(
   "ArchiveSlugTaken",
   {}
 ) {}
+
+/** Cross-Organization cloning is refused (for example, same Organization or different hosted Billing Accounts). */
+export class CrossOrganizationCloneNotAllowed extends Schema.TaggedError<CrossOrganizationCloneNotAllowed>()(
+  "CrossOrganizationCloneNotAllowed",
+  {
+    detail: Schema.String,
+    reason: Schema.Literals(["same_organization", "different_billing_account"]),
+  }
+) {}

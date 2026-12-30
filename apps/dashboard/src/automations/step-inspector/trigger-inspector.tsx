@@ -469,7 +469,7 @@ const TriggerTargetControls = ({
             options={listOptions}
             placeholder="Choose a list"
             searchPlaceholder="Filter lists…"
-            value={trigger.listId}
+            value={trigger.listId ?? ""}
           />
         )}
         <p className="text-xs text-kumo-subtle">
@@ -505,7 +505,7 @@ const TriggerTargetControls = ({
         options={tagOptions}
         placeholder="Choose a tag"
         searchPlaceholder="Filter tags…"
-        value={trigger.tagId}
+        value={trigger.tagId ?? ""}
       />
     );
   }

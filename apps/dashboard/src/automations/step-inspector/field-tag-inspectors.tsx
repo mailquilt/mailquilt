@@ -86,7 +86,7 @@ export const TagStepInspectorBody = ({
             options={tagOptions}
             placeholder="Choose a tag"
             searchPlaceholder="Filter tags…"
-            value={step.tagId}
+            value={step.tagId ?? ""}
           />
 
           {selectedTag === undefined ? null : (

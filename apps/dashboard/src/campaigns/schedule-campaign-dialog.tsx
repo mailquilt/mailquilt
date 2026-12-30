@@ -1,5 +1,9 @@
 import { Banner, Input, LinkButton } from "@cloudflare/kumo";
-import { PlanVolumeLimitReached, ScheduleInPast } from "@repo/domain";
+import {
+  InvalidSegmentDefinition,
+  PlanVolumeLimitReached,
+  ScheduleInPast,
+} from "@repo/domain";
 import type { Campaign, Organization } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "effect";
@@ -53,6 +57,10 @@ const problemOf = (failure: Error, moving: boolean) => {
       dnsProblemOf(error, outcome) ??
       "Mailquilt couldn’t reach its server. Check your connection, then try again. It won’t be scheduled twice.",
     overrides: {
+      InvalidSegmentDefinition: (error) =>
+        error instanceof InvalidSegmentDefinition && error.detail.trim() !== ""
+          ? `${error.detail.trim()} ${outcome}`
+          : `One of this campaign’s segments has unresolved rules. Update the segment first. ${outcome}`,
       RateLimited: (error) => `${rateLimitedMessage(error)} ${outcome}`,
       SignInRequired: `You’ve been signed out. Sign in again, then schedule it. ${outcome}`,
     },

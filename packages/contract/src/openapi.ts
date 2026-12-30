@@ -354,11 +354,13 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.saveSmtpWebhookSecret",
   "providerConnections.sendGridNotificationsUrl",
   "providerConnections.sendTestEmail",
+  "automations.clone",
   "providerConnections.sesNotificationsUrl",
   "providerConnections.smtpNotificationsUrl",
   "providerConnections.update",
   "providerConnections.verifySmtpBounceMailbox",
   "securityEvents.list",
+  "segments.clone",
   "sendingDomains.check",
   "sendingDomains.completeDomainConnect",
   "sendingDomains.create",
@@ -370,6 +372,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "sendingDomains.startDomainConnect",
   "sendingDomains.update",
   "templates.checkLinks",
+  "templates.clone",
 ]);
 
 interface OperationMetadata {
@@ -1518,6 +1521,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "automations.clone",
+    {
+      description:
+        "Clones an Automation into another Organization where the signed-in user is an admin or owner (session-only; requires the same Billing Account on hosted installs). Always creates a draft with zero active runs, remaps matching Lists, Tags, custom fields, verified Sending Domains, and Provider Connections by exact name/key, clears unmatched references to safe placeholders, duplicates referenced internal images into destination storage, and returns a structured resolution checklist.",
+      summary: "Clone an Automation to another Organization",
+    },
+  ],
+  [
     "suppressions.list",
     {
       description:
@@ -1673,6 +1684,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Evaluates a saved Segment live in one parameterized SQL query and returns one cursor-paged page of matching Contacts with total and emailable counts.",
       summary: "List Contacts matching a Segment",
+    },
+  ],
+  [
+    "segments.clone",
+    {
+      description:
+        "Clones a Segment into another Organization where the signed-in user is an admin or owner (session-only; requires the same Billing Account on hosted installs). Remaps matching Lists, Tags, and custom fields by exact name/key, clears unmatched or Organization-private Campaign references to fail-closed placeholders, and returns a structured resolution checklist.",
+      summary: "Clone a Segment to another Organization",
     },
   ],
   [
@@ -2333,6 +2352,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted), with optional single-line `preheader`.",
       summary: "Create Campaign from Template",
+    },
+  ],
+  [
+    "templates.clone",
+    {
+      description:
+        "Clones a Template into another Organization where the signed-in user is an admin or owner (session-only; requires the same Billing Account on hosted installs). Creates an unpublished draft copy, preserves locked brand regions, strips cross-Organization synced row links, duplicates referenced internal images into destination storage, and returns a structured resolution checklist.",
+      summary: "Clone a Template to another Organization",
     },
   ],
   [

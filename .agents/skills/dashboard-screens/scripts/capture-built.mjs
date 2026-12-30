@@ -2621,8 +2621,226 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       return json(route, fixtures.templates);
     }
 
+    if (/\/templates\/tpl_[a-z0-9]+\/clone$/u.test(p)) {
+      const body = route.request().postDataJSON?.() ?? {};
+
+      return json(
+        route,
+        {
+          summary: {
+            matched: [
+              {
+                detail: "Locked brand regions stayed intact.",
+                kind: "locked_region",
+                label: "2 locked brand regions",
+                status: "preserved",
+              },
+            ],
+            unresolved: [],
+          },
+          targetOrganizationId: body.targetOrganizationId ?? SECOND_ORG_ID,
+          template: {
+            ...fixtures.template,
+            id: "tpl_01h455vb4pex5vsknk084sn02z",
+            publishedVersionId: null,
+            publishedVersionNumber: null,
+          },
+        },
+        201
+      );
+    }
+
+    if (/\/segments\/seg_[a-z0-9]+\/clone$/u.test(p)) {
+      const body = route.request().postDataJSON?.() ?? {};
+
+      return json(
+        route,
+        {
+          segment: {
+            ...fixtures.segments[0],
+            id: "seg_01h455vb4pex5vsknk084sn02z",
+          },
+          summary: {
+            matched: [
+              {
+                detail: "Matched list “Weekly Dispatch” in destination.",
+                kind: "list",
+                label: "List “Weekly Dispatch”",
+                status: "remapped",
+              },
+            ],
+            unresolved: [],
+          },
+          targetOrganizationId: body.targetOrganizationId ?? SECOND_ORG_ID,
+        },
+        201
+      );
+    }
+
+    if (/\/automations\/aut_[a-z0-9]+\/clone$/u.test(p)) {
+      const body = route.request().postDataJSON?.() ?? {};
+
+      return json(
+        route,
+        {
+          automation: {
+            ...fixtures.automation,
+            id: "aut_01h455vb4pex5vsknk084sn02z",
+            publishedVersion: null,
+            publishedVersionId: null,
+            status: "draft",
+          },
+          summary: {
+            matched: [
+              {
+                detail: "Matched tag “Welcome completed” in destination.",
+                kind: "tag",
+                label: "Tag “Welcome completed”",
+                status: "remapped",
+              },
+            ],
+            unresolved: [
+              {
+                actionLabel: "Needs provider",
+                detail:
+                  "Choose a provider connection in the destination organization.",
+                kind: "provider",
+                label: "Provider connection",
+              },
+            ],
+          },
+          targetOrganizationId: body.targetOrganizationId ?? SECOND_ORG_ID,
+        },
+        201
+      );
+    }
+
     if (/\/templates\/tpl_[a-z0-9]+\/versions$/u.test(p)) {
       return json(route, fixtures.templateVersions);
+    }
+
+    if (p.endsWith("/templates/tpl_01h455vb4pex5vsknk084sn02r")) {
+      return json(route, {
+        ...fixtures.template,
+        document: {
+          kind: "blocks",
+          rows: [
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_hdr_1",
+                      props: {
+                        content: {
+                          content: [
+                            {
+                              content: [
+                                { text: "Fernhill Coffee Roasters", type: "text" },
+                              ],
+                              type: "paragraph",
+                            },
+                          ],
+                          type: "doc",
+                        },
+                      },
+                      type: "text",
+                    },
+                  ],
+                  id: "col_hdr_1",
+                  props: {},
+                  width: 100,
+                },
+              ],
+              id: "row_hdr_1",
+              props: {
+                lock: { content: true, design: true },
+              },
+            },
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_body_1",
+                      props: {
+                        content: {
+                          content: [
+                            {
+                              content: [
+                                {
+                                  text: "Click below to reset your password safely.",
+                                  type: "text",
+                                },
+                              ],
+                              type: "paragraph",
+                            },
+                          ],
+                          type: "doc",
+                        },
+                      },
+                      type: "text",
+                    },
+                  ],
+                  id: "col_body_1",
+                  props: {},
+                  width: 100,
+                },
+              ],
+              id: "row_body_1",
+              props: {},
+            },
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_ftr_1",
+                      props: {
+                        content: {
+                          content: [
+                            {
+                              content: [
+                                {
+                                  text: "412 Cedar Lane, Portland, OR 97205",
+                                  type: "text",
+                                },
+                              ],
+                              type: "paragraph",
+                            },
+                          ],
+                          type: "doc",
+                        },
+                      },
+                      type: "text",
+                    },
+                  ],
+                  id: "col_ftr_1",
+                  props: {},
+                  width: 100,
+                },
+              ],
+              id: "row_ftr_1",
+              props: {
+                lock: { content: true, design: true },
+              },
+            },
+          ],
+          settings: {
+            backgroundColor: "#FAF8F5",
+            fontFamily: "system-sans",
+            width: 600,
+          },
+          version: 7,
+        },
+        format: "visual",
+        hasUnpublishedChanges: false,
+        id: "tpl_01h455vb4pex5vsknk084sn02r",
+        name: "Password reset",
+        publishedVersionNumber: 1,
+        revision: 2,
+        subject: "Reset your password",
+      });
     }
 
     if (/\/templates\/tpl_[a-z0-9]+$/u.test(p)) {

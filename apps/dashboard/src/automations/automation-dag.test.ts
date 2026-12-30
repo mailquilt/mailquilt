@@ -23,6 +23,8 @@ import {
   canMoveStepUp,
   createDefaultStep,
   deleteStepFromDefinition,
+  describeStep,
+  describeTrigger,
   earlierSendStepsFor,
   getExitInsertionImpact,
   getStepDeletionImpact,
@@ -1133,5 +1135,45 @@ describe("Reordering steps in an automation definition", () => {
         text: jsonExpandedText,
       })
     ).toBe("Plain text must stay under 256 KB.");
+  });
+
+  it("uses Choose a custom field labels instead of null for unresolved cloned field triggers and branch steps", () => {
+    const triggerSummary = describeTrigger(
+      {
+        fieldKey: null,
+        kind: "field_changed",
+        reEntry: "once",
+        value: null,
+      },
+      LOOKUP
+    );
+
+    expect(triggerSummary.title).toBe("Choose a custom field");
+    expect(triggerSummary.title).not.toContain("null");
+
+    const branchSummary = describeStep(
+      {
+        condition: {
+          fieldKey: null,
+          kind: "field_value",
+          operator: "eq",
+          value: "pro",
+        },
+        id: StepIdSchema.make("branch_1"),
+        kind: "branch",
+        noStepId: null,
+        yesStepId: null,
+      },
+      [],
+      LOOKUP
+    );
+
+    expect({
+      missingTitle: branchSummary.missingTitle,
+      title: branchSummary.title,
+    }).toStrictEqual({
+      missingTitle: true,
+      title: "Choose a custom field",
+    });
   });
 });

@@ -10,10 +10,12 @@ import {
   ContentBlockLimitReached,
   ContentBlockNotFound,
   InvalidTemplateContent,
+  LockedRegionModificationNotAllowed,
   MAX_CONTENT_BLOCKS_PER_ORG,
   newContentBlockId,
   SyncContentBlockResult,
   SyncedBlockUsage,
+  validateLockedRegions,
 } from "@repo/domain";
 import type {
   ContentBlockId,
@@ -162,7 +164,8 @@ interface SyncedCampaignUpdateFields {
 const buildSyncedCampaignUpdate = (
   campaignRow: SyncedCampaignCandidate,
   blockId: ContentBlockId,
-  typedRow: Parameters<typeof applyAndRenderSyncedVisualRow>[2]
+  typedRow: Parameters<typeof applyAndRenderSyncedVisualRow>[2],
+  canBypassLocks: boolean
 ) =>
   Effect.gen(function* computeCampaignUpdate() {
     let hasChanges = false;
@@ -178,13 +181,26 @@ const buildSyncedCampaignUpdate = (
         blockId
       )
     ) {
+      // SAFETY: Postgres `campaigns.document` is validated JSONB matching `TemplateDocumentValue`.
+      const existingDoc = campaignRow.document as TemplateDocumentValue;
+
       const rendered = yield* applyAndRenderSyncedVisualRow(
-        // SAFETY: Postgres `campaigns.document` is validated JSONB matching `TemplateDocumentValue`.
-        campaignRow.document as TemplateDocumentValue,
+        existingDoc,
         blockId,
         typedRow,
         { includeText: false }
       );
+
+      if (!canBypassLocks) {
+        const lockCheck = validateLockedRegions(existingDoc, rendered.document);
+
+        if (!lockCheck.ok) {
+          return yield* new LockedRegionModificationNotAllowed({
+            detail: lockCheck.detail,
+            lockedRows: [...lockCheck.lockedRows],
+          });
+        }
+      }
 
       fields.document = rendered.document;
       fields.html = rendered.html;
@@ -211,6 +227,20 @@ const buildSyncedCampaignUpdate = (
             typedRow,
             { includeText: false }
           );
+
+          if (!canBypassLocks) {
+            const lockCheck = validateLockedRegions(
+              variant.document,
+              rendered.document
+            );
+
+            if (!lockCheck.ok) {
+              return yield* new LockedRegionModificationNotAllowed({
+                detail: lockCheck.detail,
+                lockedRows: [...lockCheck.lockedRows],
+              });
+            }
+          }
 
           nextVariants.push(
             new CampaignAbVariantContent({
@@ -483,11 +513,14 @@ export const ContentBlocksLive = Layer.effect(
                   readonly revision: number;
                 }[] = [];
 
+                const canBypassLocks = input.canBypassLocks === true;
+
                 for (const campaignRow of matchingCampaigns) {
                   const updateFields = yield* buildSyncedCampaignUpdate(
                     campaignRow,
                     id,
-                    stamped.typedRow
+                    stamped.typedRow,
+                    canBypassLocks
                   );
 
                   if (updateFields === undefined) {
@@ -544,13 +577,30 @@ export const ContentBlocksLive = Layer.effect(
                 }[] = [];
 
                 for (const templateRow of matchingTemplates) {
+                  // SAFETY: Postgres `templates.document` is validated JSONB matching `TemplateDocumentValue`.
+                  const existingDoc =
+                    templateRow.document as TemplateDocumentValue | null;
+
                   const rendered = yield* applyAndRenderSyncedVisualRow(
-                    // SAFETY: Postgres `templates.document` is validated JSONB matching `TemplateDocumentValue`.
-                    templateRow.document as TemplateDocumentValue | null,
+                    existingDoc,
                     id,
                     stamped.typedRow,
                     { includeText: true }
                   );
+
+                  if (!canBypassLocks) {
+                    const lockCheck = validateLockedRegions(
+                      existingDoc,
+                      rendered.document
+                    );
+
+                    if (!lockCheck.ok) {
+                      return yield* new LockedRegionModificationNotAllowed({
+                        detail: lockCheck.detail,
+                        lockedRows: [...lockCheck.lockedRows],
+                      });
+                    }
+                  }
 
                   const [savedTemplate] = yield* tx
                     .update(templates)

@@ -983,7 +983,7 @@ export const ListStepInspectorBody = ({
             options={listOptions}
             placeholder="Choose a list"
             searchPlaceholder="Filter lists…"
-            value={step.listId}
+            value={step.listId ?? ""}
           />
 
           {selectedList === undefined ? null : (

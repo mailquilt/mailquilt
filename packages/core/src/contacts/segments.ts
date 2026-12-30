@@ -37,7 +37,8 @@ export class Segments extends Context.Service<
      * custom field keys/types belong to the Organization.
      */
     readonly create: (
-      draft: typeof SegmentDraft.Type
+      draft: typeof SegmentDraft.Type,
+      options?: { readonly allowUnresolved?: boolean | undefined }
     ) => Effect.Effect<
       Segment,
       CampaignNotFound | InvalidSegmentDefinition | ListNotFound | TagNotFound,

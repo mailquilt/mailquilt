@@ -1,0 +1,1233 @@
+import { Schema } from "effect";
+
+import { isJsonRecord } from "../shared/no-nul-characters.ts";
+import type { TemplateDocumentValue } from "./template-document.ts";
+
+interface ContentLockConfig {
+  readonly content?: boolean | undefined;
+  readonly design?: boolean | undefined;
+}
+
+interface EffectiveContentLock {
+  readonly content: boolean;
+  readonly design: boolean;
+}
+
+/** Block prop keys representing editable content (mirrors `@mailquilt/core/internal`'s `CONTENT_PROP_KEYS`). */
+export const LOCK_CONTENT_PROP_KEYS: ReadonlySet<string> = new Set([
+  "alt",
+  "content",
+  "data",
+  "decorative",
+  "href",
+  "html",
+  "label",
+  "links",
+  "playThumbnail",
+  "rows",
+  "src",
+  "thumbnail",
+  "url",
+]);
+
+type PropsMap = TemplateDocumentValue;
+
+type PropValue = TemplateDocumentValue[string];
+
+type VisualDocumentInput =
+  | TemplateDocumentValue
+  | { readonly rows: readonly { readonly id: string }[] };
+
+interface RawBlock {
+  readonly id: string;
+  readonly props: PropsMap;
+  readonly type: string;
+}
+
+interface RawColumn {
+  readonly blocks: readonly RawBlock[];
+  readonly id: string;
+  readonly props: PropsMap;
+  readonly width: number;
+}
+
+interface RawRow {
+  readonly columns: readonly RawColumn[];
+  readonly id: string;
+  readonly props: PropsMap;
+}
+
+const isJsonString = Schema.is(Schema.String);
+const isJsonNumber = Schema.is(Schema.Number);
+
+const clonePropValue = (value: PropValue) => {
+  let result: PropValue = value;
+
+  if (Array.isArray(value)) {
+    const items: PropValue[] = [];
+
+    for (const item of value) {
+      items.push(clonePropValue(item));
+    }
+
+    result = items;
+  } else if (isJsonRecord(value)) {
+    const entries: (readonly [string, PropValue])[] = [];
+
+    for (const [key, entry] of Object.entries(value)) {
+      entries.push([key, clonePropValue(entry)]);
+    }
+
+    result = Object.fromEntries(entries);
+  }
+
+  return result;
+};
+
+const clonePropsMap = (props: PropsMap) => {
+  const entries: (readonly [string, PropValue])[] = [];
+
+  for (const [key, entry] of Object.entries(props)) {
+    entries.push([key, clonePropValue(entry)]);
+  }
+
+  return Object.fromEntries(entries) satisfies PropsMap;
+};
+
+const cloneBlock = (block: RawBlock) =>
+  ({
+    id: block.id,
+    props: clonePropsMap(block.props),
+    type: block.type,
+  }) satisfies RawBlock;
+
+const cloneColumn = (column: RawColumn) =>
+  ({
+    blocks: column.blocks.map(cloneBlock),
+    id: column.id,
+    props: clonePropsMap(column.props),
+    width: column.width,
+  }) satisfies RawColumn;
+
+const cloneRow = (row: RawRow) =>
+  ({
+    columns: row.columns.map(cloneColumn),
+    id: row.id,
+    props: clonePropsMap(row.props),
+  }) satisfies RawRow;
+
+const asRecord = (value: PropValue) => (isJsonRecord(value) ? value : null);
+
+const readLockConfig = (props: PropsMap | null) => {
+  if (props === null) {
+    return null;
+  }
+
+  const raw = asRecord(props.lock);
+
+  if (raw === null) {
+    return null;
+  }
+
+  return {
+    content: raw.content === true,
+    design: raw.design === true,
+  } satisfies ContentLockConfig;
+};
+
+const normalizeLockConfig = (lock?: ContentLockConfig | null) =>
+  ({
+    content: lock?.content === true,
+    design: lock?.design === true,
+  }) satisfies EffectiveContentLock;
+
+/** Merges a parent Row's lock with an optional Block's own lock (matches `@mailquilt/core`'s `effectiveLock`). */
+export const effectiveLockConfig = (
+  rowLock?: ContentLockConfig | null,
+  blockLock?: ContentLockConfig | null
+) =>
+  ({
+    content: Boolean(rowLock?.content || blockLock?.content),
+    design: Boolean(rowLock?.design || blockLock?.design),
+  }) satisfies EffectiveContentLock;
+
+const isLocked = (lock: EffectiveContentLock) => lock.content || lock.design;
+
+const locksEqual = (left: EffectiveContentLock, right: EffectiveContentLock) =>
+  left.content === right.content && left.design === right.design;
+
+const parseBlock = (value: PropValue) => {
+  const rec = asRecord(value);
+
+  if (rec === null || !isJsonString(rec.id) || !isJsonString(rec.type)) {
+    return null;
+  }
+
+  return {
+    id: rec.id,
+    props: asRecord(rec.props) ?? {},
+    type: rec.type,
+  } satisfies RawBlock;
+};
+
+const parseColumn = (value: PropValue) => {
+  const rec = asRecord(value);
+
+  if (
+    rec === null ||
+    !isJsonString(rec.id) ||
+    !isJsonNumber(rec.width) ||
+    !Array.isArray(rec.blocks)
+  ) {
+    return null;
+  }
+
+  const blocks: RawBlock[] = [];
+
+  for (const item of rec.blocks) {
+    const parsed = parseBlock(item);
+
+    if (parsed !== null) {
+      blocks.push(parsed);
+    }
+  }
+
+  return {
+    blocks,
+    id: rec.id,
+    props: asRecord(rec.props) ?? {},
+    width: rec.width,
+  } satisfies RawColumn;
+};
+
+const parseRow = (value: PropValue) => {
+  const rec = asRecord(value);
+
+  if (rec === null || !isJsonString(rec.id) || !Array.isArray(rec.columns)) {
+    return null;
+  }
+
+  const columns: RawColumn[] = [];
+
+  for (const item of rec.columns) {
+    const parsed = parseColumn(item);
+
+    if (parsed !== null) {
+      columns.push(parsed);
+    }
+  }
+
+  return {
+    columns,
+    id: rec.id,
+    props: asRecord(rec.props) ?? {},
+  } satisfies RawRow;
+};
+
+const extractRows = (document: VisualDocumentInput | null | undefined) => {
+  const rows: RawRow[] = [];
+
+  if (!isJsonRecord(document) || !Array.isArray(document.rows)) {
+    return rows;
+  }
+
+  for (const item of document.rows) {
+    const parsed = parseRow(item);
+
+    if (parsed !== null) {
+      rows.push(parsed);
+    }
+  }
+
+  return rows;
+};
+
+const deepEqualValues = (left: PropValue, right: PropValue) => {
+  const stack: (readonly [PropValue, PropValue])[] = [[left, right]];
+
+  while (stack.length > 0) {
+    const pair = stack.pop();
+
+    if (pair === undefined) {
+      continue;
+    }
+
+    const [a, b] = pair;
+
+    if (Object.is(a, b)) {
+      continue;
+    }
+
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+        return false;
+      }
+
+      for (let index = 0; index < a.length; index += 1) {
+        stack.push([a[index], b[index]]);
+      }
+
+      continue;
+    }
+
+    if (!isJsonRecord(a) || !isJsonRecord(b)) {
+      return false;
+    }
+
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+
+    for (const key of keys) {
+      stack.push([a[key], b[key]]);
+    }
+  }
+
+  return true;
+};
+
+const lockModeLabel = (lock: EffectiveContentLock) => {
+  if (lock.content && lock.design) {
+    return "All";
+  }
+
+  if (lock.design) {
+    return "Design";
+  }
+
+  return "Content";
+};
+
+const rowHasBlockLock = (row: RawRow) => {
+  for (const column of row.columns) {
+    for (const block of column.blocks) {
+      if (isLocked(normalizeLockConfig(readLockConfig(block.props)))) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+};
+
+const rowHasAnyLock = (row: RawRow) =>
+  isLocked(normalizeLockConfig(readLockConfig(row.props))) ||
+  rowHasBlockLock(row);
+
+const formatLockedRowLabel = (
+  row: { readonly props?: PropsMap | undefined },
+  rowIndex: number
+) => {
+  const syncedName =
+    row.props !== undefined && isJsonString(row.props.syncedRowName)
+      ? row.props.syncedRowName.trim()
+      : "";
+
+  return syncedName === ""
+    ? `Row ${rowIndex + 1}`
+    : `Row ${rowIndex + 1} (${syncedName})`;
+};
+
+/** Counts how many rows in a visual `BlocksDocument` carry a row-level or block-level lock. */
+export const countLockedRegions = (
+  document: VisualDocumentInput | null | undefined
+) => {
+  let count = 0;
+
+  for (const row of extractRows(document)) {
+    if (rowHasAnyLock(row)) {
+      count += 1;
+    }
+  }
+
+  return count;
+};
+
+/** Lists human-readable summaries of locked rows (e.g. `Row 1 (All)`). */
+export const describeLockedRows = (
+  document: VisualDocumentInput | null | undefined
+) => {
+  const summaries: string[] = [];
+
+  for (const [rowIndex, row] of extractRows(document).entries()) {
+    const rowLock = normalizeLockConfig(readLockConfig(row.props));
+
+    if (isLocked(rowLock)) {
+      const label = formatLockedRowLabel(row, rowIndex);
+      summaries.push(`${label} (${lockModeLabel(rowLock)})`);
+      continue;
+    }
+
+    if (rowHasBlockLock(row)) {
+      const label = formatLockedRowLabel(row, rowIndex);
+      summaries.push(`${label} (Locked blocks)`);
+    }
+  }
+
+  return summaries;
+};
+
+const compareBlockPropsAgainstLock = (
+  storedBlock: RawBlock,
+  incomingBlock: RawBlock,
+  effective: EffectiveContentLock
+) => {
+  if (storedBlock.type !== incomingBlock.type) {
+    return false;
+  }
+
+  const keys = new Set([
+    ...Object.keys(storedBlock.props),
+    ...Object.keys(incomingBlock.props),
+  ]);
+
+  for (const key of keys) {
+    if (key === "lock") {
+      continue;
+    }
+
+    if (deepEqualValues(storedBlock.props[key], incomingBlock.props[key])) {
+      continue;
+    }
+
+    const isContentKey = LOCK_CONTENT_PROP_KEYS.has(key);
+
+    if (isContentKey && effective.content) {
+      return false;
+    }
+
+    if (!isContentKey && effective.design) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const compareRowPropsUnchanged = (
+  storedProps: PropsMap,
+  incomingProps: PropsMap
+) => {
+  const keys = new Set([
+    ...Object.keys(storedProps),
+    ...Object.keys(incomingProps),
+  ]);
+
+  for (const key of keys) {
+    if (key === "lock") {
+      continue;
+    }
+
+    if (!deepEqualValues(storedProps[key], incomingProps[key])) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const checkRelativeOrderPreserved = (
+  storedIds: readonly string[],
+  incomingIds: readonly string[],
+  lockedIds: ReadonlySet<string>
+) => {
+  const incomingIndexById = new Map<string, number>();
+
+  for (const [index, id] of incomingIds.entries()) {
+    incomingIndexById.set(id, index);
+  }
+
+  const surviving: readonly {
+    readonly id: string;
+    readonly incomingIndex: number;
+  }[] = storedIds.flatMap((id) => {
+    const incomingIndex = incomingIndexById.get(id);
+
+    return incomingIndex === undefined ? [] : [{ id, incomingIndex }];
+  });
+
+  const violated = new Set<string>();
+
+  for (let i = 0; i < surviving.length; i += 1) {
+    const left = surviving[i];
+
+    if (left === undefined) {
+      continue;
+    }
+
+    for (let j = i + 1; j < surviving.length; j += 1) {
+      const right = surviving[j];
+
+      if (right === undefined) {
+        continue;
+      }
+
+      if (left.incomingIndex > right.incomingIndex) {
+        if (lockedIds.has(left.id)) {
+          violated.add(left.id);
+        }
+
+        if (lockedIds.has(right.id)) {
+          violated.add(right.id);
+        }
+      }
+    }
+  }
+
+  return violated;
+};
+
+const validateLockedRowColumns = (
+  storedRow: RawRow,
+  incomingRow: RawRow,
+  rowLock: EffectiveContentLock
+) => {
+  if (storedRow.columns.length !== incomingRow.columns.length) {
+    return false;
+  }
+
+  for (const [colIndex, storedCol] of storedRow.columns.entries()) {
+    const incomingCol = incomingRow.columns[colIndex];
+
+    if (
+      incomingCol === undefined ||
+      incomingCol.id !== storedCol.id ||
+      incomingCol.width !== storedCol.width ||
+      !deepEqualValues(storedCol.props, incomingCol.props) ||
+      storedCol.blocks.length !== incomingCol.blocks.length
+    ) {
+      return false;
+    }
+
+    for (const [blockIndex, storedBlock] of storedCol.blocks.entries()) {
+      const incomingBlock = incomingCol.blocks[blockIndex];
+
+      if (incomingBlock === undefined || incomingBlock.id !== storedBlock.id) {
+        return false;
+      }
+
+      const storedBlockLock = normalizeLockConfig(
+        readLockConfig(storedBlock.props)
+      );
+
+      const incomingBlockLock = normalizeLockConfig(
+        readLockConfig(incomingBlock.props)
+      );
+
+      if (!locksEqual(storedBlockLock, incomingBlockLock)) {
+        return false;
+      }
+
+      const effective = effectiveLockConfig(rowLock, storedBlockLock);
+
+      if (
+        !compareBlockPropsAgainstLock(storedBlock, incomingBlock, effective)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+};
+
+const validateUnlockedRowBlockLocks = (
+  storedRow: RawRow,
+  incomingRow: RawRow
+) => {
+  const incomingColsById = new Map<string, RawColumn>();
+
+  for (const col of incomingRow.columns) {
+    incomingColsById.set(col.id, col);
+  }
+
+  const storedBlockLocksById = new Map<string, EffectiveContentLock>();
+
+  for (const storedCol of storedRow.columns) {
+    const lockedBlockIds = new Set<string>();
+    const incomingCol = incomingColsById.get(storedCol.id);
+    const incomingBlocksById = new Map<string, RawBlock>();
+
+    if (incomingCol !== undefined) {
+      for (const block of incomingCol.blocks) {
+        incomingBlocksById.set(block.id, block);
+      }
+    }
+
+    for (const storedBlock of storedCol.blocks) {
+      const blockLock = normalizeLockConfig(readLockConfig(storedBlock.props));
+      storedBlockLocksById.set(storedBlock.id, blockLock);
+
+      if (!isLocked(blockLock)) {
+        continue;
+      }
+
+      lockedBlockIds.add(storedBlock.id);
+
+      const incomingBlock = incomingBlocksById.get(storedBlock.id);
+
+      if (incomingBlock === undefined) {
+        return false;
+      }
+
+      const incomingBlockLock = normalizeLockConfig(
+        readLockConfig(incomingBlock.props)
+      );
+
+      if (!locksEqual(blockLock, incomingBlockLock)) {
+        return false;
+      }
+
+      if (
+        !compareBlockPropsAgainstLock(storedBlock, incomingBlock, blockLock)
+      ) {
+        return false;
+      }
+    }
+
+    if (lockedBlockIds.size > 0 && incomingCol !== undefined) {
+      const orderViolations = checkRelativeOrderPreserved(
+        storedCol.blocks.map((block) => block.id),
+        incomingCol.blocks.map((block) => block.id),
+        lockedBlockIds
+      );
+
+      if (orderViolations.size > 0) {
+        return false;
+      }
+    }
+  }
+
+  for (const incomingCol of incomingRow.columns) {
+    for (const incomingBlock of incomingCol.blocks) {
+      const incomingBlockLock = normalizeLockConfig(
+        readLockConfig(incomingBlock.props)
+      );
+
+      const storedBlockLock = storedBlockLocksById.get(incomingBlock.id) ?? {
+        content: false,
+        design: false,
+      };
+
+      if (!locksEqual(storedBlockLock, incomingBlockLock)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+};
+
+const formatLockedRowsDetail = (lockedRows: readonly string[]) => {
+  if (lockedRows.length === 1) {
+    return `${lockedRows[0]} is locked by an organization admin.`;
+  }
+
+  if (lockedRows.length === 2) {
+    return `${lockedRows[0]} and ${lockedRows[1]} are locked by an organization admin.`;
+  }
+
+  const head = lockedRows.slice(0, -1).join(", ");
+  const tail = lockedRows.at(-1) ?? "";
+
+  return `${head}, and ${tail} are locked by an organization admin.`;
+};
+
+type LockedRegionValidationResult =
+  | { readonly ok: true }
+  | {
+      readonly detail: string;
+      readonly lockedRows: readonly string[];
+      readonly ok: false;
+    };
+
+const validateSingleStoredRow = (
+  storedRow: RawRow,
+  incomingRow: RawRow | undefined,
+  hasAnyLock: boolean
+) => {
+  if (incomingRow === undefined) {
+    return !hasAnyLock;
+  }
+
+  const storedRowLock = normalizeLockConfig(readLockConfig(storedRow.props));
+
+  const incomingRowLock = normalizeLockConfig(
+    readLockConfig(incomingRow.props)
+  );
+
+  if (!locksEqual(storedRowLock, incomingRowLock)) {
+    return false;
+  }
+
+  if (isLocked(storedRowLock)) {
+    return (
+      compareRowPropsUnchanged(storedRow.props, incomingRow.props) &&
+      validateLockedRowColumns(storedRow, incomingRow, storedRowLock)
+    );
+  }
+
+  return validateUnlockedRowBlockLocks(storedRow, incomingRow);
+};
+
+const collectLockedRowViolations = (
+  storedRows: readonly RawRow[],
+  incomingRows: readonly RawRow[],
+  lockedRowIds: ReadonlySet<string>,
+  rowLabelById: ReadonlyMap<string, string>
+) => {
+  const incomingRowsById = new Map<string, RawRow>();
+
+  for (const row of incomingRows) {
+    incomingRowsById.set(row.id, row);
+  }
+
+  const violatedLabels: string[] = [];
+  const seenLabels = new Set<string>();
+
+  const recordViolation = (label: string) => {
+    if (!seenLabels.has(label)) {
+      seenLabels.add(label);
+      violatedLabels.push(label);
+    }
+  };
+
+  if (lockedRowIds.size > 0) {
+    const reorderedIds = checkRelativeOrderPreserved(
+      storedRows.map((row) => row.id),
+      incomingRows.map((row) => row.id),
+      lockedRowIds
+    );
+
+    for (const rowId of reorderedIds) {
+      const label = rowLabelById.get(rowId);
+
+      if (label !== undefined) {
+        recordViolation(label);
+      }
+    }
+  }
+
+  for (const [index, storedRow] of storedRows.entries()) {
+    const label = formatLockedRowLabel(storedRow, index);
+
+    if (
+      !validateSingleStoredRow(
+        storedRow,
+        incomingRowsById.get(storedRow.id),
+        lockedRowIds.has(storedRow.id)
+      )
+    ) {
+      recordViolation(label);
+    }
+  }
+
+  const storedRowIds = new Set(storedRows.map((row) => row.id));
+
+  for (const [index, incomingRow] of incomingRows.entries()) {
+    if (!storedRowIds.has(incomingRow.id) && rowHasAnyLock(incomingRow)) {
+      recordViolation(formatLockedRowLabel(incomingRow, index));
+    }
+  }
+
+  return violatedLabels;
+};
+
+/**
+ * Compares `incoming` against `stored` for non-privileged callers (`member`
+ * sessions and API keys). Rejects lock-flag mutations on any row or block,
+ * deletions or reordering of locked rows/blocks, design changes when
+ * `lock.design` is set, content changes when `lock.content` is set, and
+ * format switches away from a locked visual document.
+ */
+export const validateLockedRegions = (
+  stored: VisualDocumentInput | null | undefined,
+  incoming: VisualDocumentInput | null | undefined
+) => {
+  const storedRows = extractRows(stored);
+  const incomingRows = extractRows(incoming);
+  const storedLockedRowLabels: string[] = [];
+  const lockedRowIds = new Set<string>();
+  const rowLabelById = new Map<string, string>();
+
+  for (const [index, row] of storedRows.entries()) {
+    const label = formatLockedRowLabel(row, index);
+    rowLabelById.set(row.id, label);
+
+    if (rowHasAnyLock(row)) {
+      lockedRowIds.add(row.id);
+      storedLockedRowLabels.push(label);
+    }
+  }
+
+  if (
+    (incoming === null || incoming === undefined) &&
+    storedLockedRowLabels.length > 0
+  ) {
+    return {
+      detail: formatLockedRowsDetail(storedLockedRowLabels),
+      lockedRows: storedLockedRowLabels,
+      ok: false,
+    } satisfies LockedRegionValidationResult;
+  }
+
+  const violatedLabels = collectLockedRowViolations(
+    storedRows,
+    incomingRows,
+    lockedRowIds,
+    rowLabelById
+  );
+
+  if (violatedLabels.length > 0) {
+    return {
+      detail: formatLockedRowsDetail(violatedLabels),
+      lockedRows: violatedLabels,
+      ok: false,
+    } satisfies LockedRegionValidationResult;
+  }
+
+  return { ok: true } satisfies LockedRegionValidationResult;
+};
+
+const stripLockFromProps = (props: PropsMap) => {
+  if (!Object.hasOwn(props, "lock")) {
+    return props;
+  }
+
+  const entries = Object.entries(props).filter(([key]) => key !== "lock");
+
+  return Object.fromEntries(entries) satisfies PropsMap;
+};
+
+const mergeLockedBlock = (
+  storedBlock: RawBlock,
+  incomingBlock: RawBlock | undefined,
+  effective: EffectiveContentLock
+) => {
+  if (incomingBlock === undefined || incomingBlock.type !== storedBlock.type) {
+    return cloneBlock(storedBlock);
+  }
+
+  if (effective.content && effective.design) {
+    return cloneBlock(storedBlock);
+  }
+
+  if (effective.design) {
+    const entries: (readonly [string, PropValue])[] = [];
+
+    for (const [key, value] of Object.entries(storedBlock.props)) {
+      if (!LOCK_CONTENT_PROP_KEYS.has(key)) {
+        entries.push([key, clonePropValue(value)]);
+      }
+    }
+
+    for (const key of LOCK_CONTENT_PROP_KEYS) {
+      if (Object.hasOwn(incomingBlock.props, key)) {
+        entries.push([key, clonePropValue(incomingBlock.props[key])]);
+      }
+    }
+
+    return {
+      id: storedBlock.id,
+      props: Object.fromEntries(entries),
+      type: storedBlock.type,
+    } satisfies RawBlock;
+  }
+
+  const entries: (readonly [string, PropValue])[] = [];
+
+  for (const [key, value] of Object.entries(incomingBlock.props)) {
+    if (!LOCK_CONTENT_PROP_KEYS.has(key) && key !== "lock") {
+      entries.push([key, clonePropValue(value)]);
+    }
+  }
+
+  for (const key of LOCK_CONTENT_PROP_KEYS) {
+    if (Object.hasOwn(storedBlock.props, key)) {
+      entries.push([key, clonePropValue(storedBlock.props[key])]);
+    }
+  }
+
+  if (Object.hasOwn(storedBlock.props, "lock")) {
+    entries.push(["lock", clonePropValue(storedBlock.props.lock)]);
+  }
+
+  return {
+    id: storedBlock.id,
+    props: Object.fromEntries(entries),
+    type: storedBlock.type,
+  } satisfies RawBlock;
+};
+
+const restoreUnlockedRowColumn = (
+  storedCol: RawColumn,
+  incomingCol: RawColumn
+) => {
+  const storedBlockById = new Map<string, RawBlock>();
+  const lockedBlockIds = new Set<string>();
+
+  for (const block of storedCol.blocks) {
+    storedBlockById.set(block.id, block);
+
+    if (isLocked(normalizeLockConfig(readLockConfig(block.props)))) {
+      lockedBlockIds.add(block.id);
+    }
+  }
+
+  const incomingBlockById = new Map<string, RawBlock>();
+
+  for (const block of incomingCol.blocks) {
+    incomingBlockById.set(block.id, block);
+  }
+
+  const cleanedIncoming = incomingCol.blocks.map((block) => {
+    const storedBlock = storedBlockById.get(block.id);
+
+    if (storedBlock !== undefined && lockedBlockIds.has(block.id)) {
+      return mergeLockedBlock(
+        storedBlock,
+        block,
+        normalizeLockConfig(readLockConfig(storedBlock.props))
+      );
+    }
+
+    return {
+      ...cloneBlock(block),
+      props: stripLockFromProps(clonePropsMap(block.props)),
+    };
+  });
+
+  const missingLocked = storedCol.blocks
+    .filter(
+      (block) =>
+        lockedBlockIds.has(block.id) && !incomingBlockById.has(block.id)
+    )
+    .map(cloneBlock);
+
+  let nextBlocks = [...cleanedIncoming, ...missingLocked];
+
+  if (lockedBlockIds.size > 0) {
+    const orderViolations = checkRelativeOrderPreserved(
+      storedCol.blocks.map((block) => block.id),
+      nextBlocks.map((block) => block.id),
+      lockedBlockIds
+    );
+
+    if (orderViolations.size > 0) {
+      const storedOrder = storedCol.blocks
+        .map((storedBlock) => {
+          const existing = nextBlocks.find((b) => b.id === storedBlock.id);
+
+          return (
+            existing ??
+            (lockedBlockIds.has(storedBlock.id)
+              ? cloneBlock(storedBlock)
+              : null)
+          );
+        })
+        .filter((block): block is RawBlock => block !== null);
+
+      const storedIds = new Set(storedCol.blocks.map((b) => b.id));
+      const extraNew = nextBlocks.filter((b) => !storedIds.has(b.id));
+      nextBlocks = [...storedOrder, ...extraNew];
+    }
+  }
+
+  return {
+    blocks: nextBlocks,
+    id: incomingCol.id,
+    props: clonePropsMap(incomingCol.props),
+    width: incomingCol.width,
+  } satisfies RawColumn;
+};
+
+const restoreLockedRow = (
+  storedRow: RawRow,
+  incomingRow: RawRow | undefined
+) => {
+  const rowLock = normalizeLockConfig(readLockConfig(storedRow.props));
+
+  if (isLocked(rowLock)) {
+    const incomingBlocksById = new Map<string, RawBlock>();
+
+    if (incomingRow !== undefined) {
+      for (const col of incomingRow.columns) {
+        for (const block of col.blocks) {
+          incomingBlocksById.set(block.id, block);
+        }
+      }
+    }
+
+    return {
+      columns: storedRow.columns.map((storedCol) => ({
+        blocks: storedCol.blocks.map((storedBlock) => {
+          const blockLock = normalizeLockConfig(
+            readLockConfig(storedBlock.props)
+          );
+
+          const effective = effectiveLockConfig(rowLock, blockLock);
+
+          return mergeLockedBlock(
+            storedBlock,
+            incomingBlocksById.get(storedBlock.id),
+            effective
+          );
+        }),
+        id: storedCol.id,
+        props: clonePropsMap(storedCol.props),
+        width: storedCol.width,
+      })),
+      id: storedRow.id,
+      props: clonePropsMap(storedRow.props),
+    } satisfies RawRow;
+  }
+
+  if (incomingRow === undefined) {
+    return cloneRow(storedRow);
+  }
+
+  const incomingColsById = new Map<string, RawColumn>();
+
+  for (const col of incomingRow.columns) {
+    incomingColsById.set(col.id, col);
+  }
+
+  const restoredColumns: RawColumn[] = [];
+
+  for (const storedCol of storedRow.columns) {
+    const incomingCol = incomingColsById.get(storedCol.id);
+
+    if (incomingCol === undefined) {
+      const lockedOnly = storedCol.blocks.filter((block) =>
+        isLocked(normalizeLockConfig(readLockConfig(block.props)))
+      );
+
+      if (lockedOnly.length > 0) {
+        restoredColumns.push(cloneColumn(storedCol));
+      }
+
+      continue;
+    }
+
+    restoredColumns.push(restoreUnlockedRowColumn(storedCol, incomingCol));
+  }
+
+  const storedColIds = new Set(storedRow.columns.map((c) => c.id));
+
+  for (const incomingCol of incomingRow.columns) {
+    if (!storedColIds.has(incomingCol.id)) {
+      restoredColumns.push({
+        blocks: incomingCol.blocks.map((block) => ({
+          ...cloneBlock(block),
+          props: stripLockFromProps(clonePropsMap(block.props)),
+        })),
+        id: incomingCol.id,
+        props: clonePropsMap(incomingCol.props),
+        width: incomingCol.width,
+      });
+    }
+  }
+
+  return {
+    columns: restoredColumns,
+    id: incomingRow.id,
+    props: stripLockFromProps(clonePropsMap(incomingRow.props)),
+  } satisfies RawRow;
+};
+
+const stripAllLocksFromRow = (row: RawRow) =>
+  ({
+    columns: row.columns.map((col) => ({
+      blocks: col.blocks.map((block) => ({
+        ...cloneBlock(block),
+        props: stripLockFromProps(clonePropsMap(block.props)),
+      })),
+      id: col.id,
+      props: clonePropsMap(col.props),
+      width: col.width,
+    })),
+    id: row.id,
+    props: stripLockFromProps(clonePropsMap(row.props)),
+  }) satisfies RawRow;
+
+const orderRestoredRowIds = (
+  storedRows: readonly RawRow[],
+  incomingRows: readonly RawRow[],
+  lockedRowIds: ReadonlySet<string>,
+  restoredById: ReadonlyMap<string, RawRow>
+) => {
+  const candidateIds: string[] = [];
+  const added = new Set<string>();
+
+  for (const row of incomingRows) {
+    candidateIds.push(row.id);
+    added.add(row.id);
+  }
+
+  for (const [storedIndex, storedRow] of storedRows.entries()) {
+    if (added.has(storedRow.id)) {
+      continue;
+    }
+
+    let insertAt = candidateIds.length;
+
+    for (
+      let nextIndex = storedIndex + 1;
+      nextIndex < storedRows.length;
+      nextIndex += 1
+    ) {
+      const nextStored = storedRows[nextIndex];
+
+      if (nextStored === undefined) {
+        continue;
+      }
+
+      const pos = candidateIds.indexOf(nextStored.id);
+
+      if (pos !== -1) {
+        insertAt = pos;
+        break;
+      }
+    }
+
+    candidateIds.splice(insertAt, 0, storedRow.id);
+    added.add(storedRow.id);
+  }
+
+  const orderViolations = checkRelativeOrderPreserved(
+    storedRows.map((row) => row.id),
+    candidateIds,
+    lockedRowIds
+  );
+
+  if (orderViolations.size === 0) {
+    return candidateIds;
+  }
+
+  const storedIdSet = new Set(storedRows.map((row) => row.id));
+  const ordered: string[] = [];
+  const emitted = new Set<string>();
+
+  for (const storedRow of storedRows) {
+    if (restoredById.has(storedRow.id)) {
+      ordered.push(storedRow.id);
+      emitted.add(storedRow.id);
+    }
+  }
+
+  for (const id of candidateIds) {
+    if (!storedIdSet.has(id) && !emitted.has(id)) {
+      ordered.push(id);
+      emitted.add(id);
+    }
+  }
+
+  return ordered;
+};
+
+/**
+ * Restores all locked rows and blocks in `incoming` from `stored` while
+ * keeping the member's edits to unlocked rows (and content edits inside
+ * `Design`-only locked rows) intact.
+ */
+export const restoreLockedRegions = <T extends VisualDocumentInput>(
+  stored: VisualDocumentInput | null | undefined,
+  incoming: T
+) => {
+  const storedRows = extractRows(stored);
+  const incomingRows = extractRows(incoming);
+  const storedById = new Map<string, RawRow>();
+  const lockedRowIds = new Set<string>();
+
+  for (const row of storedRows) {
+    storedById.set(row.id, row);
+
+    if (rowHasAnyLock(row)) {
+      lockedRowIds.add(row.id);
+    }
+  }
+
+  const restoredById = new Map<string, RawRow>();
+
+  for (const row of incomingRows) {
+    const storedRow = storedById.get(row.id);
+
+    if (storedRow !== undefined && lockedRowIds.has(row.id)) {
+      restoredById.set(row.id, restoreLockedRow(storedRow, row));
+    } else {
+      restoredById.set(row.id, stripAllLocksFromRow(row));
+    }
+  }
+
+  for (const storedRow of storedRows) {
+    if (lockedRowIds.has(storedRow.id) && !restoredById.has(storedRow.id)) {
+      restoredById.set(storedRow.id, cloneRow(storedRow));
+    }
+  }
+
+  const finalIds = orderRestoredRowIds(
+    storedRows,
+    incomingRows,
+    lockedRowIds,
+    restoredById
+  );
+
+  const nextRows = finalIds
+    .map((id) => restoredById.get(id))
+    .filter((row): row is RawRow => row !== undefined);
+
+  const incomingClone = isJsonRecord(incoming)
+    ? clonePropsMap(incoming)
+    : incoming;
+
+  // SAFETY: `incoming` is a visual BlocksDocument object whose `rows` array is replaced with restored rows of identical schema.
+  return {
+    ...incomingClone,
+    rows: nextRows,
+  } as T;
+};
+
+/**
+ * Strips Organization-scoped `syncedRowId` and `syncedRowName` props from a
+ * visual `BlocksDocument` before cloning across Organizations while preserving
+ * all `lock` configs intact.
+ */
+export const stripSyncedRowReferences = (document: TemplateDocumentValue) => {
+  const cloned = clonePropsMap(document);
+
+  if (!Array.isArray(cloned.rows)) {
+    return cloned;
+  }
+
+  const nextRows = cloned.rows.map((row) => {
+    const rowRecord = asRecord(row);
+
+    if (rowRecord === null) {
+      return row;
+    }
+
+    const rowProps = asRecord(rowRecord.props);
+
+    if (
+      rowProps === null ||
+      (!Object.hasOwn(rowProps, "syncedRowId") &&
+        !Object.hasOwn(rowProps, "syncedRowName"))
+    ) {
+      return row;
+    }
+
+    const nextProps = Object.fromEntries(
+      Object.entries(rowProps).filter(
+        ([key]) => key !== "syncedRowId" && key !== "syncedRowName"
+      )
+    );
+
+    return {
+      ...rowRecord,
+      props: nextProps,
+    };
+  });
+
+  return {
+    ...cloned,
+    rows: nextRows,
+  } satisfies TemplateDocumentValue;
+};

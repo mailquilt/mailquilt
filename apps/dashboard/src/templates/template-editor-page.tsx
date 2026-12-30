@@ -16,8 +16,10 @@ import type {
 import {
   campaignHtmlBytes,
   CampaignSubject,
+  countLockedRegions,
   estimateDeliveredEmailSize,
   GMAIL_CLIP_LIMIT_BYTES,
+  hasRole,
   lintAppleIntelligenceOpening,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
@@ -26,6 +28,7 @@ import {
   renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  restoreLockedRegions,
   TemplateDocument,
   TemplateDraft,
   TemplateIdSchema,
@@ -53,7 +56,7 @@ import {
   useState,
 } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { matchApiError, readLockedRegionError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { AppleLintNotice } from "../campaigns/apple-lint-notice.tsx";
@@ -80,7 +83,9 @@ import {
   CheckIcon,
   ClockIcon,
   CopyIcon,
+  CopySimpleIcon,
   DotsThreeIcon,
+  LockSimpleIcon,
   MegaphoneIcon,
 } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
@@ -101,6 +106,8 @@ import {
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
 import { MAX_BELOW_LG_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import { CloneToOrganizationDialog } from "../organizations/clone-to-organization-dialog.tsx";
+import type { CloneTargetItem } from "../organizations/clone-to-organization-dialog.tsx";
 import { createBrandedEmail } from "./brand-email.ts";
 import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
 import {
@@ -1911,8 +1918,10 @@ const initialSourcesFor = (initial: Template | null) => ({
 const StudioTopBar = ({
   initial,
   isDirty,
+  lockedRegionCount,
   name,
   onChangeName,
+  onClone,
   onCopyId,
   onOpenPublish,
   onOpenVersions,
@@ -1924,8 +1933,10 @@ const StudioTopBar = ({
 }: {
   readonly initial: Template | null;
   readonly isDirty: boolean;
+  readonly lockedRegionCount: number;
   readonly name: string;
   readonly onChangeName: (value: string) => void;
+  readonly onClone?: () => void;
   readonly onCopyId: () => void;
   readonly onOpenPublish: () => void;
   readonly onOpenVersions: () => void;
@@ -1969,13 +1980,27 @@ const StudioTopBar = ({
           value={name}
         />
       </div>
-      {initial === null ? null : (
-        <div className="order-2 ml-auto shrink-0 sm:order-3 sm:ml-auto">
-          <TemplateStatusLabel template={initial} unified />
+      {initial !== null || lockedRegionCount > 0 ? (
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-2.5 sm:order-3 sm:ml-auto">
+          {initial === null ? null : (
+            <TemplateStatusLabel template={initial} unified />
+          )}
+          {initial !== null && lockedRegionCount > 0 ? (
+            <span aria-hidden="true" className="h-3.5 w-px bg-kumo-hairline" />
+          ) : null}
+          {lockedRegionCount > 0 ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-subtle tabular-nums">
+              <LockSimpleIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span>{`${lockedRegionCount} locked`}</span>
+            </span>
+          ) : null}
         </div>
-      )}
+      ) : null}
       <div
-        className={`order-4 flex w-full shrink-0 items-center gap-2 sm:w-auto ${initial === null ? "sm:ml-auto" : ""}`}
+        className={`order-4 flex w-full shrink-0 items-center gap-2 sm:w-auto ${initial === null && lockedRegionCount === 0 ? "sm:ml-auto" : ""}`}
       >
         <BusyButton
           busy={saving}
@@ -2017,6 +2042,11 @@ const StudioTopBar = ({
                 <DropdownMenu.Item icon={CopyIcon} onClick={onCopyId}>
                   Copy template ID
                 </DropdownMenu.Item>
+                {onClone === undefined ? null : (
+                  <DropdownMenu.Item icon={CopySimpleIcon} onClick={onClone}>
+                    Clone to another organization
+                  </DropdownMenu.Item>
+                )}
                 <DropdownMenu.Item icon={ClockIcon} onClick={onOpenVersions}>
                   Versions
                 </DropdownMenu.Item>
@@ -2517,15 +2547,48 @@ const StudioVersioningDialogs = ({
 
 const StudioErrorBanner = ({
   error,
+  lockedError,
   onReload,
+  onRestoreLockedRegions,
   reloading,
   showReloadAction,
 }: {
   readonly error: string | null;
+  readonly lockedError: {
+    readonly detail: string;
+    readonly lockedRows: readonly string[];
+  } | null;
   readonly onReload: () => void;
+  readonly onRestoreLockedRegions?: () => void;
   readonly reloading: boolean;
   readonly showReloadAction: boolean;
 }) => {
+  if (lockedError !== null) {
+    return (
+      <div className="border-b border-kumo-line px-4 py-3">
+        <NoticeBanner
+          actions={
+            onRestoreLockedRegions === undefined ? undefined : (
+              <Button
+                className={BANNER_SINGLE_ACTION_CLASS}
+                onClick={onRestoreLockedRegions}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Restore locked regions
+              </Button>
+            )
+          }
+          description="Your edits to unlocked rows are still here. Restore locked regions to keep saving."
+          role="alert"
+          title={lockedError.detail}
+          variant="error"
+        />
+      </div>
+    );
+  }
+
   if (error === null) {
     return null;
   }
@@ -2773,6 +2836,102 @@ const VisualTemplateWorkspace = ({
   );
 };
 
+const restoreTemplateLockedDocument = (
+  initial: Template | null,
+  documentValue: BlocksDocument
+) => {
+  if (
+    initial === null ||
+    initial.format !== "visual" ||
+    initial.document === null
+  ) {
+    return null;
+  }
+
+  const restoredRaw = restoreLockedRegions(initial.document, documentValue);
+  const loaded = loadBlocksDocument(restoredRaw);
+
+  return loaded.ok ? loaded.document : null;
+};
+
+const templateCloneTargetItem = (initial: Template | null, name: string) => {
+  if (initial === null) {
+    return null;
+  }
+
+  const statusText =
+    initial.publishedVersionNumber === null
+      ? "Draft"
+      : `Published v${initial.publishedVersionNumber}`;
+
+  return {
+    id: initial.id,
+    kind: "template",
+    name: name.trim() === "" ? initial.name : name.trim(),
+    subtitle: `${formatLabel(initial.format)} template · ${statusText}`,
+  } satisfies CloneTargetItem;
+};
+
+const classifyTemplateSaveFailure = (failure: Error | null) => {
+  const locked = readLockedRegionError(failure);
+
+  if (locked !== null) {
+    return { local: null, locked };
+  }
+
+  return { local: saveErrorMessage(failure), locked: null };
+};
+
+const canRestoreLockedTemplate = (initial: Template | null) =>
+  initial !== null && initial.format === "visual" && initial.document !== null;
+
+const canCloneTemplate = (
+  initial: Template | null,
+  role: Organization["role"]
+) => initial !== null && hasRole(role, "admin");
+
+const computeTemplateStudioStatus = ({
+  createError,
+  createPending,
+  documentValue,
+  exporting,
+  format,
+  initial,
+  localError,
+  lockedRegionError,
+  onReload,
+  updateError,
+  updatePending,
+}: {
+  readonly createError: Error | null;
+  readonly createPending: boolean;
+  readonly documentValue: BlocksDocument;
+  readonly exporting: boolean;
+  readonly format: TemplateFormat;
+  readonly initial: Template | null;
+  readonly localError: string | null;
+  readonly lockedRegionError: {
+    readonly detail: string;
+    readonly lockedRows: readonly string[];
+  } | null;
+  readonly onReload: (() => Promise<Template | null>) | undefined;
+  readonly updateError: Error | null;
+  readonly updatePending: boolean;
+}) => {
+  const activeFailure = initial === null ? createError : updateError;
+
+  return {
+    activeError: localError ?? saveErrorMessage(activeFailure),
+    activeLockedError:
+      lockedRegionError ?? readLockedRegionError(activeFailure),
+    lockedRegionCount:
+      format === "visual" ? countLockedRegions(documentValue) : 0,
+    saving: exporting || createPending || updatePending,
+    showReloadAction:
+      onReload !== undefined && isTemplateRevisionConflict(activeFailure),
+  };
+};
+
 const TemplateStudio = ({
   initial,
   onDirtyChange,
@@ -2810,6 +2969,7 @@ const TemplateStudio = ({
   const publishDialog = useDialog();
   const versionsDialog = useDialog();
   const rollbackDialog = useDialog();
+  const cloneDialog = useDialog();
   const [variablesOpen, setVariablesOpen] = useState(false);
   const [showVariableValidation, setShowVariableValidation] = useState(false);
   const [variableValidationEpoch, setVariableValidationEpoch] = useState(0);
@@ -2915,6 +3075,12 @@ const TemplateStudio = ({
   const mjml = useMjmlCompiler(format, mjmlSource, initialSources.compiledHtml);
 
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const [lockedRegionError, setLockedRegionError] = useState<{
+    readonly detail: string;
+    readonly lockedRows: readonly string[];
+  } | null>(null);
+
   const [exporting, setExporting] = useState(false);
   const [reloading, setReloading] = useState(false);
 
@@ -2960,19 +3126,29 @@ const TemplateStudio = ({
     [organization.id]
   );
 
-  const saving =
-    exporting || createTemplate.isPending || updateTemplate.isPending;
-
-  const activeFailure =
-    initial === null ? createTemplate.error : updateTemplate.error;
-
-  const activeError = localError ?? saveErrorMessage(activeFailure);
-
-  const showReloadAction =
-    onReload !== undefined && isTemplateRevisionConflict(activeFailure);
+  const {
+    activeError,
+    activeLockedError,
+    lockedRegionCount,
+    saving,
+    showReloadAction,
+  } = computeTemplateStudioStatus({
+    createError: createTemplate.error,
+    createPending: createTemplate.isPending,
+    documentValue,
+    exporting,
+    format,
+    initial,
+    localError,
+    lockedRegionError,
+    onReload,
+    updateError: updateTemplate.error,
+    updatePending: updateTemplate.isPending,
+  });
 
   const clearErrors = () => {
     setLocalError(null);
+    setLockedRegionError(null);
 
     if (!createTemplate.isPending) {
       createTemplate.reset();
@@ -2981,6 +3157,25 @@ const TemplateStudio = ({
     if (!updateTemplate.isPending) {
       updateTemplate.reset();
     }
+  };
+
+  const handleRestoreLockedRegions = () => {
+    const restored = restoreTemplateLockedDocument(initial, documentValue);
+
+    if (restored === null) {
+      return;
+    }
+
+    setDraft((current) => ({
+      ...current,
+      documentValue: restored,
+      format: "visual",
+    }));
+    budget.scheduleMeasure();
+    clearErrors();
+    toast.add({
+      title: "Restored locked regions. Your edits to unlocked rows were kept.",
+    });
   };
 
   const syncRenderedState = (target: Template) => {
@@ -3140,7 +3335,13 @@ const TemplateStudio = ({
       }
     } catch (error) {
       setExporting(false);
-      setLocalError(saveErrorMessage(error instanceof Error ? error : null));
+
+      const classified = classifyTemplateSaveFailure(
+        error instanceof Error ? error : null
+      );
+
+      setLockedRegionError(classified.locked);
+      setLocalError(classified.local);
     }
   };
 
@@ -3232,6 +3433,10 @@ const TemplateStudio = ({
     }
   };
 
+  const cloneItem = templateCloneTargetItem(initial, name);
+  const canClone = canCloneTemplate(initial, organization.role);
+  const canRestoreLocked = canRestoreLockedTemplate(initial);
+
   const fallbackWarningWhere = fallbackWarningFor(
     format,
     subject,
@@ -3245,11 +3450,13 @@ const TemplateStudio = ({
       <StudioTopBar
         initial={initial}
         isDirty={synced.isDirty}
+        lockedRegionCount={lockedRegionCount}
         name={name}
         onChangeName={(value) => {
           setName(value);
           clearErrors();
         }}
+        onClone={canClone ? () => cloneDialog.setOpen(true) : undefined}
         onCopyId={handleCopyId}
         onOpenPublish={() => {
           clearErrors();
@@ -3309,9 +3516,13 @@ const TemplateStudio = ({
 
       <StudioErrorBanner
         error={activeError}
+        lockedError={activeLockedError}
         onReload={() => {
           void handleReloadTemplate();
         }}
+        onRestoreLockedRegions={
+          canRestoreLocked ? handleRestoreLockedRegions : undefined
+        }
         reloading={reloading}
         showReloadAction={showReloadAction}
       />
@@ -3449,6 +3660,17 @@ const TemplateStudio = ({
         versionsButtonRef={versionsButtonRef}
         versionsDialog={versionsDialog}
       />
+      {cloneItem === null ? null : (
+        <CloneToOrganizationDialog
+          finalFocus={versionsButtonRef}
+          item={cloneItem}
+          key={cloneDialog.key}
+          onExited={cloneDialog.handleExited}
+          onOpenChange={cloneDialog.handleOpenChange}
+          open={cloneDialog.open}
+          sourceOrganization={organization}
+        />
+      )}
     </div>
   );
 };

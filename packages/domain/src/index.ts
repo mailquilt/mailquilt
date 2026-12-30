@@ -1796,6 +1796,7 @@ export {
 export {
   ArchiveSlugRequired,
   ArchiveSlugTaken,
+  CrossOrganizationCloneNotAllowed,
 } from "./organizations/organization-errors.ts";
 
 export {
@@ -1919,3 +1920,36 @@ export {
   AiWritingUnavailable,
   AiWritingUrlBlocked,
 } from "./ai/ai-writing-errors.ts";
+
+export { LockedRegionModificationNotAllowed } from "./templates/template-errors.ts";
+
+export {
+  countLockedRegions,
+  describeLockedRows,
+  effectiveLockConfig,
+  LOCK_CONTENT_PROP_KEYS,
+  restoreLockedRegions,
+  stripSyncedRowReferences,
+  validateLockedRegions,
+} from "./templates/locked-regions.ts";
+
+export {
+  ClonedAutomationResult,
+  ClonedSegmentResult,
+  ClonedTemplateResult,
+  CloneToOrganizationRequest,
+  collectSourceOrganizationImageIds,
+  collectSourceOrganizationImageIdsInJson,
+  rewriteOrganizationImageUrls,
+  rewriteOrganizationImageUrlsInJson,
+} from "./organizations/cross-org-clone.ts";
+
+export type {
+  CloneResolutionMatchedItem,
+  CloneResolutionSummary,
+  CloneResolutionUnresolvedItem,
+} from "./organizations/cross-org-clone.ts";
+
+export { findUnresolvedSegmentReference } from "./segments/segment.ts";
+
+export { findUnresolvedAutomationReference } from "./automations/automation-definition.ts";

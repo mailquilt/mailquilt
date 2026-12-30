@@ -1409,6 +1409,10 @@ export const makeRunLifecycleMethods = (deps: {
         }
 
         if (condition.kind === "has_tag") {
+          if (condition.tagId === null) {
+            return false;
+          }
+
           const { rows } = yield* db
             .execute(sql`
                 select 1
@@ -1424,6 +1428,10 @@ export const makeRunLifecycleMethods = (deps: {
         }
 
         if (condition.kind === "field_value") {
+          if (condition.fieldKey === null) {
+            return false;
+          }
+
           const [row] = yield* db
             .select({
               type: contactFields.type,

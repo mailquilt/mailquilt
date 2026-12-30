@@ -12,11 +12,13 @@ import {
   CampaignHtml,
   CampaignNotDraft,
   CampaignNotFound,
+  countLockedRegions,
   InvalidTemplateContent,
   isFeedbackCapableConnection,
   ListNotFound,
   ProviderConnectionNotFound,
   renderMarkdownEmailHtml,
+  restoreLockedRegions,
   SegmentNotFound,
   SendFailed,
   TemplateDocument,
@@ -49,7 +51,7 @@ import {
   useState,
 } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { matchApiError, readLockedRegionError } from "../api-errors.ts";
 import { callApi, loadingFirstTime, updateQueryData } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
@@ -61,6 +63,7 @@ import {
   DotsThreeIcon,
   GearSixIcon,
   LayoutIcon,
+  LockSimpleIcon,
   PaperPlaneTiltIcon,
   PlusIcon,
   TrashIcon,
@@ -71,6 +74,10 @@ import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState } from "../layout/empty-state.tsx";
+import {
+  BANNER_SINGLE_ACTION_CLASS,
+  NoticeBanner,
+} from "../layout/notice-banner.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { Tabs } from "../layout/tabs.tsx";
@@ -146,6 +153,11 @@ type SaveState =
   | { readonly kind: "saving" }
   | { readonly kind: "saved" }
   | { readonly kind: "error"; readonly message: string }
+  | {
+      readonly detail: string;
+      readonly kind: "locked";
+      readonly lockedRows: readonly string[];
+    }
   | { readonly kind: "conflict"; readonly currentRevision: number | null };
 
 const studioSaveFailureMessage = (failure: Error) =>
@@ -891,6 +903,14 @@ const StudioStatusText = ({
     );
   }
 
+  if (saveState.kind === "locked") {
+    return (
+      <span className="text-xs font-medium text-kumo-danger">
+        Locked regions changed
+      </span>
+    );
+  }
+
   if (!hasSavedCampaign) {
     return <span className="text-xs text-kumo-subtle">Not saved yet</span>;
   }
@@ -973,6 +993,7 @@ const StudioTopBar = ({
   format,
   hasSavedCampaign,
   isDirty,
+  lockedRegionCount,
   moreButtonRef,
   onChangeFormat,
   onDelete,
@@ -997,6 +1018,7 @@ const StudioTopBar = ({
   readonly format: CampaignFormat;
   readonly hasSavedCampaign: boolean;
   readonly isDirty: boolean;
+  readonly lockedRegionCount: number;
   readonly moreButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly onChangeFormat: (next: CampaignFormat) => void;
   readonly onDelete: () => void;
@@ -1032,6 +1054,18 @@ const StudioTopBar = ({
           <CampaignBlock status="draft" />
           <span>Draft</span>
         </span>
+        {lockedRegionCount > 0 ? (
+          <>
+            <span aria-hidden="true" className="h-3.5 w-px bg-kumo-hairline" />
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-subtle tabular-nums">
+              <LockSimpleIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span>{`${lockedRegionCount} locked`}</span>
+            </span>
+          </>
+        ) : null}
         <StudioStatusText
           hasSavedCampaign={hasSavedCampaign}
           isDirty={isDirty}
@@ -2017,6 +2051,44 @@ const StudioFormatSwitchDialog = ({
   );
 };
 
+const LockedRegionsBanner = ({
+  canRestore,
+  onRestore,
+  saveState,
+}: {
+  readonly canRestore: boolean;
+  readonly onRestore: () => void;
+  readonly saveState: SaveState;
+}) => {
+  if (saveState.kind !== "locked") {
+    return null;
+  }
+
+  return (
+    <div className="shrink-0 border-b border-kumo-line px-4 py-3">
+      <NoticeBanner
+        actions={
+          canRestore ? (
+            <Button
+              className={BANNER_SINGLE_ACTION_CLASS}
+              onClick={onRestore}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Restore locked regions
+            </Button>
+          ) : undefined
+        }
+        description="Your edits to unlocked rows are still here. Restore locked regions to keep saving."
+        role="alert"
+        title={saveState.detail}
+        variant="error"
+      />
+    </div>
+  );
+};
+
 const StudioBodyPane = ({
   activeDocument,
   activeFormat,
@@ -2691,6 +2763,82 @@ const CampaignStudioOverlays = ({
   </>
 );
 
+const restoreCampaignLockedDraft = (
+  serverCampaign: Campaign,
+  current: CampaignStudioDraft
+) => {
+  let next = current;
+
+  if (
+    serverCampaign.format === "visual" &&
+    serverCampaign.document !== null &&
+    countLockedRegions(serverCampaign.document) > 0
+  ) {
+    const restoredA = loadBlocksDocument(
+      restoreLockedRegions(serverCampaign.document, current.document)
+    );
+
+    if (restoredA.ok) {
+      next = {
+        ...next,
+        document: restoredA.document,
+        format: "visual",
+      };
+    }
+  } else if (
+    current.format === "visual" &&
+    countLockedRegions(current.document) > 0
+  ) {
+    const strippedA = loadBlocksDocument(
+      restoreLockedRegions(null, current.document)
+    );
+
+    if (strippedA.ok) {
+      next = { ...next, document: strippedA.document };
+    }
+  }
+
+  const serverVariantB =
+    serverCampaign.abTest?.axis === "content"
+      ? serverCampaign.abTest.variants.find((variant) => variant.id === "B")
+      : undefined;
+
+  if (
+    serverVariantB?.format === "visual" &&
+    serverVariantB.document !== null &&
+    countLockedRegions(serverVariantB.document) > 0
+  ) {
+    const restoredB = loadBlocksDocument(
+      restoreLockedRegions(serverVariantB.document, current.abVariantBDocument)
+    );
+
+    if (restoredB.ok) {
+      next = {
+        ...next,
+        abAxis: "content",
+        abEnabled: true,
+        abVariantBDocument: restoredB.document,
+        abVariantBFormat: "visual",
+      };
+    }
+  } else if (
+    current.abEnabled &&
+    current.abAxis === "content" &&
+    current.abVariantBFormat === "visual" &&
+    countLockedRegions(current.abVariantBDocument) > 0
+  ) {
+    const strippedB = loadBlocksDocument(
+      restoreLockedRegions(null, current.abVariantBDocument)
+    );
+
+    if (strippedB.ok) {
+      next = { ...next, abVariantBDocument: strippedB.document };
+    }
+  }
+
+  return next;
+};
+
 /**
  * Writing-first Campaign Studio: native visual email editor (`preset="simple"`),
  * Markdown & HTML split modes, debounced optimistic-concurrency autosave,
@@ -3058,6 +3206,18 @@ export const CampaignStudio = ({
 
   const handlePersistError = useCallback(
     (failure: Error) => {
+      const locked = readLockedRegionError(failure);
+
+      if (locked !== null) {
+        setSaveState({
+          detail: locked.detail,
+          kind: "locked",
+          lockedRows: locked.lockedRows,
+        });
+
+        return;
+      }
+
       const conflict = readCampaignRevisionConflict(failure);
 
       if (conflict !== null) {
@@ -3290,6 +3450,7 @@ export const CampaignStudio = ({
       !isDirty ||
       saveState.kind === "saving" ||
       saveState.kind === "error" ||
+      saveState.kind === "locked" ||
       saveState.kind === "conflict"
     ) {
       return;
@@ -4067,6 +4228,88 @@ export const CampaignStudio = ({
     setActiveAbVariant(nextVariant);
   };
 
+  const lockedRegionCount =
+    activeFormat === "visual" ? countLockedRegions(activeDocument) : 0;
+
+  const handleRestoreLockedRegions = () => {
+    const serverCampaign = savedCampaignRef.current;
+
+    if (serverCampaign === null) {
+      return;
+    }
+
+    const restoredDraft = restoreCampaignLockedDraft(
+      serverCampaign,
+      draftRef.current
+    );
+
+    draftRef.current = restoredDraft;
+    setDraft(restoredDraft);
+    setSaveState({ kind: "idle" });
+
+    if (restoredDraft.format === "visual") {
+      visualHtmlRef.current = "";
+      setVisualHtml("");
+    }
+
+    const renderVariantB =
+      restoredDraft.abEnabled &&
+      restoredDraft.abAxis === "content" &&
+      restoredDraft.abVariantBFormat === "visual";
+
+    if (renderVariantB) {
+      visualHtmlBRef.current = "";
+      setVisualHtmlB("");
+    }
+
+    const renderRestored = async () => {
+      if (restoredDraft.format === "visual") {
+        try {
+          const compiledA = await renderInactiveVisualHtml(
+            restoredDraft.document
+          );
+
+          if (
+            mountedRef.current &&
+            draftRef.current.document === restoredDraft.document
+          ) {
+            visualHtmlRef.current = compiledA;
+            setVisualHtml(compiledA);
+          }
+        } catch {
+          // WARNING: fallback to live editor export on next save if renderer is unavailable.
+        }
+      }
+
+      if (renderVariantB) {
+        try {
+          const compiledB = await renderInactiveVisualHtml(
+            restoredDraft.abVariantBDocument
+          );
+
+          if (
+            mountedRef.current &&
+            draftRef.current.abVariantBDocument ===
+              restoredDraft.abVariantBDocument
+          ) {
+            visualHtmlBRef.current = compiledB;
+            setVisualHtmlB(compiledB);
+          }
+        } catch {
+          // WARNING: fallback to live editor export on next save if renderer is unavailable.
+        }
+      }
+    };
+
+    const renderPromise = renderRestored();
+    inactiveRenderRef.current = renderPromise;
+    void renderPromise;
+
+    toast.add({
+      title: "Restored locked regions. Your edits to unlocked rows were kept.",
+    });
+  };
+
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-1 flex-col bg-kumo-base max-lg:min-h-[calc(100dvh-4rem)]">
       <h1 className="sr-only">
@@ -4079,6 +4322,7 @@ export const CampaignStudio = ({
         format={activeFormat}
         hasSavedCampaign={savedCampaign !== null}
         isDirty={isDirty}
+        lockedRegionCount={lockedRegionCount}
         moreButtonRef={moreButtonRef}
         onChangeFormat={handleRequestFormatChange}
         onDelete={() => deleteDialog.setOpen(true)}
@@ -4107,6 +4351,12 @@ export const CampaignStudio = ({
         settingsButtonRef={settingsButtonRef}
         trackClicks={draft.trackClicks}
         trackOpens={draft.trackOpens}
+      />
+
+      <LockedRegionsBanner
+        canRestore={savedCampaign !== null}
+        onRestore={handleRestoreLockedRegions}
+        saveState={saveState}
       />
 
       <StudioEnvelopeSection

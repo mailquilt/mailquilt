@@ -40,3 +40,12 @@ export class TemplateVariablesInvalid extends Schema.TaggedError<TemplateVariabl
     missing: Schema.Array(Schema.String),
   }
 ) {}
+
+/** A non-admin member or API key attempted to modify locked brand regions or lock flags. */
+export class LockedRegionModificationNotAllowed extends Schema.TaggedError<LockedRegionModificationNotAllowed>()(
+  "LockedRegionModificationNotAllowed",
+  {
+    detail: Schema.String,
+    lockedRows: Schema.Array(Schema.String),
+  }
+) {}

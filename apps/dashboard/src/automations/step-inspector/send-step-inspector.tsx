@@ -489,6 +489,30 @@ const SendStepPreheaderField = ({
   );
 };
 
+const computeSendStepFieldValidity = ({
+  fromEmailText,
+  fromNameText,
+  preheaderText,
+  replyToText,
+  subjectText,
+}: {
+  readonly fromEmailText: string;
+  readonly fromNameText: string;
+  readonly preheaderText: string;
+  readonly replyToText: string;
+  readonly subjectText: string;
+}) => ({
+  fromEmailValid: Option.isSome(decodeMail(fromEmailText)),
+  fromNameValid:
+    fromNameText.trim() === "" || Option.isSome(decodeSenderName(fromNameText)),
+  preheaderValid:
+    preheaderText.trim() === "" ||
+    Option.isSome(decodePreheader(preheaderText)),
+  replyToValid:
+    replyToText.trim() === "" || Option.isSome(decodeMail(replyToText)),
+  subjectValid: Option.isSome(decodeSubject(subjectText)),
+});
+
 export const SendStepInspectorBody = ({
   automationProviderConnectionId,
   copiedTemplateName,
@@ -540,22 +564,26 @@ export const SendStepInspectorBody = ({
   );
 
   const [fromNameText, setFromNameText] = useState<string>(step.fromName ?? "");
-  const [fromEmailText, setFromEmailText] = useState<string>(step.fromEmail);
+
+  const [fromEmailText, setFromEmailText] = useState<string>(
+    step.fromEmail ?? ""
+  );
+
   const [replyToText, setReplyToText] = useState<string>(step.replyTo ?? "");
 
-  const subjectValid = Option.isSome(decodeSubject(subjectText));
-
-  const preheaderValid =
-    preheaderText.trim() === "" ||
-    Option.isSome(decodePreheader(preheaderText));
-
-  const fromNameValid =
-    fromNameText.trim() === "" || Option.isSome(decodeSenderName(fromNameText));
-
-  const fromEmailValid = Option.isSome(decodeMail(fromEmailText));
-
-  const replyToValid =
-    replyToText.trim() === "" || Option.isSome(decodeMail(replyToText));
+  const {
+    fromEmailValid,
+    fromNameValid,
+    preheaderValid,
+    replyToValid,
+    subjectValid,
+  } = computeSendStepFieldValidity({
+    fromEmailText,
+    fromNameText,
+    preheaderText,
+    replyToText,
+    subjectText,
+  });
 
   const validationError = sendStepValidationMessage({
     fromEmailValid,

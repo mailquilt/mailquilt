@@ -10,6 +10,7 @@ import {
   computeSampleSize,
   DnsLookupFailed,
   effectiveWarmupSampleSize,
+  InvalidSegmentDefinition,
   NoSubscribedContacts,
   OrganizationSuspended,
   PlanVolumeLimitReached,
@@ -118,6 +119,10 @@ const problemOf = (failure: Error) =>
       dnsProblemOf(error, "It hasn’t been sent.") ??
       "Mailquilt couldn’t reach its server. Check your connection, then try again. It won’t be sent twice.",
     overrides: {
+      InvalidSegmentDefinition: (error) =>
+        error instanceof InvalidSegmentDefinition && error.detail.trim() !== ""
+          ? `${error.detail.trim()} It hasn’t been sent.`
+          : "One of this campaign’s segments has unresolved rules. Update the segment first. It hasn’t been sent.",
       RateLimited: (error) =>
         `${rateLimitedMessage(error)} It hasn’t been sent.`,
       SignInRequired:

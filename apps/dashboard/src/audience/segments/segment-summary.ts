@@ -798,7 +798,7 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
       attribute: "list_subscription",
       id,
       operator: predicate.operator,
-      value: predicate.listId,
+      value: predicate.listId ?? "",
     } satisfies DraftRule;
   }
 
@@ -807,7 +807,7 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
       attribute: "tag",
       id,
       operator: predicate.operator,
-      value: predicate.tagId,
+      value: predicate.tagId ?? "",
     } satisfies DraftRule;
   }
 
@@ -834,7 +834,7 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
       attribute: "campaign_activity",
       id,
       operator: predicate.operator,
-      value: predicate.campaignId,
+      value: predicate.campaignId ?? "",
     } satisfies DraftRule;
   }
 
@@ -849,7 +849,7 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
 
   if (predicate.kind === "field") {
     return {
-      attribute: `field:${predicate.fieldKey}`,
+      attribute: `field:${predicate.fieldKey ?? ""}`,
       id,
       operator: predicate.operator,
       value: "value" in predicate ? String(predicate.value) : "",
@@ -1720,6 +1720,10 @@ const summarizeCampaignActivityPredicate = (
   predicate: Extract<SegmentPredicate, { readonly kind: "campaign_activity" }>,
   context: SegmentContextData
 ) => {
+  if (predicate.campaignId === null) {
+    return `${CAMPAIGN_ACTIVITY_SUMMARY_VERB[predicate.operator]} an unassigned campaign`;
+  }
+
   const campaign = context.campaigns.find(
     (candidate) => candidate.id === predicate.campaignId
   );
@@ -1770,6 +1774,39 @@ const summarizeEventPredicate = (
   return `Event ${predicate.eventName} ${verb}${windowPart}${propertyPart}`;
 };
 
+const summarizeTagPredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "tag" }>,
+  tags: SegmentContextData["tags"]
+) => {
+  const tagName =
+    predicate.tagId === null
+      ? "an unassigned tag"
+      : (tags.find((tag) => tag.id === predicate.tagId)?.name ??
+        "a deleted tag");
+
+  return predicate.operator === "has"
+    ? `Tag ${tagName}`
+    : `Without tag ${tagName}`;
+};
+
+const summarizeFieldPredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "field" }>,
+  fields: SegmentContextData["fields"]
+) => {
+  const fieldName =
+    predicate.fieldKey === null
+      ? "Unassigned field"
+      : (fields.find((field) => field.key === predicate.fieldKey)?.name ??
+        predicate.fieldKey);
+
+  const op =
+    SUMMARY_OPERATOR_SHORT.get(predicate.operator) ?? predicate.operator;
+
+  return "value" in predicate
+    ? `${fieldName} ${op} ${String(predicate.value)}`
+    : `${fieldName} ${op}`;
+};
+
 const summarizePredicate = (
   predicate: SegmentPredicate,
   context: SegmentContextData
@@ -1783,13 +1820,7 @@ const summarizePredicate = (
   }
 
   if (predicate.kind === "tag") {
-    const tagName =
-      context.tags.find((tag) => tag.id === predicate.tagId)?.name ??
-      "a deleted tag";
-
-    return predicate.operator === "has"
-      ? `Tag ${tagName}`
-      : `Without tag ${tagName}`;
+    return summarizeTagPredicate(predicate, context.tags);
   }
 
   if (predicate.kind === "opted_out") {
@@ -1809,16 +1840,7 @@ const summarizePredicate = (
   }
 
   if (predicate.kind === "field") {
-    const fieldName =
-      context.fields.find((field) => field.key === predicate.fieldKey)?.name ??
-      predicate.fieldKey;
-
-    const op =
-      SUMMARY_OPERATOR_SHORT.get(predicate.operator) ?? predicate.operator;
-
-    return "value" in predicate
-      ? `${fieldName} ${op} ${String(predicate.value)}`
-      : `${fieldName} ${op}`;
+    return summarizeFieldPredicate(predicate, context.fields);
   }
 
   if (predicate.kind === "event") {

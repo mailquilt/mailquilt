@@ -45,6 +45,7 @@ import {
   ContentBlockLimitReached,
   ContentBlockNotFound,
   CredentialsRequired,
+  CrossOrganizationCloneNotAllowed,
   DatabaseUnreachable,
   DnsLookupFailed,
   DomainConnectStateInvalid,
@@ -74,6 +75,7 @@ import {
   ListInUse,
   ListNotFound,
   LiveImportFailed,
+  LockedRegionModificationNotAllowed,
   McpApprovalAlreadyDecided,
   McpApprovalExpired,
   McpApprovalNotFound,
@@ -799,3 +801,11 @@ export const AiWritingUnavailableError = AiWritingUnavailable.pipe(
 export const AiWritingUrlBlockedError = AiWritingUrlBlocked.pipe(
   HttpApiSchema.status(400)
 );
+
+/** A non-admin member or API key attempted to modify locked brand regions or lock flags. */
+export const LockedRegionModificationNotAllowedError =
+  LockedRegionModificationNotAllowed.pipe(HttpApiSchema.status(403));
+
+/** Cross-Organization cloning is not permitted for the selected destination Organization. */
+export const CrossOrganizationCloneNotAllowedError =
+  CrossOrganizationCloneNotAllowed.pipe(HttpApiSchema.status(403));
