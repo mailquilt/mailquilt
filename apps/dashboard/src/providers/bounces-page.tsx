@@ -578,7 +578,7 @@ const Steps = ({
         </p>
         <NotificationsAddress address={address} />
       </Step>
-      <Step last number={3} title="Send SES’s bounces and complaints to it">
+      <Step number={3} title="Send SES’s bounces and complaints to it">
         <p className={BODY}>
           In SES, open each verified identity you send from, such as{" "}
           {connection.from.email.split("@")[1] ?? connection.from.email}. Under
@@ -589,6 +589,43 @@ const Steps = ({
           href={consoleUrl(region, "ses/home?region={region}#/identities")}
         >
           Open SES identities in {region}
+        </ConsoleLink>
+      </Step>
+      <Step
+        last
+        number={4}
+        title="Optional: forward SES tenant status from EventBridge"
+      >
+        <p className={BODY}>
+          If you use SES tenants, create an Amazon EventBridge rule in{" "}
+          {regionName(region)} matching source{" "}
+          <span className="mq-inline-mono text-kumo-strong">aws.ses</span> and
+          detail types{" "}
+          <span className="mq-inline-mono text-kumo-strong">
+            Sending Status Disabled
+          </span>{" "}
+          and{" "}
+          <span className="mq-inline-mono text-kumo-strong">
+            Sending Status Enabled
+          </span>
+          , targeting the same SNS topic above.
+          {connection.ses.tenantName === null ? (
+            " Set an SES Tenant name on this connection so Mailquilt updates tenant health, alerts owners, and pauses active campaigns automatically if AWS disables sending."
+          ) : (
+            <>
+              {" "}
+              Mailquilt filters incoming tenant status events strictly to{" "}
+              <span className="mq-inline-mono text-kumo-strong">
+                {connection.ses.tenantName}
+              </span>
+              , ignoring other tenants on the same AWS account.
+            </>
+          )}
+        </p>
+        <ConsoleLink
+          href={consoleUrl(region, "events/home?region={region}#/rules")}
+        >
+          Open EventBridge rules in {region}
         </ConsoleLink>
       </Step>
     </ol>

@@ -5,6 +5,7 @@ import {
   ProviderConnections,
 } from "@repo/core";
 import type {
+  AutoPausedCampaign,
   DueSesHealthPoll,
   ProviderConnectionChanges,
   ProviderConnectionWithCredentials,
@@ -13,6 +14,7 @@ import type {
 } from "@repo/core";
 import type {
   OrganizationId,
+  ProviderConnectionId,
   SmtpCredentials,
   StoredLettermintCredentials,
   StoredMailgunCredentials,
@@ -21,6 +23,7 @@ import type {
   StoredSesCredentials,
 } from "@repo/domain";
 import {
+  CampaignIdSchema,
   CredentialsRequired,
   LettermintAccount,
   MailgunAccount,
@@ -109,6 +112,7 @@ const SesAccountSettings = Schema.Struct({
   region: SesAccount.fields.region,
   roleArn: SesAccount.fields.roleArn,
   snsConfirmedAt: SesAccount.fields.snsConfirmedAt,
+  tenantName: SesAccount.fields.tenantName,
 });
 
 const SesAccountSettingsJson = makeJsonbCodec(SesAccountSettings);
@@ -126,6 +130,9 @@ const StoredSesAccountJson = makeJsonbCodec(
       Schema.withDecodingDefaultKey(Effect.succeed(null))
     ),
     snsConfirmedAt: SesAccount.fields.snsConfirmedAt.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(null))
+    ),
+    tenantName: SesAccount.fields.tenantName.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed(null))
     ),
   })
@@ -220,6 +227,91 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
       });
 };
 
+const initialSesColumnsForCreate = (
+  connection: StoredNewProviderConnection
+) => {
+  if (connection.provider !== "ses") {
+    return {
+      sesEnforcementStatus: null,
+      sesHealthCheckedAt: null,
+      sesProductionAccessEnabled: null,
+      sesSendingEnabled: null,
+      sesTenantStatus: null,
+      sesTenantStatusCause: null,
+      sesTenantStatusOrigin: null,
+      sesTenantStatusUpdatedAt: null,
+    };
+  }
+
+  return {
+    sesEnforcementStatus: connection.ses.enforcementStatus ?? null,
+    sesHealthCheckedAt:
+      connection.ses.healthCheckedAt === undefined ||
+      connection.ses.healthCheckedAt === null
+        ? null
+        : DateTime.toDateUtc(connection.ses.healthCheckedAt),
+    sesProductionAccessEnabled: connection.ses.productionAccessEnabled ?? null,
+    sesSendingEnabled: connection.ses.sendingEnabled ?? null,
+    sesTenantStatus: connection.ses.tenantStatus ?? null,
+    sesTenantStatusCause: connection.ses.tenantStatusCause ?? null,
+    sesTenantStatusOrigin: connection.ses.tenantStatusOrigin ?? null,
+    sesTenantStatusUpdatedAt:
+      connection.ses.tenantStatusUpdatedAt === undefined ||
+      connection.ses.tenantStatusUpdatedAt === null
+        ? null
+        : DateTime.toDateUtc(connection.ses.tenantStatusUpdatedAt),
+  };
+};
+
+interface MutableSesUpdateState {
+  sesBouncePreflightConfirmedAt: Date | null;
+  sesBouncePreflightMessageId: string | null;
+  sesBouncePreflightStartedAt: Date | null;
+  sesBouncePreflightStatus: string | null;
+  sesEnforcementStatus: string | null;
+  sesHealthAlertedStatus: string | null;
+  sesHealthCheckedAt: Date | null;
+  sesProductionAccessEnabled: boolean | null;
+  sesSendingEnabled: boolean | null;
+  sesTenantStatus: string | null;
+  sesTenantStatusAlertedStatus: string | null;
+  sesTenantStatusCause: string | null;
+  sesTenantStatusOrigin: string | null;
+  sesTenantStatusUpdatedAt: Date | null;
+  snsConfirmedAt: DateTime.Utc | null;
+}
+
+const initialSesColumnsForUpdate = (
+  ses: Extract<ProviderConnectionChanges, { readonly provider: "ses" }>["ses"]
+) => {
+  const state: MutableSesUpdateState = {
+    sesBouncePreflightConfirmedAt: null,
+    sesBouncePreflightMessageId: null,
+    sesBouncePreflightStartedAt: null,
+    sesBouncePreflightStatus: null,
+    sesEnforcementStatus: ses.enforcementStatus ?? null,
+    sesHealthAlertedStatus: null,
+    sesHealthCheckedAt:
+      ses.healthCheckedAt === undefined || ses.healthCheckedAt === null
+        ? null
+        : DateTime.toDateUtc(ses.healthCheckedAt),
+    sesProductionAccessEnabled: ses.productionAccessEnabled ?? null,
+    sesSendingEnabled: ses.sendingEnabled ?? null,
+    sesTenantStatus: ses.tenantStatus ?? null,
+    sesTenantStatusAlertedStatus: null,
+    sesTenantStatusCause: ses.tenantStatusCause ?? null,
+    sesTenantStatusOrigin: ses.tenantStatusOrigin ?? null,
+    sesTenantStatusUpdatedAt:
+      ses.tenantStatusUpdatedAt === undefined ||
+      ses.tenantStatusUpdatedAt === null
+        ? null
+        : DateTime.toDateUtc(ses.tenantStatusUpdatedAt),
+    snsConfirmedAt: ses.snsConfirmedAt ?? null,
+  };
+
+  return state;
+};
+
 const settingsOf = (target: Target) =>
   Effect.gen(function* settingsOfTarget() {
     if (target.provider === "ses") {
@@ -229,6 +321,7 @@ const settingsOf = (target: Target) =>
         region: target.ses.region,
         roleArn: target.ses.roleArn,
         snsConfirmedAt: target.ses.snsConfirmedAt ?? null,
+        tenantName: target.ses.tenantName ?? null,
       });
     }
 
@@ -373,6 +466,10 @@ export interface ConnectionRow {
   readonly sesEnforcementStatus: string | null;
   readonly sesSendingEnabled: boolean | null;
   readonly sesHealthCheckedAt: Date | null;
+  readonly sesTenantStatus: string | null;
+  readonly sesTenantStatusOrigin: string | null;
+  readonly sesTenantStatusCause: string | null;
+  readonly sesTenantStatusUpdatedAt: Date | null;
   readonly sesBouncePreflightStatus: string | null;
   readonly sesBouncePreflightStartedAt: Date | null;
   readonly sesBouncePreflightConfirmedAt: Date | null;
@@ -417,6 +514,10 @@ const connectionColumns = {
   sesHealthCheckedAt: providerConnections.sesHealthCheckedAt,
   sesProductionAccessEnabled: providerConnections.sesProductionAccessEnabled,
   sesSendingEnabled: providerConnections.sesSendingEnabled,
+  sesTenantStatus: providerConnections.sesTenantStatus,
+  sesTenantStatusCause: providerConnections.sesTenantStatusCause,
+  sesTenantStatusOrigin: providerConnections.sesTenantStatusOrigin,
+  sesTenantStatusUpdatedAt: providerConnections.sesTenantStatusUpdatedAt,
   settings: providerConnections.settings,
   signsIn: sql<boolean>`${providerConnections.credentials} is not null`,
   webhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
@@ -546,6 +647,13 @@ export const toConnection = (
               : DateTime.fromDateUnsafe(row.sesHealthCheckedAt),
           productionAccessEnabled: row.sesProductionAccessEnabled,
           sendingEnabled: row.sesSendingEnabled,
+          tenantStatus: row.sesTenantStatus,
+          tenantStatusCause: row.sesTenantStatusCause,
+          tenantStatusOrigin: row.sesTenantStatusOrigin,
+          tenantStatusUpdatedAt:
+            row.sesTenantStatusUpdatedAt === null
+              ? null
+              : DateTime.fromDateUnsafe(row.sesTenantStatusUpdatedAt),
         },
       });
     }
@@ -742,6 +850,13 @@ export const ProviderConnectionsLive = Layer.effect(
             sesProductionAccessEnabled:
               providerConnections.sesProductionAccessEnabled,
             sesSendingEnabled: providerConnections.sesSendingEnabled,
+            sesTenantStatus: providerConnections.sesTenantStatus,
+            sesTenantStatusAlertedStatus:
+              providerConnections.sesTenantStatusAlertedStatus,
+            sesTenantStatusCause: providerConnections.sesTenantStatusCause,
+            sesTenantStatusOrigin: providerConnections.sesTenantStatusOrigin,
+            sesTenantStatusUpdatedAt:
+              providerConnections.sesTenantStatusUpdatedAt,
             settings: providerConnections.settings,
           })
           .from(providerConnections)
@@ -749,29 +864,8 @@ export const ProviderConnectionsLive = Layer.effect(
           .for("update")
           .pipe(Effect.orDie);
 
-        let snsConfirmedAt: DateTime.Utc | null =
-          changes.ses.snsConfirmedAt ?? null;
-
-        let sesProductionAccessEnabled: boolean | null =
-          changes.ses.productionAccessEnabled ?? null;
-
-        let sesEnforcementStatus: string | null =
-          changes.ses.enforcementStatus ?? null;
-
-        let sesSendingEnabled: boolean | null =
-          changes.ses.sendingEnabled ?? null;
-
-        let sesHealthCheckedAt: Date | null =
-          changes.ses.healthCheckedAt === undefined ||
-          changes.ses.healthCheckedAt === null
-            ? null
-            : DateTime.toDateUtc(changes.ses.healthCheckedAt);
-
-        let sesHealthAlertedStatus: string | null = null;
-        let sesBouncePreflightStatus: string | null = null;
-        let sesBouncePreflightMessageId: string | null = null;
-        let sesBouncePreflightStartedAt: Date | null = null;
-        let sesBouncePreflightConfirmedAt: Date | null = null;
+        const state = initialSesColumnsForUpdate(changes.ses);
+        const nextTenantName = changes.ses.tenantName ?? null;
 
         if (existing?.provider === "ses") {
           const existingAccount = yield* decodeStoredSesAccountJson(
@@ -789,30 +883,46 @@ export const ProviderConnectionsLive = Layer.effect(
             existingAccount.configurationSetName ===
               changes.ses.configurationSetName;
 
+          const sameTenant =
+            sameAccount && existingAccount.tenantName === nextTenantName;
+
           if (sameTarget && changes.ses.snsConfirmedAt === undefined) {
-            ({ snsConfirmedAt } = existingAccount);
+            state.snsConfirmedAt = existingAccount.snsConfirmedAt;
           }
 
           if (sameTarget) {
-            ({
-              sesBouncePreflightConfirmedAt,
-              sesBouncePreflightMessageId,
-              sesBouncePreflightStartedAt,
-              sesBouncePreflightStatus,
-            } = existing);
+            state.sesBouncePreflightConfirmedAt =
+              existing.sesBouncePreflightConfirmedAt;
+            state.sesBouncePreflightMessageId =
+              existing.sesBouncePreflightMessageId;
+            state.sesBouncePreflightStartedAt =
+              existing.sesBouncePreflightStartedAt;
+            state.sesBouncePreflightStatus = existing.sesBouncePreflightStatus;
           }
 
           if (
             sameAccount &&
             changes.ses.productionAccessEnabled === undefined
           ) {
-            ({
-              sesEnforcementStatus,
-              sesHealthAlertedStatus,
-              sesHealthCheckedAt,
-              sesProductionAccessEnabled,
-              sesSendingEnabled,
-            } = existing);
+            state.sesEnforcementStatus = existing.sesEnforcementStatus;
+            state.sesHealthAlertedStatus = existing.sesHealthAlertedStatus;
+            state.sesHealthCheckedAt = existing.sesHealthCheckedAt;
+            state.sesProductionAccessEnabled =
+              existing.sesProductionAccessEnabled;
+            state.sesSendingEnabled = existing.sesSendingEnabled;
+          }
+
+          if (
+            sameTenant &&
+            nextTenantName !== null &&
+            changes.ses.tenantStatus === undefined
+          ) {
+            state.sesTenantStatus = existing.sesTenantStatus;
+            state.sesTenantStatusAlertedStatus =
+              existing.sesTenantStatusAlertedStatus;
+            state.sesTenantStatusCause = existing.sesTenantStatusCause;
+            state.sesTenantStatusOrigin = existing.sesTenantStatusOrigin;
+            state.sesTenantStatusUpdatedAt = existing.sesTenantStatusUpdatedAt;
           }
         }
 
@@ -821,19 +931,25 @@ export const ProviderConnectionsLive = Layer.effect(
           configurationSetName: changes.ses.configurationSetName,
           region: changes.ses.region,
           roleArn: changes.ses.roleArn,
-          snsConfirmedAt,
+          snsConfirmedAt: state.snsConfirmedAt,
+          tenantName: nextTenantName,
         }).pipe(Effect.orDie);
 
         return {
-          sesBouncePreflightConfirmedAt,
-          sesBouncePreflightMessageId,
-          sesBouncePreflightStartedAt,
-          sesBouncePreflightStatus,
-          sesEnforcementStatus,
-          sesHealthAlertedStatus,
-          sesHealthCheckedAt,
-          sesProductionAccessEnabled,
-          sesSendingEnabled,
+          sesBouncePreflightConfirmedAt: state.sesBouncePreflightConfirmedAt,
+          sesBouncePreflightMessageId: state.sesBouncePreflightMessageId,
+          sesBouncePreflightStartedAt: state.sesBouncePreflightStartedAt,
+          sesBouncePreflightStatus: state.sesBouncePreflightStatus,
+          sesEnforcementStatus: state.sesEnforcementStatus,
+          sesHealthAlertedStatus: state.sesHealthAlertedStatus,
+          sesHealthCheckedAt: state.sesHealthCheckedAt,
+          sesProductionAccessEnabled: state.sesProductionAccessEnabled,
+          sesSendingEnabled: state.sesSendingEnabled,
+          sesTenantStatus: state.sesTenantStatus,
+          sesTenantStatusAlertedStatus: state.sesTenantStatusAlertedStatus,
+          sesTenantStatusCause: state.sesTenantStatusCause,
+          sesTenantStatusOrigin: state.sesTenantStatusOrigin,
+          sesTenantStatusUpdatedAt: state.sesTenantStatusUpdatedAt,
           settings,
         };
       });
@@ -1214,6 +1330,65 @@ export const ProviderConnectionsLive = Layer.effect(
         return { entered, settings };
       });
 
+    const pauseActiveCampaignsForSesTenant = (
+      organization: OrganizationId,
+      connectionId: ProviderConnectionId,
+      tenantName: string,
+      cause: string | null
+    ) =>
+      Effect.gen(function* pauseTenantCampaigns() {
+        const trimmedCause = cause?.trim() ?? "";
+
+        const detailSuffix = trimmedCause === "" ? "" : ` (${trimmedCause})`;
+
+        const pauseDetail = `AWS SES disabled sending for tenant "${tenantName}"${detailSuffix}.`;
+
+        const { rows: pausedRows } = yield* db
+          .execute<{
+            readonly id: string;
+            readonly recipients_failed: number;
+            readonly recipients_sent: number;
+            readonly recipients_total: number;
+            readonly subject: string;
+          }>(sql`
+            with target_campaigns as (
+              select id
+              from campaigns
+              where organization_id = ${organization}
+                and provider_connection_id = ${connectionId}
+                and status = 'sending'
+                and recipients_sent + recipients_failed < recipients_total
+              order by id asc
+              for update
+            )
+            update campaigns as c
+            set status = 'paused',
+              pause_reason = 'ses-tenant-disabled',
+              pause_detail = ${pauseDetail},
+              updated_at = now()
+            from target_campaigns as tc
+            where c.id = tc.id
+            returning c.id, c.subject, c.recipients_total, c.recipients_sent, c.recipients_failed
+          `)
+          .pipe(Effect.orDie);
+
+        return pausedRows.map(
+          (paused) =>
+            ({
+              campaignId: CampaignIdSchema.make(paused.id),
+              campaignSubject: paused.subject,
+              detail: pauseDetail,
+              reason: "ses-tenant-disabled",
+              remaining: Math.max(
+                0,
+                paused.recipients_total -
+                  paused.recipients_sent -
+                  paused.recipients_failed
+              ),
+            }) satisfies AutoPausedCampaign
+        );
+      });
+
     return {
       all: Effect.gen(function* allConnections() {
         const organization = yield* currentOrganizationId;
@@ -1344,24 +1519,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   and ${providerConnections.defaultForTransactional}
               )`,
                     provider: connection.provider,
-                    sesEnforcementStatus:
-                      connection.provider === "ses"
-                        ? (connection.ses.enforcementStatus ?? null)
-                        : null,
-                    sesHealthCheckedAt:
-                      connection.provider === "ses" &&
-                      connection.ses.healthCheckedAt !== undefined &&
-                      connection.ses.healthCheckedAt !== null
-                        ? DateTime.toDateUtc(connection.ses.healthCheckedAt)
-                        : null,
-                    sesProductionAccessEnabled:
-                      connection.provider === "ses"
-                        ? (connection.ses.productionAccessEnabled ?? null)
-                        : null,
-                    sesSendingEnabled:
-                      connection.provider === "ses"
-                        ? (connection.ses.sendingEnabled ?? null)
-                        : null,
+                    ...initialSesColumnsForCreate(connection),
                     settings: yield* settingsOf(connection),
                   })
                   .returning(connectionColumns)
@@ -1714,6 +1872,145 @@ export const ProviderConnectionsLive = Layer.effect(
           )
           .pipe(Effect.orDie),
 
+      recordSesTenantStatus: (id, input) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* recordTenantStatus() {
+              const organization = yield* currentOrganizationId;
+
+              if (input.replayMessage !== undefined) {
+                const { rows: fresh } = yield* db
+                  .execute(sql`
+                    insert into sns_messages (organization_id, message_id, expires_at)
+                    values (${organization}, ${input.replayMessage.id}, ${DateTime.formatIso(input.replayMessage.expiresAt)})
+                    on conflict (organization_id, message_id) do update
+                      set expires_at = excluded.expires_at
+                      where sns_messages.expires_at <= now()
+                    returning 1
+                  `)
+                  .pipe(Effect.orDie);
+
+                if (fresh.length === 0) {
+                  return Option.none();
+                }
+              }
+
+              const [existing] = yield* db
+                .select({
+                  name: providerConnections.name,
+                  provider: providerConnections.provider,
+                  sesTenantStatus: providerConnections.sesTenantStatus,
+                  sesTenantStatusAlertedStatus:
+                    providerConnections.sesTenantStatusAlertedStatus,
+                  sesTenantStatusCause:
+                    providerConnections.sesTenantStatusCause,
+                  sesTenantStatusOrigin:
+                    providerConnections.sesTenantStatusOrigin,
+                  sesTenantStatusUpdatedAt:
+                    providerConnections.sesTenantStatusUpdatedAt,
+                  settings: providerConnections.settings,
+                })
+                .from(providerConnections)
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    eq(providerConnections.provider, "ses")
+                  )
+                )
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return Option.none();
+              }
+
+              const sesSettings = yield* decodeStoredSesAccountJson(
+                existing.settings
+              ).pipe(Effect.orDie);
+
+              if (
+                sesSettings.tenantName === null ||
+                sesSettings.tenantName !== input.tenantName
+              ) {
+                return Option.none();
+              }
+
+              if (
+                input.region !== undefined &&
+                input.region !== null &&
+                input.region !== sesSettings.region
+              ) {
+                return Option.none();
+              }
+
+              if (
+                input.updatedAt !== null &&
+                existing.sesTenantStatusUpdatedAt !== null &&
+                DateTime.isLessThan(
+                  input.updatedAt,
+                  DateTime.fromDateUnsafe(existing.sesTenantStatusUpdatedAt)
+                )
+              ) {
+                return Option.none();
+              }
+
+              const isDisabled = input.status === "DISABLED";
+
+              const shouldAlert =
+                isDisabled &&
+                existing.sesTenantStatusAlertedStatus !== "DISABLED";
+
+              const nextAlertedStatus = isDisabled ? "DISABLED" : null;
+              const statusUnchanged = existing.sesTenantStatus === input.status;
+
+              const nextUpdatedAt =
+                input.updatedAt === null
+                  ? existing.sesTenantStatusUpdatedAt
+                  : DateTime.toDateUtc(input.updatedAt);
+
+              const nextCause =
+                input.cause === null && statusUnchanged
+                  ? existing.sesTenantStatusCause
+                  : input.cause;
+
+              const nextOrigin =
+                input.origin === null && statusUnchanged
+                  ? existing.sesTenantStatusOrigin
+                  : input.origin;
+
+              yield* db
+                .update(providerConnections)
+                .set({
+                  sesTenantStatus: input.status,
+                  sesTenantStatusAlertedStatus: nextAlertedStatus,
+                  sesTenantStatusCause: nextCause,
+                  sesTenantStatusOrigin: nextOrigin,
+                  sesTenantStatusUpdatedAt: nextUpdatedAt,
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              const pausedCampaigns = isDisabled
+                ? yield* pauseActiveCampaignsForSesTenant(
+                    organization,
+                    id,
+                    sesSettings.tenantName,
+                    nextCause
+                  )
+                : [];
+
+              return Option.some({
+                connectionName: existing.name,
+                pausedCampaigns,
+                region: sesSettings.region,
+                shouldAlert,
+                tenantName: sesSettings.tenantName,
+              });
+            })
+          )
+          .pipe(Effect.orDie),
+
       touchSesHealthCheckedAt: (id, checkedAt) =>
         Effect.gen(function* touchHealthCheckedAt() {
           const organization = yield* currentOrganizationId;
@@ -1868,6 +2165,11 @@ export const ProviderConnectionsLive = Layer.effect(
                   readonly sesHealthCheckedAt: Date | null;
                   readonly sesProductionAccessEnabled: boolean | null;
                   readonly sesSendingEnabled: boolean | null;
+                  readonly sesTenantStatus: string | null;
+                  readonly sesTenantStatusAlertedStatus: string | null;
+                  readonly sesTenantStatusCause: string | null;
+                  readonly sesTenantStatusOrigin: string | null;
+                  readonly sesTenantStatusUpdatedAt: Date | null;
                 }
 
                 const clearedSesColumns: SesUpdateColumns = {
@@ -1880,6 +2182,11 @@ export const ProviderConnectionsLive = Layer.effect(
                   sesHealthCheckedAt: null,
                   sesProductionAccessEnabled: null,
                   sesSendingEnabled: null,
+                  sesTenantStatus: null,
+                  sesTenantStatusAlertedStatus: null,
+                  sesTenantStatusCause: null,
+                  sesTenantStatusOrigin: null,
+                  sesTenantStatusUpdatedAt: null,
                 };
 
                 const resolveUpdatePayload = () => {
@@ -1904,6 +2211,14 @@ export const ProviderConnectionsLive = Layer.effect(
                           sesProductionAccessEnabled:
                             preserved.sesProductionAccessEnabled,
                           sesSendingEnabled: preserved.sesSendingEnabled,
+                          sesTenantStatus: preserved.sesTenantStatus,
+                          sesTenantStatusAlertedStatus:
+                            preserved.sesTenantStatusAlertedStatus,
+                          sesTenantStatusCause: preserved.sesTenantStatusCause,
+                          sesTenantStatusOrigin:
+                            preserved.sesTenantStatusOrigin,
+                          sesTenantStatusUpdatedAt:
+                            preserved.sesTenantStatusUpdatedAt,
                         },
                         settings: preserved.settings,
                       })

@@ -63,6 +63,7 @@ import {
   isSesSandboxConnection,
   sesAccountConsoleUrl,
   sesHealthSummary,
+  sesTenantHealthySummary,
 } from "./ses-sandbox.ts";
 import {
   getTransactionalOnlySmtpPreset,
@@ -449,10 +450,14 @@ const ConnectionBadges = ({
 }) => {
   const transactionalOnly = isTransactionalOnlyCampaignConnection(connection);
 
+  const sesTenantName =
+    connection.provider === "ses" ? connection.ses.tenantName : null;
+
   if (
     !connection.defaultForCampaigns &&
     !connection.defaultForTransactional &&
-    !transactionalOnly
+    !transactionalOnly &&
+    sesTenantName === null
   ) {
     return null;
   }
@@ -472,6 +477,9 @@ const ConnectionBadges = ({
         </>
       )}
       {transactionalOnly ? <SquareChip>Transactional only</SquareChip> : null}
+      {sesTenantName === null ? null : (
+        <SquareChip>Tenant: {sesTenantName}</SquareChip>
+      )}
     </span>
   );
 };
@@ -603,6 +611,11 @@ const COLUMNS = helper.columns([
       const degradedSes =
         connection.provider === "ses" ? sesHealthSummary(connection) : null;
 
+      const healthySesTenant =
+        connection.provider === "ses" && degradedSes === null
+          ? sesTenantHealthySummary(connection)
+          : null;
+
       return (
         <span className="flex items-center gap-3 py-3.5 max-sm:py-0">
           <span
@@ -647,7 +660,7 @@ const COLUMNS = helper.columns([
             </span>
             {degradedSes === null ? null : (
               <span
-                className={`hidden items-center gap-1.5 text-sm font-medium max-xl:inline-flex ${
+                className={`hidden items-center gap-1.5 text-sm font-medium max-xl:flex ${
                   degradedSes.severity === "danger"
                     ? "text-kumo-danger"
                     : "text-(--mq-warning-text)"
@@ -655,6 +668,12 @@ const COLUMNS = helper.columns([
               >
                 <QuiltStatusBlock tone={degradedSes.severity} />
                 {degradedSes.rowLabel}
+              </span>
+            )}
+            {healthySesTenant === null ? null : (
+              <span className="flex items-center gap-1.5 text-sm text-kumo-subtle">
+                <QuiltStatusBlock tone={healthySesTenant.tone} />
+                {healthySesTenant.label}
               </span>
             )}
             <FeedbackStatus canManage={canManage} connection={connection} />

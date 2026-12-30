@@ -6,21 +6,29 @@ import type {
   OutgoingEmail,
   SesAccountHealthSnapshot,
   SesSettings,
+  SesSuppressedDestination,
+  SesSuppressedDestinationsPage,
+  SesSuppressionReason,
+  SesTenantHealthSnapshot,
 } from "@repo/core";
 import type {
   Sender,
   SesAccountInspection,
   SesCreatedIdentity,
   SesDiscoveredIdentity,
+  SesTenantStatus,
+  SesTenantStatusOrigin,
 } from "@repo/domain";
 import {
   awsRoleArnAccountId,
   DkimSelector,
   DomainName,
   SendFailed,
+  SesTenantName,
 } from "@repo/domain";
 import {
   Clock,
+  DateTime,
   Duration,
   Effect,
   Layer,
@@ -54,6 +62,28 @@ const SEND_PATH = "/v2/email/outbound-emails";
 const ACCOUNT_PATH = "/v2/email/account";
 
 const IDENTITIES_PATH = "/v2/email/email-identities";
+
+const SUPPRESSION_ADDRESSES_PATH = "/v2/email/suppression/addresses";
+
+const TENANTS_GET_PATH = "/v2/email/tenants/get";
+
+const REPUTATION_ENTITIES_PATH = "/v2/email/reputation/entities/RESOURCE";
+
+const MAX_TENANT_CAUSE_LENGTH = 500;
+
+const EPOCH_MS_THRESHOLD = 1_000_000_000_000;
+
+const isSesTenantName = Schema.is(SesTenantName);
+
+const validTenantNameOf = (raw: string | null | undefined) => {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+
+  return isSesTenantName(trimmed) ? trimmed : null;
+};
 
 const MAX_INSPECTED_IDENTITIES = 10;
 
@@ -117,6 +147,7 @@ interface SendSimpleEmailRequest {
   readonly Destination: SendEmailDestination;
   readonly FromEmailAddress: string;
   ReplyToAddresses?: readonly string[];
+  TenantName?: string;
 }
 
 interface SendRawEmailRequest {
@@ -128,6 +159,7 @@ interface SendRawEmailRequest {
   };
   readonly Destination: SendEmailDestination;
   readonly FromEmailAddress: string;
+  TenantName?: string;
 }
 
 const buildDestination = (email: OutgoingEmail) => {
@@ -146,7 +178,8 @@ const buildDestination = (email: OutgoingEmail) => {
 
 const sendSimpleEmailRequest = (
   email: OutgoingEmail,
-  configurationSetName?: string | null
+  configurationSetName?: string | null,
+  tenantName?: string | null
 ) => {
   const request: SendSimpleEmailRequest = {
     Content: {
@@ -169,6 +202,12 @@ const sendSimpleEmailRequest = (
     configurationSetName !== ""
   ) {
     request.ConfigurationSetName = configurationSetName;
+  }
+
+  const validTenant = validTenantNameOf(tenantName);
+
+  if (validTenant !== null) {
+    request.TenantName = validTenant;
   }
 
   if (email.html !== undefined) {
@@ -261,10 +300,13 @@ const buildRawMimeBase64 = (email: OutgoingEmail) =>
 
 const sendEmailRequest = (
   email: OutgoingEmail,
-  configurationSetName?: string | null
+  configurationSetName?: string | null,
+  tenantName?: string | null
 ) => {
   if (email.attachments === undefined || email.attachments.length === 0) {
-    return Effect.succeed(sendSimpleEmailRequest(email, configurationSetName));
+    return Effect.succeed(
+      sendSimpleEmailRequest(email, configurationSetName, tenantName)
+    );
   }
 
   return buildRawMimeBase64(email).pipe(
@@ -285,6 +327,12 @@ const sendEmailRequest = (
         configurationSetName !== ""
       ) {
         request.ConfigurationSetName = configurationSetName;
+      }
+
+      const validTenant = validTenantNameOf(tenantName);
+
+      if (validTenant !== null) {
+        request.TenantName = validTenant;
       }
 
       return JSON.stringify(request);
@@ -352,6 +400,89 @@ const CreatedIdentityResponse = Schema.Struct({
   ),
 });
 
+const AwsTimestamp = Schema.Union([Schema.Number, Schema.String]);
+
+const isNumber = Schema.is(Schema.Number);
+
+const parseAwsTimestamp = (raw: number | string | undefined) => {
+  if (raw === undefined) {
+    return null;
+  }
+
+  if (isNumber(raw)) {
+    if (!Number.isFinite(raw) || raw <= 0) {
+      return null;
+    }
+
+    const ms = raw < EPOCH_MS_THRESHOLD ? Math.round(raw * 1000) : raw;
+
+    return Option.getOrNull(DateTime.make(ms));
+  }
+
+  return Option.getOrNull(DateTime.make(raw));
+};
+
+const parseTenantStatus = (raw: string | undefined) => {
+  if (raw === "ENABLED" || raw === "REINSTATED" || raw === "DISABLED") {
+    return raw satisfies SesTenantStatus;
+  }
+
+  return null;
+};
+
+const sanitizeTenantCause = (raw: string | undefined) => {
+  if (raw === undefined) {
+    return null;
+  }
+
+  const cleaned = raw.replaceAll("\0", "").trim();
+
+  if (cleaned === "") {
+    return null;
+  }
+
+  return cleaned.slice(0, MAX_TENANT_CAUSE_LENGTH);
+};
+
+const SuppressedDestinationSummarySchema = Schema.Struct({
+  EmailAddress: Schema.String,
+  LastUpdateTime: Schema.optionalKey(AwsTimestamp),
+  Reason: Schema.String,
+});
+
+const ListSuppressedDestinationsResponse = Schema.Struct({
+  NextToken: Schema.optionalKey(Schema.String),
+  SuppressedDestinationSummaries: Schema.optionalKey(
+    Schema.Array(SuppressedDestinationSummarySchema)
+  ),
+});
+
+const ManagedStatusRecordSchema = Schema.Struct({
+  Cause: Schema.optionalKey(Schema.String),
+  LastUpdatedTimestamp: Schema.optionalKey(AwsTimestamp),
+  Status: Schema.optionalKey(Schema.String),
+});
+
+const GetTenantResponse = Schema.Struct({
+  Tenant: Schema.optionalKey(
+    Schema.Struct({
+      SendingStatus: Schema.optionalKey(Schema.String),
+      TenantArn: Schema.optionalKey(Schema.String),
+      TenantName: Schema.optionalKey(Schema.String),
+    })
+  ),
+});
+
+const GetReputationEntityResponse = Schema.Struct({
+  ReputationEntity: Schema.optionalKey(
+    Schema.Struct({
+      AwsSesManagedStatus: Schema.optionalKey(ManagedStatusRecordSchema),
+      CustomerManagedStatus: Schema.optionalKey(ManagedStatusRecordSchema),
+      SendingStatusAggregate: Schema.optionalKey(Schema.String),
+    })
+  ),
+});
+
 // WARNING: SES words some errors as `message` and some as `Message`; neither ever quotes the access key, so either can be shown to the member.
 const ErrorBody = Schema.Struct({
   __type: Schema.optionalKey(Schema.String),
@@ -392,6 +523,74 @@ const decodeIdentityDetailJson = Schema.decodeUnknownOption(
 const decodeCreatedIdentityJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(CreatedIdentityResponse)
 );
+
+const decodeListSuppressedDestinationsJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ListSuppressedDestinationsResponse)
+);
+
+const decodeGetTenantJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(GetTenantResponse)
+);
+
+const decodeGetReputationEntityJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(GetReputationEntityResponse)
+);
+
+const resolveTenantManagedDetails = (
+  aggregateStatus: SesTenantStatus,
+  awsManaged: typeof ManagedStatusRecordSchema.Type | undefined,
+  customerManaged: typeof ManagedStatusRecordSchema.Type | undefined
+) => {
+  const awsStatus = parseTenantStatus(awsManaged?.Status);
+  const customerStatus = parseTenantStatus(customerManaged?.Status);
+
+  if (aggregateStatus === "DISABLED") {
+    if (awsStatus === "DISABLED") {
+      return {
+        cause: sanitizeTenantCause(awsManaged?.Cause),
+        origin: "AWS_SES" as const satisfies SesTenantStatusOrigin,
+        updatedAt: parseAwsTimestamp(awsManaged?.LastUpdatedTimestamp),
+      };
+    }
+
+    if (customerStatus === "DISABLED") {
+      return {
+        cause: sanitizeTenantCause(customerManaged?.Cause),
+        origin: "CUSTOMER_MANAGED" as const satisfies SesTenantStatusOrigin,
+        updatedAt: parseAwsTimestamp(customerManaged?.LastUpdatedTimestamp),
+      };
+    }
+  }
+
+  const awsTime = parseAwsTimestamp(awsManaged?.LastUpdatedTimestamp);
+  const customerTime = parseAwsTimestamp(customerManaged?.LastUpdatedTimestamp);
+
+  if (
+    awsTime !== null &&
+    (customerTime === null ||
+      DateTime.toEpochMillis(awsTime) >= DateTime.toEpochMillis(customerTime))
+  ) {
+    return {
+      cause: sanitizeTenantCause(awsManaged?.Cause),
+      origin: "AWS_SES" as const satisfies SesTenantStatusOrigin,
+      updatedAt: awsTime,
+    };
+  }
+
+  if (customerTime !== null) {
+    return {
+      cause: sanitizeTenantCause(customerManaged?.Cause),
+      origin: "CUSTOMER_MANAGED" as const satisfies SesTenantStatusOrigin,
+      updatedAt: customerTime,
+    };
+  }
+
+  return {
+    cause: null,
+    origin: null,
+    updatedAt: null,
+  };
+};
 
 const decodeDkimSelector = Schema.decodeUnknownOption(DkimSelector);
 
@@ -577,6 +776,9 @@ const encodeRfc3986 = (value: string) =>
     (ch) => `%${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}`
   );
 
+const encodeRfc3986Component = (value: string) =>
+  encodeRfc3986(encodeURIComponent(value));
+
 const sha256Hex = (data: string) =>
   data.length === 0
     ? EMPTY_SHA256_HEX
@@ -651,7 +853,7 @@ const signAwsV4Request = (
     readonly body?: string | undefined;
     readonly datetime?: string | undefined;
     readonly headers?: Readonly<Record<string, string>> | undefined;
-    readonly method: "GET" | "POST" | "PUT";
+    readonly method: "DELETE" | "GET" | "POST" | "PUT";
     readonly region: string;
     readonly secretAccessKey: string;
     readonly service: "ses" | "sts";
@@ -1148,7 +1350,7 @@ export const sesProviderLayer = Layer.effect(
 
     const request = (
       settings: SesSettings,
-      method: "GET" | "POST" | "PUT",
+      method: "DELETE" | "GET" | "POST" | "PUT",
       path: string,
       json?: string
     ) =>
@@ -1216,7 +1418,7 @@ export const sesProviderLayer = Layer.effect(
         const response = yield* request(
           settings,
           "GET",
-          `${IDENTITIES_PATH}/${encodeURIComponent(name)}`
+          `${IDENTITIES_PATH}/${encodeRfc3986Component(name)}`
         ).pipe(
           Effect.timeout(REQUEST_TIMEOUT),
           Effect.orElseSucceed(() => null)
@@ -1346,7 +1548,7 @@ export const sesProviderLayer = Layer.effect(
             const mailFromResponse = yield* request(
               settings,
               "PUT",
-              `${IDENTITIES_PATH}/${encodeURIComponent(domain)}/mail-from`,
+              `${IDENTITIES_PATH}/${encodeRfc3986Component(domain)}/mail-from`,
               JSON.stringify({
                 BehaviorOnMxFailure: "USE_DEFAULT_VALUE",
                 MailFromDomain: candidate,
@@ -1370,6 +1572,49 @@ export const sesProviderLayer = Layer.effect(
             domain,
             returnPath,
           } satisfies typeof SesCreatedIdentity.Type;
+        }).pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
+        ),
+
+      deleteSuppressedDestination: (settings, emailAddress) =>
+        Effect.gen(function* deleteSuppression() {
+          const validTenant = validTenantNameOf(settings.account.tenantName);
+
+          const query =
+            validTenant === null
+              ? ""
+              : `?TenantName=${encodeRfc3986Component(validTenant)}`;
+
+          const response = yield* request(
+            settings,
+            "DELETE",
+            `${SUPPRESSION_ADDRESSES_PATH}/${encodeRfc3986Component(emailAddress)}${query}`
+          ).pipe(
+            Effect.catchTag("HttpClientError", (error) =>
+              Effect.fail(toSendFailedOnly(unanswered("SES", error)))
+            )
+          );
+
+          if (response.status >= 200 && response.status < 300) {
+            yield* drainResponse(response);
+
+            return;
+          }
+
+          if (response.status === 404) {
+            yield* drainResponse(response);
+
+            return;
+          }
+
+          return yield* refusal(response, () => evictRoleCache(settings)).pipe(
+            Effect.map(toSendFailedOnly),
+            Effect.flatMap(Effect.fail)
+          );
         }).pipe(
           Effect.catchTag("SendDeferred", (deferred) =>
             Effect.fail(deferred.failed)
@@ -1486,6 +1731,82 @@ export const sesProviderLayer = Layer.effect(
           Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
         ),
 
+      listSuppressedDestinations: (settings, input) =>
+        Effect.gen(function* listSuppressions() {
+          const params = new URLSearchParams();
+          const validTenant = validTenantNameOf(settings.account.tenantName);
+
+          if (validTenant !== null) {
+            params.set("TenantName", validTenant);
+          }
+
+          if (input?.nextToken !== undefined && input.nextToken !== "") {
+            params.set("NextToken", input.nextToken);
+          }
+
+          if (input?.pageSize !== undefined && input.pageSize > 0) {
+            params.set("PageSize", String(input.pageSize));
+          }
+
+          const queryString = params.toString();
+
+          const path =
+            queryString === ""
+              ? SUPPRESSION_ADDRESSES_PATH
+              : `${SUPPRESSION_ADDRESSES_PATH}?${queryString}`;
+
+          const response = yield* request(settings, "GET", path).pipe(
+            Effect.catchTag("HttpClientError", (error) =>
+              Effect.fail(toSendFailedOnly(unanswered("SES", error)))
+            )
+          );
+
+          if (response.status < 200 || response.status > 299) {
+            return yield* refusal(response, () =>
+              evictRoleCache(settings)
+            ).pipe(Effect.map(toSendFailedOnly), Effect.flatMap(Effect.fail));
+          }
+
+          const decoded = yield* decodeBoundedJson(
+            response,
+            decodeListSuppressedDestinationsJson,
+            SES_LIST_MAX_RESPONSE_BYTES
+          ).pipe(
+            Effect.mapError(
+              () =>
+                new SendFailed({
+                  detail:
+                    "SES answered with a suppression list response we couldn't read.",
+                  reason: "failed",
+                })
+            )
+          );
+
+          const destinations: SesSuppressedDestination[] = [];
+
+          for (const entry of decoded.SuppressedDestinationSummaries ?? []) {
+            const reason: SesSuppressionReason =
+              entry.Reason === "COMPLAINT" ? "COMPLAINT" : "BOUNCE";
+
+            destinations.push({
+              emailAddress: entry.EmailAddress,
+              lastUpdateTime: parseAwsTimestamp(entry.LastUpdateTime),
+              reason,
+            });
+          }
+
+          return {
+            destinations,
+            nextToken: decoded.NextToken ?? null,
+          } satisfies SesSuppressedDestinationsPage;
+        }).pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
+        ),
+
       maxSendRate: (settings) =>
         Effect.gen(function* readMaxSendRate() {
           const cacheKey = maxSendRateCacheKey(settings);
@@ -1566,11 +1887,57 @@ export const sesProviderLayer = Layer.effect(
           Effect.orElseSucceed(() => Option.none<boolean>())
         ),
 
+      putSuppressedDestination: (settings, input) =>
+        Effect.gen(function* putSuppression() {
+          const validTenant = validTenantNameOf(settings.account.tenantName);
+
+          const body =
+            validTenant === null
+              ? {
+                  EmailAddress: input.emailAddress,
+                  Reason: input.reason,
+                }
+              : {
+                  EmailAddress: input.emailAddress,
+                  Reason: input.reason,
+                  TenantName: validTenant,
+                };
+
+          const response = yield* request(
+            settings,
+            "PUT",
+            SUPPRESSION_ADDRESSES_PATH,
+            JSON.stringify(body)
+          ).pipe(
+            Effect.catchTag("HttpClientError", (error) =>
+              Effect.fail(toSendFailedOnly(unanswered("SES", error)))
+            )
+          );
+
+          if (response.status >= 200 && response.status < 300) {
+            yield* drainResponse(response);
+
+            return;
+          }
+
+          return yield* refusal(response, () => evictRoleCache(settings)).pipe(
+            Effect.map(toSendFailedOnly),
+            Effect.flatMap(Effect.fail)
+          );
+        }).pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
+        ),
+
       send: (settings, email) =>
         Effect.gen(function* send() {
           const requestBody = yield* sendEmailRequest(
             email,
-            settings.account.configurationSetName
+            settings.account.configurationSetName,
+            settings.account.tenantName
           );
 
           const response = yield* request(
@@ -1604,6 +1971,103 @@ export const sesProviderLayer = Layer.effect(
         }).pipe(
           Effect.timeout(REQUEST_TIMEOUT),
           Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
+        ),
+
+      tenantHealth: (settings) =>
+        Effect.gen(function* readTenantHealth() {
+          const validTenant = validTenantNameOf(settings.account.tenantName);
+
+          if (validTenant === null) {
+            return Option.none<SesTenantHealthSnapshot>();
+          }
+
+          const tenantResponse = yield* request(
+            settings,
+            "POST",
+            TENANTS_GET_PATH,
+            JSON.stringify({ TenantName: validTenant })
+          ).pipe(Effect.orElseSucceed(() => null));
+
+          if (tenantResponse === null) {
+            return Option.none<SesTenantHealthSnapshot>();
+          }
+
+          if (tenantResponse.status < 200 || tenantResponse.status > 299) {
+            yield* drainResponse(tenantResponse);
+
+            return Option.none<SesTenantHealthSnapshot>();
+          }
+
+          const tenantParsed = yield* decodeBoundedJsonOption(
+            tenantResponse,
+            decodeGetTenantJson
+          );
+
+          if (Option.isNone(tenantParsed)) {
+            return Option.none<SesTenantHealthSnapshot>();
+          }
+
+          const tenant = tenantParsed.value.Tenant;
+          const tenantArn = tenant?.TenantArn?.trim() ?? "";
+          const fallbackStatus = parseTenantStatus(tenant?.SendingStatus);
+
+          if (tenantArn !== "") {
+            const repResponse = yield* request(
+              settings,
+              "GET",
+              `${REPUTATION_ENTITIES_PATH}/${encodeRfc3986Component(tenantArn)}`
+            ).pipe(Effect.orElseSucceed(() => null));
+
+            if (repResponse !== null) {
+              if (repResponse.status >= 200 && repResponse.status < 300) {
+                const repParsed = yield* decodeBoundedJsonOption(
+                  repResponse,
+                  decodeGetReputationEntityJson
+                );
+
+                if (Option.isSome(repParsed)) {
+                  const entity = repParsed.value.ReputationEntity;
+
+                  const aggregateStatus = parseTenantStatus(
+                    entity?.SendingStatusAggregate
+                  );
+
+                  if (aggregateStatus !== null) {
+                    const details = resolveTenantManagedDetails(
+                      aggregateStatus,
+                      entity?.AwsSesManagedStatus,
+                      entity?.CustomerManagedStatus
+                    );
+
+                    return Option.some({
+                      cause: details.cause,
+                      origin: details.origin,
+                      status: aggregateStatus,
+                      tenantName: validTenant,
+                      updatedAt: details.updatedAt,
+                    } satisfies SesTenantHealthSnapshot);
+                  }
+                }
+              } else {
+                yield* drainResponse(repResponse);
+              }
+            }
+          }
+
+          if (fallbackStatus !== null) {
+            return Option.some({
+              cause: null,
+              origin: null,
+              status: fallbackStatus,
+              tenantName: validTenant,
+              updatedAt: null,
+            } satisfies SesTenantHealthSnapshot);
+          }
+
+          return Option.none<SesTenantHealthSnapshot>();
+        }).pipe(
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.orElseSucceed(() => Option.none<SesTenantHealthSnapshot>())
         ),
     };
   })

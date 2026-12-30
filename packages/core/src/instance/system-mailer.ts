@@ -11,6 +11,7 @@ import {
   securityAlertEmailContent,
   SendFailed,
   sesHealthAlertEmailContent,
+  sesTenantDisabledEmailContent,
   systemMailerTestEmailContent,
   TEST_EMAIL_LIMIT,
   TestEmailSent,
@@ -24,6 +25,7 @@ import type {
   ReadOnlyReminderDay,
   Role,
   SesEnforcementStatus,
+  SesTenantStatusOrigin,
   UsageAlertThreshold,
 } from "@repo/domain";
 import type { DateTime } from "effect";
@@ -398,6 +400,40 @@ export const sendSesHealthAlertEmail = (input: {
       providersUrl,
       region: input.region,
       sendingEnabled: input.sendingEnabled,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends an Amazon SES tenant disabled alert to an Organization owner via the
+ * System Mailer when a configured tenant's `SendingStatusAggregate` becomes
+ * `DISABLED`.
+ */
+export const sendSesTenantDisabledEmail = (input: {
+  readonly cause: string | null;
+  readonly connectionName: string;
+  readonly organizationName: string;
+  readonly origin: SesTenantStatusOrigin | null;
+  readonly region: string;
+  readonly tenantName: string;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendSesTenantDisabled() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const providersUrl = appOrigin === null ? null : `${appOrigin}/providers`;
+
+    const rendered = sesTenantDisabledEmailContent({
+      appOrigin,
+      cause: input.cause,
+      connectionName: input.connectionName,
+      organizationName: input.organizationName,
+      origin: input.origin,
+      providersUrl,
+      region: input.region,
+      tenantName: input.tenantName,
     });
 
     yield* mailer.send({ ...rendered, to: input.to });

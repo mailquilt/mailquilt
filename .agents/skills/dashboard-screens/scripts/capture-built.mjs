@@ -280,6 +280,11 @@ export const createDefaultCaptureFixtures = ({
         roleArn: null,
         sendingEnabled: true,
         snsConfirmedAt: nowIso,
+        tenantName: "fernhill-coffee",
+        tenantStatus: "ENABLED",
+        tenantStatusCause: null,
+        tenantStatusOrigin: "AWS_SES",
+        tenantStatusUpdatedAt: nowIso,
       },
     },
     {

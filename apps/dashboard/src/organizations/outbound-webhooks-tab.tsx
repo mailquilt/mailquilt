@@ -2001,23 +2001,32 @@ const ResumeAutoPausedCampaignDialog = ({
   readonly open: boolean;
 }) => {
   const formId = useId();
+  const isSesTenantPause = job?.pauseReason === "ses-tenant-disabled";
+
+  let description = "";
+
+  if (job !== null) {
+    description = isSesTenantPause
+      ? `“${job.title}” was automatically paused because Amazon SES disabled sending for the provider connection’s tenant. Confirm that the tenant is enabled or reinstated in AWS SES before resuming.`
+      : `“${job.title}” was automatically paused by Mailquilt’s deliverability guardrail. Confirm that you have inspected the bounce or complaint spike before resuming.`;
+  }
 
   return (
     <ActionDialog
-      actionLabel="Resume anyway"
+      actionLabel={isSesTenantPause ? "Resume sending" : "Resume anyway"}
       busy={busy}
-      description={
-        job
-          ? `“${job.title}” was automatically paused by Mailquilt’s deliverability guardrail. Confirm that you have inspected the bounce or complaint spike before resuming.`
-          : ""
-      }
+      description={description}
       destructive
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Resume auto-paused campaign?"
+      title={
+        isSesTenantPause
+          ? "Resume after SES tenant pause?"
+          : "Resume auto-paused campaign?"
+      }
     >
       <form
         className="flex flex-col gap-3"
@@ -2036,7 +2045,11 @@ const ResumeAutoPausedCampaignDialog = ({
           <Banner
             description={job.detail}
             icon={<WarningIcon />}
-            title="Deliverability guardrail override"
+            title={
+              isSesTenantPause
+                ? "SES tenant sending paused"
+                : "Deliverability guardrail override"
+            }
             variant="alert"
           />
         ) : null}

@@ -663,6 +663,7 @@ const JSONB_COLUMN_REGISTRY = {
         region: "us-east-1",
         roleArn: null,
         snsConfirmedAt: TIMESTAMP,
+        tenantName: "client-acme",
       };
 
       const encodedSes = yield* roundTripViaJson(
@@ -686,6 +687,7 @@ const JSONB_COLUMN_REGISTRY = {
         region: "eu-west-1",
         roleArn: null,
         snsConfirmedAt: null,
+        tenantName: null,
       });
 
       yield* roundTripViaJson(

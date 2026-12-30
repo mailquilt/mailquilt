@@ -1340,7 +1340,10 @@ const queueFor = (
     return Effect.succeed(AUTOMATION_QUEUE);
   }
 
-  if (message._tag === "ProcessProviderFeedback") {
+  if (
+    message._tag === "ProcessProviderFeedback" ||
+    message._tag === "SyncSesTenantSuppressions"
+  ) {
     return Effect.succeed(WEBHOOK_FEEDBACK_QUEUE);
   }
 

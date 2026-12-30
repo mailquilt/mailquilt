@@ -1291,6 +1291,13 @@ export const providerConnections = pgTable(
       withTimezone: true,
     }),
     sesHealthAlertedStatus: text("ses_health_alerted_status"),
+    sesTenantStatus: text("ses_tenant_status"),
+    sesTenantStatusOrigin: text("ses_tenant_status_origin"),
+    sesTenantStatusCause: text("ses_tenant_status_cause"),
+    sesTenantStatusUpdatedAt: timestamp("ses_tenant_status_updated_at", {
+      withTimezone: true,
+    }),
+    sesTenantStatusAlertedStatus: text("ses_tenant_status_alerted_status"),
     sesBouncePreflightStatus: text("ses_bounce_preflight_status"),
     sesBouncePreflightMessageId: text("ses_bounce_preflight_message_id"),
     sesBouncePreflightStartedAt: timestamp("ses_bounce_preflight_started_at", {
@@ -1342,6 +1349,22 @@ export const providerConnections = pgTable(
     check(
       "provider_connections_ses_health_provider_check",
       sql`${table.provider} = 'ses' or (${table.sesSendingEnabled} is null and ${table.sesHealthCheckedAt} is null)`
+    ),
+    check(
+      "provider_connections_ses_tenant_status_check",
+      sql`${table.sesTenantStatus} is null or (${table.provider} = 'ses' and ${table.sesTenantStatus} in ('ENABLED', 'REINSTATED', 'DISABLED'))`
+    ),
+    check(
+      "provider_connections_ses_tenant_status_origin_check",
+      sql`${table.sesTenantStatusOrigin} is null or (${table.provider} = 'ses' and ${table.sesTenantStatusOrigin} in ('CUSTOMER_MANAGED', 'AWS_SES'))`
+    ),
+    check(
+      "provider_connections_ses_tenant_status_alerted_check",
+      sql`${table.sesTenantStatusAlertedStatus} is null or (${table.provider} = 'ses' and ${table.sesTenantStatusAlertedStatus} in ('DISABLED'))`
+    ),
+    check(
+      "provider_connections_ses_tenant_provider_check",
+      sql`${table.provider} = 'ses' or (${table.sesTenantStatusCause} is null and ${table.sesTenantStatusUpdatedAt} is null)`
     ),
     check(
       "provider_connections_ses_bounce_preflight_status_check",
@@ -1671,11 +1694,11 @@ export const campaigns = pgTable(
     ),
     check(
       "campaigns_pause_reason_check",
-      sql`${table.pauseReason} is null or ${table.pauseReason} in ('manual', 'complaint-rate', 'hard-bounce-rate', 'sample-failed')`
+      sql`${table.pauseReason} is null or ${table.pauseReason} in ('manual', 'complaint-rate', 'hard-bounce-rate', 'sample-failed', 'ses-tenant-disabled')`
     ),
     check(
       "campaigns_pause_detail_pair_check",
-      sql`coalesce(${table.pauseReason} in ('complaint-rate', 'hard-bounce-rate', 'sample-failed'), false) = (${table.pauseDetail} is not null) and (${table.pauseDetail} is null or btrim(${table.pauseDetail}) <> '')`
+      sql`coalesce(${table.pauseReason} in ('complaint-rate', 'hard-bounce-rate', 'sample-failed', 'ses-tenant-disabled'), false) = (${table.pauseDetail} is not null) and (${table.pauseDetail} is null or btrim(${table.pauseDetail}) <> '')`
     ),
     check(
       "campaigns_sample_size_check",

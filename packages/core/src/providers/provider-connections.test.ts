@@ -132,6 +132,12 @@ const makeCorePorts = (
                 connection.ses.productionAccessEnabled ?? null,
               sendingEnabled: connection.ses.sendingEnabled ?? null,
               snsConfirmedAt: connection.ses.snsConfirmedAt ?? null,
+              tenantName: connection.ses.tenantName ?? null,
+              tenantStatus: connection.ses.tenantStatus ?? null,
+              tenantStatusCause: connection.ses.tenantStatusCause ?? null,
+              tenantStatusOrigin: connection.ses.tenantStatusOrigin ?? null,
+              tenantStatusUpdatedAt:
+                connection.ses.tenantStatusUpdatedAt ?? null,
             },
           });
         }),

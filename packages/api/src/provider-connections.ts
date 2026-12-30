@@ -71,12 +71,14 @@ const normalizeSesAccount = (
         readonly configurationSetName?: string | null;
         readonly region: string;
         readonly roleArn?: null;
+        readonly tenantName?: string | null;
       }
     | {
         readonly authMode: "iam-role";
         readonly configurationSetName?: string | null;
         readonly region: string;
         readonly roleArn: string;
+        readonly tenantName?: string | null;
       }
 ) =>
   ({
@@ -84,6 +86,7 @@ const normalizeSesAccount = (
     configurationSetName: ses.configurationSetName ?? null,
     region: ses.region,
     roleArn: ses.authMode === "iam-role" ? ses.roleArn : null,
+    tenantName: ses.tenantName ?? null,
   }) satisfies SesAccountInput;
 
 /** An Organization's Provider Connections, for its members (ADR 0007). */

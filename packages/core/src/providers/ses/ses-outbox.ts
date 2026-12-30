@@ -8,13 +8,27 @@ import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 import type { OutgoingEmail } from "../provider-port.ts";
 import type { SendDeferred } from "../send-errors.ts";
 import { SesProvider } from "./ses-provider.ts";
-import type { SesAccountHealthSnapshot, SesSettings } from "./ses-provider.ts";
+import type {
+  SesAccountHealthSnapshot,
+  SesSettings,
+  SesSuppressedDestinationsPage,
+  SesSuppressionReason,
+  SesTenantHealthSnapshot,
+} from "./ses-provider.ts";
 
 /** One email the recording SES Provider was asked to send, with the settings it was given, and when by the `Clock`. */
 export interface RecordedSesSend {
   readonly settings: SesSettings;
   readonly email: OutgoingEmail;
   readonly at: DateTime.Utc;
+}
+
+/** One per-tenant suppression mutation recorded by `RecordingSesProviderLive`. */
+export interface RecordedSesSuppressionOp {
+  readonly emailAddress: string;
+  readonly op: "delete" | "put";
+  readonly reason?: SesSuppressionReason;
+  readonly tenantName: string | null;
 }
 
 /** Until a test sets another, the sending limit the recording SES account reads as, in emails a second. */
@@ -40,12 +54,17 @@ export class SesOutbox extends Context.Service<
   SesOutbox,
   {
     readonly sent: Effect.Effect<readonly RecordedSesSend[]>;
+    readonly suppressionOps: Effect.Effect<readonly RecordedSesSuppressionOp[]>;
     readonly failNextSend: (
       error: SendFailed | SendDeferred
     ) => Effect.Effect<void>;
     readonly failNextInspect: (error: SendFailed) => Effect.Effect<void>;
+    readonly failNextSuppressionOp: (error: SendFailed) => Effect.Effect<void>;
     readonly setAccountHealth: (
       health: Option.Option<SesAccountHealthSnapshot> | null
+    ) => Effect.Effect<void>;
+    readonly setTenantHealth: (
+      health: Option.Option<SesTenantHealthSnapshot>
     ) => Effect.Effect<void>;
     readonly setInspection: (
       inspection: typeof SesAccountInspection.Type
@@ -65,6 +84,7 @@ export class SesOutbox extends Context.Service<
 export const RecordingSesProviderLive = Layer.effectContext(
   Effect.gen(function* recordingSesProvider() {
     const sent: RecordedSesSend[] = [];
+    const suppressionOps: RecordedSesSuppressionOp[] = [];
 
     const nextFailure = yield* Ref.make(
       Option.none<SendFailed | SendDeferred>()
@@ -72,12 +92,18 @@ export const RecordingSesProviderLive = Layer.effectContext(
 
     const nextInspectFailure = yield* Ref.make(Option.none<SendFailed>());
 
+    const nextSuppressionFailure = yield* Ref.make(Option.none<SendFailed>());
+
     const inspection = yield* Ref.make<typeof SesAccountInspection.Type>(
       DEFAULT_SES_INSPECTION
     );
 
     const accountHealthOverride =
       yield* Ref.make<Option.Option<SesAccountHealthSnapshot> | null>(null);
+
+    const tenantHealthOverride = yield* Ref.make<
+      Option.Option<SesTenantHealthSnapshot>
+    >(Option.none());
 
     const maxSendRate = yield* Ref.make(
       Option.some(RECORDING_SES_MAX_SEND_RATE)
@@ -109,6 +135,23 @@ export const RecordingSesProviderLive = Layer.effectContext(
               ? null
               : `${mailFromSubdomain}.${domain}`,
         } satisfies typeof SesCreatedIdentity.Type),
+      deleteSuppressedDestination: (settings, emailAddress) =>
+        Effect.gen(function* recordDeleteSuppression() {
+          const failure = yield* Ref.getAndSet(
+            nextSuppressionFailure,
+            Option.none()
+          );
+
+          if (Option.isSome(failure)) {
+            return yield* failure.value;
+          }
+
+          suppressionOps.push({
+            emailAddress,
+            op: "delete",
+            tenantName: settings.account.tenantName ?? null,
+          });
+        }),
       inspect: () =>
         Effect.gen(function* inspectSes() {
           const failure = yield* Ref.getAndSet(
@@ -122,11 +165,34 @@ export const RecordingSesProviderLive = Layer.effectContext(
 
           return yield* Ref.get(inspection);
         }),
+      listSuppressedDestinations: () =>
+        Effect.succeed({
+          destinations: [],
+          nextToken: null,
+        } satisfies SesSuppressedDestinationsPage),
       maxSendRate: () => Ref.get(maxSendRate),
       productionAccessEnabled: () =>
         Ref.get(inspection).pipe(
           Effect.map((value) => Option.some(value.productionAccessEnabled))
         ),
+      putSuppressedDestination: (settings, input) =>
+        Effect.gen(function* recordPutSuppression() {
+          const failure = yield* Ref.getAndSet(
+            nextSuppressionFailure,
+            Option.none()
+          );
+
+          if (Option.isSome(failure)) {
+            return yield* failure.value;
+          }
+
+          suppressionOps.push({
+            emailAddress: input.emailAddress,
+            op: "put",
+            reason: input.reason,
+            tenantName: settings.account.tenantName ?? null,
+          });
+        }),
       send: (settings, email) =>
         Effect.gen(function* send() {
           const failure = yield* Ref.getAndSet(nextFailure, Option.none());
@@ -140,15 +206,20 @@ export const RecordingSesProviderLive = Layer.effectContext(
 
           return { messageId: `ses-${count}` };
         }),
+      tenantHealth: () => Ref.get(tenantHealthOverride),
     }).pipe(
       Context.add(SesOutbox, {
         failNextInspect: (error) =>
           Ref.set(nextInspectFailure, Option.some(error)),
         failNextSend: (error) => Ref.set(nextFailure, Option.some(error)),
+        failNextSuppressionOp: (error) =>
+          Ref.set(nextSuppressionFailure, Option.some(error)),
         sent: Effect.sync(() => [...sent]),
         setAccountHealth: (value) => Ref.set(accountHealthOverride, value),
         setInspection: (value) => Ref.set(inspection, value),
         setMaxSendRate: (perSecond) => Ref.set(maxSendRate, perSecond),
+        setTenantHealth: (value) => Ref.set(tenantHealthOverride, value),
+        suppressionOps: Effect.sync(() => [...suppressionOps]),
       })
     );
   })

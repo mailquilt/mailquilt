@@ -99,12 +99,17 @@ export const SuppressionsLive = Layer.effect(
               }))
             )
             .onConflictDoNothing()
-            .returning({ id: suppressions.id });
+            .returning({ email: suppressions.email });
 
-          return yield* decodeAdded({
+          const result = yield* decodeAdded({
             added: added.length,
             alreadySuppressed: addresses.length - added.length,
           });
+
+          return {
+            addedEmails: added.map((row) => row.email),
+            result,
+          };
         }).pipe(Effect.orDie),
 
       exportBatch: (filter, after, limit) =>
@@ -197,6 +202,36 @@ export const SuppressionsLive = Layer.effect(
 
           if (removed.length > 0) {
             return;
+          }
+
+          const [kept] = yield* db
+            .select({ id: suppressions.id })
+            .from(suppressions)
+            .where(inOrganization(organization, id))
+            .pipe(Effect.orDie);
+
+          return yield* kept === undefined
+            ? new SuppressionNotFound()
+            : new SuppressionNotRemovable();
+        }),
+
+      removeReturningEmail: (id) =>
+        Effect.gen(function* removeSuppressionReturningEmail() {
+          const organization = yield* currentOrganizationId;
+
+          const [removed] = yield* db
+            .delete(suppressions)
+            .where(
+              and(
+                inOrganization(organization, id),
+                eq(suppressions.reason, "manual")
+              )
+            )
+            .returning({ email: suppressions.email, id: suppressions.id })
+            .pipe(Effect.orDie);
+
+          if (removed !== undefined) {
+            return removed.email;
           }
 
           const [kept] = yield* db

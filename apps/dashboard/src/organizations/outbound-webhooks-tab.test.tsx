@@ -253,6 +253,78 @@ describe(OutboundWebhooksTab, () => {
     });
   });
 
+  it("shows SES tenant reinstatement copy when resuming a campaign paused by ses-tenant-disabled", async () => {
+    const retriedPayloads: { id: string; kind: string }[] = [];
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(WEBHOOKS_URL, () => HttpResponse.json([])),
+      http.get(FAILED_JOBS_URL, () =>
+        HttpResponse.json({
+          jobs: [
+            {
+              detail:
+                'AWS SES disabled sending for tenant "client-acme" (Bounce rate exceeded limit).',
+              id: "cmp_01h455vb4pex5vsknk084sn02z",
+              kind: "campaign",
+              nonRetryableReason: null,
+              occurredAt: NOW_ISO,
+              pauseReason: "ses-tenant-disabled",
+              retryable: true,
+              status: "paused",
+              title: "January tenant digest",
+            },
+          ],
+        })
+      ),
+      http.post(RETRY_JOB_URL, async ({ request }) => {
+        const parsed = Schema.decodeUnknownSync(RetryFailedJobInput)(
+          await request.json()
+        );
+
+        retriedPayloads.push(parsed);
+
+        return HttpResponse.json({
+          id: parsed.id,
+          kind: parsed.kind,
+          replayedId: null,
+          status: "sending",
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <OutboundWebhooksTab initialView="failed-jobs" organization={ADMIN_ORG} />
+    );
+
+    await expect(
+      screen.findByText("January tenant digest")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+
+    await expect(
+      screen.findByText("Resume after SES tenant pause?")
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("SES tenant sending paused")).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Confirm that the tenant is enabled or reinstated in AWS SES before resuming/u
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume sending" }));
+
+    await waitFor(() => {
+      expect(retriedPayloads).toStrictEqual([
+        {
+          id: "cmp_01h455vb4pex5vsknk084sn02z",
+          kind: "campaign",
+        },
+      ]);
+    });
+  });
+
   it("renders failed jobs with 1-click Retry and disables redacted transactional jobs", async () => {
     let retriedPayload: { id: string; kind: string } | null = null;
 

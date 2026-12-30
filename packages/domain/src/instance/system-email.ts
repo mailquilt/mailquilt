@@ -14,7 +14,10 @@ import {
 import type { AutoPauseReason } from "../campaigns/campaign-guardrails.ts";
 import { INVITATION_LIFETIME_DAYS } from "../organizations/invitation.ts";
 import type { Role } from "../organizations/organization.ts";
-import type { SesEnforcementStatus } from "../providers/provider-connection.ts";
+import type {
+  SesEnforcementStatus,
+  SesTenantStatusOrigin,
+} from "../providers/provider-connection.ts";
 import { escapeHtml } from "../shared/html-scan.ts";
 
 /**
@@ -63,6 +66,12 @@ export const sesHealthAlertEmailSubject = (
   connectionName: string
 ) =>
   `Action required: Amazon SES issue on ${connectionName} in ${organizationName}`;
+
+const sesTenantDisabledEmailSubject = (
+  organizationName: string,
+  tenantName: string
+) =>
+  `Action required: Amazon SES tenant ${tenantName} disabled in ${organizationName}`;
 
 /** The subject of a payment-failure grace alert sent to a Billing Account's owners. */
 export const BILLING_PAYMENT_FAILED_EMAIL_SUBJECT =
@@ -771,6 +780,10 @@ const autoPauseReasonLabel = (reason: AutoPauseReason) => {
     return "Hard-bounce rate exceeded 2.0%";
   }
 
+  if (reason === "ses-tenant-disabled") {
+    return "AWS SES tenant sending disabled";
+  }
+
   return "5% sample check exceeded deliverability limits";
 };
 
@@ -978,6 +991,111 @@ export const sesHealthAlertEmailContent = (input: {
       headingMuted: input.organizationName,
       note: guidance,
       preheader: `${input.connectionName} (${input.region}): ${statusLabel}.`,
+      section: {
+        kind: "details",
+        rows,
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+const sesTenantOriginLabel = (origin: SesTenantStatusOrigin | null) => {
+  if (origin === "AWS_SES") {
+    return "AWS SES automated enforcement";
+  }
+
+  if (origin === "CUSTOMER_MANAGED") {
+    return "Customer-managed status";
+  }
+
+  return "Amazon SES";
+};
+
+/**
+ * Renders the HTML and plain-text parts of an Amazon SES tenant disabled alert
+ * email sent to an Organization's owners when a configured SES tenant's
+ * `SendingStatusAggregate` transitions to `DISABLED`.
+ */
+export const sesTenantDisabledEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly cause: string | null;
+  readonly connectionName: string;
+  readonly organizationName: string;
+  readonly origin: SesTenantStatusOrigin | null;
+  readonly providersUrl?: string | null | undefined;
+  readonly region: string;
+  readonly tenantName: string;
+}) => {
+  const subject = sesTenantDisabledEmailSubject(
+    input.organizationName,
+    input.tenantName
+  );
+
+  const originLabel = sesTenantOriginLabel(input.origin);
+
+  const guidance =
+    "Active campaigns using this provider connection have been paused automatically. Open the AWS SES console to inspect the tenant's reputation status and reinstate sending before resuming campaigns.";
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Connection", value: input.connectionName },
+    { emphasis: true, label: "SES tenant", value: input.tenantName },
+    { label: "AWS Region", value: input.region },
+    { label: "Origin", value: originLabel },
+  ];
+
+  if (input.cause !== null && input.cause.trim() !== "") {
+    rows.push({ label: "Cause", value: input.cause.trim() });
+  }
+
+  const trimmedUrl = input.providersUrl?.trim() ?? "";
+
+  const safeProvidersHref =
+    trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+
+  const textLines = [
+    `Amazon SES tenant disabled — ${input.organizationName}`,
+    "",
+    `Amazon SES disabled sending for tenant "${input.tenantName}" on "${input.connectionName}" (${input.region}) in ${input.organizationName}:`,
+    "",
+    `Connection: ${input.connectionName}`,
+    `SES tenant: ${input.tenantName}`,
+    `AWS Region: ${input.region}`,
+    `Origin: ${originLabel}`,
+  ];
+
+  if (input.cause !== null && input.cause.trim() !== "") {
+    textLines.push(`Cause: ${input.cause.trim()}`);
+  }
+
+  textLines.push("", guidance);
+
+  if (safeProvidersHref !== null) {
+    textLines.push("", "Open Providers in Mailquilt:", "", safeProvidersHref);
+  }
+
+  const bodyHtml = escapeHtml(
+    `Amazon SES disabled sending for tenant ${input.tenantName} on ${input.connectionName} (${input.region}) in ${input.organizationName}.`
+  );
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      followUpSection:
+        safeProvidersHref === null
+          ? undefined
+          : {
+              buttonLabel: "Review provider connection",
+              kind: "action",
+              url: safeProvidersHref,
+            },
+      heading: "SES tenant disabled",
+      headingMuted: input.organizationName,
+      note: guidance,
+      preheader: `SES tenant ${input.tenantName} on ${input.connectionName} (${input.region}) is disabled.`,
       section: {
         kind: "details",
         rows,

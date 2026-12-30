@@ -41,6 +41,11 @@ const EXPECTED_HEALTHY_SES = {
   roleArn: null,
   sendingEnabled: true,
   snsConfirmedAt: null,
+  tenantName: null,
+  tenantStatus: null,
+  tenantStatusCause: null,
+  tenantStatusOrigin: null,
+  tenantStatusUpdatedAt: null,
 };
 
 const smtpOf = (connection: ProviderConnection) =>

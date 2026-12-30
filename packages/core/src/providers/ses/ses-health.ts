@@ -2,11 +2,16 @@ import type {
   OrganizationId,
   ProviderConnectionId,
   SesEnforcementStatus,
+  SesTenantStatusOrigin,
 } from "@repo/domain";
 import { DateTime, Duration, Effect, Option } from "effect";
 
 import { isOrganizationBillingReadOnly } from "../../billing/billing.ts";
-import { sendSesHealthAlertEmail } from "../../instance/system-mailer.ts";
+import { notifyOwnersCampaignAutoPaused } from "../../delivery/delivery-feedback.ts";
+import {
+  sendSesHealthAlertEmail,
+  sendSesTenantDisabledEmail,
+} from "../../instance/system-mailer.ts";
 import { Organizations } from "../../organizations/organizations.ts";
 import { Queue } from "../../queue/queue.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -83,11 +88,106 @@ const notifyOwnersSesHealthDegraded = (input: {
   });
 
 /**
- * Polls SESv2 `GetAccount` for one Amazon SES Provider Connection inside
- * `CurrentOrganization`, persists `EnforcementStatus`, `SendingEnabled`,
- * `ProductionAccessEnabled`, and `healthCheckedAt`, and notifies Organization
- * owners once per status degradation (ADR 0032). Narrow send-only credentials
- * that lack `ses:GetAccount` degrade gracefully without raising alerts.
+ * Alerts every owner of the current Organization through the System Mailer
+ * once when a configured AWS SES tenant transitions to `DISABLED`.
+ */
+export const notifyOwnersSesTenantDisabled = (input: {
+  readonly cause: string | null;
+  readonly connectionName: string;
+  readonly origin: SesTenantStatusOrigin | null;
+  readonly region: string;
+  readonly tenantName: string;
+}) =>
+  Effect.gen(function* alertOwnersSesTenantDisabled() {
+    const organizations = yield* Organizations;
+    const { organizationName, ownerEmails } = yield* organizations.ownerEmails;
+    const seen = new Set<string>();
+
+    for (const email of ownerEmails) {
+      const normalized = email.trim().toLowerCase();
+
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        yield* sendSesTenantDisabledEmail({
+          cause: input.cause,
+          connectionName: input.connectionName,
+          organizationName,
+          origin: input.origin,
+          region: input.region,
+          tenantName: input.tenantName,
+          to: email,
+        });
+      }
+    }
+  });
+
+const pollSesTenantHealthForConnection = (input: {
+  readonly connections: typeof ProviderConnections.Service;
+  readonly providerConnectionId: ProviderConnectionId;
+  readonly ses: typeof SesProvider.Service;
+  readonly sesSettings: {
+    readonly account: typeof SesProvider.Service extends never
+      ? never
+      : Parameters<typeof SesProvider.Service.send>[0]["account"];
+    readonly credentials: Parameters<
+      typeof SesProvider.Service.send
+    >[0]["credentials"];
+  };
+  readonly tenantName: string | null;
+}) =>
+  Effect.gen(function* pollTenantHealth() {
+    if (
+      input.tenantName === null ||
+      input.ses.tenantHealth === undefined ||
+      input.connections.recordSesTenantStatus === undefined
+    ) {
+      return;
+    }
+
+    const tenantSnapshot = yield* input.ses.tenantHealth(input.sesSettings);
+
+    if (Option.isNone(tenantSnapshot)) {
+      return;
+    }
+
+    const tenantOutcome = yield* input.connections.recordSesTenantStatus(
+      input.providerConnectionId,
+      {
+        cause: tenantSnapshot.value.cause,
+        origin: tenantSnapshot.value.origin,
+        region: input.sesSettings.account.region,
+        status: tenantSnapshot.value.status,
+        tenantName: tenantSnapshot.value.tenantName,
+        updatedAt: tenantSnapshot.value.updatedAt,
+      }
+    );
+
+    if (Option.isNone(tenantOutcome)) {
+      return;
+    }
+
+    if (tenantOutcome.value.shouldAlert) {
+      yield* notifyOwnersSesTenantDisabled({
+        cause: tenantSnapshot.value.cause,
+        connectionName: tenantOutcome.value.connectionName,
+        origin: tenantSnapshot.value.origin,
+        region: tenantOutcome.value.region,
+        tenantName: tenantOutcome.value.tenantName,
+      });
+    }
+
+    for (const paused of tenantOutcome.value.pausedCampaigns) {
+      yield* notifyOwnersCampaignAutoPaused(paused);
+    }
+  });
+
+/**
+ * Polls SESv2 `GetAccount` (and optionally `GetTenant` + `GetReputationEntity`
+ * when `tenantName` is configured) for one Amazon SES Provider Connection
+ * inside `CurrentOrganization`, persists account and tenant health status,
+ * notifies Organization owners once per degradation, and pauses active
+ * campaigns if a configured tenant is `DISABLED` (ADR 0032). Narrow send-only
+ * credentials degrade gracefully without raising alerts.
  */
 export const pollSesAccountHealth = (
   providerConnectionId: ProviderConnectionId
@@ -143,47 +243,53 @@ export const pollSesAccountHealth = (
 
     const ses = yield* SesProvider;
 
-    if (ses.accountHealth === undefined) {
-      return;
-    }
-
-    const snapshot = yield* ses.accountHealth({
+    const sesSettings = {
       account: opened.value.connection.ses,
       credentials: opened.value.credentials,
-    });
+    };
 
-    if (Option.isNone(snapshot)) {
-      if (connections.touchSesHealthCheckedAt !== undefined) {
-        yield* connections.touchSesHealthCheckedAt(providerConnectionId, now);
+    if (ses.accountHealth !== undefined) {
+      const snapshot = yield* ses.accountHealth(sesSettings);
+
+      if (Option.isNone(snapshot)) {
+        if (connections.touchSesHealthCheckedAt !== undefined) {
+          yield* connections.touchSesHealthCheckedAt(providerConnectionId, now);
+        }
+      } else {
+        const alertKey = sesHealthAlertKeyFor(
+          snapshot.value.enforcementStatus,
+          snapshot.value.sendingEnabled
+        );
+
+        const outcome = yield* connections.recordSesAccountHealth(
+          providerConnectionId,
+          {
+            alertKey,
+            checkedAt: now,
+            enforcementStatus: snapshot.value.enforcementStatus,
+            productionAccessEnabled: snapshot.value.productionAccessEnabled,
+            sendingEnabled: snapshot.value.sendingEnabled,
+          }
+        );
+
+        if (Option.isSome(outcome) && outcome.value.shouldAlert) {
+          yield* notifyOwnersSesHealthDegraded({
+            connectionName: outcome.value.connectionName,
+            enforcementStatus: snapshot.value.enforcementStatus,
+            region: outcome.value.region,
+            sendingEnabled: snapshot.value.sendingEnabled,
+          });
+        }
       }
-
-      return;
     }
 
-    const alertKey = sesHealthAlertKeyFor(
-      snapshot.value.enforcementStatus,
-      snapshot.value.sendingEnabled
-    );
-
-    const outcome = yield* connections.recordSesAccountHealth(
+    yield* pollSesTenantHealthForConnection({
+      connections,
       providerConnectionId,
-      {
-        alertKey,
-        checkedAt: now,
-        enforcementStatus: snapshot.value.enforcementStatus,
-        productionAccessEnabled: snapshot.value.productionAccessEnabled,
-        sendingEnabled: snapshot.value.sendingEnabled,
-      }
-    );
-
-    if (Option.isSome(outcome) && outcome.value.shouldAlert) {
-      yield* notifyOwnersSesHealthDegraded({
-        connectionName: outcome.value.connectionName,
-        enforcementStatus: snapshot.value.enforcementStatus,
-        region: outcome.value.region,
-        sendingEnabled: snapshot.value.sendingEnabled,
-      });
-    }
+      ses,
+      sesSettings,
+      tenantName: opened.value.connection.ses.tenantName,
+    });
   });
 
 /**

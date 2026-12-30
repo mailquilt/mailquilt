@@ -31,6 +31,7 @@ interface SesAccessKeyAccountPayload {
   readonly authMode: "access-key";
   configurationSetName?: string | null;
   readonly region: string;
+  tenantName?: string | null;
 }
 
 interface SesRoleAccountPayload {
@@ -38,6 +39,7 @@ interface SesRoleAccountPayload {
   configurationSetName?: string | null;
   readonly region: string;
   readonly roleArn: string;
+  tenantName?: string | null;
 }
 
 interface MailgunAccountPayload {
@@ -208,6 +210,10 @@ const newSesConnectionPayload = (
 
     if (connection.ses.configurationSetName !== undefined) {
       ses.configurationSetName = connection.ses.configurationSetName;
+    }
+
+    if (connection.ses.tenantName !== undefined) {
+      ses.tenantName = connection.ses.tenantName;
     }
 
     return {

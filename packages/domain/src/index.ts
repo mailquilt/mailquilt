@@ -1050,6 +1050,9 @@ export {
   SesConfigurationSetName,
   SesCredentials,
   SesRegion,
+  SesTenantName,
+  SesTenantStatusOriginSchema,
+  SesTenantStatusSchema,
   SmtpCredentials,
   SmtpHost,
   SmtpPort,
@@ -1061,6 +1064,8 @@ export {
 export type {
   SesAuthMode,
   SesEnforcementStatus,
+  SesTenantStatus,
+  SesTenantStatusOrigin,
   SmtpSecurity,
 } from "./providers/provider-connection.ts";
 
@@ -1505,6 +1510,7 @@ export {
   securityAlertEmailSubject,
   sesHealthAlertEmailContent,
   sesHealthAlertEmailSubject,
+  sesTenantDisabledEmailContent,
   systemMailerTestEmailContent,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,

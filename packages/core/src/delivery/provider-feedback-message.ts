@@ -3,7 +3,11 @@ import {
   CampaignIdSchema,
   ContactIdSchema,
   OrganizationIdSchema,
+  ProviderConnectionIdSchema,
   ProviderWebhookDeliveryIdSchema,
+  SesTenantName,
+  SesTenantStatusOriginSchema,
+  SesTenantStatusSchema,
   StepIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
@@ -67,11 +71,22 @@ const ProviderUnsubscribePayloadSchema = Schema.Struct({
   recipient: Schema.String,
 });
 
+const SesTenantStatusPayloadSchema = Schema.Struct({
+  cause: Schema.NullOr(Schema.String),
+  message: ReceivedWebhookEventSchema,
+  origin: Schema.NullOr(SesTenantStatusOriginSchema),
+  providerConnectionId: ProviderConnectionIdSchema,
+  region: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  status: SesTenantStatusSchema,
+  tenantName: SesTenantName,
+  updatedAt: Schema.DateTimeUtc,
+});
+
 /**
  * Durable queue job carrying one or more cryptographically verified provider
- * delivery-feedback events (bounces, complaints, unsubscribes, or replay
- * claims) from fast-ack webhook ingestion to `DeliveryFeedback` workers
- * (ADR 0032).
+ * delivery-feedback events (bounces, complaints, unsubscribes, SES tenant
+ * status updates, or replay claims) from fast-ack webhook ingestion to
+ * `DeliveryFeedback` workers (ADR 0032).
  */
 export class ProcessProviderFeedback extends Schema.TaggedClass<ProcessProviderFeedback>()(
   "ProcessProviderFeedback",
@@ -81,9 +96,11 @@ export class ProcessProviderFeedback extends Schema.TaggedClass<ProcessProviderF
     ),
     items: Schema.Array(DeliveryFeedbackBatchItemSchema),
     organizationId: OrganizationIdSchema,
+    providerConnectionId: Schema.optionalKey(ProviderConnectionIdSchema),
     providerWebhookDeliveryId: Schema.optionalKey(
       ProviderWebhookDeliveryIdSchema
     ),
+    sesTenantStatus: Schema.optionalKey(SesTenantStatusPayloadSchema),
     unsubscribe: Schema.optionalKey(
       Schema.Struct({
         message: ReceivedWebhookEventSchema,

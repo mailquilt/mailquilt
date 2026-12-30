@@ -5,14 +5,16 @@ import { noNulCharacters } from "../shared/no-nul-characters.ts";
 /**
  * Why a Campaign is paused: `"manual"` when a member paused it,
  * `"complaint-rate"` or `"hard-bounce-rate"` when live delivery feedback
- * crossed an auto-pause ceiling, or `"sample-failed"` when the 30-minute
- * sample-first check exceeded a ceiling.
+ * crossed an auto-pause ceiling, `"sample-failed"` when the 30-minute
+ * sample-first check exceeded a ceiling, or `"ses-tenant-disabled"` when AWS
+ * SES disabled sending for the connection's configured tenant.
  */
 export const CampaignPauseReasonSchema = Schema.Literals([
   "manual",
   "complaint-rate",
   "hard-bounce-rate",
   "sample-failed",
+  "ses-tenant-disabled",
 ]);
 
 export type CampaignPauseReason = typeof CampaignPauseReasonSchema.Type;
@@ -25,7 +27,8 @@ export const isAutoPauseReason = (
 ): reason is AutoPauseReason =>
   reason === "complaint-rate" ||
   reason === "hard-bounce-rate" ||
-  reason === "sample-failed";
+  reason === "sample-failed" ||
+  reason === "ses-tenant-disabled";
 
 /** Human-readable explanation recorded when a Campaign is paused automatically. */
 export const CampaignPauseDetail = Schema.Trim.check(

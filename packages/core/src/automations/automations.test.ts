@@ -206,6 +206,11 @@ const baseLayers = (
               roleArn: null,
               sendingEnabled: null,
               snsConfirmedAt: null,
+              tenantName: null,
+              tenantStatus: null,
+              tenantStatusCause: null,
+              tenantStatusOrigin: null,
+              tenantStatusUpdatedAt: null,
             },
           },
           credentials: {
@@ -548,6 +553,11 @@ describe("advanceAutomationRun retry semantics", () => {
                     roleArn: null,
                     sendingEnabled: null,
                     snsConfirmedAt: null,
+                    tenantName: null,
+                    tenantStatus: null,
+                    tenantStatusCause: null,
+                    tenantStatusOrigin: null,
+                    tenantStatusUpdatedAt: null,
                   },
                 },
                 credentials: {

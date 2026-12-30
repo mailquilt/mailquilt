@@ -104,6 +104,11 @@ export const CONNECTION_SES = {
     roleArn: null,
     sendingEnabled: null,
     snsConfirmedAt: null,
+    tenantName: null,
+    tenantStatus: null,
+    tenantStatusCause: null,
+    tenantStatusOrigin: null,
+    tenantStatusUpdatedAt: null,
   },
 };
 

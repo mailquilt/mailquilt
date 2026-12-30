@@ -16932,6 +16932,16 @@
                           },
                           "roleArn": {
                             "type": "null"
+                          },
+                          "tenantName": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": ["authMode", "region"],
@@ -17028,6 +17038,16 @@
                           },
                           "roleArn": {
                             "type": "string"
+                          },
+                          "tenantName": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": ["authMode", "region", "roleArn"],
@@ -17691,6 +17711,16 @@
                           },
                           "roleArn": {
                             "type": "null"
+                          },
+                          "tenantName": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": ["authMode", "region"],
@@ -17777,6 +17807,16 @@
                           },
                           "roleArn": {
                             "type": "string"
+                          },
+                          "tenantName": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": ["authMode", "region", "roleArn"],
@@ -21679,6 +21719,16 @@
                           },
                           "roleArn": {
                             "type": "null"
+                          },
+                          "tenantName": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": ["authMode", "region"],
@@ -21723,6 +21773,16 @@
                           },
                           "roleArn": {
                             "type": "string"
+                          },
+                          "tenantName": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": ["authMode", "region", "roleArn"],
@@ -45566,7 +45626,8 @@
                   "manual",
                   "complaint-rate",
                   "hard-bounce-rate",
-                  "sample-failed"
+                  "sample-failed",
+                  "ses-tenant-disabled"
                 ]
               },
               {
@@ -51414,7 +51475,8 @@
                   "manual",
                   "complaint-rate",
                   "hard-bounce-rate",
-                  "sample-failed"
+                  "sample-failed",
+                  "ses-tenant-disabled"
                 ]
               },
               {
@@ -52265,7 +52327,12 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["complaint-rate", "hard-bounce-rate", "sample-failed"]
+                "enum": [
+                  "complaint-rate",
+                  "hard-bounce-rate",
+                  "sample-failed",
+                  "ses-tenant-disabled"
+                ]
               },
               {
                 "type": "null"
@@ -54452,6 +54519,58 @@
                     "type": "null"
                   }
                 ]
+              },
+              "tenantName": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tenantStatus": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["ENABLED", "REINSTATED", "DISABLED"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tenantStatusCause": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tenantStatusOrigin": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["CUSTOMER_MANAGED", "AWS_SES"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tenantStatusUpdatedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -54464,7 +54583,12 @@
               "region",
               "roleArn",
               "sendingEnabled",
-              "snsConfirmedAt"
+              "snsConfirmedAt",
+              "tenantName",
+              "tenantStatus",
+              "tenantStatusCause",
+              "tenantStatusOrigin",
+              "tenantStatusUpdatedAt"
             ],
             "additionalProperties": false
           }

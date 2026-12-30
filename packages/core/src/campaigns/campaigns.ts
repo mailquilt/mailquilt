@@ -101,6 +101,7 @@ import {
 } from "../billing/billing.ts";
 import { processContactImport } from "../contacts/contact-imports.ts";
 import { Contacts } from "../contacts/contacts.ts";
+import { syncSesTenantSuppressions } from "../contacts/suppressions.ts";
 import { notifyOwnersCampaignAutoPaused } from "../delivery/delivery-feedback.ts";
 import type { AutoPausedCampaign } from "../delivery/delivery-feedback.ts";
 import {
@@ -4024,6 +4025,12 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "SendTransactionalMessage") {
       return yield* deliverTransactionalMessage(message, attempt);
+    }
+
+    if (message._tag === "SyncSesTenantSuppressions") {
+      return yield* syncSesTenantSuppressions(message).pipe(
+        asQueuedFor(message)
+      );
     }
 
     if (message._tag === "VerifySignupAddress") {

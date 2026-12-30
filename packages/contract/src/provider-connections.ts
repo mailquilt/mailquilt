@@ -42,6 +42,7 @@ import {
   SesNotificationsUrl,
   SesRegion,
   SesSetupSession,
+  SesTenantName,
   SmtpBounceMailboxInspection,
   SmtpBounceMailboxInput,
   SmtpBounceMailboxVerifyInput,
@@ -92,6 +93,7 @@ const SesAccessKeyAccountInput = Schema.Struct({
   ),
   region: SesRegion,
   roleArn: Schema.optionalKey(Schema.Null),
+  tenantName: Schema.optionalKey(Schema.NullOr(SesTenantName)),
 });
 
 const SesRoleAccountInput = Schema.Struct({
@@ -101,6 +103,7 @@ const SesRoleAccountInput = Schema.Struct({
   ),
   region: SesRegion,
   roleArn: AwsRoleArn,
+  tenantName: Schema.optionalKey(Schema.NullOr(SesTenantName)),
 });
 
 const NewSesAccessKeyConnection = Schema.Struct({
