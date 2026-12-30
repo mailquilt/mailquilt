@@ -1,0 +1,350 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { parseHttpsUrl } from "../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+---
+
+<MarketingLayout
+  description="Trigger visual email automations from signups, clicks, tags or app events. Wait for verified human clicks or events, run dry simulations and exit runs when goals are met."
+  headerVariant="light"
+  idPrefix="aut"
+  route="/automations"
+  title="Visual email automations and journeys | Mailquilt"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Automations</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Journeys that stop{" "}
+          <span class="mute">when the reader converts.</span>
+        </h1>
+        <p class="lede">
+          Trigger multi-step flows from signups, tags, clicks or app events.
+          Wait for a real human click or custom event, split paths for A/B
+          tests, and exit active runs the moment a goal is met. Included on
+          every plan.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
+          </a>
+          <a class="btn btn-ghost" href="/docs/guides/automations">
+            Read the guide
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="flow-card">
+          <div class="flow-h">
+            <b>TRIAL ONBOARDING</b>
+            <span>VERSION 3, LIVE</span>
+          </div>
+          <div class="flow-body">
+            <div class="flow-node trig">
+              <div>
+                <span class="flow-k">WHEN (ENTER ONCE)</span>
+                <b>Trial started</b>
+              </div>
+              <span class="tag">01</span>
+            </div>
+            <div aria-hidden="true" class="flow-wire"></div>
+            <div class="flow-node">
+              <div>
+                <span class="flow-k">SEND EMAIL</span>
+                <b>{"\"Welcome, {{ first_name | 'there' }}\""}</b>
+              </div>
+              <span class="tag">02</span>
+            </div>
+            <div aria-hidden="true" class="flow-wire"></div>
+            <div class="flow-node">
+              <div>
+                <span class="flow-k">WAIT UP TO 3 DAYS</span>
+                <b>First campaign sent</b>
+              </div>
+              <span class="tag">03</span>
+            </div>
+            <div aria-hidden="true" class="flow-wire"></div>
+            <div class="flow-split">
+              <div class="flow-branch">
+                <span class="flow-k">IF SENT</span>
+                <b>Tag as activated</b>
+                <small>Finish journey</small>
+              </div>
+              <div class="flow-branch">
+                <span class="flow-k">AFTER 3 DAYS</span>
+                <b>Send: “Need a hand with DNS?”</b>
+                <small>{"Uses {{ event.domain }}"}</small>
+              </div>
+            </div>
+          </div>
+          <div class="flow-goal">
+            <span>EXIT GOAL</span>
+            <span>Stop immediately if they upgrade</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Dry-run simulator</span>
+        <h2 class="d2">Trace a real subscriber before you publish.</h2>
+        <p class="lede">
+          Pick anyone in your workspace and paste sample event data. Mailquilt
+          walks the exact path they would take through your draft or live
+          version, renders every event merge tag, and tests both matched and
+          timed-out waits without sending a single email.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Safe live edits.</b> Republish a new version while subscribers
+              already mid-journey finish on the version they entered.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Scanner-safe click triggers.</b> Link-click triggers count
+              verified human clicks only, never corporate link scanners.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Consent stays locked.</b> Adding someone to a list inside a
+              journey never re-subscribes an address that opted out.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="fwd tilt-right">
+          <div class="fwd-h">
+            <b>Dry-run simulation</b>
+            <span>DRAFT V4, NO EMAIL SENT</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              sora@fernhill.coffee
+              <small>Trial started on fernhill.coffee</small>
+            </span>
+            <span class="v">ENTERED</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Welcome email preview
+              <small>“Your fernhill.coffee workspace is ready”</small>
+            </span>
+            <span class="v">RENDERED</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Wait up to 3 days
+              <small>Simulated timeout path</small>
+            </span>
+            <span class="v">FOLLOW-UP</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box alert"></span>
+            <span>
+              Exit goal matched
+              <small>Upgraded to Starter, remaining emails canceled</small>
+            </span>
+            <span class="v">GOAL MET</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Building blocks</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Seven triggers. Eleven steps. Built right in.
+          </h2>
+        </div>
+        <p>
+          Up to 50 steps per journey, running directly on PostgreSQL with loop
+          protection so a misconfigured flow never runs away.
+        </p>
+      </div>
+
+      <div class="customs customs-plain" style="margin-top:2rem">
+        <div class="customs-h">
+          <b>AUTOMATION CONTENTS</b>
+          <span>FORM MQ-2, INCLUDED ON EVERY PLAN</span>
+        </div>
+        <div class="customs-grid customs-two">
+          <div class="customs-col">
+            <h3>SEVEN TRIGGERS</h3>
+            <ul>
+              <li>
+                <b>List joined</b>
+                <span>
+                  Fires on single opt-in or after double opt-in confirmation.
+                </span>
+              </li>
+              <li>
+                <b>Tag added</b>
+                <span>Enroll subscribers the moment a tag is attached.</span>
+              </li>
+              <li>
+                <b>Tag removed</b>
+                <span>
+                  Start follow-ups or cleanup steps when a tag is cleared.
+                </span>
+              </li>
+              <li>
+                <b>Custom field changed</b>
+                <span>
+                  React to any update or a specific plan, role or date value.
+                </span>
+              </li>
+              <li>
+                <b>App or webhook event</b>
+                <span>
+                  Trigger directly from Stripe, Tally, Clerk or your own
+                  backend.
+                </span>
+              </li>
+              <li>
+                <b>Human link click</b>
+                <span>
+                  Triggers on verified human clicks while filtering security
+                  scanners.
+                </span>
+              </li>
+              <li>
+                <b>Email open</b>
+                <span>
+                  Optional machine-open filtering for Apple Mail Privacy
+                  Protection.
+                </span>
+              </li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>STEPS &amp; SAFEGUARDS</h3>
+            <ul>
+              <li>
+                <b>Send email with event data</b>
+                <span>
+                  Render visual or Markdown emails with event properties and
+                  at-most-once delivery per run.
+                </span>
+              </li>
+              <li>
+                <b>Wait or wait for event</b>
+                <span>
+                  Pause for minutes, days, a calendar date, or until a click or
+                  event arrives with a timeout fallback.
+                </span>
+              </li>
+              <li>
+                <b>Conditional branch &amp; A/B split</b>
+                <span>
+                  Split on clicks, opens, tags, fields, event values or a 1% to
+                  99% random test.
+                </span>
+              </li>
+              <li>
+                <b>Audience updates</b>
+                <span>
+                  Add or remove lists and tags, or update custom fields without
+                  lifting opt-outs.
+                </span>
+              </li>
+              <li>
+                <b>Exit-on-event goals</b>
+                <span>
+                  Attach up to 5 conversion events that stop active and waiting
+                  runs immediately.
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Flat pricing</span>
+          <h2 class="d2" style="margin-top:1rem">
+            No extra tier just to send a welcome series.
+          </h2>
+        </div>
+        <p style="color:#c9c9cf">
+          Most email tools hold multi-step journeys, event waits and A/B splits
+          back for higher plans. Mailquilt includes every trigger, step and exit
+          goal from Starter up.
+        </p>
+      </div>
+      <div class="print" style="margin-top:3rem">
+        <div>
+          <h3>Unlimited journeys</h3>
+          <p>
+            Run welcome drips, onboarding, re-engagement and billing recovery
+            with no active-flow cap.
+          </p>
+        </div>
+        <div>
+          <h3>Four starter blueprints</h3>
+          <p>
+            Start from welcome series, single welcome, check-in or product
+            onboarding templates already wired up.
+          </p>
+        </div>
+        <div>
+          <h3>One monthly volume pool</h3>
+          <p>
+            Automation emails count toward the same flat monthly volume as your
+            campaigns, never a second meter.
+          </p>
+        </div>
+        <div>
+          <h3>Per-step provider override</h3>
+          <p>
+            Keep marketing drips on Amazon SES while sensitive onboarding notes
+            go out over Postmark or Lettermint.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Goal met,"
+    envelopeLine2="run exited"
+    heading="Start from a blueprint, test it dry, then publish."
+    lede="Every trigger, wait, A/B split and exit goal is included in the 14-day free trial."
+    secondaryHref="/docs/guides/automations"
+    secondaryLabel="Read the automations guide"
+  />
+</MarketingLayout>

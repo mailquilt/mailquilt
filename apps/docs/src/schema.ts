@@ -48,11 +48,18 @@ const resolveAbsoluteUrl = (siteBase: string, route: string) => {
 
 const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
   ["/agencies", "Agencies"],
+  ["/ai-agents", "AI agents"],
+  ["/automations", "Automations"],
   ["/blog", "Blog"],
+  ["/campaigns", "Campaigns"],
   ["/compare", "Compare"],
   ["/deliverability", "Deliverability"],
+  ["/integrations", "Integrations"],
   ["/pricing", "Pricing"],
+  ["/providers", "Sending providers"],
   ["/roadmap", "Roadmap"],
+  ["/self-host", "Self-hosting"],
+  ["/transactional", "Transactional API"],
 ]);
 
 const buildSoftwareOffers = (cleanBase: string) => {

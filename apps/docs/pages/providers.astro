@@ -1,0 +1,413 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { PRICING, parseHttpsUrl } from "../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+const starterPlusSes = PRICING.starterMonthly + 10;
+---
+
+<MarketingLayout
+  description="Connect Amazon SES, EU-sovereign Lettermint, Mailgun, Postmark, SendGrid or any SMTP relay at wholesale rates with 0% Mailquilt markup and automatic bounce handling."
+  headerVariant="blue"
+  idPrefix="prv"
+  route="/providers"
+  title="Sending providers: Amazon SES, Lettermint, Mailgun, Postmark, SendGrid and SMTP | Mailquilt"
+>
+  <div class="blue-band">
+    <section class="wrap phead">
+      <div class="phead-grid">
+        <div>
+          <span class="kicker" style="color:rgba(255,255,255,.82)">
+            Sending providers
+          </span>
+          <h1 class="d1" style="margin-top:1.25rem">
+            Your sending account.{" "}
+            <span class="mute">Wholesale rates, zero markup.</span>
+          </h1>
+          <p class="lede">
+            Mailquilt never runs shared sending pools or marks up postage.
+            Connect Amazon SES, EU-sovereign Lettermint, Mailgun, Postmark,
+            SendGrid or any SMTP server, pay them directly, and switch carriers
+            without losing a single subscriber or suppression.
+          </p>
+          <div class="actions" style="margin-top:2rem">
+            <a
+              class="btn btn-paper"
+              href={trialHref}
+              rel={isExternalTrial ? "noopener noreferrer" : undefined}
+              target={isExternalTrial ? "_blank" : undefined}
+            >
+              Start 14-day free trial
+            </a>
+            <a class="btn btn-ghost-w" href="/docs/providers">
+              Provider guides
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <div aria-label="Six supported sending providers" class="carrier-sheet">
+            <div aria-hidden="true" class="selvage top">
+              <span>CARRIER SHEET</span>
+              <span class="hide-sm">
+                <i style="background:#d4380f"></i>
+                <i style="background:#1d3fbf"></i>
+                <i style="background:#e9b83b"></i>
+                <i style="background:#111113"></i>
+              </span>
+              <span>0% MARKUP</span>
+            </div>
+            <div class="carrier-stamps">
+              <div class="st c-red stamp-wrap">
+                <div class="stamp">
+                  <div class="stamp-in">
+                    <div class="stamp-art">
+                      <div>
+                        <span class="ck">NATIVE API</span>
+                        <div class="cv">Amazon SES</div>
+                      </div>
+                      <div class="cs">$0.10 / 1k, SNS</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="st c-blue stamp-wrap">
+                <div class="stamp">
+                  <div class="stamp-in">
+                    <div class="stamp-art">
+                      <div>
+                        <span class="ck">EU SOVEREIGN</span>
+                        <div class="cv">Lettermint</div>
+                      </div>
+                      <div class="cs">Dutch B.V., EU</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="st c-ochre stamp-wrap">
+                <div class="stamp">
+                  <div class="stamp-in">
+                    <div class="stamp-art">
+                      <div>
+                        <span class="ck">STREAMS</span>
+                        <div class="cv">Postmark</div>
+                      </div>
+                      <div class="cs">Broadcast &amp; Tx</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="st c-ink stamp-wrap">
+                <div class="stamp">
+                  <div class="stamp-in">
+                    <div class="stamp-art">
+                      <div>
+                        <span class="ck">US + EU API</span>
+                        <div class="cv">Mailgun</div>
+                      </div>
+                      <div class="cs">HMAC webhooks</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="st c-paper stamp-wrap">
+                <div class="stamp">
+                  <div class="stamp-in">
+                    <div class="stamp-art">
+                      <div>
+                        <span class="ck">EMAIL API V3</span>
+                        <div class="cv">SendGrid</div>
+                      </div>
+                      <div class="cs">Event webhooks</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="st c-paper stamp-wrap">
+                <div class="stamp">
+                  <div class="stamp-in">
+                    <div class="stamp-art">
+                      <div>
+                        <span class="ck">ANY RELAY</span>
+                        <div class="cv">Any SMTP</div>
+                      </div>
+                      <div class="cs">IMAP or webhook</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div aria-hidden="true" class="selvage bot">
+              <span>DIRECT CARRIER BILLING</span>
+              <span>6 NATIVE OPTIONS</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Six native carriers</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Pick the relay that fits your compliance and budget.
+          </h2>
+        </div>
+        <p>
+          Every native provider supports encrypted credentials, configurable
+          sending rates and real-time bounce and complaint webhooks.
+        </p>
+      </div>
+
+      <div class="cap-tbl-wrap">
+        <div class="cap-tbl-h">
+          <b>PROVIDER CAPABILITIES</b>
+          <span>0% MAILQUILT MARKUP ON EVERY CARRIER</span>
+        </div>
+        <table class="cap-tbl">
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Setup</th>
+              <th>Bounces &amp; complaints</th>
+              <th>Sample-first &amp; auto-pause</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Amazon SES</td>
+              <td data-label="Setup">1-click CloudFormation or IAM key</td>
+              <td data-label="Bounces & complaints">Amazon SNS webhook</td>
+              <td data-label="Sample-first & auto-pause">Yes</td>
+            </tr>
+            <tr>
+              <td>Lettermint (EU)</td>
+              <td data-label="Setup">
+                API token with automatic route discovery
+              </td>
+              <td data-label="Bounces & complaints">Signed webhook</td>
+              <td data-label="Sample-first & auto-pause">
+                Yes (with webhook)
+              </td>
+            </tr>
+            <tr>
+              <td>Mailgun</td>
+              <td data-label="Setup">
+                API key with US or EU domain discovery
+              </td>
+              <td data-label="Bounces & complaints">Signed webhook</td>
+              <td data-label="Sample-first & auto-pause">
+                Yes (with webhook)
+              </td>
+            </tr>
+            <tr>
+              <td>Postmark</td>
+              <td data-label="Setup">
+                Server token and 1-click Broadcast stream
+              </td>
+              <td data-label="Bounces & complaints">Secret-header webhook</td>
+              <td data-label="Sample-first & auto-pause">
+                Yes (with webhook)
+              </td>
+            </tr>
+            <tr>
+              <td>SendGrid</td>
+              <td data-label="Setup">API key with domain discovery</td>
+              <td data-label="Bounces & complaints">Signed Event Webhook</td>
+              <td data-label="Sample-first & auto-pause">
+                Yes (with webhook)
+              </td>
+            </tr>
+            <tr>
+              <td>SMTP</td>
+              <td data-label="Setup">Host, port, TLS or hosted presets</td>
+              <td data-label="Bounces & complaints">
+                Immediate 5xx + IMAP or webhook
+              </td>
+              <td data-label="Sample-first & auto-pause">
+                Yes (with IMAP or webhook)
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Separate defaults</span>
+        <h2 class="d2">Keep marketing bulk away from password resets.</h2>
+        <p class="lede">
+          Hold multiple provider connections in one workspace with separate
+          defaults for campaigns and transactional email. Mailquilt warns you
+          calmly whenever both streams share the same sending domain.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Transactional-only presets flagged.</b> Cloudflare Email,
+              Resend and Brevo SMTP presets warn before being used for bulk
+              campaigns.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Rate limits from 10 to 60,000/min.</b> Amazon SES matches your
+              AWS sending rate automatically.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Encrypted, write-only keys.</b> Credentials are never shown
+              again after saving and need a fresh sign-in to change.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="customs tilt-right">
+          <div class="customs-h">
+            <b>WORKSPACE ROUTES</b>
+            <span>FERNHILL COFFEE</span>
+          </div>
+          <div class="customs-col single">
+            <ul style="gap:.875rem">
+              <li>
+                <span>
+                  <b>Campaigns default:</b> Amazon SES (eu-central-1) on
+                  news.fernhill.coffee
+                </span>
+              </li>
+              <li>
+                <span>
+                  <b>Transactional default:</b> Postmark stream on
+                  auth.fernhill.coffee
+                </span>
+              </li>
+              <li>
+                <span>
+                  <b>Standby EU relay:</b> Lettermint Broadcast verified and
+                  ready
+                </span>
+              </li>
+              <li>
+                <span>
+                  <b>Separate sending domains:</b> Passed
+                </span>
+              </li>
+            </ul>
+          </div>
+          <div class="customs-foot">
+            <span class="customs-foot-label">ROUTING</span>
+            <span class="rc-mark" style="margin:0;transform:rotate(-3deg)">
+              STREAMS SPLIT
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">Zero lock-in</span>
+        <h2 class="d2">Switch carriers in five minutes. Keep every record.</h2>
+        <p class="lede" style="color:#c9c9cf">
+          Your contacts, consent logs, permanent bounce suppressions and
+          templates stay in Mailquilt. If a relay raises prices or tightens a
+          regional rule, connect a new carrier and flip the default.
+        </p>
+      </div>
+
+      <div class="art">
+        <div class="rc-shadow" style="max-width:24rem">
+          <div class="receipt">
+            <div class="hd">
+              <b>Wholesale postage check</b>
+              <span>100,000 emails, Starter</span>
+            </div>
+            <div class="row">
+              <span>Mailquilt Starter</span>
+              <span class="num">${PRICING.starterMonthly}.00</span>
+            </div>
+            <div class="row">
+              <span>Amazon SES (paid to AWS)</span>
+              <span class="num">$10.00</span>
+            </div>
+            <div class="sub">100,000 × $0.10/1k à-la-carte</div>
+            <div class="row">
+              <span>Mailquilt sending markup</span>
+              <span class="num">$0.00</span>
+            </div>
+            <div class="rule"></div>
+            <div class="tot">
+              <span>TOTAL</span>
+              <span class="num">${starterPlusSes}</span>
+            </div>
+            <div aria-hidden="true" class="bar"></div>
+            <div class="thanks">
+              Same flat plan whichever carrier you connect
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap faq">
+      <h2 class="d2">Questions about providers</h2>
+      <div class="faq-l">
+        <details open>
+          <summary>Do I have to get approved for Amazon SES production?</summary>
+          <p>
+            No. Amazon SES has the lowest wholesale rate ($0.10 per 1,000
+            à-la-carte), but Lettermint and Postmark work with no AWS sandbox
+            request and are ready in minutes.
+          </p>
+        </details>
+        <details>
+          <summary>
+            What happens to my suppressions if I switch providers?
+          </summary>
+          <p>
+            Nothing is lost. Hard bounces, complaints and unsubscribes live in
+            your Mailquilt workspace and block sends across every provider you
+            connect later.
+          </p>
+        </details>
+        <details>
+          <summary>Can I send through my own self-hosted mail server?</summary>
+          <p>
+            Yes. Connect any SMTP server with TLS, and pair it with IMAP bounce
+            polling or a signed feedback webhook to keep sample-first and
+            auto-pause active.
+          </p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Zero"
+    envelopeLine2="markup"
+    heading="Connect your own provider in five minutes."
+    lede="1-click CloudFormation for Amazon SES, instant route discovery for Lettermint and Postmark, or any SMTP relay."
+    secondaryHref="/docs/providers"
+    secondaryLabel="Read provider setup guides"
+  />
+</MarketingLayout>

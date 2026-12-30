@@ -106,12 +106,20 @@ export default defineConfig({
       titles: {
         "/": "Every subscriber included. Every email in one place.",
         "/agencies": "Every client in a separate workspace. One login.",
+        "/ai-agents": "Let agents draft and diagnose. Never let them hit send.",
+        "/automations": "Journeys that stop when the reader converts.",
         "/blog": "Letters from the build: Mailquilt Blog",
+        "/campaigns": "Write once. Check every detail before it leaves.",
         "/compare": "Compare Mailquilt: same emails, different bills.",
         "/deliverability":
           "Checked at the counter. Held at the first sign of trouble.",
+        "/integrations":
+          "Direct from Stripe, Tally and Clerk. No glue service in between.",
         "/pricing": "Priced by emails sent. Never by subscribers.",
+        "/providers": "Your sending account. Wholesale rates, zero markup.",
         "/roadmap": "Mailquilt roadmap: what has shipped and what is next",
+        "/self-host": "Two containers. No license key, no send cap.",
+        "/transactional": "Receipts and sign-in codes through your own relay.",
         ...COMPARE_OG_TITLES,
       },
     },

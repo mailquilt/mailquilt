@@ -1,0 +1,367 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { parseHttpsUrl } from "../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+---
+
+<MarketingLayout
+  description="Send receipts, password resets and alerts over a typed HTTP API, MIT TypeScript SDK, single-binary CLI or STARTTLS SMTP relay with 0-day body redaction."
+  headerVariant="light"
+  idPrefix="trx"
+  route="/transactional"
+  title="Transactional email API, TypeScript SDK and SMTP relay | Mailquilt"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Transactional email</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Receipts and sign-in codes{" "}
+          <span class="mute">through your own relay.</span>
+        </h1>
+        <p class="lede">
+          Send password resets, invoices and alerts over a typed HTTP API,
+          zero-dependency TypeScript SDK, single-binary CLI or drop-in SMTP
+          relay. Same templates and sending domains as your campaigns, on a
+          separate high-priority queue.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
+          </a>
+          <a class="btn btn-ghost" href="/docs/reference">
+            API reference
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="label" data-code-tabs>
+          <div class="lr">
+            <div>
+              <div class="lk">PRIORITY QUEUE</div>
+              <div class="lv">Transactional</div>
+            </div>
+            <div>
+              <div class="lk">RESPONSE</div>
+              <div class="lv">202 Accepted</div>
+            </div>
+          </div>
+          <div aria-label="Code example format" class="tabs" role="tablist">
+            <button
+              aria-controls="trx-panel-sdk"
+              aria-selected="true"
+              class="on"
+              data-code-tab="sdk"
+              id="trx-tab-sdk"
+              role="tab"
+              tabindex="0"
+              type="button"
+            >
+              TypeScript SDK
+            </button>
+            <button
+              aria-controls="trx-panel-curl"
+              aria-selected="false"
+              data-code-tab="curl"
+              id="trx-tab-curl"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              cURL
+            </button>
+            <button
+              aria-controls="trx-panel-smtp"
+              aria-selected="false"
+              data-code-tab="smtp"
+              id="trx-tab-smtp"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              SMTP
+            </button>
+          </div>
+
+          <pre
+            aria-labelledby="trx-tab-sdk"
+            data-code-panel="sdk"
+            id="trx-panel-sdk"
+            role="tabpanel"
+          ><span class="k">await</span> mailquilt.transactional.send({"{"}
+  body: {"{"}
+    to: <span class="s">"dana@northstar.press"</span>,
+    templateId: <span class="s">"tpl_receipt_04"</span>,
+    bodyRetentionDays: <span class="k">0</span>,
+    variables: {"{"} order: <span class="s">"1001"</span> {"}"}
+  {"}"}
+{"}"}, {"{"} idempotencyKey: <span class="s">"order-1001"</span> {"}"});</pre>
+
+          <pre
+            aria-labelledby="trx-tab-curl"
+            data-code-panel="curl"
+            hidden
+            id="trx-panel-curl"
+            role="tabpanel"
+          >curl -X POST https://mail.fernhill.coffee/api/organizations/org_.../transactional/send \
+  -H <span class="s">"Authorization: Bearer $MQ_API_KEY"</span> \
+  -H <span class="s">"Idempotency-Key: order-1001"</span> \
+  -d <span class="s">'{"{"}"to":"dana@northstar.press","templateId":"tpl_receipt_04"{"}"}'</span></pre>
+
+          <pre
+            aria-labelledby="trx-tab-smtp"
+            data-code-panel="smtp"
+            hidden
+            id="trx-panel-smtp"
+            role="tabpanel"
+          ><span class="c"># STARTTLS submission with mq_ API key</span>
+host: <span class="s">smtp.mail.fernhill.coffee</span>
+port: <span class="k">2587</span>
+user: <span class="s">mailquilt</span>
+pass: <span class="s">$MQ_API_KEY</span></pre>
+
+          <div class="barcode">
+            <div class="bc"></div>
+            <div class="trk">
+              TRX 01H455VB
+              <br />
+              24H DEDUP
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Clean boundaries</span>
+        <h2 class="d2">A marketing opt-out never blocks a receipt.</h2>
+        <p class="lede">
+          Transactional sends never create a marketing contact, never check
+          newsletter opt-outs and never append an unsubscribe footer. They still
+          block bounce and complaint suppressions, and verify DKIM and DMARC
+          before queueing.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>24-hour idempotency keys.</b> Network retries with the same key
+              return the original message instead of sending a duplicate.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Sandbox mode.</b> Validate templates, variables, DNS and
+              suppressions without calling your sending provider.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Separate provider default.</b> Send receipts over Postmark or
+              Lettermint while bulk campaigns go through Amazon SES.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="cap-tbl-wrap" style="margin-top:0">
+          <div class="cap-tbl-h">
+            <b>CONSENT BOUNDARY</b>
+            <span>ENFORCED BEFORE QUEUEING</span>
+          </div>
+          <table class="cap-tbl">
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th>Transactional</th>
+                <th>Campaigns</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Creates marketing contact</td>
+                <td data-label="Transactional">No</td>
+                <td data-label="Campaigns">Required</td>
+              </tr>
+              <tr>
+                <td>Checks newsletter opt-out</td>
+                <td data-label="Transactional">No</td>
+                <td data-label="Campaigns">Blocked</td>
+              </tr>
+              <tr>
+                <td>Blocks bounce or complaint suppressions</td>
+                <td data-label="Transactional">
+                  <b>Yes (rejected)</b>
+                </td>
+                <td data-label="Campaigns">
+                  <b>Yes</b>
+                </td>
+              </tr>
+              <tr>
+                <td>Unsubscribe header &amp; footer</td>
+                <td data-label="Transactional">No</td>
+                <td data-label="Campaigns">Yes</td>
+              </tr>
+              <tr>
+                <td>DKIM &amp; DMARC verified</td>
+                <td data-label="Transactional">
+                  <b>Yes (cached 15m)</b>
+                </td>
+                <td data-label="Campaigns">
+                  <b>Yes (live)</b>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">Privacy and SMTP relay</span>
+        <h2 class="d2">
+          Wipe sign-in codes on delivery. Relay legacy apps over SMTP.
+        </h2>
+        <p class="lede">
+          Set <code>bodyRetentionDays: 0</code> on password resets or one-time
+          codes and Mailquilt clears the HTML, plain text and attachments the
+          moment delivery settles. For WordPress, Discourse, Grafana or
+          Nodemailer, connect directly over <code>STARTTLS</code> SMTP.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>10 MB attachments via API, 15 MB raw messages over SMTP.</b>{" "}
+              Supports inline images, CC, BCC, custom headers and HTTP batch
+              sends.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Schedule, reschedule and replay.</b> Queue sends ahead of time,
+              adjust timestamps, or replay failed messages in one click.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="slip">
+          <div class="slip-top">
+            <span>LAST THREE DISPATCHES</span>
+            <span>TRANSACTIONAL LOG</span>
+          </div>
+          <div class="slip-body">
+            <div class="slip-f">
+              <span>SIGN-IN CODE</span>
+              <span>
+                <b>sora@fernhill.coffee</b>
+                <br />
+                <small style="color:#5c5c66">
+                  0-day retention, body wiped on delivery
+                </small>
+              </span>
+            </div>
+            <div class="slip-f">
+              <span>INVOICE #1001</span>
+              <span>
+                <b>dana@northstar.press</b>
+                <br />
+                <small style="color:#5c5c66">
+                  PDF attached, delivered in 380ms
+                </small>
+              </span>
+            </div>
+            <div class="slip-f" style="border-bottom:0;padding-bottom:0">
+              <span>SMTP RELAY</span>
+              <span>
+                <b>ops@kestrel-goods.example</b>
+                <br />
+                <small style="color:#5c5c66">
+                  Grafana alert via STARTTLS with API key
+                </small>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Built for codebases</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Typed SDK, single-binary CLI and OpenAPI 3.1.
+          </h2>
+        </div>
+        <p style="color:#c9c9cf">
+          One workspace, one billing meter and one set of verified domains for
+          both product and marketing email.
+        </p>
+      </div>
+      <div class="print" style="margin-top:3rem">
+        <div>
+          <h3>MIT-licensed TypeScript SDK</h3>
+          <p>
+            <code>@mailquilt/sdk</code> wraps the full bearer-authenticated API
+            across 16 namespaces with zero third-party dependencies, using
+            standard Web APIs.
+          </p>
+        </div>
+        <div>
+          <h3>Single-binary CLI</h3>
+          <p>
+            Send test emails, check domain health, inspect failed jobs and
+            script workflows from CI without a runtime install.
+          </p>
+        </div>
+        <div>
+          <h3>Configurable retention</h3>
+          <p>
+            Keep message bodies for 0 to 365 days per send, while keeping
+            delivery metadata and bounce records intact.
+          </p>
+        </div>
+        <div>
+          <h3>Zero second subscription</h3>
+          <p>
+            Transactional messages draw from the exact same flat monthly volume
+            tier as your campaigns and automations.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="202"
+    envelopeLine2="Accepted"
+    heading="One sending bill for product and marketing mail."
+    lede="No separate transactional subscription. Start a 14-day free trial with 10,000 emails and no credit card."
+    secondaryHref="/docs/guides/transactional-messages"
+    secondaryLabel="Read transactional docs"
+  />
+</MarketingLayout>
