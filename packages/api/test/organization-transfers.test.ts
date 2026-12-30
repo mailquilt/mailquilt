@@ -1,5 +1,5 @@
 import { assert, layer } from "@effect/vitest";
-import { QueueInbox, SystemMailerOutbox } from "@repo/core/testing";
+import { SystemMailerOutbox } from "@repo/core/testing";
 import {
   ContactEmail,
   DomainName,
@@ -7,6 +7,7 @@ import {
 } from "@repo/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import {
   ageSessionsForEmail,
@@ -292,20 +293,9 @@ layer(
 
         assert.strictEqual(sendResult.status, "queued");
 
-        const queue = yield* QueueInbox;
         const worker = yield* QueueWorker;
-
-        for (let round = 0; round < 10; round += 1) {
-          const messages = yield* queue.takeAll;
-
-          if (messages.length === 0) {
-            break;
-          }
-
-          for (const message of messages) {
-            yield* worker.deliver(message);
-          }
-        }
+        const delivered = yield* TestClock.withLive(worker.deliverAll);
+        assert.isAbove(delivered.length, 0);
 
         const postTransferBilling = yield* client.billing.get({ params });
         assert.strictEqual(postTransferBilling.billingAccount?.id, clientBaId);
