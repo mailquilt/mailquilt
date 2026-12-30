@@ -259,10 +259,7 @@ const showPublicProofing = Effect.gen(function* handleGetProofing() {
   );
 });
 
-const submitPublicComment = Effect.gen(function* handlePostComment() {
-  const token = yield* tokenParam;
-  const fields = yield* formFields;
-
+const parseCommentFormFields = (fields: UrlParams.UrlParams) => {
   const rawAuthorName = firstField(fields, "authorName") ?? "";
   const rawAuthorEmail = firstField(fields, "authorEmail")?.trim() ?? "";
   const rawBody = firstField(fields, "body") ?? "";
@@ -282,9 +279,19 @@ const submitPublicComment = Effect.gen(function* handlePostComment() {
     targetType: parseTargetType(rawTargetType),
   });
 
+  return { decoded, rawBlockId, versionNumber };
+};
+
+const submitPublicComment = Effect.gen(function* handlePostComment() {
+  const token = yield* tokenParam;
+
   return yield* enforceWriteLimit.pipe(
     Effect.andThen(
       Effect.gen(function* processComment() {
+        const { decoded, rawBlockId, versionNumber } = parseCommentFormFields(
+          yield* formFields
+        );
+
         if (Result.isFailure(decoded)) {
           return yield* renderProofingView({
             errorMessage: "Enter your name and comment before posting.",
@@ -334,23 +341,34 @@ const submitPublicComment = Effect.gen(function* handlePostComment() {
 
 const submitPublicApproval = Effect.gen(function* handlePostApproval() {
   const token = yield* tokenParam;
-  const fields = yield* formFields;
-
-  const rawApproverName = firstField(fields, "approverName") ?? "";
-  const rawApproverEmail = firstField(fields, "approverEmail")?.trim() ?? "";
-  const rawNote = firstField(fields, "note") ?? "";
-  const versionNumber = parsePositiveInt(firstField(fields, "versionNumber"));
-
-  const decoded = decodeApprovalInput({
-    approverEmail: rawApproverEmail === "" ? null : rawApproverEmail,
-    approverName: rawApproverName,
-    note: rawNote.trim() === "" ? null : rawNote,
-    versionNumber: versionNumber ?? undefined,
-  });
 
   return yield* enforceWriteLimit.pipe(
     Effect.andThen(
       Effect.gen(function* processApproval() {
+        const fields = yield* formFields;
+
+        const rawApproverName = firstField(fields, "approverName") ?? "";
+
+        const rawApproverEmail =
+          firstField(fields, "approverEmail")?.trim() ?? "";
+
+        const rawContentSha256 =
+          firstField(fields, "contentSha256")?.trim().toLowerCase() ?? "";
+
+        const rawNote = firstField(fields, "note") ?? "";
+
+        const versionNumber = parsePositiveInt(
+          firstField(fields, "versionNumber")
+        );
+
+        const decoded = decodeApprovalInput({
+          approverEmail: rawApproverEmail === "" ? null : rawApproverEmail,
+          approverName: rawApproverName,
+          contentSha256: rawContentSha256,
+          note: rawNote.trim() === "" ? null : rawNote,
+          versionNumber: versionNumber ?? undefined,
+        });
+
         if (Result.isFailure(decoded)) {
           return yield* renderProofingView({
             errorMessage: "Enter your name to record your sign-off.",

@@ -204,9 +204,10 @@ export class Proofing extends Context.Service<
     readonly recordPublicClientApproval: (input: {
       readonly approverEmail: string | null;
       readonly approverName: string;
+      readonly contentSha256: string;
       readonly note: string | null;
       readonly token: VerifiedClientProofingToken;
-      readonly versionNumber: number | null;
+      readonly versionNumber: number;
     }) => Effect.Effect<PublicProofingWriteResult>;
     readonly lookupPublicLiveReport: (
       token: VerifiedCampaignLiveReportToken
@@ -225,6 +226,7 @@ export const computeProofingContentSha256 = (input: {
   readonly mjml?: string | null;
   readonly preheader?: string | null;
   readonly subject: string;
+  readonly text?: string | null;
 }) =>
   createHash("sha256")
     .update(
@@ -238,6 +240,7 @@ export const computeProofingContentSha256 = (input: {
         mjml: input.mjml ?? null,
         preheader: input.preheader ?? null,
         subject: input.subject,
+        text: input.text ?? null,
       }),
       "utf-8"
     )
@@ -286,6 +289,7 @@ export const templateProofingSnapshot = (
     | "mjml"
     | "name"
     | "subject"
+    | "text"
   >
 ) =>
   ({
@@ -299,6 +303,7 @@ export const templateProofingSnapshot = (
       mjml: template.mjml,
       preheader: null,
       subject: template.subject ?? template.name,
+      text: template.text,
     }),
     html: template.html,
     preheader: null,

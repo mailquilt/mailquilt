@@ -455,6 +455,68 @@ const isCampaignStatus = (value: string): value is CampaignStatus =>
   value === "sent" ||
   value === "cancelled";
 
+type LockedProofingTarget =
+  | { readonly found: false }
+  | {
+      readonly campaignStatus: CampaignStatus | null;
+      readonly found: true;
+    };
+
+// WARNING: always acquire the parent `campaigns`/`templates` FOR UPDATE lock first in per-target proofing writes to serialize edits, version inserts, share-link upserts, and client approvals while matching `updateCampaign`/`updateTemplate`/`delete` lock order (preventing AB-BA deadlocks and 23505 races).
+const lockProofingTargetForUpdate = (
+  tx: EffectPgDatabase,
+  organizationId: OrganizationId,
+  targetKind: ProofingTargetKind,
+  targetId: string
+) =>
+  Effect.gen(function* lockTarget() {
+    if (targetKind === "campaign") {
+      const [row] = yield* tx
+        .select({ id: campaigns.id, status: campaigns.status })
+        .from(campaigns)
+        .where(
+          and(
+            eq(campaigns.organizationId, organizationId),
+            eq(campaigns.id, targetId)
+          )
+        )
+        .for("update")
+        .limit(1)
+        .pipe(Effect.orDie);
+
+      if (row === undefined) {
+        return { found: false } satisfies LockedProofingTarget;
+      }
+
+      return {
+        campaignStatus: isCampaignStatus(row.status) ? row.status : null,
+        found: true,
+      } satisfies LockedProofingTarget;
+    }
+
+    const [row] = yield* tx
+      .select({ id: templates.id })
+      .from(templates)
+      .where(
+        and(
+          eq(templates.organizationId, organizationId),
+          eq(templates.id, targetId)
+        )
+      )
+      .for("update")
+      .limit(1)
+      .pipe(Effect.orDie);
+
+    if (row === undefined) {
+      return { found: false } satisfies LockedProofingTarget;
+    }
+
+    return {
+      campaignStatus: null,
+      found: true,
+    } satisfies LockedProofingTarget;
+  });
+
 /** Postgres implementation of the `Proofing` port (ADR 0048). */
 export const ProofingLive = Layer.effect(
   Proofing,
@@ -467,6 +529,19 @@ export const ProofingLive = Layer.effect(
         db
           .transaction((tx) =>
             Effect.gen(function* insertClientComment() {
+              const lockedTarget = yield* lockProofingTargetForUpdate(
+                tx,
+                input.token.organizationId,
+                input.token.targetKind,
+                input.token.targetId
+              );
+
+              if (!lockedTarget.found) {
+                return {
+                  status: "not_found",
+                } satisfies PublicProofingWriteResult;
+              }
+
               const check = yield* verifyShareLinkRowForPublic(tx, {
                 kind: "proofing",
                 organizationId: input.token.organizationId,
@@ -479,6 +554,15 @@ export const ProofingLive = Layer.effect(
               if (check.status !== "ok") {
                 return {
                   status: check.status,
+                } satisfies PublicProofingWriteResult;
+              }
+
+              if (
+                input.token.targetKind === "campaign" &&
+                lockedTarget.campaignStatus !== "draft"
+              ) {
+                return {
+                  status: "gone",
                 } satisfies PublicProofingWriteResult;
               }
 
@@ -607,6 +691,19 @@ export const ProofingLive = Layer.effect(
           return yield* db
             .transaction((tx) =>
               Effect.gen(function* upsertLinkTx() {
+                const lockedTarget = yield* lockProofingTargetForUpdate(
+                  tx,
+                  organizationId,
+                  input.targetKind,
+                  input.targetId
+                );
+
+                if (!lockedTarget.found) {
+                  return yield* Effect.die(
+                    new Error("Proofing target no longer exists")
+                  );
+                }
+
                 const [existing] = yield* tx
                   .select()
                   .from(publicShareLinks)
@@ -850,14 +947,29 @@ export const ProofingLive = Layer.effect(
 
           return yield* db
             .transaction((tx) =>
-              ensureVersionInTx(
-                tx,
-                organizationId,
-                input.targetKind,
-                input.targetId,
-                input,
-                input.createdByUserId
-              )
+              Effect.gen(function* ensureSnapshotTx() {
+                const lockedTarget = yield* lockProofingTargetForUpdate(
+                  tx,
+                  organizationId,
+                  input.targetKind,
+                  input.targetId
+                );
+
+                if (!lockedTarget.found) {
+                  return yield* Effect.die(
+                    new Error("Proofing target no longer exists")
+                  );
+                }
+
+                return yield* ensureVersionInTx(
+                  tx,
+                  organizationId,
+                  input.targetKind,
+                  input.targetId,
+                  input,
+                  input.createdByUserId
+                );
+              })
             )
             .pipe(
               Effect.provideService(SecureRandom.SecureRandom, random),
@@ -1018,6 +1130,7 @@ export const ProofingLive = Layer.effect(
               .select({
                 fromEmail: campaigns.fromEmail,
                 fromName: campaigns.fromName,
+                status: campaigns.status,
                 subject: campaigns.subject,
               })
               .from(campaigns)
@@ -1033,6 +1146,12 @@ export const ProofingLive = Layer.effect(
             if (row === undefined) {
               return {
                 status: "not_found",
+              } satisfies PublicProofingLookupResult;
+            }
+
+            if (row.status !== "draft") {
+              return {
+                status: "gone",
               } satisfies PublicProofingLookupResult;
             }
 
@@ -1096,6 +1215,24 @@ export const ProofingLive = Layer.effect(
           yield* db
             .transaction((tx) =>
               Effect.gen(function* recordEditTx() {
+                const lockedTarget = yield* lockProofingTargetForUpdate(
+                  tx,
+                  organizationId,
+                  input.targetKind,
+                  input.targetId
+                );
+
+                if (!lockedTarget.found) {
+                  return;
+                }
+
+                if (
+                  input.targetKind === "campaign" &&
+                  lockedTarget.campaignStatus !== "draft"
+                ) {
+                  return;
+                }
+
                 const [latestVersion] = yield* tx
                   .select({
                     contentSha256: proofingVersions.contentSha256,
@@ -1176,6 +1313,19 @@ export const ProofingLive = Layer.effect(
         db
           .transaction((tx) =>
             Effect.gen(function* recordApprovalTx() {
+              const lockedTarget = yield* lockProofingTargetForUpdate(
+                tx,
+                input.token.organizationId,
+                input.token.targetKind,
+                input.token.targetId
+              );
+
+              if (!lockedTarget.found) {
+                return {
+                  status: "not_found",
+                } satisfies PublicProofingWriteResult;
+              }
+
               const check = yield* verifyShareLinkRowForPublic(tx, {
                 kind: "proofing",
                 organizationId: input.token.organizationId,
@@ -1188,6 +1338,15 @@ export const ProofingLive = Layer.effect(
               if (check.status !== "ok") {
                 return {
                   status: check.status,
+                } satisfies PublicProofingWriteResult;
+              }
+
+              if (
+                input.token.targetKind === "campaign" &&
+                lockedTarget.campaignStatus !== "draft"
+              ) {
+                return {
+                  status: "gone",
                 } satisfies PublicProofingWriteResult;
               }
 
@@ -1209,7 +1368,6 @@ export const ProofingLive = Layer.effect(
                   )
                 )
                 .orderBy(desc(proofingVersions.versionNumber))
-                .for("update")
                 .limit(1)
                 .pipe(Effect.orDie);
 
@@ -1220,8 +1378,8 @@ export const ProofingLive = Layer.effect(
               }
 
               if (
-                input.versionNumber !== null &&
-                input.versionNumber !== latestVersion.versionNumber
+                input.versionNumber !== latestVersion.versionNumber ||
+                input.contentSha256 !== latestVersion.contentSha256
               ) {
                 return {
                   status: "stale_version",

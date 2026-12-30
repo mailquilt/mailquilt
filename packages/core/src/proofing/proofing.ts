@@ -64,7 +64,6 @@ const trimTrailingSlash = (origin: string) => {
 
 /** Signs a revocable `"client-proofing"` token binding org, share link, target, and generation (ADR 0048). */
 export const signClientProofingToken = (input: {
-  readonly expiresAt?: DateTime.Utc | null | undefined;
   readonly organizationId: OrganizationId;
   readonly shareLinkId: PublicShareLinkId;
   readonly targetId: string;
@@ -76,10 +75,7 @@ export const signClientProofingToken = (input: {
 
     return yield* tokens.sign(
       "client-proofing",
-      `${input.organizationId}.${input.shareLinkId}.${input.targetKind}.${input.targetId}.${input.tokenGeneration}`,
-      input.expiresAt === null || input.expiresAt === undefined
-        ? undefined
-        : { expiresAt: input.expiresAt }
+      `${input.organizationId}.${input.shareLinkId}.${input.targetKind}.${input.targetId}.${input.tokenGeneration}`
     );
   });
 
@@ -130,7 +126,6 @@ export const verifyClientProofingToken = (token: string) =>
 /** Signs a revocable `"campaign-live-report"` token binding org, share link, Campaign, and generation (ADR 0048). */
 export const signCampaignLiveReportToken = (input: {
   readonly campaignId: CampaignId;
-  readonly expiresAt?: DateTime.Utc | null | undefined;
   readonly organizationId: OrganizationId;
   readonly shareLinkId: PublicShareLinkId;
   readonly tokenGeneration: number;
@@ -140,10 +135,7 @@ export const signCampaignLiveReportToken = (input: {
 
     return yield* tokens.sign(
       "campaign-live-report",
-      `${input.organizationId}.${input.shareLinkId}.${input.campaignId}.${input.tokenGeneration}`,
-      input.expiresAt === null || input.expiresAt === undefined
-        ? undefined
-        : { expiresAt: input.expiresAt }
+      `${input.organizationId}.${input.shareLinkId}.${input.campaignId}.${input.tokenGeneration}`
     );
   });
 
@@ -188,7 +180,6 @@ const buildPublicShareLinkSummary = (link: StoredPublicShareLink) =>
 
     if (link.kind === "proofing") {
       const token = yield* signClientProofingToken({
-        expiresAt: link.expiresAt,
         organizationId: link.organizationId,
         shareLinkId: link.id,
         targetId: link.targetId,
@@ -217,7 +208,6 @@ const buildPublicShareLinkSummary = (link: StoredPublicShareLink) =>
 
     const token = yield* signCampaignLiveReportToken({
       campaignId: campaignId.value,
-      expiresAt: link.expiresAt,
       organizationId: link.organizationId,
       shareLinkId: link.id,
       tokenGeneration: link.tokenGeneration,
@@ -706,12 +696,13 @@ export const approvePublicProofingVersion = (
     return yield* proofing.recordPublicClientApproval({
       approverEmail: input.approverEmail ?? null,
       approverName: input.approverName,
+      contentSha256: input.contentSha256,
       note:
         input.note === undefined || input.note === null || input.note === ""
           ? null
           : input.note,
       token: verified.value,
-      versionNumber: input.versionNumber ?? null,
+      versionNumber: input.versionNumber,
     });
   });
 

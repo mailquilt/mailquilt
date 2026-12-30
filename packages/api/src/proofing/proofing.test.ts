@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { assert, describe, it } from "@effect/vitest";
 import {
   AbuseContact,
@@ -28,7 +30,7 @@ import {
   ProofingVersionIdSchema,
   PublicShareLinkIdSchema,
 } from "@repo/domain";
-import { DateTime, Effect, Layer, Option, Redacted } from "effect";
+import { DateTime, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { Base64 } from "effect/encoding";
 import { HttpRouter } from "effect/http";
 
@@ -101,11 +103,32 @@ const SAMPLE_REPORT = new CampaignReport({
   unsubscribed: 44,
 });
 
+const makeTrackingBody = (onRead: () => void) =>
+  new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        onRead();
+        controller.enqueue(
+          new TextEncoder().encode("authorName=Clara&body=Hi")
+        );
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 }
+  );
+
 const makeTestLayer = (overrides: {
   readonly commentResult?: PublicProofingWriteResult;
   readonly approveResult?: PublicProofingWriteResult;
+  readonly onApprove?: (input: {
+    readonly contentSha256: string;
+    readonly versionNumber: number;
+  }) => PublicProofingWriteResult;
   readonly liveReportLookup?: PublicLiveReportLookupResult;
+  readonly getLiveReportLookup?: () => Effect.Effect<PublicLiveReportLookupResult>;
   readonly proofingLookup?: PublicProofingLookupResult;
+  readonly getProofingLookup?: () => Effect.Effect<PublicProofingLookupResult>;
+  readonly rateLimited?: boolean;
 }) => {
   const defaultProofingLookup: PublicProofingLookupResult = {
     approvals: [],
@@ -184,24 +207,43 @@ const makeTestLayer = (overrides: {
     ensureVersionSnapshot: () => Effect.die("unused"),
     getState: () => Effect.die("unused"),
     lookupPublicLiveReport: () =>
-      Effect.succeed(overrides.liveReportLookup ?? defaultLiveReportLookup),
+      overrides.getLiveReportLookup === undefined
+        ? Effect.succeed(overrides.liveReportLookup ?? defaultLiveReportLookup)
+        : overrides.getLiveReportLookup(),
     lookupPublicProofing: () =>
-      Effect.succeed(overrides.proofingLookup ?? defaultProofingLookup),
+      overrides.getProofingLookup === undefined
+        ? Effect.succeed(overrides.proofingLookup ?? defaultProofingLookup)
+        : overrides.getProofingLookup(),
     recordDraftEdit: () => Effect.die("unused"),
-    recordPublicClientApproval: () =>
-      Effect.succeed(overrides.approveResult ?? { status: "ok" as const }),
+    recordPublicClientApproval: (input: {
+      readonly contentSha256: string;
+      readonly versionNumber: number;
+    }) =>
+      Effect.succeed(
+        overrides.onApprove === undefined
+          ? (overrides.approveResult ?? { status: "ok" as const })
+          : overrides.onApprove(input)
+      ),
     resolveComment: () => Effect.die("unused"),
     revokeShareLink: () => Effect.die("unused"),
   };
 
   const fakeRateLimiter = {
     consume: () =>
-      Effect.succeed({
-        allowed: true as const,
-        limit: 120,
-        remaining: 99,
-        resetSeconds: 60,
-      }),
+      overrides.rateLimited === true
+        ? Effect.succeed({
+            allowed: false as const,
+            limit: 20,
+            remaining: 0 as const,
+            resetSeconds: 42,
+            retryAfter: Duration.seconds(42),
+          })
+        : Effect.succeed({
+            allowed: true as const,
+            limit: 120,
+            remaining: 99,
+            resetSeconds: 60,
+          }),
   };
 
   return Layer.mergeAll(
@@ -288,7 +330,30 @@ describe("cookieless client proofing and live campaign report routes", () => {
           assert.isTrue(html.includes("Hero headline"));
           assert.isTrue(html.includes("Primary button"));
           assert.isTrue(html.includes("Approve v3"));
+          assert.isTrue(
+            html.includes(
+              `name="contentSha256" value="${"8f4c2a91".repeat(8)}"`
+            )
+          );
           assert.isFalse(html.includes("<script>alert(1)</script>"));
+
+          const scriptStart = html.lastIndexOf("<script>");
+          const scriptEnd = html.lastIndexOf("</script>");
+
+          const proofingScriptBody =
+            scriptStart === -1 || scriptEnd <= scriptStart
+              ? ""
+              : html.slice(scriptStart + "<script>".length, scriptEnd);
+
+          assert.isTrue(
+            proofingScriptBody.includes(
+              'setTarget(id,label);setPanel("comments");const note=document.getElementById("reviewer-note");if(note)note.focus()'
+            )
+          );
+
+          const computedHash = `sha256-${createHash("sha256").update(proofingScriptBody, "utf-8").digest("base64")}`;
+
+          assert.strictEqual(computedHash, PROOFING_SCRIPT_HASH);
         } finally {
           yield* Effect.promise(() => dispose());
         }
@@ -560,6 +625,7 @@ describe("cookieless client proofing and live campaign report routes", () => {
                 {
                   body: new URLSearchParams({
                     approverName: "Clara Jensen",
+                    contentSha256: "8f4c2a91".repeat(8),
                     note: "Approved for Thursday",
                     versionNumber: "3",
                   }),
@@ -573,6 +639,504 @@ describe("cookieless client proofing and live campaign report routes", () => {
           );
 
           assert.strictEqual(validApprove.status, 303);
+        } finally {
+          yield* Effect.promise(() => dispose());
+        }
+      })
+  );
+
+  it.effect(
+    "rejects omitted, malformed, or mismatched versionNumber and contentSha256 on POST /proof/:token/approve",
+    () =>
+      Effect.gen(function* testApprovalVersionGuards() {
+        const token = yield* signClientProofingToken({
+          organizationId: ORG_ID,
+          shareLinkId: SHARE_ID,
+          targetId: CAMPAIGN_ID,
+          targetKind: "campaign",
+          tokenGeneration: 1,
+        }).pipe(Effect.provide(TOKENS_LAYER));
+
+        const expectedDigest = "8f4c2a91".repeat(8);
+        let approvalCalls = 0;
+
+        const { dispose, handler } = HttpRouter.toWebHandler(
+          Layer.mergeAll(
+            ProofingPublicRoutes.pipe(
+              HttpRouter.provideRequest(
+                makeTestLayer({
+                  onApprove: (input) => {
+                    approvalCalls += 1;
+
+                    if (
+                      input.versionNumber !== 3 ||
+                      input.contentSha256 !== expectedDigest
+                    ) {
+                      return { status: "stale_version" };
+                    }
+
+                    return { status: "ok" };
+                  },
+                })
+              )
+            ),
+            SecurityHeadersMiddleware
+          ),
+          { disableLogger: true, routerConfig: API_ROUTER_CONFIG }
+        );
+
+        try {
+          const postApprove = (fields: Record<string, string>) =>
+            Effect.promise(() =>
+              handler(
+                new Request(
+                  `https://pages.mailquilt.example/proof/${encodeURIComponent(token)}/approve`,
+                  {
+                    body: new URLSearchParams(fields),
+                    headers: {
+                      "content-type": "application/x-www-form-urlencoded",
+                    },
+                    method: "POST",
+                  }
+                )
+              )
+            );
+
+          const missingVersion = yield* postApprove({
+            approverName: "Clara Jensen",
+            contentSha256: expectedDigest,
+          });
+
+          const malformedVersion = yield* postApprove({
+            approverName: "Clara Jensen",
+            contentSha256: expectedDigest,
+            versionNumber: "0",
+          });
+
+          const missingDigest = yield* postApprove({
+            approverName: "Clara Jensen",
+            versionNumber: "3",
+          });
+
+          const malformedDigest = yield* postApprove({
+            approverName: "Clara Jensen",
+            contentSha256: "not-a-valid-sha",
+            versionNumber: "3",
+          });
+
+          assert.strictEqual(missingVersion.status, 422);
+          assert.strictEqual(malformedVersion.status, 422);
+          assert.strictEqual(missingDigest.status, 422);
+          assert.strictEqual(malformedDigest.status, 422);
+          assert.strictEqual(approvalCalls, 0);
+
+          const staleVersion = yield* postApprove({
+            approverName: "Clara Jensen",
+            contentSha256: expectedDigest,
+            versionNumber: "2",
+          });
+
+          const staleDigest = yield* postApprove({
+            approverName: "Clara Jensen",
+            contentSha256: "a".repeat(64),
+            versionNumber: "3",
+          });
+
+          assert.strictEqual(staleVersion.status, 409);
+          assert.strictEqual(staleDigest.status, 409);
+          assert.strictEqual(approvalCalls, 2);
+          assert.isTrue(
+            (yield* Effect.promise(() => staleDigest.text())).includes(
+              "A newer draft version was saved while you were reviewing."
+            )
+          );
+        } finally {
+          yield* Effect.promise(() => dispose());
+        }
+      })
+  );
+
+  it.effect(
+    "returns 410 Gone for expired proofing and report links after expiry passes and blocks writes on deleted or non-draft campaigns",
+    () =>
+      Effect.gen(function* testExpiredAndClosedWrites() {
+        const proofingToken = yield* signClientProofingToken({
+          organizationId: ORG_ID,
+          shareLinkId: SHARE_ID,
+          targetId: CAMPAIGN_ID,
+          targetKind: "campaign",
+          tokenGeneration: 1,
+        }).pipe(Effect.provide(TOKENS_LAYER));
+
+        const reportToken = yield* signCampaignLiveReportToken({
+          campaignId: CAMPAIGN_ID,
+          organizationId: ORG_ID,
+          shareLinkId: SHARE_ID,
+          tokenGeneration: 1,
+        }).pipe(Effect.provide(TOKENS_LAYER));
+
+        let expired = false;
+
+        const { dispose, handler } = HttpRouter.toWebHandler(
+          Layer.mergeAll(
+            ProofingPublicRoutes.pipe(
+              HttpRouter.provideRequest(
+                makeTestLayer({
+                  approveResult: { status: "gone" },
+                  commentResult: { status: "not_found" },
+                  getLiveReportLookup: () =>
+                    Effect.succeed(
+                      expired
+                        ? { status: "gone" as const }
+                        : {
+                            campaignStatus: "sent" as const,
+                            campaignSubject: "January Release",
+                            organizationId: ORG_ID,
+                            organizationName: "Fernhill Coffee",
+                            recipientsTotal: 100,
+                            sentAt: STAMP,
+                            status: "ok" as const,
+                            updatedAt: STAMP,
+                          }
+                    ),
+                  getProofingLookup: () =>
+                    Effect.succeed(
+                      expired
+                        ? { status: "gone" as const }
+                        : {
+                            approvals: [],
+                            comments: [],
+                            fromLine: null,
+                            organizationName: "Fernhill Coffee",
+                            status: "ok" as const,
+                            targetKind: "campaign" as const,
+                            targetTitle: "January Release",
+                            versions: [
+                              {
+                                approval: null,
+                                blockAnchors: [],
+                                contentSha256: "8f4c2a91".repeat(8),
+                                createdAt: STAMP,
+                                createdByName: "Maya Patel",
+                                html: "<p>Draft</p>",
+                                id: VERSION_ID,
+                                preheader: null,
+                                subject: "Subject",
+                                verificationId: "8f4c2a91",
+                                versionNumber: 3,
+                              },
+                            ],
+                          }
+                    ),
+                })
+              )
+            ),
+            SecurityHeadersMiddleware
+          ),
+          { disableLogger: true, routerConfig: API_ROUTER_CONFIG }
+        );
+
+        try {
+          const beforeExpiryProof = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(proofingToken)}`
+              )
+            )
+          );
+
+          assert.strictEqual(beforeExpiryProof.status, 200);
+
+          expired = true;
+
+          const expiredProof = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(proofingToken)}`
+              )
+            )
+          );
+
+          const expiredReport = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/report/${encodeURIComponent(reportToken)}`
+              )
+            )
+          );
+
+          const nonDraftApprove = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(proofingToken)}/approve`,
+                {
+                  body: new URLSearchParams({
+                    approverName: "Clara Jensen",
+                    contentSha256: "8f4c2a91".repeat(8),
+                    versionNumber: "3",
+                  }),
+                  headers: {
+                    "content-type": "application/x-www-form-urlencoded",
+                  },
+                  method: "POST",
+                }
+              )
+            )
+          );
+
+          const deletedComment = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(proofingToken)}/comments`,
+                {
+                  body: new URLSearchParams({
+                    authorName: "Clara Jensen",
+                    body: "Comment on deleted draft",
+                    versionNumber: "3",
+                  }),
+                  headers: {
+                    "content-type": "application/x-www-form-urlencoded",
+                  },
+                  method: "POST",
+                }
+              )
+            )
+          );
+
+          assert.strictEqual(expiredProof.status, 410);
+          assert.strictEqual(expiredReport.status, 410);
+          assert.strictEqual(nonDraftApprove.status, 410);
+          assert.strictEqual(deletedComment.status, 404);
+        } finally {
+          yield* Effect.promise(() => dispose());
+        }
+      })
+  );
+
+  it.effect(
+    "validates ?target= against known anchors and honors explicit ?panel=comments on approved versions",
+    () =>
+      Effect.gen(function* testTargetValidationAndPanelPreference() {
+        const token = yield* signClientProofingToken({
+          organizationId: ORG_ID,
+          shareLinkId: SHARE_ID,
+          targetId: CAMPAIGN_ID,
+          targetKind: "campaign",
+          tokenGeneration: 1,
+        }).pipe(Effect.provide(TOKENS_LAYER));
+
+        const activeApproval = new ProofingApprovalSummary({
+          approvedAt: STAMP,
+          approverEmail: null,
+          approverName: "Clara Jensen",
+          contentSha256: "8f4c2a91".repeat(8),
+          id: APPROVAL_ID,
+          invalidatedAt: null,
+          invalidatedReason: null,
+          note: "Ready to ship",
+          verificationId: "8f4c2a91",
+          versionId: VERSION_ID,
+          versionNumber: 3,
+        });
+
+        const { dispose, handler } = HttpRouter.toWebHandler(
+          Layer.mergeAll(
+            ProofingPublicRoutes.pipe(
+              HttpRouter.provideRequest(
+                makeTestLayer({
+                  proofingLookup: {
+                    approvals: [activeApproval],
+                    comments: [],
+                    fromLine: "Fernhill Coffee <hello@fernhillcoffee.com>",
+                    organizationName: "Fernhill Coffee",
+                    status: "ok",
+                    targetKind: "campaign",
+                    targetTitle: "January Single-Origin Release",
+                    versions: [
+                      {
+                        approval: activeApproval,
+                        blockAnchors: [
+                          new ProofingBlockAnchor({
+                            id: "blk_hero",
+                            index: 1,
+                            kind: "block",
+                            label: "Hero headline",
+                          }),
+                        ],
+                        contentSha256: "8f4c2a91".repeat(8),
+                        createdAt: STAMP,
+                        createdByName: "Maya Patel",
+                        html: "<p>Approved draft</p>",
+                        id: VERSION_ID,
+                        preheader: null,
+                        subject: "Subject",
+                        verificationId: "8f4c2a91",
+                        versionNumber: 3,
+                      },
+                    ],
+                  },
+                })
+              )
+            ),
+            SecurityHeadersMiddleware
+          ),
+          { disableLogger: true, routerConfig: API_ROUTER_CONFIG }
+        );
+
+        try {
+          const validTargetResp = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(token)}?target=blk_hero`
+              )
+            )
+          );
+
+          const validTargetHtml = yield* Effect.promise(() =>
+            validTargetResp.text()
+          );
+
+          assert.strictEqual(validTargetResp.status, 200);
+          assert.isTrue(
+            validTargetHtml.includes("Commenting on Hero headline")
+          );
+          assert.isTrue(
+            validTargetHtml.includes(
+              '<input id="proof-block-id" type="hidden" name="blockId" value="blk_hero"/>'
+            )
+          );
+
+          const bogusTargetResp = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(token)}?target=bogus_injected_target`
+              )
+            )
+          );
+
+          const bogusTargetHtml = yield* Effect.promise(() =>
+            bogusTargetResp.text()
+          );
+
+          assert.strictEqual(bogusTargetResp.status, 200);
+          assert.isTrue(bogusTargetHtml.includes("Commenting on Whole email"));
+          assert.isTrue(
+            bogusTargetHtml.includes(
+              '<input id="proof-block-id" type="hidden" name="blockId" value=""/>'
+            )
+          );
+          assert.isFalse(bogusTargetHtml.includes("bogus_injected_target"));
+
+          const defaultApprovedResp = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(token)}`
+              )
+            )
+          );
+
+          const defaultApprovedHtml = yield* Effect.promise(() =>
+            defaultApprovedResp.text()
+          );
+
+          assert.isTrue(
+            defaultApprovedHtml.includes(
+              'aria-selected="true" class="sidebar-tab-btn" data-desk-tab="versions"'
+            )
+          );
+
+          const explicitCommentsResp = yield* Effect.promise(() =>
+            handler(
+              new Request(
+                `https://pages.mailquilt.example/proof/${encodeURIComponent(token)}?panel=comments`
+              )
+            )
+          );
+
+          const explicitCommentsHtml = yield* Effect.promise(() =>
+            explicitCommentsResp.text()
+          );
+
+          assert.isTrue(
+            explicitCommentsHtml.includes(
+              'aria-selected="true" class="sidebar-tab-btn" data-desk-tab="comments"'
+            )
+          );
+          assert.isTrue(
+            explicitCommentsHtml.includes(
+              '<div class="proof-panel" id="proof-panel-comments">'
+            )
+          );
+        } finally {
+          yield* Effect.promise(() => dispose());
+        }
+      })
+  );
+
+  it.effect(
+    "enforces write rate limit before reading form bodies on POST /proof/:token/comments and /approve",
+    () =>
+      Effect.gen(function* testRateLimitBeforeBodyRead() {
+        const token = yield* signClientProofingToken({
+          organizationId: ORG_ID,
+          shareLinkId: SHARE_ID,
+          targetId: CAMPAIGN_ID,
+          targetKind: "campaign",
+          tokenGeneration: 1,
+        }).pipe(Effect.provide(TOKENS_LAYER));
+
+        const { dispose, handler } = HttpRouter.toWebHandler(
+          Layer.mergeAll(
+            ProofingPublicRoutes.pipe(
+              HttpRouter.provideRequest(makeTestLayer({ rateLimited: true }))
+            ),
+            SecurityHeadersMiddleware
+          ),
+          { disableLogger: true, routerConfig: API_ROUTER_CONFIG }
+        );
+
+        try {
+          let commentBodyRead = false;
+          let approveBodyRead = false;
+
+          const commentReq = new Request(
+            `https://pages.mailquilt.example/proof/${encodeURIComponent(token)}/comments`,
+            {
+              body: makeTrackingBody(() => {
+                commentBodyRead = true;
+              }),
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+              },
+              method: "POST",
+              duplex: "half",
+            }
+          );
+
+          const approveReq = new Request(
+            `https://pages.mailquilt.example/proof/${encodeURIComponent(token)}/approve`,
+            {
+              body: makeTrackingBody(() => {
+                approveBodyRead = true;
+              }),
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+              },
+              method: "POST",
+              duplex: "half",
+            }
+          );
+
+          const commentResp = yield* Effect.promise(() => handler(commentReq));
+          const approveResp = yield* Effect.promise(() => handler(approveReq));
+
+          assert.strictEqual(commentResp.status, 429);
+          assert.strictEqual(commentResp.headers.get("retry-after"), "42");
+          assert.isFalse(commentBodyRead);
+
+          assert.strictEqual(approveResp.status, 429);
+          assert.strictEqual(approveResp.headers.get("retry-after"), "42");
+          assert.isFalse(approveBodyRead);
         } finally {
           yield* Effect.promise(() => dispose());
         }

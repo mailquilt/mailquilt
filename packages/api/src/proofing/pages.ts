@@ -16,7 +16,7 @@ import { Block, page, THEME_SCRIPT } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 import { LIVE_REPORT_PAGE_CSS, PROOFING_PAGE_CSS } from "./styles.ts";
 
-const PROOFING_SCRIPT = `(()=>{const root=document.querySelector(".proof-page");if(!root)return;const ws=document.querySelector(".proof-workspace");const stage=document.querySelector(".proof-stage");const panelComments=document.getElementById("proof-panel-comments");const panelVersions=document.getElementById("proof-panel-versions");const setPanel=(p)=>{root.setAttribute("data-phone-panel",p);if(ws)ws.setAttribute("data-phone-panel",p);if(panelComments)panelComments.hidden=p==="versions";if(panelVersions)panelVersions.hidden=p!=="versions";document.querySelectorAll("[data-phone-tab]").forEach((b)=>b.setAttribute("aria-selected",b.getAttribute("data-phone-tab")===p?"true":"false"));document.querySelectorAll("[data-desk-tab]").forEach((b)=>b.setAttribute("aria-selected",b.getAttribute("data-desk-tab")===(p==="versions"?"versions":"comments")?"true":"false"))};document.querySelectorAll("[data-phone-tab]").forEach((b)=>b.addEventListener("click",(e)=>{e.preventDefault();setPanel(b.getAttribute("data-phone-tab")||"preview")}));document.querySelectorAll("[data-desk-tab]").forEach((b)=>b.addEventListener("click",(e)=>{e.preventDefault();setPanel(b.getAttribute("data-desk-tab")||"comments")}));document.querySelectorAll("[data-device-btn]").forEach((b)=>b.addEventListener("click",()=>{const d=b.getAttribute("data-device-btn")||"desktop";if(stage)stage.setAttribute("data-device",d);document.querySelectorAll("[data-device-btn]").forEach((x)=>x.setAttribute("aria-selected",x===b?"true":"false"))}));const verSel=document.getElementById("proof-version-select");if(verSel)verSel.addEventListener("change",()=>{const url=verSel.value;if(url)location.assign(url)});const blockIdIn=document.getElementById("proof-block-id");const blockLabelIn=document.getElementById("proof-block-label");const targetTypeIn=document.getElementById("proof-target-type");const chipLabel=document.getElementById("proof-target-chip-label");const chipWrap=document.getElementById("proof-target-chip-wrap");const setTarget=(id,label)=>{if(blockIdIn)blockIdIn.value=id;if(blockLabelIn)blockLabelIn.value=label;if(targetTypeIn)targetTypeIn.value=id?"block":"email";if(chipLabel)chipLabel.textContent=id?"Commenting on "+label:"Commenting on Whole email";if(chipWrap)chipWrap.setAttribute("data-has-target",id?"true":"false");document.querySelectorAll("[data-anchor-id]").forEach((el)=>{const active=el.getAttribute("data-anchor-id")===id;el.setAttribute("aria-pressed",active?"true":"false");const badge=el.querySelector(".comment-pin-idx");if(badge)badge.classList.toggle("is-active",active)})};document.querySelectorAll("[data-anchor-id]").forEach((el)=>el.addEventListener("click",(e)=>{e.preventDefault();const id=el.getAttribute("data-anchor-id")||"";const label=el.getAttribute("data-anchor-label")||"";setTarget(id,label);const note=document.getElementById("reviewer-note");if(note)note.focus()}));const clearBtn=document.getElementById("proof-clear-target");if(clearBtn)clearBtn.addEventListener("click",(e)=>{e.preventDefault();setTarget("","")});document.querySelectorAll("[data-filter-btn]").forEach((b)=>b.addEventListener("click",()=>{const f=b.getAttribute("data-filter-btn")||"open";document.querySelectorAll("[data-filter-btn]").forEach((x)=>x.setAttribute("aria-selected",x===b?"true":"false"));document.querySelectorAll("[data-thread-state]").forEach((t)=>{t.hidden=t.getAttribute("data-thread-state")!==f})}));document.querySelectorAll("[data-reply-toggle]").forEach((b)=>b.addEventListener("click",()=>{const id=b.getAttribute("data-reply-toggle");const form=id?document.getElementById("reply-form-"+id):null;if(form){form.hidden=!form.hidden;if(!form.hidden){const ta=form.querySelector("textarea");if(ta)ta.focus()}}}));const modal=document.getElementById("proof-approve-modal");const openBtn=document.getElementById("proof-open-approve");const closeBtns=document.querySelectorAll("[data-close-approve]");const setModal=(open)=>{if(!modal)return;modal.hidden=!open;if(open){const inp=modal.querySelector("input");if(inp)inp.focus()}else if(openBtn){openBtn.focus()}};if(openBtn)openBtn.addEventListener("click",()=>setModal(true));closeBtns.forEach((b)=>b.addEventListener("click",()=>setModal(false)));document.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&modal&&!modal.hidden)setModal(false)})})();`;
+const PROOFING_SCRIPT = `(()=>{const root=document.querySelector(".proof-page");if(!root)return;const ws=document.querySelector(".proof-workspace");const stage=document.querySelector(".proof-stage");const panelComments=document.getElementById("proof-panel-comments");const panelVersions=document.getElementById("proof-panel-versions");const setPanel=(p)=>{root.setAttribute("data-phone-panel",p);if(ws)ws.setAttribute("data-phone-panel",p);if(panelComments)panelComments.hidden=p==="versions";if(panelVersions)panelVersions.hidden=p!=="versions";document.querySelectorAll("[data-phone-tab]").forEach((b)=>b.setAttribute("aria-selected",b.getAttribute("data-phone-tab")===p?"true":"false"));document.querySelectorAll("[data-desk-tab]").forEach((b)=>b.setAttribute("aria-selected",b.getAttribute("data-desk-tab")===(p==="versions"?"versions":"comments")?"true":"false"))};document.querySelectorAll("[data-phone-tab]").forEach((b)=>b.addEventListener("click",(e)=>{e.preventDefault();setPanel(b.getAttribute("data-phone-tab")||"preview")}));document.querySelectorAll("[data-desk-tab]").forEach((b)=>b.addEventListener("click",(e)=>{e.preventDefault();setPanel(b.getAttribute("data-desk-tab")||"comments")}));document.querySelectorAll("[data-device-btn]").forEach((b)=>b.addEventListener("click",()=>{const d=b.getAttribute("data-device-btn")||"desktop";if(stage)stage.setAttribute("data-device",d);document.querySelectorAll("[data-device-btn]").forEach((x)=>x.setAttribute("aria-selected",x===b?"true":"false"))}));const verSel=document.getElementById("proof-version-select");if(verSel)verSel.addEventListener("change",()=>{const url=verSel.value;if(url)location.assign(url)});const blockIdIn=document.getElementById("proof-block-id");const blockLabelIn=document.getElementById("proof-block-label");const targetTypeIn=document.getElementById("proof-target-type");const chipLabel=document.getElementById("proof-target-chip-label");const chipWrap=document.getElementById("proof-target-chip-wrap");const setTarget=(id,label)=>{if(blockIdIn)blockIdIn.value=id;if(blockLabelIn)blockLabelIn.value=label;if(targetTypeIn)targetTypeIn.value=id?"block":"email";if(chipLabel)chipLabel.textContent=id?"Commenting on "+label:"Commenting on Whole email";if(chipWrap)chipWrap.setAttribute("data-has-target",id?"true":"false");document.querySelectorAll("[data-anchor-id]").forEach((el)=>{const active=el.getAttribute("data-anchor-id")===id;el.setAttribute("aria-pressed",active?"true":"false");const badge=el.querySelector(".comment-pin-idx");if(badge)badge.classList.toggle("is-active",active)})};document.querySelectorAll("[data-anchor-id]").forEach((el)=>el.addEventListener("click",(e)=>{e.preventDefault();const id=el.getAttribute("data-anchor-id")||"";const label=el.getAttribute("data-anchor-label")||"";setTarget(id,label);setPanel("comments");const note=document.getElementById("reviewer-note");if(note)note.focus()}));const clearBtn=document.getElementById("proof-clear-target");if(clearBtn)clearBtn.addEventListener("click",(e)=>{e.preventDefault();setTarget("","")});document.querySelectorAll("[data-filter-btn]").forEach((b)=>b.addEventListener("click",()=>{const f=b.getAttribute("data-filter-btn")||"open";document.querySelectorAll("[data-filter-btn]").forEach((x)=>x.setAttribute("aria-selected",x===b?"true":"false"));document.querySelectorAll("[data-thread-state]").forEach((t)=>{t.hidden=t.getAttribute("data-thread-state")!==f})}));document.querySelectorAll("[data-reply-toggle]").forEach((b)=>b.addEventListener("click",()=>{const id=b.getAttribute("data-reply-toggle");const form=id?document.getElementById("reply-form-"+id):null;if(form){form.hidden=!form.hidden;if(!form.hidden){const ta=form.querySelector("textarea");if(ta)ta.focus()}}}));const modal=document.getElementById("proof-approve-modal");const openBtn=document.getElementById("proof-open-approve");const closeBtns=document.querySelectorAll("[data-close-approve]");const setModal=(open)=>{if(!modal)return;modal.hidden=!open;if(open){const inp=modal.querySelector("input");if(inp)inp.focus()}else if(openBtn){openBtn.focus()}};if(openBtn)openBtn.addEventListener("click",()=>setModal(true));closeBtns.forEach((b)=>b.addEventListener("click",()=>setModal(false)));document.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&modal&&!modal.hidden)setModal(false)})})();`;
 
 /** SHA-256 CSP hash for `PROOFING_SCRIPT`. */
 export const PROOFING_SCRIPT_HASH = `sha256-${createHash("sha256").update(PROOFING_SCRIPT, "utf-8").digest("base64")}`;
@@ -1181,6 +1181,11 @@ const renderApproveModal = ({
         type: "hidden",
         value: String(latestVersion.versionNumber),
       }),
+      h("input", {
+        name: "contentSha256",
+        type: "hidden",
+        value: latestVersion.contentSha256,
+      }),
       h(
         "div",
         { className: "ld-card" },
@@ -1494,7 +1499,7 @@ export const publicProofingPage = ({
   openApproveDialog = false,
   organizationName,
   phonePanel = "preview",
-  selectedTargetId = "",
+  selectedTargetId: rawSelectedTargetId = "",
   selectedVersion,
   targetKind,
   targetTitle,
@@ -1535,10 +1540,14 @@ export const publicProofingPage = ({
     anchorLabelById.set(anchor.id, anchor.label);
   }
 
+  const selectedTargetId = anchorLabelById.has(rawSelectedTargetId)
+    ? rawSelectedTargetId
+    : "";
+
   const activeAnchorLabel =
     selectedTargetId === ""
       ? ""
-      : (anchorLabelById.get(selectedTargetId) ?? selectedTargetId);
+      : (anchorLabelById.get(selectedTargetId) ?? "");
 
   const renderedPreview = renderArchivedCampaignContent({
     html: selectedVersion.html,
@@ -1552,8 +1561,15 @@ export const publicProofingPage = ({
     (t) => t.root.versionId === selectedVersion.id && t.root.blockId !== null
   ).length;
 
-  const desktopTabSelected: "comments" | "versions" =
-    phonePanel === "versions" || isLatestApproved ? "versions" : "comments";
+  let desktopTabSelected: "comments" | "versions";
+
+  if (phonePanel === "comments") {
+    desktopTabSelected = "comments";
+  } else if (phonePanel === "versions" || isLatestApproved) {
+    desktopTabSelected = "versions";
+  } else {
+    desktopTabSelected = "comments";
+  }
 
   const commentActionUrl = `${tokenPath}/comments`;
   const approveActionUrl = `${tokenPath}/approve`;

@@ -239,10 +239,17 @@ export const PublicClientCommentInput = Schema.Struct({
   targetType: Schema.optionalKey(ProofingAnchorTargetTypeSchema),
 }).annotate({ identifier: "PublicClientCommentInput" });
 
+const ContentSha256Schema = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{64}$/u, {
+    message: "Invalid proofing content digest.",
+  })
+);
+
 /** Public (zero-seat) client approval submission validated on `POST /proof/:token/approve`. */
 export const PublicClientApprovalInput = Schema.Struct({
   approverEmail: Schema.optionalKey(Schema.NullOr(EmailAddress)),
   approverName: PersonName,
+  contentSha256: ContentSha256Schema,
   note: Schema.optionalKey(
     Schema.NullOr(
       Schema.Trim.pipe(
@@ -253,9 +260,7 @@ export const PublicClientApprovalInput = Schema.Struct({
       )
     )
   ),
-  versionNumber: Schema.optionalKey(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
-  ),
+  versionNumber: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 }).annotate({ identifier: "PublicClientApprovalInput" });
 
 const BLOCK_TYPE_LABELS = new Map<string, string>([
