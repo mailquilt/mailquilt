@@ -1,0 +1,23 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import { Predicate } from "effect";
+
+type Props = HTMLAttributes<"a">;
+
+const NON_DOCS_ROOT_PREFIX_RE =
+  /^\/docs\/(?<rest>(?:blog|compare)(?:\/|$)|(?:pricing|agencies|campaigns|automations|transactional|ai-agents|roadmap|self-host)(?:$|[?#]))/u;
+
+const { href, ...rest } = Astro.props;
+
+const normalizedHref = (() => {
+  if (!Predicate.isString(href)) {
+    return href;
+  }
+
+  const match = NON_DOCS_ROOT_PREFIX_RE.exec(href);
+
+  return match?.groups?.rest ? `/${match.groups.rest}` : href;
+})();
+---
+
+<a href={normalizedHref} {...rest}><slot /></a>

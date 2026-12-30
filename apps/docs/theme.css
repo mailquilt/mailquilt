@@ -108,6 +108,12 @@
   text-underline-offset: 0.2em;
 }
 
+.mq-docs-ftr-links a:focus-visible {
+  outline: 2px solid #ff7b54;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
 @media (max-width: 40rem) {
   .mq-docs-ftr-in {
     padding: 1.5rem 1.25rem;

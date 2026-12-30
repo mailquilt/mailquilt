@@ -2,6 +2,7 @@
 import type { AstroComponentFactory } from "astro/runtime/server/index.js";
 import data from "blume:data";
 
+import BlogLink from "../../src/components/blog-link.astro";
 import MarketingLayout from "../../src/components/marketing-layout.astro";
 import Postmark from "../../src/components/postmark.astro";
 import {
@@ -173,7 +174,7 @@ const blogJsonLd = buildBlogPostingJsonLd(
       )}
 
       <article class="prose">
-        <Content />
+        <Content components={{ a: BlogLink }} />
         <footer class="signoff">
           <span aria-hidden="true" class="signoff-rule"></span>
           <div class="byline">

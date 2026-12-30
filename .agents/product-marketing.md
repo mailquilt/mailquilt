@@ -45,7 +45,8 @@ Check `ROADMAP.md` and `apps/docs/src/facts.ts` before quoting capabilities. Nev
 
 ### Shipped vs. planned snapshot
 
-- **Shipped (`v0.1.0` – `v0.10.0`):**
+- **Shipped (`v0.1.0` – `v0.11.0`):**
+  - Writing-first visual Campaign Studio (`simple` writing sheet + autosave + Settings drawer), living Brand Kit guardrails, synced visual blocks, optional BYO-key AI writing, create-first onboarding, Command Palette (`Cmd/Ctrl+K`), Contact quick-inspect drawer, native 1-click Stripe billing sync with SaaS blueprints, and Campaign A/B testing with Verified-Human-Click auto-winner (`ADR 0047`).
   - Native Amazon SES (CloudFormation/IAM/STS + SNS), EU-sovereign Lettermint (Broadcast + Transactional routes), Mailgun, Postmark, SendGrid, and SMTP (with transactional-only guidance for Cloudflare Email, Resend, and Brevo presets).
   - Live DKIM/DMARC send gate, SPF bulk checks, `List-Id` headers, Sample-first sending, `2.0%` hard-bounce / `0.08%` complaint auto-pause, per-mailbox-provider deliverability breakdown (Gmail, Outlook, Yahoo, Apple, Other), SES health polling and bounce-loop preflight, progressive multi-day warm-up ramps, and per-event NHI bot-click filtering (Verified Human CTR).
   - Visual (`@mailquilt/editor`), Markdown, MJML, and HTML Templates; Template Draft/Published versioning and rollback; Brand Kit; Saved Reusable Blocks; Preflight Checker; Auto UTM tagging; 256 KiB HTML limit and 102 KiB post-tracking Gmail clip meter; Apple Intelligence opening lint; 50 recipient locales (4 RTL) and customizable legal footer (`§ 5 DDG`).
@@ -54,8 +55,7 @@ Check `ROADMAP.md` and `apps/docs/src/facts.ts` before quoting capabilities. Nev
   - Transactional Messages API (attachments/CID, CC/BCC, custom headers, batch, scheduling/rescheduling, replay, sandbox, configurable `0–365 day` body retention including immediate redact-on-delivery) and drop-in SMTP relay.
   - Remote OAuth 2.1 CIMD MCP server (`/mcp`) with mandatory human approval gates, single-binary `mailquilt` CLI, `@mailquilt/sdk`, Agent Skills, 9-platform Contact importers (plus live API pull for Mailchimp, Kit, and listmonk), and HTML/MJML template migration importer.
   - Data policy: 13-month raw event retention on Cloud (configurable on self-hosted), 30-day read-only export window after cancellation.
-- **Upcoming (`v0.11.0` – `v1.4.0`):**
-  - `v0.11.0`: Writing-first visual Campaign Studio (`simple` writing sheet + autosave + Settings drawer), full `@mailquilt/editor` wiring (`brand`, `savedRows`, Check Mode, BYO-key AI writing), create-first onboarding, Command Palette, native 1-click Stripe sync, Campaign A/B testing.
+- **Upcoming (`v0.12.0` – `v1.4.0`):**
   - `v0.12.0`: Agency Multi-Org Suite (AWS SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat canvas client proofing and live report links, cross-org cloning with locked brand regions, multilingual variants, 1-click Org transfer).
   - `v0.13.0`: Global Privacy & Statutory Compliance (Quebec/CNIL default-off tracking, CASL expiry, India DPDPA Rule 3/4/6 readiness with `>= 1 year` log retention, keyed-hash opt-outs + downstream provider sync, Org 2FA, hCaptcha).
   - `v0.14.0`: Preference Center Snooze and topic/frequency controls, 1-click Link Triggers and Lead Magnet delivery, automated sunset, custom domains for public pages, and dashboard UI i18n.

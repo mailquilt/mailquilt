@@ -32,7 +32,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 
 <MarketingLayout
   activePage="product"
-  description="Campaigns, automations and transactional email in one workspace. Priced by emails sent, never by list size, and sent through your own provider. 14-day free trial."
+  description="Campaigns, automations and transactional email in one workspace. Priced by emails sent, never by list size, on your own provider. 14-day free trial."
   headerVariant="blue"
   idPrefix="home"
   includeSoftwareSchema
@@ -833,6 +833,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             data-code-panel="ts"
             id="tx-panel-ts"
             role="tabpanel"
+            tabindex="0"
           ><span class="k">await</span> mailquilt.transactional.send(
   {"{"} body: {"{"}
       to: <span class="s">"ada@example.com"</span>,
@@ -848,6 +849,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             hidden
             id="tx-panel-curl"
             role="tabpanel"
+            tabindex="0"
           >curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
   -H <span class="s">"Authorization: Bearer $MQ_API_KEY"</span> \
   -H <span class="s">"Content-Type: application/json"</span> \
@@ -860,6 +862,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             hidden
             id="tx-panel-cli"
             role="tabpanel"
+            tabindex="0"
           >mailquilt templates pull --dir ./mailquilt/templates
 <span class="c"># edit HTML/MJML in Git, then publish</span>
 mailquilt templates push --dir ./mailquilt/templates --publish</pre>
@@ -870,6 +873,7 @@ mailquilt templates push --dir ./mailquilt/templates --publish</pre>
             hidden
             id="tx-panel-smtp"
             role="tabpanel"
+            tabindex="0"
           >HOST=smtp.mail.example.com  PORT=2587
 USER=mailquilt              PASS=$MQ_API_KEY
 <span class="c"># STARTTLS submission with your Organization’s API key</span></pre>

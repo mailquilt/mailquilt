@@ -752,7 +752,11 @@ const initBlogFilters = (signal: AbortSignal) => {
       url.searchParams.set("page", String(page));
     }
 
-    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    window.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
   };
 
   const renderPageButtons = (totalPages: number) => {

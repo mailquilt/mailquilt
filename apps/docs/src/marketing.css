@@ -111,9 +111,14 @@ svg {
 a:focus-visible,
 button:focus-visible,
 summary:focus-visible,
+pre[tabindex="0"]:focus-visible,
 [tabindex="-1"]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+.label pre[tabindex="0"]:focus-visible {
+  outline-color: #ffffff;
 }
 
 .hero a:focus-visible,
@@ -5463,6 +5468,13 @@ a.st:focus-visible {
   }
 }
 
+.plan.rec .pper,
+.c-red .av,
+.carrier-stamps .c-red .ck,
+.carrier-stamps .c-red .cs {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -5478,6 +5490,7 @@ a.st:focus-visible {
   .toggle button:active,
   .label .tabs button:active,
   .cats button:active,
+  .pager button:active,
   a.st:hover,
   a.st:focus-visible,
   .card:hover,

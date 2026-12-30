@@ -79,7 +79,7 @@ const ogImageUrl = resolveOgImageUrl(siteBase, ogSlug, ogImage);
 
 const resolvedMarkdownMirror = noindex
   ? null
-  : (markdownAlternate ?? (route === "/" ? "/index.md" : `/${ogSlug}.md`));
+  : (markdownAlternate ?? (route === "/" ? "/index.md" : null));
 
 const jsonLd =
   customJsonLd ??

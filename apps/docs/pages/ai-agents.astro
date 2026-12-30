@@ -320,6 +320,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             data-code-panel="cursor"
             id="mcp-panel-cursor"
             role="tabpanel"
+            tabindex="0"
           >{"{"}
   <span class="s">"mcpServers"</span>: {"{"}
     <span class="s">"mailquilt"</span>: {"{"}
@@ -338,6 +339,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             hidden
             id="mcp-panel-claude"
             role="tabpanel"
+            tabindex="0"
           ><span class="c"># Claude Connectors → Add custom connector</span>
 URL:   <span class="s">https://mail.fernhill.coffee/mcp</span>
 Auth:  <span class="s">OAuth 2.1 (discovered automatically)</span>
@@ -348,6 +350,7 @@ Scope: <span class="s">mcp:read</span> (or <span class="s">mcp:write</span> for 
             hidden
             id="mcp-panel-vscode"
             role="tabpanel"
+            tabindex="0"
           >{"{"}
   <span class="s">"servers"</span>: {"{"}
     <span class="s">"mailquilt"</span>: {"{"}
@@ -357,7 +360,7 @@ Scope: <span class="s">mcp:read</span> (or <span class="s">mcp:write</span> for 
   {"}"}
 {"}"}</pre>
           <div class="barcode">
-            <div class="bc"></div>
+            <div aria-hidden="true" class="bc"></div>
             <div class="trk">
               OAUTH 2.1
               <br />

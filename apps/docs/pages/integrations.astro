@@ -275,13 +275,13 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
               <div class="lv">Scrubbed</div>
             </div>
           </div>
-          <pre><span class="c"># Clicked from Tally sample:</span>
+          <pre tabindex="0"><span class="c"># Clicked from Tally sample:</span>
 email:    <span class="s">data.fields[0].value</span>
 fallback: <span class="s">data.respondent.email</span>
 event:    <span class="s">form_submitted</span>
 tags:     <span class="s">["tally-waitlist"]</span></pre>
           <div class="barcode">
-            <div class="bc"></div>
+            <div aria-hidden="true" class="bc"></div>
             <div class="trk">
               CAPTURE MODE
               <br />

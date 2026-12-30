@@ -103,6 +103,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             data-code-panel="sdk"
             id="trx-panel-sdk"
             role="tabpanel"
+            tabindex="0"
           ><span class="k">await</span> mailquilt.transactional.send({"{"}
   body: {"{"}
     to: <span class="s">"dana@northstar.press"</span>,
@@ -118,6 +119,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             hidden
             id="trx-panel-curl"
             role="tabpanel"
+            tabindex="0"
           >curl -X POST https://mail.fernhill.coffee/api/organizations/org_.../transactional/send \
   -H <span class="s">"Authorization: Bearer $MQ_API_KEY"</span> \
   -H <span class="s">"Idempotency-Key: order-1001"</span> \
@@ -129,6 +131,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             hidden
             id="trx-panel-smtp"
             role="tabpanel"
+            tabindex="0"
           ><span class="c"># STARTTLS submission with mq_ API key</span>
 host: <span class="s">smtp.mail.fernhill.coffee</span>
 port: <span class="k">2587</span>
@@ -136,7 +139,7 @@ user: <span class="s">mailquilt</span>
 pass: <span class="s">$MQ_API_KEY</span></pre>
 
           <div class="barcode">
-            <div class="bc"></div>
+            <div aria-hidden="true" class="bc"></div>
             <div class="trk">
               TRX 01H455VB
               <br />

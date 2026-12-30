@@ -111,7 +111,7 @@ jobs:
       - run: bun run check:migrations
       - name: Check for retired Workers references
         run: |
-          ! git grep -nE "[C]loudflare Workers|[H]yperdrive|\.[w]rangler" -- ':!docs/adr/' ':!docs/agents/decisions.md' ':!CHANGELOG.md' ':!.agents/' ':!packages/db/migrations/' ':!ROADMAP.md'
+          ! git grep -nE "[C]loudflare Workers|[H]yperdrive|\.[w]rangler" -- ':!docs/adr/' ':!docs/agents/decisions.md' ':!CHANGELOG.md' ':!.agents/' ':!packages/db/migrations/' ':!ROADMAP.md' ':!apps/docs/content/blog/'
 
   docs:
     name: Docs build

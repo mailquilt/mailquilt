@@ -14,7 +14,7 @@
 
 ## Current Status
 
-Mailquilt **v0.11.0** is live. Hosted Cloud plans start with a **14-day free trial** (no credit card required, up to 10,000 emails and 2 Organizations, with a one-time 7-day extension available before your first send), and existing invite-only beta accounts stay at **$0/month** while enabled. Self-hosting the AGPL-3.0 core on Docker and PostgreSQL is free with no license key and no send limits.
+Mailquilt **v0.11.0** is live. Hosted Cloud plans start with a **14-day free trial** (no credit card required, up to 10,000 emails and 2 Organizations, with a one-time 7-day extension available before your first send). Self-hosting the AGPL-3.0 core on Docker and PostgreSQL is free with no license key and no send limits.
 
 ## Hosted Cloud Plans
 
@@ -29,7 +29,7 @@ Mailquilt **v0.11.0** is live. Hosted Cloud plans start with a **14-day free tri
 
 | Area | Mailquilt Cloud | Self-Hosted (Docker + PostgreSQL) |
 | --- | --- | --- |
-| **Hosting** | Managed EU hosting (Hetzner Cloud + Cloudflare R2) | Your own Linux server, VPS, or VPC |
+| **Hosting** | Managed EU hosting | Your own Linux server, VPS, or VPC |
 | **Pricing & send limits** | Starter $19/mo (100k), Pro $49/mo (1M, 2 Orgs), Agency $149/mo (5M pool, 5 Orgs), Scale $249/mo (10M, 3 Orgs); 14-day trial | **$0** — no Mailquilt send caps or contact limits |
 | **Updates & migrations** | Applied automatically by Mailquilt | Pull the Docker image; migrations run on boot |
 | **Backups** | Managed PostgreSQL backups | Managed by your infrastructure (`pg_dump` / volume snapshots) |
@@ -37,7 +37,7 @@ Mailquilt **v0.11.0** is live. Hosted Cloud plans start with a **14-day free tri
 | **Billing & agency multi-org** | Creem subscriptions, metering & multi-org Billing Accounts | Bypassed (`MAILQUILT_HOSTED=false`); unlimited Organizations |
 | **License** | Managed service | AGPL-3.0 (optional commercial Business license in Phase 4) |
 
-- **Provider billing:** Email sending cost is paid directly to your connected Provider (Amazon SES at $0.10 per 1,000 emails, Lettermint, Mailgun, Postmark, SendGrid, or your SMTP relay) and never appears on a Mailquilt invoice.
+- **Provider billing:** Bring your own Provider (Amazon SES at $0.10 per 1,000 emails, Lettermint, Mailgun, Postmark, SendGrid, or your SMTP relay) and pay your Provider directly with 0% Mailquilt markup. An optional built-in Mailquilt sender is also planned for teams that would rather skip external provider setup.
 - **No surprise overages:** Starter upgrades cleanly to Pro ($49); Pro and Agency add predictable **+1M burst packs** (+$25/mo each, self-serve up to 10M/month); above 10M emails/month adds predictable **+10M capacity blocks** (+$150/mo each, with a quick one-time account check past 10M/mo). Accounts receive advance alerts at 80% and 100% plus a **10% soft buffer** so in-flight Campaigns, Transactional Messages, and active Automation sends finish cleanly instead of triggering surprise overage charges.
 - **No lifetime deals:** Hosted PostgreSQL storage, queue workers, and ongoing deliverability engineering have recurring costs.
 

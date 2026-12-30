@@ -258,7 +258,7 @@ P2 Core shipped in three incremental minor releases:
 
 ## Not planned
 
-- Mailquilt-operated sending ([ADR 0002](docs/adr/0002-customers-bring-their-own-provider.md))
+- Mandatory sending lock-in (bringing your own Provider at $0 markup stays permanent; [ADR 0002](docs/adr/0002-customers-bring-their-own-provider.md))
 - Paid subscriptions, referral programs, ad network
 - D1 or any database other than Postgres ([ADR 0001](docs/adr/0001-postgres-only.md))
 - Cloudflare Workers deployment ([ADR 0022](docs/adr/0022-mailquilt-runs-on-docker-and-postgres-only.md))
