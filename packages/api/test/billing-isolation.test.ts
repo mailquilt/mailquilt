@@ -494,7 +494,7 @@ layer(
           set sent_count = 0
           where billing_account_id = ${billingAccountId}
             and organization_id = ${org2.org.id}
-            and period_start = ${periodStart}
+            and period_start = ${DateTime.toDateUtc(periodStart)}
         `;
 
         const org1HardBlocked = yield* agencyOwner.transactional
