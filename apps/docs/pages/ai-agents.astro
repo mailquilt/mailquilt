@@ -1,0 +1,383 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { parseHttpsUrl } from "../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+---
+
+<MarketingLayout
+  description="Connect Claude, Cursor or VS Code over Streamable HTTP MCP with OAuth 2.1. Agents default to read-only and need human sign-off before sending."
+  headerVariant="light"
+  idPrefix="mcp"
+  includeSoftwareSchema
+  route="/ai-agents"
+  title="AI agents and remote OAuth MCP server | Mailquilt"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">AI agents &amp; MCP</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Let agents draft and diagnose.{" "}
+          <span class="mute">Never let them hit send.</span>
+        </h1>
+        <p class="lede">
+          Connect Claude, Cursor or VS Code directly to your workspace over
+          Streamable HTTP MCP with OAuth 2.1. Agents default to read-only, can
+          author drafts and run preflight checks, and must hand every live send
+          to a human for sign-off.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
+          </a>
+          <a class="btn btn-ghost" href="/docs/guides/mcp">
+            MCP setup guide
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="slip">
+          <div class="slip-top">
+            <span>SEND AUTHORIZATION</span>
+            <span>EXPIRES IN 24H</span>
+          </div>
+          <div class="slip-body">
+            <div class="slip-f">
+              <span>CLIENT</span>
+              <b>Claude Desktop, draft access</b>
+            </div>
+            <div class="slip-f">
+              <span>ACTION</span>
+              <span>Start campaign: Spring harvest notes</span>
+            </div>
+            <div class="slip-f">
+              <span>PREFLIGHT</span>
+              <span>12,480 recipients, DKIM &amp; DMARC pass, 61 KB</span>
+            </div>
+            <div class="sig">
+              <div>
+                <div class="sig-line">
+                  <span
+                    class="rc-mark"
+                    style="margin:0;position:absolute;left:.25rem;bottom:.5rem;transform:rotate(-4deg)"
+                  >
+                    HUMAN SIGN-OFF ONLY
+                  </span>
+                </div>
+                <div class="sig-cap">SIGNED BY AN OWNER OR ADMIN</div>
+              </div>
+              <span aria-hidden="true" class="slip-pill btn-ink">
+                Approve &amp; send
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Hard permission wall</span>
+        <h2 class="d2">OAuth tokens cannot approve their own requests.</h2>
+        <p class="lede">
+          Connecting an MCP client grants read-only access by default. Opting
+          into draft access lets an agent create templates or campaigns and file
+          a 24-hour approval slip. Approval itself is never granted to any OAuth
+          token or API key.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Browser OAuth 2.1.</b> Pick the workspace and scope in your
+              browser, and revoke any connected client in one click.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Same wall in headless CI.</b> Scoped API keys work on{" "}
+              <code>/mcp</code> and hit the exact same human approval barrier.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Agent Skills included.</b> Shipped skill files teach coding
+              agents Mailquilt’s CLI, SDK and deliverability checks.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="clearance-card">
+          <div class="proof-h">
+            <b>PERMISSION LEVELS</b>
+            <span>REMOTE MCP</span>
+          </div>
+          <div class="cl-row">
+            <div>
+              <b>Read &amp; diagnose (default)</b>
+              <small>Inspect domains, bounces, preflight checks and runs</small>
+            </div>
+            <span class="cl-badge ok">DEFAULT</span>
+          </div>
+          <div class="cl-row">
+            <div>
+              <b>Draft &amp; request approval (opt-in)</b>
+              <small>Edit drafts and open 24-hour sign-off slips</small>
+            </div>
+            <span class="cl-badge gate">GATED</span>
+          </div>
+          <div class="cl-row">
+            <div>
+              <b>Approve &amp; send live mail</b>
+              <small>Refused for every OAuth token and API key</small>
+            </div>
+            <span class="cl-badge no">HUMAN ONLY</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Nine composite tools</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Built for diagnosis, not 100 CRUD wrappers.
+          </h2>
+        </div>
+        <p>
+          Instead of making twelve raw calls to see why a reader missed an
+          email, one tool correlates subscriber status, suppressions, recent
+          sends and domain health.
+        </p>
+      </div>
+
+      <div class="customs customs-plain" style="margin-top:2rem">
+        <div class="customs-h">
+          <b>SHIPPED MCP TOOLS</b>
+          <span>9 COMPOSITE TOOLS, STREAMABLE HTTP</span>
+        </div>
+        <div class="customs-grid customs-two">
+          <div class="customs-col">
+            <h3>READ &amp; DIAGNOSE (DEFAULT)</h3>
+            <ul>
+              <li>
+                <b>Discover workspace setup</b>
+                <span>
+                  Lists connected providers, verified domains, tools and CLI
+                  pointers.
+                </span>
+                <code>discover_capabilities</code>
+              </li>
+              <li>
+                <b>Diagnose a missed email</b>
+                <span>
+                  Checks contact state, suppressions, recent transactional sends
+                  and domain health in one call.
+                </span>
+                <code>diagnose_delivery</code>
+              </li>
+              <li>
+                <b>Run campaign preflight</b>
+                <span>
+                  Audits DKIM/DMARC/SPF, postal address, merge tags, 102 KB
+                  Gmail size and Apple opening line.
+                </span>
+                <code>preflight_campaign</code>
+              </li>
+              <li>
+                <b>Inspect an automation run</b>
+                <span>
+                  Reviews the step graph, recent runs, wake timers and
+                  subscriber eligibility.
+                </span>
+                <code>inspect_automation_run</code>
+              </li>
+              <li>
+                <b>Check workspace health &amp; approvals</b>
+                <span>
+                  Summarizes paused sends, failed jobs and pending 24-hour
+                  sign-off slips.
+                </span>
+                <code>inspect_workspace_health, get_approval_status</code>
+              </li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>DRAFT &amp; REQUEST APPROVAL (OPT-IN)</h3>
+            <ul>
+              <li>
+                <b>Draft a template or campaign</b>
+                <span>
+                  Creates or updates a draft template or campaign. Never
+                  publishes or sends live mail.
+                </span>
+                <code>draft_campaign_or_template</code>
+              </li>
+              <li>
+                <b>Request campaign start approval</b>
+                <span>
+                  Runs preflight checks and creates a 24-hour approval slip with
+                  a direct dashboard link.
+                </span>
+                <code>request_campaign_start_approval</code>
+              </li>
+              <li>
+                <b>Request automation activation</b>
+                <span>
+                  Validates an automation draft and opens a 24-hour human
+                  sign-off request.
+                </span>
+                <code>request_automation_activation_approval</code>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">30-second setup</span>
+        <h2 class="d2">One URL for Claude, Cursor and VS Code.</h2>
+        <p class="lede" style="color:#c9c9cf">
+          Point your client at <code>/mcp</code>. Sign in through your browser,
+          pick a workspace and choose read-only or draft access.
+        </p>
+      </div>
+
+      <div class="art">
+        <div class="label tilt-left" data-code-tabs>
+          <div class="lr">
+            <div>
+              <div class="lk">ENDPOINT</div>
+              <div class="lv">/mcp</div>
+            </div>
+            <div>
+              <div class="lk">AUTH</div>
+              <div class="lv">OAuth 2.1</div>
+            </div>
+          </div>
+          <div aria-label="MCP client config" class="tabs" role="tablist">
+            <button
+              aria-controls="mcp-panel-cursor"
+              aria-selected="true"
+              class="on"
+              data-code-tab="cursor"
+              id="mcp-tab-cursor"
+              role="tab"
+              tabindex="0"
+              type="button"
+            >
+              Cursor
+            </button>
+            <button
+              aria-controls="mcp-panel-claude"
+              aria-selected="false"
+              data-code-tab="claude"
+              id="mcp-tab-claude"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              Claude
+            </button>
+            <button
+              aria-controls="mcp-panel-vscode"
+              aria-selected="false"
+              data-code-tab="vscode"
+              id="mcp-tab-vscode"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              VS Code
+            </button>
+          </div>
+          <pre
+            aria-labelledby="mcp-tab-cursor"
+            data-code-panel="cursor"
+            id="mcp-panel-cursor"
+            role="tabpanel"
+            tabindex="0"
+          >{"{"}
+  <span class="s">"mcpServers"</span>: {"{"}
+    <span class="s">"mailquilt"</span>: {"{"}
+      <span class="s">"url"</span>: <span class="s">"https://mail.fernhill.coffee/mcp"</span>,
+      <span class="s">"transport"</span>: <span class="s">"streamable-http"</span>,
+      <span class="s">"auth"</span>: {"{"}
+        <span class="s">"type"</span>: <span class="s">"oauth"</span>,
+        <span class="s">"scope"</span>: <span class="s">"mcp:read"</span>
+      {"}"}
+    {"}"}
+  {"}"}
+{"}"}</pre>
+          <pre
+            aria-labelledby="mcp-tab-claude"
+            data-code-panel="claude"
+            hidden
+            id="mcp-panel-claude"
+            role="tabpanel"
+            tabindex="0"
+          ><span class="c"># Claude Connectors → Add custom connector</span>
+URL:   <span class="s">https://mail.fernhill.coffee/mcp</span>
+Auth:  <span class="s">OAuth 2.1 (discovered automatically)</span>
+Scope: <span class="s">mcp:read</span> (or <span class="s">mcp:write</span> for drafts)</pre>
+          <pre
+            aria-labelledby="mcp-tab-vscode"
+            data-code-panel="vscode"
+            hidden
+            id="mcp-panel-vscode"
+            role="tabpanel"
+            tabindex="0"
+          >{"{"}
+  <span class="s">"servers"</span>: {"{"}
+    <span class="s">"mailquilt"</span>: {"{"}
+      <span class="s">"type"</span>: <span class="s">"http"</span>,
+      <span class="s">"url"</span>: <span class="s">"https://mail.fernhill.coffee/mcp"</span>
+    {"}"}
+  {"}"}
+{"}"}</pre>
+          <div class="barcode">
+            <div aria-hidden="true" class="bc"></div>
+            <div class="trk">
+              OAUTH 2.1
+              <br />
+              READ DEFAULT
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Human"
+    envelopeLine2="sign-off"
+    heading="Give your agent a workbench, not the launch key."
+    lede="Remote OAuth MCP with human approval gates is included on every plan, starting with the 14-day trial."
+    secondaryHref="/docs/guides/mcp"
+    secondaryLabel="Read the MCP guide"
+  />
+</MarketingLayout>

@@ -7,7 +7,7 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
-export const SITE_LAST_MODIFIED = "2026-12-28";
+export const SITE_LAST_MODIFIED = "2026-12-30";
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 
@@ -123,25 +123,11 @@ export const CONTACTS_SLIDER = {
   step: 10,
 } as const;
 
-export const CAMPAIGNS_SLIDER = {
-  defaultValue: 4,
-  max: 12,
-  min: 1,
-  step: 1,
-} as const;
-
 export const AGENCY_ORGS_SLIDER = {
   defaultValue: 10,
   max: 30,
   min: 1,
   step: 1,
-} as const;
-
-export const AGENCY_AVG_SLIDER = {
-  defaultValue: 25,
-  max: 100,
-  min: 5,
-  step: 5,
 } as const;
 
 interface PlatformTierAnchor {
@@ -192,8 +178,6 @@ export const estimateTypicalPlatformMonthly = (contactsK: number) => {
 
   return last.monthlyUsd;
 };
-
-export const HERO_CAMPAIGN_SIZES = [12_480, 50_000, 100_000] as const;
 
 const formatMillionsFromK = (countK: number) =>
   (countK / 1000).toFixed(2).replace(/\.?0+$/u, "");
@@ -473,192 +457,6 @@ export const calculateAgencyMargin = (input: {
   };
 };
 
-interface DashboardAsset {
-  dark: string;
-  height: number;
-  light: string;
-  width: number;
-}
-
-export const DASHBOARD_ASSETS = {
-  campaign: {
-    dark: "/images/dashboard/campaign-dark.png",
-    height: 860,
-    light: "/images/dashboard/campaign-light.png",
-    width: 1360,
-  },
-  cropDns: {
-    dark: "/images/dashboard/crop-dns-steps-dark.png",
-    height: 676,
-    light: "/images/dashboard/crop-dns-steps-light.png",
-    width: 926,
-  },
-  cropReport: {
-    dark: "/images/dashboard/crop-campaign-report-dark.png",
-    height: 472,
-    light: "/images/dashboard/crop-campaign-report-dark.png",
-    width: 632,
-  },
-  cropStudio: {
-    dark: "/images/dashboard/crop-studio-canvas-light.png",
-    height: 748,
-    light: "/images/dashboard/crop-studio-canvas-light.png",
-    width: 786,
-  },
-  cropSwitcher: {
-    dark: "/images/dashboard/crop-org-switcher-dark.png",
-    height: 314,
-    light: "/images/dashboard/crop-org-switcher-light.png",
-    width: 252,
-  },
-  domain: {
-    dark: "/images/dashboard/domain-dark.png",
-    height: 860,
-    light: "/images/dashboard/domain-light.png",
-    width: 1360,
-  },
-  home: {
-    dark: "/images/dashboard/home-dark.png",
-    height: 850,
-    light: "/images/dashboard/home-light.png",
-    width: 1360,
-  },
-  studio: {
-    dark: "/images/dashboard/studio-dark.png",
-    height: 850,
-    light: "/images/dashboard/studio-light.png",
-    width: 1360,
-  },
-} as const satisfies Record<string, DashboardAsset>;
-
-export type DashboardAssetKey = keyof typeof DASHBOARD_ASSETS;
-
-export const PRICING_FAQS = [
-  {
-    answer:
-      "Every new Mailquilt Cloud account starts with a 14-day free trial when you create your first Organization — no credit card required, up to 10,000 emails and 2 Organizations, plus a one-time 7-day extension available before your first send. Existing invite-only beta accounts stay at $0/month while enabled.",
-    question: "How does the 14-day free trial work on Mailquilt Cloud?",
-  },
-  {
-    answer:
-      "Never. You connect your own Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP Provider Connection and pay your Provider directly at its published wholesale rate.",
-    question: "Does email sending cost ever appear on my Mailquilt invoice?",
-  },
-  {
-    answer:
-      "Never. Every plan includes unlimited Contacts and zero per-email markup. Starter ($19/mo) covers up to 100k emails/month, Pro ($49/mo) covers up to 1M emails/month (+$25/mo per +1M burst pack), Agency ($149/mo) covers 5M emails/month pooled across 5 Organizations, and Scale ($249/mo) covers up to 10M emails/month (+$150/mo per extra 10M block) — with advance alerts and a 10% soft buffer instead of surprise overage fees.",
-    question: "Is there a Contact limit or surprise overage fee?",
-  },
-  {
-    answer:
-      "No. Every Cloud plan from Starter ($19/mo) up includes every core feature: visual, MJML, and raw HTML Templates, Sending Domain DNS checks, Suppressions, Tags, Segments, Automations, Transactional Messages, REST API, and unlimited Members. Higher plans add more Organizations, monthly send capacity (+1M burst packs and +10M blocks), and priority sending throughput on Scale.",
-    question: "Are deliverability or core features gated to higher plans?",
-  },
-  {
-    answer:
-      "Yes. The AGPL-3.0 core runs on Docker and PostgreSQL with no license key, no billing, and no send limits imposed by Mailquilt. Mailquilt Cloud is optional if you want managed hosting, automatic upgrades, backups, and on-demand Tracking Domain TLS.",
-    question: "Can I self-host Mailquilt for free instead of using Cloud?",
-  },
-  {
-    answer:
-      "No. Hosted PostgreSQL storage, queue workers, and ongoing deliverability work have recurring costs. Flat, transparent pricing — backed by clean data portability — keeps Mailquilt sustainable long term.",
-    question: "Do you offer lifetime deals?",
-  },
-] as const;
-
-export interface SupportedProviderSummary {
-  readonly feedback: string;
-  readonly href: string;
-  readonly name: string;
-  readonly setup: string;
-}
-
-export const SUPPORTED_PROVIDERS: readonly SupportedProviderSummary[] = [
-  {
-    feedback: "Automatic SNS bounce & complaint webhooks",
-    href: "/docs/providers/amazon-ses",
-    name: "Amazon SES",
-    setup: "1-click CloudFormation or IAM key · auto MaxSendRate",
-  },
-  {
-    feedback: "HMAC-SHA256 bounce & complaint webhooks",
-    href: "/docs/providers/lettermint",
-    name: "Lettermint (EU)",
-    setup: "100% EU · Broadcast & Transactional route & domain discovery",
-  },
-  {
-    feedback: "HMAC-SHA256 bounce & complaint webhooks",
-    href: "/docs/providers/mailgun",
-    name: "Mailgun",
-    setup: "US & EU API · domain & DKIM discovery",
-  },
-  {
-    feedback: "Secret-header bounce, complaint & unsubscribe webhooks",
-    href: "/docs/providers/postmark",
-    name: "Postmark",
-    setup: "Broadcast & Transactional stream discovery",
-  },
-  {
-    feedback: "ECDSA-signed Event Webhook",
-    href: "/docs/providers/sendgrid",
-    name: "SendGrid",
-    setup: "Email API v3 · scope & domain discovery",
-  },
-  {
-    feedback: "Sync 5xx bounces + optional IMAP polling or signed webhook",
-    href: "/docs/providers/smtp",
-    name: "SMTP",
-    setup:
-      "Presets for M365, custom relays & transactional-only presets (Cloudflare Email, Resend, Brevo)",
-  },
-] as const;
-
-export interface CloudVsSelfHostRow {
-  readonly cloud: string;
-  readonly label: string;
-  readonly selfHosted: string;
-}
-
-export const CLOUD_VS_SELF_HOST_ROWS: readonly CloudVsSelfHostRow[] = [
-  {
-    cloud: "Managed EU hosting (Hetzner Cloud + Cloudflare R2)",
-    label: "Hosting",
-    selfHosted: "Your own Linux server, VPS, or VPC (Docker + PostgreSQL)",
-  },
-  {
-    cloud:
-      "Starter $19/mo (100k), Pro $49/mo (1M, 2 Orgs), Agency $149/mo (5M pool, 5 Orgs), Scale $249/mo (10M, 3 Orgs); 14-day trial",
-    label: "Pricing & send limits",
-    selfHosted: "$0 — no Mailquilt send caps or contact limits",
-  },
-  {
-    cloud: "Applied automatically by Mailquilt",
-    label: "Updates & migrations",
-    selfHosted: "You pull the Docker image; migrations run on boot",
-  },
-  {
-    cloud: "Managed PostgreSQL backups",
-    label: "Backups",
-    selfHosted: "Managed by your infrastructure (pg_dump / volume snapshots)",
-  },
-  {
-    cloud: "Required; automated via Caddy on_demand_tls",
-    label: "Tracking domain TLS",
-    selfHosted:
-      "Optional; configure your own reverse proxy or Caddy allow-list",
-  },
-  {
-    cloud: "Creem subscriptions, metering & multi-org Agency billing",
-    label: "Billing & agency multi-org",
-    selfHosted: "Bypassed (MAILQUILT_HOSTED=false); unlimited Organizations",
-  },
-  {
-    cloud: "Managed service (no license management needed)",
-    label: "License",
-    selfHosted: "AGPL-3.0 (optional commercial Business license in Phase 4)",
-  },
-] as const;
-
 interface RoadmapColumn {
   heading: string;
   items: readonly string[];
@@ -764,29 +562,28 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
           "Template versioning, Liquid loops, Markdown, Brand Kit, Outbound Webhooks & RSS archive",
         ],
       },
+      {
+        heading: "Studio, A/B Testing & Stripe Sync",
+        items: [
+          "Writing-first visual Campaign Studio, simple sheet & draft autosave",
+          "Living Brand Kit guardrails, synced visual rows & BYO-key AI writing",
+          "Command Palette (Cmd/Ctrl+K) & 60-second create-first onboarding",
+          "Native 1-click Stripe billing sync & Campaign A/B tests (Verified Human CTR)",
+        ],
+      },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.10.0",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.11.0",
     id: "p2",
     number: "2",
     state: "done",
-    statusLabel: "Phase 2 & Waves 1–2 · Shipped (v0.2.0 – v0.10.0)",
+    statusLabel: "Phase 2, Waves 1–2 & Studio · Shipped (v0.2.0 – v0.11.0)",
     summary:
-      "Everything a switcher relies on is live in v0.10.0: migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Markdown/Brand Kit/Saved Blocks, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.10",
+      "Everything a switcher relies on is live in v0.11.0: writing-first Campaign Studio with autosave, Command Palette, living Brand Kit checks, BYO-key AI writing, Campaign A/B testing with Verified-Human-Click auto-winner, native 1-click Stripe billing sync, migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.11",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
     columns: [
-      {
-        heading: "Studio & SaaS UX · v0.11",
-        items: [
-          "Writing-first visual Campaign studio, simple sheet & draft autosave",
-          "Living Brand Kit guardrails, synced visual blocks & BYO-key AI",
-          "60-second create-first onboarding, Command Palette & quick drawers",
-          "Native 1-click Stripe/SaaS billing sync & lifecycle blueprints",
-          "Campaign A/B testing with Verified-Human-Click auto-winner",
-        ],
-      },
       {
         heading: "Agency & Privacy · v0.12 – v0.13",
         items: [
@@ -812,11 +609,11 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     id: "p2b",
     number: "2b",
     state: "next",
-    statusLabel: "Phase 2b · Building next (v0.11 – v1.0)",
+    statusLabel: "Phase 2b · Building next (v0.12 – v1.0)",
     summary:
-      "Waves 1 and 2 shipped through v0.10.0; remaining milestones lead into Cloud GA — v0.11 (Studio & SaaS UX), v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
+      "Waves 1, 2, and Studio UX shipped through v0.11.0; remaining milestones lead into Cloud GA — v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
     tabLabel: "Phase 2b · Next",
-    title: "Studio UX, integrations, transactional parity & Agency readiness",
+    title: "Agency readiness, global privacy, retention & Cloud GA",
   },
   {
     columns: [
@@ -890,30 +687,156 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
   },
 ] as const;
 
-export const NON_GOALS = [
+export const AGENCY_RETAINER_SLIDER = {
+  defaultValue: 250,
+  max: 500,
+  min: 50,
+  step: 10,
+} as const;
+
+export interface RoadmapAlbumStamp {
+  readonly badge: string;
+  readonly color?: "blue" | "ink" | "ochre" | "paper" | "red";
+  readonly issued: boolean;
+  readonly name: string;
+}
+
+export interface RoadmapAlbumPage {
+  readonly issued: boolean;
+  readonly stamps: readonly RoadmapAlbumStamp[];
+  readonly statusLabel: string;
+  readonly subtitle: string;
+  readonly summary: string;
+  readonly title: string;
+}
+
+export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
   {
-    description:
-      "You always bring your own Provider Connection and pay wholesale directly.",
-    title: "Mailquilt-operated sending infrastructure",
+    issued: true,
+    stamps: [
+      { badge: "V0.1", color: "red", issued: true, name: "Campaigns" },
+      {
+        badge: "V0.2",
+        color: "blue",
+        issued: true,
+        name: "Segments and importers",
+      },
+      { badge: "V0.3", color: "ink", issued: true, name: "Automations" },
+      { badge: "V0.6", color: "ochre", issued: true, name: "Five providers" },
+      { badge: "V0.9", color: "paper", issued: true, name: "Auto-pause" },
+      {
+        badge: "V0.10",
+        color: "red",
+        issued: true,
+        name: "MCP, CLI and SDK",
+      },
+    ],
+    statusLabel: "ISSUED",
+    subtitle: "Already in your album",
+    summary:
+      "Campaigns, six sending providers, visual automations, transactional API, deliverability guardrails, MCP server, CLI and EU Cloud billing.",
+    title: "v0.1 to v0.10",
   },
   {
-    description:
-      "Mailquilt focuses on clean email marketing and deliverability — not taking a cut of your revenue.",
-    title: "Paid subscriptions, referral networks, or ad marketplaces",
+    issued: true,
+    stamps: [
+      { badge: "ISSUED", color: "red", issued: true, name: "Writing studio" },
+      { badge: "ISSUED", color: "ink", issued: true, name: "Command palette" },
+      { badge: "ISSUED", color: "ochre", issued: true, name: "AI writing" },
+      {
+        badge: "ISSUED",
+        color: "blue",
+        issued: true,
+        name: "Campaign A/B tests",
+      },
+      {
+        badge: "ISSUED",
+        color: "paper",
+        issued: true,
+        name: "Native Stripe sync",
+      },
+    ],
+    statusLabel: "ISSUED",
+    subtitle: "Writing studio",
+    summary:
+      "Writing-first campaign studio with autosave, command palette, bring-your-own-key AI writing, campaign A/B testing and native Stripe sync.",
+    title: "v0.11",
   },
   {
-    description:
-      "One PostgreSQL + Docker runtime keeps hosted and self-hosted behavior identical.",
-    title: "Databases other than PostgreSQL, or Workers-only runtimes",
+    issued: false,
+    stamps: [
+      { badge: "NEXT", issued: false, name: "SES tenant per client" },
+      { badge: "NEXT", issued: false, name: "All-client health screen" },
+      { badge: "NEXT", issued: false, name: "Client sign-off links" },
+      { badge: "NEXT", issued: false, name: "Reuse across clients" },
+      { badge: "NEXT", issued: false, name: "Language variants" },
+    ],
+    statusLabel: "NEXT",
+    subtitle: "Agencies",
+    summary:
+      "AWS SES tenant isolation, unified multi-client health screen, zero-seat client sign-off links, cross-client templates and language variants.",
+    title: "v0.12",
+  },
+  {
+    issued: false,
+    stamps: [
+      {
+        badge: "V0.13",
+        issued: false,
+        name: "Quebec, France and Canada consent rules",
+      },
+      { badge: "V0.13", issued: false, name: "Required two-factor" },
+      { badge: "V0.14", issued: false, name: "Snooze and topics" },
+      {
+        badge: "V0.14",
+        issued: false,
+        name: "Custom domains for public pages",
+      },
+      { badge: "V1.0", issued: false, name: "Free DNS and clip tools" },
+      { badge: "V1.0", issued: false, name: "Fully EU-hosted stack" },
+    ],
+    statusLabel: "PLANNED",
+    subtitle: "Privacy laws, retention and the Cloud launch",
+    summary:
+      "Regional consent defaults, required two-factor, preference snooze, custom public domains, free DNS and clip tools, and the full EU Cloud launch.",
+    title: "v0.13 to v1.0",
+  },
+  {
+    issued: false,
+    stamps: [
+      {
+        badge: "V1.1",
+        issued: false,
+        name: "Forms, popups and landing pages",
+      },
+      { badge: "V1.1", issued: false, name: "Native integrations" },
+      { badge: "V1.2", issued: false, name: "Shopify and WooCommerce" },
+      { badge: "V1.3", issued: false, name: "Postmaster Tools and BIMI" },
+      { badge: "V1.3", issued: false, name: "Reply tracking" },
+      { badge: "V1.4", issued: false, name: "SSO and white-label" },
+    ],
+    statusLabel: "LATER",
+    subtitle: "Forms, commerce, deliverability and teams",
+    summary:
+      "Visual forms and popups, WooCommerce and Shopify revenue attribution, Postmaster Tools and BIMI, reply tracking, SSO and white-label.",
+    title: "v1.1 to v1.4",
   },
 ] as const;
 
 export const PRIMARY_NAV_ITEMS = [
-  { href: "/", id: "product", label: "Product" },
-  { href: "/pricing", id: "pricing", label: "Pricing" },
+  { href: "/deliverability", id: "deliverability", label: "Deliverability" },
   { href: "/agencies", id: "agencies", label: "Agencies" },
-  { href: "/roadmap", id: "roadmap", label: "Roadmap" },
+  { href: "/pricing", id: "pricing", label: "Pricing" },
+  { href: "/compare", id: "compare", label: "Compare" },
+  { href: "/blog", id: "blog", label: "Blog" },
   { href: "/docs", id: "docs", label: "Docs" },
 ] as const;
 
-export type MarketingPageId = "agencies" | "pricing" | "product" | "roadmap";
+export type MarketingPageId =
+  | "agencies"
+  | "blog"
+  | "compare"
+  | "deliverability"
+  | "pricing"
+  | "product"
+  | "roadmap";

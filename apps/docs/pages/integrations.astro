@@ -1,0 +1,304 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { parseHttpsUrl } from "../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+---
+
+<MarketingLayout
+  description="Ingest signed webhooks from Stripe, Paddle, Polar, Cal.com, Tally and Clerk with Capture mode, or push events to Zapier, Make, n8n and Activepieces."
+  headerVariant="light"
+  idPrefix="int"
+  includeSoftwareSchema
+  route="/integrations"
+  title="Integrations & webhooks: Stripe, Zapier & n8n | Mailquilt"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Integrations</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Direct from Stripe, Tally and Clerk.{" "}
+          <span class="mute">No glue service in between.</span>
+        </h1>
+        <p class="lede">
+          Receive signed webhooks straight into Mailquilt with visual JSON-path
+          mapping, push signed events out to Zapier, Make, n8n and Activepieces,
+          or send Segment-compatible <code>/identify</code> and{" "}
+          <code>/track</code> calls.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
+          </a>
+          <a class="btn btn-ghost" href="/docs/integrations">
+            Connector recipes
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="wh-slip">
+          <div class="wh-top">
+            <span>INCOMING DISPATCH, STRIPE</span>
+            <span>200 PROCESSED</span>
+          </div>
+          <pre class="wh-json">{"{"}
+  "id": "evt_1Qx82kL",
+  "type": "invoice.payment_failed",
+  "data": {"{"}
+    "object": {"{"}
+      "customer_email":
+        "dana@northstar.press"
+    {"}"}
+  {"}"}
+{"}"}</pre>
+          <div class="wh-map">
+            <div class="wh-row">
+              <span>EMAIL PATH</span>
+              <code>data.object.customer_email</code>
+            </div>
+            <div class="wh-row">
+              <span>EVENT ROUTE</span>
+              <code>payment_failed</code>
+            </div>
+            <div class="wh-row">
+              <span>RETRY GUARD</span>
+              <code>7-day deduplication on id</code>
+            </div>
+          </div>
+          <div class="wh-foot">
+            <span>Enrolled in Billing recovery</span>
+            <span class="rc-mark" style="margin:0;transform:rotate(-3deg)">
+              VERIFIED
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Incoming webhooks</span>
+          <h2 class="d2" style="margin-top:1rem">
+            13 provider presets, plus three open standards.
+          </h2>
+        </div>
+        <p>
+          Every incoming webhook verifies every signature before touching the
+          payload, supports up to 50 routing rules and 4 fallback email paths,
+          and never re-subscribes opted-out contacts.
+        </p>
+      </div>
+
+      <div class="preset-grid">
+        <div class="preset-col">
+          <h3>Checkout &amp; billing</h3>
+          <ul class="preset-list">
+            <li>
+              <b>Stripe</b>
+              <span>Stripe-Signature</span>
+            </li>
+            <li>
+              <b>Paddle</b>
+              <span>Paddle-Signature</span>
+            </li>
+            <li>
+              <b>Polar</b>
+              <span>Standard Webhooks</span>
+            </li>
+            <li>
+              <b>Lemon Squeezy</b>
+              <span>X-Signature</span>
+            </li>
+            <li>
+              <b>Creem</b>
+              <span>creem-signature</span>
+            </li>
+            <li>
+              <b>Gumroad</b>
+              <span>Shared secret</span>
+            </li>
+          </ul>
+        </div>
+        <div class="preset-col">
+          <h3>Forms &amp; scheduling</h3>
+          <ul class="preset-list">
+            <li>
+              <b>Typeform</b>
+              <span>Typeform-Signature</span>
+            </li>
+            <li>
+              <b>Tally</b>
+              <span>Tally-Signature</span>
+            </li>
+            <li>
+              <b>Cal.com</b>
+              <span>X-Cal-Signature-256</span>
+            </li>
+            <li>
+              <b>Calendly</b>
+              <span>Calendly-Webhook-Signature</span>
+            </li>
+          </ul>
+        </div>
+        <div class="preset-col">
+          <h3>Auth &amp; developer tools</h3>
+          <ul class="preset-list">
+            <li>
+              <b>Clerk</b>
+              <span>Standard Webhooks (Svix)</span>
+            </li>
+            <li>
+              <b>GitHub</b>
+              <span>X-Hub-Signature-256</span>
+            </li>
+            <li>
+              <b>Supabase</b>
+              <span>Standard Webhooks</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="preset-standards">
+        <b>Open standards also built in</b>
+        <span>Standard Webhooks (Svix)</span>
+        <span>Custom HMAC-SHA256</span>
+        <span>Shared secret / Bearer token</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Outbound &amp; workflow tools</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Push signed events to Zapier, Make, n8n and Activepieces.
+          </h2>
+        </div>
+        <p>
+          Send signed webhooks for subscriber, campaign and delivery events,
+          with automatic retries and one-click replay when an endpoint blinks.
+        </p>
+      </div>
+      <div class="print" style="margin-top:3rem">
+        <div>
+          <h3>Signed outbound webhooks</h3>
+          <p>
+            Every delivery carries a timestamped HMAC signature, exponential
+            retry backoff and one-click retry. See our{" "}
+            <a class="inline-link" href="/docs/integrations/zapier-make">
+              Zapier &amp; Make
+            </a>{" "}
+            and{" "}
+            <a class="inline-link" href="/docs/integrations/n8n-activepieces">
+              n8n &amp; Activepieces
+            </a>{" "}
+            recipes.
+          </p>
+        </div>
+        <div>
+          <h3>Segment /identify &amp; /track</h3>
+          <p>
+            Drop-in HTTP aliases upsert contacts, map custom fields and trigger
+            automations with 24-hour deduplication. Follow our{" "}
+            <a class="inline-link" href="/docs/integrations/stripe">
+              Stripe recipe
+            </a>{" "}
+            for billing flows.
+          </p>
+        </div>
+        <div>
+          <h3>WordPress &amp; EmDash</h3>
+          <p>
+            Follow the{" "}
+            <a class="inline-link" href="/docs/integrations/wordpress-emdash">
+              WordPress &amp; EmDash guide
+            </a>{" "}
+            to sync form signups, member events and transactional SMTP without
+            paid add-on plugins.
+          </p>
+        </div>
+        <div>
+          <h3>Eight-platform importers (plus CSV)</h3>
+          <p>
+            Bring contacts and suppressions over via CSV or live API pull for
+            Mailchimp, Kit and listmonk. Native 1-click Stripe billing sync with
+            SaaS lifecycle blueprints is live; Shopify and WooCommerce store
+            sync are planned.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">Capture mode</span>
+        <h2 class="d2">Send one test payload. Click the fields you want.</h2>
+        <p class="lede" style="color:#c9c9cf">
+          New incoming webhooks start in Capture mode automatically. Send a test
+          event from Stripe, Tally or Cal.com, click the email address, fallback
+          paths, tags and event properties from the saved sample, then switch it
+          live.
+        </p>
+      </div>
+
+      <div class="art">
+        <div class="label tilt-left">
+          <div class="lr">
+            <div>
+              <div class="lk">SAMPLES KEPT</div>
+              <div class="lv">5 rolling, 24h</div>
+            </div>
+            <div>
+              <div class="lk">AUTH HEADERS</div>
+              <div class="lv">Scrubbed</div>
+            </div>
+          </div>
+          <pre tabindex="0"><span class="c"># Clicked from Tally sample:</span>
+email:    <span class="s">data.fields[0].value</span>
+fallback: <span class="s">data.respondent.email</span>
+event:    <span class="s">form_submitted</span>
+tags:     <span class="s">["tally-waitlist"]</span></pre>
+          <div class="barcode">
+            <div aria-hidden="true" class="bc"></div>
+            <div class="trk">
+              CAPTURE MODE
+              <br />
+              50 ROUTES
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Verified"
+    envelopeLine2="& routed"
+    heading="Wire Stripe, Tally or Zapier in ten minutes."
+    lede="Signed incoming and outbound webhooks, Capture mode and /identify + /track are included on every plan."
+    secondaryHref="/docs/integrations"
+    secondaryLabel="Browse connector recipes"
+  />
+</MarketingLayout>

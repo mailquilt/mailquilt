@@ -1,60 +1,111 @@
 ---
-import {
-  GITHUB_REPO_URL,
-  PRIMARY_NAV_ITEMS,
-  SITE_TAGLINE,
-  parseHttpsUrl,
-} from "../facts.ts";
-import MailquiltLogo from "./mailquilt-logo.astro";
-
-interface Props {
-  idPrefix: string;
-}
-
-const { idPrefix } = Astro.props;
-
-const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
-  stripTrailingSlash: true,
-});
+import { GITHUB_REPO_URL, parseHttpsUrl } from "../facts.ts";
 
 const pagesUrl = parseHttpsUrl(import.meta.env.PUBLIC_PAGES_URL, {
   stripTrailingSlash: true,
 });
 
-const signInHref = appUrl ? `${appUrl}/sign-in` : null;
-
 const legalLinks = pagesUrl
   ? [
       { href: `${pagesUrl}/legal/terms`, label: "Terms" },
       { href: `${pagesUrl}/legal/privacy`, label: "Privacy" },
-      { href: `${pagesUrl}/legal/acceptable-use`, label: "Acceptable Use" },
       { href: `${pagesUrl}/legal/dpa`, label: "DPA" },
       { href: `${pagesUrl}/legal/subprocessors`, label: "Subprocessors" },
-      { href: `${pagesUrl}/abuse`, label: "Report abuse" },
     ]
   : [
+      { href: "/docs/legal", label: "Legal" },
       { href: "/docs/legal/dpa", label: "DPA" },
       { href: "/docs/legal/subprocessors", label: "Subprocessors" },
     ];
 ---
 
-<footer class="mq-footer">
-  <div class="mq-wrap mq-footer-inner">
-    <div class="mq-footer-brand">
-      <MailquiltLogo height={19} idSuffix={`${idPrefix}-foot`} />
-      <span>{SITE_TAGLINE}</span>
+<footer class="ftr">
+  <div class="wrap">
+    <div class="ftr-grid">
+      <div>
+        <img
+          alt="Mailquilt"
+          class="logo"
+          height="26"
+          src="/mailquilt-logo-dark.svg"
+          width="112"
+        />
+        <p class="about">
+          Mailquilt is an email platform for campaigns, automations and
+          transactional email. It charges by emails sent, never by subscribers,
+          and sends through your own provider. Hosted in the EU, open source
+          under AGPL-3.0.
+        </p>
+      </div>
+
+      <div>
+        <p class="ftr-h">Product</p>
+        <ul>
+          <li><a href="/campaigns">Campaigns</a></li>
+          <li><a href="/automations">Automations</a></li>
+          <li><a href="/transactional">Transactional API</a></li>
+          <li><a href="/deliverability">Deliverability</a></li>
+          <li><a href="/ai-agents">AI agents</a></li>
+          <li><a href="/pricing">Pricing</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <p class="ftr-h">For</p>
+        <ul>
+          <li><a href="/agencies">Agencies</a></li>
+          <li><a href="/docs/reference">Developers</a></li>
+          <li><a href="/providers">Sending providers</a></li>
+          <li><a href="/integrations">Integrations</a></li>
+          <li><a href="/self-host">Self-hosting</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <p class="ftr-h">Compare</p>
+        <ul>
+          <li><a href="/compare">All comparisons</a></li>
+          <li><a href="/compare/mailchimp">Mailchimp</a></li>
+          <li><a href="/compare/plunk">Plunk</a></li>
+          <li><a href="/compare/kit">Kit</a></li>
+          <li><a href="/compare/klaviyo">Klaviyo</a></li>
+          <li><a href="/compare/listmonk">listmonk</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <p class="ftr-h">Resources</p>
+        <ul>
+          <li><a href="/docs">Documentation</a></li>
+          <li><a href="/docs/quickstart">Quickstart</a></li>
+          <li><a href="/docs/migrating">Migration guides</a></li>
+          <li><a href="/docs/reference">API reference</a></li>
+          <li>
+            <a href={GITHUB_REPO_URL} rel="noopener noreferrer" target="_blank">
+              GitHub
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <p class="ftr-h">Company</p>
+        <ul>
+          <li><a href="/blog">Blog</a></li>
+          <li><a href="/roadmap">Roadmap</a></li>
+          <li><a href="/docs/legal/dpa">Privacy and DPA</a></li>
+          <li><a href="/docs/legal/subprocessors">Subprocessors</a></li>
+        </ul>
+      </div>
     </div>
-    <nav aria-label="Footer" class="mq-footer-links">
-      {PRIMARY_NAV_ITEMS.map((item) => (
-        <a href={item.href}>{item.label}</a>
-      ))}
-      {signInHref && <a href={signInHref}>Sign in</a>}
-      {legalLinks.map((item) => (
-        <a href={item.href}>{item.label}</a>
-      ))}
-      <a href={GITHUB_REPO_URL} rel="noopener noreferrer" target="_blank">
-        GitHub
-      </a>
-    </nav>
+
+    <div class="ftr-base">
+      <span>© Mailquilt</span>
+      <span class="ftr-legal">
+        {legalLinks.map((item) => (
+          <a href={item.href}>{item.label}</a>
+        ))}
+      </span>
+    </div>
   </div>
 </footer>

@@ -1,0 +1,345 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { parseHttpsUrl } from "../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+---
+
+<MarketingLayout
+  description="Draft campaigns in visual blocks, Markdown, MJML or raw HTML with a shared Brand Kit, live 102 KB Gmail clip checks, warm-up ramps and per-inbox reports."
+  headerVariant="light"
+  idPrefix="cmp"
+  includeSoftwareSchema
+  route="/campaigns"
+  title="Email campaigns, editor and reports | Mailquilt"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Campaigns</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Write once.{" "}
+          <span class="mute">Check every detail before it leaves.</span>
+        </h1>
+        <p class="lede">
+          Draft in a visual block editor, plain Markdown, MJML or raw HTML.
+          Mailquilt applies your brand kit, measures Gmail’s 102 KB clip limit
+          as you type, and holds the send if a domain check or sample fails.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
+          </a>
+          <a class="btn btn-ghost" href="/docs/guides/campaigns-and-reports">
+            Read the guide
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="proof">
+          <div class="proof-h">
+            <b>PREFLIGHT PROOF</b>
+            <span>SPRING HARVEST, 0418</span>
+          </div>
+          <div class="proof-modes">
+            <span class="proof-mode on">Visual</span>
+            <span class="proof-mode">Markdown</span>
+            <span class="proof-mode">MJML</span>
+            <span class="proof-mode">HTML</span>
+          </div>
+          <div class="proof-meter">
+            <div class="proof-meter-top">
+              <span>Size after click tracking</span>
+              <b>61 KB / 102 KB</b>
+            </div>
+            <div aria-hidden="true" class="proof-bar">
+              <i></i>
+            </div>
+            <div class="proof-meter-sub">
+              <span>0 KB</span>
+              <span>Clips at 102 KB (warns at 90 KB)</span>
+            </div>
+          </div>
+          <ul class="proof-list">
+            <li>
+              <span>DKIM and DMARC on news.fernhill.coffee</span>
+              <span class="ok">PASS</span>
+            </li>
+            <li>
+              <span>Merge tags and default fallbacks</span>
+              <span class="ok">PASS</span>
+            </li>
+            <li>
+              <span>Plain-text copy and postal footer</span>
+              <span class="ok">PASS</span>
+            </li>
+            <li>
+              <span>Opening line check for Apple Mail</span>
+              <span class="ok">CLEAR</span>
+            </li>
+            <li>
+              <span>UTM links across 14 buttons</span>
+              <span class="ok">READY</span>
+            </li>
+          </ul>
+          <div class="proof-foot">
+            <span>RESULT</span>
+            <span class="rc-mark" style="margin:0;transform:rotate(-3deg)">
+              READY TO SEND
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Four editors, one Brand Kit</span>
+        <h2 class="d2">Pick the format that fits the note.</h2>
+        <p class="lede">
+          Write quick founder notes in Markdown, build weekly newsletters with
+          visual blocks, or compile responsive MJML right in the browser. Set
+          your logo, colors, font and legal footer once in your Brand Kit, or
+          try the MIT-licensed visual editor at{" "}
+          <a
+            class="inline-link"
+            href="https://editor.mailquilt.com"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            editor.mailquilt.com
+          </a>.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Writing-first Campaign Studio.</b> Draft in a calm writing
+              sheet with autosave, living Brand Kit checks, optional
+              connect-your-own-key AI writing with inline diffs and{" "}
+              <code>Cmd/Ctrl+K</code> navigation.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Campaign A/B testing.</b> Split-test subjects, preheaders or
+              content on a test slice with automatic winners picked by verified
+              human clicks.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Saved reusable blocks.</b> Keep up to 100 synced headers,
+              signatures and buttons per workspace and drop them into any draft.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>50 recipient languages &amp; versioned templates.</b> Built-in
+              footer lines (including 4 RTL locales) plus draft, publish and
+              rollback without altering sent campaigns.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="swatch-card">
+          <div class="swatch-h">
+            <b>BRAND KIT SPECIMEN</b>
+            <span>FERNHILL COFFEE</span>
+          </div>
+          <div class="swatch-chips">
+            <div class="swatch-chip">
+              <i style="background:#d4380f"></i>
+              <span>#D4380F</span>
+            </div>
+            <div class="swatch-chip">
+              <i style="background:#1d3fbf"></i>
+              <span>#1D3FBF</span>
+            </div>
+            <div class="swatch-chip">
+              <i style="background:#f6f5f1"></i>
+              <span>#F6F5F1</span>
+            </div>
+            <div class="swatch-chip">
+              <i style="background:#111113"></i>
+              <span>#111113</span>
+            </div>
+          </div>
+          <div class="swatch-preview">
+            <div class="swatch-preview-brand">
+              <b>Fernhill Coffee</b>
+              <span>MARKDOWN + BRAND KIT</span>
+            </div>
+            <p>
+              Fresh spring harvest bags are roasted on Thursday morning. Order
+              before noon for Friday post.
+            </p>
+            <span aria-hidden="true" class="swatch-preview-cta">
+              Shop spring harvest
+            </span>
+            <div class="swatch-preview-ft">
+              Fernhill Coffee, 14 Mill Lane, Bristol | Unsubscribe | Preferences
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">Targeting and timing</span>
+        <h2 class="d2">Pick the lists. Pick the hour.</h2>
+        <p class="lede">
+          Combine lists and live segments, exclude anyone who shouldn’t get the
+          note, and every subscriber receives it at most once. Schedule in any
+          time zone with daylight saving handled, or warm up a new domain over
+          days.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Built for large lists.</b> Audiences past 20,000 prepare in the
+              background without stalling the dashboard.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Mid-flight controls.</b> Pause, resume or cancel remaining
+              batches while a campaign is sending.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Progressive warm-up ramps.</b> Spread a new domain’s volume
+              across days while bounce brakes stay active.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="fwd tilt-left">
+          <div class="fwd-h">
+            <b>Dispatch manifest</b>
+            <span>LONDON, 09:00</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Included audiences
+              <small>Whole bean buyers + Weekly digest</small>
+            </span>
+            <span class="v">13,330</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box alert"></span>
+            <span>
+              Excluded &amp; suppressed
+              <small>Opted out, bounced or complained</small>
+            </span>
+            <span class="v">−850</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Sample-first gate
+              <small>5% sample (624), 30 min check</small>
+            </span>
+            <span class="v">ON</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Net recipients
+              <small>Deduplicated across lists</small>
+            </span>
+            <span class="v">12,480</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Reports that last</span>
+        <h2 class="d2">See which inbox had a problem.</h2>
+        <p class="lede" style="color:#c9c9cf">
+          Campaign totals stay stored after raw delivery events expire. Gmail,
+          Outlook, Yahoo and Apple are broken out separately, and scanner clicks
+          are stripped out of your click rate and top links.
+        </p>
+      </div>
+
+      <div class="art">
+        <div class="rc-shadow" style="max-width:24rem">
+          <div class="receipt">
+            <div class="hd">
+              <b>Campaign report</b>
+              <span>Spring harvest, 12,480 sent</span>
+            </div>
+            <div class="row">
+              <span>Gmail delivery</span>
+              <span class="num">99.7%</span>
+            </div>
+            <div class="row">
+              <span>Outlook delivery</span>
+              <span class="num">99.1%</span>
+            </div>
+            <div class="row">
+              <span>Yahoo &amp; Apple</span>
+              <span class="num">99.5%</span>
+            </div>
+            <div class="rule"></div>
+            <div class="row">
+              <span>Verified human clicks</span>
+              <span class="num">812</span>
+            </div>
+            <div class="row">
+              <span>Scanner clicks filtered</span>
+              <span class="num">−194</span>
+            </div>
+            <div class="sub">kept out of link rankings and triggers</div>
+            <div class="rule"></div>
+            <div class="tot">
+              <span>HARD BOUNCES</span>
+              <span class="num">0.18%</span>
+            </div>
+            <div aria-hidden="true" class="bar"></div>
+            <div class="thanks">
+              Totals kept beyond 13-month event retention
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Checked"
+    envelopeLine2="at 61 KB"
+    heading="Send your next campaign through your own provider."
+    lede="14-day free trial with 10,000 emails and 2 workspaces. No credit card required."
+    secondaryHref="/docs/guides/campaigns-and-reports"
+    secondaryLabel="Read the campaigns guide"
+  />
+</MarketingLayout>

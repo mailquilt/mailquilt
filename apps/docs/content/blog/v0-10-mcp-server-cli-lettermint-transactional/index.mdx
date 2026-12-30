@@ -1,0 +1,131 @@
+---
+title: "OAuth MCP, CLI, SDK & EU Lettermint (v0.10)"
+description: "Seventy-seven PRs across 11 ADRs: EU-sovereign Lettermint, remote OAuth 2.1 MCP with approval gates, CLI, TypeScript SDK, SMTP relay, and Domain Connect."
+date: "2026-12-28"
+category: "Product updates"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 9
+stampCode: "V0.10"
+stampColor: "blue"
+airmail: true
+envelopeTo: "Developers, operators, and EU teams"
+envelopeHeading: "v0.10: MCP, CLI, SDK & Lettermint"
+ogImage: "/images/blog/og-v0-10-mcp-server-cli-lettermint-transactional.png"
+---
+
+v0.10.0 is our largest release yet: **77 pull requests**, **11 additive database migrations**, **11 ADRs** (`0036` through `0046`), and **257 OpenAPI 3.1 operations** (+57 added, 0 removed). It closes five production gaps: versioned transactional templates that draft edits cannot break, 0-day body redaction for resets and OTPs, an SMTP listener for legacy apps, EU-sovereign sending with separated routes, and approval-gated MCP access for coding agents.
+
+## Remote OAuth 2.1 MCP with mandatory human approval gates
+
+Exposing 257 REST endpoints directly to an LLM burns context windows and invites catastrophic mistakes if a prompt-injected agent can send to 50,000 subscribers.
+
+In [ADR 0044](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0044-remote-oauth-cimd-mcp-server.md), we mounted a stateless Streamable HTTP MCP server directly at `/mcp` inside `ApiLive` with zero external MCP SDK dependencies. It speaks OAuth 2.1 with PKCE `S256` and Client ID Metadata Documents (CIMD), fetching client metadata through our IP-pinned `OutboundGuard` (strictly public HTTPS, `redirect: "manual"`, 5-second timeout, 32 KiB cap) so remote clients like Claude, Cursor, or VS Code connect without manual OAuth app registration.
+
+Tokens are stored strictly as SHA-256 hashes (5-minute single-use auth codes, 1-hour access tokens, 30-day rotating refresh tokens). Replaying a rotated refresh token revokes the entire grant immediately, and removing a member from an Organization invalidates their OAuth tokens.
+
+By default, OAuth grants request `mcp:read`. Even with opt-in `mcp:write`, `/mcp` exposes only **9 composite tools** (`discover_capabilities`, `diagnose_delivery`, `preflight_campaign`, `inspect_automation_run`, `inspect_workspace_health`, `draft_campaign_or_template`, `request_campaign_start_approval`, `request_automation_activation_approval`, and `get_approval_status`). Bulk sends and automation activations never run from `/mcp`: agents submit a 24-hour `mpa_...` approval bound to a SHA-256 `snapshotDigest`. Approving requires a human browser session (`admin`/`owner`), rejects any `Authorization` header with `403 McpHumanApprovalRequired`, and fails with `409 McpApprovalTargetModified` if the target changed. See [AI agents & MCP](/ai-agents).
+
+## One CLI, a zero-dependency TypeScript SDK, and four Agent Skills
+
+Alongside `/mcp`, [ADR 0045](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0045-typescript-sdk-and-agent-skills.md) ships three MIT-licensed developer tools built directly against our finalized OpenAPI 3.1 spec (**126 `bearerAuth` operations** across 16 namespaces, while excluding the 126 cookie-only browser routes and 5 public routes so integrators never call a method guaranteed to return `401`):
+
+- **`mailquilt` CLI** (npm, `https://mailquilt.com/install.sh`, and signed Linux/macOS/Windows binaries) for GitOps `templates pull`/`push` across all four formats (`visual`, `mjml`, `html`, `markdown`), local HMAC-verified `webhooks listen` / `trigger`, and `agent-context` JSON discovery.
+- **`@mailquilt/sdk`** with zero runtime dependencies (runs on Node 20+, Bun, Deno, browsers, and edge runtimes using Web APIs), typed binary CSV/image uploads, `paginateCursor`, `MailquiltApiError` `_tag` helpers, and Web Crypto `verifyWebhookSignature`. Retries on `POST`/`PUT`/`PATCH`/`DELETE` are strictly gated on server-enforced idempotency keys (`Idempotency-Key` on `transactional.send`, per-item `idempotencyKey` on `transactional.sendBatch`, `messageId` on `events.track`, and `idempotencyKey` on `events.create`).
+- **Four official Agent Skills** (`npx skills add mailquilt/mailquilt`) covering `mailquilt-api`, `mailquilt-sdk`, `mailquilt-cli`, and `mailquilt-mcp`, verified in CI against actual MCP tool names, API key scopes, CLI subcommands, and SDK exports.
+
+```bash
+# Inspect live commands and exit codes as JSON, then dry-run a template push
+mailquilt agent-context
+mailquilt templates push --dir ./mailquilt/templates --dry-run --json
+```
+
+If another teammate edited a template on the server while you worked locally, `templates push` sends `expectedRevision` and exits with code `3` (`409 TemplateRevisionConflict`) instead of silently overwriting their changes.
+
+```ts
+import { createMailquiltClient } from "@mailquilt/sdk";
+
+const mailquilt = createMailquiltClient({
+  apiKey: process.env.MAILQUILT_API_KEY,
+  baseUrl: process.env.MAILQUILT_URL ?? "https://mail.example.com",
+  organizationId: process.env.MAILQUILT_ORG_ID,
+});
+
+await mailquilt.transactional.send(
+  {
+    body: {
+      bodyRetentionDays: 0,
+      fromEmail: "receipts@example.com",
+      templateId: "tpl_01h455vb4pex5vsknk084sn02q",
+      to: "ada@example.com",
+      variables: { order_number: "1001" },
+    },
+  },
+  { idempotencyKey: "order-1001" }
+);
+```
+
+## EU-sovereign Lettermint with isolated Broadcast and Transactional routes
+
+European teams frequently asked for a native EU email provider operated without US cloud infrastructure. [ADR 0039](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0039-lettermint-eu-provider.md) adds **Lettermint** (Netherlands, ISO 27001) as a native provider connection and as a 6th instance System Mailer (`SYSTEM_MAILER_LETTERMINT_*`).
+
+<figure>
+  <img
+    src="/images/blog/providers-list.png"
+    alt="Mailquilt Providers screen showing Amazon SES, Backup SMTP, and Lettermint EU connections with subdomain separation guidance"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Lettermint EU joins Amazon SES, Mailgun, Postmark, SendGrid, and SMTP, with
+    separate Broadcast and Transactional routes.
+  </figcaption>
+</figure>
+
+Unlike Postmark (one stream per connection), a single Lettermint connection stores a required `transactionalRoute`, an optional `broadcastRoute`, and an optional `sandboxRoute`. Marketing campaigns and automations pass `stream: "broadcast"`; transactional sends, double opt-in confirmations, and system mail pass `stream: "transactional"`. Sending a campaign through a Lettermint connection that lacks a `broadcastRoute` fails cleanly instead of mixing marketing traffic into your receipt stream.
+
+Our REST adapter (`packages/providers/src/lettermint.ts`) adds zero dependencies, supports `POST /v1/send/batch` (up to 50 messages), seals `apiToken` and `webhookSecret` with row-bound AES-256-GCM AAD, and verifies `X-Lettermint-Signature` HMAC-SHA256 webhooks inside a `±5 minute` replay window before enqueueing onto the [v0.9 fast-ack `webhook-feedback` queue](/blog/v0-9-bot-click-filtering-auto-pause-locales). Cloudflare Email, Resend, and Brevo SMTP presets are also marked transactional-only across [Providers](/providers) and preflight checks.
+
+## Transactional parity, 0-day redaction, and a drop-in SMTP relay
+
+Teams migrating off Postmark, Resend, or SendGrid expect more than `to`, `subject`, and `html`. [ADR 0037](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0037-transactional-parity-and-zero-day-body-redaction.md) brings full MIME parity across every provider adapter with zero extra runtime packages:
+
+- File attachments and inline CID images (up to `10` attachments and `10 MiB` decoded per message, `15 MiB` request cap on `/send` and `/send-batch`). Amazon SES automatically switches from `Content.Simple` to `Content.Raw` via Nodemailer's already-bundled `MailComposer` only when attachments are present, keeping `Bcc` headers out of raw MIME while routing them through `Destination.BccAddresses`.
+- `cc`/`bcc` recipients (up to `50` total, deduplicated case-insensitively, metered by total recipient count, and matched per recipient in bounce/complaint webhooks so a `cc` bounce never suppresses the `to` address).
+- Safe custom headers (`In-Reply-To`, `References`, safe `X-*`), atomic batch sends (`1–100` messages), scheduled sends up to `30` days ahead with reschedule/cancel, `sandbox: true` dry-run validation, 1-click `POST .../replay` for failed unredacted sends, and Transactional Analytics.
+- Configurable **`0–365 day` body retention** (`bodyRetentionDays`). Setting `0` globally or per message atomically wipes `html`, `text`, and `attachments` on terminal delivery while preserving delivery metadata, attachment names/sizes, and bounce correlation. **Note:** `subject` remains stored in delivery metadata, so never put OTP codes, reset tokens, or PHI in `subject`.
+
+For legacy tools that only speak SMTP (WordPress, Discourse, Grafana, Metabase, Nextcloud), [ADR 0038](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0038-drop-in-smtp-relay.md) embeds an opt-in STARTTLS SMTP submission relay (`SMTP_RELAY_PORT`, disabled by default, loopback-bound unless explicitly overridden). It authenticates `AUTH PLAIN` / `AUTH LOGIN` with `transactional:send` API keys, enforces distributed brute-force lockouts (`10` failures per `15` minutes per IP), parses RFC 5322/MIME in pure TypeScript with streaming `DATA` size caps, and passes messages straight through the exact same `sendTransactionalMessageRequest` pipeline (preserving literal `{{ ... }}` syntax). Head to [Transactional email](/transactional) for API examples.
+
+## Domain Connect, warm-up ramps, template versioning, and outbound webhooks
+
+Four day-two mechanisms round out Wave 2:
+
+- **Domain Connect 1-click DNS** ([ADR 0046](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0046-domain-connect-one-click-dns-setup.md)): Cloudflare, GoDaddy, IONOS, and Porkbun admins approve DKIM, DMARC, SPF (`SPFM` merge preserving corporate SPF records), and Tracking CNAME records via RSA-SHA256 signed Sync UX URLs. Mailquilt stores zero DNS API tokens and re-verifies live DNS on return.
+- **Progressive warm-up ramps** ([ADR 0040](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0040-campaign-warmup-ramps.md)): Optional `warmupRamp` schedules (`conservative`: `[250, 1000, 3000, 10000]`, `standard`: `[500, 2000, 10000]`, `aggressive`: `[1000, 5000, 25000]`, or custom 1–14 day caps from `50` to `500,000`) split recipients across non-overlapping batch ranges with zero DDL on `campaign_recipients`, keeping the `2.0%` hard-bounce / `0.08%` complaint auto-pause active across inter-day holds.
+- **Template Draft/Published versioning** ([ADR 0036](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0036-template-draft-published-versioning-and-required-variables.md)): Live transactional sends pin to immutable `tpv_...` published versions, validate `requiredVariables` (`422 TemplateVariablesInvalid`) before enqueueing, and support bounded `{% if %}` / `{% for %}` Liquid, Markdown authoring, Brand Kit, and Saved Blocks (later wired into the [v0.11 Campaign Studio](/blog/v0-11-campaign-studio-ab-testing-stripe)).
+- **Outbound Webhooks & Growth/Archive** ([ADR 0041](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0041-outbound-webhooks-and-ops-retry-ui.md)): Up to `10` HTTPS-only IP-pinned endpoints per Organization across `13` event types, signed with `X-Mailquilt-Signature` and given up to `5` delivery attempts (`1` initial + `4` retries: `30s`, `60s`, `120s`, `240s` backoff). Alongside a 1-click job retry UI, Growth analytics and the sandboxed Public Web Archive (with RSS 2.0) track net subscriber growth and Verified Human CTR over time.
+
+Importers (Klaviyo/Beehiiv/Brevo CSVs; Mailchimp/Kit/listmonk APIs), one-click deploy templates ([Self-host guide](/self-host)), and every remaining endpoint are documented in the [API Reference](/docs/reference).
+
+<figure>
+  <img
+    src="/images/blog/growth-analytics.png"
+    alt="Mailquilt 30-day Growth and engagement screen showing net subscriber growth and Verified Human CTR"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Growth analytics tracks net subscriber growth against unsubscribes and
+    suppressions while keeping bot clicks out of engagement trends.
+  </figcaption>
+</figure>
+
+## Upgrade notes for self-hosted operators
+
+All 11 migrations are additive and run automatically on boot. One strict startup check changed: if you run behind PgBouncer with `DATABASE_PREPARE=false`, `DATABASE_DIRECT_URL` is now required in `all`, `api`, and `worker` modes so boot migrations, `pg-boss` `LISTEN`/`NOTIFY` (`QUEUE_LISTEN_NOTIFY=true`), and partition maintenance bypass the pooler. Standard Postgres installs (`DATABASE_PREPARE=true`) need zero changes. Explore every endpoint in the [API Reference](/docs/reference).

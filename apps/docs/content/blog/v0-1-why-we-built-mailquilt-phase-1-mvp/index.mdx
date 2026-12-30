@@ -1,0 +1,108 @@
+---
+title: "One Container, PostgreSQL & Your Own Provider (v0.1)"
+description: "Why we built Mailquilt on one container and PostgreSQL 18, how row-bound AES-256-GCM secrets and live DKIM/DMARC send gates work, and what shipped in v0.1."
+date: "2026-12-18"
+category: "Engineering"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 8
+stampCode: "V0.1"
+stampColor: "ink"
+airmail: true
+envelopeTo: "Builders tired of per-contact bills"
+envelopeHeading: "v0.1: One container, Postgres & SES"
+ogImage: "/images/blog/og-v0-1-why-we-built-mailquilt-phase-1-mvp.png"
+---
+
+Mailquilt `v0.1.0` separates email software from wholesale postage: one Docker container, PostgreSQL 18, and campaigns delivered through your own sending provider. We cut a second runtime before shipping and built credential sealing, signed tokens, and live DNS send gates into Phase 1 from day one.
+
+## Per-contact pricing punishes clean records
+
+Most email marketing platforms bundle two unrelated products into one bill: the studio software you write and segment in, and the wholesale SMTP pipes that carry bytes to Gmail. When they charge per stored contact, every unsubscribed record, seasonal buyer, or quiet newsletter reader raises your monthly bill even when you never mail them.
+
+[ADR 0002](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0002-customers-bring-their-own-provider.md) fixes that at the architectural boundary. Mailquilt never operates shared sending infrastructure and never resells email volume. Every email, on both self-hosted installs and Mailquilt Cloud, leaves through a provider connection owned by that organization:
+
+- **Amazon SES** (`$0.10` per 1,000 emails à-la-carte billed directly by AWS; note Essentials accounts are billed at `$0.16/1k`), with 1-click least-privilege CloudFormation IAM templates (`infra/cloudformation/`), live identity and quota discovery, automatic `MaxSendRate` throttling, and signed Amazon SNS bounce and complaint webhooks.
+- **SMTP** relays with presets for Postmark, Mailgun, Resend, Brevo, SendGrid, and Microsoft 365, plus custom `tls`, `starttls`, or `none` relays.
+- **Cloudflare Email (beta)** in v0.1.0 (later replaced in v0.6.0 with a native SMTP preset alongside native REST adapters for Mailgun, Postmark, SendGrid, and EU-sovereign Lettermint).
+
+The one exception is account mail (sign-in links, invitations, password resets, and billing alerts), sent through an instance-level System Mailer that never sends customer campaigns, automations, or transactional messages.
+
+That split keeps two responsibilities clean: Mailquilt owns the editor, audience, DNS gates, reports, and API; your provider owns IP reputation, abuse review, and postage at wholesale cost. See [pricing](/pricing) for the flat-price Cloud tiers.
+
+## One container and PostgreSQL 18 as the only required dependency
+
+Early in development, Mailquilt targeted both Docker and Cloudflare Workers ([ADR 0001](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0001-postgres-only.md)). Maintaining Workers alongside Node imposed concrete penalties across the shared codebase: a `queue_outbox` table and every-minute Cron Trigger because Cloudflare Queues cannot join a Postgres transaction, a 40-email HTTP batch cap to stay under Workers Free's 50-subrequest limit, disabled outbound System Mailer sockets, and a hostname-based SMTP fallback that poked a hole in outbound IP pinning.
+
+In [ADR 0022](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), we retired the Workers target completely and shipped one non-root, multi-arch (`linux/amd64`, `linux/arm64`) Alpine Docker image (`ghcr.io/mailquilt/mailquilt`) bundling the API, dashboard SPA, public pages, and `pg-boss` background workers:
+
+- **One database:** PostgreSQL 18 holds contacts, events, sessions, rate-limit windows, `pg-boss` queues, and provider rate limits. No Redis or separate worker container is required to boot `compose.yaml` (when you outgrow one node, see [v0.8 split API/worker scaling](/blog/v0-8-horizontal-scaling-local-storage)).
+- **100-recipient campaign batches:** dropping the Workers subrequest limit unified batch sizes across SMTP and SES.
+- **Boot migrations under an advisory lock:** expand-then-contract migrations apply automatically on startup, paired with a `/health` check and graceful 45-second shutdown.
+- **Per-connection Postgres rate limiting ([ADR 0018](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0018-a-provider-connection-keeps-to-its-sending-rate-through-a-send-slot-in-postgres.md)):** each paced connection (`10` to `60,000` emails/min) stores one row in `send_slots` recording when it may next start an email. Before claiming a recipient, a batch atomically advances that row by one interval under a row lock, spacing sends accurately across concurrent batches and replicas without fixed-window burst spikes. Taking the slot before the claim also guarantees a long wait never makes a recipient claim look stale to another worker.
+- **Supply-chain artifacts:** releases ship keyless Cosign signatures, per-architecture SPDX SBOM attestations, and `SHA256SUMS` verification bundles.
+
+## Security and deliverability baked into Phase 1
+
+### Row-bound AES-256-GCM credentials (ADR 0009)
+
+Provider passwords and API secrets are sealed at rest through `CredentialCipher` using keys from `ENCRYPTION_KEYS` (comma-separated `version:key`, each 32 random bytes in base64). The highest version seals and every listed version opens, so rotation stays additive. Each sealed value stores `base64url(nonce || ciphertext || tag)` with a random 12-byte nonce and binds the row identity as Additional Authenticated Data:
+
+```text
+AAD = provider_connections:<organization_id>:<connection_id>
+```
+
+If someone swaps or copies a ciphertext blob into another row or organization, decryption fails. Only the repository opens secrets, API inputs wrap them in `Redacted`, and errors along that path are scrubbed before schema validation can echo a secret. (One documented exception: Better Auth's `two_factors` table encrypts TOTP secrets and backup codes under `AUTH_SECRET`, because Better Auth provides no hook to swap in `CredentialCipher`.)
+
+### HKDF-derived signed links (ADR 0016)
+
+Unsubscribe, preference, and tracking links work without a session, so every token (`version.body.tag`) is HMAC-SHA-256 signed using keys derived from `ENCRYPTION_KEYS` via HKDF-SHA-256 with purpose-specific `info` (`mailquilt token <purpose>`). A token generated for one purpose cannot verify as another, and self-hosters never manage a separate `TOKEN_KEYS` secret. Payloads hold non-sequential TypeIDs only, except `track-click`, which also carries the normalized destination URL so redirect endpoints cannot be abused as open redirects. Unsubscribe and preference tokens carry no expiry so links inside old emails keep working.
+
+### Live DKIM and DMARC send gates (ADR 0020)
+
+<figure>
+  <img
+    src="/images/blog/domain-dns.png"
+    alt="Mailquilt Sending Domain screen checking DKIM, DMARC, SPF, and optional tracking domain records"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Every sending domain passes live DKIM and DMARC DNS checks before a campaign
+    is allowed to leave the queue (current Sending Domain screen shown; bulk SPF
+    citations and tracking-domain step were added in later releases).
+  </figcaption>
+</figure>
+
+Before sending or scheduling any campaign (and again when a scheduled campaign wakes up), Mailquilt resolves live DNS through Effect's `Dns` service (`NodeDns`, configurable via `DNS_SERVERS`):
+
+- **DKIM:** checks `<selector>._domainkey.<domain>` for every configured selector. Missing or malformed records block the send; standby empty rotation records (`p=`, as Amazon SES Easy DKIM serves for inactive CNAMEs) pass whenever another selector publishes an active key.
+- **DMARC:** walks `_dmarc.<domain>` up to 8 parent labels short of the TLD, honoring `sp` subdomain policies. Missing or invalid DMARC blocks sending; `p=none` warns.
+- **SPF and return path:** warns on missing or duplicate SPF records or unaligned return paths without blocking valid small sends.
+
+Lookups run sequentially because concurrent UDP queries under Node's resolver dropped packets during testing (11 to 20 seconds versus roughly half a second sequentially; see the later [v0.5 Bun runtime move](/blog/v0-5-moving-mailquilt-to-bun-aot)). Checks execute before opening the database transaction that starts the send. A lock-free compare-and-swap then requires `from_email`, `track_opens`, and `track_clicks` to match the checked snapshot, preventing a race where someone edits the sender address mid-lookup.
+
+### Auth, isolation, and outbound SSRF guardrails
+
+Multi-organization isolation separates `owner`, `admin`, and `member` roles alongside Better Auth (email/password with Have I Been Pwned k-anonymity checks, magic links, password reset, optional Google and GitHub OAuth, and optional TOTP 2FA), 7-day signed invitations, 10-minute re-confirmation for sensitive actions, a 90-day security event log, and shared Postgres rate limiting. Outbound SMTP and HTTP requests pin sockets to the `OutboundGuard`-checked IP address.
+
+## What shipped in the studio and API
+
+On top of that foundation, v0.1.0 ships the MVP workflow:
+
+- **Templates:** `@mailquilt/editor@1.0.0` drag-and-drop builder, browser-compiled MJML, raw HTML with Liquid merge tags (HTML-escaped in HTML bodies), auto plain text, magic-byte-checked S3 image uploads (SVG blocked), sandboxed previews, and test sends.
+- **Audience and consent:** case-insensitive unique contacts, 100 typed custom fields, two-step CSV import (10 MiB, 100 columns, 100,000 rows), formula-safe CSV export, lists with optional double opt-in, hosted `/subscribe/:slug` forms (Turnstile or honeypot), and automatic suppressions (hard bounce, 3 soft bounces in 7 days, or complaint).
+- **Campaigns and API:** multi-list targeting with exclusions, IANA scheduling, pause/resume/cancel, postal-address footers, RFC 8058 one-click `List-Unsubscribe`, monthly partitioned `delivery_events` (13-month default via `EVENT_RETENTION_MONTHS`), Apple MPP open flags, and 100 OpenAPI 3.1 operations (`GET /api/openapi.json`) with SHA-256 `mq_…` keys, TypeIDs, and cursor pagination.
+
+Anonymous telemetry and GitHub update checks turn off via `DISABLE_TELEMETRY=true` / `DO_NOT_TRACK=1` and `DISABLE_UPDATE_CHECK=true`.
+
+<div class="ps">
+  <b>P.S.</b> Docker Compose and Coolify quickstart guides live at{" "}
+  <a href="/self-host">/self-host</a>. Flat hosted tiers are on{" "}
+  <a href="/pricing">/pricing</a>, sending gates on{" "}
+  <a href="/deliverability">/deliverability</a>, and upcoming milestones on{" "}
+  <a href="/roadmap">/roadmap</a>.
+</div>

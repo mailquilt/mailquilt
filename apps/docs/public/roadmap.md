@@ -3,11 +3,12 @@
 > Four phases, each ending with a clear exit bar. Security ships in the same phase as the feature it protects.
 
 - Canonical roadmap page: https://mailquilt.com/roadmap
+- Product pages: [Campaigns](https://mailquilt.com/campaigns), [Automations](https://mailquilt.com/automations), [Transactional API](https://mailquilt.com/transactional), [Deliverability](https://mailquilt.com/deliverability), [AI Agents](https://mailquilt.com/ai-agents), [Providers](https://mailquilt.com/providers), [Integrations](https://mailquilt.com/integrations), [Self-Host](https://mailquilt.com/self-host)
 - Pricing breakdown: https://mailquilt.com/pricing.md
 - Agencies overview: https://mailquilt.com/agencies.md
 - Machine-readable site index: https://mailquilt.com/llms.txt
 - Migration guides: https://mailquilt.com/docs/migrating
-- Platform comparisons: https://mailquilt.com/docs/compare
+- Platform comparisons: https://mailquilt.com/compare
 - Documentation: https://mailquilt.com/docs
 
 ## Phase 1 · Shipped (`v0.1.0`) — MVP: Real Campaigns on Your Own Provider
@@ -18,18 +19,18 @@
 - **Templates & Sending:** Visual block editor, MJML & raw HTML Templates, merge tags, automatic plain text & test sends, Amazon SES (IAM roles on hosted, access keys on self-hosted) & SMTP, live DKIM & DMARC send gate, scheduling, pause/resume/cancel.
 - **Reporting & API:** Campaign reports with delivery, click, unsubscribe, and bounce/complaint counts plus explicit Apple Mail Privacy Protection open notice, RFC 8058 one-click List-Unsubscribe headers, Public REST API & scoped `mq_` keys, Docker + PostgreSQL self-host image.
 
-## Phase 2 & Waves 1–2 · Shipped (`v0.2.0` – `v0.10.0`) — Replace Sendy, listmonk, Mailchimp & Kit
+## Phase 2 & Waves 1–2 + Studio · Shipped (`v0.2.0` – `v0.11.0`) — Replace Sendy, listmonk, Mailchimp & Kit
 
-- **Exit bar:** Core feature parity, native multi-provider support, horizontal scaling, Wave 1 anti-switch-back dealbreakers, and Wave 2 EU provider, AI/developer tooling, and transactional parity (shipped through `v0.10.0`).
+- **Exit bar:** Core feature parity, native multi-provider support, horizontal scaling, Wave 1 anti-switch-back dealbreakers, Wave 2 EU provider/AI/developer/transactional parity, and Studio & SaaS UX (shipped through `v0.11.0`).
+- **Studio, A/B Testing & Stripe Sync (`v0.11.0`):** Writing-first Campaign Studio with native visual document editing (`<mailquilt-editor>` `simple` writing sheet + `studio` / Markdown / HTML), automatic draft autosave, and calm Settings drawer / Review & Send flow; full `@mailquilt/editor` capability wiring (living Brand Kit theme & Check Mode guardrails, synced visual rows, personas/compatibility/test-sends, and optional BYO-key AI writing with inline diffs); 60-second create-and-preview-first onboarding, Command Palette (`Cmd/Ctrl+K`), calm daily navigation, and Contact quick-inspect drawers; native 1-click Stripe/SaaS billing sync with lifecycle Automation blueprints; and Campaign A/B testing with Verified-Human-Click auto-winner.
 - **Migration & Deliverability:** Importers (Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, listmonk, live-API pull, HTML/MJML template migration), built-in syntax/MX/disposable/role checks, BYO ZeroBounce/MillionVerifier/Bouncer verification, progressive multi-day warm-up send ramps, Domain Connect 1-click DNS setup, Sample-first & `2.0%` / `0.08%` auto-pause, per-mailbox-provider breakdown (Gmail/Outlook/Yahoo/Apple), `List-Id` headers, SPF + DKIM bulk warnings, queue-backed fast-ack webhooks, SES `EnforcementStatus` polling & bounce-loop preflight.
 - **Content, Global i18n & Consent:** Visual, Markdown, MJML, and raw HTML Templates with Draft/Published versioning and rollback, safe bounded Liquid loops and conditionals, Saved Reusable Blocks, Brand Kit, Preflight Checker, Auto UTM tagging, automatic image compression/resizing, lifted content caps (256 KiB HTML / 512 KiB source / 900 KiB combined) + 102 KiB Gmail clip meter + `preheader` + Apple Intelligence lint, 50 recipient locales (including 4 RTL locales) & customizable legal footer (`§ 5 DDG`), Signup Form v2 with custom fields, self-hosted ALTCHA & immutable `consent_artifacts`, per-event NHI bot-click classifier with Verified Human CTR, Growth Analytics, and sandboxed Public Web Archive with RSS 2.0.
 - **Targeting, Events, API & Automations v2:** Contact & List detail pages, unified Contact Activity Timeline, GDPR JSON export, streamed CSV exports, Tags, dynamic SQL-evaluated Segments v2, Events API with Segment-compatible `/identify` and `/track` aliases, signed Incoming and Outbound Webhooks with delivery/failed-job retry UI, Transactional Messages API (attachments/CID, CC/BCC, custom headers, batch, scheduling/rescheduling, replay, sandbox, 0-day body redaction, analytics) plus opt-in drop-in SMTP relay, remote OAuth 2.1 CIMD MCP server (`/mcp`) with human approval gates, standalone `mailquilt` CLI, MIT-licensed `@mailquilt/sdk` and Agent Skills, custom Tracking Domains with on-demand TLS, and Automations v2 (`event.*` merge tags, execution-scoped `wait_for_event`, Exit-on-Event Goals, `add_to_list`/`remove_from_list`, `ab_split`, Markdown send steps, starter blueprints, dry-run simulator).
 - **Providers, Runtime & Cloud Billing:** Native Amazon SES, EU-sovereign dual-stream Lettermint, Mailgun, Postmark & SendGrid with webhooks, SMTP sync `5xx` bounces / IMAP DSN+ARF+VERP polling / signed feedback webhook, 6-provider System Mailer parity, separate Campaigns/Transactional defaults, Bun 1.5 JIT & opt-in `-aot` images, official 1-click Coolify/Dokploy/Cloudron/Railway/PikaPods templates, zero-config local disk image storage (`sync-local-to-s3`), horizontal `api`/`worker` split with optional Redis/PgBouncer and OTLP/Prometheus metrics, async large-Campaign snapshotting (>20k), Cloud Billing (Starter/Pro/Agency/Scale + `+1M` burst packs, Creem, 14-day trial with 7-day extension), DPA & Subprocessors.
 
-## Phase 2b · Building Next (`v0.11.0` – `v1.0.0`) — Studio UX, Agency Readiness & Cloud GA
+## Phase 2b · Building Next (`v0.12.0` – `v1.0.0`) — Agency Readiness, Privacy & Cloud GA
 
-- **Exit bar:** Mailquilt Cloud general availability (`v1.0.0`) — Waves 1 and 2 shipped through `v0.10.0`; Studio & SaaS UX (`v0.11.0`) and Wave 3 (`v0.12.0` – `v1.0.0`) lead into Cloud GA.
-- **Studio & SaaS UX (`v0.11.0`):** Writing-first Campaign Studio with native visual document editing (`<mailquilt-editor>` `simple` writing sheet + `studio` / Markdown / HTML), automatic draft autosave, and calm Settings drawer / Review & Send flow; full `@mailquilt/editor` capability wiring (living Brand Kit theme & Check Mode guardrails, synced visual rows, personas/compatibility/test-sends, and optional BYO-key AI writing with inline diffs); 60-second create-and-preview-first onboarding, Command Palette (`Cmd/Ctrl+K`), calm daily navigation, and Contact quick-inspect drawers; native 1-click Stripe/SaaS billing sync with lifecycle Automation blueprints; and Campaign A/B testing with Verified-Human-Click auto-winner.
+- **Exit bar:** Mailquilt Cloud general availability (`v1.0.0`) — Waves 1, 2, and Studio UX shipped through `v0.11.0`; Wave 3 (`v0.12.0` – `v1.0.0`) leads into Cloud GA.
 - **Wave 3 — Agency (`v0.12.0`), Privacy (`v0.13.0`), Retention & i18n (`v0.14.0`) & Cloud Launch Gate (`v1.0.0`):** AWS SES Tenant Isolation, unified Multi-Org Health Dashboard, zero-seat client proofing/approval (with canvas comments) & live report links, cross-org cloning with locked brand regions, multilingual Template/Campaign variants & 1-click Org transfer (`v0.12.0`); Quebec/CNIL default-off tracking, CASL expiry, India DPDPA Rule 3/4/6 readiness (`≥ 1 year` log retention), keyed-hash suppressions & Org 2FA/hCaptcha (`v0.13.0`); Preference Center Snooze, Link Triggers, Lead Magnets, automated sunset cleanup, custom public domains & dashboard i18n (`v0.14.0`); Cloud-first site & hosted-auth refresh, dedicated product/trust/changelog/template-gallery pages, expanded comparison pages, free interactive DNS/clipping/cost utilities, IndexNow indexing, hosted Cloud trial anti-abuse guardrails, and EU Cloud sovereignty (Hetzner Object Storage + self-hosted ALTCHA) (`v1.0.0`).
 
 ## Phase 3 · Planned (`v1.1.0` – `v1.3.0`) — Forms, Commerce, Deliverability v2 & Inbound
@@ -46,7 +47,7 @@
 
 ## Deliberate Non-Goals
 
-- Mailquilt-operated sending infrastructure (you always bring your own Provider Connection).
+- Mandatory sending lock-in (bringing your own Provider Connection at $0 markup stays permanent; an optional built-in Mailquilt sender is planned for zero-setup sending).
 - Paid subscriptions, referral networks, or ad marketplaces.
 - Databases other than PostgreSQL or Workers-only runtimes.
 - Deferred past Phase 4: native first-party SMS and WhatsApp carrier operations beyond Phase 3's BYO-SMS webhook step.

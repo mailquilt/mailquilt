@@ -5,7 +5,7 @@ import { cleanupMarketingPage, initMarketingPage } from "./marketing-client.ts";
 const setRangeInput = (
   selector: string,
   value: string,
-  event: "input" | "change"
+  event: "change" | "input"
 ) => {
   const input = document.querySelector<HTMLInputElement>(selector);
 
@@ -23,31 +23,11 @@ describe("marketing DOM widgets", () => {
     delete document.documentElement.dataset.theme;
   });
 
-  it("toggles theme and syncs theme button aria-label", () => {
-    document.documentElement.dataset.theme = "light";
-    document.body.innerHTML = `<button data-theme-toggle type="button">Theme</button>`;
-
-    initMarketingPage();
-
-    const button = document.querySelector<HTMLButtonElement>(
-      "[data-theme-toggle]"
-    );
-
-    expect(button?.getAttribute("aria-label")).toBe("Switch to dark theme");
-
-    button?.click();
-
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(localStorage.getItem("blume-theme")).toBe("dark");
-    expect(button?.getAttribute("aria-label")).toBe("Switch to light theme");
-  });
-
-  it("closes mobile drawer on Escape while keeping focus on toggle", () => {
+  it("closes mobile drawer on Escape and returns focus to toggle", () => {
     document.body.innerHTML = `
       <header>
-        <a class="mq-nav-brand" href="/">Mailquilt</a>
         <button aria-controls="home-drawer" aria-expanded="false" data-mob-toggle type="button">Menu</button>
-        <div hidden id="home-drawer"><a href="/pricing">Pricing</a></div>
+        <nav hidden id="home-drawer"><a href="/pricing">Pricing</a></nav>
       </header>
     `;
 
@@ -60,358 +40,521 @@ describe("marketing DOM widgets", () => {
 
     toggle?.focus();
     toggle?.click();
-    expect(drawer?.hidden).toBeFalsy();
+    expect({
+      hidden: drawer?.hidden,
+      label: toggle?.getAttribute("aria-label"),
+    }).toStrictEqual({
+      hidden: false,
+      label: "Close menu",
+    });
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
-    expect(drawer?.hidden).toBeTruthy();
-    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(toggle);
+    expect({
+      activeIsToggle: document.activeElement === toggle,
+      expanded: toggle?.getAttribute("aria-expanded"),
+      hidden: drawer?.hidden,
+      label: toggle?.getAttribute("aria-label"),
+    }).toStrictEqual({
+      activeIsToggle: true,
+      expanded: "false",
+      hidden: true,
+      label: "Open menu",
+    });
   });
 
-  it("syncs restored homepage slider value on init and pageshow, hides colliding end labels, and reveals Scale threshold note past 1M emails/month", () => {
+  it("updates homepage itemised receipt and estimate when subscriber slider changes", () => {
     document.body.innerHTML = `
-      <section data-econ>
-        <div data-e-live></div>
-        <div data-kumo-slider="home-contacts" data-near-max="false" data-near-min="false" style="--slider-pct:0.1837">
-          <input data-slider-input="home-contacts" max="500" min="10" step="10" type="range" value="20" />
-          <span data-slider-badge="home-contacts">100k</span>
+      <section data-home-bill>
+        <div data-slider-box="home-contacts">
+          <b data-hb-subs>100,000</b>
+          <input data-home-contacts max="500" min="10" step="10" type="range" value="20" />
         </div>
-        <span data-e-total>$79</span>
-        <span data-e-save>Keep ~$5,652 every year</span>
-        <p data-e-scale-note hidden>Scale note</p>
+        <div data-hb-live></div>
+        <span data-hb-plan></span>
+        <span data-hb-plan-price></span>
+        <span data-hb-plan-cap></span>
+        <span data-hb-ses></span>
+        <span data-hb-ses-sub></span>
+        <span data-hb-subs-row></span>
+        <span data-hb-total></span>
+        <span data-hb-thanks></span>
+        <span data-hb-typ-tier></span>
+        <span data-hb-typ-cost></span>
+        <span data-hb-typ-total></span>
+        <span data-hb-grow="0"></span>
       </section>
     `;
 
     initMarketingPage();
 
-    const sliderRoot = document.querySelector<HTMLElement>(
-      '[data-kumo-slider="home-contacts"]'
-    );
-
-    const slider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="home-contacts"]'
-    );
-
-    const scaleNote = document.querySelector<HTMLElement>(
-      "[data-e-scale-note]"
-    );
-
     expect({
-      badge: document.querySelector('[data-slider-badge="home-contacts"]')
-        ?.textContent,
-      nearMax: sliderRoot?.dataset.nearMax,
-      nearMin: sliderRoot?.dataset.nearMin,
-      scaleNoteHidden: scaleNote?.hidden,
-      total: document.querySelector("[data-e-total]")?.textContent,
+      grow0: document.querySelector('[data-hb-grow="0"]')?.textContent,
+      plan: document.querySelector("[data-hb-plan]")?.textContent,
+      ses: document.querySelector("[data-hb-ses]")?.textContent,
+      subs: document.querySelector("[data-hb-subs]")?.textContent,
+      thanks: document.querySelector("[data-hb-thanks]")?.textContent,
+      total: document.querySelector("[data-hb-total]")?.textContent,
     }).toStrictEqual({
-      badge: "20k",
-      nearMax: "false",
-      nearMin: "true",
-      scaleNoteHidden: true,
+      grow0: "At 70,000 contacts",
+      plan: "Mailquilt Starter",
+      ses: "$8.00",
+      subs: "20,000",
+      thanks: "Same price at 20,001 subscribers",
       total: "$27",
     });
 
-    if (slider) {
-      slider.value = "260";
-      slider.dispatchEvent(new Event("input"));
-    }
-
-    expect(scaleNote?.hidden).toBeFalsy();
-
-    if (slider) {
-      slider.value = "490";
-      window.dispatchEvent(new Event("pageshow"));
-    }
+    setRangeInput("[data-home-contacts]", "200", "input");
 
     expect({
-      badge: document.querySelector('[data-slider-badge="home-contacts"]')
-        ?.textContent,
-      nearMax: sliderRoot?.dataset.nearMax,
-      nearMin: sliderRoot?.dataset.nearMin,
-      scaleNoteHidden: scaleNote?.hidden,
+      grow0: document.querySelector('[data-hb-grow="0"]')?.textContent,
+      plan: document.querySelector("[data-hb-plan]")?.textContent,
+      total: document.querySelector("[data-hb-total]")?.textContent,
+      typical: document.querySelector("[data-hb-typ-total]")?.textContent,
     }).toStrictEqual({
-      badge: "490k",
-      nearMax: "true",
-      nearMin: "false",
-      scaleNoteHidden: false,
+      grow0: "At 250,000 contacts",
+      plan: "Mailquilt Pro",
+      total: "$129",
+      typical: "≈ $950",
     });
   });
 
-  it("updates pricing billing toggle without double-announcing receipt", () => {
+  it("switches developer shipping label code tabs by click and arrow keys", () => {
     document.body.innerHTML = `
-      <div data-billing-live></div>
-      <div data-billing-toggle>
-        <button aria-pressed="true" data-cycle="monthly" type="button">Monthly</button>
-        <button aria-pressed="false" data-cycle="annual" type="button">Annual</button>
+      <div data-code-tabs>
+        <div role="tablist">
+          <button aria-selected="true" class="on" data-code-tab="ts" type="button">TypeScript</button>
+          <button aria-selected="false" data-code-tab="curl" type="button">cURL</button>
+        </div>
+        <pre data-code-panel="ts">ts code</pre>
+        <pre data-code-panel="curl" hidden>curl code</pre>
       </div>
-      <span data-plan-price="starter">$19</span>
-      <span data-plan-price="pro">$49</span>
-      <span data-plan-price="scale">$249</span>
-      <span data-plan-price="agency">$149</span>
-      <section data-pr-calc>
-        <div data-r-live></div>
-        <span data-r-total-val>$89</span>
-      </section>
     `;
 
     initMarketingPage();
 
-    document.querySelector<HTMLButtonElement>('[data-cycle="annual"]')?.click();
+    const tsTab = document.querySelector<HTMLButtonElement>(
+      '[data-code-tab="ts"]'
+    );
+
+    const curlTab = document.querySelector<HTMLButtonElement>(
+      '[data-code-tab="curl"]'
+    );
+
+    const tsPanel = document.querySelector<HTMLElement>(
+      '[data-code-panel="ts"]'
+    );
+
+    const curlPanel = document.querySelector<HTMLElement>(
+      '[data-code-panel="curl"]'
+    );
+
+    curlTab?.click();
 
     expect({
-      agency: document.querySelector('[data-plan-price="agency"]')?.textContent,
-      pro: document.querySelector('[data-plan-price="pro"]')?.textContent,
-      receiptLive: document.querySelector("[data-r-live]")?.textContent,
-      receiptTotal: document.querySelector("[data-r-total-val]")?.textContent,
-      scale: document.querySelector('[data-plan-price="scale"]')?.textContent,
-      starter: document.querySelector('[data-plan-price="starter"]')
-        ?.textContent,
+      curlHidden: curlPanel?.hidden,
+      curlSelected: curlTab?.getAttribute("aria-selected"),
+      curlTabIndex: curlTab?.tabIndex,
+      tsHidden: tsPanel?.hidden,
+      tsTabIndex: tsTab?.tabIndex,
     }).toStrictEqual({
-      agency: "$124",
-      pro: "$41",
-      receiptLive: "",
-      receiptTotal: "$81",
-      scale: "$208",
-      starter: "$16",
+      curlHidden: false,
+      curlSelected: "true",
+      curlTabIndex: 0,
+      tsHidden: true,
+      tsTabIndex: -1,
     });
-    expect(
-      document.querySelector("[data-billing-live]")?.textContent
-    ).toContain("Annual billing selected");
+
+    curlTab?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
+
+    expect({
+      activeIsTs: document.activeElement === tsTab,
+      curlHidden: curlPanel?.hidden,
+      tsHidden: tsPanel?.hidden,
+    }).toStrictEqual({
+      activeIsTs: true,
+      curlHidden: true,
+      tsHidden: false,
+    });
   });
 
-  it("switches calculator receipt to Scale above 1M emails and hides zero-savings pill on high-volume SMTP", () => {
+  it("toggles pricing plans between monthly and yearly and recalculates receipt builder", () => {
     document.body.innerHTML = `
-      <section data-pr-calc>
-        <div data-kumo-slider="pr-contacts" style="--slider-pct:0.1837">
-          <input data-slider-input="pr-contacts" max="500" min="10" step="10" type="range" value="100" />
-          <span data-slider-badge="pr-contacts">100k</span>
-        </div>
-        <div data-kumo-slider="pr-freq" style="--slider-pct:0.2727">
-          <input data-slider-input="pr-freq" max="12" min="1" step="1" type="range" value="4" />
-          <span data-slider-badge="pr-freq">4 / mo</span>
-        </div>
-        <button aria-pressed="true" data-p="ses" type="button">SES</button>
-        <button aria-pressed="false" data-p="smtp" type="button">SMTP</button>
-        <div data-r-live></div>
-        <strong data-r-plan-name>Mailquilt Pro</strong>
-        <span data-r-plan-amt>$49</span>
-        <span data-r-emails>400,000 emails / mo</span>
-        <div data-r-save>Keep ~$5,652 every year</div>
-        <p data-r-no-save hidden>SMTP note</p>
-        <p data-r-scale-note hidden>Scale note</p>
-        <p data-r-extra-block hidden>Extra block note</p>
-      </section>
-    `;
-
-    initMarketingPage();
-
-    const contactsSlider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="pr-contacts"]'
-    );
-
-    const freqSlider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="pr-freq"]'
-    );
-
-    if (contactsSlider && freqSlider) {
-      contactsSlider.value = "500";
-      contactsSlider.dispatchEvent(new Event("input"));
-      freqSlider.value = "12";
-      freqSlider.dispatchEvent(new Event("change"));
-    }
-
-    expect({
-      emails: document.querySelector("[data-r-emails]")?.textContent,
-      extraBlockHidden: document.querySelector<HTMLElement>(
-        "[data-r-extra-block]"
-      )?.hidden,
-      planAmt: document.querySelector("[data-r-plan-amt]")?.textContent,
-      planName: document.querySelector("[data-r-plan-name]")?.textContent,
-      scaleNoteHidden: document.querySelector<HTMLElement>(
-        "[data-r-scale-note]"
-      )?.hidden,
-    }).toStrictEqual({
-      emails: "6M emails / mo",
-      extraBlockHidden: true,
-      planAmt: "$249",
-      planName: "Mailquilt Scale",
-      scaleNoteHidden: false,
-    });
-    expect(document.querySelector("[data-r-live]")?.textContent).toContain(
-      "Mailquilt Scale"
-    );
-
-    document.querySelector<HTMLButtonElement>('[data-p="smtp"]')?.click();
-
-    expect({
-      noSaveHidden:
-        document.querySelector<HTMLElement>("[data-r-no-save]")?.hidden,
-      saveHidden: document.querySelector<HTMLElement>("[data-r-save]")?.hidden,
-    }).toStrictEqual({
-      noSaveHidden: false,
-      saveHidden: true,
-    });
-    expect(document.querySelector("[data-r-live]")?.textContent).toContain(
-      "higher than a typical per-Contact platform"
-    );
-  });
-
-  it("updates agency calculator across monthly and annual billing, extra 10M capacity blocks, and the Pro-is-cheaper note for 1–2 Orgs", () => {
-    document.body.innerHTML = `
-      <section data-ag-calc>
-        <div data-ag-live></div>
-        <div data-ag-billing-toggle>
+      <div data-pricing-plans>
+        <div data-billing-toggle>
           <button aria-pressed="true" data-cycle="monthly" type="button">Monthly</button>
-          <button aria-pressed="false" data-cycle="annual" type="button">Annual</button>
+          <button aria-pressed="false" data-cycle="annual" type="button">Yearly</button>
         </div>
-        <div data-kumo-slider="ag-orgs" style="--slider-pct:0.3103">
-          <input data-slider-input="ag-orgs" max="30" min="1" step="1" type="range" value="10" />
-          <span data-slider-badge="ag-orgs">10 Orgs</span>
+        <div data-billing-live></div>
+        <span data-plan-price="starter">19</span>
+        <span data-plan-price="pro">49</span>
+        <span data-plan-price="agency">149</span>
+        <span data-plan-price="scale">249</span>
+        <span data-plan-period>a month</span>
+        <span data-plan-yearly="starter"></span>
+        <span data-plan-yearly="pro"></span>
+        <span data-plan-yearly="agency"></span>
+        <span data-plan-yearly="scale"></span>
+      </div>
+      <section data-pricing-builder>
+        <div data-slider-box="pr-contacts">
+          <b data-pb-subs></b>
+          <input data-pb-contacts max="500" min="10" step="10" type="range" value="100" />
         </div>
-        <div data-kumo-slider="ag-avg" style="--slider-pct:0.2105">
-          <input data-slider-input="ag-avg" max="100" min="5" step="5" type="range" value="25" />
-          <span data-slider-badge="ag-avg">25k avg</span>
-        </div>
-        <strong data-ag-fee>$174</strong>
-        <span data-ag-per-org>($17/Org/mo)</span>
-        <span data-ag-total>$274</span>
-        <span data-ag-extra-block hidden>Extra block</span>
-        <div data-ag-save>Retain ~$21,912 every year</div>
-        <p data-ag-no-save hidden>Try Pro</p>
+        <button aria-pressed="true" data-pb-freq="4" type="button">4</button>
+        <button aria-pressed="false" data-pb-freq="8" type="button">8</button>
+        <button aria-pressed="true" data-pb-prov="ses" type="button">Amazon SES</button>
+        <button aria-pressed="false" data-pb-prov="lettermint" type="button">Lettermint</button>
+        <div data-pb-live></div>
+        <span data-pb-statement></span>
+        <span data-pb-plan></span>
+        <span data-pb-plan-price></span>
+        <span data-pb-plan-cap></span>
+        <span data-pb-prov-name></span>
+        <span data-pb-prov-cost></span>
+        <span data-pb-prov-sub></span>
+        <span data-pb-subs-row></span>
+        <span data-pb-total></span>
+        <span data-pb-typical></span>
       </section>
     `;
 
     initMarketingPage();
 
-    setRangeInput('[data-slider-input="ag-orgs"]', "30", "input");
-    setRangeInput('[data-slider-input="ag-avg"]', "100", "change");
+    expect(document.querySelector("[data-pb-total]")?.textContent).toBe("$89");
 
-    expect({
-      badge: document.querySelector('[data-slider-badge="ag-orgs"]')
-        ?.textContent,
-      extraBlockHidden: document.querySelector<HTMLElement>(
-        "[data-ag-extra-block]"
-      )?.hidden,
-      fee: document.querySelector("[data-ag-fee]")?.textContent,
-    }).toStrictEqual({
-      badge: "30 Orgs",
-      extraBlockHidden: false,
-      fee: "$674 Agency fee ($149 base + 25 extra × $15 + 1 extra 10M block × $150)",
-    });
-
-    setRangeInput('[data-slider-input="ag-orgs"]', "1", "input");
-    setRangeInput('[data-slider-input="ag-avg"]', "5", "change");
-
-    expect({
-      liveText: document.querySelector("[data-ag-live]")?.textContent,
-      noSaveHidden:
-        document.querySelector<HTMLElement>("[data-ag-no-save]")?.hidden,
-      saveHidden: document.querySelector<HTMLElement>("[data-ag-save]")?.hidden,
-    }).toStrictEqual({
-      liveText: expect.stringContaining("Mailquilt Pro"),
-      noSaveHidden: false,
-      saveHidden: true,
-    });
-
-    setRangeInput('[data-slider-input="ag-orgs"]', "10", "input");
-    setRangeInput('[data-slider-input="ag-avg"]', "25", "change");
     document.querySelector<HTMLButtonElement>('[data-cycle="annual"]')?.click();
 
     expect({
-      fee: document.querySelector("[data-ag-fee]")?.textContent,
-      perOrg: document.querySelector("[data-ag-per-org]")?.textContent,
-      total: document.querySelector("[data-ag-total]")?.textContent,
+      proPrice: document.querySelector('[data-plan-price="pro"]')?.textContent,
+      statement: document.querySelector("[data-pb-statement]")?.textContent,
+      total: document.querySelector("[data-pb-total]")?.textContent,
     }).toStrictEqual({
-      fee: "$187/mo Agency fee billed annually ($2,240/yr)",
-      perOrg: "($19/Org/mo)",
-      total: "$287",
+      proPrice: "41",
+      statement: "Estimated monthly statement (billed yearly)",
+      total: "$81",
     });
 
-    setRangeInput('[data-slider-input="ag-orgs"]', "30", "input");
-    setRangeInput('[data-slider-input="ag-avg"]', "100", "change");
+    document.querySelector<HTMLButtonElement>('[data-pb-freq="8"]')?.click();
+    expect(document.querySelector("[data-pb-prov-cost]")?.textContent).toBe(
+      "$80.00"
+    );
+
+    document
+      .querySelector<HTMLButtonElement>('[data-pb-prov="lettermint"]')
+      ?.click();
 
     expect({
-      extraBlockHidden: document.querySelector<HTMLElement>(
-        "[data-ag-extra-block]"
-      )?.hidden,
-      extraBlockText: document.querySelector("[data-ag-extra-block]")
-        ?.textContent,
-      liveText: document.querySelector("[data-ag-live]")?.textContent,
+      provCost: document.querySelector("[data-pb-prov-cost]")?.textContent,
+      total: document.querySelector("[data-pb-total]")?.textContent,
     }).toStrictEqual({
-      extraBlockHidden: false,
-      extraBlockText: expect.stringContaining("+$125/mo ($1,500/yr)"),
-      liveText: expect.stringContaining("+$125/mo"),
-    });
-
-    setRangeInput('[data-slider-input="ag-orgs"]', "1", "input");
-    setRangeInput('[data-slider-input="ag-avg"]', "25", "change");
-
-    expect({
-      noSaveHidden:
-        document.querySelector<HTMLElement>("[data-ag-no-save]")?.hidden,
-      noSaveText: document.querySelector("[data-ag-no-save]")?.textContent,
-      saveHidden: document.querySelector<HTMLElement>("[data-ag-save]")?.hidden,
-    }).toStrictEqual({
-      noSaveHidden: false,
-      noSaveText: expect.stringContaining("$41/mo includes 2 Organizations"),
-      saveHidden: true,
+      provCost: "At cost",
+      total: "$41 + relay",
     });
   });
 
-  it("filters roadmap phases and resets back to all phases", () => {
+  it("computes agency margin receipt and hides extra workspace line at 5 or fewer clients", () => {
     document.body.innerHTML = `
-      <div data-rm-live></div>
-      <div data-rm-filter>
-        <button aria-pressed="true" data-phase="all" type="button">All phases</button>
-        <button aria-pressed="false" data-phase="p2" type="button">Phase 2 · Next</button>
-      </div>
-      <ol data-rm-timeline>
-        <li data-phase-item="p1">Phase 1</li>
-        <li data-phase-item="p2">Phase 2</li>
-      </ol>
+      <section data-agency-margin>
+        <div data-slider-box="ag-orgs">
+          <b data-ag-orgs-val></b>
+          <input data-ag-orgs max="30" min="1" step="1" type="range" value="10" />
+        </div>
+        <div data-slider-box="ag-retainer">
+          <b data-ag-retainer-val></b>
+          <input data-ag-retainer max="500" min="50" step="10" type="range" value="250" />
+        </div>
+        <p data-ag-note></p>
+        <div data-ag-live></div>
+        <span data-ag-retainers-label></span>
+        <span data-ag-retainers-val></span>
+        <div data-ag-extra-row>
+          <span data-ag-extra-label></span>
+          <span data-ag-extra-val></span>
+        </div>
+        <span data-ag-keep></span>
+      </section>
     `;
 
     initMarketingPage();
 
-    const allBtn =
-      document.querySelector<HTMLButtonElement>('[data-phase="all"]');
+    expect(document.querySelector("[data-ag-keep]")?.textContent).toBe(
+      "$2,276"
+    );
+    expect(document.querySelector("[data-ag-note]")?.textContent).toContain(
+      "$2,100 a month across 10 separate"
+    );
+    expect(
+      document.querySelector<HTMLElement>("[data-ag-extra-row]")?.hidden
+    ).toBeFalsy();
 
-    const p2Btn =
-      document.querySelector<HTMLButtonElement>('[data-phase="p2"]');
-
-    const timeline = document.querySelector<HTMLElement>("[data-rm-timeline]");
-    const p1 = document.querySelector<HTMLElement>('[data-phase-item="p1"]');
-    const p2 = document.querySelector<HTMLElement>('[data-phase-item="p2"]');
-
-    p2Btn?.click();
+    setRangeInput("[data-ag-orgs]", "1", "input");
+    setRangeInput("[data-ag-retainer]", "50", "input");
 
     expect({
-      allPressed: allBtn?.getAttribute("aria-pressed"),
-      filtered: timeline?.dataset.filtered,
-      live: document.querySelector("[data-rm-live]")?.textContent,
-      p1Hidden: p1?.hidden,
-      p2Hidden: p2?.hidden,
+      extraHidden: document.querySelector<HTMLElement>("[data-ag-extra-row]")
+        ?.hidden,
+      keep: document.querySelector("[data-ag-keep]")?.textContent,
+      live: document.querySelector("[data-ag-live]")?.textContent,
+      note: document.querySelector("[data-ag-note]")?.textContent,
+      orgsValueText: document
+        .querySelector("[data-ag-orgs]")
+        ?.getAttribute("aria-valuetext"),
+      retainerValueText: document
+        .querySelector("[data-ag-retainer]")
+        ?.getAttribute("aria-valuetext"),
     }).toStrictEqual({
-      allPressed: "false",
-      filtered: "true",
-      live: "Showing Phase 2 · Next (1 phase).",
-      p1Hidden: true,
-      p2Hidden: false,
+      extraHidden: true,
+      keep: "−$99",
+      live: "1 client at $50 a month: Mailquilt costs $149 a month and you keep −$99.",
+      note: "Running 1 client? Mailquilt Pro ($49 a month) already includes 2 isolated workspaces and up to 1M emails.",
+      orgsValueText: "1 client",
+      retainerValueText: "$50 per client",
+    });
+  });
+
+  it("filters blog envelopes by category", () => {
+    document.body.innerHTML = `
+      <div data-blog-index>
+        <button aria-pressed="true" class="on" data-blog-cat="All" type="button">All</button>
+        <button aria-pressed="false" data-blog-cat="Deliverability" type="button">Deliverability</button>
+        <a data-post-cat="Deliverability" href="/blog/a">Post A</a>
+        <a data-post-cat="Engineering" href="/blog/b">Post B</a>
+      </div>
+    `;
+
+    initMarketingPage();
+
+    document
+      .querySelector<HTMLButtonElement>('[data-blog-cat="Deliverability"]')
+      ?.click();
+
+    expect(
+      document.querySelector<HTMLElement>('[data-post-cat="Deliverability"]')
+        ?.hidden
+    ).toBeFalsy();
+    expect(
+      document.querySelector<HTMLElement>('[data-post-cat="Engineering"]')
+        ?.hidden
+    ).toBeTruthy();
+  });
+
+  it("paginates blog envelopes and resets to page 1 when filtering categories", () => {
+    document.body.innerHTML = `
+      <div data-blog-index data-page-size="2">
+        <button aria-pressed="true" class="on" data-blog-cat="All" type="button">All</button>
+        <button aria-pressed="false" data-blog-cat="Engineering" type="button">Engineering</button>
+        <a data-post-cat="Product updates" href="/blog/1">Post 1</a>
+        <a data-post-cat="Engineering" href="/blog/2">Post 2</a>
+        <a data-post-cat="Deliverability" href="/blog/3">Post 3</a>
+        <nav data-blog-pager>
+          <button data-blog-prev type="button">Previous</button>
+          <div data-blog-pages></div>
+          <button data-blog-next type="button">Next</button>
+          <span data-blog-status></span>
+        </nav>
+      </div>
+    `;
+
+    initMarketingPage();
+
+    const cards = [
+      ...document.querySelectorAll<HTMLElement>("[data-post-cat]"),
+    ];
+
+    const pager = document.querySelector<HTMLElement>("[data-blog-pager]");
+
+    expect({
+      hidden: cards.map((card) => card.hidden),
+      status: document.querySelector("[data-blog-status]")?.textContent,
+    }).toStrictEqual({
+      hidden: [false, false, true],
+      status: "Page 1 of 2 · 3 letters",
     });
 
-    allBtn?.click();
+    document.querySelector<HTMLButtonElement>("[data-blog-next]")?.click();
 
     expect({
-      filtered: timeline?.dataset.filtered,
-      live: document.querySelector("[data-rm-live]")?.textContent,
-      p1Hidden: p1?.hidden,
-      p2Hidden: p2?.hidden,
+      hidden: cards.map((card) => card.hidden),
+      status: document.querySelector("[data-blog-status]")?.textContent,
     }).toStrictEqual({
-      filtered: "false",
-      live: "Showing all 2 roadmap phases.",
-      p1Hidden: false,
-      p2Hidden: false,
+      hidden: [true, true, false],
+      status: "Page 2 of 2 · 3 letters",
+    });
+
+    document
+      .querySelector<HTMLButtonElement>('[data-blog-cat="Engineering"]')
+      ?.click();
+
+    expect({
+      hidden: cards.map((card) => card.hidden),
+      pagerHidden: pager?.hidden,
+    }).toStrictEqual({
+      hidden: [true, false, true],
+      pagerHidden: true,
+    });
+  });
+
+  it("filters compare tariff sections by category", () => {
+    document.body.innerHTML = `
+      <div data-compare-filters>
+        <button aria-pressed="true" class="on" data-compare-filter="all" type="button">All</button>
+        <button aria-pressed="false" data-compare-filter="open-source" type="button">Open source</button>
+      </div>
+      <div data-compare-section="open-source">Plunk</div>
+      <div data-compare-section="marketing">Mailchimp</div>
+    `;
+
+    initMarketingPage();
+
+    document
+      .querySelector<HTMLButtonElement>('[data-compare-filter="open-source"]')
+      ?.click();
+
+    expect(
+      document.querySelector<HTMLElement>(
+        '[data-compare-section="open-source"]'
+      )?.hidden
+    ).toBeFalsy();
+    expect(
+      document.querySelector<HTMLElement>('[data-compare-section="marketing"]')
+        ?.hidden
+    ).toBeTruthy();
+  });
+
+  it("updates compare dual receipts smoothly on slider input and binary preset click", () => {
+    document.body.innerHTML = `
+      <section data-cmp-receipt data-cmp-slug="plunk">
+        <div data-slider-box>
+          <b data-cmp-active-label>1,000,000</b>
+          <input data-cmp-slider max="1000000" min="5000" step="5000" type="range" value="1000000" />
+        </div>
+        <div class="rc-note rc-note-mq" data-cmp-note></div>
+        <span data-cmp-mq-subheading></span>
+        <span data-cmp-mq-plan></span>
+        <span data-cmp-mq-plan-cost></span>
+        <span data-cmp-mq-plan-cap></span>
+        <span data-cmp-mq-ses-cost></span>
+        <span data-cmp-mq-ses-sub></span>
+        <span data-cmp-mq-total></span>
+        <span data-cmp-mq-footer></span>
+        <span data-cmp-other-label></span>
+        <span data-cmp-other-price></span>
+        <span data-cmp-other-sub></span>
+        <span data-cmp-other-total></span>
+      </section>
+    `;
+
+    initMarketingPage();
+
+    setRangeInput("[data-cmp-slider]", "5000", "input");
+
+    expect({
+      activeLabel: document.querySelector("[data-cmp-active-label]")
+        ?.textContent,
+      mqTotal: document.querySelector("[data-cmp-mq-total]")?.textContent,
+      otherTotal: document.querySelector("[data-cmp-other-total]")?.textContent,
+      valueText: document
+        .querySelector("[data-cmp-slider]")
+        ?.getAttribute("aria-valuetext"),
+    }).toStrictEqual({
+      activeLabel: "5,000",
+      mqTotal: "$19.50",
+      otherTotal: "≈ €5",
+      valueText: "5,000",
+    });
+
+    setRangeInput("[data-cmp-slider]", "250000", "input");
+
+    expect({
+      activeLabel: document.querySelector("[data-cmp-active-label]")
+        ?.textContent,
+      mqTotal: document.querySelector("[data-cmp-mq-total]")?.textContent,
+      otherTotal: document.querySelector("[data-cmp-other-total]")?.textContent,
+    }).toStrictEqual({
+      activeLabel: "250,000",
+      mqTotal: "$74",
+      otherTotal: "≈ €250",
+    });
+  });
+
+  it("switches self-hosted vs cloud receipts on binary preset click", () => {
+    document.body.innerHTML = `
+      <section data-cmp-receipt>
+        <button
+          aria-pressed="true"
+          class="on"
+          data-alt-wins="true"
+          data-cmp-preset="0"
+          data-label="Self-hosted (400k)"
+          data-mq-footer="Plus your own Docker + Postgres server"
+          data-mq-plan="Self-hosted core"
+          data-mq-plan-cap="AGPL-3.0, unlimited workspaces"
+          data-mq-plan-cost="$0.00"
+          data-mq-ses-cost="$40.00"
+          data-mq-ses-sub="400,000 × $0.10/1k, paid to AWS"
+          data-mq-subheading="Self-hosted estimate"
+          data-mq-total="$40"
+          data-note="Self-hosted costs $0 software."
+          data-other-label="Amazon SES"
+          data-other-price="$40"
+          data-other-sub="Plus your own VPS server"
+          type="button"
+        >Self-hosted (400k)</button>
+        <button
+          aria-pressed="false"
+          data-alt-wins="false"
+          data-cmp-preset="1"
+          data-label="Managed Cloud (400k)"
+          data-mq-footer="Or $0 self-hosted (AGPL-3.0)"
+          data-mq-plan="Mailquilt Pro"
+          data-mq-plan-cap="fits up to 1,000,000 emails"
+          data-mq-plan-cost="$49.00"
+          data-mq-ses-cost="$40.00"
+          data-mq-ses-sub="400,000 × $0.10/1k, paid to AWS"
+          data-mq-subheading="Monthly Cloud statement"
+          data-mq-total="$89"
+          data-note="Managed Cloud handles backups."
+          data-other-label="Managed cloud"
+          data-other-price="DIY VPS"
+          data-other-sub="Self-managed server + $40 SES"
+          type="button"
+        >Managed Cloud (400k)</button>
+        <div class="rc-note rc-note-alt" data-cmp-note></div>
+        <span data-cmp-mq-subheading></span>
+        <span data-cmp-mq-plan></span>
+        <span data-cmp-mq-plan-cost></span>
+        <span data-cmp-mq-plan-cap></span>
+        <span data-cmp-mq-ses-cost></span>
+        <span data-cmp-mq-ses-sub></span>
+        <span data-cmp-mq-total></span>
+        <span data-cmp-mq-footer></span>
+        <span data-cmp-other-label></span>
+        <span data-cmp-other-price></span>
+        <span data-cmp-other-sub></span>
+        <span data-cmp-other-total></span>
+      </section>
+    `;
+
+    initMarketingPage();
+
+    document.querySelector<HTMLButtonElement>('[data-cmp-preset="1"]')?.click();
+
+    expect({
+      mqFooter: document.querySelector("[data-cmp-mq-footer]")?.textContent,
+      mqSubheading: document.querySelector("[data-cmp-mq-subheading]")
+        ?.textContent,
+      mqTotal: document.querySelector("[data-cmp-mq-total]")?.textContent,
+      otherTotal: document.querySelector("[data-cmp-other-total]")?.textContent,
+      preset1Pressed: document
+        .querySelector('[data-cmp-preset="1"]')
+        ?.getAttribute("aria-pressed"),
+    }).toStrictEqual({
+      mqFooter: "Or $0 self-hosted (AGPL-3.0)",
+      mqSubheading: "Monthly Cloud statement",
+      mqTotal: "$89",
+      otherTotal: "DIY VPS",
+      preset1Pressed: "true",
     });
   });
 });

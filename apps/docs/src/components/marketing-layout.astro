@@ -1,12 +1,12 @@
 ---
 import DiscoveryLinks from "blume/components/layout/DiscoveryLinks.astro";
 import Favicon from "blume/components/layout/Favicon.astro";
-import { THEME_INIT_SCRIPT } from "blume/components/layout/head-scripts.ts";
 import data from "blume:data";
 
 import "../marketing.css";
 import type { MarketingPageId } from "../facts.ts";
 import { SITE_URL } from "../facts.ts";
+import type { MarketingJsonLdGraph } from "../schema.ts";
 import { buildMarketingJsonLd } from "../schema.ts";
 import MarketingFooter from "./marketing-footer.astro";
 import MarketingHeader from "./marketing-header.astro";
@@ -16,23 +16,41 @@ const OG_IMAGE_HEIGHT = 630;
 const OG_IMAGE_TYPE = "image/png";
 
 interface Props {
-  activePage: MarketingPageId;
-  betaAnchor: string;
+  activePage?: MarketingPageId;
+  articleMeta?: {
+    modifiedTime?: string;
+    publishedTime: string;
+  };
+  collectionItems?: readonly {
+    readonly name: string;
+    readonly url: string;
+  }[];
+  customJsonLd?: MarketingJsonLdGraph;
   description: string;
+  headerVariant?: "blue" | "light";
   idPrefix: string;
   includeSoftwareSchema?: boolean;
   markdownAlternate?: string | null;
+  noindex?: boolean;
+  ogImage?: string;
+  ogType?: "article" | "website";
   route: string;
   title: string;
 }
 
 const {
   activePage,
-  betaAnchor,
+  articleMeta,
+  collectionItems,
+  customJsonLd,
   description,
+  headerVariant = "light",
   idPrefix,
   includeSoftwareSchema = false,
   markdownAlternate = null,
+  noindex = false,
+  ogImage,
+  ogType = "website",
   route,
   title,
 } = Astro.props;
@@ -40,27 +58,48 @@ const {
 const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
 const canonicalUrl = route === "/" ? `${siteBase}/` : `${siteBase}${route}`;
 const ogSlug = route === "/" ? "index" : route.slice(1);
-const ogImageUrl = `${siteBase}/og/${ogSlug}.png`;
 
-const resolvedMarkdownMirror =
-  markdownAlternate ?? (route === "/" ? "/index.md" : null);
+const resolveOgImageUrl = (
+  base: string,
+  slug: string,
+  override?: string
+) => {
+  if (!override) {
+    return `${base}/og/${slug}.png`;
+  }
 
-const jsonLd = buildMarketingJsonLd(
-  {
-    description,
-    includeSoftwareApplication: includeSoftwareSchema,
-    ogImageUrl,
-    route,
-    title,
-  },
-  siteBase
-);
+  if (override.startsWith("http")) {
+    return override;
+  }
+
+  return `${base}${override}`;
+};
+
+const ogImageUrl = resolveOgImageUrl(siteBase, ogSlug, ogImage);
+
+const resolvedMarkdownMirror = noindex
+  ? null
+  : (markdownAlternate ?? (route === "/" ? "/index.md" : null));
+
+const jsonLd =
+  customJsonLd ??
+  buildMarketingJsonLd(
+    {
+      collectionItems,
+      description,
+      includeSoftwareApplication: includeSoftwareSchema,
+      ogImageUrl,
+      route,
+      title,
+    },
+    siteBase
+  );
 
 const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
 ---
 
 <!doctype html>
-<html dir="ltr" lang="en">
+<html data-theme="light" dir="ltr" lang="en">
   <head>
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1" name="viewport" />
@@ -69,20 +108,31 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
     <link
       as="font"
       crossorigin="anonymous"
-      href="/fonts/space-grotesk-latin-wght-normal.woff2"
+      href="/fonts/funnel-display-latin-wght-normal.woff2"
       rel="preload"
       type="font/woff2"
     />
     <link
       as="font"
       crossorigin="anonymous"
-      href="/fonts/instrument-sans-latin-wght-normal.woff2"
+      href="/fonts/funnel-sans-latin-wght-normal.woff2"
       rel="preload"
       type="font/woff2"
     />
-    <link href={canonicalUrl} rel="canonical" />
+    <link
+      as="font"
+      crossorigin="anonymous"
+      href="/fonts/fragment-mono-latin-400-normal.woff2"
+      rel="preload"
+      type="font/woff2"
+    />
+    {noindex ? (
+      <meta content="noindex, follow" name="robots" />
+    ) : (
+      <link href={canonicalUrl} rel="canonical" />
+    )}
     <meta content={description} name="description" />
-    <meta content="website" property="og:type" />
+    <meta content={ogType} property="og:type" />
     <meta content={data.config.title} property="og:site_name" />
     <meta content={title} property="og:title" />
     <meta content={description} property="og:description" />
@@ -92,6 +142,14 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
     <meta content={String(OG_IMAGE_WIDTH)} property="og:image:width" />
     <meta content={String(OG_IMAGE_HEIGHT)} property="og:image:height" />
     <meta content={title} property="og:image:alt" />
+    {articleMeta && (
+      <>
+        <meta content={articleMeta.publishedTime} property="article:published_time" />
+        {articleMeta.modifiedTime && (
+          <meta content={articleMeta.modifiedTime} property="article:modified_time" />
+        )}
+      </>
+    )}
     <meta content="summary_large_image" name="twitter:card" />
     <meta content={title} name="twitter:title" />
     <meta content={description} name="twitter:description" />
@@ -101,28 +159,41 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
       discovery={data.config.discovery}
       markdownMirror={resolvedMarkdownMirror}
     />
-    <script is:inline set:html={jsonLdText} type="application/ld+json" />
-    <script
-      data-fixed={data.config.theme.toggle ? undefined : ""}
-      data-mode={data.config.theme.mode}
-      is:inline
-      set:html={THEME_INIT_SCRIPT}
-    />
+    {!noindex && (
+      <script is:inline set:html={jsonLdText} type="application/ld+json" />
+    )}
   </head>
   <body>
+    <svg aria-hidden="true" class="svg-defs" height="0" width="0">
+      <defs>
+        <filter id="rough">
+          <feTurbulence
+            baseFrequency="0.8"
+            numOctaves="2"
+            result="t"
+            seed="3"
+            type="fractalNoise"
+          />
+          <feDisplacementMap in="SourceGraphic" in2="t" scale="2.2" />
+          <feComponentTransfer>
+            <feFuncA tableValues="0 .85 1" type="table" />
+          </feComponentTransfer>
+        </filter>
+      </defs>
+    </svg>
     <div class="mq-page-root">
-      <a class="mq-skip-link" href="#main-content">
+      <a class="mq-skip-link" href="#blume-content">
         Skip to main content
       </a>
       <MarketingHeader
         activePage={activePage}
-        betaAnchor={betaAnchor}
         idPrefix={idPrefix}
+        variant={headerVariant}
       />
-      <main id="main-content" tabindex="-1">
+      <main id="blume-content" tabindex="-1">
         <slot />
       </main>
-      <MarketingFooter idPrefix={idPrefix} />
+      <MarketingFooter />
     </div>
     <script>
       import { initMarketingPage } from "../marketing-client.ts";

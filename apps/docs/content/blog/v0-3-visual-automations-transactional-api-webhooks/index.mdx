@@ -1,0 +1,120 @@
+---
+title: "Visual DAG Automations & Transactional API (v0.3)"
+description: "Acyclic immutable visual automations on PostgreSQL, a 202-Accepted Transactional Messages API with 24h idempotency, incoming webhooks, and contact events."
+date: "2026-12-19"
+category: "Product updates"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 7
+stampCode: "V0.3"
+stampColor: "blue"
+airmail: false
+envelopeTo: "Product engineers and lifecycle teams"
+envelopeHeading: "v0.3: Automations & Transactional API"
+ogImage: "/images/blog/og-v0-3-visual-automations-transactional-api-webhooks.png"
+---
+
+Lifecycle automations and application transactional mail belong on the same PostgreSQL instance as your campaigns. Splitting them across a second workflow engine or email vendor forces you to sync consent, suppressions, and sending-domain checks in two places. In `v0.3.0`, we added both directly on PostgreSQL and `pg-boss` with zero external queue brokers.
+
+## Acyclic immutable automations that survive live edits
+
+Most automation builders break in one of two ways: editing an active flow orphans contacts who are already sitting inside a wait step, or freeform cyclic canvases let someone accidentally build an infinite email loop.
+
+In [ADR 0026](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0026-automations-run-as-acyclic-immutable-versions-on-postgres-and-pg-boss.md), we constrained Core Automations (`aut_…`) with five structural rules:
+
+1. **Acyclic DAG graphs.** Every automation has one trigger and a directed acyclic step graph with zero cycles or jump-back edges. Termination is guaranteed by construction, and the dashboard renders a structured vertical flowchart that stays keyboard-accessible and readable on a phone.
+2. **Immutable published versions (`automation_versions`, `auv_…`).** Editing an active automation mutates a draft only. Publishing freezes a new version, and every `automation_runs` row (`aur_…`) stays pinned to the `version_id` it started on. Pausing halts both new enrollments and advancing waits; resuming catches up elapsed waits; archiving stops new enrollments and exits waiting runs.
+3. **PostgreSQL and `pg-boss` runtime.** Triggers enqueue `AdvanceAutomationRun` jobs onto `send-automation`. Workers claim each run with row locks, execute synchronous steps in a bounded loop, and schedule `wait` steps through `pg-boss` `startAfter`.
+4. **Structural send idempotency.** Completed steps write to `automation_run_steps` with a unique `(run_id, step_id)` constraint. Even under retries or worker crashes, a contact cannot receive the same send step twice inside one run.
+5. **Re-entry and 5-hop loop guards.** Triggers choose `once` (default), `when_not_active`, or `always` (capped at 10 concurrent active runs per contact per automation). Tag and field steps carry a propagation depth counter capped at 5 hops across automations and never synchronously re-trigger their own automation.
+
+<figure>
+  <img
+    src="/images/blog/automation-flow.png"
+    alt="Mailquilt visual automation graph showing an event trigger, exit goal, email step, wait step, and split branch"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Automations compile as immutable acyclic graphs on PostgreSQL and pg-boss,
+    so editing a draft never breaks contacts already mid-run (current dashboard
+    shown; Simulate dry runs shipped in v0.7 and event waits, exit goals, and
+    A/B splits arrived in v0.9).
+  </figcaption>
+</figure>
+
+The v0.3.0 builder shipped with seven triggers (joined list, tag added or removed, custom field changed, contact event, link clicked, and email opened) and seven step types: `send`, `wait` (duration or until date/time), `branch` (clicked, opened, has tag, or custom field), `add_tag`, `remove_tag`, `update_field`, and `exit`. Each send step owns its own content copy, checks sending domain DNS via the 15-minute cache, attaches `List-Unsubscribe` headers and the postal-address footer, and records `automation_deliveries` so downstream branches know whether a contact clicked an earlier email. Open triggers carry a best-effort `likely_machine_open` warning because Apple Mail Privacy Protection fetches images automatically.
+
+Because `automation_versions` stays immutable and additive, later releases layered the [v0.7 dry-run simulator](/blog/v0-7-system-mailer-blueprints-transactional-inspector) and [v0.9 Automations v2](/blog/v0-9-bot-click-filtering-auto-pause-locales) (`event.*` merge tags, `wait_for_event`, Exit-on-Event goals, list steps, and `ab_split`, visible above) onto the same runtime.
+
+One consent nuance is deliberate. List-triggered automations require the contact to stay `subscribed` to that trigger list, and unsubscribing removes them from that list. Non-list automations require at least one subscribed list, except `event`-triggered automations: a new SaaS user auto-created by `POST /events` can receive onboarding mail with zero newsletter subscriptions, as long as their subscriptions are not all `unsubscribed` or `pending`. Unsubscribing from a non-list automation records an opt-out.
+
+## Transactional Messages return 202 Accepted on a priority queue
+
+Password resets, receipts, and security alerts have different failure modes from marketing newsletters. Sending synchronously inside the HTTP request looks convenient on pooled APIs like Resend or Postmark, but Mailquilt connects to customer-owned SMTP relays and rate-limited SES accounts. A slow handshake or `send_slots` wait would stall HTTP workers, time out callers, and drop transient `429`/`503` retries. Running live DNS lookups on every single transactional call would hammer resolvers under burst traffic.
+
+[ADR 0025](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0025-transactional-messages-validate-synchronously-and-deliver-on-a-priority-queue.md) splits `POST /api/organizations/:organizationId/transactional/send` into synchronous validation and asynchronous priority delivery:
+
+1. Validate the payload schema, check any optional 24-hour per-organization `Idempotency-Key` header, resolve the template and merge variables, confirm the organization is active, check `hard-bounce`, `soft-bounce`, and `complaint` suppressions, and check the sending domain.
+2. Insert the `transactional_messages` row (`trx_…`) and enqueue onto the dedicated `send-transactional` queue inside a single PostgreSQL transaction.
+3. Return `202 Accepted` immediately with the `trx_…` ID.
+
+Here is a verified request and response against the OpenAPI contract (using `transactional:send` scope):
+
+```bash
+curl -X POST "https://api.mailquilt.example/api/organizations/org_01h455vb4pex5vsknk084sn02q/transactional/send" \
+  -H "Authorization: Bearer $MQ_API_KEY" \
+  -H "Idempotency-Key: reset-user-8421-20261219" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "to": "alex@example.com",
+    "templateId": "tpl_01h455vb4pex5vsknk084sn02r",
+    "variables": {
+      "firstName": "Alex",
+      "resetUrl": "https://app.example.com/reset?token=example"
+    }
+  }'
+```
+
+Response (`202 Accepted`):
+
+```json
+{
+  "id": "trx_01h455vb4pex5vsknk084sn02s",
+  "sandbox": false,
+  "scheduledFor": null,
+  "status": "queued"
+}
+```
+
+Transactional calls use a 15-minute cached sending domain DNS check (falling back to a live lookup on cache miss or expiry), while campaigns continue running live DNS checks before every send. DKIM and DMARC remain mandatory before acceptance.
+
+Organizations can designate one `defaultForTransactional` provider connection (or pass `providerConnectionId` per request) to keep transactional reputation separated from marketing broadcasts. Transactional sends accept any valid `to` email without creating a contact, omit `List-Unsubscribe` headers and marketing footers, bypass marketing opt-outs and `manual`/`unsubscribed` suppressions, and still block `hard-bounce`, `soft-bounce`, and `complaint` suppressions. Each accepted send stores `provider_message_id` so bounce and complaint webhooks feed the same suppression table without altering campaign totals.
+
+Later releases brought full [v0.10 transactional parity](/blog/v0-10-mcp-server-cli-lettermint-transactional) to this endpoint with attachments, inline CID images, `cc`/`bcc`, safe custom headers, batch sends, scheduling, sandbox mode, and configurable `0–365 day` body retention (`sandbox` and `scheduledFor` in the receipt above).
+
+## Incoming webhooks with HMAC presets and 5-payload Capture mode
+
+Connecting form tools or scheduling apps usually means writing a glue microservice just to verify signatures and map nested JSON into contact fields. v0.3.0 added organization-scoped Incoming Webhooks (`whk_…`) directly inside Mailquilt.
+
+Each webhook supports HMAC-SHA256 verification presets for **Typeform**, **Tally**, **Cal.com**, **Calendly**, and **Custom** providers, plus a shared-secret header fallback, replay protection, and secret rotation. When you are wiring a new integration, flip on 24-hour Capture mode (`whs_…`) to save up to 5 real sample payloads, then click through the visual JSON-path mapper to upsert contacts, assign lists or tags, populate typed custom fields, or emit events with zero glue code.
+
+## Monthly-partitioned Contact Events, click ledgers, and Tracking Domains
+
+Three smaller pieces rounded out v0.3.0 so triggers, segments, and reports all share clean underlying tables:
+
+- **Contact Events API (`evt_…`):** `POST /api/organizations/:organizationId/events` accepts events by `contactId` or `email` (auto-creating unknown contacts with zero list subscriptions), deduplicates via optional 24-hour per-organization `idempotencyKey`, and accepts up to 32 shallow JSON keys (4 KiB UTF-8 max). Rows live in monthly-partitioned `contact_events` governed by `EVENT_RETENTION_MONTHS`, include events in per-contact GDPR JSON exports, and require `events:read` / `events:write` scopes. Segment rules gained `event` predicates (`has occurred` / `has not occurred`, `withinDays` 1–3650, and property equality).
+- **Per-link click reporting:** Clicked URLs write to `delivery_events`, permanent `campaign_link_clicks` (unique and total clicks), and recipient-link dedupe tables. Those rows power a `links` breakdown ordered by unique clicks on the campaign report API and UI.
+- **Guided Tracking Domains and Caddy TLS:** `POST /api/organizations/:organizationId/tracking-domain/verify` validates your custom CNAME against `TRACKING_CNAME_TARGET`, resets verification atomically on hostname changes, and supports 1-click ephemeral Cloudflare DNS publishing. A secret-gated `GET /api/internal/tls-allow` endpoint lets Caddy's `on_demand_tls` issue certificates only for verified customer tracking hostnames.
+
+Check [Automations](/automations) for the visual flow builder, [Transactional](/transactional) for message delivery details, [Integrations](/integrations) for incoming webhook presets, and the [API reference](/docs/reference) for the full OpenAPI 3.1 contract.
+
+<div class="ps">
+  <b>P.S.</b> The full Transactional send schema lives in{" "}
+  <a href="/docs/reference">/docs/reference</a>. Automation triggers are
+  documented on <a href="/automations">/automations</a> and webhook presets on{" "}
+  <a href="/integrations">/integrations</a>.
+</div>

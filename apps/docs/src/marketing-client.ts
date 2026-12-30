@@ -1,10 +1,9 @@
+import { calculateCompareSliderState } from "./compare/calculator.ts";
 import {
   PRICING,
-  calculateAgencyMargin,
-  calculateHeroCampaignCost,
   calculateSingleOrgBill,
+  estimateTypicalPlatformMonthly,
 } from "./facts.ts";
-import type { ProviderKey } from "./facts.ts";
 
 const setText = (root: ParentNode, selector: string, text: string) => {
   const el = root.querySelector<HTMLElement>(selector);
@@ -14,12 +13,21 @@ const setText = (root: ParentNode, selector: string, text: string) => {
   }
 };
 
-const setHidden = (root: ParentNode, selector: string, hidden: boolean) => {
-  const el = root.querySelector<HTMLElement>(selector);
+const syncSliderPct = (input: HTMLInputElement) => {
+  const box = input.closest<HTMLElement>("[data-slider-box]");
 
-  if (el) {
-    el.hidden = hidden;
+  if (!box) {
+    return;
   }
+
+  const min = Number(input.min || "0");
+  const max = Number(input.max || "100");
+  const val = Number(input.value || String(min));
+
+  const pct =
+    max > min ? Math.min(1, Math.max(0, (val - min) / (max - min))) : 0;
+
+  box.style.setProperty("--pct", pct.toFixed(4));
 };
 
 let pageAbortController: AbortController | null = null;
@@ -28,51 +36,6 @@ let pageAbortController: AbortController | null = null;
 export const cleanupMarketingPage = () => {
   pageAbortController?.abort();
   pageAbortController = null;
-};
-
-const initThemeToggle = (signal: AbortSignal) => {
-  const buttons = [
-    ...document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]"),
-  ];
-
-  if (buttons.length === 0) {
-    return;
-  }
-
-  const syncLabels = () => {
-    const isDark = document.documentElement.dataset.theme === "dark";
-
-    const nextLabel = isDark ? "Switch to light theme" : "Switch to dark theme";
-
-    for (const button of buttons) {
-      button.setAttribute("aria-label", nextLabel);
-    }
-  };
-
-  syncLabels();
-
-  for (const button of buttons) {
-    button.addEventListener(
-      "click",
-      () => {
-        const nextTheme =
-          document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-
-        document.documentElement.dataset.theme = nextTheme;
-
-        try {
-          localStorage.setItem("blume-theme", nextTheme);
-        } catch {
-          syncLabels();
-
-          return;
-        }
-
-        syncLabels();
-      },
-      { signal }
-    );
-  }
 };
 
 const initMobileDrawer = (signal: AbortSignal) => {
@@ -91,36 +54,15 @@ const initMobileDrawer = (signal: AbortSignal) => {
       continue;
     }
 
-    let lastFocusInDrawerControl = false;
-
     const setOpen = (open: boolean, returnFocus: boolean) => {
       toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
       drawer.hidden = !open;
-      lastFocusInDrawerControl = open
-        ? document.activeElement instanceof Node &&
-          (drawer.contains(document.activeElement) ||
-            toggle.contains(document.activeElement))
-        : false;
 
       if (!open && returnFocus) {
         toggle.focus();
       }
     };
-
-    document.addEventListener(
-      "focusin",
-      (event) => {
-        if (drawer.hidden || !(event.target instanceof Node)) {
-          lastFocusInDrawerControl = false;
-
-          return;
-        }
-
-        lastFocusInDrawerControl =
-          drawer.contains(event.target) || toggle.contains(event.target);
-      },
-      { signal }
-    );
 
     toggle.addEventListener(
       "click",
@@ -130,69 +72,21 @@ const initMobileDrawer = (signal: AbortSignal) => {
       { signal }
     );
 
+    drawer.addEventListener(
+      "click",
+      (event) => {
+        if (event.target instanceof Element && event.target.closest("a")) {
+          setOpen(false, false);
+        }
+      },
+      { signal }
+    );
+
     document.addEventListener(
       "keydown",
       (event) => {
         if (event.key === "Escape" && !drawer.hidden) {
-          const focusInDrawerControl =
-            document.activeElement instanceof Node &&
-            (drawer.contains(document.activeElement) ||
-              toggle.contains(document.activeElement));
-
-          setOpen(false, focusInDrawerControl);
-        }
-      },
-      { signal }
-    );
-
-    document.addEventListener(
-      "click",
-      (event) => {
-        if (drawer.hidden || !(event.target instanceof Node)) {
-          return;
-        }
-
-        if (drawer.contains(event.target) || toggle.contains(event.target)) {
-          return;
-        }
-
-        setOpen(false, false);
-      },
-      { signal }
-    );
-
-    for (const link of drawer.querySelectorAll("a")) {
-      link.addEventListener(
-        "click",
-        () => {
-          setOpen(false, false);
-        },
-        { signal }
-      );
-    }
-
-    const desktopMedia = window.matchMedia("not all and (max-width: 820px)");
-    desktopMedia.addEventListener(
-      "change",
-      (event) => {
-        if (event.matches && !drawer.hidden) {
-          const focusInsideDrawer =
-            (document.activeElement instanceof Node &&
-              (drawer.contains(document.activeElement) ||
-                toggle.contains(document.activeElement))) ||
-            (lastFocusInDrawerControl &&
-              (document.activeElement === null ||
-                document.activeElement === document.body));
-
-          setOpen(false, false);
-
-          if (focusInsideDrawer) {
-            const desktopFallback = toggle
-              .closest("header")
-              ?.querySelector<HTMLElement>(".mq-nav-brand");
-
-            desktopFallback?.focus();
-          }
+          setOpen(false, true);
         }
       },
       { signal }
@@ -200,218 +94,54 @@ const initMobileDrawer = (signal: AbortSignal) => {
   }
 };
 
-const initScrollableCrops = (signal: AbortSignal) => {
-  const wells = [
-    ...document.querySelectorAll<HTMLElement>("[data-scroll-crop]"),
-  ];
-
-  if (wells.length === 0) {
-    return;
-  }
-
-  const sync = () => {
-    for (const well of wells) {
-      const label = well.dataset.scrollCrop ?? "";
-      const overflows = well.scrollWidth > well.clientWidth + 1;
-
-      if (overflows) {
-        well.setAttribute("role", "region");
-        well.setAttribute("tabindex", "0");
-
-        if (label) {
-          well.setAttribute("aria-label", label);
-        }
-      } else {
-        well.removeAttribute("role");
-        well.removeAttribute("tabindex");
-        well.removeAttribute("aria-label");
-      }
-    }
-  };
-
-  sync();
-
-  const observer = new ResizeObserver(sync);
-
-  for (const well of wells) {
-    observer.observe(well);
-  }
-
-  signal.addEventListener("abort", () => {
-    observer.disconnect();
-  });
-};
-
-const initHeroSewnLabel = () => {
-  const root = document.querySelector("#mq-sewn-hero");
-
-  if (!root) {
-    return;
-  }
-
-  const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-sewn]")];
-  const contactsEl = root.querySelector<HTMLElement>("[data-sewn-contacts]");
-  const costEl = root.querySelector<HTMLElement>("[data-sewn-cost]");
-
-  if (!contactsEl || !costEl) {
-    return;
-  }
-
-  for (const button of buttons) {
-    button.addEventListener("click", () => {
-      const contacts = Number(button.dataset.sewn);
-
-      if (!Number.isFinite(contacts)) {
-        return;
-      }
-
-      const result = calculateHeroCampaignCost(contacts);
-
-      for (const candidate of buttons) {
-        candidate.setAttribute("aria-pressed", String(candidate === button));
-      }
-
-      contactsEl.textContent = result.contactsFormatted;
-      costEl.textContent = result.costFormatted;
-    });
-  }
-};
-
-const initDashboardTabs = () => {
-  const tabs = [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      "[data-stage-tabs] [data-view]"
-    ),
-  ];
-
-  const panels = [
-    ...document.querySelectorAll<HTMLElement>("[data-view-panel]"),
-  ];
-
-  if (tabs.length === 0 || panels.length === 0) {
-    return;
-  }
-
-  const selectTab = (activeButton: HTMLButtonElement, moveFocus: boolean) => {
-    const viewKey = activeButton.dataset.view;
-
-    for (const tab of tabs) {
-      const isSelected = tab === activeButton;
-      tab.setAttribute("aria-selected", String(isSelected));
-      tab.setAttribute("tabindex", isSelected ? "0" : "-1");
-    }
-
-    for (const panel of panels) {
-      panel.hidden = panel.dataset.viewPanel !== viewKey;
-    }
-
-    if (moveFocus) {
-      activeButton.focus();
-    }
-  };
-
-  for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener("click", () => {
-      selectTab(tab, false);
-    });
-    tab.addEventListener("keydown", (event) => {
-      let nextIndex: number | null = null;
-
-      if (event.key === "ArrowRight") {
-        nextIndex = (index + 1) % tabs.length;
-      } else if (event.key === "ArrowLeft") {
-        nextIndex = (index - 1 + tabs.length) % tabs.length;
-      } else if (event.key === "Home") {
-        nextIndex = 0;
-      } else if (event.key === "End") {
-        nextIndex = tabs.length - 1;
-      }
-
-      if (nextIndex !== null) {
-        event.preventDefault();
-        const targetTab = tabs[nextIndex];
-
-        if (targetTab) {
-          selectTab(targetTab, true);
-        }
-      }
-    });
-  }
-};
-
-const SLIDER_NEAR_MIN_RATIO = 0.18;
-const SLIDER_NEAR_MAX_RATIO = 0.82;
-
-const readSliderValue = (input: HTMLInputElement, fallback: number) => {
-  const value = Number(input.value);
-
-  if (!Number.isFinite(value)) {
-    return fallback;
-  }
-
-  const min = Number(input.min);
-  const max = Number(input.max);
-
-  if (Number.isFinite(min) && Number.isFinite(max) && max >= min) {
-    return Math.min(max, Math.max(min, value));
-  }
-
-  return value;
-};
-
-const syncKumoSliderVisual = (
-  input: HTMLInputElement,
-  valueLabel: string,
-  valueText: string
+const formatPlanCapacityLabel = (
+  tier: "pro" | "scale" | "starter",
+  extraBurstBlocks: number,
+  extraCapacityBlocks: number
 ) => {
-  const min = Number(input.min);
-  const max = Number(input.max);
-  const value = Number(input.value);
-  const span = max - min;
-  const ratio = span > 0 ? Math.min(1, Math.max(0, (value - min) / span)) : 0;
-  const root = input.closest<HTMLElement>("[data-kumo-slider]");
-
-  if (root) {
-    root.style.setProperty("--slider-pct", ratio.toFixed(4));
-    root.dataset.nearMin = String(ratio <= SLIDER_NEAR_MIN_RATIO);
-    root.dataset.nearMax = String(ratio >= SLIDER_NEAR_MAX_RATIO);
-    const badge = root.querySelector<HTMLElement>("[data-slider-badge]");
-
-    if (badge) {
-      badge.textContent = valueLabel;
-    }
+  if (tier === "starter") {
+    return "up to 100,000 emails";
   }
 
-  input.setAttribute("aria-valuetext", valueText);
+  if (tier === "pro") {
+    if (extraBurstBlocks > 0) {
+      return `up to ${1 + extraBurstBlocks},000,000 emails`;
+    }
+
+    return "up to 1,000,000 emails";
+  }
+
+  const totalM = 10 * (1 + extraCapacityBlocks);
+
+  return `up to ${totalM}M emails`;
 };
 
-const initHomeEconomics = (signal: AbortSignal) => {
-  const root = document.querySelector<HTMLElement>("[data-econ]");
+const initHomeBill = (signal: AbortSignal) => {
+  const section = document.querySelector<HTMLElement>("[data-home-bill]");
 
-  if (!root) {
+  if (!section) {
     return;
   }
 
-  const slider = root.querySelector<HTMLInputElement>(
-    '[data-slider-input="home-contacts"]'
+  const slider = section.querySelector<HTMLInputElement>(
+    "[data-home-contacts]"
   );
 
-  const planLabelEl = root.querySelector<HTMLElement>("[data-e-plan-label]");
-  const planFeeEl = root.querySelector<HTMLElement>("[data-e-plan-fee]");
-  const legendPlanEl = root.querySelector<HTMLElement>("[data-e-legend-plan]");
-  const totalEl = root.querySelector<HTMLElement>("[data-e-total]");
-  const totalSmallEl = root.querySelector<HTMLElement>("[data-e-total-sm]");
-  const platformEl = root.querySelector<HTMLElement>("[data-e-esp]");
-  const platformSmallEl = root.querySelector<HTMLElement>("[data-e-esp-sm]");
-  const saveEl = root.querySelector<HTMLElement>("[data-e-save]");
-  const sesAmtEl = root.querySelector<HTMLElement>("[data-e-ses]");
-  const emailsEl = root.querySelector<HTMLElement>("[data-e-emails]");
-  const scaleNoteEl = root.querySelector<HTMLElement>("[data-e-scale-note]");
-  const liveEl = root.querySelector<HTMLElement>("[data-e-live]");
-  const barMq = root.querySelector<HTMLElement>("[data-bar-mq]");
-  const barCombined = root.querySelector<HTMLElement>("[data-bar-combined]");
+  if (!slider) {
+    return;
+  }
 
-  const apply = (contactsK: number, announce: boolean) => {
+  const render = () => {
+    const contactsK = Math.max(10, Number(slider.value) || 100);
+    const contacts = contactsK * 1000;
+    const emails = contacts * 4;
+
+    slider.setAttribute(
+      "aria-valuetext",
+      `${contacts.toLocaleString("en-US")} subscribers`
+    );
+    syncSliderPct(slider);
+
     const bill = calculateSingleOrgBill({
       annual: false,
       campaignsPerMonth: 4,
@@ -419,830 +149,1021 @@ const initHomeEconomics = (signal: AbortSignal) => {
       provider: "ses",
     });
 
-    if (slider) {
-      syncKumoSliderVisual(
-        slider,
-        `${contactsK}k`,
-        `${(contactsK * 1000).toLocaleString("en-US")} Contacts`
+    const typical = estimateTypicalPlatformMonthly(contactsK);
+
+    setText(section, "[data-hb-subs]", contacts.toLocaleString("en-US"));
+    setText(section, "[data-hb-plan]", bill.planName);
+    setText(section, "[data-hb-plan-price]", `$${bill.planMonthly}.00`);
+    setText(
+      section,
+      "[data-hb-plan-cap]",
+      formatPlanCapacityLabel(
+        bill.planTier,
+        bill.extraBurstBlocks,
+        bill.extraCapacityBlocks
+      )
+    );
+    setText(section, "[data-hb-ses]", `$${bill.providerCost.toFixed(2)}`);
+    setText(
+      section,
+      "[data-hb-ses-sub]",
+      `${emails.toLocaleString("en-US")} × $0.10/1k, paid to AWS`
+    );
+    setText(
+      section,
+      "[data-hb-subs-row]",
+      `Subscribers ×${contacts.toLocaleString("en-US")}`
+    );
+    setText(
+      section,
+      "[data-hb-total]",
+      `$${bill.combinedMonthly.toLocaleString("en-US")}`
+    );
+    setText(
+      section,
+      "[data-hb-thanks]",
+      `Same price at ${(contacts + 1).toLocaleString("en-US")} subscribers`
+    );
+    setText(
+      section,
+      "[data-hb-typ-tier]",
+      `Plan tier, ${contacts.toLocaleString("en-US")} contacts`
+    );
+    setText(
+      section,
+      "[data-hb-typ-cost]",
+      `≈ $${typical.toLocaleString("en-US")}`
+    );
+    setText(
+      section,
+      "[data-hb-typ-total]",
+      `≈ $${typical.toLocaleString("en-US")}`
+    );
+
+    const growthSteps = [50, 100, 150, 200, 300];
+
+    for (const [index, deltaK] of growthSteps.entries()) {
+      const nextCount = (contactsK + deltaK) * 1000;
+
+      setText(
+        section,
+        `[data-hb-grow="${index}"]`,
+        `At ${nextCount.toLocaleString("en-US")} contacts`
       );
     }
 
-    if (planLabelEl) {
-      planLabelEl.textContent = `${bill.planName} + Amazon SES (4 sends/month)`;
-    }
-
-    if (planFeeEl) {
-      planFeeEl.textContent = `$${bill.planMonthly} flat fee`;
-    }
-
-    if (legendPlanEl) {
-      legendPlanEl.textContent = `${bill.planName} ($${bill.planMonthly}/mo)`;
-    }
-
-    if (totalEl) {
-      totalEl.textContent = `$${bill.combinedMonthly}`;
-    }
-
-    if (totalSmallEl) {
-      totalSmallEl.textContent = `$${bill.combinedMonthly}/mo`;
-    }
-
-    if (platformEl) {
-      platformEl.textContent = `~$${bill.typicalPlatformMonthly.toLocaleString("en-US")}`;
-    }
-
-    if (platformSmallEl) {
-      platformSmallEl.textContent = `~$${bill.typicalPlatformMonthly.toLocaleString("en-US")}/mo`;
-    }
-
-    if (saveEl) {
-      saveEl.textContent = `Keep ~$${bill.annualSavings.toLocaleString("en-US")} every year`;
-    }
-
-    if (sesAmtEl) {
-      sesAmtEl.textContent = `$${bill.providerCost.toLocaleString("en-US")}`;
-    }
-
-    if (emailsEl) {
-      emailsEl.textContent = `${bill.emailsCompactLabel} emails`;
-    }
-
-    if (scaleNoteEl) {
-      scaleNoteEl.hidden =
-        bill.planTier !== "scale" && bill.extraBurstBlocks === 0;
-    }
-
-    if (barMq && barCombined) {
-      const mqFrac = Math.max(
-        0.025,
-        bill.planMonthly / bill.typicalPlatformMonthly
-      );
-
-      const combinedFrac = Math.max(
-        mqFrac + 0.015,
-        bill.combinedMonthly / bill.typicalPlatformMonthly
-      );
-
-      barMq.style.transform = `scaleX(${mqFrac.toFixed(4)})`;
-      barCombined.style.transform = `scaleX(${combinedFrac.toFixed(4)})`;
-    }
-
-    if (liveEl && announce) {
-      liveEl.textContent = `For ${contactsK}k Contacts, ${bill.planName} plus Amazon SES is $${bill.combinedMonthly} per month versus about $${bill.typicalPlatformMonthly} on a typical per-Contact platform, saving about $${bill.annualSavings.toLocaleString("en-US")} per year.`;
-    }
+    setText(
+      section,
+      "[data-hb-live]",
+      `${contacts.toLocaleString("en-US")} subscribers emailed weekly: $${bill.combinedMonthly} a month with Mailquilt and Amazon SES, compared to roughly $${typical} on a per-contact plan.`
+    );
   };
 
-  if (slider) {
-    const syncFromDom = (announce: boolean) => {
-      apply(readSliderValue(slider, 100), announce);
-    };
+  render();
 
-    syncFromDom(false);
-
-    slider.addEventListener(
-      "input",
-      () => {
-        syncFromDom(false);
-      },
-      { signal }
-    );
-
-    slider.addEventListener(
-      "change",
-      () => {
-        syncFromDom(true);
-      },
-      { signal }
-    );
-
-    window.addEventListener(
-      "pageshow",
-      () => {
-        syncFromDom(false);
-      },
-      { signal }
-    );
-  }
+  slider.addEventListener("input", render, { signal });
+  slider.addEventListener("change", render, { signal });
+  window.addEventListener("pageshow", render, { signal });
 };
 
-interface PricingCalcState {
-  campaignsPerMonth: number;
-  contactsK: number;
-  isAnnual: boolean;
-  provider: ProviderKey;
-}
+const initCodeTabs = (signal: AbortSignal) => {
+  const roots = [...document.querySelectorAll<HTMLElement>("[data-code-tabs]")];
 
-const initPricingCalculators = (signal: AbortSignal) => {
-  const calcRoot = document.querySelector<HTMLElement>("[data-pr-calc]");
-
-  const billingRoot = document.querySelector<HTMLElement>(
-    "[data-billing-toggle]"
-  );
-
-  const state: PricingCalcState = {
-    campaignsPerMonth: 4,
-    contactsK: 100,
-    isAnnual: false,
-    provider: "ses",
-  };
-
-  const syncReceipt = (announce: boolean) => {
-    if (!calcRoot) {
-      return;
-    }
-
-    const bill = calculateSingleOrgBill({
-      annual: state.isAnnual,
-      campaignsPerMonth: state.campaignsPerMonth,
-      contactsK: state.contactsK,
-      provider: state.provider,
-    });
-
-    const provPrefix = bill.providerApprox ? "~$" : "$";
-    const provFormatted = `${provPrefix}${bill.providerCost.toLocaleString("en-US")}`;
-    const totalPrefix = bill.providerApprox ? "~$" : "$";
-    const hasSavings = bill.annualSavings > 0;
-
-    setText(calcRoot, "[data-r-emails]", bill.emailsFullLabel);
-    setText(calcRoot, "[data-r-plan-name]", bill.planName);
-    setText(calcRoot, "[data-r-plan-amt]", `$${bill.planMonthly}`);
-    setText(
-      calcRoot,
-      "[data-r-plan-sub]",
-      state.isAnnual
-        ? `Flat fee billed annually ($${bill.planAnnualYearly.toLocaleString("en-US")}/yr)`
-        : "Flat software fee"
-    );
-    setText(calcRoot, "[data-r-prov-name]", bill.providerName);
-    setText(calcRoot, "[data-r-prov-rate]", bill.providerDescription);
-    setText(calcRoot, "[data-r-prov-cost]", provFormatted);
-    setText(
-      calcRoot,
-      "[data-r-total-val]",
-      `${totalPrefix}${bill.combinedMonthly.toLocaleString("en-US")}`
-    );
-    setText(
-      calcRoot,
-      "[data-r-beta-note]",
-      `${PRICING.trialDaysAtLaunch}-day free trial, no card required`
-    );
-    setText(
-      calcRoot,
-      "[data-r-esp]",
-      `~$${bill.typicalPlatformMonthly.toLocaleString("en-US")}/mo`
-    );
-    setHidden(calcRoot, "[data-r-save]", !hasSavings);
-    setHidden(calcRoot, "[data-r-no-save]", hasSavings);
-    setHidden(calcRoot, "[data-r-scale-note]", bill.planTier !== "scale");
-    setHidden(calcRoot, "[data-r-extra-block]", bill.extraCapacityBlocks === 0);
-
-    if (hasSavings) {
-      setText(
-        calcRoot,
-        "[data-r-save]",
-        `Keep ~$${bill.annualSavings.toLocaleString("en-US")} every year`
-      );
-    }
-
-    if (announce) {
-      const savingsSummary = hasSavings
-        ? `saving about $${bill.annualSavings.toLocaleString("en-US")} per year`
-        : "higher than a typical per-Contact platform at this SMTP rate";
-
-      const blockNote =
-        bill.extraCapacityBlocks > 0
-          ? ` Includes ${bill.extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity block${bill.extraCapacityBlocks === 1 ? "" : "s"} (+$${PRICING.scaleExtraBlockMonthly}/mo each).`
-          : "";
-
-      setText(
-        calcRoot,
-        "[data-r-live]",
-        `Estimated total ${totalPrefix}${bill.combinedMonthly.toLocaleString("en-US")} per month on ${bill.planName} for ${bill.emailsFullLabel}, ${savingsSummary}.${blockNote}`
-      );
-    }
-  };
-
-  if (calcRoot) {
-    const contactsSlider = calcRoot.querySelector<HTMLInputElement>(
-      '[data-slider-input="pr-contacts"]'
-    );
-
-    const freqSlider = calcRoot.querySelector<HTMLInputElement>(
-      '[data-slider-input="pr-freq"]'
-    );
-
-    const provBtns = [
-      ...calcRoot.querySelectorAll<HTMLButtonElement>("[data-p]"),
+  for (const root of roots) {
+    const tabs = [
+      ...root.querySelectorAll<HTMLButtonElement>("[data-code-tab]"),
     ];
 
-    const syncContactsVisual = () => {
-      if (!contactsSlider) {
-        return;
+    const panels = [...root.querySelectorAll<HTMLElement>("[data-code-panel]")];
+
+    const activate = (key: string) => {
+      for (const tab of tabs) {
+        const active = tab.dataset.codeTab === key;
+
+        tab.classList.toggle("on", active);
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
       }
 
-      state.contactsK = readSliderValue(contactsSlider, state.contactsK);
-      syncKumoSliderVisual(
-        contactsSlider,
-        `${state.contactsK}k`,
-        `${(state.contactsK * 1000).toLocaleString("en-US")} Contacts`
-      );
-    };
-
-    const syncFreqVisual = () => {
-      if (!freqSlider) {
-        return;
+      for (const panel of panels) {
+        panel.hidden = panel.dataset.codePanel !== key;
       }
-
-      state.campaignsPerMonth = readSliderValue(
-        freqSlider,
-        state.campaignsPerMonth
-      );
-
-      const campaignWord =
-        state.campaignsPerMonth === 1 ? "Campaign" : "Campaigns";
-
-      syncKumoSliderVisual(
-        freqSlider,
-        `${state.campaignsPerMonth} / mo`,
-        `${state.campaignsPerMonth} ${campaignWord} per month`
-      );
     };
 
-    const syncAllFromDom = () => {
-      syncContactsVisual();
-      syncFreqVisual();
-      syncReceipt(false);
-    };
-
-    syncAllFromDom();
-
-    if (contactsSlider) {
-      contactsSlider.addEventListener(
-        "input",
-        () => {
-          syncContactsVisual();
-          syncReceipt(false);
-        },
-        { signal }
-      );
-      contactsSlider.addEventListener(
-        "change",
-        () => {
-          syncContactsVisual();
-          syncReceipt(true);
-        },
-        { signal }
-      );
-    }
-
-    if (freqSlider) {
-      freqSlider.addEventListener(
-        "input",
-        () => {
-          syncFreqVisual();
-          syncReceipt(false);
-        },
-        { signal }
-      );
-      freqSlider.addEventListener(
-        "change",
-        () => {
-          syncFreqVisual();
-          syncReceipt(true);
-        },
-        { signal }
-      );
-    }
-
-    window.addEventListener("pageshow", syncAllFromDom, { signal });
-
-    for (const button of provBtns) {
-      button.addEventListener(
+    for (const tab of tabs) {
+      tab.addEventListener(
         "click",
         () => {
-          const key = button.dataset.p;
+          const key = tab.dataset.codeTab;
 
-          if (key !== "ses" && key !== "smtp") {
+          if (key) {
+            activate(key);
+          }
+        },
+        { signal }
+      );
+
+      tab.addEventListener(
+        "keydown",
+        (event) => {
+          let next: HTMLButtonElement | undefined;
+
+          if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            const idx = tabs.indexOf(tab);
+            const dir = event.key === "ArrowRight" ? 1 : -1;
+
+            next = tabs[(idx + dir + tabs.length) % tabs.length];
+          } else if (event.key === "Home") {
+            const [firstTab] = tabs;
+
+            next = firstTab;
+          } else if (event.key === "End") {
+            next = tabs.at(-1);
+          } else {
             return;
           }
 
-          state.provider = key;
+          event.preventDefault();
 
-          for (const candidate of provBtns) {
-            candidate.setAttribute(
-              "aria-pressed",
-              String(candidate === button)
-            );
+          if (next?.dataset.codeTab) {
+            activate(next.dataset.codeTab);
+            next.focus();
           }
+        },
+        { signal }
+      );
+    }
+  }
+};
 
-          syncReceipt(true);
+interface PricingProviderMeta {
+  readonly billedTo: string;
+  readonly name: string;
+  readonly ratePerThousand: number | null;
+}
+
+const DEFAULT_PRICING_PROVIDER: PricingProviderMeta = {
+  billedTo: "paid to AWS",
+  name: "Amazon SES",
+  ratePerThousand: 0.1,
+};
+
+const PRICING_PROVIDERS = new Map<string, PricingProviderMeta>([
+  [
+    "lettermint",
+    {
+      billedTo: "billed directly by Lettermint",
+      name: "Lettermint",
+      ratePerThousand: null,
+    },
+  ],
+  [
+    "mailgun",
+    {
+      billedTo: "billed directly by Mailgun",
+      name: "Mailgun",
+      ratePerThousand: null,
+    },
+  ],
+  [
+    "postmark",
+    {
+      billedTo: "billed directly by Postmark",
+      name: "Postmark",
+      ratePerThousand: null,
+    },
+  ],
+  [
+    "sendgrid",
+    {
+      billedTo: "billed directly by SendGrid",
+      name: "SendGrid",
+      ratePerThousand: null,
+    },
+  ],
+  ["ses", DEFAULT_PRICING_PROVIDER],
+  [
+    "smtp",
+    {
+      billedTo: "billed by your SMTP relay",
+      name: "SMTP relay",
+      ratePerThousand: null,
+    },
+  ],
+]);
+
+const initPricingPage = (signal: AbortSignal) => {
+  const plansRoot = document.querySelector<HTMLElement>("[data-pricing-plans]");
+  const builder = document.querySelector<HTMLElement>("[data-pricing-builder]");
+
+  if (!(plansRoot || builder)) {
+    return;
+  }
+
+  const state = {
+    annual: false,
+    freq: 4,
+    providerId: "ses",
+  };
+
+  const renderPlans = () => {
+    if (!plansRoot) {
+      return;
+    }
+
+    const cycleButtons = [
+      ...plansRoot.querySelectorAll<HTMLButtonElement>(
+        "[data-billing-toggle] [data-cycle]"
+      ),
+    ];
+
+    for (const button of cycleButtons) {
+      const isSelected = (button.dataset.cycle === "annual") === state.annual;
+
+      button.classList.toggle("on", isSelected);
+      button.setAttribute("aria-pressed", String(isSelected));
+    }
+
+    setText(
+      plansRoot,
+      '[data-plan-price="starter"]',
+      String(
+        state.annual ? PRICING.starterAnnualMonthly : PRICING.starterMonthly
+      )
+    );
+    setText(
+      plansRoot,
+      '[data-plan-price="pro"]',
+      String(state.annual ? PRICING.proAnnualMonthly : PRICING.proMonthly)
+    );
+    setText(
+      plansRoot,
+      '[data-plan-price="agency"]',
+      String(state.annual ? PRICING.agencyAnnualMonthly : PRICING.agencyMonthly)
+    );
+    setText(
+      plansRoot,
+      '[data-plan-price="scale"]',
+      String(state.annual ? PRICING.scaleAnnualMonthly : PRICING.scaleMonthly)
+    );
+
+    const periodLabel = state.annual ? "a month, billed yearly" : "a month";
+
+    for (const periodEl of plansRoot.querySelectorAll<HTMLElement>(
+      "[data-plan-period]"
+    )) {
+      periodEl.textContent = periodLabel;
+    }
+
+    setText(
+      plansRoot,
+      '[data-plan-yearly="starter"]',
+      state.annual
+        ? `$${PRICING.starterAnnualYearly} billed once a year`
+        : `$${PRICING.starterAnnualYearly} a year if paid yearly`
+    );
+    setText(
+      plansRoot,
+      '[data-plan-yearly="pro"]',
+      state.annual
+        ? `$${PRICING.proAnnualYearly} billed once a year`
+        : `$${PRICING.proAnnualYearly} a year if paid yearly`
+    );
+    setText(
+      plansRoot,
+      '[data-plan-yearly="agency"]',
+      state.annual
+        ? `$${PRICING.agencyAnnualYearly.toLocaleString("en-US")} billed once a year`
+        : `$${PRICING.agencyAnnualYearly.toLocaleString("en-US")} a year if paid yearly`
+    );
+    setText(
+      plansRoot,
+      '[data-plan-yearly="scale"]',
+      state.annual
+        ? `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")} billed once a year`
+        : `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")} a year if paid yearly`
+    );
+
+    setText(
+      plansRoot,
+      "[data-billing-live]",
+      state.annual
+        ? "Showing yearly billing prices with 2 months free."
+        : "Showing monthly billing prices."
+    );
+  };
+
+  const renderBuilder = () => {
+    if (!builder) {
+      return;
+    }
+
+    const slider =
+      builder.querySelector<HTMLInputElement>("[data-pb-contacts]");
+
+    const contactsK = Math.max(10, Number(slider?.value) || 100);
+    const contacts = contactsK * 1000;
+    const emails = contacts * state.freq;
+
+    if (slider) {
+      slider.setAttribute(
+        "aria-valuetext",
+        `${contacts.toLocaleString("en-US")} subscribers`
+      );
+      syncSliderPct(slider);
+    }
+
+    const bill = calculateSingleOrgBill({
+      annual: state.annual,
+      campaignsPerMonth: state.freq,
+      contactsK,
+      provider: "ses",
+    });
+
+    const provider =
+      PRICING_PROVIDERS.get(state.providerId) ?? DEFAULT_PRICING_PROVIDER;
+
+    setText(
+      builder,
+      "[data-pb-statement]",
+      state.annual
+        ? "Estimated monthly statement (billed yearly)"
+        : "Estimated monthly statement"
+    );
+    setText(builder, "[data-pb-subs]", contacts.toLocaleString("en-US"));
+    setText(builder, "[data-pb-plan]", bill.planName);
+    setText(builder, "[data-pb-plan-price]", `$${bill.planMonthly}.00`);
+    setText(
+      builder,
+      "[data-pb-plan-cap]",
+      `fits ${formatPlanCapacityLabel(
+        bill.planTier,
+        bill.extraBurstBlocks,
+        bill.extraCapacityBlocks
+      )}`
+    );
+    setText(builder, "[data-pb-prov-name]", provider.name);
+
+    if (provider.ratePerThousand === null) {
+      setText(builder, "[data-pb-prov-cost]", "At cost");
+      setText(
+        builder,
+        "[data-pb-prov-sub]",
+        `${emails.toLocaleString("en-US")} emails, ${provider.billedTo}`
+      );
+      setText(builder, "[data-pb-total]", `$${bill.planMonthly} + relay`);
+      setText(
+        builder,
+        "[data-pb-live]",
+        `${contacts.toLocaleString("en-US")} subscribers, ${state.freq} emails a month via ${provider.name}: $${bill.planMonthly} to Mailquilt plus your ${provider.name} rate.`
+      );
+    } else {
+      const providerCost = (emails / 1000) * provider.ratePerThousand;
+      const combined = Math.round(bill.planMonthly + providerCost);
+
+      setText(builder, "[data-pb-prov-cost]", `$${providerCost.toFixed(2)}`);
+      setText(
+        builder,
+        "[data-pb-prov-sub]",
+        `${emails.toLocaleString("en-US")} × $0.10/1k, ${provider.billedTo}`
+      );
+      setText(
+        builder,
+        "[data-pb-total]",
+        `$${combined.toLocaleString("en-US")}`
+      );
+      setText(
+        builder,
+        "[data-pb-live]",
+        `${contacts.toLocaleString("en-US")} subscribers, ${state.freq} emails a month via ${provider.name}: $${combined} total a month.`
+      );
+    }
+
+    setText(
+      builder,
+      "[data-pb-subs-row]",
+      `Subscribers ×${contacts.toLocaleString("en-US")}`
+    );
+    setText(
+      builder,
+      "[data-pb-typical]",
+      `≈ $${bill.typicalPlatformMonthly.toLocaleString("en-US")}`
+    );
+  };
+
+  if (plansRoot) {
+    for (const button of plansRoot.querySelectorAll<HTMLButtonElement>(
+      "[data-billing-toggle] [data-cycle]"
+    )) {
+      button.addEventListener(
+        "click",
+        () => {
+          state.annual = button.dataset.cycle === "annual";
+          renderPlans();
+          renderBuilder();
         },
         { signal }
       );
     }
   }
 
-  if (billingRoot) {
-    const buttons = [
-      ...billingRoot.querySelectorAll<HTMLButtonElement>("[data-cycle]"),
+  if (builder) {
+    const slider =
+      builder.querySelector<HTMLInputElement>("[data-pb-contacts]");
+
+    if (slider) {
+      slider.addEventListener("input", renderBuilder, { signal });
+      slider.addEventListener("change", renderBuilder, { signal });
+    }
+
+    const freqButtons = [
+      ...builder.querySelectorAll<HTMLButtonElement>("[data-pb-freq]"),
     ];
 
-    const syncPlanCards = (isAnnual: boolean) => {
-      const prices: readonly (readonly [string, string])[] = [
-        [
-          '[data-plan-price="starter"]',
-          `$${isAnnual ? PRICING.starterAnnualMonthly : PRICING.starterMonthly}`,
-        ],
-        [
-          '[data-plan-price="pro"]',
-          `$${isAnnual ? PRICING.proAnnualMonthly : PRICING.proMonthly}`,
-        ],
-        [
-          '[data-plan-price="scale"]',
-          `$${isAnnual ? PRICING.scaleAnnualMonthly : PRICING.scaleMonthly}`,
-        ],
-        [
-          '[data-plan-price="agency"]',
-          `$${isAnnual ? PRICING.agencyAnnualMonthly : PRICING.agencyMonthly}`,
-        ],
-      ];
+    for (const button of freqButtons) {
+      button.addEventListener(
+        "click",
+        () => {
+          state.freq = Number(button.dataset.pbFreq) || 4;
 
-      for (const [selector, text] of prices) {
-        setText(document, selector, text);
-      }
+          for (const candidate of freqButtons) {
+            const active = candidate === button;
 
-      for (const unit of document.querySelectorAll<HTMLElement>(
-        "[data-plan-unit]"
-      )) {
-        unit.textContent = isAnnual ? "/ mo billed annually" : "/ mo";
-      }
+            candidate.classList.toggle("on", active);
+            candidate.setAttribute("aria-pressed", String(active));
+          }
 
-      setText(
-        document,
-        '[data-plan-sub="starter"]',
-        isAnnual
-          ? `$${PRICING.starterAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · ${PRICING.trialDaysAtLaunch}-day free trial`
-          : `${PRICING.trialDaysAtLaunch}-day free trial · No credit card required`
+          renderBuilder();
+        },
+        { signal }
       );
-      setText(
-        document,
-        '[data-plan-sub="pro"]',
-        isAnnual
-          ? `$${PRICING.proAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · Includes ${PRICING.proIncludedOrgs} Orgs`
-          : `${PRICING.trialDaysAtLaunch}-day free trial · Includes ${PRICING.proIncludedOrgs} Orgs`
-      );
-      setText(
-        document,
-        '[data-plan-sub="scale"]',
-        isAnnual
-          ? `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/yr (${PRICING.annualMonthsFree} months free) · Priority throughput`
-          : `${PRICING.trialDaysAtLaunch}-day free trial · Priority throughput`
-      );
-      setText(
-        document,
-        '[data-plan-sub="agency"]',
-        isAnnual
-          ? `$${PRICING.agencyAnnualYearly.toLocaleString("en-US")}/yr for ${PRICING.agencyIncludedOrgs} Orgs + $${PRICING.agencyAnnualExtraOrgYearly}/yr per extra Org`
-          : `${PRICING.trialDaysAtLaunch}-day free trial · Includes ${PRICING.agencyIncludedOrgs} Orgs (+$${PRICING.agencyExtraOrgMonthly}/mo extra)`
-      );
-      setText(
-        document,
-        "[data-billing-live]",
-        isAnnual
-          ? `Annual billing selected: Starter $${PRICING.starterAnnualMonthly} per month ($${PRICING.starterAnnualYearly}/year), Pro $${PRICING.proAnnualMonthly} per month ($${PRICING.proAnnualYearly}/year), Agency $${PRICING.agencyAnnualMonthly} per month ($${PRICING.agencyAnnualYearly.toLocaleString("en-US")}/year for ${PRICING.agencyIncludedOrgs} Organizations), Scale $${PRICING.scaleAnnualMonthly} per month ($${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/year).`
-          : `Monthly billing selected: Starter $${PRICING.starterMonthly} per month, Pro $${PRICING.proMonthly} per month, Agency $${PRICING.agencyMonthly} per month for ${PRICING.agencyIncludedOrgs} Organizations, Scale $${PRICING.scaleMonthly} per month.`
-      );
-    };
+    }
 
-    for (const button of buttons) {
-      button.addEventListener("click", () => {
-        state.isAnnual = button.dataset.cycle === "annual";
+    const provButtons = [
+      ...builder.querySelectorAll<HTMLButtonElement>("[data-pb-prov]"),
+    ];
 
-        for (const candidate of buttons) {
-          candidate.setAttribute("aria-pressed", String(candidate === button));
-        }
+    for (const button of provButtons) {
+      button.addEventListener(
+        "click",
+        () => {
+          state.providerId = button.dataset.pbProv ?? "ses";
 
-        syncPlanCards(state.isAnnual);
-        syncReceipt(false);
-      });
+          for (const candidate of provButtons) {
+            const active = candidate === button;
+
+            candidate.classList.toggle("on", active);
+            candidate.setAttribute("aria-pressed", String(active));
+          }
+
+          renderBuilder();
+        },
+        { signal }
+      );
     }
   }
+
+  renderPlans();
+  renderBuilder();
+  window.addEventListener("pageshow", renderBuilder, { signal });
 };
 
-const formatAgencyFeeBreakdown = (
-  agencyPlanMonthly: number,
-  agencyPlanAnnualYearly: number,
-  extraOrganizations: number,
-  extraBurstBlocks: number,
-  extraCapacityBlocks: number,
-  annual: boolean
-) => {
-  if (annual) {
-    return `$${agencyPlanMonthly}/mo Agency fee billed annually ($${agencyPlanAnnualYearly.toLocaleString("en-US")}/yr)`;
+const initAgencyMargin = (signal: AbortSignal) => {
+  const section = document.querySelector<HTMLElement>("[data-agency-margin]");
+
+  if (!section) {
+    return;
   }
 
-  const parts: string[] = [`$${PRICING.agencyMonthly} base`];
+  const orgsSlider = section.querySelector<HTMLInputElement>("[data-ag-orgs]");
 
-  if (extraOrganizations > 0) {
-    parts.push(
-      `${extraOrganizations} extra × $${PRICING.agencyExtraOrgMonthly}`
+  const retainerSlider =
+    section.querySelector<HTMLInputElement>("[data-ag-retainer]");
+
+  if (!(orgsSlider && retainerSlider)) {
+    return;
+  }
+
+  const render = () => {
+    const orgs = Math.max(1, Number(orgsSlider.value) || 10);
+    const retainer = Math.max(50, Number(retainerSlider.value) || 250);
+    const clientNoun = orgs === 1 ? "client" : "clients";
+
+    orgsSlider.setAttribute("aria-valuetext", `${orgs} ${clientNoun}`);
+    retainerSlider.setAttribute("aria-valuetext", `$${retainer} per client`);
+    syncSliderPct(orgsSlider);
+    syncSliderPct(retainerSlider);
+
+    const extraOrgs = Math.max(0, orgs - PRICING.agencyIncludedOrgs);
+    const extraCost = extraOrgs * PRICING.agencyExtraOrgMonthly;
+    const retainerTotal = orgs * retainer;
+    const mailquiltCost = PRICING.agencyMonthly + extraCost;
+    const keep = retainerTotal - mailquiltCost;
+
+    setText(section, "[data-ag-orgs-val]", String(orgs));
+    setText(section, "[data-ag-retainer-val]", `$${retainer}`);
+    setText(section, "[data-ag-retainers-label]", `Client retainers ×${orgs}`);
+    setText(
+      section,
+      "[data-ag-retainers-val]",
+      `$${retainerTotal.toLocaleString("en-US")}.00`
     );
-  }
 
-  if (extraBurstBlocks > 0) {
-    const burstWord = extraBurstBlocks === 1 ? "burst" : "bursts";
+    const extraRow = section.querySelector<HTMLElement>("[data-ag-extra-row]");
 
-    parts.push(
-      `${extraBurstBlocks} extra 1M ${burstWord} × $${PRICING.extraBurstMonthly}`
+    if (extraRow) {
+      extraRow.hidden = extraOrgs === 0;
+    }
+
+    setText(section, "[data-ag-extra-label]", `Extra workspaces ×${extraOrgs}`);
+    setText(section, "[data-ag-extra-val]", `−$${extraCost}.00`);
+
+    const formattedKeep =
+      keep < 0
+        ? `−$${Math.abs(keep).toLocaleString("en-US")}`
+        : `$${keep.toLocaleString("en-US")}`;
+
+    const agencyNote =
+      orgs <= 2
+        ? `Running ${orgs} ${clientNoun}? Mailquilt Pro ($${PRICING.proMonthly} a month) already includes ${PRICING.proIncludedOrgs} isolated workspaces and up to 1M emails.`
+        : `Compared with roughly $${(orgs * 210).toLocaleString("en-US")} a month across ${orgs} separate per-contact SaaS plans (assuming 25,000 subscribers each).`;
+
+    setText(section, "[data-ag-keep]", formattedKeep);
+    setText(section, "[data-ag-note]", agencyNote);
+    setText(
+      section,
+      "[data-ag-live]",
+      `${orgs} ${clientNoun} at $${retainer} a month: Mailquilt costs $${mailquiltCost} a month and you keep ${formattedKeep}.`
     );
-  }
+  };
 
-  if (extraCapacityBlocks > 0) {
-    const blockWord = extraCapacityBlocks === 1 ? "block" : "blocks";
+  render();
 
-    parts.push(
-      `${extraCapacityBlocks} extra 10M ${blockWord} × $${PRICING.scaleExtraBlockMonthly}`
-    );
-  }
-
-  if (parts.length === 1) {
-    return `$${agencyPlanMonthly} Agency base fee (up to ${PRICING.agencyIncludedOrgs} Orgs)`;
-  }
-
-  return `$${agencyPlanMonthly} Agency fee (${parts.join(" + ")})`;
+  orgsSlider.addEventListener("input", render, { signal });
+  orgsSlider.addEventListener("change", render, { signal });
+  retainerSlider.addEventListener("input", render, { signal });
+  retainerSlider.addEventListener("change", render, { signal });
+  window.addEventListener("pageshow", render, { signal });
 };
 
-const formatAgencyExtraBlockNote = (
-  extraBurstBlocks: number,
-  extraCapacityBlocks: number,
-  annual: boolean
-) => {
-  const burstRate = annual
-    ? `+$${Math.round(PRICING.extraBurstAnnualYearly / 12)}/mo ($${PRICING.extraBurstAnnualYearly}/yr)`
-    : `+$${PRICING.extraBurstMonthly}/mo`;
+const readBlogUrlPage = () => {
+  const raw = Number(new URLSearchParams(window.location.search).get("page"));
 
-  const capacityRate = annual
-    ? `+$${Math.round(PRICING.scaleExtraBlockAnnualYearly / 12)}/mo ($${PRICING.scaleExtraBlockAnnualYearly.toLocaleString("en-US")}/yr)`
-    : `+$${PRICING.scaleExtraBlockMonthly}/mo`;
-
-  if (extraBurstBlocks > 0 && extraCapacityBlocks > 0) {
-    return ` Includes ${capacityRate} per extra ${PRICING.scaleExtraBlockLabel} block and ${burstRate} per extra ${PRICING.extraBurstLabel} burst pack above ${PRICING.agencyMaxMonthlyLabel}.`;
-  }
-
-  if (extraBurstBlocks > 0) {
-    return ` Includes ${burstRate} per extra ${PRICING.extraBurstLabel} burst pack above ${PRICING.agencyMaxMonthlyLabel}.`;
-  }
-
-  return ` Includes ${capacityRate} per extra ${PRICING.scaleExtraBlockLabel} block above ${PRICING.agencyMaxMonthlyLabel}.`;
+  return Number.isInteger(raw) && raw >= 1 ? raw : 1;
 };
 
-const formatAgencyLiveSummary = ({
-  annual,
-  annualSavings,
-  combinedMonthly,
-  extraBurstBlocks,
-  extraCapacityBlocks,
-  organizations,
-  proRate,
-  showProNote,
-}: {
-  annual: boolean;
-  annualSavings: number;
-  combinedMonthly: number;
-  extraBurstBlocks: number;
-  extraCapacityBlocks: number;
-  organizations: number;
-  proRate: number;
-  showProNote: boolean;
-}) => {
-  const orgFullWord = organizations === 1 ? "Organization" : "Organizations";
-
-  const savingsSummary = showProNote
-    ? `for 1 to 2 Organizations, Mailquilt Pro ($${proRate}/mo includes ${PRICING.proIncludedOrgs} Organizations) is lower`
-    : `retaining about $${annualSavings.toLocaleString("en-US")} per year`;
-
-  const extraBurstRate = annual
-    ? Math.round(PRICING.extraBurstAnnualYearly / 12)
-    : PRICING.extraBurstMonthly;
-
-  const extraBlockRate = annual
-    ? Math.round(PRICING.scaleExtraBlockAnnualYearly / 12)
-    : PRICING.scaleExtraBlockMonthly;
-
-  const addOnParts: string[] = [];
-
-  if (extraBurstBlocks > 0) {
-    const burstWord = extraBurstBlocks === 1 ? "pack" : "packs";
-
-    addOnParts.push(
-      `${extraBurstBlocks} extra ${PRICING.extraBurstLabel} burst ${burstWord} (+$${extraBurstRate}/mo each)`
-    );
-  }
-
-  if (extraCapacityBlocks > 0) {
-    const blockWord = extraCapacityBlocks === 1 ? "block" : "blocks";
-
-    addOnParts.push(
-      `${extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity ${blockWord} (+$${extraBlockRate}/mo each)`
-    );
-  }
-
-  const blockNote =
-    addOnParts.length > 0 ? ` Includes ${addOnParts.join(" and ")}.` : "";
-
-  return `Estimated agency total $${combinedMonthly.toLocaleString("en-US")} per month across ${organizations} ${orgFullWord}, ${savingsSummary}.${blockNote}`;
-};
-
-const initAgencyCalculator = (signal: AbortSignal) => {
-  const root = document.querySelector<HTMLElement>("[data-ag-calc]");
+const initBlogFilters = (signal: AbortSignal) => {
+  const root = document.querySelector<HTMLElement>("[data-blog-index]");
 
   if (!root) {
     return;
   }
 
-  const orgsSlider = root.querySelector<HTMLInputElement>(
-    '[data-slider-input="ag-orgs"]'
-  );
+  const buttons = [
+    ...root.querySelectorAll<HTMLButtonElement>("[data-blog-cat]"),
+  ];
 
-  const avgSlider = root.querySelector<HTMLInputElement>(
-    '[data-slider-input="ag-avg"]'
-  );
+  const cards = [...root.querySelectorAll<HTMLElement>("[data-post-cat]")];
+  const pager = root.querySelector<HTMLElement>("[data-blog-pager]");
+  const prevBtn = root.querySelector<HTMLButtonElement>("[data-blog-prev]");
+  const nextBtn = root.querySelector<HTMLButtonElement>("[data-blog-next]");
+  const pagesBox = root.querySelector<HTMLElement>("[data-blog-pages]");
+  const statusEl = root.querySelector<HTMLElement>("[data-blog-status]");
+  const rawPageSize = Number(root.dataset.pageSize);
 
-  const billingToggle = root.querySelector<HTMLElement>(
-    "[data-ag-billing-toggle]"
-  );
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize >= 1 ? rawPageSize : 10;
 
-  const labelEl = root.querySelector<HTMLElement>("[data-ag-lbl]");
-  const feeEl = root.querySelector<HTMLElement>("[data-ag-fee]");
-  const perOrgEl = root.querySelector<HTMLElement>("[data-ag-per-org]");
-  const totalEl = root.querySelector<HTMLElement>("[data-ag-total]");
-  const sesEl = root.querySelector<HTMLElement>("[data-ag-ses]");
-  const emailsEl = root.querySelector<HTMLElement>("[data-ag-emails]");
-  const extraBlockEl = root.querySelector<HTMLElement>("[data-ag-extra-block]");
-  const platformEl = root.querySelector<HTMLElement>("[data-ag-esp]");
-  const saveEl = root.querySelector<HTMLElement>("[data-ag-save]");
-  const noSaveEl = root.querySelector<HTMLElement>("[data-ag-no-save]");
-  const liveEl = root.querySelector<HTMLElement>("[data-ag-live]");
+  const state = {
+    activeCategory: "All",
+    currentPage: pager ? readBlogUrlPage() : 1,
+  };
 
-  const agencyState = { annual: false, avgContactsK: 25, organizations: 10 };
-
-  const update = (announce: boolean) => {
-    const result = calculateAgencyMargin(agencyState);
-    const orgWord = agencyState.organizations === 1 ? "Org" : "Orgs";
-
-    const proRate = agencyState.annual
-      ? PRICING.proAnnualMonthly
-      : PRICING.proMonthly;
-
-    if (labelEl) {
-      labelEl.textContent = `Mailquilt Agency + Amazon SES (${agencyState.organizations} ${orgWord} · ${result.contactsLabel} Contacts)`;
+  const syncPageUrl = (page: number) => {
+    if (!pager) {
+      return;
     }
 
-    if (feeEl) {
-      feeEl.textContent = formatAgencyFeeBreakdown(
-        result.agencyPlanMonthly,
-        result.agencyPlanAnnualYearly,
-        result.extraOrganizations,
-        result.extraBurstBlocks,
-        result.extraCapacityBlocks,
-        agencyState.annual
-      );
+    const url = new URL(window.location.href);
+
+    if (page <= 1) {
+      url.searchParams.delete("page");
+    } else {
+      url.searchParams.set("page", String(page));
     }
 
-    if (perOrgEl) {
-      perOrgEl.textContent = `($${result.perOrgMonthly}/Org/mo)`;
+    window.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
+  };
+
+  const renderPageButtons = (totalPages: number) => {
+    if (!pagesBox) {
+      return;
     }
 
-    if (totalEl) {
-      totalEl.textContent = `$${result.combinedMonthly.toLocaleString("en-US")}`;
-    }
+    pagesBox.textContent = "";
 
-    if (sesEl) {
-      sesEl.textContent = `$${result.sesCost.toLocaleString("en-US")}`;
-    }
+    for (let page = 1; page <= totalPages; page += 1) {
+      const btn = document.createElement("button");
 
-    if (emailsEl) {
-      emailsEl.textContent = `${result.emailsLabel} emails/month`;
-    }
+      btn.type = "button";
+      btn.dataset.blogPage = String(page);
+      btn.textContent = String(page);
 
-    if (extraBlockEl) {
-      extraBlockEl.hidden =
-        result.extraBurstBlocks === 0 && result.extraCapacityBlocks === 0;
-      extraBlockEl.textContent = formatAgencyExtraBlockNote(
-        result.extraBurstBlocks,
-        result.extraCapacityBlocks,
-        agencyState.annual
-      );
-    }
-
-    if (platformEl) {
-      platformEl.textContent = `~$${result.separatePlatformsMonthly.toLocaleString("en-US")}`;
-    }
-
-    const showProNote = result.proIsCheaper || result.annualSavings <= 0;
-
-    if (saveEl) {
-      saveEl.hidden = showProNote;
-
-      if (!showProNote) {
-        saveEl.textContent = `Retain ~$${result.annualSavings.toLocaleString("en-US")} every year`;
+      if (page === state.currentPage) {
+        btn.classList.add("on");
+        btn.setAttribute("aria-current", "page");
       }
+
+      btn.addEventListener(
+        "click",
+        () => {
+          goToPage(page, true);
+        },
+        { signal }
+      );
+
+      pagesBox.append(btn);
+    }
+  };
+
+  const render = (shouldScroll: boolean) => {
+    const matching = cards.filter(
+      (card) =>
+        state.activeCategory === "All" ||
+        card.dataset.postCat === state.activeCategory
+    );
+
+    const totalPages = pager
+      ? Math.max(1, Math.ceil(matching.length / pageSize))
+      : 1;
+
+    state.currentPage = Math.min(Math.max(1, state.currentPage), totalPages);
+
+    const start = pager ? (state.currentPage - 1) * pageSize : 0;
+    const end = pager ? start + pageSize : matching.length;
+    const visibleSet = new Set(matching.slice(start, end));
+
+    for (const card of cards) {
+      card.hidden = !visibleSet.has(card);
     }
 
-    if (noSaveEl) {
-      noSaveEl.hidden = !showProNote;
-      noSaveEl.textContent = `Running 1–2 Organizations? Mailquilt Pro ($${proRate}/mo includes ${PRICING.proIncludedOrgs} Organizations) fits smaller setups better than Agency.`;
+    if (pager) {
+      pager.hidden = totalPages <= 1;
+
+      if (prevBtn) {
+        prevBtn.disabled = state.currentPage <= 1;
+      }
+
+      if (nextBtn) {
+        nextBtn.disabled = state.currentPage >= totalPages;
+      }
+
+      renderPageButtons(totalPages);
+
+      if (statusEl) {
+        const noun = matching.length === 1 ? "letter" : "letters";
+
+        statusEl.textContent = `Page ${state.currentPage} of ${totalPages} · ${matching.length} ${noun}`;
+      }
+
+      syncPageUrl(state.currentPage);
     }
 
-    if (liveEl && announce) {
-      liveEl.textContent = formatAgencyLiveSummary({
-        annual: agencyState.annual,
-        annualSavings: result.annualSavings,
-        combinedMonthly: result.combinedMonthly,
-        extraBurstBlocks: result.extraBurstBlocks,
-        extraCapacityBlocks: result.extraCapacityBlocks,
-        organizations: agencyState.organizations,
-        proRate,
-        showProNote,
+    if (shouldScroll) {
+      const reducedMotion = window.matchMedia?.(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+
+      root.scrollIntoView?.({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "start",
       });
     }
   };
 
-  const syncOrgsVisual = () => {
-    if (!orgsSlider) {
-      return;
-    }
-
-    agencyState.organizations = readSliderValue(
-      orgsSlider,
-      agencyState.organizations
-    );
-    const orgWord = agencyState.organizations === 1 ? "Org" : "Orgs";
-
-    const orgFullWord =
-      agencyState.organizations === 1 ? "Organization" : "Organizations";
-
-    syncKumoSliderVisual(
-      orgsSlider,
-      `${agencyState.organizations} ${orgWord}`,
-      `${agencyState.organizations} ${orgFullWord}`
-    );
+  const goToPage = (page: number, shouldScroll: boolean) => {
+    state.currentPage = page;
+    render(shouldScroll);
   };
 
-  const syncAvgVisual = () => {
-    if (!avgSlider) {
-      return;
-    }
-
-    agencyState.avgContactsK = readSliderValue(
-      avgSlider,
-      agencyState.avgContactsK
-    );
-    syncKumoSliderVisual(
-      avgSlider,
-      `${agencyState.avgContactsK}k avg`,
-      `${(agencyState.avgContactsK * 1000).toLocaleString("en-US")} average Contacts per Organization`
-    );
-  };
-
-  const syncAllFromDom = () => {
-    syncOrgsVisual();
-    syncAvgVisual();
-    update(false);
-  };
-
-  syncAllFromDom();
-
-  if (orgsSlider) {
-    orgsSlider.addEventListener(
-      "input",
+  for (const button of buttons) {
+    button.addEventListener(
+      "click",
       () => {
-        syncOrgsVisual();
-        update(false);
-      },
-      { signal }
-    );
-    orgsSlider.addEventListener(
-      "change",
-      () => {
-        syncOrgsVisual();
-        update(true);
+        state.activeCategory = button.dataset.blogCat ?? "All";
+        state.currentPage = 1;
+
+        for (const candidate of buttons) {
+          const active = candidate === button;
+
+          candidate.classList.toggle("on", active);
+          candidate.setAttribute("aria-pressed", String(active));
+        }
+
+        render(false);
       },
       { signal }
     );
   }
 
-  if (avgSlider) {
-    avgSlider.addEventListener(
-      "input",
-      () => {
-        syncAvgVisual();
-        update(false);
-      },
-      { signal }
-    );
-    avgSlider.addEventListener(
-      "change",
-      () => {
-        syncAvgVisual();
-        update(true);
-      },
-      { signal }
-    );
-  }
+  prevBtn?.addEventListener(
+    "click",
+    () => {
+      goToPage(state.currentPage - 1, true);
+    },
+    { signal }
+  );
 
-  if (billingToggle) {
-    const buttons = [
-      ...billingToggle.querySelectorAll<HTMLButtonElement>("[data-cycle]"),
-    ];
+  nextBtn?.addEventListener(
+    "click",
+    () => {
+      goToPage(state.currentPage + 1, true);
+    },
+    { signal }
+  );
 
-    for (const button of buttons) {
-      button.addEventListener(
-        "click",
-        () => {
-          agencyState.annual = button.dataset.cycle === "annual";
-
-          for (const candidate of buttons) {
-            candidate.setAttribute(
-              "aria-pressed",
-              String(candidate === button)
-            );
-          }
-
-          update(true);
-        },
-        { signal }
-      );
-    }
-  }
-
-  window.addEventListener("pageshow", syncAllFromDom, { signal });
+  render(false);
 };
 
-const initRoadmapFilter = () => {
-  const filterRoot = document.querySelector<HTMLElement>("[data-rm-filter]");
-  const timeline = document.querySelector<HTMLElement>("[data-rm-timeline]");
-  const liveEl = document.querySelector<HTMLElement>("[data-rm-live]");
+const initCompareFilters = (signal: AbortSignal) => {
+  const bar = document.querySelector<HTMLElement>("[data-compare-filters]");
 
-  if (!filterRoot) {
+  if (!bar) {
     return;
   }
 
   const buttons = [
-    ...filterRoot.querySelectorAll<HTMLButtonElement>("[data-phase]"),
+    ...bar.querySelectorAll<HTMLButtonElement>("[data-compare-filter]"),
   ];
 
-  const items = [
-    ...document.querySelectorAll<HTMLElement>("[data-phase-item]"),
+  const sections = [
+    ...document.querySelectorAll<HTMLElement>("[data-compare-section]"),
   ];
 
   for (const button of buttons) {
-    button.addEventListener("click", () => {
-      const phase = button.dataset.phase ?? "all";
+    button.addEventListener(
+      "click",
+      () => {
+        const selected = button.dataset.compareFilter ?? "all";
 
-      for (const candidate of buttons) {
-        candidate.setAttribute("aria-pressed", String(candidate === button));
-      }
+        for (const candidate of buttons) {
+          const active = candidate === button;
 
-      if (timeline) {
-        timeline.dataset.filtered = String(phase !== "all");
-      }
-
-      let visibleCount = 0;
-
-      for (const item of items) {
-        const isHidden = phase !== "all" && item.dataset.phaseItem !== phase;
-        item.hidden = isHidden;
-
-        if (!isHidden) {
-          visibleCount += 1;
+          candidate.classList.toggle("on", active);
+          candidate.setAttribute("aria-pressed", String(active));
         }
-      }
 
-      if (liveEl) {
-        const label = button.textContent?.trim() ?? phase;
-        liveEl.textContent =
-          phase === "all"
-            ? `Showing all ${visibleCount} roadmap phases.`
-            : `Showing ${label} (${visibleCount} phase).`;
-      }
-    });
+        for (const section of sections) {
+          section.hidden =
+            selected !== "all" && section.dataset.compareSection !== selected;
+        }
+      },
+      { signal }
+    );
   }
 };
 
-/** Initialize all interactive widgets on Mailquilt marketing pages. */
+const initCompareReceipt = (signal: AbortSignal) => {
+  const section = document.querySelector<HTMLElement>("[data-cmp-receipt]");
+
+  if (!section) {
+    return;
+  }
+
+  const slider = section.querySelector<HTMLInputElement>("[data-cmp-slider]");
+  const slug = section.dataset.cmpSlug;
+  const noteEl = section.querySelector<HTMLElement>("[data-cmp-note]");
+
+  if (slider && slug) {
+    const renderSlider = () => {
+      const state = calculateCompareSliderState(slug, Number(slider.value));
+
+      if (!state) {
+        return;
+      }
+
+      slider.setAttribute("aria-valuetext", state.activeLabel);
+      syncSliderPct(slider);
+      setText(section, "[data-cmp-active-label]", state.activeLabel);
+      setText(section, "[data-cmp-mq-subheading]", state.mqSubheading);
+      setText(section, "[data-cmp-mq-plan]", state.mqPlanName);
+      setText(section, "[data-cmp-mq-plan-cost]", state.mqPlanCost);
+      setText(section, "[data-cmp-mq-plan-cap]", state.mqPlanCap);
+      setText(section, "[data-cmp-mq-ses-cost]", state.mqSesCost);
+      setText(section, "[data-cmp-mq-ses-sub]", state.mqSesSub);
+      setText(section, "[data-cmp-mq-total]", state.mqTotal);
+      setText(section, "[data-cmp-mq-footer]", state.mqFooter);
+      setText(section, "[data-cmp-other-label]", state.otherLineLabel);
+      setText(section, "[data-cmp-other-price]", state.otherPriceDisplay);
+      setText(section, "[data-cmp-other-sub]", state.otherSub);
+      setText(section, "[data-cmp-other-total]", state.otherPriceDisplay);
+
+      if (noteEl) {
+        noteEl.textContent = state.note;
+        noteEl.classList.toggle("rc-note-alt", state.altWins);
+        noteEl.classList.toggle("rc-note-mq", !state.altWins);
+      }
+    };
+
+    renderSlider();
+    slider.addEventListener("input", renderSlider, { signal });
+    slider.addEventListener("change", renderSlider, { signal });
+    window.addEventListener("pageshow", renderSlider, { signal });
+
+    return;
+  }
+
+  const presets = [
+    ...section.querySelectorAll<HTMLButtonElement>("[data-cmp-preset]"),
+  ];
+
+  if (presets.length === 0) {
+    return;
+  }
+
+  const applyIndex = (rawIndex: number) => {
+    const clamped = Math.min(presets.length - 1, Math.max(0, rawIndex));
+    const chosen = presets[clamped];
+
+    if (!chosen) {
+      return;
+    }
+
+    const { dataset } = chosen;
+
+    setText(section, "[data-cmp-mq-subheading]", dataset.mqSubheading ?? "");
+    setText(section, "[data-cmp-mq-plan]", dataset.mqPlan ?? "");
+    setText(section, "[data-cmp-mq-plan-cost]", dataset.mqPlanCost ?? "");
+    setText(section, "[data-cmp-mq-plan-cap]", dataset.mqPlanCap ?? "");
+    setText(section, "[data-cmp-mq-ses-cost]", dataset.mqSesCost ?? "");
+    setText(section, "[data-cmp-mq-ses-sub]", dataset.mqSesSub ?? "");
+    setText(section, "[data-cmp-mq-total]", dataset.mqTotal ?? "");
+    setText(section, "[data-cmp-mq-footer]", dataset.mqFooter ?? "");
+    setText(section, "[data-cmp-other-label]", dataset.otherLabel ?? "");
+    setText(section, "[data-cmp-other-price]", dataset.otherPrice ?? "");
+    setText(section, "[data-cmp-other-sub]", dataset.otherSub ?? "");
+    setText(section, "[data-cmp-other-total]", dataset.otherPrice ?? "");
+
+    if (noteEl) {
+      const altWins = dataset.altWins === "true";
+
+      noteEl.textContent = dataset.note ?? "";
+      noteEl.classList.toggle("rc-note-alt", altWins);
+      noteEl.classList.toggle("rc-note-mq", !altWins);
+    }
+
+    for (const [idx, btn] of presets.entries()) {
+      const active = idx === clamped;
+
+      btn.classList.toggle("on", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+  };
+
+  for (const [idx, btn] of presets.entries()) {
+    btn.addEventListener(
+      "click",
+      () => {
+        applyIndex(idx);
+      },
+      { signal }
+    );
+  }
+};
+
+const initBlogToc = (signal: AbortSignal) => {
+  const toc = document.querySelector<HTMLElement>(".toc");
+
+  if (!toc) {
+    return;
+  }
+
+  const items = [...toc.querySelectorAll<HTMLLIElement>("li")];
+
+  const entries = items.flatMap((li) => {
+    const link = li.querySelector<HTMLAnchorElement>("a[href^='#']");
+    const id = link?.getAttribute("href")?.slice(1);
+
+    const heading = id
+      ? document.querySelector<HTMLElement>(`#${CSS.escape(id)}`)
+      : null;
+
+    return heading && link ? [{ heading, li, link }] : [];
+  });
+
+  if (entries.length < 2) {
+    return;
+  }
+
+  const setActive = (target: HTMLLIElement) => {
+    for (const { li, link } of entries) {
+      const active = li === target;
+
+      li.classList.toggle("on", active);
+
+      if (active) {
+        link.setAttribute("aria-current", "location");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    }
+  };
+
+  let rafId = 0;
+
+  const updateActive = () => {
+    rafId = 0;
+
+    const nearBottom =
+      window.innerHeight + window.scrollY >=
+      document.documentElement.scrollHeight - 48;
+
+    if (nearBottom) {
+      const last = entries.at(-1);
+
+      if (last) {
+        setActive(last.li);
+      }
+
+      return;
+    }
+
+    const threshold = 132;
+    let [activeEntry] = entries;
+
+    for (const entry of entries) {
+      if (entry.heading.getBoundingClientRect().top <= threshold) {
+        activeEntry = entry;
+      }
+    }
+
+    if (activeEntry) {
+      setActive(activeEntry.li);
+    }
+  };
+
+  const scheduleUpdate = () => {
+    if (!rafId) {
+      rafId = window.requestAnimationFrame(updateActive);
+    }
+  };
+
+  for (const entry of entries) {
+    entry.link.addEventListener(
+      "click",
+      () => {
+        setActive(entry.li);
+      },
+      { signal }
+    );
+  }
+
+  updateActive();
+  window.addEventListener("scroll", scheduleUpdate, { passive: true, signal });
+  window.addEventListener("resize", scheduleUpdate, { passive: true, signal });
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+    },
+    { once: true }
+  );
+};
+
+const initNotFoundRoute = () => {
+  const pathEl = document.querySelector<HTMLElement>("[data-nf-path]");
+
+  if (!pathEl) {
+    return;
+  }
+
+  const currentPath = window.location.pathname;
+
+  if (currentPath && currentPath !== "/404" && currentPath !== "/404.html") {
+    pathEl.textContent = `PATH: ${currentPath}`;
+  }
+};
+
+/** Initialize all interactive widgets on the active marketing page. */
 export const initMarketingPage = () => {
   cleanupMarketingPage();
   pageAbortController = new AbortController();
   const { signal } = pageAbortController;
 
-  initThemeToggle(signal);
   initMobileDrawer(signal);
-  initScrollableCrops(signal);
-  initHeroSewnLabel();
-  initDashboardTabs();
-  initHomeEconomics(signal);
-  initPricingCalculators(signal);
-  initAgencyCalculator(signal);
-  initRoadmapFilter();
+  initHomeBill(signal);
+  initCodeTabs(signal);
+  initPricingPage(signal);
+  initAgencyMargin(signal);
+  initBlogFilters(signal);
+  initBlogToc(signal);
+  initCompareFilters(signal);
+  initCompareReceipt(signal);
+  initNotFoundRoute();
 };

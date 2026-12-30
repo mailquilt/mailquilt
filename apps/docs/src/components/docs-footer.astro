@@ -1,0 +1,41 @@
+---
+import { GITHUB_REPO_URL, parseHttpsUrl } from "../facts.ts";
+
+const pagesUrl = parseHttpsUrl(import.meta.env.PUBLIC_PAGES_URL, {
+  stripTrailingSlash: true,
+});
+
+const legalLinks = pagesUrl
+  ? [
+      { href: `${pagesUrl}/legal/terms`, label: "Terms" },
+      { href: `${pagesUrl}/legal/privacy`, label: "Privacy" },
+      { href: `${pagesUrl}/legal/dpa`, label: "DPA" },
+      { href: `${pagesUrl}/legal/subprocessors`, label: "Subprocessors" },
+    ]
+  : [
+      { href: "/docs/legal", label: "Legal" },
+      { href: "/docs/legal/dpa", label: "DPA" },
+      { href: "/docs/legal/subprocessors", label: "Subprocessors" },
+    ];
+---
+
+<footer class="mq-docs-ftr">
+  <div class="mq-docs-ftr-in">
+    <div class="mq-docs-ftr-brand">
+      <a aria-label="Mailquilt home" href="/">
+        <img alt="Mailquilt" height="22" src="/mailquilt-logo-dark.svg" width="95" />
+      </a>
+      <span>© Mailquilt. Hosted in the EU, open source under AGPL&#8209;3.0.</span>
+    </div>
+    <nav aria-label="Footer" class="mq-docs-ftr-links">
+      <a href="/pricing">Pricing</a>
+      <a href="/compare">Compare</a>
+      <a href="/providers">Providers</a>
+      <a href="/roadmap">Roadmap</a>
+      <a href={GITHUB_REPO_URL} rel="noopener noreferrer" target="_blank">GitHub</a>
+      {legalLinks.map((item) => (
+        <a href={item.href}>{item.label}</a>
+      ))}
+    </nav>
+  </div>
+</footer>

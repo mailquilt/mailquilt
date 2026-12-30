@@ -1,0 +1,87 @@
+---
+interface Props {
+  className?: string;
+  day: string;
+  id: string;
+  ring?: string;
+  variant?: "auto" | "dark" | "white";
+  year: string;
+}
+
+const {
+  className = "",
+  day,
+  id,
+  ring = "MAILQUILT ★ NOTES FROM THE BUILD ★",
+  variant = "dark",
+  year,
+} = Astro.props;
+
+const STROKE_BY_VARIANT = {
+  auto: "currentColor",
+  dark: "#1a1a2e",
+  white: "#ffffff",
+} as const;
+
+const isWhite = variant === "white";
+const stroke = STROKE_BY_VARIANT[variant];
+const strokeOpacity = isWhite ? "0.88" : "0.75";
+const fillOpacity = isWhite ? "0.9" : "0.8";
+const fontFamily = isWhite ? "Fragment Mono" : "Funnel Display";
+---
+
+<svg
+  aria-hidden="true"
+  class={className}
+  style="filter:url(#rough)"
+  viewBox="0 0 320 170"
+>
+  <g fill="none" stroke={stroke} stroke-opacity={strokeOpacity}>
+    <path d="M2 58 q 20 -10 40 0 t 40 0 t 40 0 t 40 0" stroke-width="3.4" />
+    <path d="M2 78 q 20 -10 40 0 t 40 0 t 40 0 t 40 0" stroke-width="3.4" />
+    <path d="M2 98 q 20 -10 40 0 t 40 0 t 40 0 t 40 0" stroke-width="3.4" />
+    <circle cx="238" cy="80" r="70" stroke-width="3.6" />
+    <circle cx="238" cy="80" r="47" stroke-width="2" />
+  </g>
+  <defs>
+    <path
+      d="M 180 80 a 58 58 0 1 1 116 0 a 58 58 0 1 1 -116 0"
+      id={id}
+    />
+  </defs>
+  <text
+    fill={stroke}
+    fill-opacity={fillOpacity}
+    font-family={fontFamily}
+    font-size={isWhite ? "12" : "12.5"}
+    font-weight={isWhite ? "400" : "700"}
+    letter-spacing={isWhite ? "1.8" : "2.4"}
+  >
+    <textPath href={`#${id}`}>{ring}</textPath>
+  </text>
+  <text
+    fill={stroke}
+    fill-opacity={fillOpacity}
+    font-family={fontFamily}
+    font-size={isWhite ? "17" : "18"}
+    font-weight={isWhite ? "400" : "700"}
+    text-anchor="middle"
+    x="238"
+    y="78"
+  >
+    {day}
+  </text>
+  <text
+    fill={stroke}
+    fill-opacity={fillOpacity}
+    font-family={fontFamily}
+    font-size={isWhite ? "13" : "14"}
+    font-weight={isWhite ? "400" : "700"}
+    letter-spacing="2"
+    text-anchor="middle"
+    x="238"
+    y="98"
+  >
+    {year}
+  </text>
+</svg>

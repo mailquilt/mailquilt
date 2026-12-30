@@ -1,0 +1,78 @@
+---
+title: "Moving From Node.js 24 to Bun 1.5 AOT (v0.5)"
+description: "Why we moved apps/server from Node.js 24 to Bun 1.5, the exact 1-vCPU throughput and memory numbers, and our opt-in single-binary AOT container."
+date: "2026-12-20"
+category: "Engineering"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 7
+stampCode: "BUN"
+stampColor: "ink"
+airmail: false
+envelopeTo: "Engineers watching container size and RAM"
+envelopeHeading: "v0.5: Node.js 24 to Bun & AOT"
+ogImage: "/images/blog/og-v0-5-moving-mailquilt-to-bun-aot.png"
+---
+
+Moving `apps/server` from Node.js 24 to **Bun 1.5** (`BunHttpServer`, `BunRuntime`, `bun build`) jumped 1-vCPU throughput from `406 req/s` to `1,335 req/s` inside a hard `256 MB` zero-swap memory cap. In `v0.5.0`, we moved both the server and workspace toolchain off Node.js 24, `tsdown`, and `pnpm` onto Bun 1.5, documented in [ADR 0029](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0029-mailquilt-runs-on-bun-1-5-aot.md).
+
+## 1-vCPU benchmark numbers: Node.js 24 vs Bun JIT vs Bun AOT
+
+We benchmarked Mailquilt `v0.4.0` inside Linux cgroup-limited 1-vCPU containers (`--cpus=1`) with hard `256 MB` and `512 MB` zero-swap memory caps. These are the exact figures recorded in ADR 0029:
+
+| Runtime | Image size | Idle / peak RAM | 1-vCPU throughput & boot |
+| --- | --- | --- | --- |
+| Node.js 24 (`v0.4.0`) | Not recorded in ADR 0029 | Not recorded in ADR 0029 | `406 req/s` (`256 MB` zero-swap cap) |
+| Bun 1.5 JIT (`runtime-jit`) | `~248 MB` | `~100 MB` / `~270–300 MB` | `~2x–2.5x` vs Node 24 |
+| Bun 1.5 AOT (`runtime-aot`) | `~165 MB` | `~37 MB` / `~69–80 MB` | `~2.5x–3.3x` (`1,335 req/s`, `~209 ms` warm boot) |
+
+The default JIT image publishes under `latest`, `0.5.0`, and `0.5` on `oven/bun:1.5.0-alpine`; the opt-in AOT binary publishes under `latest-aot`, `0.5.0-aot`, and `0.5-aot` on `alpine:3.21`.
+
+Under a 300,000-request soak test on 1 vCPU with a hard `256 MB` zero-swap cap, the AOT binary completed with `0` errors, flat cgroup memory between `64.8 MB` and `68.9 MB`, `1.1 MB` peak drift, and a `133 ms` `SIGTERM` shutdown. It also passed the full Playwright E2E suite.
+
+## Why default images stay JIT while AOT is opt-in
+
+With `~37 MB` idle RAM and `1,335 req/s` on a single vCPU, making AOT the default looks tempting. We kept `runtime-jit` as `latest` in `v0.5.0` because `bun compile` is still marked `(EXPERIMENTAL)` in Bun 1.5.0.
+
+Shipping two interchangeable multi-arch (`linux/amd64`, `linux/arm64`) targets from one `Dockerfile` avoids forcing operators onto an experimental ahead-of-time compiler:
+
+- `runtime-jit` (`latest`, `X.Y.Z`) runs bundled `apps/server/dist/main.mjs` on `oven/bun:1.5.0-alpine`. Standard JavaScript stack traces make it the safe default on hosts with `>= 1 GB` RAM.
+- `runtime-aot` (`latest-aot`, `X.Y.Z-aot`) embeds migrations and dashboard static assets into one native executable on `alpine:3.21` (with `libstdc++`, `libgcc`, and non-root `mailquilt` uid `1000`). Tight `256–512 MB` containers opt in with a tag change and zero config or database changes.
+
+Both variants are Cosign-signed and carry SPDX SBOM attestations on every release. Healthchecks use Alpine `wget -qO /dev/null http://127.0.0.1:3000/health`, and the temporary `/usr/local/bin/node` shim inside `runtime-aot` was removed in the [v0.6 runtime-aot cleanup](/blog/v0-6-mailgun-postmark-sendgrid-smtp-feedback).
+
+## Native Bun adapters replaced only where measurements justified it
+
+We swapped Node libraries for Bun built-ins only when they cut real bloat or latency without weakening safety guarantees:
+
+- **S3 storage:** `@repo/runtime-node`'s `Storage` adapter moved from `aws4fetch` + `HttpClient` to Bun's native Zig `S3Client` (path-style SigV4 for S3, R2, and MinIO), keeping 30-second timeouts, `NoSuchKey` handling, error classification, and URL/PII redaction.
+- **Queue runtime vs boot migrations:** `pg-boss` (`BossLive` in `packages/runtime-node/src/queue.ts`) runs on `fromBunSql(new Bun.SQL(...))`. Boot-time `migratePgBoss` stays on `pg-boss`'s built-in `pg` adapter so `setSessionStatements` clears `statement_timeout = 0` on migration connections.
+- **Database driver:** `@effect/sql-pg` with `drizzle-orm/effect-postgres` stayed unchanged. It speaks the native Postgres wire protocol directly, runs `~2.5x` faster on Bun, and preserves Effect fiber cancellation.
+- **Pure TypeScript beat native bindings under AOT:** `packages/domain/src/shared/html-scan.ts` ran faster than `HTMLRewriter` (`13 ms` vs `17 ms`), and `packages/db/src/helpers/zip-reader.ts` tied `Bun.Archive` (`0.18 ms` vs `0.17 ms`) with strict zip-bomb and entry-cap checks intact.
+
+`apps/server` runs on `@effect/platform-bun` (`BunHttpServer.layer`, `idleTimeout: 120`, `gracefulShutdownTimeout: HTTP_SHUTDOWN_TIMEOUT`) and bundles with `bun build --target=bun`.
+
+## Five Bun 1.5 limits we worked around explicitly
+
+1. **No cross-compilation in `bun compile`.** It emits machine code only for the host architecture. Our `Dockerfile` runs `bun install`, the Vite build, and `bun build` on `$BUILDPLATFORM`, then invokes `bun compile` inside a `$TARGETPLATFORM` stage solely for `runtime-aot`. `runtime-jit` skips QEMU completely.
+2. **Vitest stays on Bun.** Native `bun test` cannot yet run `@effect/vitest` (`oven-sh/bun#50587`), so suites run via `bun --bun vitest run`. MSW tests use `defineNetwork` with `@mswjs/interceptors/fetch/web` (`FetchInterceptor`) to skip Node-internal hooks.
+3. **SSRF-guarded outbound HTTPS.** Bun ignores `undici`'s custom `dispatcher` on `fetch()` (`oven-sh/bun#50395`) and leaks response bodies if `checkServerIdentity` throws (`oven-sh/bun#46473`). SSRF-guarded clients pin resolved IPs via `node:https.request({ lookup })` and avoid throwing inside `checkServerIdentity`.
+4. **Process-global DNS overrides.** `Bun.dns.setServers()` mutates the whole process, whereas Mailquilt's `Dns` port needs per-instance `DNS_SERVERS` and timeouts. `NodeDns` (`node:dns.Resolver`) stayed in place.
+5. **Per-process cron.** `Bun.cron` runs per process, breaking maintenance across replicas. Postgres-backed `pg-boss` cron remains the scheduler, which later enabled [v0.8 horizontal scaling](/blog/v0-8-horizontal-scaling-local-storage).
+
+## One Bun toolchain across install, check, lint, and format
+
+Alongside the server runtime, `v0.5.0` consolidated package management and checks onto Bun 1.5:
+
+```bash
+bun install                 # bunfig.toml with 7-day minimumReleaseAge + bun.lock
+bun check --no-script       # TypeScript checking
+bun lint                    # Ultracite, @interfere/landmines, @shadcn/lint
+bun fmt                     # Formatting
+bun --bun vitest run        # Vitest 5 on Bun
+```
+
+Moving to `bun.lock` and `bun audit` let us drop `pnpm` and remove `actions/setup-node` from CI while keeping the 7-day `minimumReleaseAge` guardrail in `bunfig.toml` and workspace pinning in `workspaces.catalog`.
+
+Self-hosters can compare the `JIT` and `AOT` tags in [/docs/self-hosting](/docs/self-hosting) or deploy the default stack from [/self-host](/self-host). Promoting AOT to default once Bun drops `(EXPERIMENTAL)`, native `bun test`, and `--type-aware` linting are tracked on issue `#548` and the broader plan on [/roadmap](/roadmap).

@@ -8,7 +8,11 @@ import {
   estimateTypicalPlatformMonthly,
   parseHttpsUrl,
 } from "./facts.ts";
-import { buildMarketingJsonLd } from "./schema.ts";
+import {
+  buildBlogPostingJsonLd,
+  buildCompareJsonLd,
+  buildMarketingJsonLd,
+} from "./schema.ts";
 
 describe("external URL parsing", () => {
   it("accepts valid https URLs and strips trailing slashes for base origins", () => {
@@ -256,14 +260,14 @@ describe("marketing cost calculators", () => {
 });
 
 describe("marketing JSON-LD schema graph", () => {
-  it("aligns slashless entity @ids and urls with Blume docs and emits only active LimitedAvailability beta offer", () => {
+  it("aligns slashless entity @ids and urls with Blume docs and emits all four Cloud offers plus $0 self-hosted", () => {
     const schema = buildMarketingJsonLd(
       {
         description: "Flat-price email marketing on your own Provider.",
         includeSoftwareApplication: true,
         ogImageUrl: "https://mailquilt.com/og/index.png",
         route: "/",
-        title: "Mailquilt — Email marketing at your Provider’s price",
+        title: "Mailquilt: email marketing with no per-subscriber pricing",
       },
       "https://mailquilt.com/"
     );
@@ -297,16 +301,32 @@ describe("marketing JSON-LD schema graph", () => {
 
     expect(software).toMatchObject({
       applicationCategory: "BusinessApplication",
-      offers: {
-        "@type": "Offer",
-        availability: "https://schema.org/LimitedAvailability",
-        price: "0",
-        priceCurrency: "USD",
-      },
+      offers: [
+        {
+          "@type": "Offer",
+          name: "Starter",
+          price: "19",
+          priceCurrency: "USD",
+        },
+        { "@type": "Offer", name: "Pro", price: "49", priceCurrency: "USD" },
+        {
+          "@type": "Offer",
+          name: "Agency",
+          price: "149",
+          priceCurrency: "USD",
+        },
+        { "@type": "Offer", name: "Scale", price: "249", priceCurrency: "USD" },
+        {
+          "@type": "Offer",
+          name: "Self-hosted Community (AGPL-3.0)",
+          price: "0",
+          priceCurrency: "USD",
+        },
+      ],
     });
   });
 
-  it("emits BreadcrumbList with ordered items on subpages and omits SoftwareApplication", () => {
+  it("emits BreadcrumbList with ordered items on subpages and CollectionPage on /blog", () => {
     const schema = buildMarketingJsonLd({
       description: "Public four-phase Mailquilt roadmap.",
       ogImageUrl: "https://mailquilt.com/og/roadmap.png",
@@ -340,6 +360,138 @@ describe("marketing JSON-LD schema graph", () => {
           position: 2,
         },
       ],
+    });
+
+    const blogIndexSchema = buildMarketingJsonLd({
+      description: "Deliverability, engineering and email craft.",
+      ogImageUrl: "https://mailquilt.com/og/blog.png",
+      route: "/blog",
+      title: "Mailquilt blog",
+    });
+
+    expect(
+      blogIndexSchema["@graph"].map((node) => node["@type"])
+    ).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "CollectionPage",
+      "BreadcrumbList",
+    ]);
+  });
+
+  it("emits BlogPosting with Person author and 3-level BreadcrumbList for blog articles", () => {
+    const schema = buildBlogPostingJsonLd({
+      authorName: "Vishal Lohar",
+      authorRole: "Founder of Mailquilt",
+      datePublished: "2026-12-29",
+      description: "How tracking links affect Gmail 102 KB clipping.",
+      ogImageUrl: "https://mailquilt.com/og/blog.png",
+      route: "/blog/gmail-clip-102kb",
+      title: "Gmail clips at 102 KB",
+    });
+
+    expect(schema["@graph"].map((node) => node["@type"])).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "BlogPosting",
+      "BreadcrumbList",
+    ]);
+
+    const posting = schema["@graph"].find(
+      (node) => node["@type"] === "BlogPosting"
+    );
+
+    expect(posting).toMatchObject({
+      author: {
+        "@type": "Person",
+        jobTitle: "Founder of Mailquilt",
+        name: "Vishal Lohar",
+      },
+      dateModified: "2026-12-29",
+      datePublished: "2026-12-29",
+      headline: "Gmail clips at 102 KB",
+    });
+  });
+
+  it("emits WebPage, about entities and 3-level BreadcrumbList for public compare pages", () => {
+    const schema = buildCompareJsonLd({
+      competitorName: "Plunk",
+      competitorSourceUrl: "https://useplunk.com/pricing",
+      description: "Mailquilt vs Plunk comparison.",
+      ogImageUrl: "https://mailquilt.com/og/compare/plunk.png",
+      route: "/compare/plunk",
+      title: "Mailquilt vs Plunk",
+    });
+
+    const webPage = schema["@graph"].find(
+      (node) => node["@type"] === "WebPage"
+    );
+
+    const org = schema["@graph"].find(
+      (node) => node["@type"] === "Organization"
+    );
+
+    const crumbs = schema["@graph"].find(
+      (node) => node["@type"] === "BreadcrumbList"
+    );
+
+    expect({
+      about: webPage?.about,
+      crumbs: crumbs?.itemListElement,
+      orgLogo: org?.logo,
+      types: schema["@graph"].map((node) => node["@type"]),
+    }).toMatchObject({
+      about: [
+        { "@id": "https://mailquilt.com#software" },
+        {
+          "@type": "SoftwareApplication",
+          name: "Plunk",
+          sameAs: "https://useplunk.com/pricing",
+        },
+      ],
+      crumbs: [
+        { name: "Mailquilt", position: 1 },
+        { name: "Compare", position: 2 },
+        { name: "Plunk", position: 3 },
+      ],
+      orgLogo: { "@type": "ImageObject" },
+      types: ["WebSite", "Organization", "WebPage", "BreadcrumbList"],
+    });
+  });
+
+  it("emits ItemList mainEntity for CollectionPage hubs when collectionItems are passed", () => {
+    const schema = buildMarketingJsonLd({
+      collectionItems: [
+        { name: "Mailquilt vs Mailchimp", url: "/compare/mailchimp" },
+        { name: "Mailquilt vs Plunk", url: "/compare/plunk" },
+      ],
+      description: "Compare Mailquilt against 14 email tools.",
+      ogImageUrl: "https://mailquilt.com/og/compare.png",
+      route: "/compare",
+      title: "Compare Mailquilt",
+    });
+
+    const page = schema["@graph"].find(
+      (node) => node["@type"] === "CollectionPage"
+    );
+
+    expect(page?.mainEntity).toMatchObject({
+      "@type": "ItemList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          name: "Mailquilt vs Mailchimp",
+          position: 1,
+          url: "https://mailquilt.com/compare/mailchimp",
+        },
+        {
+          "@type": "ListItem",
+          name: "Mailquilt vs Plunk",
+          position: 2,
+          url: "https://mailquilt.com/compare/plunk",
+        },
+      ],
+      numberOfItems: 2,
     });
   });
 });

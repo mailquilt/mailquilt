@@ -1,0 +1,276 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import RouteMap from "../src/components/route-map.astro";
+import { parseHttpsUrl } from "../src/facts.ts";
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+---
+
+<MarketingLayout
+  activePage="deliverability"
+  description="Mailquilt blocks sends until DKIM and DMARC pass, sends a sample first and pauses at 2% bounces or 0.08% complaints. Results by inbox provider."
+  headerVariant="light"
+  idPrefix="dlv"
+  includeSoftwareSchema
+  route="/deliverability"
+  title="Email deliverability checks and auto-pause | Mailquilt"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Deliverability</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Checked at the counter.{" "}
+          <span class="mute">Held at the first sign of trouble.</span>
+        </h1>
+        <p class="lede">
+          Mailquilt won’t open a send until your domain is authenticated, sends
+          a sample first when you ask it to, and pauses on its own before a bad
+          list damages your name with Gmail or Outlook.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={trialHref}
+            rel={isExternalTrial ? "noopener noreferrer" : undefined}
+            target={isExternalTrial ? "_blank" : undefined}
+          >
+            Start 14-day free trial
+          </a>
+          <a class="btn btn-ghost" href="/docs/deliverability">
+            Read the guide
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="customs tilt-right">
+          <div class="customs-h">
+            <b>INSPECTION</b>
+            <span>CAMPAIGN 0418</span>
+          </div>
+          <div class="customs-col single">
+            <ul style="gap:.875rem">
+              <li>DKIM signing found on news.fernhill.coffee</li>
+              <li>DMARC policy set to quarantine</li>
+              <li>61 KB after tracking, under Gmail’s 102 KB</li>
+              <li>All 14 links answer</li>
+              <li>Sending 5% first, then the rest</li>
+            </ul>
+          </div>
+          <div class="customs-foot">
+            <span class="customs-foot-label">RESULT</span>
+            <span class="rc-mark" style="margin:0;transform:rotate(-4deg)">
+              CLEARED TO SEND
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="d2">The route every email takes.</h2>
+        <p>
+          Campaigns, journeys and product email share one set of checks and one
+          set of brakes.
+        </p>
+      </div>
+      <RouteMap />
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Before it leaves</span>
+          <h2 class="d2" style="margin-top:1rem">
+            DNS, list hygiene and preflight checks.
+          </h2>
+        </div>
+        <p>
+          Every sending domain, contact address and HTML template passes through
+          automated verification before Mailquilt opens a send queue.
+        </p>
+      </div>
+
+      <div class="customs">
+        <div class="customs-h">
+          <b>PRE-SEND CHECKS</b>
+          <span>LIVE ON EVERY PLAN</span>
+        </div>
+        <div class="customs-grid customs-two">
+          <div class="customs-col">
+            <h3>DOMAINS &amp; ADDRESSES</h3>
+            <ul>
+              <li>
+                Domain Connect 1-click DNS setup on Cloudflare and compatible
+                hosts
+              </li>
+              <li>
+                Live DKIM, DMARC and return-path alignment gate before sending
+              </li>
+              <li>
+                Built-in syntax, MX, disposable and role-address checks on
+                import
+              </li>
+              <li>
+                Connect your own ZeroBounce, MillionVerifier or Bouncer API key
+                for bulk list cleaning
+              </li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>CONTENT &amp; ACCOUNT HEALTH</h3>
+            <ul>
+              <li>
+                102 KB Gmail clipping meter and Apple Intelligence opening-line
+                lint
+              </li>
+              <li>
+                Automatic RFC 8058 one-click unsubscribe and List-Id headers
+              </li>
+              <li>
+                Amazon SES account health polling and bounce-loop preflight
+              </li>
+              <li>
+                Custom tracking domains with automatic on-demand TLS
+                certificates
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap split">
+      <div class="copy">
+        <span class="kicker">Returned to sender</span>
+        <h2 class="d2">Bounces stop at the first one.</h2>
+        <p class="lede">
+          A hard bounce adds the address to your suppression list straight away,
+          so it’s never mailed again from any campaign, journey or API call. If
+          bounces pass 2% during a send, the rest of the send waits for you.
+        </p>
+        <ul class="ticks">
+          <li>
+            <span>
+              <b>Results by inbox.</b> See Gmail, Outlook, Yahoo and Apple
+              separately, so one provider’s problem doesn’t hide in an average.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Warm-up ramps</b> build a new domain’s volume over days.
+            </span>
+          </li>
+          <li class="s">
+            <span>
+              <b>Google Postmaster Tools and BIMI.</b> Planned.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="art">
+        <div class="fwd">
+          <div class="fwd-h">
+            <b>Returned to sender</b>
+            <span>TODAY</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box alert"></span>
+            <span>
+              dana@northstar-press.old
+              <small>Mailbox doesn’t exist</small>
+            </span>
+            <span class="v">SUPPRESSED</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box alert"></span>
+            <span>
+              info@kestrel-goods.example
+              <small>Domain has no mail server</small>
+            </span>
+            <span class="v">SUPPRESSED</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Outlook hard bounces
+              <small>2.8%, over the 2% limit</small>
+            </span>
+            <span class="v">FLAGGED</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-ink">
+    <div class="wrap split flip">
+      <div class="copy">
+        <span class="kicker">Human clicks</span>
+        <h2 class="d2">Your click rate counts people.</h2>
+        <p class="lede" style="color:#c9c9cf">
+          Microsoft Safe Links, Proofpoint and Mimecast open every link seconds
+          after an email lands. Mailquilt applies a 3-second settlement window,
+          a 3-link scanner burst classifier and known scanner fingerprints to
+          keep automated clicks out of your click rate, A/B test winners and
+          journey triggers.
+        </p>
+      </div>
+
+      <div class="art">
+        <div class="rc-shadow" style="max-width:24rem">
+          <div class="receipt">
+            <div class="hd">
+              <b>Click ledger</b>
+              <span>Spring harvest campaign</span>
+            </div>
+            <div class="row">
+              <span>Raw clicks</span>
+              <span class="num">214</span>
+            </div>
+            <div class="row">
+              <span>Link scanners</span>
+              <span class="num">−64</span>
+            </div>
+            <div class="sub">clicked within seconds of delivery</div>
+            <div class="row">
+              <span>Held for review</span>
+              <span class="num">−6</span>
+            </div>
+            <div class="rule"></div>
+            <div class="tot">
+              <span>PEOPLE</span>
+              <span class="num">144</span>
+            </div>
+            <div class="thanks" style="margin-top:1rem">
+              Used for reports, A/B winners and triggers
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Cleared"
+    envelopeLine2="to send"
+    heading="The checks are on from your first send."
+    lede="On every plan, including the trial. A free DNS checker that needs no sign-up is planned."
+  />
+</MarketingLayout>
