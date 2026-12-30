@@ -305,6 +305,11 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "operations.listIncomingWebhooks",
   "operations.retryFailedJob",
   "operations.retryIncomingWebhook",
+  "organizationTransfers.accept",
+  "organizationTransfers.cancel",
+  "organizationTransfers.create",
+  "organizationTransfers.getPending",
+  "organizationTransfers.preview",
   "organizations.completeTrackingDomainConnect",
   "organizations.create",
   "organizations.delete",
@@ -1056,6 +1061,46 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Lists pending Organization invitations addressed to the signed-in user's verified email address.",
       summary: "List your pending invitations",
+    },
+  ],
+  [
+    "organizationTransfers.getPending",
+    {
+      description:
+        "Returns the active pending ownership transfer for the Organization, or `null` if none exists. Hosted-only; requires Organization owner and Billing Account owner.",
+      summary: "Get pending ownership transfer",
+    },
+  ],
+  [
+    "organizationTransfers.create",
+    {
+      description:
+        "Initiates a hosted Organization ownership transfer to another Billing Account owner and emails a 7-day signed confirmation link through the System Mailer. Requires Organization owner, Billing Account owner, and a sign-in within the last 10 minutes.",
+      summary: "Initiate ownership transfer",
+    },
+  ],
+  [
+    "organizationTransfers.cancel",
+    {
+      description:
+        "Cancels a pending Organization ownership transfer so its link can no longer be accepted. Hosted-only; requires Organization owner and Billing Account owner.",
+      summary: "Cancel ownership transfer",
+    },
+  ],
+  [
+    "organizationTransfers.preview",
+    {
+      description:
+        "Validates a signed ownership transfer token for the signed-in receiving Billing Account owner and returns the transfer preview, receiving Organization usage, and any blocking condition.",
+      summary: "Preview ownership transfer",
+    },
+  ],
+  [
+    "organizationTransfers.accept",
+    {
+      description:
+        "Atomically transfers the Organization to the signed-in receiving owner's Billing Account, clears per-Organization send quotas, updates owner memberships while preserving all other members and data, and records an audit event.",
+      summary: "Accept ownership transfer",
     },
   ],
   [
@@ -2570,6 +2615,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
     "Signed 7-day Organization invitations delivered through the System Mailer and in-app pending invites.",
   ],
   [
+    "organizationTransfers",
+    "Hosted 1-click Organization ownership transfers across Billing Accounts with step-up re-authentication, 7-day signed confirmation links, and atomic billing handoff.",
+  ],
+  [
     "contactFields",
     "Typed Organization-level custom field definitions (`text`, `number`, `date`, `boolean`) attached to Contacts.",
   ],
@@ -2780,6 +2829,13 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     {
       description: "Organization invitation identifier (`inv_…`).",
       example: `inv_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:transferId",
+    {
+      description: "Organization ownership transfer identifier (`otr_…`).",
+      example: `otr_${SAMPLE_ULID}`,
     },
   ],
   [
@@ -3452,6 +3508,30 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
   [
     "BillingAccountReadOnlyEncoded",
     "Returned with `403` when a hosted Billing Account is past due or cancelled and mutating writes are frozen.",
+  ],
+  [
+    "OrganizationTransferAlreadyPendingEncoded",
+    "Returned with `409` when an active pending Organization ownership transfer already exists for the Organization.",
+  ],
+  [
+    "OrganizationTransferEncoded",
+    "Hosted Organization ownership transfer request metadata visible to the source Billing Account owner.",
+  ],
+  [
+    "OrganizationTransferNotEligibleEncoded",
+    "Returned with `422` when the requested receiving email cannot currently accept an Organization ownership transfer (non-enumerating).",
+  ],
+  [
+    "OrganizationTransferNotFoundEncoded",
+    "Returned with `404` when no matching active Organization ownership transfer exists or the signed transfer token is invalid, expired, cancelled, or belongs to a different account.",
+  ],
+  [
+    "OrganizationTransferPreviewEncoded",
+    "Authenticated summary of a pending Organization ownership transfer shown to the receiving Billing Account owner before accepting.",
+  ],
+  [
+    "OrganizationTransferTargetUnavailableEncoded",
+    "Returned with `409` when accepting an Organization ownership transfer is blocked by Billing Account status or Organization suspension.",
   ],
   [
     "CampaignAbVariantNotFoundEncoded",

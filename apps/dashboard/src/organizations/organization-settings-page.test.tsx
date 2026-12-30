@@ -282,7 +282,20 @@ describe("Organization settings", () => {
       trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
     };
 
-    server.use(organizationsHandler([verified]));
+    server.use(
+      organizationsHandler([verified]),
+      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: null,
+          billingConfigured: false,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/ownership-transfer`, () =>
+        HttpResponse.json(null)
+      )
+    );
     renderWithOrganizations(<Page />);
 
     let region = await screen.findByRole("region", { name: "Tracking domain" });
@@ -384,7 +397,20 @@ describe("Organization settings", () => {
   });
 
   it("wires Kumo Tabs with roving tabIndex, tabpanel linkage, and omits dangling aria-controls on inactive tabs", async () => {
-    server.use(organizationsHandler([BOLT]));
+    server.use(
+      organizationsHandler([BOLT]),
+      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: null,
+          billingConfigured: false,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/ownership-transfer`, () =>
+        HttpResponse.json(null)
+      )
+    );
     renderWithOrganizations(<Page hosted />);
 
     const generalTab = await screen.findByRole("tab", { name: "General" });

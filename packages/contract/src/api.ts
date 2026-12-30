@@ -21,6 +21,7 @@ import { ListsApi } from "./lists.ts";
 import { McpApi } from "./mcp.ts";
 import { MembersApi } from "./members.ts";
 import { OperationsApi } from "./operations.ts";
+import { OrganizationTransfersApi } from "./organization-transfers.ts";
 import { OrganizationsApi } from "./organizations.ts";
 import { OutboundWebhooksApi } from "./outbound-webhooks.ts";
 import { ProviderConnectionsApi } from "./provider-connections.ts";
@@ -37,6 +38,7 @@ type ApiGroupUnderPrefix =
   | typeof AccountApi
   | typeof AnalyticsApi
   | typeof OrganizationsApi
+  | typeof OrganizationTransfersApi
   | typeof BillingApi
   | typeof ApiKeysApi
   | typeof MembersApi
@@ -79,6 +81,7 @@ export const MailquiltApi: HttpApi.HttpApi<"mailquilt", MailquiltApiGroups> =
     .add(AccountApi)
     .add(AnalyticsApi)
     .add(OrganizationsApi)
+    .add(OrganizationTransfersApi)
     .add(BillingApi)
     .add(ApiKeysApi)
     .add(MembersApi)

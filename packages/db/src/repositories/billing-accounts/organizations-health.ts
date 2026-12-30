@@ -780,7 +780,7 @@ export const makeBillingOrganizationsHealthMethods = (deps: {
                   eq(organizations.billingAccountId, input.billingAccountId)
                 )
               )
-              .for("no key update")
+              .for("no key update", { of: organizations })
               .pipe(Effect.orDie);
 
             if (joined === undefined) {

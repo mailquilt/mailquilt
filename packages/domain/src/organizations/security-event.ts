@@ -40,6 +40,9 @@ export const SecurityEventKindSchema = Schema.Literals([
   "organization_deleted",
   "organization_suspended",
   "organization_unsuspended",
+  "organization_transfer_initiated",
+  "organization_transfer_cancelled",
+  "organization_transfer_completed",
 ]);
 
 export type SecurityEventKind = typeof SecurityEventKindSchema.Type;

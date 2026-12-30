@@ -3657,6 +3657,670 @@
         "description": "Updates the Organization's built-in email address check policy (`block`, `flag`, or `off` per check; syntax is always enforced and recipient SMTP servers on port 25 are never probed). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/ownership-transfer": {
+      "get": {
+        "tags": ["organizationTransfers"],
+        "operationId": "organizationTransfers.getPending",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTransferEncoded"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get pending ownership transfer",
+        "description": "Returns the active pending ownership transfer for the Organization, or `null` if none exists. Hosted-only; requires Organization owner and Billing Account owner.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "post": {
+        "tags": ["organizationTransfers"],
+        "operationId": "organizationTransfers.create",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OrganizationTransfer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTransferEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "OrganizationTransferAlreadyPending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTransferAlreadyPendingEncoded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "OrganizationTransferNotEligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTransferNotEligibleEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "initiatorStaysAsAdmin": {
+                    "type": "boolean"
+                  },
+                  "targetOwnerEmail": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  }
+                },
+                "required": ["initiatorStaysAsAdmin", "targetOwnerEmail"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Initiate ownership transfer",
+        "description": "Initiates a hosted Organization ownership transfer to another Billing Account owner and emails a 7-day signed confirmation link through the System Mailer. Requires Organization owner, Billing Account owner, and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/ownership-transfer/{transferId}": {
+      "delete": {
+        "tags": ["organizationTransfers"],
+        "operationId": "organizationTransfers.cancel",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "transferId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^otr_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization ownership transfer identifier (`otr_…`).",
+            "example": "otr_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | OrganizationTransferNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationTransferNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cancel ownership transfer",
+        "description": "Cancels a pending Organization ownership transfer so its link can no longer be accepted. Hosted-only; requires Organization owner and Billing Account owner.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/transfers/preview": {
+      "get": {
+        "tags": ["organizationTransfers"],
+        "operationId": "organizationTransfers.preview",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "description": "Signed invitation token from the invitation email link.",
+            "example": "inv_tok_example"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationTransferPreview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTransferPreviewEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationTransferNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTransferNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Preview ownership transfer",
+        "description": "Validates a signed ownership transfer token for the signed-in receiving Billing Account owner and returns the transfer preview, receiving Organization usage, and any blocking condition.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/transfers/accept": {
+      "post": {
+        "tags": ["organizationTransfers"],
+        "operationId": "organizationTransfers.accept",
+        "parameters": [],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationTransferNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTransferNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "OrganizationLimitReached | OrganizationTransferTargetUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationLimitReachedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationTransferTargetUnavailableEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": ["token"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Accept ownership transfer",
+        "description": "Atomically transfers the Organization to the signed-in receiving owner's Billing Account, clears per-Organization send quotas, updates owner memberships while preserving all other members and data, and records an audit event.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/billing": {
       "get": {
         "tags": ["billing"],
@@ -28824,7 +29488,10 @@
                 "invitation_revoked",
                 "organization_deleted",
                 "organization_suspended",
-                "organization_unsuspended"
+                "organization_unsuspended",
+                "organization_transfer_initiated",
+                "organization_transfer_cancelled",
+                "organization_transfer_completed"
               ]
             },
             "required": false,
@@ -53249,7 +53916,10 @@
               "invitation_revoked",
               "organization_deleted",
               "organization_suspended",
-              "organization_unsuspended"
+              "organization_unsuspended",
+              "organization_transfer_initiated",
+              "organization_transfer_cancelled",
+              "organization_transfer_completed"
             ]
           },
           "actorUserId": {
@@ -62491,6 +63161,235 @@
         "additionalProperties": false,
         "description": "Billing Checkout Session schema."
       },
+      "OrganizationTransferTargetUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationTransferTargetUnavailable"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "organization_limit_reached",
+              "billing_account_read_only",
+              "billing_account_past_due",
+              "organization_suspended"
+            ]
+          }
+        },
+        "required": ["_tag", "reason"],
+        "additionalProperties": false,
+        "description": "Returned with `409` when accepting an Organization ownership transfer is blocked by Billing Account status or Organization suspension."
+      },
+      "OrganizationLimitReachedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationLimitReached"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "plan": {
+            "type": "string",
+            "enum": ["starter", "pro", "scale", "agency"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["trialing", "beta", "active", "past_due", "read_only"]
+          }
+        },
+        "required": ["_tag", "limit", "plan", "status"],
+        "additionalProperties": false,
+        "description": "Organization Limit Reached schema."
+      },
+      "OrganizationTransferNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationTransferNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when no matching active Organization ownership transfer exists or the signed transfer token is invalid, expired, cancelled, or belongs to a different account."
+      },
+      "OrganizationTransferPreviewEncoded": {
+        "type": "object",
+        "properties": {
+          "blockedReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "organization_limit_reached",
+                  "billing_account_read_only",
+                  "billing_account_past_due",
+                  "organization_suspended"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "initiatorEmail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254
+          },
+          "initiatorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initiatorStaysAsAdmin": {
+            "type": "boolean"
+          },
+          "organizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "sourceBillingAccountName": {
+            "type": "string"
+          },
+          "targetBillingAccountName": {
+            "type": "string"
+          },
+          "targetOrganizationCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "targetOrganizationLimit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "targetPlan": {
+            "type": "string",
+            "enum": ["starter", "pro", "scale", "agency"]
+          },
+          "targetStatus": {
+            "type": "string",
+            "enum": ["trialing", "beta", "active", "past_due", "read_only"]
+          },
+          "transferId": {
+            "type": "string",
+            "pattern": "^otr_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          }
+        },
+        "required": [
+          "blockedReason",
+          "expiresAt",
+          "initiatorEmail",
+          "initiatorName",
+          "initiatorStaysAsAdmin",
+          "organizationId",
+          "organizationName",
+          "sourceBillingAccountName",
+          "targetBillingAccountName",
+          "targetOrganizationCount",
+          "targetOrganizationLimit",
+          "targetPlan",
+          "targetStatus",
+          "transferId"
+        ],
+        "additionalProperties": false,
+        "description": "Authenticated summary of a pending Organization ownership transfer shown to the receiving Billing Account owner before accepting."
+      },
+      "OrganizationTransferNotEligibleEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationTransferNotEligible"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `422` when the requested receiving email cannot currently accept an Organization ownership transfer (non-enumerating)."
+      },
+      "OrganizationTransferAlreadyPendingEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationTransferAlreadyPending"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `409` when an active pending Organization ownership transfer already exists for the Organization."
+      },
+      "OrganizationTransferEncoded": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^otr_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "initiatorStaysAsAdmin": {
+            "type": "boolean"
+          },
+          "organizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "sourceBillingAccountId": {
+            "type": "string",
+            "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "accepted", "cancelled", "expired"]
+          },
+          "targetBillingAccountId": {
+            "type": "string",
+            "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "targetOwnerEmail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "createdAt",
+          "expiresAt",
+          "id",
+          "initiatorStaysAsAdmin",
+          "organizationId",
+          "sourceBillingAccountId",
+          "status",
+          "targetBillingAccountId",
+          "targetOwnerEmail"
+        ],
+        "additionalProperties": false,
+        "description": "Hosted Organization ownership transfer request metadata visible to the source Billing Account owner."
+      },
       "AddressCheckSettings": {
         "type": "object",
         "properties": {
@@ -62629,31 +63528,6 @@
         ],
         "additionalProperties": false,
         "description": "Sidebar Counts schema."
-      },
-      "OrganizationLimitReachedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["OrganizationLimitReached"]
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "plan": {
-            "type": "string",
-            "enum": ["starter", "pro", "scale", "agency"]
-          },
-          "status": {
-            "type": "string",
-            "enum": ["trialing", "beta", "active", "past_due", "read_only"]
-          }
-        },
-        "required": ["_tag", "limit", "plan", "status"],
-        "additionalProperties": false,
-        "description": "Organization Limit Reached schema."
       },
       "InvalidGrowthAnalyticsRangeEncoded": {
         "type": "object",
@@ -63263,6 +64137,10 @@
     {
       "name": "organizations",
       "description": "Top-level tenant boundaries owning Contacts, Lists, Templates, Campaigns, Provider Connections, and settings."
+    },
+    {
+      "name": "organizationTransfers",
+      "description": "Hosted 1-click Organization ownership transfers across Billing Accounts with step-up re-authentication, 7-day signed confirmation links, and atomic billing handoff."
     },
     {
       "name": "billing",

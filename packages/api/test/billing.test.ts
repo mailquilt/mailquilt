@@ -2042,6 +2042,7 @@ layer(
       "DELETE /api/organizations/{organizationId}/integrations/ai-writing",
       "DELETE /api/organizations/{organizationId}/invitations/{invitationId}",
       "DELETE /api/organizations/{organizationId}/members/{memberId}",
+      "DELETE /api/organizations/{organizationId}/ownership-transfer/{transferId}",
       "DELETE /api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/lettermint-webhooks/secret",

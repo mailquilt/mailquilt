@@ -19,6 +19,7 @@ const ALL_PURPOSE_MAP = {
   "lettermint-notifications": true,
   "mailgun-notifications": true,
   "onboarding-unsubscribe": true,
+  "organization-transfer": true,
   "postmark-notifications": true,
   preferences: true,
   "sendgrid-notifications": true,
@@ -100,7 +101,7 @@ describe("signed tokens", () => {
       Effect.gen(function* wrongPurposeMatrix() {
         const tokens = yield* SignedTokens;
 
-        assert.strictEqual(ALL_PURPOSES.length, 18);
+        assert.strictEqual(ALL_PURPOSES.length, 19);
 
         for (const signPurpose of ALL_PURPOSES) {
           const token = yield* tokens.sign(signPurpose, PAYLOAD);

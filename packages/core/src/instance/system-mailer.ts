@@ -8,6 +8,9 @@ import {
   invitationEmailContent,
   magicLinkEmailContent,
   organizationSoftQuotaAlertEmailContent,
+  organizationTransferCancelledEmailContent,
+  organizationTransferCompletedEmailContent,
+  organizationTransferRequestEmailContent,
   passwordResetEmailContent,
   securityAlertEmailContent,
   SendFailed,
@@ -290,6 +293,75 @@ export const sendInvitationEmail = (input: {
       organizationName: input.organizationName,
       role: input.role,
       url: input.url,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/** Sends an Organization ownership transfer request link to the receiving Billing Account owner. */
+export const sendOrganizationTransferRequestEmail = (input: {
+  readonly initiatorEmail: string;
+  readonly initiatorName: string | null;
+  readonly initiatorStaysAsAdmin: boolean;
+  readonly organizationName: string;
+  readonly to: string;
+  readonly url: string;
+}) =>
+  Effect.gen(function* sendTransferRequest() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const rendered = organizationTransferRequestEmailContent({
+      appOrigin,
+      initiatorEmail: input.initiatorEmail,
+      initiatorName: input.initiatorName,
+      initiatorStaysAsAdmin: input.initiatorStaysAsAdmin,
+      organizationName: input.organizationName,
+      url: input.url,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/** Notifies the receiving Billing Account owner that a pending ownership transfer was cancelled. */
+export const sendOrganizationTransferCancelledEmail = (input: {
+  readonly cancelledByEmail: string;
+  readonly organizationName: string;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendTransferCancelled() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const rendered = organizationTransferCancelledEmailContent({
+      appOrigin,
+      cancelledByEmail: input.cancelledByEmail,
+      organizationName: input.organizationName,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/** Confirms a completed Organization ownership transfer to either the originating or receiving owner. */
+export const sendOrganizationTransferCompletedEmail = (input: {
+  readonly initiatorEmail: string;
+  readonly initiatorStaysAsAdmin: boolean;
+  readonly organizationName: string;
+  readonly recipientRole: "initiator" | "target";
+  readonly targetOwnerEmail: string;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendTransferCompleted() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const rendered = organizationTransferCompletedEmailContent({
+      appOrigin,
+      initiatorEmail: input.initiatorEmail,
+      initiatorStaysAsAdmin: input.initiatorStaysAsAdmin,
+      organizationName: input.organizationName,
+      recipientRole: input.recipientRole,
+      targetOwnerEmail: input.targetOwnerEmail,
     });
 
     yield* mailer.send({ ...rendered, to: input.to });

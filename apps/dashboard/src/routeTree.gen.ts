@@ -28,6 +28,7 @@ import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/_auth/sign-up'
 import { Route as InvitationsAcceptRouteImport } from './routes/invitations.accept'
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
+import { Route as TransfersAcceptRouteImport } from './routes/transfers.accept'
 import { Route as AppAutomationsIndexRouteImport } from './routes/_app/automations/index'
 import { Route as AppAutomationsAutomationIdRouteImport } from './routes/_app/automations/$automationId'
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
@@ -151,6 +152,11 @@ const InvitationsAcceptRoute = InvitationsAcceptRouteImport.update({
 const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
   id: '/oauth/authorize',
   path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TransfersAcceptRoute = TransfersAcceptRouteImport.update({
+  id: '/transfers/accept',
+  path: '/transfers/accept',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAutomationsIndexRoute = AppAutomationsIndexRouteImport.update({
@@ -337,6 +343,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/transfers/accept': typeof TransfersAcceptRoute
   '/automations/$automationId': typeof AppAutomationsAutomationIdRoute
   '/campaigns': typeof AppCampaignsStudioRouteWithChildren
   '/contacts/$contactId': typeof AppContactsContactIdRoute
@@ -387,6 +394,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/transfers/accept': typeof TransfersAcceptRoute
   '/automations/$automationId': typeof AppAutomationsAutomationIdRoute
   '/campaigns': typeof AppCampaignsIndexRoute
   '/contacts/$contactId': typeof AppContactsContactIdRoute
@@ -438,6 +446,7 @@ export interface FileRoutesById {
   '/_auth/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/transfers/accept': typeof TransfersAcceptRoute
   '/_app/': typeof AppIndexRoute
   '/_app/automations/$automationId': typeof AppAutomationsAutomationIdRoute
   '/_app/campaigns/_studio': typeof AppCampaignsStudioRouteWithChildren
@@ -491,6 +500,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/invitations/accept'
     | '/oauth/authorize'
+    | '/transfers/accept'
     | '/automations/$automationId'
     | '/campaigns'
     | '/contacts/$contactId'
@@ -541,6 +551,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/invitations/accept'
     | '/oauth/authorize'
+    | '/transfers/accept'
     | '/automations/$automationId'
     | '/campaigns'
     | '/contacts/$contactId'
@@ -591,6 +602,7 @@ export interface FileRouteTypes {
     | '/_auth/sign-up'
     | '/invitations/accept'
     | '/oauth/authorize'
+    | '/transfers/accept'
     | '/_app/'
     | '/_app/automations/$automationId'
     | '/_app/campaigns/_studio'
@@ -630,6 +642,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRouteWithChildren
   InvitationsAcceptRoute: typeof InvitationsAcceptRoute
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  TransfersAcceptRoute: typeof TransfersAcceptRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -765,6 +778,13 @@ declare module '@tanstack/react-router' {
       path: '/oauth/authorize'
       fullPath: '/oauth/authorize'
       preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/transfers/accept': {
+      id: '/transfers/accept'
+      path: '/transfers/accept'
+      fullPath: '/transfers/accept'
+      preLoaderRoute: typeof TransfersAcceptRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/automations/': {
@@ -1111,6 +1131,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRouteWithChildren,
   InvitationsAcceptRoute: InvitationsAcceptRoute,
   OauthAuthorizeRoute: OauthAuthorizeRoute,
+  TransfersAcceptRoute: TransfersAcceptRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

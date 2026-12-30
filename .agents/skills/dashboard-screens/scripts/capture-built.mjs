@@ -1594,6 +1594,35 @@ export const createDefaultCaptureFixtures = ({
     state: "capture-state-1",
   };
 
+  const organizationTransfer = {
+    createdAt: nowIso,
+    expiresAt: periodEndIso,
+    id: "otr_01h455vb4pex5vsknk084sn02q",
+    initiatorStaysAsAdmin: true,
+    organizationId: DEFAULT_ORG_ID,
+    sourceBillingAccountId: DEFAULT_BILLING_ACCOUNT_ID,
+    status: "pending",
+    targetBillingAccountId: "bac_01h455vb4pex5vsknk084sn02r",
+    targetOwnerEmail: "clara@northboundroasters.com",
+  };
+
+  const organizationTransferPreview = {
+    blockedReason: null,
+    expiresAt: periodEndIso,
+    initiatorEmail: "owner@fernhillcoffee.com",
+    initiatorName: "Harbor Digital Agency",
+    initiatorStaysAsAdmin: true,
+    organizationId: DEFAULT_ORG_ID,
+    organizationName: "Fernhill Coffee",
+    sourceBillingAccountName: "Harbor Digital Agency",
+    targetBillingAccountName: "Northbound Coffee Co.",
+    targetOrganizationCount: 2,
+    targetOrganizationLimit: 5,
+    targetPlan: "agency",
+    targetStatus: "active",
+    transferId: "otr_01h455vb4pex5vsknk084sn02q",
+  };
+
   return {
     automation,
     automationRuns,
@@ -1601,6 +1630,8 @@ export const createDefaultCaptureFixtures = ({
     automations,
     billing,
     billingOrganizationsHealth,
+    organizationTransfer,
+    organizationTransferPreview,
     campaign,
     campaignOverview,
     campaignReport,
@@ -2237,6 +2268,7 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
   return async (route, url) => {
     const p = url.pathname;
+    const method = route.request().method();
 
     if (p === "/health") {
       return json(route, fixtures.health);
@@ -2302,6 +2334,26 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/billing/organizations-health")) {
       return json(route, fixtures.billingOrganizationsHealth);
+    }
+
+    if (p.endsWith("/ownership-transfer") && method === "GET") {
+      return json(route, null);
+    }
+
+    if (p.endsWith("/ownership-transfer") && method === "POST") {
+      return json(route, fixtures.organizationTransfer, 201);
+    }
+
+    if (p.includes("/ownership-transfer/") && method === "DELETE") {
+      return route.fulfill({ status: 204 });
+    }
+
+    if (p === "/api/transfers/preview") {
+      return json(route, fixtures.organizationTransferPreview);
+    }
+
+    if (p === "/api/transfers/accept" && method === "POST") {
+      return json(route, fixtures.organizations[0]);
     }
 
     if (

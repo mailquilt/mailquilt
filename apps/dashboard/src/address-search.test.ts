@@ -505,6 +505,18 @@ const SEARCH_CASES = [
       state: "12345678901234567890",
     },
   ],
+  [
+    "an ownership transfer token and an unknown extra key",
+    "/transfers/accept?token=1.payload.sig&extra=drop",
+    "/transfers/accept?token=1.payload.sig",
+    { token: "1.payload.sig" },
+  ],
+  [
+    "an empty ownership transfer token",
+    "/transfers/accept?token=",
+    "/transfers/accept",
+    {},
+  ],
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {

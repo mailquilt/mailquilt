@@ -70,6 +70,7 @@ const TOKEN_DASHBOARD_PREFIXES = [
   "/invitations/accept",
   "/oauth/authorize",
   "/reset-password",
+  "/transfers/accept",
 ] as const;
 
 const NON_DASHBOARD_PREFIXES = [

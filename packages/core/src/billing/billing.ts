@@ -405,6 +405,10 @@ export class BillingAccounts extends Context.Service<
     ) => Effect.Effect<readonly PurgedBillingOrganization[]>;
     /** Drains any buffered `billing_usage_periods` deltas to Postgres. No-op when unbatched. */
     readonly flushUsage?: Effect.Effect<void>;
+    /** Evicts cached billing guard state for `billingAccountId` locally and across replicas. */
+    readonly invalidateAccountCache?: (
+      billingAccountId: BillingAccountId
+    ) => Effect.Effect<void>;
   }
 >()("@repo/core/BillingAccounts") {}
 

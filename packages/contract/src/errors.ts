@@ -91,6 +91,10 @@ import {
   OrganizationLimitReached,
   OrganizationNotFound,
   OrganizationSuspended,
+  OrganizationTransferAlreadyPending,
+  OrganizationTransferNotEligible,
+  OrganizationTransferNotFound,
+  OrganizationTransferTargetUnavailable,
   OutboundWebhookDeliveryNotFound,
   OutboundWebhookDeliveryNotRetryable,
   OutboundWebhookLimitReached,
@@ -732,6 +736,22 @@ export const TrialExtensionNotEligibleError = TrialExtensionNotEligible.pipe(
 export const OrganizationLimitReachedError = OrganizationLimitReached.pipe(
   HttpApiSchema.status(409)
 );
+
+/** No matching active Organization ownership transfer exists (or the token is invalid, expired, cancelled, or belongs to a different account). */
+export const OrganizationTransferNotFoundError =
+  OrganizationTransferNotFound.pipe(HttpApiSchema.status(404));
+
+/** An active pending Organization ownership transfer already exists for this Organization. */
+export const OrganizationTransferAlreadyPendingError =
+  OrganizationTransferAlreadyPending.pipe(HttpApiSchema.status(409));
+
+/** Non-enumerating refusal when the requested receiving email cannot accept an Organization ownership transfer right now. */
+export const OrganizationTransferNotEligibleError =
+  OrganizationTransferNotEligible.pipe(HttpApiSchema.status(422));
+
+/** The Organization ownership transfer cannot be completed right now due to Billing Account status or Organization suspension. */
+export const OrganizationTransferTargetUnavailableError =
+  OrganizationTransferTargetUnavailable.pipe(HttpApiSchema.status(409));
 
 /** Purchasing extra 10M/month send-volume blocks above 10M/month requires one-time high-volume verification by an instance admin. */
 export const HighVolumeVerificationRequiredError =

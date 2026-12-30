@@ -32,6 +32,9 @@ actions:
   - target: $.tags[?@.name=='invitations']
     update:
       x-displayName: Invitations
+  - target: $.tags[?@.name=='organizationTransfers']
+    update:
+      x-displayName: Organization Transfers
   - target: $.tags[?@.name=='contactFields']
     update:
       x-displayName: Contact Fields

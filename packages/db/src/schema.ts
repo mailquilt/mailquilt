@@ -622,6 +622,88 @@ export const invitations = pgTable(
 );
 
 /**
+ * A pending or settled hosted Organization ownership transfer across Billing
+ * Accounts (`otr_…`, ADR 0028). At most one `pending` transfer may exist per
+ * Organization at any time.
+ */
+export const organizationOwnershipTransfers = pgTable(
+  "organization_ownership_transfers",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    sourceBillingAccountId: text("source_billing_account_id").notNull(),
+    targetBillingAccountId: text("target_billing_account_id").notNull(),
+    initiatedByUserId: text("initiated_by_user_id"),
+    initiatorEmail: text("initiator_email").notNull(),
+    targetOwnerUserId: text("target_owner_user_id"),
+    targetOwnerEmail: text("target_owner_email").notNull(),
+    initiatorStaysAsAdmin: boolean("initiator_stays_as_admin")
+      .notNull()
+      .default(true),
+    status: text("status").notNull().default("pending"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledByUserId: text("cancelled_by_user_id"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "org_transfers_organization_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.sourceBillingAccountId],
+      foreignColumns: [billingAccounts.id],
+      name: "org_transfers_source_billing_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.targetBillingAccountId],
+      foreignColumns: [billingAccounts.id],
+      name: "org_transfers_target_billing_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.initiatedByUserId],
+      foreignColumns: [users.id],
+      name: "org_transfers_initiated_by_fkey",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [table.targetOwnerUserId],
+      foreignColumns: [users.id],
+      name: "org_transfers_target_owner_fkey",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [table.cancelledByUserId],
+      foreignColumns: [users.id],
+      name: "org_transfers_cancelled_by_fkey",
+    }).onDelete("set null"),
+    index("org_transfers_organization_id_idx").on(table.organizationId),
+    index("org_transfers_source_billing_idx").on(table.sourceBillingAccountId),
+    index("org_transfers_target_billing_idx").on(table.targetBillingAccountId),
+    index("org_transfers_initiated_by_idx").on(table.initiatedByUserId),
+    index("org_transfers_target_owner_idx").on(table.targetOwnerUserId),
+    index("org_transfers_cancelled_by_idx").on(table.cancelledByUserId),
+    index("org_transfers_expires_at_idx").on(table.expiresAt),
+    uniqueIndex("org_transfers_pending_org_key")
+      .on(table.organizationId)
+      .where(sql`${table.status} = 'pending'`),
+    check(
+      "org_transfers_status_check",
+      sql`${table.status} in ('pending', 'accepted', 'cancelled', 'expired')`
+    ),
+    check(
+      "org_transfers_distinct_accounts_check",
+      sql`${table.sourceBillingAccountId} <> ${table.targetBillingAccountId}`
+    ),
+    check(
+      "org_transfers_state_timestamps_check",
+      sql`(${table.status} = 'accepted' and ${table.completedAt} is not null and ${table.cancelledAt} is null and ${table.cancelledByUserId} is null) or (${table.status} = 'cancelled' and ${table.cancelledAt} is not null and ${table.completedAt} is null) or (${table.status} in ('pending', 'expired') and ${table.completedAt} is null and ${table.cancelledAt} is null and ${table.cancelledByUserId} is null)`
+    ),
+  ]
+);
+
+/**
  * One person in an Organization (`cnt_…`). The address is kept as entered and
  * unique per Organization regardless of case. `(organization_id, id)` is
  * unique so a Subscription's foreign keys can require its List and its
@@ -2572,7 +2654,7 @@ export const securityEvents = pgTable(
     index("security_events_actor_user_id_idx").on(table.actorUserId),
     check(
       "security_events_kind_check",
-      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended', 'organization_transfer_initiated', 'organization_transfer_cancelled', 'organization_transfer_completed')`
     ),
   ]
 );

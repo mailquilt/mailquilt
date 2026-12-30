@@ -13,6 +13,7 @@ import {
 } from "../billing/billing.ts";
 import type { AutoPauseReason } from "../campaigns/campaign-guardrails.ts";
 import { INVITATION_LIFETIME_DAYS } from "../organizations/invitation.ts";
+import { ORGANIZATION_TRANSFER_LIFETIME_DAYS } from "../organizations/organization-transfer.ts";
 import type { Role } from "../organizations/organization.ts";
 import type {
   SesEnforcementStatus,
@@ -43,6 +44,15 @@ export const TEST_EMAIL_LIMIT = { max: 10, minutes: 10 } as const;
 /** The subject of the email inviting someone to join an Organization. */
 export const invitationEmailSubject = (organizationName: string) =>
   `You're invited to join ${organizationName} on Mailquilt`;
+
+const organizationTransferRequestEmailSubject = (organizationName: string) =>
+  `Ownership transfer request for ${organizationName} on Mailquilt`;
+
+const organizationTransferCancelledEmailSubject = (organizationName: string) =>
+  `Ownership transfer cancelled for ${organizationName}`;
+
+const organizationTransferCompletedEmailSubject = (organizationName: string) =>
+  `Ownership transfer completed for ${organizationName}`;
 
 /** The subject of the email carrying a one-time magic sign-in link. */
 export const MAGIC_LINK_EMAIL_SUBJECT = "Sign in to Mailquilt";
@@ -655,6 +665,190 @@ export const invitationEmailContent = (input: {
       "",
       `This invitation expires in ${INVITATION_LIFETIME_DAYS} days. If you weren't expecting it, you can ignore this email.`,
     ].join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of an Organization ownership transfer request email. */
+export const organizationTransferRequestEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly initiatorEmail: string;
+  readonly initiatorName: string | null;
+  readonly initiatorStaysAsAdmin: boolean;
+  readonly organizationName: string;
+  readonly url: string;
+}) => {
+  const subject = organizationTransferRequestEmailSubject(
+    input.organizationName
+  );
+
+  const senderLabel =
+    input.initiatorName === null
+      ? input.initiatorEmail
+      : `${input.initiatorName} (${input.initiatorEmail})`;
+
+  const accessDetail = input.initiatorStaysAsAdmin
+    ? "The current owner will stay as an admin after transfer."
+    : "The current owner will leave the organization after transfer.";
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Organization", value: input.organizationName },
+    { label: "Requested by", value: senderLabel },
+    { label: "After transfer", value: accessDetail },
+    {
+      label: "Expires",
+      value: `In ${ORGANIZATION_TRANSFER_LIFETIME_DAYS} days`,
+    },
+  ];
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(
+        `${senderLabel} requested to transfer ownership of ${input.organizationName} to your Mailquilt billing account. All contacts, domains, providers, automations, and existing members stay intact; any per-organization send cap is cleared, and future sends bill to your billing account.`
+      ),
+      followUpSection: {
+        buttonLabel: "Review and accept transfer",
+        kind: "action",
+        url: input.url,
+      },
+      heading: "Accept ownership transfer:",
+      headingMuted: input.organizationName,
+      note: `This transfer link expires in ${ORGANIZATION_TRANSFER_LIFETIME_DAYS} days. If you weren’t expecting this transfer, you can ignore this email.`,
+      preheader: `${senderLabel} wants to transfer ${input.organizationName} to your billing account. Expires in ${ORGANIZATION_TRANSFER_LIFETIME_DAYS} days.`,
+      section: {
+        kind: "details",
+        rows,
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      `Accept ownership transfer: ${input.organizationName}`,
+      "",
+      `${senderLabel} requested to transfer ownership of ${input.organizationName} to your Mailquilt billing account.`,
+      "",
+      "All contacts, domains, providers, automations, and existing members stay intact. Any per-organization send cap is cleared, and future sends bill to your billing account.",
+      accessDetail,
+      "",
+      "Open this link to review and accept the transfer:",
+      "",
+      input.url,
+      "",
+      `This transfer link expires in ${ORGANIZATION_TRANSFER_LIFETIME_DAYS} days. If you weren't expecting it, you can ignore this email.`,
+    ].join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of an Organization ownership transfer cancellation email. */
+export const organizationTransferCancelledEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly cancelledByEmail: string;
+  readonly organizationName: string;
+}) => {
+  const subject = organizationTransferCancelledEmailSubject(
+    input.organizationName
+  );
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Organization", value: input.organizationName },
+    { label: "Cancelled by", value: input.cancelledByEmail },
+  ];
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(
+        `The pending ownership transfer for ${input.organizationName} was cancelled by ${input.cancelledByEmail}. The previous transfer link is no longer valid and no ownership or billing changes were made.`
+      ),
+      heading: "Ownership transfer cancelled:",
+      headingMuted: input.organizationName,
+      note: "Contact the current organization owner if a new transfer link is needed.",
+      preheader: `The pending ownership transfer for ${input.organizationName} was cancelled.`,
+      section: {
+        kind: "details",
+        rows,
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      `Ownership transfer cancelled: ${input.organizationName}`,
+      "",
+      `The pending ownership transfer for ${input.organizationName} was cancelled by ${input.cancelledByEmail}.`,
+      "The previous transfer link is no longer valid and no ownership or billing changes were made.",
+    ].join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of an Organization ownership transfer completion email. */
+export const organizationTransferCompletedEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly initiatorEmail: string;
+  readonly initiatorStaysAsAdmin: boolean;
+  readonly organizationName: string;
+  readonly recipientRole: "initiator" | "target";
+  readonly targetOwnerEmail: string;
+}) => {
+  const subject = organizationTransferCompletedEmailSubject(
+    input.organizationName
+  );
+
+  const trimmedOrigin = input.appOrigin?.trim() ?? "";
+
+  const appUrl = trimmedOrigin === "" ? null : safeActionHref(trimmedOrigin);
+
+  const accessSummary = input.initiatorStaysAsAdmin
+    ? `${input.initiatorEmail} remains a member with the admin role.`
+    : `${input.initiatorEmail} was removed from the organization.`;
+
+  const intro =
+    input.recipientRole === "target"
+      ? `${input.organizationName} is now owned by your Mailquilt billing account. All contacts, lists, suppressions, templates, campaigns, automations, domains, providers, and delivery history stayed intact, any per-organization send cap was cleared, and future sends bill to your account.`
+      : `Ownership of ${input.organizationName} has been transferred to ${input.targetOwnerEmail}'s billing account. All organization data and history stayed intact, and future sends bill to the receiving billing account.`;
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Organization", value: input.organizationName },
+    { label: "New billing owner", value: input.targetOwnerEmail },
+    { label: "Previous owner access", value: accessSummary },
+  ];
+
+  const textLines = [
+    `Ownership transfer completed: ${input.organizationName}`,
+    "",
+    intro,
+    "",
+    `New billing owner: ${input.targetOwnerEmail}`,
+    `Previous owner access: ${accessSummary}`,
+  ];
+
+  if (appUrl !== null) {
+    textLines.push("", "Open Mailquilt:", "", appUrl);
+  }
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(intro),
+      followUpSection:
+        appUrl === null
+          ? undefined
+          : {
+              buttonLabel: "Open Mailquilt",
+              kind: "action",
+              url: appUrl,
+            },
+      heading: "Ownership transfer completed:",
+      headingMuted: input.organizationName,
+      note: "This confirmation was sent to both the originating and receiving billing account owners.",
+      preheader: `Ownership of ${input.organizationName} has transferred to ${input.targetOwnerEmail}.`,
+      section: {
+        kind: "details",
+        rows,
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
   };
 };
 

@@ -578,6 +578,15 @@ export {
 } from "./organizations/invitations.ts";
 
 export {
+  acceptOrganizationTransfer,
+  cancelOrganizationTransfer,
+  getPendingOrganizationTransfer,
+  initiateOrganizationTransfer,
+  OrganizationTransfers,
+  previewOrganizationTransfer,
+} from "./organizations/organization-transfers.ts";
+
+export {
   CredentialCipher,
   credentialCipherLayer,
   CredentialsUnreadable,
