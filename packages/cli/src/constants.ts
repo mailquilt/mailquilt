@@ -1,5 +1,5 @@
 /** Current Mailquilt CLI package version. */
-export const CLI_VERSION = "0.10.0";
+export const CLI_VERSION = "0.11.0";
 
 /** Deterministic process exit codes emitted by the Mailquilt CLI. */
 export const EXIT_CODES = {

@@ -4,6 +4,55 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-30
+
+Phase 2b Studio & SaaS UX release across 27 pull requests (**266 OpenAPI operations**: +9 added, 0 removed; **6 additive database migrations**; **1 new ADR**: [0047](docs/adr/0047-campaign-ab-testing.md)): writing-first visual Campaign Studio with flexible drafts and autosave, full `@mailquilt/editor` capability wiring (living Brand Kit defaults, Check Mode, synced visual blocks, and optional BYO-API-key AI writing assistant), `Cmd/Ctrl+K` Command Palette and Contact quick-inspect drawers, 60-second create-first onboarding, universal billing webhooks v2 with 1-click Stripe sync and SaaS automation blueprints, Verified-Human-Click Campaign A/B testing with auto-winner selection, major hot-path database and rate-limiter performance speedups, official Openship self-hosting template, redesigned Post Office marketing site with 14 comparison pages and 12 engineering/release blog posts, and a comprehensive pre-release backend, webhook, AI, and dashboard hardening sweep.
+
+### Added
+
+- **Writing-first visual Campaign Studio, flexible drafts & autosave (#989, #998, #1008, #1009)**
+  - Added native visual document (`BlocksDocument`) authoring directly on Campaigns (`20261228141017_campaign_visual_studio_and_flexible_drafts`) powered by `<mailquilt-editor>` in calm `simple` writing-sheet mode or full `studio` mode alongside Markdown and HTML, with an inline Subject + Preheader bar, automatic debounced draft autosave, a calm Settings drawer, and a Review & Send flow.
+  - Made Campaign drafts flexible so authors can start writing before choosing Lists, Segments, or a Sending Domain, validating required delivery fields only at schedule/send time.
+
+- **Living Brand Kit guardrails, synced visual blocks, Check Mode & optional BYO-API-key AI writing assistant (#993, #994, #1000, #1001, #1005, #1006)**
+  - Wired Organization Brand Kit defaults, live `<mailquilt-editor>` Check Mode guardrails, `personas`, `sendTest`, `compatibility`, and `checkLinks` across Campaigns and Templates.
+  - Added synced reusable visual blocks (`20261229064244_synced_visual_blocks`) so updating a saved header, footer, or callout block propagates across referencing Templates and draft Campaigns (including A/B Variant B documents; #1000).
+  - Added an optional, opt-in BYO-API-key AI writing assistant (`20261229080432_organization_ai_integrations`) supporting OpenAI-compatible and Anthropic endpoints through an SSRF-guarded server proxy (`OutboundGuard`), with inline diff previews and zero forced AI vendor lock-in (#994, #1001).
+
+- **Campaign A/B testing with Verified-Human-Click auto-winner ([ADR 0047](docs/adr/0047-campaign-ab-testing.md); #995, #1004, #1009, #1010, #1012)**
+  - Added two-variant (`A`/`B`) Campaign A/B testing (`20261229095954_campaign_ab_testing`) across subject line, preheader, and visual/HTML/Markdown body, splitting an initial test slice, scoring strictly on Verified Human clicks (or opens) with configurable wait duration, and automatically dispatching the winning variant to the remaining audience (with manual winner pick and stale-job pause safety; #1004, #1010).
+
+- **Universal billing webhooks v2, 1-click Stripe sync & SaaS automation blueprints (#990, #1002)**
+  - Extended Incoming Webhooks (`20261228160709_universal_incoming_webhooks_v2`) with native Stripe (`Stripe-Signature` HMAC-SHA256 + timestamp tolerance), Paddle, Lemon Squeezy, Creem, and generic JSON presets, mapping billing lifecycle events (`customer.subscription.created`, `invoice.payment_failed`, `customer.subscription.deleted`, etc.) straight onto Contacts, Tags, and Events alongside ready-to-use SaaS onboarding, dunning, and win-back Automation blueprints.
+
+- **Command Palette (`Cmd/Ctrl+K`), Contact quick-inspect drawers & create-first onboarding (#991, #992, #1007)**
+  - Added a global `Cmd/Ctrl+K` Command Palette with keyboard navigation and server-backed Campaign and Template search (#991).
+  - Added a slide-over Contact quick-inspect drawer, sidebar shortcut, and create-and-preview-first onboarding flow so new operators draft and preview a real email within 60 seconds (#992).
+
+- **Official Openship 1-click self-hosting template & Post Office marketing site + blog (#1014, #1015, #1016)**
+  - Added an official validated [Openship](https://github.com/oblien/openship) template (`infra/paas/openship/mailquilt.json`) and guide (`/docs/self-hosting/openship`) with auto-generated secrets, internal PostgreSQL 18, HTTPS domain routing, and persistent local disk storage (#1015).
+  - Launched the redesigned public marketing site on `mailquilt.com` (14 factual competitor comparison pages with interactive cost receipts, dedicated product pages, 12 release/engineering blog posts with Post Office exhibits, Shiki syntax highlighting + Copy button, Astro `<ClientRouter />` SPA navigation, full blog sitemap indexing, RSS 2.0 feed at `/blog/rss.xml`, and immutable edge asset caching headers; #1014, #1016).
+
+### Performance
+
+- **Tracking batch CTE collapse, unanalyzed contacts plan fences & rate-limit coalescing (#997, #999)**
+  - Collapsed click/open micro-batch flushing in `packages/db/src/repositories/tracking.ts` from 10 SQL statements to 3 (`2` ordered locks + `1` data-modifying CTE), cutting `/t/o` and `/t/c` bursts to `0.02` DB queries/req at `10,745`–`10,849 RPS` on single-node Apple Silicon (`darwin/arm64`).
+  - Added `OFFSET 0` optimization fences and a single-statement `loadFirstContactsPage` CTE, accelerating unanalyzed 50k-row `GET /contacts` queries `114×` (`366.6 ms → 3.23 ms`, `668–722 RPS`).
+  - Added zero-delay in-flight single-key coalescing in `RateLimiterLive` (`packages/db/src/repositories/rate-limiter.ts`), cutting concurrent rate-limit burst DB time `163×` (`280.15 ms → 1.72 ms`) while remaining fail-closed, and added `20261229135200_recipients_pruning_started_and_drop_redundant_indexes` plus mandatory server bundle budgets in `verify:pr` (#999).
+
+### Security & Hardening
+
+- **Pre-release backend, webhook, AI, MCP, quota & dashboard hardening (#998, #1000–#1013)**
+  - Hardened Incoming Webhooks v2 signature checks, payload bounds, and concurrent locks (#1002); hardened AI endpoint SSRF validation, verification state, and response parsing (#1001); enforced `4 MiB` Campaign/Automation body caps and rate-limit headers (#1003); enforced volume quota, automation size limits, sample deduplication, and scoped `minimatch` overrides (#1013).
+  - Rejected paused MCP activation approvals, tracked `ab_test_count` per chunked snapshot, hardened A/B stale-job pauses, retention pruning, and `boss.upsert` (#1004, #1010).
+  - Hardened native dialog overlays, global shortcuts, studio bars, Variant B sync, Brand Kit defaults, template editor host, and mobile responsiveness across 6 targeted dashboard PRs (#998, #1005–#1009, #1011, #1012).
+
+### Changed
+
+- **Compatibility & upgrade notes**
+  - **Database migrations:** 6 additive migrations run automatically on boot (`20261228141017_campaign_visual_studio_and_flexible_drafts`, `20261228160709_universal_incoming_webhooks_v2`, `20261229064244_synced_visual_blocks`, `20261229080432_organization_ai_integrations`, `20261229095954_campaign_ab_testing`, `20261229135200_recipients_pruning_started_and_drop_redundant_indexes`).
+  - **OpenAPI:** **266 operations** (`+9` added, `0` removed; 129 `bearerAuth`, 132 `cookieAuth`, 5 public). All new fields and endpoints are strictly additive.
+
 ## [0.10.0] - 2026-12-28
 
 Phase 2b Wave 2 release across 77 pull requests (**257 OpenAPI operations**: +57 added, 0 removed; **11 additive database migrations**; **11 new ADRs**: [0036](docs/adr/0036-template-draft-published-versioning-and-required-variables.md)–[0046](docs/adr/0046-domain-connect-one-click-dns-setup.md)): native EU-sovereign Lettermint dual-stream provider, progressive multi-day warm-up send ramps, remote OAuth 2.1 CIMD MCP server with human approval gates, single-binary `mailquilt` CLI, MIT-licensed `@mailquilt/sdk` and Agent Skills, transactional parity with 0-day body redaction and drop-in SMTP relay, Domain Connect 1-click DNS setup, Template Draft/Published versioning with a safe bounded Liquid engine, Markdown authoring, Brand Kit, Saved Reusable Blocks, Preflight Checker, Auto UTM tagging, automatic image optimization, signed Outbound Webhooks with delivery/failed-job retry UI, per-Contact Activity Timeline, Growth & Transactional Analytics, sandboxed Public Web Archive with RSS, official 1-click PaaS templates, live-API and CSV/HTML migration importers, and a comprehensive pre-release security, database, runtime, and dashboard polish sweep.
