@@ -17,7 +17,10 @@ export const unconfiguredAiWritingHandler = () =>
 
 /** Shared base fields for TemplateSummary / Template MSW fixtures in tests. */
 export const TEMPLATE_VERSION_DEFAULTS = {
+  defaultLocale: "en",
   hasUnpublishedChanges: false,
+  locales: ["en"],
+  localeVariants: [],
   publishedVersionId: null,
   publishedVersionNumber: null,
   revision: 1,

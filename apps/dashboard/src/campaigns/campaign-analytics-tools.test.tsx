@@ -57,6 +57,7 @@ const PRIYA = {
   subscriptions: [],
   suppression: null,
   tags: [],
+  locale: null,
 };
 
 const CONTACT_PAGE = {

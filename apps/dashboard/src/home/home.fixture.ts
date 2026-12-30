@@ -127,6 +127,7 @@ export const makeTestContact = (overrides: TestContactOverrides = {}) => ({
   },
   fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02q",
+  locale: null,
   optedOutAt: null,
   subscriptions: [],
   suppression: null,

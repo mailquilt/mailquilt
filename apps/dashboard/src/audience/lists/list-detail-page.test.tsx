@@ -439,6 +439,7 @@ describe("list detail page", () => {
         id: "sup_01h455vb4pex5vsknk084sn02q",
         reason: "hard-bounce",
       },
+      locale: null,
     };
 
     const unsubscribedContact = {

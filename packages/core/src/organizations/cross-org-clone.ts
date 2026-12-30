@@ -413,6 +413,12 @@ export const cloneTemplateToOrganization = (
       source.markdown,
       source.mjml,
       source.text,
+      ...source.localeVariants.flatMap((variant) => [
+        variant.html,
+        variant.markdown,
+        variant.mjml,
+        variant.text,
+      ]),
     ]) {
       if (part !== null) {
         for (const id of collectSourceOrganizationImageIds(
@@ -458,11 +464,22 @@ export const cloneTemplateToOrganization = (
         const nextMjml = source.mjml === null ? null : rewriteText(source.mjml);
         const nextText = rewriteText(source.text);
 
+        const nextLocaleVariants = source.localeVariants.map((variant) => ({
+          ...variant,
+          html: rewriteText(variant.html),
+          markdown:
+            variant.markdown === null ? null : rewriteText(variant.markdown),
+          mjml: variant.mjml === null ? null : rewriteText(variant.mjml),
+          text: rewriteText(variant.text),
+        }));
+
         const inserted = yield* templates
           .create({
+            defaultLocale: source.defaultLocale,
             document: rewrittenDoc,
             format: source.format,
             html: nextHtml,
+            localeVariants: nextLocaleVariants,
             markdown: nextMarkdown,
             mjml: nextMjml,
             name: source.name,

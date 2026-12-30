@@ -229,6 +229,7 @@ export const createDefaultCaptureFixtures = ({
           roast_preference: "Light",
         },
         id: DEFAULT_CONTACT_ID,
+        locale: "de",
         optedOutAt: null,
         subscriptions: [
           {
@@ -371,6 +372,7 @@ export const createDefaultCaptureFixtures = ({
     archiveSlug: "spring-single-origin-harvest",
     archivedAt: nowIso,
     createdAt: nowIso,
+    defaultLocale: "en",
     excludedListIds: [],
     excludedSegmentIds: [],
     format: "html",
@@ -380,6 +382,18 @@ export const createDefaultCaptureFixtures = ({
     },
     id: DEFAULT_CAMPAIGN_ID,
     listIds: [DEFAULT_LIST_ID],
+    localeVariants: [
+      {
+        locale: "de",
+        preheader: "Frisch geröstet diese Woche",
+        subject: "Frühlings-Single-Origin-Ernte ist da",
+      },
+      {
+        locale: "ar",
+        preheader: "محمصة طازجة هذا الأسبوع",
+        subject: "وصلت حبوب حصاد الربيع الطازجة",
+      },
+    ],
     pauseDetail: null,
     pauseReason: null,
     preheader: "Fresh single-origin bags roasting Friday",
@@ -426,6 +440,22 @@ export const createDefaultCaptureFixtures = ({
     ...campaignSummary,
     document: null,
     html: "<p>Spring single-origin coffee bags are roasting this week.</p>",
+    localeVariants: [
+      {
+        html: "<p>Frische Single-Origin-Kaffeebohnen werden diese Woche geröstet.</p>",
+        locale: "de",
+        markdown: null,
+        preheader: "Frisch geröstet diese Woche",
+        subject: "Frühlings-Single-Origin-Ernte ist da",
+      },
+      {
+        html: "<p>يتم تحميص حبوب القهوة المختصة الطازجة هذا الأسبوع في محمصة فرنهيل.</p>",
+        locale: "ar",
+        markdown: null,
+        preheader: "محمصة طازجة هذا الأسبوع",
+        subject: "وصلت حبوب حصاد الربيع الطازجة",
+      },
+    ],
     markdown: null,
   };
 
@@ -959,10 +989,9 @@ export const createDefaultCaptureFixtures = ({
         match: "all",
         rules: [
           {
-            days: 14,
-            field: "created_at",
-            kind: "contact_date",
-            operator: "within_last_days",
+            kind: "locale",
+            operator: "is_one_of",
+            values: ["de", "fr", "ar"],
           },
           {
             kind: "list_subscription",
@@ -972,7 +1001,7 @@ export const createDefaultCaptureFixtures = ({
         ],
       },
       id: "seg_01h455vb4pex5vsknk084sn02r",
-      name: "New weekly dispatch subscribers",
+      name: "European and Arabic subscribers",
       updatedAt: nowIso,
     },
   ];
@@ -1012,11 +1041,33 @@ export const createDefaultCaptureFixtures = ({
 
   const template = {
     createdAt: "2026-12-01T09:00:00.000Z",
+    defaultLocale: "en",
     document: null,
     format: "html",
     hasUnpublishedChanges: true,
     html: "<h1>Order receipt</h1><p>Hello {{ first_name }}, your order total is {{ amount }}.</p>",
     id: templateId1,
+    locales: ["de", "ar"],
+    localeVariants: [
+      {
+        html: "<h1>Bestellbeleg</h1><p>Hallo {{ first_name }}, Ihre Bestellung beträgt {{ amount }}.</p>",
+        locale: "de",
+        markdown: null,
+        mjml: null,
+        preheader: null,
+        subject: "Ihr Fernhill-Beleg",
+        text: "Bestellbeleg\n\nHallo {{ first_name }}.",
+      },
+      {
+        html: "<h1>إيصال الطلب</h1><p>مرحباً {{ first_name }}، إجمالي طلبك هو {{ amount }}.</p>",
+        locale: "ar",
+        markdown: null,
+        mjml: null,
+        preheader: null,
+        subject: "إيصال طلبك من فرنهيل",
+        text: "إيصال الطلب\n\nمرحباً {{ first_name }}.",
+      },
+    ],
     markdown: null,
     mjml: null,
     name: "Order receipt",
@@ -1049,9 +1100,11 @@ export const createDefaultCaptureFixtures = ({
     templates: [
       {
         createdAt: template.createdAt,
+        defaultLocale: template.defaultLocale,
         format: template.format,
         hasUnpublishedChanges: template.hasUnpublishedChanges,
         id: template.id,
+        locales: template.locales,
         name: template.name,
         publishedVersionId: template.publishedVersionId,
         publishedVersionNumber: template.publishedVersionNumber,
@@ -1061,9 +1114,11 @@ export const createDefaultCaptureFixtures = ({
       },
       {
         createdAt: "2026-12-02T09:00:00.000Z",
+        defaultLocale: "en",
         format: "visual",
         hasUnpublishedChanges: false,
         id: templateId2,
+        locales: [],
         name: "Password reset",
         publishedVersionId: versionId1,
         publishedVersionNumber: 1,
@@ -1073,9 +1128,11 @@ export const createDefaultCaptureFixtures = ({
       },
       {
         createdAt: "2026-12-03T09:00:00.000Z",
+        defaultLocale: "en",
         format: "mjml",
         hasUnpublishedChanges: false,
         id: templateId3,
+        locales: [],
         name: "Spring launch draft",
         publishedVersionId: null,
         publishedVersionNumber: null,
@@ -1095,8 +1152,10 @@ export const createDefaultCaptureFixtures = ({
     versions: [
       {
         createdAt: "2026-12-03T15:30:00.000Z",
+        defaultLocale: "en",
         format: "html",
         id: versionId2,
+        locales: ["de", "ar"],
         note: "Added itemized order total",
         requiredVariables: template.requiredVariables,
         subject: "Your Fernhill receipt",
@@ -1105,8 +1164,10 @@ export const createDefaultCaptureFixtures = ({
       },
       {
         createdAt: "2026-12-01T11:00:00.000Z",
+        defaultLocale: "en",
         format: "html",
         id: versionId1,
+        locales: [],
         note: "Initial production release",
         requiredVariables: [template.requiredVariables[0]],
         subject: "Your Fernhill receipt",
@@ -2250,7 +2311,7 @@ const startStaticServer = (distDir) =>
     });
   });
 
-const createDefaultApiHandler = ({ hosted, signedOut }) => {
+export const createDefaultApiHandler = ({ hosted, signedOut }) => {
   const nowIso = new Date().toISOString();
   const periodEndIso = new Date(Date.now() + 14 * 86_400_000).toISOString();
   const fixtures = createDefaultCaptureFixtures({
@@ -2636,19 +2697,74 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
     if (/\/campaigns\/cmp_[a-z0-9]+\/preflight$/u.test(p)) {
       return json(route, {
         issues: [],
+        localeBreakdown: [
+          {
+            exactCount: 640,
+            fallbackCount: 180,
+            isDefault: true,
+            locale: "en",
+            prefixCount: 20,
+            samplePrefixLocale: "en-GB",
+            totalCount: 840,
+          },
+          {
+            exactCount: 210,
+            fallbackCount: 0,
+            isDefault: false,
+            locale: "de",
+            prefixCount: 40,
+            samplePrefixLocale: "de-AT",
+            totalCount: 250,
+          },
+          {
+            exactCount: 135,
+            fallbackCount: 0,
+            isDefault: false,
+            locale: "ar",
+            prefixCount: 15,
+            samplePrefixLocale: "ar-SA",
+            totalCount: 150,
+          },
+        ],
+        localeChecks: [
+          {
+            clipStatus: "ok",
+            estimatedDeliveredBytes: 4_200,
+            hasSubject: true,
+            htmlBytes: 1_800,
+            isDefault: true,
+            locale: "en",
+          },
+          {
+            clipStatus: "ok",
+            estimatedDeliveredBytes: 4_350,
+            hasSubject: true,
+            htmlBytes: 1_920,
+            isDefault: false,
+            locale: "de",
+          },
+          {
+            clipStatus: "ok",
+            estimatedDeliveredBytes: 4_480,
+            hasSubject: true,
+            htmlBytes: 2_010,
+            isDefault: false,
+            locale: "ar",
+          },
+        ],
         score: 100,
         size: {
-          clipThresholdBytes: 104_448,
           estimatedDeliveredBytes: 4_200,
           htmlBytes: 1_800,
-          isClippingRisk: false,
-          isWarning: false,
-          warningThresholdBytes: 92_160,
+          limitBytes: 104_448,
+          status: "ok",
+          warningBytes: 92_160,
         },
         status: "pass",
         summary: {
           errorCount: 0,
           imageCount: 0,
+          imagesMissingAlt: 0,
           infoCount: 0,
           linkCount: 1,
           warningCount: 0,
@@ -2666,6 +2782,17 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
     }
 
     if (/\/campaigns\/cmp_[a-z0-9]+$/u.test(p)) {
+      if (p.endsWith("/cmp_01h455vb4pex5vsknk084sn02r")) {
+        return json(route, {
+          ...fixtures.campaign,
+          id: "cmp_01h455vb4pex5vsknk084sn02r",
+          recipients: { failed: 0, sent: 0, total: 0 },
+          sendingStartedAt: null,
+          sentAt: null,
+          status: "draft",
+        });
+      }
+
       return json(route, fixtures.campaign);
     }
 

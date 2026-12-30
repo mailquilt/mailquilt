@@ -1,7 +1,14 @@
 import {
   createEmail,
+  isRtlLanguage,
   loadBlocksDocument,
+  resolveDocumentLocale,
   richTextToPlainText,
+} from "@mailquilt/core";
+import type {
+  Block,
+  BlockTranslationOverride,
+  TranslationVariant,
 } from "@mailquilt/core";
 import type { BlocksDocument } from "@mailquilt/editor";
 import {
@@ -13,6 +20,8 @@ import {
   CampaignPreheader,
   CampaignRevisionConflict,
   CampaignSubject,
+  DEFAULT_RECIPIENT_LOCALE,
+  MAX_LOCALE_VARIANTS,
   isFeedbackCapableConnection,
   MailAddress,
   parseCustomWarmupLimits,
@@ -28,18 +37,21 @@ import type {
   Campaign,
   CampaignAbTestInput,
   CampaignFormat,
+  CampaignLocaleVariant,
+  CampaignLocaleVariantInput,
   CampaignWarmupRampInput,
   List,
   ListId,
   Organization,
   ProviderConnection,
   ProviderConnectionId,
+  RecipientLocale,
   SegmentId,
   Template,
   UtmConfig,
   WarmupRampPreset,
 } from "@repo/domain";
-import { Option, Result, Schema } from "effect";
+import { Option, Predicate, Result, Schema } from "effect";
 
 import { createBrandedEmail } from "../templates/brand-email.ts";
 import {
@@ -72,6 +84,15 @@ export const DEFAULT_CAMPAIGN_HTML = `<p>Hello {{ email }},</p>\n<p>Write your e
 /** Default raw Markdown starter when switching to Markdown on an empty draft. */
 export const DEFAULT_CAMPAIGN_MARKDOWN = `Hello {{ email }},\n\nWrite your email in **Markdown**.`;
 
+/** Editable non-default locale variant state inside Campaign Studio. */
+export interface DraftLocaleVariant {
+  readonly html: string;
+  readonly locale: RecipientLocale;
+  readonly markdown: string;
+  readonly preheader: string;
+  readonly subject: string;
+}
+
 /** Local editable state for Campaign Studio across Visual, Markdown, and HTML. */
 export interface CampaignStudioDraft {
   readonly abAxis: AbTestAxis;
@@ -86,6 +107,7 @@ export interface CampaignStudioDraft {
   readonly abVariantBPreheader: string;
   readonly abVariantBSubject: string;
   readonly abWinningMetric: AbTestWinningMetric;
+  readonly defaultLocale: RecipientLocale;
   readonly document: BlocksDocument;
   readonly excludedListIds: readonly ListId[];
   readonly excludedSegmentIds: readonly SegmentId[];
@@ -94,6 +116,7 @@ export interface CampaignStudioDraft {
   readonly fromName: string;
   readonly html: string;
   readonly listIds: readonly ListId[];
+  readonly localeVariants: readonly DraftLocaleVariant[];
   readonly markdown: string;
   readonly preheader: string;
   readonly providerConnectionId: ProviderConnectionId | null;
@@ -116,8 +139,24 @@ export interface CampaignStudioDraft {
   readonly warmupPreset: WarmupRampPreset;
 }
 
+interface LocaleVariantFieldErrors {
+  readonly content?: string;
+  readonly preheader?: string;
+  readonly subject?: string;
+}
+
+interface MutableLocaleVariantFieldErrors {
+  content?: string;
+  preheader?: string;
+  subject?: string;
+}
+
 /** Validation errors keyed by field for Campaign Studio inline feedback. */
 export interface StudioValidationErrors {
+  readonly localeConflict?: string;
+  readonly localeVariants?: Readonly<
+    Partial<Record<RecipientLocale, LocaleVariantFieldErrors>>
+  >;
   readonly abClickTracking?: string;
   readonly abVariantBContent?: string;
   readonly abVariantBPreheader?: string;
@@ -257,6 +296,7 @@ const initialDraftFromCampaign = (campaign: Campaign) => {
       ...abInitial.fields,
       ...initialUtmFromCampaign(campaign.utmConfig),
       ...initialWarmupFromCampaign(campaign.warmupRamp),
+      defaultLocale: campaign.defaultLocale,
       document: loadedDoc.ok ? loadedDoc.document : createEmail(),
       excludedListIds: campaign.excludedListIds,
       excludedSegmentIds: campaign.excludedSegmentIds,
@@ -265,6 +305,15 @@ const initialDraftFromCampaign = (campaign: Campaign) => {
       fromName: campaign.from?.name ?? "",
       html: campaign.html,
       listIds: campaign.listIds,
+      localeVariants: campaign.localeVariants.map(
+        (variant: CampaignLocaleVariant) => ({
+          html: variant.html,
+          locale: variant.locale,
+          markdown: variant.markdown ?? "",
+          preheader: variant.preheader ?? "",
+          subject: variant.subject,
+        })
+      ),
       markdown: campaign.markdown ?? "",
       preheader: campaign.preheader ?? "",
       providerConnectionId: campaign.providerConnectionId,
@@ -347,6 +396,27 @@ const initialContentFromTemplate = (
   };
 };
 
+const initialTemplateLocaleState = (
+  template: Template | null | undefined,
+  organization:
+    | Pick<Organization, "brandKit" | "name" | "recipientLocale">
+    | null
+    | undefined
+) => ({
+  defaultLocale:
+    template?.defaultLocale ??
+    organization?.recipientLocale ??
+    DEFAULT_RECIPIENT_LOCALE,
+  localeVariants:
+    template?.localeVariants.map((variant) => ({
+      html: variant.html,
+      locale: variant.locale,
+      markdown: variant.markdown ?? "",
+      preheader: variant.preheader ?? "",
+      subject: variant.subject ?? "",
+    })) ?? [],
+});
+
 /** Builds initial `CampaignStudioDraft` state from an existing Campaign, a Template, a starter draft, or a blank start. */
 export const initialCampaignStudioDraft = ({
   campaign,
@@ -364,7 +434,10 @@ export const initialCampaignStudioDraft = ({
     List,
     "id" | "lastImportedAt" | "lastSentAt"
   >[];
-  readonly organization?: Pick<Organization, "brandKit" | "name"> | null;
+  readonly organization?: Pick<
+    Organization,
+    "brandKit" | "name" | "recipientLocale"
+  > | null;
   readonly starterDraft?: StarterCampaignDraft | null;
   readonly template?: Template | null;
 }) => {
@@ -379,6 +452,8 @@ export const initialCampaignStudioDraft = ({
     starterDraft,
     organization
   );
+
+  const initialLocales = initialTemplateLocaleState(template, organization);
 
   const defaultList =
     initialSegmentId === undefined && lists?.length === 1
@@ -412,6 +487,7 @@ export const initialCampaignStudioDraft = ({
       abVariantBPreheader: "",
       abVariantBSubject: "",
       abWinningMetric: "verified_human_ctr",
+      defaultLocale: initialLocales.defaultLocale,
       document: content.document,
       excludedListIds: [],
       excludedSegmentIds: [],
@@ -420,6 +496,7 @@ export const initialCampaignStudioDraft = ({
       fromName: pickedConnection?.from.name ?? "",
       html: content.html,
       listIds: defaultListIds,
+      localeVariants: initialLocales.localeVariants,
       markdown: content.markdown,
       preheader: "",
       providerConnectionId: pickedConnection?.id ?? null,
@@ -473,6 +550,7 @@ const studioDraftSnapshot = (draft: CampaignStudioDraft) =>
     abVariantBPreheader: draft.abVariantBPreheader,
     abVariantBSubject: draft.abVariantBSubject,
     abWinningMetric: draft.abWinningMetric,
+    defaultLocale: draft.defaultLocale,
     document: draft.format === "visual" ? draft.document : null,
     excludedListIds: draft.excludedListIds,
     excludedSegmentIds: draft.excludedSegmentIds,
@@ -481,6 +559,13 @@ const studioDraftSnapshot = (draft: CampaignStudioDraft) =>
     fromName: draft.fromName,
     html: draft.format === "html" ? draft.html : "",
     listIds: draft.listIds,
+    localeVariants: draft.localeVariants.map((variant) => ({
+      html: draft.format === "html" ? variant.html : "",
+      locale: variant.locale,
+      markdown: draft.format === "markdown" ? variant.markdown : "",
+      preheader: variant.preheader,
+      subject: variant.subject,
+    })),
     markdown: draft.format === "markdown" ? draft.markdown : "",
     preheader: draft.preheader,
     providerConnectionId: draft.providerConnectionId,
@@ -721,6 +806,8 @@ export const readCampaignRevisionConflict = (error: Error) => {
 
 interface MutableStudioValidationErrors {
   abClickTracking?: string;
+  localeConflict?: string;
+  localeVariants?: Partial<Record<RecipientLocale, LocaleVariantFieldErrors>>;
   abVariantBContent?: string;
   abVariantBPreheader?: string;
   abVariantBSubject?: string;
@@ -861,12 +948,355 @@ const validateWarmupAndContent = (draft: CampaignStudioDraft) => {
   return errors;
 };
 
+/** Adds a new non-default locale variant seeded from the campaign default body. */
+export const addCampaignLocaleVariant = (
+  draft: CampaignStudioDraft,
+  locale: RecipientLocale
+) => {
+  if (
+    locale === draft.defaultLocale ||
+    draft.localeVariants.some((variant) => variant.locale === locale) ||
+    draft.localeVariants.length >= MAX_LOCALE_VARIANTS
+  ) {
+    return draft;
+  }
+
+  return {
+    ...draft,
+    abEnabled: false,
+    localeVariants: [
+      ...draft.localeVariants,
+      {
+        html: draft.format === "html" ? draft.html : "",
+        locale,
+        markdown: draft.format === "markdown" ? draft.markdown : "",
+        preheader: "",
+        subject: "",
+      },
+    ],
+  };
+};
+
+/** Removes a non-default locale variant from the campaign draft. */
+export const removeCampaignLocaleVariant = (
+  draft: CampaignStudioDraft,
+  locale: RecipientLocale
+) => ({
+  ...draft,
+  localeVariants: draft.localeVariants.filter(
+    (variant) => variant.locale !== locale
+  ),
+});
+
+const extractBlockTranslationOverride = (block: Block) => {
+  switch (block.type) {
+    case "text":
+    case "heading": {
+      return {
+        content: structuredClone(block.props.content),
+      } satisfies BlockTranslationOverride;
+    }
+
+    case "button": {
+      const override: BlockTranslationOverride = {
+        label: block.props.label,
+      };
+
+      if (block.props.href !== undefined) {
+        override.href = block.props.href;
+      }
+
+      return override;
+    }
+
+    case "image": {
+      if (block.props.decorative === true) {
+        return;
+      }
+
+      const override: BlockTranslationOverride = {};
+
+      if (block.props.alt !== undefined) {
+        override.alt = block.props.alt;
+      }
+
+      if (block.props.href !== undefined) {
+        override.href = block.props.href;
+      }
+
+      return Object.keys(override).length > 0 ? override : undefined;
+    }
+
+    case "video": {
+      const override: BlockTranslationOverride = {};
+
+      if (block.props.alt !== undefined) {
+        override.alt = block.props.alt;
+      }
+
+      if (block.props.label !== undefined) {
+        override.label = block.props.label;
+      }
+
+      return Object.keys(override).length > 0 ? override : undefined;
+    }
+
+    case "table": {
+      return {
+        rows: structuredClone(block.props.rows),
+      } satisfies BlockTranslationOverride;
+    }
+
+    default: {
+      break;
+    }
+  }
+};
+
+const extractPreviousDocumentVariant = (
+  document: BlocksDocument,
+  previousDefault: RecipientLocale
+) => {
+  const previousBlocks: Record<string, BlockTranslationOverride> = {};
+
+  for (const row of document.rows) {
+    for (const column of row.columns) {
+      for (const block of column.blocks) {
+        const override = extractBlockTranslationOverride(block);
+
+        if (override !== undefined) {
+          previousBlocks[block.id] = override;
+        }
+      }
+    }
+  }
+
+  const previousVariant: TranslationVariant = {
+    direction:
+      document.settings.direction ??
+      (isRtlLanguage(previousDefault) ? "rtl" : "ltr"),
+  };
+
+  if (Object.keys(previousBlocks).length > 0) {
+    previousVariant.blocks = previousBlocks;
+  }
+
+  if (document.settings.plainText !== undefined) {
+    previousVariant.plainText = document.settings.plainText;
+  }
+
+  if (document.settings.preheader !== undefined) {
+    previousVariant.preheader = document.settings.preheader;
+  }
+
+  return previousVariant;
+};
+
+const resolveRebasedDirection = (
+  document: BlocksDocument,
+  nextDefault: RecipientLocale,
+  targetDirection: TranslationVariant["direction"]
+) => {
+  if (targetDirection !== undefined) {
+    return targetDirection;
+  }
+
+  if (isRtlLanguage(nextDefault)) {
+    return "rtl";
+  }
+
+  if (document.settings.direction === "rtl") {
+    return "ltr";
+  }
+
+  return document.settings.direction;
+};
+
+const rebaseVisualDocumentDefaultLocale = (
+  document: BlocksDocument,
+  previousDefault: RecipientLocale,
+  nextDefault: RecipientLocale
+) => {
+  const previousVariant = extractPreviousDocumentVariant(
+    document,
+    previousDefault
+  );
+
+  const nextTargetTranslation = document.translations?.[nextDefault];
+  const rebased = structuredClone(resolveDocumentLocale(document, nextDefault));
+  rebased.settings.language = nextDefault;
+
+  const nextDirection = resolveRebasedDirection(
+    document,
+    nextDefault,
+    nextTargetTranslation?.direction
+  );
+
+  if (nextDirection === undefined) {
+    delete rebased.settings.direction;
+  } else {
+    rebased.settings.direction = nextDirection;
+  }
+
+  if (nextTargetTranslation?.preheader === undefined) {
+    delete rebased.settings.preheader;
+  }
+
+  if (nextTargetTranslation?.plainText === undefined) {
+    delete rebased.settings.plainText;
+  }
+
+  const nextTranslations: Record<string, TranslationVariant> = {};
+
+  if (document.translations !== undefined) {
+    for (const [localeKey, variant] of Object.entries(document.translations)) {
+      if (localeKey !== nextDefault) {
+        nextTranslations[localeKey] = structuredClone(variant);
+      }
+    }
+  }
+
+  nextTranslations[previousDefault] = previousVariant;
+  rebased.translations = nextTranslations;
+
+  return rebased;
+};
+
+/** Promotes a configured locale variant to become the campaign default locale. */
+export const setCampaignDefaultLocale = (
+  draft: CampaignStudioDraft,
+  nextDefault: RecipientLocale
+) => {
+  if (nextDefault === draft.defaultLocale) {
+    return draft;
+  }
+
+  const target = draft.localeVariants.find(
+    (variant) => variant.locale === nextDefault
+  );
+
+  if (target === undefined) {
+    return {
+      ...draft,
+      defaultLocale: nextDefault,
+    };
+  }
+
+  const previousAsVariant: DraftLocaleVariant = {
+    html: draft.html,
+    locale: draft.defaultLocale,
+    markdown: draft.markdown,
+    preheader: draft.preheader,
+    subject: draft.subject,
+  };
+
+  const nextDocument =
+    draft.format === "visual"
+      ? rebaseVisualDocumentDefaultLocale(
+          draft.document,
+          draft.defaultLocale,
+          nextDefault
+        )
+      : draft.document;
+
+  return {
+    ...draft,
+    defaultLocale: nextDefault,
+    document: nextDocument,
+    html: target.html === "" ? draft.html : target.html,
+    localeVariants: [
+      previousAsVariant,
+      ...draft.localeVariants.filter(
+        (variant) => variant.locale !== nextDefault
+      ),
+    ],
+    markdown: target.markdown === "" ? draft.markdown : target.markdown,
+    preheader: target.preheader,
+    subject: target.subject,
+  };
+};
+
+/** Updates fields on a specific locale variant inside the campaign draft. */
+export const updateCampaignLocaleVariant = (
+  draft: CampaignStudioDraft,
+  locale: RecipientLocale,
+  patch: Partial<Omit<DraftLocaleVariant, "locale">>
+) => ({
+  ...draft,
+  localeVariants: draft.localeVariants.map((variant) =>
+    variant.locale === locale ? { ...variant, ...patch } : variant
+  ),
+});
+
+const validateLocaleVariants = (draft: CampaignStudioDraft) => {
+  const errors: MutableStudioValidationErrors = {};
+
+  if (draft.abEnabled && draft.localeVariants.length > 0) {
+    errors.localeConflict =
+      "A/B tests and multilingual variants cannot be used on the same campaign.";
+  }
+
+  if (draft.localeVariants.length === 0) {
+    return errors;
+  }
+
+  const byLocale: Partial<Record<RecipientLocale, LocaleVariantFieldErrors>> =
+    {};
+
+  for (const variant of draft.localeVariants) {
+    const vErrors: MutableLocaleVariantFieldErrors = {};
+
+    if (variant.subject.trim() === "") {
+      vErrors.subject = `Enter a subject line for ${variant.locale.toUpperCase()}.`;
+    } else {
+      const valid = decodeSubject(variant.subject);
+
+      if (Result.isFailure(valid)) {
+        vErrors.subject = firstSchemaError(valid.failure);
+      }
+    }
+
+    if (variant.preheader.trim() !== "") {
+      const valid = decodePreheader(variant.preheader);
+
+      if (Result.isFailure(valid)) {
+        vErrors.preheader = firstSchemaError(valid.failure);
+      }
+    }
+
+    if (draft.format === "html") {
+      const valid = decodeCampaignHtml(variant.html);
+
+      if (Result.isFailure(valid)) {
+        vErrors.content = firstSchemaError(valid.failure);
+      }
+    } else if (draft.format === "markdown") {
+      const valid = decodeCampaignMarkdown(variant.markdown);
+
+      if (Result.isFailure(valid)) {
+        vErrors.content = firstSchemaError(valid.failure);
+      }
+    }
+
+    if (Object.keys(vErrors).length > 0) {
+      byLocale[variant.locale] = vErrors;
+    }
+  }
+
+  if (Object.keys(byLocale).length > 0) {
+    errors.localeVariants = byLocale;
+  }
+
+  return errors;
+};
+
 /** Validates individual Campaign Studio fields for inline errors and autosave gating. */
 export const validateStudioFields = (draft: CampaignStudioDraft) => {
   const errors: MutableStudioValidationErrors = {
     ...validateWarmupAndContent(draft),
     ...validateUtmFields(draft),
     ...validateAbFields(draft),
+    ...validateLocaleVariants(draft),
   };
 
   if (draft.subject.trim() === "") {
@@ -1120,6 +1550,80 @@ const buildVariantBFormatFields = ({
   };
 };
 
+const firstStudioValidationError = (errors: StudioValidationErrors) => {
+  const firstTopError = Object.entries(errors)
+    .filter(([key]) => key !== "localeVariants")
+    .map(([, value]) => (Predicate.isString(value) ? value : undefined))
+    .find((value): value is string => value !== undefined);
+
+  if (firstTopError !== undefined) {
+    return firstTopError;
+  }
+
+  if (errors.localeVariants === undefined) {
+    return;
+  }
+
+  for (const entry of Object.values(errors.localeVariants)) {
+    const message = entry?.subject ?? entry?.preheader ?? entry?.content;
+
+    if (message !== undefined) {
+      return message;
+    }
+  }
+};
+
+const buildLocaleVariantsPayload = (
+  draft: CampaignStudioDraft,
+  organization: Pick<Organization, "brandKit" | "name">,
+  fallbackHtml: string,
+  renderedVisualLocaleHtmls?: Readonly<Partial<Record<RecipientLocale, string>>>
+) =>
+  draft.localeVariants.map((variant) => {
+    const trimmedVariantPreheader = variant.preheader.trim();
+
+    const preheader =
+      trimmedVariantPreheader === "" ? null : trimmedVariantPreheader;
+
+    const subject = variant.subject.trim();
+
+    if (draft.format === "visual") {
+      const preRendered = renderedVisualLocaleHtmls?.[variant.locale] ?? "";
+
+      const candidateHtml =
+        preRendered.trim() === "" ? variant.html : preRendered;
+
+      return {
+        html: candidateHtml.trim() === "" ? fallbackHtml : candidateHtml,
+        locale: variant.locale,
+        markdown: null,
+        preheader,
+        subject,
+      } satisfies typeof CampaignLocaleVariantInput.Type;
+    }
+
+    if (draft.format === "markdown") {
+      return {
+        html: renderMarkdownEmailHtml(variant.markdown, {
+          brandKit: organization.brandKit,
+          organizationName: organization.name,
+        }),
+        locale: variant.locale,
+        markdown: variant.markdown,
+        preheader,
+        subject,
+      } satisfies typeof CampaignLocaleVariantInput.Type;
+    }
+
+    return {
+      html: variant.html,
+      locale: variant.locale,
+      markdown: null,
+      preheader,
+      subject,
+    } satisfies typeof CampaignLocaleVariantInput.Type;
+  });
+
 /**
  * Builds a schema-validated `CampaignDraft` API payload from Campaign Studio
  * state, or returns the blocking validation message when required fields
@@ -1131,15 +1635,19 @@ export const buildStudioCampaignPayload = ({
   organization,
   renderedVisualHtml,
   renderedVisualHtmlB = "",
+  renderedVisualLocaleHtmls,
 }: {
   readonly connections: readonly ProviderConnection[];
   readonly draft: CampaignStudioDraft;
   readonly organization: Pick<Organization, "brandKit" | "name">;
   readonly renderedVisualHtml: string;
   readonly renderedVisualHtmlB?: string;
+  readonly renderedVisualLocaleHtmls?: Readonly<
+    Partial<Record<RecipientLocale, string>>
+  >;
 }) => {
   const errors = validateStudioFields(draft);
-  const [firstError] = Object.values(errors);
+  const firstError = firstStudioValidationError(errors);
 
   if (firstError !== undefined) {
     return { error: firstError, errors, ok: false as const };
@@ -1235,13 +1743,22 @@ export const buildStudioCampaignPayload = ({
     }
   }
 
+  const localeVariantsPayload = buildLocaleVariantsPayload(
+    draft,
+    organization,
+    formatResult.fields.html,
+    renderedVisualLocaleHtmls
+  );
+
   const baseCandidate = {
     ...formatResult.fields,
     abTest: abTestPayload,
+    defaultLocale: draft.defaultLocale,
     excludedListIds: draft.excludedListIds,
     excludedSegmentIds: draft.excludedSegmentIds,
     from: buildFromInput(draft),
     listIds: draft.listIds,
+    localeVariants: localeVariantsPayload,
     preheader: trimmedPreheader === "" ? null : trimmedPreheader,
     providerConnectionId: draft.providerConnectionId,
     sampleFirst:

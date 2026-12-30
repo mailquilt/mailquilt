@@ -1,3 +1,5 @@
+import { textDirectionOf } from "@repo/domain";
+import type { RecipientLocale } from "@repo/domain";
 import { useEffect, useMemo, useRef } from "react";
 
 // WARNING: the frame may read its own document (allow-same-origin) so the page can size it to the email and stop its links, but it never runs the email's scripts, submits its forms or navigates the page (docs/security.md).
@@ -32,8 +34,17 @@ const DARK_PREVIEW_CSS =
   ":root{color-scheme:dark}html,body{background-color:#18181b!important;color:#f4f4f5!important}a{color:#93c5fd}";
 
 // WARNING: links inside srcDoc can be activated before the iframe's load event fires (while images are still loading), so href/target, <base>, and <meta http-equiv="refresh"> are neutralized in the HTML before the frame parses it, keeping sandbox="allow-same-origin" intact.
-const preparePreviewHtml = (html: string, dark: boolean) => {
+const preparePreviewHtml = (
+  html: string,
+  dark: boolean,
+  locale?: RecipientLocale
+) => {
   const doc = new DOMParser().parseFromString(html, "text/html");
+
+  if (locale !== undefined) {
+    doc.documentElement.setAttribute("lang", locale);
+    doc.documentElement.setAttribute("dir", textDirectionOf(locale));
+  }
 
   if (dark) {
     const style = doc.createElement("style");
@@ -90,12 +101,14 @@ export const EmailPreview = ({
   dark = false,
   fit = false,
   html,
+  locale,
 }: {
   bare?: boolean;
   className?: string;
   dark?: boolean;
   fit?: boolean;
   html: string;
+  locale?: RecipientLocale | undefined;
 }) => {
   const frame = useRef<HTMLIFrameElement>(null);
 
@@ -121,7 +134,10 @@ export const EmailPreview = ({
     return () => resized.disconnect();
   }, [fit]);
 
-  const srcDoc = useMemo(() => preparePreviewHtml(html, dark), [dark, html]);
+  const srcDoc = useMemo(
+    () => preparePreviewHtml(html, dark, locale),
+    [dark, html, locale]
+  );
 
   const iframe = (
     <iframe

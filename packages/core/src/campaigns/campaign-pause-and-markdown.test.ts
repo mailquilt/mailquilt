@@ -73,6 +73,8 @@ const makeCampaign = (status: Campaign["status"]) =>
     warmupRamp: null,
     abState: null,
     abTest: null,
+    defaultLocale: "en",
+    localeVariants: [],
   }) satisfies Campaign;
 
 const ORG_WITH_BRAND_KIT = {

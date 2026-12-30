@@ -51,6 +51,7 @@ export const computeCampaignApprovalDigest = (campaign: Campaign) =>
   sha256Hex(
     JSON.stringify({
       abTest: campaign.abTest,
+      defaultLocale: campaign.defaultLocale,
       document: campaign.document,
       excludedListIds: [...campaign.excludedListIds].toSorted(),
       excludedSegmentIds: [...campaign.excludedSegmentIds].toSorted(),
@@ -64,6 +65,7 @@ export const computeCampaignApprovalDigest = (campaign: Campaign) =>
             },
       html: campaign.html,
       listIds: [...campaign.listIds].toSorted(),
+      localeVariants: campaign.localeVariants,
       markdown: campaign.markdown,
       preheader: campaign.preheader,
       providerConnectionId: campaign.providerConnectionId,

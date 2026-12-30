@@ -2,6 +2,11 @@ import { Schema } from "effect";
 
 import { ContactFieldsSchema } from "../contacts/contact-field.ts";
 import {
+  CampaignLocaleVariant,
+  CampaignLocaleVariantSummary,
+} from "../i18n/locale-variants.ts";
+import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
+import {
   CampaignIdSchema,
   ContactIdSchema,
   ProviderConnectionIdSchema,
@@ -62,6 +67,8 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   id: CampaignIdSchema,
   subject: CampaignSubject,
   preheader: Schema.NullOr(CampaignPreheader),
+  defaultLocale: RecipientLocaleSchema,
+  localeVariants: Schema.Array(CampaignLocaleVariantSummary),
   from: Schema.NullOr(Sender),
   replyTo: Schema.NullOr(MailAddress),
   revision: CampaignRevision,
@@ -150,6 +157,7 @@ export const CampaignPreviewRequest = Schema.Struct({
   email: Schema.optionalKey(MailAddress),
   fields: Schema.optionalKey(ContactFieldsSchema),
   html: Schema.optionalKey(CampaignHtml),
+  locale: Schema.optionalKey(RecipientLocaleSchema),
   markdown: Schema.optionalKey(Schema.NullOr(CampaignMarkdown)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
@@ -179,6 +187,7 @@ export const CampaignTestSendRequest = Schema.Struct({
   contactId: Schema.optionalKey(ContactIdSchema),
   fields: Schema.optionalKey(ContactFieldsSchema),
   html: Schema.optionalKey(CampaignHtml),
+  locale: Schema.optionalKey(RecipientLocaleSchema),
   markdown: Schema.optionalKey(Schema.NullOr(CampaignMarkdown)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
@@ -197,5 +206,6 @@ export class Campaign extends Schema.Class<Campaign>("Campaign")({
   abTest: Schema.NullOr(CampaignAbTest),
   document: Schema.NullOr(TemplateDocument),
   html: CampaignHtml,
+  localeVariants: Schema.Array(CampaignLocaleVariant),
   markdown: Schema.NullOr(CampaignMarkdown),
 }) {}

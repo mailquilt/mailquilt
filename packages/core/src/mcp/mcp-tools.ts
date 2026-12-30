@@ -8,6 +8,8 @@ import type {
   ProviderConnection,
   ProviderConnectionId,
   SendingDomain,
+  CampaignLocaleVariantInputValue,
+  TemplateLocaleVariantInputValue,
 } from "@repo/domain";
 import {
   AutomationIdSchema,
@@ -1382,10 +1384,34 @@ const formatRecentRun = (run: {
   wakeAt: run.wakeAt === null ? null : DateTime.formatIso(run.wakeAt),
 });
 
+interface MutableCampaignUpdateCandidate {
+  abTest: AllCampaignDraftFields["abTest"];
+  defaultLocale?: AllCampaignDraftFields["defaultLocale"];
+  document: AllCampaignDraftFields["document"];
+  excludedListIds: AllCampaignDraftFields["excludedListIds"];
+  excludedSegmentIds: AllCampaignDraftFields["excludedSegmentIds"];
+  format: AllCampaignDraftFields["format"];
+  from: AllCampaignDraftFields["from"];
+  html: AllCampaignDraftFields["html"];
+  listIds: AllCampaignDraftFields["listIds"];
+  localeVariants?: AllCampaignDraftFields["localeVariants"];
+  markdown: AllCampaignDraftFields["markdown"];
+  preheader: AllCampaignDraftFields["preheader"];
+  providerConnectionId: AllCampaignDraftFields["providerConnectionId"];
+  replyTo?: AllCampaignDraftFields["replyTo"];
+  sampleFirst: AllCampaignDraftFields["sampleFirst"];
+  segmentIds: AllCampaignDraftFields["segmentIds"];
+  subject: AllCampaignDraftFields["subject"];
+  trackClicks: AllCampaignDraftFields["trackClicks"];
+  trackOpens: AllCampaignDraftFields["trackOpens"];
+  utmConfig: AllCampaignDraftFields["utmConfig"];
+  warmupRamp: AllCampaignDraftFields["warmupRamp"];
+}
+
 const buildCampaignUpdateCandidate = (
   candidateFields: AllCampaignDraftFields
 ) => {
-  const base = {
+  const candidate: MutableCampaignUpdateCandidate = {
     abTest: candidateFields.abTest,
     document: candidateFields.document,
     excludedListIds: candidateFields.excludedListIds,
@@ -1406,14 +1432,19 @@ const buildCampaignUpdateCandidate = (
     warmupRamp: candidateFields.warmupRamp,
   };
 
-  if (candidateFields.replyTo === undefined) {
-    return base;
+  if (candidateFields.defaultLocale !== undefined) {
+    candidate.defaultLocale = candidateFields.defaultLocale;
   }
 
-  return {
-    ...base,
-    replyTo: candidateFields.replyTo,
-  };
+  if (candidateFields.localeVariants !== undefined) {
+    candidate.localeVariants = candidateFields.localeVariants;
+  }
+
+  if (candidateFields.replyTo !== undefined) {
+    candidate.replyTo = candidateFields.replyTo;
+  }
+
+  return candidate;
 };
 
 type AllTemplateUpdateFields = {
@@ -1868,11 +1899,34 @@ const updateExistingDraftTemplate = (
     }
 
     const candidateFields = {
+      defaultLocale: existing.defaultLocale,
       document: existing.document,
       expectedRevision: undefined,
       format: existing.format,
       fromStarter: undefined,
       html: edits.hasHtmlArg ? edits.html : existing.html,
+      localeVariants:
+        existing.localeVariants.length === 0
+          ? undefined
+          : existing.localeVariants.map((variant) => {
+              const entry: TemplateLocaleVariantInputValue = {
+                html: variant.html,
+                locale: variant.locale,
+                preheader: variant.preheader,
+                subject: variant.subject,
+                text: variant.text,
+              };
+
+              if (existing.format === "markdown") {
+                return { ...entry, markdown: variant.markdown };
+              }
+
+              if (existing.format === "mjml") {
+                return { ...entry, mjml: variant.mjml };
+              }
+
+              return entry;
+            }),
       markdown: existing.markdown,
       mjml: existing.mjml,
       name: edits.hasNameArg ? (edits.name ?? "") : existing.name,
@@ -1881,18 +1935,28 @@ const updateExistingDraftTemplate = (
       text: existing.text,
     } satisfies AllTemplateUpdateFields;
 
+    const baseTemplateUpdate = {
+      defaultLocale: candidateFields.defaultLocale,
+      document: candidateFields.document,
+      format: candidateFields.format,
+      html: candidateFields.html,
+      markdown: candidateFields.markdown,
+      mjml: candidateFields.mjml,
+      name: candidateFields.name,
+      requiredVariables: candidateFields.requiredVariables,
+      subject: candidateFields.subject,
+      text: candidateFields.text,
+    };
+
     const decodedUpdate = yield* Effect.result(
-      decodeTemplateUpdateDraft({
-        document: candidateFields.document,
-        format: candidateFields.format,
-        html: candidateFields.html,
-        markdown: candidateFields.markdown,
-        mjml: candidateFields.mjml,
-        name: candidateFields.name,
-        requiredVariables: candidateFields.requiredVariables,
-        subject: candidateFields.subject,
-        text: candidateFields.text,
-      })
+      decodeTemplateUpdateDraft(
+        candidateFields.localeVariants === undefined
+          ? baseTemplateUpdate
+          : {
+              ...baseTemplateUpdate,
+              localeVariants: candidateFields.localeVariants,
+            }
+      )
     );
 
     if (decodedUpdate._tag === "Failure") {
@@ -2220,6 +2284,7 @@ const updateExistingDraftCampaign = (
 
     const candidateFields = {
       abTest: syncedAbTest,
+      defaultLocale: existing.defaultLocale,
       document: existing.document,
       excludedListIds:
         parsedTargets.excludedListIds ?? existing.excludedListIds,
@@ -2229,6 +2294,23 @@ const updateExistingDraftCampaign = (
       from: resolvedFrom,
       html: htmlUpdate.html,
       listIds: parsedTargets.listIds ?? existing.listIds,
+      localeVariants:
+        existing.localeVariants.length === 0
+          ? undefined
+          : existing.localeVariants.map((variant) => {
+              const entry: CampaignLocaleVariantInputValue = {
+                html: variant.html,
+                locale: variant.locale,
+                preheader: variant.preheader,
+                subject: variant.subject,
+              };
+
+              if (existing.format === "markdown") {
+                return { ...entry, markdown: variant.markdown };
+              }
+
+              return entry;
+            }),
       markdown: existing.markdown,
       preheader: resolvedPreheader,
       providerConnectionId:

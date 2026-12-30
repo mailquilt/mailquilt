@@ -1,6 +1,11 @@
 import { Result, Schema } from "effect";
 import { Url } from "effect/http";
 
+import {
+  LocalePreflightBreakdownEntry,
+  LocalePreflightReadinessEntry,
+} from "../i18n/locale-variants.ts";
+import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
 import type { RecipientLocale } from "../i18n/recipient-locales.ts";
 import {
   decodeHtmlCharRefs,
@@ -67,6 +72,10 @@ export class EmailPreflightReport extends Schema.Class<EmailPreflightReport>(
   "EmailPreflightReport"
 )({
   issues: Schema.Array(EmailPreflightIssueSchema),
+  localeBreakdown: Schema.optionalKey(
+    Schema.Array(LocalePreflightBreakdownEntry)
+  ),
+  localeChecks: Schema.optionalKey(Schema.Array(LocalePreflightReadinessEntry)),
   score: Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 0 })),
   size: Schema.Struct({
     estimatedDeliveredBytes: Schema.Int,
@@ -105,6 +114,7 @@ const PreflightMarkdownOverride = Schema.String.check(
 /** Optional draft overrides accepted by `POST .../campaigns/:campaignId/preflight`. */
 export const CampaignPreflightRequest = Schema.Struct({
   html: Schema.optionalKey(PreflightHtmlOverride),
+  locale: Schema.optionalKey(RecipientLocaleSchema),
   markdown: Schema.optionalKey(Schema.NullOr(PreflightMarkdownOverride)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),

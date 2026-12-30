@@ -12,6 +12,7 @@ import type {
   CampaignDraft,
   CampaignLists,
   CampaignId,
+  CampaignLocaleVariantInputValue,
   CampaignNotFound,
   CampaignOverview,
   CampaignPage,
@@ -46,6 +47,7 @@ import {
   AbTestClickTrackingRequired,
   analyzeEmailPreflight,
   applyUtmParametersToHtml,
+  CampaignAbLocaleConflict,
   CampaignAbWinnerAlreadySelected,
   CampaignAudienceRequired,
   campaignHtmlBytes,
@@ -56,9 +58,14 @@ import {
   CampaignRevisionConflict,
   CampaignSenderRequired,
   countLockedRegions,
+  DEFAULT_RECIPIENT_LOCALE,
+  EmailPreflightReport,
+  estimateDeliveredEmailSize,
   findUnresolvedSegmentReference,
   InvalidSegmentDefinition,
   InvalidTemplateContent,
+  LocalePreflightBreakdownEntry,
+  LocalePreflightReadinessEntry,
   LockedRegionModificationNotAllowed,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
@@ -69,6 +76,7 @@ import {
   renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  resolveRecipientLocaleVariant,
   SAMPLE_FIRST_WAIT_MINUTES,
   ScheduleInPast,
   scheduledInstant,
@@ -251,6 +259,7 @@ interface QueuedRecipient {
   readonly contactId: ContactId;
   readonly email: string | null;
   readonly fields: ContactFields;
+  readonly resolvedLocale?: RecipientLocale | null | undefined;
 }
 
 interface DeliverableRecipient extends QueuedRecipient {
@@ -267,6 +276,10 @@ export interface CampaignBatchVariantContent {
 export interface CampaignBatch {
   readonly abVariants?:
     | ReadonlyMap<AbVariantId, CampaignBatchVariantContent>
+    | undefined;
+  readonly defaultLocale?: RecipientLocale | undefined;
+  readonly localeVariants?:
+    | ReadonlyMap<RecipientLocale, CampaignBatchVariantContent>
     | undefined;
   readonly status: CampaignStatus;
   readonly subject: string;
@@ -397,6 +410,14 @@ export class Campaigns extends Context.Service<
     readonly overview: () => Effect.Effect<
       CampaignOverview,
       never,
+      CurrentOrganization
+    >;
+    /** Counts eligible recipients grouped by `contacts.locale` for preflight breakdown. */
+    readonly localeAudienceCounts?: (
+      id: CampaignId
+    ) => Effect.Effect<
+      readonly { readonly count: number; readonly locale: string | null }[],
+      CampaignNotFound,
       CurrentOrganization
     >;
     /** Toggles public web archive publication and optional custom issue slug for a Campaign. */
@@ -872,12 +893,17 @@ const requireCampaignReadyToSend = (
     | "excludedSegmentIds"
     | "from"
     | "listIds"
+    | "localeVariants"
     | "segmentIds"
     | "trackClicks"
     | "trackOpens"
   >
 ) =>
   Effect.gen(function* checkCampaignReadyToSend() {
+    if (campaign.abTest !== null && campaign.localeVariants.length > 0) {
+      return yield* new CampaignAbLocaleConflict();
+    }
+
     if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
       return yield* new CampaignAudienceRequired();
     }
@@ -1241,18 +1267,89 @@ const prepareAbTestDraft = <R>(
     };
   });
 
+const prepareLocaleVariantsDraft = (
+  draft: typeof CampaignDraft.Type,
+  format: "visual" | "html" | "markdown"
+) =>
+  Effect.gen(function* normalizeLocaleVariants() {
+    const rawVariants = draft.localeVariants;
+
+    if (rawVariants === undefined || rawVariants.length === 0) {
+      return;
+    }
+
+    let brand: CampaignBrandKitState | undefined;
+    const prepared: CampaignLocaleVariantInputValue[] = [];
+
+    for (const variant of rawVariants) {
+      if (format === "markdown") {
+        if (variant.markdown === undefined || variant.markdown === null) {
+          return yield* new InvalidTemplateContent({
+            detail: `Locale "${variant.locale}" requires Markdown source.`,
+          });
+        }
+
+        brand ??= yield* loadOptionalCampaignBrandKit;
+
+        const html = yield* ensureCampaignHtmlWithinLimit(
+          renderMarkdownEmailHtml(variant.markdown, {
+            brandKit: brand.brandKit,
+            organizationName: brand.name,
+          })
+        );
+
+        prepared.push({
+          html,
+          locale: variant.locale,
+          markdown: variant.markdown,
+          preheader: variant.preheader ?? null,
+          subject: variant.subject,
+        });
+      } else {
+        const html = yield* ensureCampaignHtmlWithinLimit(variant.html ?? "");
+
+        if (html === "") {
+          return yield* new InvalidTemplateContent({
+            detail: `Locale "${variant.locale}" HTML cannot be empty.`,
+          });
+        }
+
+        prepared.push({
+          html,
+          locale: variant.locale,
+          markdown: null,
+          preheader: variant.preheader ?? null,
+          subject: variant.subject,
+        });
+      }
+    }
+
+    return prepared;
+  });
+
 const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
   Effect.gen(function* normalizeCampaignDraft() {
+    if (
+      draft.abTest !== undefined &&
+      draft.abTest !== null &&
+      draft.localeVariants !== undefined &&
+      draft.localeVariants.length > 0
+    ) {
+      return yield* new CampaignAbLocaleConflict();
+    }
+
     const abPrepared = yield* prepareAbTestDraft(
       draft,
       loadOptionalCampaignBrandKit
     );
 
     const utmConfig = normalizeUtmConfig(draft.utmConfig);
+    const defaultLocale = draft.defaultLocale ?? DEFAULT_RECIPIENT_LOCALE;
 
     if (abPrepared.topContent !== null) {
       const result: typeof CampaignDraft.Type = {
         ...draft,
+        defaultLocale,
         document: abPrepared.topContent.document,
         format: abPrepared.topContent.format,
         html: abPrepared.topContent.html,
@@ -1271,10 +1368,20 @@ const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
 
     const format = draft.format ?? "html";
 
+    const preparedLocaleVariants = yield* prepareLocaleVariantsDraft(
+      draft,
+      format
+    );
+
     let syncedDraft: typeof CampaignDraft.Type = {
       ...draft,
+      defaultLocale,
       subject: abPrepared.topSubject ?? draft.subject,
     };
+
+    if (preparedLocaleVariants !== undefined) {
+      syncedDraft = { ...syncedDraft, localeVariants: preparedLocaleVariants };
+    }
 
     if (abPrepared.abTest !== undefined) {
       syncedDraft = { ...syncedDraft, abTest: abPrepared.abTest };
@@ -1421,6 +1528,44 @@ const validateCampaignLockedRegions = (
     }
   });
 
+const renderLockedSingleVisualCampaign = (
+  prepared: typeof CampaignDraft.Type,
+  document: NonNullable<(typeof CampaignDraft.Type)["document"]>
+) =>
+  Effect.gen(function* renderLockedSingle() {
+    const rendered = yield* renderVisualDocument(document, {
+      includeText: false,
+    });
+
+    const updated: typeof CampaignDraft.Type = {
+      ...prepared,
+      html: rendered.html,
+    };
+
+    if (prepared.localeVariants === undefined) {
+      return updated;
+    }
+
+    const renderedLocaleVariants: CampaignLocaleVariantInputValue[] = [];
+
+    for (const variant of prepared.localeVariants) {
+      const variantRendered = yield* renderVisualDocument(document, {
+        includeText: false,
+        locale: variant.locale,
+      });
+
+      renderedLocaleVariants.push({
+        ...variant,
+        html: variantRendered.html,
+      });
+    }
+
+    return {
+      ...updated,
+      localeVariants: renderedLocaleVariants,
+    } satisfies typeof CampaignDraft.Type;
+  });
+
 const renderLockedCampaignVisualHtml = (
   existing: Campaign,
   prepared: typeof CampaignDraft.Type
@@ -1477,14 +1622,10 @@ const renderLockedCampaignVisualHtml = (
       prepared.document !== undefined &&
       prepared.document !== null
     ) {
-      const rendered = yield* renderVisualDocument(prepared.document, {
-        includeText: false,
-      });
-
-      return {
-        ...prepared,
-        html: rendered.html,
-      } satisfies typeof CampaignDraft.Type;
+      return yield* renderLockedSingleVisualCampaign(
+        prepared,
+        prepared.document
+      );
     }
 
     return prepared;
@@ -1623,7 +1764,10 @@ const resolvePreviewContext = (
 ) =>
   Effect.gen(function* resolveContext() {
     if (request.contactId === undefined) {
+      const contactLocale: RecipientLocale | null = null;
+
       return {
+        contactLocale,
         email: request.email ?? defaultEmail,
         fields: request.fields ?? {},
       };
@@ -1633,6 +1777,7 @@ const resolvePreviewContext = (
     const contact = yield* contacts.get(request.contactId);
 
     return {
+      contactLocale: contact.locale,
       email: request.email ?? contact.email,
       fields: {
         ...contact.fields,
@@ -1655,7 +1800,8 @@ const renderPreviewParts = (
     readonly postalAddress: string | null;
     readonly recipientLocale: RecipientLocale;
   },
-  utmConfig?: UtmConfig | null
+  utmConfig?: UtmConfig | null,
+  footerLocale?: RecipientLocale
 ) => {
   const subject = renderMergeTagsSubject(subjectTemplate, context);
 
@@ -1678,7 +1824,7 @@ const renderPreviewParts = (
   const footer = {
     addressLine,
     legalFooter: organization.legalFooter,
-    locale: organization.recipientLocale,
+    locale: footerLocale ?? organization.recipientLocale,
     preferencesUrl: null,
     unsubscribeUrl: null,
   };
@@ -1692,33 +1838,83 @@ const renderPreviewParts = (
 };
 
 const resolveCampaignVariantContent = (
-  campaign: Pick<Campaign, "abTest" | "html" | "preheader" | "subject">,
-  variantId: AbVariantId | undefined
+  campaign: Pick<
+    Campaign,
+    | "abTest"
+    | "defaultLocale"
+    | "html"
+    | "localeVariants"
+    | "preheader"
+    | "subject"
+  >,
+  variantId: AbVariantId | undefined,
+  locale: RecipientLocale | undefined,
+  orgLocale: RecipientLocale,
+  contactLocale?: RecipientLocale | null
 ) => {
-  if (variantId === undefined || campaign.abTest === null) {
-    return {
-      html: campaign.html,
-      preheader: campaign.preheader,
-      subject: campaign.subject,
-    };
+  if (variantId !== undefined && campaign.abTest !== null) {
+    const found = campaign.abTest.variants.find(
+      (variant) => variant.id === variantId
+    );
+
+    if (found !== undefined) {
+      return {
+        html: found.html ?? campaign.html,
+        locale:
+          campaign.defaultLocale === "en" ? orgLocale : campaign.defaultLocale,
+        preheader: found.preheader,
+        subject: found.subject,
+      };
+    }
   }
 
-  const found = campaign.abTest.variants.find(
-    (variant) => variant.id === variantId
+  const availableLocales = campaign.localeVariants.map((v) => v.locale);
+  const hasVariants = availableLocales.length > 0;
+
+  let resolvedLocale: RecipientLocale;
+
+  if (locale !== undefined) {
+    resolvedLocale = hasVariants
+      ? resolveRecipientLocaleVariant(
+          locale,
+          campaign.defaultLocale,
+          availableLocales
+        ).locale
+      : locale;
+  } else if (
+    hasVariants &&
+    contactLocale !== undefined &&
+    contactLocale !== null
+  ) {
+    resolvedLocale = resolveRecipientLocaleVariant(
+      contactLocale,
+      campaign.defaultLocale,
+      availableLocales
+    ).locale;
+  } else if (hasVariants || campaign.defaultLocale !== "en") {
+    resolvedLocale = campaign.defaultLocale;
+  } else {
+    resolvedLocale = orgLocale;
+  }
+
+  const matchedLocaleVariant = campaign.localeVariants.find(
+    (variant) => variant.locale === resolvedLocale
   );
 
-  if (found === undefined) {
+  if (matchedLocaleVariant !== undefined) {
     return {
-      html: campaign.html,
-      preheader: campaign.preheader,
-      subject: campaign.subject,
+      html: matchedLocaleVariant.html,
+      locale: matchedLocaleVariant.locale,
+      preheader: matchedLocaleVariant.preheader,
+      subject: matchedLocaleVariant.subject,
     };
   }
 
   return {
-    html: found.html ?? campaign.html,
-    preheader: found.preheader,
-    subject: found.subject,
+    html: campaign.html,
+    locale: resolvedLocale,
+    preheader: campaign.preheader,
+    subject: campaign.subject,
   };
 };
 
@@ -1773,7 +1969,10 @@ export const previewCampaign = (
 
     const variantBase = resolveCampaignVariantContent(
       campaign,
-      request.variantId
+      request.variantId,
+      request.locale,
+      organization.recipientLocale,
+      context.contactLocale
     );
 
     const rendered = renderPreviewParts(
@@ -1784,11 +1983,90 @@ export const previewCampaign = (
       yield* resolvePreviewHtml(request, variantBase.html, organization),
       context,
       organization,
-      campaign.utmConfig
+      campaign.utmConfig,
+      variantBase.locale
     );
 
     return new CampaignPreview(rendered);
   });
+
+const buildPreflightLocaleBreakdown = (
+  defaultLocale: RecipientLocale,
+  variantLocales: readonly RecipientLocale[],
+  audienceBuckets: readonly {
+    readonly count: number;
+    readonly locale: string | null;
+  }[]
+) => {
+  const orderedLocales: readonly RecipientLocale[] = [
+    defaultLocale,
+    ...variantLocales,
+  ];
+
+  const stats = new Map<
+    RecipientLocale,
+    {
+      exactCount: number;
+      fallbackCount: number;
+      prefixCount: number;
+      samplePrefixLocale: string | null;
+      totalCount: number;
+    }
+  >(
+    orderedLocales.map((locale) => [
+      locale,
+      {
+        exactCount: 0,
+        fallbackCount: 0,
+        prefixCount: 0,
+        samplePrefixLocale: null,
+        totalCount: 0,
+      },
+    ])
+  );
+
+  for (const bucket of audienceBuckets) {
+    const resolved = resolveRecipientLocaleVariant(
+      bucket.locale,
+      defaultLocale,
+      variantLocales
+    );
+
+    const entry = stats.get(resolved.locale);
+
+    if (entry === undefined) {
+      continue;
+    }
+
+    entry.totalCount += bucket.count;
+
+    if (resolved.matchKind === "exact") {
+      entry.exactCount += bucket.count;
+    } else if (resolved.matchKind === "prefix") {
+      entry.prefixCount += bucket.count;
+
+      if (entry.samplePrefixLocale === null && bucket.locale !== null) {
+        entry.samplePrefixLocale = bucket.locale;
+      }
+    } else {
+      entry.fallbackCount += bucket.count;
+    }
+  }
+
+  return orderedLocales.map((locale) => {
+    const entry = stats.get(locale);
+
+    return new LocalePreflightBreakdownEntry({
+      exactCount: entry?.exactCount ?? 0,
+      fallbackCount: entry?.fallbackCount ?? 0,
+      isDefault: locale === defaultLocale,
+      locale,
+      prefixCount: entry?.prefixCount ?? 0,
+      samplePrefixLocale: entry?.samplePrefixLocale ?? null,
+      totalCount: entry?.totalCount ?? 0,
+    });
+  });
+};
 
 /**
  * Runs deterministic, zero-external-fetch preflight checks (Gmail 102 KiB clip
@@ -1809,7 +2087,9 @@ export const preflightCampaign = (
 
     const variantBase = resolveCampaignVariantContent(
       campaign,
-      request.variantId
+      request.variantId,
+      request.locale,
+      organization.recipientLocale
     );
 
     const html = yield* resolvePreviewHtml(
@@ -1823,26 +2103,104 @@ export const preflightCampaign = (
         ? null
         : postalAddressLine(organization.name, organization.postalAddress);
 
-    return analyzeEmailPreflight({
+    const publicPagesOrigin = Option.isSome(publicPages)
+      ? publicPages.value.origin
+      : null;
+
+    const trackingDomain =
+      organization.trackingDomainVerifiedAt === null
+        ? null
+        : organization.trackingDomain;
+
+    const trackClicks = request.trackClicks ?? campaign.trackClicks;
+    const trackOpens = request.trackOpens ?? campaign.trackOpens;
+
+    const report = analyzeEmailPreflight({
       addressLine,
       hasSystemUnsubscribeFooter: true,
       html,
       legalFooter: organization.legalFooter,
-      locale: organization.recipientLocale,
+      locale: variantBase.locale,
       preheader:
         request.preheader === undefined
           ? variantBase.preheader
           : request.preheader,
-      publicPagesOrigin: Option.isSome(publicPages)
-        ? publicPages.value.origin
-        : null,
+      publicPagesOrigin,
       subject: request.subject ?? variantBase.subject,
-      trackClicks: request.trackClicks ?? campaign.trackClicks,
-      trackingDomain:
-        organization.trackingDomainVerifiedAt === null
-          ? null
-          : organization.trackingDomain,
-      trackOpens: request.trackOpens ?? campaign.trackOpens,
+      trackClicks,
+      trackingDomain,
+      trackOpens,
+    });
+
+    if (campaign.localeVariants.length === 0) {
+      return report;
+    }
+
+    const audienceBuckets =
+      campaigns.localeAudienceCounts === undefined
+        ? []
+        : yield* campaigns.localeAudienceCounts(id);
+
+    const localeBreakdown = buildPreflightLocaleBreakdown(
+      campaign.defaultLocale,
+      campaign.localeVariants.map((variant) => variant.locale),
+      audienceBuckets
+    );
+
+    const localeChecks: LocalePreflightReadinessEntry[] = [];
+
+    const checkEntries: readonly {
+      readonly html: string;
+      readonly isDefault: boolean;
+      readonly locale: RecipientLocale;
+      readonly preheader: string | null;
+      readonly subject: string;
+    }[] = [
+      {
+        html: campaign.html,
+        isDefault: true,
+        locale: campaign.defaultLocale,
+        preheader: campaign.preheader,
+        subject: campaign.subject,
+      },
+      ...campaign.localeVariants.map((variant) => ({
+        html: variant.html,
+        isDefault: false,
+        locale: variant.locale,
+        preheader: variant.preheader,
+        subject: variant.subject,
+      })),
+    ];
+
+    for (const entry of checkEntries) {
+      const size = estimateDeliveredEmailSize({
+        addressLine,
+        html: entry.html,
+        legalFooter: organization.legalFooter,
+        locale: entry.locale,
+        preheader: entry.preheader,
+        publicPagesOrigin,
+        trackClicks,
+        trackingDomain,
+        trackOpens,
+      });
+
+      localeChecks.push(
+        new LocalePreflightReadinessEntry({
+          clipStatus: size.status,
+          estimatedDeliveredBytes: size.totalBytes,
+          hasSubject: entry.subject.trim().length > 0,
+          htmlBytes: size.htmlBytes,
+          isDefault: entry.isDefault,
+          locale: entry.locale,
+        })
+      );
+    }
+
+    return new EmailPreflightReport({
+      ...report,
+      localeBreakdown,
+      localeChecks,
     });
   });
 
@@ -1889,7 +2247,10 @@ export const sendCampaignTest = (
 
     const variantBase = resolveCampaignVariantContent(
       campaign,
-      request.variantId
+      request.variantId,
+      request.locale,
+      organization.recipientLocale,
+      context.contactLocale
     );
 
     const rendered = renderPreviewParts(
@@ -1900,7 +2261,8 @@ export const sendCampaignTest = (
       yield* resolvePreviewHtml(request, variantBase.html, organization),
       context,
       organization,
-      campaign.utmConfig
+      campaign.utmConfig,
+      variantBase.locale
     );
 
     const subject = rendered.subject.startsWith("[Test]")
@@ -2692,6 +3054,7 @@ const partitionChunkClaims = (
         contactId: recipient.contactId,
         email: recipient.email,
         fields: recipient.fields,
+        resolvedLocale: recipient.resolvedLocale,
       },
     });
   }
@@ -2963,6 +3326,57 @@ const compileBatchVariantTemplates = (
     return compiled;
   });
 
+const compileBatchLocaleTemplates = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId,
+  canTrack: boolean,
+  batch: CampaignBatch
+) =>
+  Effect.gen(function* compileLocaleVariants() {
+    const compiled = new Map<
+      RecipientLocale,
+      Effect.Success<ReturnType<typeof compileCampaignTemplate>>
+    >();
+
+    if (batch.localeVariants === undefined || batch.localeVariants.size === 0) {
+      return compiled;
+    }
+
+    const neededLocales = new Set<RecipientLocale>();
+
+    for (const recipient of batch.recipients) {
+      if (
+        recipient.resolvedLocale !== undefined &&
+        recipient.resolvedLocale !== null &&
+        batch.localeVariants.has(recipient.resolvedLocale)
+      ) {
+        neededLocales.add(recipient.resolvedLocale);
+      }
+    }
+
+    for (const locale of neededLocales) {
+      const variantContent = batch.localeVariants.get(locale);
+
+      if (variantContent !== undefined) {
+        const localeTemplate = yield* compileCampaignTemplate({
+          cacheKey: `campaign:${organizationId}:${campaignId}:locale:${locale}`,
+          canTrack,
+          html: variantContent.html,
+          preheader: variantContent.preheader,
+          subject: variantContent.subject,
+          trackClicks: batch.trackClicks,
+          trackingDomain: batch.trackingDomain,
+          trackOpens: batch.trackOpens,
+          utmConfig: batch.utmConfig ?? null,
+        });
+
+        compiled.set(locale, localeTemplate);
+      }
+    }
+
+    return compiled;
+  });
+
 const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
   Effect.gen(function* sendBatch() {
     const organizations = yield* Organizations;
@@ -3027,6 +3441,13 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     );
 
     const compiledVariantTemplates = yield* compileBatchVariantTemplates(
+      message.organizationId,
+      message.campaignId,
+      canTrack,
+      batch
+    );
+
+    const compiledLocaleTemplates = yield* compileBatchLocaleTemplates(
       message.organizationId,
       message.campaignId,
       canTrack,
@@ -3172,11 +3593,28 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           organizationId: message.organizationId,
         });
 
-        const templateForRecipient =
-          recipient.abVariantId !== undefined && recipient.abVariantId !== null
-            ? (compiledVariantTemplates.get(recipient.abVariantId) ??
-              compiledTemplate)
-            : compiledTemplate;
+        let templateForRecipient = compiledTemplate;
+
+        if (
+          recipient.abVariantId !== undefined &&
+          recipient.abVariantId !== null
+        ) {
+          templateForRecipient =
+            compiledVariantTemplates.get(recipient.abVariantId) ??
+            compiledTemplate;
+        } else if (
+          recipient.resolvedLocale !== undefined &&
+          recipient.resolvedLocale !== null
+        ) {
+          templateForRecipient =
+            compiledLocaleTemplates.get(recipient.resolvedLocale) ??
+            compiledTemplate;
+        }
+
+        const effectiveLocale =
+          recipient.resolvedLocale ??
+          batch.defaultLocale ??
+          batch.recipientLocale;
 
         const rendered = yield* renderCompiledCampaignEmail(
           templateForRecipient,
@@ -3187,7 +3625,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
             email: recipient.email,
             fields: recipient.fields,
             legalFooter: batch.legalFooter,
-            locale: batch.recipientLocale,
+            locale: effectiveLocale,
             organizationId: message.organizationId,
             preferencesUrl: preferences,
             unsubscribeUrl: unsubscribe,

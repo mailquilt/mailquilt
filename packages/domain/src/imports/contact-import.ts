@@ -136,6 +136,7 @@ const ContactImportMappingInputSchema = Schema.Struct({
   attributesColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   emailColumn: ContactImportColumnIndex,
   fields: ContactImportMappingFieldsSchema,
+  localeColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   tagsColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
 });
 
@@ -154,6 +155,7 @@ export const ContactImportMappingSchema = Schema.Struct({
   attributesColumn: Schema.NullOr(ContactImportColumnIndex),
   emailColumn: ContactImportColumnIndex,
   fields: ContactImportMappingFieldsSchema,
+  localeColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   tagsColumn: Schema.NullOr(ContactImportColumnIndex),
 });
 

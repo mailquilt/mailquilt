@@ -5,7 +5,7 @@ import {
   GMAIL_CLIP_LIMIT_BYTES,
   postalAddressLine,
 } from "@repo/domain";
-import type { Organization } from "@repo/domain";
+import type { Organization, RecipientLocale } from "@repo/domain";
 import { useMemo, useState } from "react";
 
 import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
@@ -23,6 +23,7 @@ export const formatClipKiB = (bytes: number) => `${formatClipNumber(bytes)} KB`;
 /** Estimates delivered email size for an Organization using its verified tracking domain when present. */
 export const estimateForOrganization = ({
   html,
+  locale,
   organization,
   preheader,
   publicPagesOrigin,
@@ -31,6 +32,7 @@ export const estimateForOrganization = ({
   trackOpens,
 }: {
   readonly html: string;
+  readonly locale?: RecipientLocale;
   readonly organization: Organization;
   readonly preheader?: string | null;
   readonly publicPagesOrigin?: string | null;
@@ -53,7 +55,7 @@ export const estimateForOrganization = ({
     addressLine,
     html,
     legalFooter: organization.legalFooter,
-    locale: organization.recipientLocale,
+    locale: locale ?? organization.recipientLocale,
     preheader,
     publicPagesOrigin,
     targetKind,

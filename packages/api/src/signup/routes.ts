@@ -506,6 +506,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
   const honeypot = fieldOf(fields, HONEYPOT_FIELD_NAME);
   const customFieldValues = extractCustomFieldValuesFromForm(fields);
   const selectedAdditionalListIds = fieldsOf(fields, "additional_list_ids");
+  const rawLocale = fieldOf(fields, "locale").trim();
 
   const rawUtm = {
     campaign: fieldOf(fields, "utm_campaign"),
@@ -543,6 +544,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       email,
       honeypot,
       keepEmail: keepEmail === "" ? undefined : keepEmail,
+      locale: rawLocale === "" ? undefined : rawLocale,
       remoteIp,
       slug,
       userAgent: request.headers["user-agent"],

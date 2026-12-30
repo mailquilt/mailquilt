@@ -74,6 +74,60 @@ import type {
 
 const CONFIRMATION_ENQUEUE_CHUNK_SIZE = 2000;
 
+const collectLocaleUpdates = (
+  existingContacts: readonly {
+    readonly id: string;
+    readonly locale: string | null;
+    readonly lowerEmail: string;
+  }[],
+  mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
+) => {
+  const updates: { readonly id: string; readonly locale: string }[] = [];
+
+  for (const row of existingContacts) {
+    const entry = mergedByLowerEmail.get(row.lowerEmail);
+
+    if (
+      entry?.locale !== undefined &&
+      entry.locale !== null &&
+      entry.locale !== row.locale
+    ) {
+      updates.push({ id: row.id, locale: entry.locale });
+    }
+  }
+
+  return updates;
+};
+
+const applyContactLocaleUpdates = (
+  db: ContactImportDeps["db"],
+  organization: OrganizationId,
+  updates: readonly { readonly id: string; readonly locale: string }[]
+) =>
+  Effect.gen(function* updateContactLocales() {
+    if (updates.length === 0) {
+      return;
+    }
+
+    const ids = updates.map((item) => item.id);
+    const locales = updates.map((item) => item.locale);
+
+    yield* db
+      .execute(sql`
+        update contacts as c
+        set locale = v.locale,
+            updated_at = now()
+        from unnest(
+          ${sql.param(ids)}::text[],
+          ${sql.param(locales)}::text[]
+        ) as v(id, locale)
+        where c.organization_id = ${organization}
+          and c.id = v.id
+          and c.locale is distinct from v.locale
+      `)
+      .pipe(Effect.orDie);
+  });
+
 export const makeBatchProcessingMethods = ({
   db,
   random,
@@ -93,6 +147,7 @@ export const makeBatchProcessingMethods = ({
           addressVerificationStatus: contacts.addressVerificationStatus,
           addressVerifiedAt: contacts.addressVerifiedAt,
           id: contacts.id,
+          locale: contacts.locale,
           lowerEmail: sql<string>`lower(${contacts.email})`,
           optedOutAt: contacts.optedOutAt,
         })
@@ -118,6 +173,11 @@ export const makeBatchProcessingMethods = ({
         readonly status: string;
         readonly verifiedAt: Date;
       }[] = [];
+
+      const localeUpdates = collectLocaleUpdates(
+        existingContacts,
+        mergedByLowerEmail
+      );
 
       for (const row of existingContacts) {
         const entry = mergedByLowerEmail.get(row.lowerEmail);
@@ -235,6 +295,8 @@ export const makeBatchProcessingMethods = ({
           .pipe(Effect.orDie);
       }
 
+      yield* applyContactLocaleUpdates(db, organization, localeUpdates);
+
       const contactByLowerEmail = new Map<
         string,
         { readonly id: string; optedOut: boolean }
@@ -269,6 +331,8 @@ export const makeBatchProcessingMethods = ({
 
       const insertEmails = toInsert.map((entry) => entry.email);
 
+      const insertLocales = toInsert.map((entry) => entry.locale ?? null);
+
       const insertFlagsJson = toInsert.map((entry) =>
         JSON.stringify(entry.addressFlags)
       );
@@ -289,6 +353,7 @@ export const makeBatchProcessingMethods = ({
             id,
             organization_id,
             email,
+            locale,
             address_flags,
             address_verification_status,
             address_verified_at
@@ -297,16 +362,18 @@ export const makeBatchProcessingMethods = ({
             u.id,
             ${organization},
             u.email,
+            u.locale,
             array(select jsonb_array_elements_text(u.flags_json)),
             u.status,
             u.verified_at
           from unnest(
             ${sql.param(newIds)}::text[],
             ${sql.param(insertEmails)}::text[],
+            ${sql.param(insertLocales)}::text[],
             ${sql.param(insertFlagsJson)}::jsonb[],
             ${sql.param(insertStatuses)}::text[],
             ${sql.param(insertVerifiedAts)}::timestamptz[]
-          ) as u(id, email, flags_json, status, verified_at)
+          ) as u(id, email, locale, flags_json, status, verified_at)
           on conflict do nothing
           returning id, lower(email) as "lowerEmail"
         `)

@@ -19,6 +19,7 @@ import {
   ListNotFound,
   newContactId,
   newSubscriptionId,
+  normalizeRecipientLocale,
   normalizeSegmentTraitKey,
   validateContactFieldValue,
 } from "@repo/domain";
@@ -381,6 +382,30 @@ const resolveTraitMutations = (
   return { toDeleteById, toUpsertById };
 };
 
+const extractLocaleTrait = (traits: Readonly<Record<string, JsonValue>>) => {
+  for (const [rawKey, rawValue] of Object.entries(traits)) {
+    if (rawKey.trim().toLowerCase() !== "locale") {
+      continue;
+    }
+
+    if (rawValue === null) {
+      const value: string | null = null;
+
+      return { kind: "set" as const, value };
+    }
+
+    if (Predicate.isString(rawValue)) {
+      const normalized = normalizeRecipientLocale(rawValue);
+
+      if (normalized !== null) {
+        return { kind: "set", value: normalized };
+      }
+    }
+  }
+
+  return { kind: "unchanged" };
+};
+
 const applyIdentifyTraits = (
   db: EffectPgDatabase,
   organization: OrganizationId,
@@ -396,6 +421,25 @@ const applyIdentifyTraits = (
 
     if (Object.keys(traits).length === 0 && userId === undefined) {
       return changedFields;
+    }
+
+    const localeMutation = extractLocaleTrait(traits);
+
+    if (localeMutation.kind === "set") {
+      yield* db
+        .update(contacts)
+        .set({
+          locale: localeMutation.value,
+          updatedAt: sql`now()`,
+        })
+        .where(
+          and(
+            eq(contacts.organizationId, organization),
+            eq(contacts.id, contactId),
+            sql`${contacts.locale} is distinct from ${localeMutation.value}`
+          )
+        )
+        .pipe(Effect.orDie);
     }
 
     const definedFields = yield* db

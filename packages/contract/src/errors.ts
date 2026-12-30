@@ -24,6 +24,7 @@ import {
   BillingNotConfigured,
   BillingPlanChangeNotAllowed,
   BillingProviderUnavailable,
+  CampaignAbLocaleConflict,
   CampaignAbVariantNotFound,
   CampaignAbWinnerAlreadySelected,
   CampaignAudienceRequired,
@@ -675,6 +676,11 @@ export const CampaignAbWinnerAlreadySelectedError =
 
 /** The requested variant ID is not part of this A/B Campaign. */
 export const CampaignAbVariantNotFoundError = CampaignAbVariantNotFound.pipe(
+  HttpApiSchema.status(400)
+);
+
+/** A Campaign cannot combine an A/B test with multilingual locale variants. */
+export const CampaignAbLocaleConflictError = CampaignAbLocaleConflict.pipe(
   HttpApiSchema.status(400)
 );
 

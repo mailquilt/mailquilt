@@ -6,7 +6,11 @@ import {
   isBlocksDocument,
   loadBlocksDocument,
 } from "@mailquilt/core";
-import type { MailquiltEditor, MailquiltStrings } from "@mailquilt/editor";
+import type {
+  AvailableLocale,
+  MailquiltEditor,
+  MailquiltStrings,
+} from "@mailquilt/editor";
 import {
   CampaignAbTest,
   CampaignHtml,
@@ -15,6 +19,8 @@ import {
   countLockedRegions,
   InvalidTemplateContent,
   isFeedbackCapableConnection,
+  isRtlLocale,
+  RECIPIENT_LOCALE_INFO,
   ListNotFound,
   ProviderConnectionNotFound,
   renderMarkdownEmailHtml,
@@ -32,6 +38,7 @@ import type {
   List,
   Organization,
   ProviderConnection,
+  RecipientLocale,
   Segment,
   SegmentId,
   SendingDomain,
@@ -58,6 +65,12 @@ import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import {
+  LocaleCodeChips,
+  LocaleMultilingualBar,
+  parseRecipientLocaleOption,
+} from "../i18n/locale-ui.tsx";
+import type { LocaleTabEntry } from "../i18n/locale-ui.tsx";
 import {
   CopyIcon,
   DotsThreeIcon,
@@ -98,7 +111,9 @@ import { CampaignStudioCodePane } from "./campaign-studio-code-pane.tsx";
 import { CampaignReviewDrawer } from "./campaign-studio-review-drawer.tsx";
 import { CampaignSettingsDrawer } from "./campaign-studio-settings-drawer.tsx";
 import {
+  addCampaignLocaleVariant,
   buildStudioCampaignPayload,
+  updateCampaignLocaleVariant,
   DEFAULT_CAMPAIGN_HTML,
   DEFAULT_CAMPAIGN_MARKDOWN,
   formatAbHoldoutSummary,
@@ -192,11 +207,17 @@ interface StudioRefused {
 }
 
 const renderInactiveVisualHtml = async (
-  doc: CampaignStudioDraft["document"]
+  doc: CampaignStudioDraft["document"],
+  locale?: RecipientLocale
 ) => {
   const { renderEmail } = await import("@mailquilt/renderer");
 
-  return await renderEmail(doc, { mergeTagSyntax: "liquid" });
+  return await renderEmail(
+    doc,
+    locale === undefined
+      ? { mergeTagSyntax: "liquid" }
+      : { locale, mergeTagSyntax: "liquid" }
+  );
 };
 
 type CampaignAbVariant = NonNullable<Campaign["abTest"]>["variants"][number];
@@ -1488,7 +1509,32 @@ const SubjectAbEnvelopeHeader = ({
   );
 };
 
+const EnvelopeSubjectLabel = ({
+  activeLocale,
+  isDefaultLocale,
+  isMultilingual,
+}: {
+  readonly activeLocale: RecipientLocale | undefined;
+  readonly isDefaultLocale: boolean;
+  readonly isMultilingual: boolean;
+}) => (
+  <div className="flex items-center gap-1.5">
+    <label
+      className="text-sm text-kumo-subtle max-sm:font-medium"
+      htmlFor="campaign-studio-subject"
+    >
+      Subject
+    </label>
+    {isMultilingual && activeLocale !== undefined ? (
+      <LocaleCodeChips isDefault={isDefaultLocale} locale={activeLocale} />
+    ) : null}
+  </div>
+);
+
 const EnvelopeHeader = ({
+  activeLocale,
+  isDefaultLocale = true,
+  isMultilingual = false,
   mergeTags,
   onChangePreheader,
   onChangeSubject,
@@ -1500,6 +1546,9 @@ const EnvelopeHeader = ({
   subjectError,
   subjectInputRef,
 }: {
+  readonly activeLocale?: RecipientLocale | undefined;
+  readonly isDefaultLocale?: boolean | undefined;
+  readonly isMultilingual?: boolean | undefined;
   readonly mergeTags: readonly MergeTagOption[];
   readonly onChangePreheader: (next: string) => void;
   readonly onChangeSubject: (next: string) => void;
@@ -1514,6 +1563,7 @@ const EnvelopeHeader = ({
   const preheaderInputRef = useRef<HTMLInputElement | null>(null);
   const [editingPhonePreheader, setEditingPhonePreheader] = useState(false);
 
+  const isRtl = activeLocale !== undefined && isRtlLocale(activeLocale);
   const hasPreheader = preheader.trim() !== "";
   const showPreheaderRow = preheaderOpen || hasPreheader;
 
@@ -1537,12 +1587,11 @@ const EnvelopeHeader = ({
       <div className="flex flex-col gap-2.5 px-5 py-3 max-sm:px-4">
         <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1.5">
           <div className="flex h-9 w-20 shrink-0 items-center justify-between max-sm:h-auto max-sm:w-full">
-            <label
-              className="text-sm text-kumo-subtle max-sm:font-medium"
-              htmlFor="campaign-studio-subject"
-            >
-              Subject
-            </label>
+            <EnvelopeSubjectLabel
+              activeLocale={activeLocale}
+              isDefaultLocale={isDefaultLocale}
+              isMultilingual={isMultilingual}
+            />
             {showPreheaderRow ? null : (
               <button
                 className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
@@ -1559,6 +1608,7 @@ const EnvelopeHeader = ({
                 aria-invalid={subjectError === undefined ? undefined : true}
                 aria-label="Subject"
                 className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                dir={isRtl ? "rtl" : undefined}
                 id="campaign-studio-subject"
                 onChange={(event) => onChangeSubject(event.target.value)}
                 placeholder="Write a clear subject line"
@@ -1645,6 +1695,7 @@ const EnvelopeHeader = ({
                     }
                     aria-label="Preview text"
                     className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                    dir={isRtl ? "rtl" : undefined}
                     id="campaign-studio-preheader"
                     onChange={(event) => onChangePreheader(event.target.value)}
                     placeholder="Optional inbox preview snippet shown beside the subject"
@@ -2091,6 +2142,8 @@ const LockedRegionsBanner = ({
 
 const StudioBodyPane = ({
   activeDocument,
+  activeLocale,
+  availableLocales,
   activeFormat,
   activeHtml,
   activeMarkdown,
@@ -2110,6 +2163,7 @@ const StudioBodyPane = ({
   onClearError,
   onError,
   onKeepMine,
+  onLocaleChange,
   onMountMeasure,
   onReloadLatest,
   onRetrySave,
@@ -2120,6 +2174,8 @@ const StudioBodyPane = ({
   sendTest,
 }: {
   readonly activeDocument: CampaignStudioDraft["document"];
+  readonly activeLocale: RecipientLocale;
+  readonly availableLocales: readonly AvailableLocale[] | undefined;
   readonly activeFormat: CampaignFormat;
   readonly activeHtml: string;
   readonly activeMarkdown: string;
@@ -2139,6 +2195,7 @@ const StudioBodyPane = ({
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onKeepMine: () => void;
+  readonly onLocaleChange: (locale: string | undefined) => void;
   readonly onMountMeasure: () => void;
   readonly onReloadLatest: () => void;
   readonly onRetrySave: () => void;
@@ -2185,6 +2242,7 @@ const StudioBodyPane = ({
     <div className="flex min-h-0 flex-1 flex-col">
       {activeFormat === "visual" ? (
         <MailquiltEditorHost
+          availableLocales={availableLocales}
           checkRules={TEMPLATE_CHECK_RULES}
           chrome="docked"
           className="mq-editor-host block min-h-[600px] w-full flex-1"
@@ -2193,10 +2251,14 @@ const StudioBodyPane = ({
           imageUploadsEnabled={imageUploadsEnabled}
           instanceLoading={instanceLoading}
           key={editorKey}
+          locale={
+            activeLocale === draft.defaultLocale ? undefined : activeLocale
+          }
           mergeTags={mergeTags}
           onChangeDocument={onChangeDocument}
           onClearError={onClearError}
           onError={onError}
+          onLocaleChange={onLocaleChange}
           onMountMeasure={onMountMeasure}
           onSyncedBlockApplied={onSyncedBlockApplied}
           organization={organization}
@@ -2212,6 +2274,7 @@ const StudioBodyPane = ({
           fromEmail={draft.fromEmail}
           fromName={draft.fromName}
           html={activeHtml}
+          locale={activeLocale}
           markdown={activeMarkdown}
           mergeTags={mergeTags}
           onChangeHtml={onChangeHtml}
@@ -2345,6 +2408,25 @@ const resolveActiveConnectionInfo = (
   };
 };
 
+const applyStudioBodyPatch = (
+  current: CampaignStudioDraft,
+  editingVariantB: boolean,
+  activeLocale: RecipientLocale,
+  patch:
+    | { readonly kind: "html"; readonly value: string }
+    | { readonly kind: "markdown"; readonly value: string }
+) => {
+  if (!editingVariantB && activeLocale !== current.defaultLocale) {
+    return updateCampaignLocaleVariant(
+      current,
+      activeLocale,
+      patch.kind === "html" ? { html: patch.value } : { markdown: patch.value }
+    );
+  }
+
+  return applyActiveVariantPatch(current, editingVariantB, patch);
+};
+
 const applyActiveVariantPatch = (
   current: CampaignStudioDraft,
   editingVariantB: boolean,
@@ -2440,8 +2522,56 @@ const exportVariantBHtmlForSwitch = async ({
   return draft.abVariantBHtml;
 };
 
+const resolveEnvelopePreheaderError = (
+  editingVariantB: boolean,
+  activeLocale: RecipientLocale,
+  defaultLocale: RecipientLocale,
+  validationErrors: ReturnType<typeof validateStudioFields>
+) => {
+  if (editingVariantB) {
+    return validationErrors.abVariantBPreheader;
+  }
+
+  if (activeLocale !== defaultLocale) {
+    return validationErrors.localeVariants?.[activeLocale]?.preheader;
+  }
+
+  return validationErrors.preheader;
+};
+
+const resolveEnvelopeSubjectError = ({
+  activeLocale,
+  defaultLocale,
+  editingVariantB,
+  showSubjectError,
+  validationErrors,
+  visibleSubjectError,
+  visibleVariantBSubjectError,
+}: {
+  readonly activeLocale: RecipientLocale;
+  readonly defaultLocale: RecipientLocale;
+  readonly editingVariantB: boolean;
+  readonly showSubjectError: boolean;
+  readonly validationErrors: ReturnType<typeof validateStudioFields>;
+  readonly visibleSubjectError: string | undefined;
+  readonly visibleVariantBSubjectError: string | undefined;
+}) => {
+  if (editingVariantB) {
+    return visibleVariantBSubjectError;
+  }
+
+  if (activeLocale !== defaultLocale) {
+    return showSubjectError
+      ? validationErrors.localeVariants?.[activeLocale]?.subject
+      : undefined;
+  }
+
+  return visibleSubjectError;
+};
+
 const StudioEnvelopeSection = ({
   activeAbVariant,
+  activeLocale,
   activePreheader,
   activeSubject,
   draft,
@@ -2459,6 +2589,7 @@ const StudioEnvelopeSection = ({
   visibleVariantBSubjectError,
 }: {
   readonly activeAbVariant: "A" | "B";
+  readonly activeLocale: RecipientLocale;
   readonly activePreheader: string;
   readonly activeSubject: string;
   readonly draft: CampaignStudioDraft;
@@ -2525,37 +2656,63 @@ const StudioEnvelopeSection = ({
       />
     ) : (
       <EnvelopeHeader
+        activeLocale={activeLocale}
+        isDefaultLocale={activeLocale === draft.defaultLocale}
+        isMultilingual={draft.localeVariants.length > 0}
         mergeTags={mergeTags}
         onChangePreheader={(next) =>
-          setDraft((current) =>
-            editingVariantB
-              ? { ...current, abVariantBPreheader: next }
-              : { ...current, preheader: next }
-          )
+          setDraft((current) => {
+            if (editingVariantB) {
+              return { ...current, abVariantBPreheader: next };
+            }
+
+            if (activeLocale !== current.defaultLocale) {
+              return updateCampaignLocaleVariant(current, activeLocale, {
+                preheader: next,
+              });
+            }
+
+            return { ...current, preheader: next };
+          })
         }
         onChangeSubject={(next) => {
-          setDraft((current) =>
-            editingVariantB
-              ? { ...current, abVariantBSubject: next }
-              : { ...current, subject: next }
-          );
+          setDraft((current) => {
+            if (editingVariantB) {
+              return { ...current, abVariantBSubject: next };
+            }
+
+            if (activeLocale !== current.defaultLocale) {
+              return updateCampaignLocaleVariant(current, activeLocale, {
+                subject: next,
+              });
+            }
+
+            return { ...current, subject: next };
+          });
 
           if (showSubjectError && next.trim() !== "") {
             setShowSubjectError(false);
           }
         }}
         preheader={activePreheader}
-        preheaderError={
-          editingVariantB
-            ? validationErrors.abVariantBPreheader
-            : validationErrors.preheader
-        }
+        preheaderError={resolveEnvelopePreheaderError(
+          editingVariantB,
+          activeLocale,
+          draft.defaultLocale,
+          validationErrors
+        )}
         preheaderOpen={preheaderOpen}
         setPreheaderOpen={setPreheaderOpen}
         subject={activeSubject}
-        subjectError={
-          editingVariantB ? visibleVariantBSubjectError : visibleSubjectError
-        }
+        subjectError={resolveEnvelopeSubjectError({
+          activeLocale,
+          defaultLocale: draft.defaultLocale,
+          editingVariantB,
+          showSubjectError,
+          validationErrors,
+          visibleSubjectError,
+          visibleVariantBSubjectError,
+        })}
         subjectInputRef={subjectInputRef}
       />
     )}
@@ -2600,6 +2757,7 @@ const CampaignStudioOverlays = ({
   onRefused,
   onResetPendingFormat,
   onSeedVisualHtmlB,
+  onSelectLocale,
   organization,
   pendingFormatSwitch,
   publicPagesOrigin,
@@ -2651,6 +2809,7 @@ const CampaignStudioOverlays = ({
   readonly onRefused: (nextRefusal: SendRefusal) => void;
   readonly onResetPendingFormat: () => void;
   readonly onSeedVisualHtmlB: (html: string) => void;
+  readonly onSelectLocale: (locale: RecipientLocale) => void;
   readonly organization: Organization;
   readonly pendingFormatSwitch: "html" | "markdown" | null;
   readonly publicPagesOrigin: string | null | undefined;
@@ -2683,6 +2842,7 @@ const CampaignStudioOverlays = ({
       onChangeDraft={onChangeDraft}
       onOpenChange={onOpenSettingsChange}
       onSeedVisualHtmlB={onSeedVisualHtmlB}
+      onSelectLocale={onSelectLocale}
       open={settingsOpen}
       organization={organization}
       recipientCount={recipientCount}
@@ -2839,6 +2999,258 @@ const restoreCampaignLockedDraft = (
   return next;
 };
 
+const resolveActiveLocaleStudioView = ({
+  activeFormat,
+  activeHtml,
+  activeLocale,
+  activeMarkdown,
+  activePreheader,
+  activeSubject,
+  contentError,
+  draft,
+  editingVariantB,
+  showSubjectError,
+  validationErrors,
+  visualHtml,
+  visualHtmlB,
+  visualLocaleHtmls,
+}: {
+  readonly activeFormat: CampaignFormat;
+  readonly activeHtml: string;
+  readonly activeLocale: RecipientLocale;
+  readonly activeMarkdown: string;
+  readonly activePreheader: string;
+  readonly activeSubject: string;
+  readonly contentError: string | undefined;
+  readonly draft: CampaignStudioDraft;
+  readonly editingVariantB: boolean;
+  readonly showSubjectError: boolean;
+  readonly validationErrors: ReturnType<typeof validateStudioFields>;
+  readonly visualHtml: string;
+  readonly visualHtmlB: string;
+  readonly visualLocaleHtmls: Readonly<
+    Partial<Record<RecipientLocale, string>>
+  >;
+}) => {
+  const validLocaleSet = new Set<RecipientLocale>([
+    draft.defaultLocale,
+    ...draft.localeVariants.map((variant) => variant.locale),
+  ]);
+
+  const effectiveActiveLocale: RecipientLocale = validLocaleSet.has(
+    activeLocale
+  )
+    ? activeLocale
+    : draft.defaultLocale;
+
+  const activeLocaleVariant =
+    effectiveActiveLocale === draft.defaultLocale
+      ? undefined
+      : draft.localeVariants.find(
+          (variant) => variant.locale === effectiveActiveLocale
+        );
+
+  const useLocaleVariant =
+    !editingVariantB && activeLocaleVariant !== undefined;
+
+  const effectiveSubject = useLocaleVariant
+    ? activeLocaleVariant.subject
+    : activeSubject;
+
+  const effectivePreheader = useLocaleVariant
+    ? activeLocaleVariant.preheader
+    : activePreheader;
+
+  const effectiveVariantHtml = useLocaleVariant
+    ? activeLocaleVariant.html
+    : activeHtml;
+
+  const effectiveVariantMarkdown = useLocaleVariant
+    ? activeLocaleVariant.markdown
+    : activeMarkdown;
+
+  const effectiveContentError = useLocaleVariant
+    ? validationErrors.localeVariants?.[effectiveActiveLocale]?.content
+    : contentError;
+
+  const editorAvailableLocales: readonly AvailableLocale[] | undefined =
+    draft.localeVariants.length > 0
+      ? [
+          draft.defaultLocale,
+          ...draft.localeVariants.map((variant) => variant.locale),
+        ].map((code) => ({
+          code,
+          direction: RECIPIENT_LOCALE_INFO[code].dir,
+          label: RECIPIENT_LOCALE_INFO[code].englishName,
+        }))
+      : undefined;
+
+  const activeVisualHtmlForClip =
+    useLocaleVariant && activeFormat === "visual"
+      ? (visualLocaleHtmls[effectiveActiveLocale] ??
+        (activeLocaleVariant.html || visualHtml))
+      : computeVisualHtmlByVariant(editingVariantB, visualHtml, visualHtmlB);
+
+  const localeTabEntries: readonly LocaleTabEntry[] = [
+    {
+      hasError: showSubjectError && validationErrors.subject !== undefined,
+      isDefault: true,
+      locale: draft.defaultLocale,
+      ready: draft.subject.trim() !== "",
+    },
+    ...draft.localeVariants.map((variant) => ({
+      hasError:
+        showSubjectError &&
+        validationErrors.localeVariants?.[variant.locale] !== undefined,
+      isDefault: false,
+      locale: variant.locale,
+      ready: variant.subject.trim() !== "",
+    })),
+  ];
+
+  return {
+    activeVisualHtmlForClip,
+    editorAvailableLocales,
+    effectiveActiveLocale,
+    effectiveContentError,
+    effectivePreheader,
+    effectiveSubject,
+    effectiveVariantHtml,
+    effectiveVariantMarkdown,
+    localeTabEntries,
+  };
+};
+
+const useVisualLocaleClipHtml = (
+  editorReady: boolean,
+  draft: CampaignStudioDraft,
+  activeLocale: RecipientLocale
+) => {
+  const [visualLocaleHtmls, setVisualLocaleHtmls] = useState<
+    Readonly<Partial<Record<RecipientLocale, string>>>
+  >({});
+
+  useEffect(() => {
+    if (
+      !editorReady ||
+      draft.abEnabled ||
+      draft.format !== "visual" ||
+      activeLocale === draft.defaultLocale ||
+      !draft.localeVariants.some((variant) => variant.locale === activeLocale)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const runRender = async () => {
+      try {
+        const rendered = await renderInactiveVisualHtml(
+          draft.document,
+          activeLocale
+        );
+
+        if (!cancelled) {
+          setVisualLocaleHtmls((current) =>
+            current[activeLocale] === rendered
+              ? current
+              : { ...current, [activeLocale]: rendered }
+          );
+        }
+      } catch {
+        // WARNING: keep prior cached variant HTML when async clip render fails.
+      }
+    };
+
+    void runRender();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeLocale,
+    draft.abEnabled,
+    draft.defaultLocale,
+    draft.document,
+    draft.format,
+    draft.localeVariants,
+    editorReady,
+  ]);
+
+  return visualLocaleHtmls;
+};
+
+const localeAddDisabledReason = (abEnabled: boolean) =>
+  abEnabled ? "Turn off A/B test to add languages." : undefined;
+
+const StudioMultilingualStrip = ({
+  abEnabled,
+  activeLocale,
+  defaultLocale,
+  entries,
+  hasVariants,
+  onAddLocale,
+  onSelectLocale,
+}: {
+  readonly abEnabled: boolean;
+  readonly activeLocale: RecipientLocale;
+  readonly defaultLocale: RecipientLocale;
+  readonly entries: readonly LocaleTabEntry[];
+  readonly hasVariants: boolean;
+  readonly onAddLocale: (locale: RecipientLocale) => void;
+  readonly onSelectLocale: (locale: RecipientLocale) => void;
+}) =>
+  hasVariants ? (
+    <LocaleMultilingualBar
+      activeLocale={activeLocale}
+      addDisabled={abEnabled}
+      addDisabledReason={localeAddDisabledReason(abEnabled)}
+      defaultLocale={defaultLocale}
+      entries={entries}
+      onAddLocale={onAddLocale}
+      onSelectLocale={onSelectLocale}
+    />
+  ) : null;
+
+const resolveStudioNextLocale = (
+  next: string | undefined,
+  fallback: RecipientLocale
+) =>
+  next === undefined
+    ? fallback
+    : (parseRecipientLocaleOption(next) ?? fallback);
+
+const renderVisualLocaleHtmlMap = async (
+  snapshotDraft: CampaignStudioDraft
+) => {
+  if (
+    snapshotDraft.format !== "visual" ||
+    snapshotDraft.localeVariants.length === 0
+  ) {
+    return;
+  }
+
+  const entries = await Promise.all(
+    snapshotDraft.localeVariants.map(async (variant) => {
+      try {
+        const rendered = await renderInactiveVisualHtml(
+          snapshotDraft.document,
+          variant.locale
+        );
+
+        return [variant.locale, rendered] as const;
+      } catch {
+        // WARNING: fall back to stored variant HTML if renderer fails.
+        return [variant.locale, variant.html] as const;
+      }
+    })
+  );
+
+  return Object.fromEntries(entries) satisfies Partial<
+    Record<RecipientLocale, string>
+  >;
+};
+
 /**
  * Writing-first Campaign Studio: native visual email editor (`preset="simple"`),
  * Markdown & HTML split modes, debounced optimistic-concurrency autosave,
@@ -2920,6 +3332,11 @@ export const CampaignStudio = ({
   );
 
   const [activeAbVariant, setActiveAbVariant] = useState<"A" | "B">("A");
+
+  const [activeLocale, setActiveLocale] = useState<RecipientLocale>(
+    initialBuild.draft.defaultLocale
+  );
+
   const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
   const [showSubjectError, setShowSubjectError] = useState(false);
 
@@ -2966,6 +3383,7 @@ export const CampaignStudio = ({
   const visualHtmlRef = useRef<string>(visualHtml);
   const visualHtmlBRef = useRef<string>(visualHtmlB);
   const activeAbVariantRef = useRef<"A" | "B">(activeAbVariant);
+  const activeLocaleRef = useRef<RecipientLocale>(activeLocale);
   const createdNeedsUrlSyncRef = useRef<boolean>(false);
   const mountedRef = useRef<boolean>(true);
   const exportSeqRef = useRef(0);
@@ -2988,6 +3406,11 @@ export const CampaignStudio = ({
   if (shouldResetActiveAbVariant(draft, activeAbVariant)) {
     setActiveAbVariant("A");
   }
+
+  const selectActiveLocale = useCallback((next: RecipientLocale) => {
+    activeLocaleRef.current = next;
+    setActiveLocale(next);
+  }, []);
 
   const updateDraft = useCallback(
     (updater: (current: CampaignStudioDraft) => CampaignStudioDraft) => {
@@ -3041,6 +3464,14 @@ export const CampaignStudio = ({
   useLayoutEffect(() => {
     activeAbVariantRef.current = effectiveActiveAbVariant;
   }, [effectiveActiveAbVariant]);
+
+  useLayoutEffect(() => {
+    const validLocale =
+      activeLocale === draft.defaultLocale ||
+      draft.localeVariants.some((variant) => variant.locale === activeLocale);
+
+    activeLocaleRef.current = validLocale ? activeLocale : draft.defaultLocale;
+  }, [activeLocale, draft.defaultLocale, draft.localeVariants]);
 
   useLayoutEffect(() => {
     savedCampaignRef.current = savedCampaign;
@@ -3148,6 +3579,41 @@ export const CampaignStudio = ({
     ]
   );
 
+  const renderBaseVisualFallback = useCallback(
+    async (
+      targetDoc: CampaignStudioDraft["document"],
+      seq: number,
+      targetVariant: "A" | "B"
+    ) => {
+      try {
+        const renderedBase = await renderInactiveVisualHtml(targetDoc);
+
+        if (renderedBase.trim() !== "") {
+          if (
+            seq === exportSeqRef.current &&
+            resolveEffectiveAbVariant(
+              draftRef.current,
+              activeAbVariantRef.current
+            ) === targetVariant &&
+            draftRef.current.document === targetDoc
+          ) {
+            setVisualHtml(renderedBase);
+            visualHtmlRef.current = renderedBase;
+          }
+
+          return renderedBase;
+        }
+      } catch {
+        // WARNING: fallback to cached base visualHtml if renderer is unavailable.
+      }
+
+      return visualHtmlRef.current.trim() === ""
+        ? "<p></p>"
+        : visualHtmlRef.current;
+    },
+    []
+  );
+
   const exportCurrentVisualHtml = useCallback(async () => {
     const targetVariant = resolveEffectiveAbVariant(
       draftRef.current,
@@ -3166,20 +3632,39 @@ export const CampaignStudio = ({
       return currentRef.current;
     }
 
-    if (editorRef.current !== null) {
-      const seq = exportSeqRef.current + 1;
-      exportSeqRef.current = seq;
+    const seq = exportSeqRef.current + 1;
+    exportSeqRef.current = seq;
 
+    const isNonDefaultLocale =
+      !isEditingB &&
+      (activeLocaleRef.current !== draftRef.current.defaultLocale ||
+        Boolean(editorRef.current?.getLocale?.()));
+
+    if (isNonDefaultLocale) {
+      return await renderBaseVisualFallback(
+        draftRef.current.document,
+        seq,
+        targetVariant
+      );
+    }
+
+    if (editorRef.current !== null) {
       try {
         const exported = await editorRef.current.exportHtml();
 
         if (exported.trim() !== "") {
+          const stillDefaultLocale =
+            isEditingB ||
+            (activeLocaleRef.current === draftRef.current.defaultLocale &&
+              !editorRef.current.getLocale?.());
+
           if (
             seq === exportSeqRef.current &&
             resolveEffectiveAbVariant(
               draftRef.current,
               activeAbVariantRef.current
-            ) === targetVariant
+            ) === targetVariant &&
+            stillDefaultLocale
           ) {
             if (isEditingB) {
               setVisualHtmlB(exported);
@@ -3197,12 +3682,8 @@ export const CampaignStudio = ({
       }
     }
 
-    if (currentRef.current.trim() !== "") {
-      return currentRef.current;
-    }
-
-    return "<p></p>";
-  }, []);
+    return currentRef.current.trim() === "" ? "<p></p>" : currentRef.current;
+  }, [renderBaseVisualFallback]);
 
   const handlePersistError = useCallback(
     (failure: Error) => {
@@ -3273,15 +3754,45 @@ export const CampaignStudio = ({
       activeAbVariantRef.current
     );
 
-    const exportedActiveHtml = await exportCurrentVisualHtml();
+    const isEditingB = exportedVariant === "B";
+
+    const isNonDefaultLocale =
+      !isEditingB &&
+      snapshotDraft.format === "visual" &&
+      (activeLocaleRef.current !== snapshotDraft.defaultLocale ||
+        Boolean(editorRef.current?.getLocale?.()));
+
+    let exportedActiveHtml: string;
+
+    if (isNonDefaultLocale) {
+      try {
+        exportedActiveHtml = await renderInactiveVisualHtml(
+          snapshotDraft.document
+        );
+
+        if (
+          mountedRef.current &&
+          exportedActiveHtml.trim() !== "" &&
+          draftRef.current.document === snapshotDraft.document
+        ) {
+          setVisualHtml(exportedActiveHtml);
+          visualHtmlRef.current = exportedActiveHtml;
+        }
+      } catch {
+        exportedActiveHtml =
+          visualHtmlRef.current.trim() === ""
+            ? "<p></p>"
+            : visualHtmlRef.current;
+      }
+    } else {
+      exportedActiveHtml = await exportCurrentVisualHtml();
+    }
 
     await inactiveRenderRef.current;
 
     if (!mountedRef.current) {
       return null;
     }
-
-    const isEditingB = exportedVariant === "B";
 
     const initialRenderedHtmlA = isEditingB
       ? visualHtmlRef.current
@@ -3308,12 +3819,16 @@ export const CampaignStudio = ({
       return null;
     }
 
+    const renderedVisualLocaleHtmls =
+      await renderVisualLocaleHtmlMap(snapshotDraft);
+
     const built = buildStudioCampaignPayload({
       connections,
       draft: snapshotDraft,
       organization,
       renderedVisualHtml,
       renderedVisualHtmlB,
+      renderedVisualLocaleHtmls,
     });
 
     return { built, snapshotDraft };
@@ -4135,6 +4650,12 @@ export const CampaignStudio = ({
     [applySyncedRenderResult]
   );
 
+  const visualLocaleHtmls = useVisualLocaleClipHtml(
+    editorReady,
+    draft,
+    activeLocale
+  );
+
   if (!editorReady) {
     return (
       <CorruptVisualFallback
@@ -4182,17 +4703,40 @@ export const CampaignStudio = ({
     showSubjectError
   );
 
+  const {
+    activeVisualHtmlForClip,
+    editorAvailableLocales,
+    effectiveActiveLocale,
+    effectiveContentError,
+    effectivePreheader,
+    effectiveSubject,
+    effectiveVariantHtml,
+    effectiveVariantMarkdown,
+    localeTabEntries,
+  } = resolveActiveLocaleStudioView({
+    activeFormat,
+    activeHtml,
+    activeLocale,
+    activeMarkdown,
+    activePreheader,
+    activeSubject,
+    contentError,
+    draft,
+    editingVariantB,
+    showSubjectError,
+    validationErrors,
+    visualHtml,
+    visualHtmlB,
+    visualLocaleHtmls,
+  });
+
   const hasExistingContent = hasDraftBodyContent(draft, editingVariantB);
 
   const effectiveHtml = computeEffectiveHtml({
     activeFormat,
-    activeHtml,
-    activeMarkdown,
-    activeVisualHtml: computeVisualHtmlByVariant(
-      editingVariantB,
-      visualHtml,
-      visualHtmlB
-    ),
+    activeHtml: effectiveVariantHtml,
+    activeMarkdown: effectiveVariantMarkdown,
+    activeVisualHtml: activeVisualHtmlForClip,
     organization,
   });
 
@@ -4343,7 +4887,7 @@ export const CampaignStudio = ({
         }}
         onStartFromTemplate={() => templatePickerDialog.setOpen(true)}
         organization={organization}
-        preheader={activePreheader}
+        preheader={effectivePreheader}
         publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
         reviewButtonRef={reviewButtonRef}
         saveState={saveState}
@@ -4351,6 +4895,19 @@ export const CampaignStudio = ({
         settingsButtonRef={settingsButtonRef}
         trackClicks={draft.trackClicks}
         trackOpens={draft.trackOpens}
+      />
+
+      <StudioMultilingualStrip
+        abEnabled={draft.abEnabled}
+        activeLocale={effectiveActiveLocale}
+        defaultLocale={draft.defaultLocale}
+        entries={localeTabEntries}
+        hasVariants={draft.localeVariants.length > 0}
+        onAddLocale={(locale) => {
+          updateDraft((current) => addCampaignLocaleVariant(current, locale));
+          selectActiveLocale(locale);
+        }}
+        onSelectLocale={selectActiveLocale}
       />
 
       <LockedRegionsBanner
@@ -4361,8 +4918,9 @@ export const CampaignStudio = ({
 
       <StudioEnvelopeSection
         activeAbVariant={effectiveActiveAbVariant}
-        activePreheader={activePreheader}
-        activeSubject={activeSubject}
+        activeLocale={effectiveActiveLocale}
+        activePreheader={effectivePreheader}
+        activeSubject={effectiveSubject}
         draft={draft}
         editingVariantB={editingVariantB}
         mergeTags={mergeTags}
@@ -4383,11 +4941,13 @@ export const CampaignStudio = ({
       <StudioBodyPane
         activeDocument={activeDocument}
         activeFormat={activeFormat}
-        activeHtml={activeHtml}
-        activeMarkdown={activeMarkdown}
-        activePreheader={activePreheader}
-        activeSubject={activeSubject}
-        contentError={contentError}
+        activeHtml={effectiveVariantHtml}
+        activeLocale={effectiveActiveLocale}
+        activeMarkdown={effectiveVariantMarkdown}
+        activePreheader={effectivePreheader}
+        activeSubject={effectiveSubject}
+        availableLocales={editorAvailableLocales}
+        contentError={effectiveContentError}
         draft={draft}
         editorKey={editorKey}
         editorRef={editorRef}
@@ -4406,18 +4966,22 @@ export const CampaignStudio = ({
         }}
         onChangeHtml={(next) =>
           updateDraft((current) =>
-            applyActiveVariantPatch(current, editingVariantB, {
-              kind: "html",
-              value: next,
-            })
+            applyStudioBodyPatch(
+              current,
+              editingVariantB,
+              effectiveActiveLocale,
+              { kind: "html", value: next }
+            )
           )
         }
         onChangeMarkdown={(next) =>
           updateDraft((current) =>
-            applyActiveVariantPatch(current, editingVariantB, {
-              kind: "markdown",
-              value: next,
-            })
+            applyStudioBodyPatch(
+              current,
+              editingVariantB,
+              effectiveActiveLocale,
+              { kind: "markdown", value: next }
+            )
           )
         }
         onClearError={() => {
@@ -4431,6 +4995,11 @@ export const CampaignStudio = ({
         onKeepMine={() => {
           void handleKeepMyDraft();
         }}
+        onLocaleChange={(next) =>
+          selectActiveLocale(
+            resolveStudioNextLocale(next, draftRef.current.defaultLocale)
+          )
+        }
         onMountMeasure={() => {
           void exportCurrentVisualHtml();
         }}
@@ -4477,6 +5046,7 @@ export const CampaignStudio = ({
           visualHtmlBRef.current = html;
           setVisualHtmlB(html);
         }}
+        onSelectLocale={selectActiveLocale}
         organization={organization}
         pendingFormatSwitch={pendingFormatSwitch}
         publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}

@@ -75,6 +75,7 @@ const ADA = {
   ],
   suppression: null,
   tags: [],
+  locale: null,
 };
 
 const contactsPage = (contacts: readonly object[] = [ADA]) => ({

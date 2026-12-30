@@ -76,6 +76,11 @@ import {
   streamPlatformUpload,
 } from "./upload-stream.ts";
 
+const isOutOfRangeOptionalColumn = (
+  column: number | null | undefined,
+  headerCount: number
+) => column !== null && column !== undefined && column >= headerCount;
+
 export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
   const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
@@ -962,12 +967,24 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
               attributesColumn: mappingInput.attributesColumn ?? null,
               emailColumn: mappingInput.emailColumn,
               fields: mappingInput.fields,
+              localeColumn: mappingInput.localeColumn ?? null,
               tagsColumn: mappingInput.tagsColumn ?? null,
             };
 
             if (normalizedMapping.emailColumn >= headers.length) {
               return yield* new InvalidContactImportMapping({
                 detail: `Email column index ${normalizedMapping.emailColumn} is out of range for ${headers.length} CSV columns.`,
+              });
+            }
+
+            if (
+              isOutOfRangeOptionalColumn(
+                normalizedMapping.localeColumn,
+                headers.length
+              )
+            ) {
+              return yield* new InvalidContactImportMapping({
+                detail: `Locale column index ${normalizedMapping.localeColumn} is out of range for ${headers.length} CSV columns.`,
               });
             }
 

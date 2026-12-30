@@ -78,6 +78,7 @@ const ADA_CONTACT = {
   ],
   suppression: null,
   tags: [{ id: WHOLESALE_TAG.id, name: WHOLESALE_TAG.name }],
+  locale: null,
 };
 
 const SAVED_SEGMENT = {

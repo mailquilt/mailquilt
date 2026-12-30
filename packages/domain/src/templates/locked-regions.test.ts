@@ -377,4 +377,103 @@ describe("locked brand regions validator", () => {
       hasSyncedName: false,
     });
   });
+
+  it("blocks non-admin mutations to content-locked blocks inside document.translations and restores them while keeping unlocked translations", () => {
+    const stored: TemplateDocumentValue = {
+      kind: "blocks",
+      rows: [
+        {
+          columns: [
+            {
+              blocks: [
+                {
+                  id: "blk-locked",
+                  props: { content: "Brand header" },
+                  type: "heading",
+                },
+              ],
+              id: "col-1",
+              props: {},
+              width: 100,
+            },
+          ],
+          id: "row-header",
+          props: { lock: { content: true, design: true } },
+        },
+        {
+          columns: [
+            {
+              blocks: [
+                {
+                  id: "blk-body",
+                  props: { content: "Body copy" },
+                  type: "text",
+                },
+              ],
+              id: "col-2",
+              props: {},
+              width: 100,
+            },
+          ],
+          id: "row-body",
+          props: {},
+        },
+      ],
+      settings: { backgroundColor: "#ffffff", width: 600 },
+      translations: {
+        de: {
+          blocks: {
+            "blk-body": { label: "Alt" },
+            "blk-locked": { label: "Marken-Kopfzeile" },
+          },
+        },
+      },
+      version: 7,
+    };
+
+    const allowedEdit: TemplateDocumentValue = {
+      ...stored,
+      translations: {
+        de: {
+          blocks: {
+            "blk-body": { label: "Neu" },
+            "blk-locked": { label: "Marken-Kopfzeile" },
+          },
+        },
+      },
+    };
+
+    expect(validateLockedRegions(stored, allowedEdit).ok).toBeTruthy();
+
+    const tamperedTranslation: TemplateDocumentValue = {
+      ...stored,
+      translations: {
+        de: {
+          blocks: {
+            "blk-body": { label: "Neu" },
+            "blk-locked": { label: "Manipuliert" },
+          },
+        },
+      },
+    };
+
+    const rejected = validateLockedRegions(stored, tamperedTranslation);
+
+    expect(rejected.ok).toBeFalsy();
+
+    const restored = restoreLockedRegions(stored, tamperedTranslation);
+    const serializedRestored = JSON.stringify(restored);
+
+    expect({
+      containsRestoredLocked: serializedRestored.includes("Marken-Kopfzeile"),
+      containsTampered: serializedRestored.includes("Manipuliert"),
+      containsUnlockedEdit: serializedRestored.includes('"label":"Neu"'),
+      valid: validateLockedRegions(stored, restored).ok,
+    }).toStrictEqual({
+      containsRestoredLocked: true,
+      containsTampered: false,
+      containsUnlockedEdit: true,
+      valid: true,
+    });
+  });
 });

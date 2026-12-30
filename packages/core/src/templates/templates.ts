@@ -1,7 +1,11 @@
 import { loadBlocksDocument } from "@mailquilt/core";
 import type {
+  BrandKit,
+  CampaignLocaleVariantInputValue,
+  TemplateLocaleVariantInputValue,
   CampaignFromTemplateDraft,
   PublishTemplateRequest,
+  RecipientLocale,
   RollbackTemplateVersionRequest,
   Template,
   TemplateDocumentValue,
@@ -17,16 +21,23 @@ import type {
   TemplateVersionId,
   TemplateVersionNotFound,
   TemplateVersionPage,
+  CampaignDraft,
 } from "@repo/domain";
 import {
+  CampaignHtml,
   campaignHtmlBytes,
+  CampaignPreheader,
   CampaignSubject,
   countLockedRegions,
+  DEFAULT_RECIPIENT_LOCALE,
+  hasValidLocaleVariantKeys,
   importTemplateSource,
   InvalidTemplateContent,
   LockedRegionModificationNotAllowed,
   MAX_CAMPAIGN_HTML_BYTES,
+  MAX_LOCALE_VARIANTS,
   MAX_TEMPLATE_CONTENT_BYTES,
+  TemplateLocaleVariant,
   MAX_TEMPLATE_TEXT_BYTES,
   normalizeTemplateVariables,
   renderMarkdownEmailHtml,
@@ -65,6 +76,7 @@ export interface TemplateVersionFilter {
 
 /** Validated, normalized Template content ready to persist. */
 export interface NormalizedTemplateInput {
+  readonly defaultLocale: RecipientLocale;
   readonly name: string;
   readonly subject: string | null;
   readonly format: TemplateFormat;
@@ -73,6 +85,7 @@ export interface NormalizedTemplateInput {
   readonly markdown: string | null;
   readonly html: string;
   readonly text: string;
+  readonly localeVariants: readonly TemplateLocaleVariant[];
   readonly requiredVariables: readonly TemplateVariableValue[];
 }
 
@@ -196,6 +209,10 @@ const decodeTemplateSubject = Schema.decodeUnknownOption(
   Schema.NullOr(CampaignSubject)
 );
 
+const decodeTemplatePreheader = Schema.decodeUnknownOption(
+  Schema.NullOr(CampaignPreheader)
+);
+
 const loadOptionalBrandKit = Effect.gen(function* readOptionalBrandKit() {
   const organizations = yield* Effect.serviceOption(Organizations);
 
@@ -273,6 +290,136 @@ const resolveTemplateSourceFields = (
     return { document, html, markdown, mjml };
   });
 
+const validateTemplateVariantBody = (
+  locale: RecipientLocale,
+  html: string,
+  rawText: string | null | undefined
+) =>
+  Effect.gen(function* checkVariantBody() {
+    if (html === "") {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${locale}" rendered email HTML cannot be empty.`,
+      });
+    }
+
+    if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${locale}" rendered email HTML must stay under 256 KB.`,
+      });
+    }
+
+    const text =
+      rawText !== undefined && rawText !== null && rawText.trim() !== ""
+        ? rawText
+        : plainTextOf(html);
+
+    if (campaignHtmlBytes(text) > MAX_TEMPLATE_TEXT_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${locale}" plain text must stay under 256 KB.`,
+      });
+    }
+
+    return { html, text };
+  });
+
+const normalizeOneTemplateVariant = (
+  draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type,
+  variant: TemplateLocaleVariantInputValue,
+  brand: {
+    readonly brandKit: BrandKit | null;
+    readonly name: string | null;
+  } | null
+) =>
+  Effect.gen(function* normalizeOneVariant() {
+    const subjectOption = decodeTemplateSubject(variant.subject ?? null);
+
+    if (Option.isNone(subjectOption)) {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${variant.locale}" subject must be 1 to 200 characters without NUL bytes.`,
+      });
+    }
+
+    const preheaderOption = decodeTemplatePreheader(variant.preheader ?? null);
+
+    if (Option.isNone(preheaderOption)) {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${variant.locale}" preview text must be a single line of at most 200 characters.`,
+      });
+    }
+
+    let html = variant.html ?? "";
+    let markdown: string | null = null;
+    let mjml: string | null = null;
+
+    if (draft.format === "markdown") {
+      if (variant.markdown === undefined || variant.markdown === null) {
+        return yield* new InvalidTemplateContent({
+          detail: `Locale "${variant.locale}" requires Markdown source.`,
+        });
+      }
+
+      ({ markdown } = variant);
+      html = renderMarkdownEmailHtml(variant.markdown, {
+        brandKit: brand?.brandKit ?? null,
+        organizationName: brand?.name ?? null,
+      });
+    } else if (draft.format === "mjml") {
+      if (variant.mjml === undefined || variant.mjml === null) {
+        return yield* new InvalidTemplateContent({
+          detail: `Locale "${variant.locale}" requires MJML source.`,
+        });
+      }
+
+      ({ mjml } = variant);
+    }
+
+    const checkedBody = yield* validateTemplateVariantBody(
+      variant.locale,
+      html,
+      variant.text
+    );
+
+    return new TemplateLocaleVariant({
+      html: CampaignHtml.make(checkedBody.html),
+      locale: variant.locale,
+      markdown,
+      mjml,
+      preheader: preheaderOption.value,
+      subject: subjectOption.value,
+      text: checkedBody.text,
+    });
+  });
+
+const normalizeTemplateLocaleVariants = (
+  draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type,
+  defaultLocale: RecipientLocale
+) =>
+  Effect.gen(function* normalizeVariants() {
+    const rawVariants = draft.localeVariants;
+    const normalized: TemplateLocaleVariant[] = [];
+
+    if (rawVariants === undefined || rawVariants.length === 0) {
+      return normalized;
+    }
+
+    if (!hasValidLocaleVariantKeys(defaultLocale, rawVariants)) {
+      return yield* new InvalidTemplateContent({
+        detail: `Include at most ${MAX_LOCALE_VARIANTS} unique non-default locale variants.`,
+      });
+    }
+
+    const brand =
+      draft.format === "markdown" ? yield* loadOptionalBrandKit : null;
+
+    for (const variant of rawVariants) {
+      normalized.push(
+        yield* normalizeOneTemplateVariant(draft, variant, brand)
+      );
+    }
+
+    return normalized;
+  });
+
 const normalizeTemplateDraft = (
   draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type
 ) =>
@@ -319,10 +466,19 @@ const normalizeTemplateDraft = (
         ? providedText
         : plainTextOf(html);
 
+    const defaultLocale = draft.defaultLocale ?? DEFAULT_RECIPIENT_LOCALE;
+
+    const localeVariants = yield* normalizeTemplateLocaleVariants(
+      draft,
+      defaultLocale
+    );
+
     const normalized = {
+      defaultLocale,
       document,
       format: draft.format,
       html,
+      localeVariants,
       markdown,
       mjml,
       name: validatedName.value,
@@ -439,9 +595,25 @@ export const updateTemplate = (
           includeText: true,
         });
 
+        const renderedVariants: TemplateLocaleVariant[] = [];
+
+        for (const variant of input.localeVariants) {
+          const variantRendered = yield* renderVisualDocument(input.document, {
+            includeText: true,
+            locale: variant.locale,
+          });
+
+          renderedVariants.push({
+            ...variant,
+            html: variantRendered.html,
+            text: variantRendered.text,
+          });
+        }
+
         input = {
           ...input,
           html: rendered.html,
+          localeVariants: renderedVariants,
           text: rendered.text,
         };
       }
@@ -638,38 +810,67 @@ export const createCampaignFromTemplate = (
       });
     }
 
+    const campaignLocaleVariants =
+      template.localeVariants.length === 0
+        ? undefined
+        : template.localeVariants.map((variant) => {
+            const mapped: CampaignLocaleVariantInputValue = {
+              html: variant.html,
+              locale: variant.locale,
+              preheader: variant.preheader,
+              subject: variant.subject ?? subject,
+            };
+
+            if (template.format === "markdown") {
+              return { ...mapped, markdown: variant.markdown };
+            }
+
+            return mapped;
+          });
+
+    let nextCampaignDraft: typeof CampaignDraft.Type;
+
     if (template.format === "visual" && template.document !== null) {
-      return yield* createCampaignWithOrigin(
-        {
-          ...draft,
-          document: template.document,
-          format: "visual",
-          html: template.html,
-          markdown: null,
-          subject,
-        },
-        { fromTemplate: true, templateFormat: template.format }
-      );
+      nextCampaignDraft = {
+        ...draft,
+        defaultLocale: template.defaultLocale,
+        document: template.document,
+        format: "visual",
+        html: template.html,
+        markdown: null,
+        subject,
+      };
+    } else if (template.format === "markdown" && template.markdown !== null) {
+      nextCampaignDraft = {
+        ...draft,
+        defaultLocale: template.defaultLocale,
+        document: null,
+        format: "markdown",
+        html: template.html,
+        markdown: template.markdown,
+        subject,
+      };
+    } else {
+      nextCampaignDraft = {
+        ...draft,
+        defaultLocale: template.defaultLocale,
+        document: null,
+        format: "html",
+        html: template.html,
+        markdown: null,
+        subject,
+      };
     }
 
-    return yield* createCampaignWithOrigin(
-      template.format === "markdown" && template.markdown !== null
-        ? {
-            ...draft,
-            document: null,
-            format: "markdown",
-            html: template.html,
-            markdown: template.markdown,
-            subject,
-          }
-        : {
-            ...draft,
-            document: null,
-            format: "html",
-            html: template.html,
-            markdown: null,
-            subject,
-          },
-      { fromTemplate: true, templateFormat: template.format }
-    );
+    if (campaignLocaleVariants !== undefined) {
+      nextCampaignDraft = {
+        ...nextCampaignDraft,
+        localeVariants: campaignLocaleVariants,
+      };
+    }
+
+    return yield* createCampaignWithOrigin(nextCampaignDraft, {
+      fromTemplate: true,
+      templateFormat: template.format,
+    });
   });

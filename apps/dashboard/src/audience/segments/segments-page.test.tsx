@@ -101,6 +101,8 @@ const SENT_CAMPAIGN = {
   warmupDaySentCount: 0,
   warmupNextSliceAt: null,
   warmupRamp: null,
+  defaultLocale: "en",
+  localeVariants: [],
 };
 
 const EU_SEGMENT = {

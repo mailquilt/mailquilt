@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Option, Schema } from "effect";
 
+import { CampaignDraft } from "../campaigns/campaign-content.ts";
 import {
   normalizeLegalFooter,
   withDocumentLocaleHtml,
@@ -15,17 +16,24 @@ import {
   DEFAULT_CONFIRMATION_SUBJECT,
   resolveConfirmationEmailCopy,
 } from "../lists/confirmation-email.ts";
+import { SegmentDefinitionSchema } from "../segments/segment.ts";
 import { RECIPIENT_CONFIRMATION_EMAIL_COPY } from "./confirmation-email-copy.ts";
 import { RECIPIENT_EMAIL_FOOTER_COPY } from "./email-footer-copy.ts";
+import {
+  hasValidLocaleVariantKeys,
+  MAX_LOCALE_VARIANTS,
+} from "./locale-variants.ts";
 import {
   GERMAN_IMPRESSUM_TEMPLATE,
   isRtlLocale,
   LegalFooter,
   MAX_LEGAL_FOOTER_LENGTH,
+  normalizeRecipientLocale,
   RECIPIENT_LOCALE_CATALOG,
   RECIPIENT_LOCALE_INFO,
   RECIPIENT_LOCALES,
   resolveRecipientLocale,
+  resolveRecipientLocaleVariant,
   textDirectionOf,
 } from "./recipient-locales.ts";
 
@@ -254,5 +262,105 @@ describe("recipient locales catalog and email copy", () => {
       'href="https://mail.example/unsubscribe?token=a$&amp;b"'
     );
     assert.notInclude(footerHtml, "{unsubscribe}");
+  });
+
+  it("normalizes BCP-47 locales and resolves exact, prefix, and fallback campaign variants", () => {
+    assert.strictEqual(normalizeRecipientLocale("FR_ca"), "fr-CA");
+    assert.strictEqual(normalizeRecipientLocale("  de  "), "de");
+    assert.strictEqual(normalizeRecipientLocale("zh-tw"), "zh-TW");
+    assert.isNull(normalizeRecipientLocale("xx-ZZ"));
+    assert.isNull(normalizeRecipientLocale(""));
+
+    const available = ["de", "fr", "ar"] as const;
+
+    assert.deepStrictEqual(
+      resolveRecipientLocaleVariant("de", "en", available),
+      { locale: "de", matchKind: "exact" }
+    );
+    assert.deepStrictEqual(
+      resolveRecipientLocaleVariant("FR_CA", "en", available),
+      { locale: "fr", matchKind: "prefix" }
+    );
+    assert.deepStrictEqual(
+      resolveRecipientLocaleVariant("ar-AE", "en", available),
+      { locale: "ar", matchKind: "prefix" }
+    );
+    assert.deepStrictEqual(
+      resolveRecipientLocaleVariant("en", "en", available),
+      { locale: "en", matchKind: "exact" }
+    );
+    assert.deepStrictEqual(
+      resolveRecipientLocaleVariant("en-GB", "en", available),
+      { locale: "en", matchKind: "prefix" }
+    );
+    assert.deepStrictEqual(
+      resolveRecipientLocaleVariant("ja", "en", available),
+      { locale: "en", matchKind: "fallback" }
+    );
+    assert.deepStrictEqual(
+      resolveRecipientLocaleVariant(null, "en", available),
+      { locale: "en", matchKind: "fallback" }
+    );
+  });
+
+  it("enforces locale variant limits, A/B mutual exclusion, and Segment locale predicates", () => {
+    const twenty = RECIPIENT_LOCALES.slice(1, 1 + MAX_LOCALE_VARIANTS).map(
+      (locale) => ({ locale })
+    );
+
+    const twentyOne = RECIPIENT_LOCALES.slice(1, 2 + MAX_LOCALE_VARIANTS).map(
+      (locale) => ({ locale })
+    );
+
+    assert.isTrue(hasValidLocaleVariantKeys("en", twenty));
+    assert.isFalse(hasValidLocaleVariantKeys("en", twentyOne));
+    assert.isFalse(hasValidLocaleVariantKeys("en", [{ locale: "en" }]));
+    assert.isFalse(
+      hasValidLocaleVariantKeys("en", [{ locale: "de" }, { locale: "de" }])
+    );
+
+    const decodeCampaignDraft = Schema.decodeUnknownOption(CampaignDraft);
+
+    assert.isTrue(
+      Option.isNone(
+        decodeCampaignDraft({
+          abTest: {
+            axis: "subject_preheader",
+            variants: [
+              { id: "A", subject: "Subject A" },
+              { id: "B", subject: "Subject B" },
+            ],
+          },
+          defaultLocale: "en",
+          html: "<p>Hello</p>",
+          localeVariants: [
+            { html: "<p>Hallo</p>", locale: "de", subject: "Hallo" },
+          ],
+          providerConnectionId: null,
+          subject: "Subject A",
+          trackClicks: true,
+        })
+      )
+    );
+
+    const decodeSegment = Schema.decodeUnknownOption(SegmentDefinitionSchema);
+
+    assert.isTrue(
+      Option.isSome(
+        decodeSegment({
+          match: "any",
+          rules: [
+            {
+              kind: "locale",
+              operator: "is_one_of",
+              values: ["de", "fr", "ar"],
+            },
+            { kind: "locale", operator: "starts_with", value: "fr" },
+            { kind: "locale", operator: "equals", value: "fr-CA" },
+            { kind: "locale", operator: "is_unset" },
+          ],
+        })
+      )
+    );
   });
 });

@@ -148,6 +148,8 @@ const makeAbCampaign = () =>
       ],
       winningMetric: "verified_human_ctr",
     },
+    defaultLocale: "en",
+    localeVariants: [],
     archiveSlug: null,
     archivedAt: null,
     createdAt: NOW,

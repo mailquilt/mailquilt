@@ -53,6 +53,8 @@ const ONE_TEMPLATE_PAGE = {
       revision: 1,
       subject: "Issue 42",
       updatedAt: "2026-12-04T12:00:00.000Z",
+      defaultLocale: "en",
+      locales: ["en"],
     },
   ],
   total: 1,
@@ -245,6 +247,9 @@ describe("TemplatesPage starter browser", () => {
             subject: "Confirm your email address for Acme Newsletter",
             text: "Saved",
             updatedAt: "2026-12-05T10:00:00.000Z",
+            defaultLocale: "en",
+            locales: ["en"],
+            localeVariants: [],
           },
           { status: 201 }
         );

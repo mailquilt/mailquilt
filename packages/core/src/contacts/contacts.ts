@@ -18,6 +18,7 @@ import type {
   JsonValue,
   ListId,
   ListNotFound,
+  RecipientLocale,
   SubscriptionStatus,
   TagId,
   TagNotFound,
@@ -97,6 +98,7 @@ export interface ContactChanges {
   readonly addressFlags?: readonly AddressFlag[] | undefined;
   readonly email?: string | undefined;
   readonly fields?: ContactFieldsPatch | undefined;
+  readonly locale?: RecipientLocale | null | undefined;
 }
 
 /** A pending Subscription created with a new Contact, needing a confirmation email. */
@@ -162,7 +164,8 @@ export class Contacts extends Context.Service<
       onPending: (
         pending: readonly PendingSubscription[]
       ) => Effect.Effect<void>,
-      source?: MembershipActor
+      source?: MembershipActor,
+      locale?: RecipientLocale | null
     ) => Effect.Effect<
       Contact,
       ContactAlreadyExists | ListNotFound | InvalidContactFieldValue,
@@ -334,7 +337,10 @@ export const createContact = (
   email: string,
   lists: readonly ListId[],
   fields: ContactFieldsPatch = {},
-  options?: { readonly testContact?: boolean | undefined }
+  options?: {
+    readonly locale?: RecipientLocale | null | undefined;
+    readonly testContact?: boolean | undefined;
+  }
 ) =>
   Effect.gen(function* createOrganizationContact() {
     const contacts = yield* Contacts;
@@ -374,7 +380,8 @@ export const createContact = (
 
           yield* queue.enqueue(jobs);
         }),
-      source
+      source,
+      options?.locale ?? null
     );
 
     for (const subscription of created.subscriptions) {

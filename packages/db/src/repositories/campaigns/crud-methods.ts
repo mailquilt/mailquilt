@@ -28,6 +28,8 @@ import {
   CampaignAbVariantSummary,
   CampaignAudienceRequired,
   CampaignDeliveryIssuePage,
+  CampaignLocaleVariantContent,
+  CampaignLocaleVariantSummary,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
@@ -35,6 +37,7 @@ import {
   CampaignPage,
   CampaignReport,
   CampaignRevisionConflict,
+  DEFAULT_RECIPIENT_LOCALE,
   deriveAbTestPhase,
   deriveCampaignArchiveSlug,
   duplicateCampaignSubject,
@@ -104,6 +107,8 @@ import {
   decodeWarmupRampJson,
   encodeAbTestSummaryJson,
   encodeAbVariantContentJson,
+  encodeLocaleVariantContentJson,
+  encodeLocaleVariantsSummaryJson,
   encodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsConfig,
@@ -814,6 +819,19 @@ const resumePlanFor = (
   };
 };
 
+const localeColumnsForDraft = (
+  hasAbTest: boolean,
+  localeEncoded: {
+    readonly localeVariantContentJson: Schema.Json | null;
+    readonly localeVariantsJson: Schema.Json | null;
+  }
+) => ({
+  localeVariantContentJson: hasAbTest
+    ? null
+    : localeEncoded.localeVariantContentJson,
+  localeVariantsJson: hasAbTest ? null : localeEncoded.localeVariantsJson,
+});
+
 const draftColumns = (
   draft: typeof CampaignDraft.Type,
   feedbackCapable: boolean,
@@ -821,6 +839,10 @@ const draftColumns = (
   abEncoded: {
     readonly abTestJson: Schema.Json | null;
     readonly abVariantContentJson: Schema.Json | null;
+  },
+  localeEncoded: {
+    readonly localeVariantContentJson: Schema.Json | null;
+    readonly localeVariantsJson: Schema.Json | null;
   }
 ) => {
   const from = draft.from ?? null;
@@ -829,11 +851,13 @@ const draftColumns = (
   return {
     abTestJson: abEncoded.abTestJson,
     abVariantContentJson: abEncoded.abVariantContentJson,
+    defaultLocale: draft.defaultLocale ?? DEFAULT_RECIPIENT_LOCALE,
     document: draft.format === "visual" ? (draft.document ?? null) : null,
     format: draft.format ?? "html",
     fromEmail: from === null ? null : from.email,
     fromName: from === null ? null : normalizeSenderName(from.name),
     html: draft.html ?? "",
+    ...localeColumnsForDraft(hasAbTest, localeEncoded),
     markdown: draft.format === "markdown" ? (draft.markdown ?? null) : null,
     preheader: draft.preheader ?? null,
     providerConnectionId: draft.providerConnectionId,
@@ -847,6 +871,44 @@ const draftColumns = (
     warmupRampJson: hasAbTest ? null : warmupRampJson,
   };
 };
+
+const encodeDraftLocaleVariants = (draft: typeof CampaignDraft.Type) =>
+  Effect.gen(function* encodeLocaleDraft() {
+    const variants = draft.localeVariants ?? [];
+
+    if (variants.length === 0) {
+      return { localeVariantContentJson: null, localeVariantsJson: null };
+    }
+
+    const summaries = variants.map(
+      (variant) =>
+        new CampaignLocaleVariantSummary({
+          locale: variant.locale,
+          preheader: variant.preheader ?? null,
+          subject: variant.subject,
+        })
+    );
+
+    const contents = variants.map(
+      (variant) =>
+        new CampaignLocaleVariantContent({
+          html: variant.html ?? "",
+          locale: variant.locale,
+          markdown:
+            draft.format === "markdown" ? (variant.markdown ?? null) : null,
+        })
+    );
+
+    const localeVariantsJson = yield* encodeLocaleVariantsSummaryJson(
+      summaries
+    ).pipe(Effect.orDie);
+
+    const localeVariantContentJson = yield* encodeLocaleVariantContentJson(
+      contents
+    ).pipe(Effect.orDie);
+
+    return { localeVariantContentJson, localeVariantsJson };
+  });
 
 const encodeDraftAbTest = (draft: typeof CampaignDraft.Type) =>
   Effect.gen(function* encodeAbDraft() {
@@ -1575,6 +1637,7 @@ export const makeCampaignCrudMethods = (deps: {
 
               const warmupRampJson = yield* encodeDraftWarmupRamp(draft);
               const abEncoded = yield* encodeDraftAbTest(draft);
+              const localeEncoded = yield* encodeDraftLocaleVariants(draft);
 
               yield* db
                 .insert(campaigns)
@@ -1584,7 +1647,8 @@ export const makeCampaignCrudMethods = (deps: {
                     connection !== null &&
                       connectionSupportsFeedback(connection),
                     warmupRampJson,
-                    abEncoded
+                    abEncoded,
+                    localeEncoded
                   ),
                   id,
                   organizationId: organization,
@@ -1749,11 +1813,15 @@ export const makeCampaignCrudMethods = (deps: {
                   .select({
                     abTestJson: campaigns.abTestJson,
                     abVariantContentJson: campaigns.abVariantContentJson,
+                    defaultLocale: campaigns.defaultLocale,
                     document: campaigns.document,
                     format: campaigns.format,
                     fromEmail: campaigns.fromEmail,
                     fromName: campaigns.fromName,
                     html: campaigns.html,
+                    localeVariantContentJson:
+                      campaigns.localeVariantContentJson,
+                    localeVariantsJson: campaigns.localeVariantsJson,
                     markdown: campaigns.markdown,
                     preheader: campaigns.preheader,
                     providerConnectionId: campaigns.providerConnectionId,
@@ -1869,12 +1937,15 @@ export const makeCampaignCrudMethods = (deps: {
                     abWinnerSelectedBy: null,
                     abWinnerVariantId: null,
                     autoPauseOverriddenAt: null,
+                    defaultLocale: source.defaultLocale,
                     document: source.document,
                     format: source.format,
                     fromEmail: source.fromEmail,
                     fromName: source.fromName,
                     html: source.html,
                     id: copyId,
+                    localeVariantContentJson: source.localeVariantContentJson,
+                    localeVariantsJson: source.localeVariantsJson,
                     markdown: source.markdown,
                     optOutOnUnsubscribe: false,
                     organizationId: organization,
@@ -2747,6 +2818,56 @@ export const makeCampaignCrudMethods = (deps: {
           );
       }).pipe(Effect.orDie),
 
+    localeAudienceCounts: (id) =>
+      Effect.gen(function* countAudienceByLocale() {
+        const organization = yield* currentOrganizationId;
+
+        const [exists] = yield* db
+          .select({ id: campaigns.id })
+          .from(campaigns)
+          .where(inOrganization(organization, id))
+          .limit(1)
+          .pipe(Effect.orDie);
+
+        if (exists === undefined) {
+          return yield* new CampaignNotFound();
+        }
+
+        const config = yield* loadCampaignRecipientsConfig(
+          db,
+          organization,
+          id,
+          { applyExclusions: true }
+        );
+
+        if (config.listIds.length === 0 && config.targetSegments.length === 0) {
+          const empty: readonly {
+            readonly count: number;
+            readonly locale: string | null;
+          }[] = [];
+
+          return empty;
+        }
+
+        const result = yield* db
+          .execute<{
+            readonly count: number;
+            readonly locale: string | null;
+          }>(sql`
+            select
+              c.locale as locale,
+              count(*)::int as count
+            from (${config.query}) as r
+            inner join ${contacts} as c
+              on c.organization_id = ${organization}
+             and c.id = r.id
+            group by c.locale
+          `)
+          .pipe(Effect.orDie);
+
+        return result.rows;
+      }),
+
     update: (id, draft, expectedRevision) =>
       db
         .transaction(() =>
@@ -2780,6 +2901,7 @@ export const makeCampaignCrudMethods = (deps: {
 
             const warmupRampJson = yield* encodeDraftWarmupRamp(draft);
             const abEncoded = yield* encodeDraftAbTest(draft);
+            const localeEncoded = yield* encodeDraftLocaleVariants(draft);
 
             const [row] = yield* db
               .update(campaigns)
@@ -2788,7 +2910,8 @@ export const makeCampaignCrudMethods = (deps: {
                   draft,
                   connection !== null && connectionSupportsFeedback(connection),
                   warmupRampJson,
-                  abEncoded
+                  abEncoded,
+                  localeEncoded
                 ),
                 revision: sql`${campaigns.revision} + 1`,
                 updatedAt: sql`now()`,
@@ -2963,6 +3086,7 @@ export const makeCampaignCrudMethods = (deps: {
     | "deliveryIssues"
     | "duplicate"
     | "get"
+    | "localeAudienceCounts"
     | "missSchedule"
     | "overview"
     | "page"

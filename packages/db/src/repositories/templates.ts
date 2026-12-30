@@ -3,8 +3,11 @@ import type { TemplateForTransactionalSend } from "@repo/core";
 import {
   newTemplateId,
   newTemplateVersionId,
+  normalizeRecipientLocale,
+  resolveRecipientLocale,
   Template,
   TemplateIdSchema,
+  TemplateLocaleVariant,
   TemplateNotFound,
   TemplatePage,
   TemplateRevisionConflict,
@@ -19,6 +22,7 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { makeKnownLocaleJsonbArrayCodec } from "../helpers/jsonb-codec.ts";
 import { escapeLikePattern } from "../helpers/like-pattern.ts";
 import {
   newestFirstPage,
@@ -32,6 +36,16 @@ const decodeVersion = Schema.decodeUnknownEffect(TemplateVersion);
 const decodeVersionPage = Schema.decodeUnknownEffect(TemplateVersionPage);
 const decodeRequiredVariables = Schema.decodeUnknownEffect(TemplateVariables);
 
+const templateLocaleVariantsCodec = makeKnownLocaleJsonbArrayCodec(
+  TemplateLocaleVariant
+);
+
+export const encodeTemplateLocaleVariantsJson =
+  templateLocaleVariantsCodec.encode;
+
+export const decodeStoredTemplateLocaleVariantsSync =
+  templateLocaleVariantsCodec.decodeSync;
+
 const searchPredicate = (search: string | undefined) => {
   if (search === undefined) {
     return;
@@ -42,11 +56,47 @@ const searchPredicate = (search: string | undefined) => {
   return sql`(lower(${templates.name}) like lower(${pattern}) escape '\\' or (${templates.subject} is not null and lower(${templates.subject}) like lower(${pattern}) escape '\\'))`;
 };
 
+const decodeLocaleCodesFromRow = (locales: readonly string[] | null) => {
+  if (locales === null || locales.length === 0) {
+    return [];
+  }
+
+  const out: string[] = [];
+
+  for (const code of locales) {
+    const normalized = normalizeRecipientLocale(code);
+
+    if (normalized !== null) {
+      out.push(normalized);
+    }
+  }
+
+  return out;
+};
+
+const templateLocalesSql = sql<string[]>`case
+  when ${templates.localeVariantsJson} is null then array[]::text[]
+  else array(
+    select elem->>'locale'
+    from jsonb_array_elements(${templates.localeVariantsJson}) as elem
+  )
+end`;
+
+const versionLocalesSql = sql<string[]>`case
+  when ${templateVersions.localeVariantsJson} is null then array[]::text[]
+  else array(
+    select elem->>'locale'
+    from jsonb_array_elements(${templateVersions.localeVariantsJson}) as elem
+  )
+end`;
+
 const summaryColumns = {
   createdAt: templates.createdAt,
+  defaultLocale: templates.defaultLocale,
   format: templates.format,
   hasUnpublishedChanges: templates.hasUnpublishedChanges,
   id: templates.id,
+  locales: templateLocalesSql,
   name: templates.name,
   publishedVersionId: templates.publishedVersionId,
   publishedVersionNumber: templates.publishedVersionNumber,
@@ -59,6 +109,7 @@ const templateColumns = {
   ...summaryColumns,
   document: templates.document,
   html: templates.html,
+  localeVariantsJson: templates.localeVariantsJson,
   markdown: templates.markdown,
   mjml: templates.mjml,
   requiredVariables: templates.requiredVariables,
@@ -67,8 +118,10 @@ const templateColumns = {
 
 const versionSummaryColumns = {
   createdAt: templateVersions.createdAt,
+  defaultLocale: templateVersions.defaultLocale,
   format: templateVersions.format,
   id: templateVersions.id,
+  locales: versionLocalesSql,
   note: templateVersions.note,
   requiredVariables: templateVersions.requiredVariables,
   subject: templateVersions.subject,
@@ -80,6 +133,7 @@ const versionColumns = {
   ...versionSummaryColumns,
   document: templateVersions.document,
   html: templateVersions.html,
+  localeVariantsJson: templateVersions.localeVariantsJson,
   markdown: templateVersions.markdown,
   mjml: templateVersions.mjml,
   text: templateVersions.text,
@@ -87,9 +141,11 @@ const versionColumns = {
 
 interface SummaryRow {
   readonly createdAt: Date;
+  readonly defaultLocale: string;
   readonly format: string;
   readonly hasUnpublishedChanges: boolean;
   readonly id: string;
+  readonly locales: readonly string[] | null;
   readonly name: string;
   readonly publishedVersionId: string | null;
   readonly publishedVersionNumber: number | null;
@@ -101,6 +157,7 @@ interface SummaryRow {
 interface TemplateRow extends SummaryRow {
   readonly document: unknown;
   readonly html: string;
+  readonly localeVariantsJson: unknown;
   readonly markdown: string | null;
   readonly mjml: string | null;
   readonly requiredVariables: unknown;
@@ -109,8 +166,10 @@ interface TemplateRow extends SummaryRow {
 
 interface VersionSummaryRow {
   readonly createdAt: Date;
+  readonly defaultLocale: string;
   readonly format: string;
   readonly id: string;
+  readonly locales: readonly string[] | null;
   readonly note: string | null;
   readonly requiredVariables: unknown;
   readonly subject: string | null;
@@ -121,6 +180,7 @@ interface VersionSummaryRow {
 interface VersionRow extends VersionSummaryRow {
   readonly document: unknown;
   readonly html: string;
+  readonly localeVariantsJson: unknown;
   readonly markdown: string | null;
   readonly mjml: string | null;
   readonly text: string;
@@ -128,9 +188,11 @@ interface VersionRow extends VersionSummaryRow {
 
 const toSummary = (row: SummaryRow) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
+  defaultLocale: resolveRecipientLocale(row.defaultLocale),
   format: row.format,
   hasUnpublishedChanges: row.hasUnpublishedChanges,
   id: row.id,
+  locales: decodeLocaleCodesFromRow(row.locales),
   name: row.name,
   publishedVersionId: row.publishedVersionId,
   publishedVersionNumber: row.publishedVersionNumber,
@@ -143,6 +205,10 @@ const toTemplate = (row: TemplateRow) => ({
   ...toSummary(row),
   document: row.document === null ? null : row.document,
   html: row.html,
+  localeVariants:
+    row.localeVariantsJson === null || row.localeVariantsJson === undefined
+      ? []
+      : decodeStoredTemplateLocaleVariantsSync(row.localeVariantsJson),
   markdown: row.markdown,
   mjml: row.mjml,
   requiredVariables: row.requiredVariables,
@@ -151,8 +217,10 @@ const toTemplate = (row: TemplateRow) => ({
 
 const toVersionSummary = (row: VersionSummaryRow) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
+  defaultLocale: resolveRecipientLocale(row.defaultLocale),
   format: row.format,
   id: row.id,
+  locales: decodeLocaleCodesFromRow(row.locales),
   note: row.note,
   requiredVariables: row.requiredVariables,
   subject: row.subject,
@@ -164,6 +232,10 @@ const toVersion = (row: VersionRow) => ({
   ...toVersionSummary(row),
   document: row.document === null ? null : row.document,
   html: row.html,
+  localeVariants:
+    row.localeVariantsJson === null || row.localeVariantsJson === undefined
+      ? []
+      : decodeStoredTemplateLocaleVariantsSync(row.localeVariantsJson),
   markdown: row.markdown,
   mjml: row.mjml,
   text: row.text,
@@ -200,11 +272,16 @@ export const TemplatesLive = Layer.effect(
                 const [inserted] = yield* tx
                   .insert(templates)
                   .values({
+                    defaultLocale: input.defaultLocale,
                     document: input.document,
                     format: input.format,
                     hasUnpublishedChanges: false,
                     html: input.html,
                     id,
+                    localeVariantsJson:
+                      input.localeVariants.length === 0
+                        ? null
+                        : [...input.localeVariants],
                     markdown: input.markdown,
                     mjml: input.mjml,
                     name: input.name,
@@ -496,10 +573,12 @@ export const TemplatesLive = Layer.effect(
                 yield* tx
                   .insert(templateVersions)
                   .values({
+                    defaultLocale: locked.defaultLocale,
                     document: locked.document,
                     format: locked.format,
                     html: locked.html,
                     id: versionId,
+                    localeVariantsJson: locked.localeVariantsJson,
                     markdown: locked.markdown,
                     mjml: locked.mjml,
                     note: options.note,
@@ -649,10 +728,12 @@ export const TemplatesLive = Layer.effect(
                   yield* tx
                     .insert(templateVersions)
                     .values({
+                      defaultLocale: target.defaultLocale,
                       document: target.document,
                       format: target.format,
                       html: target.html,
                       id: newVersionId,
+                      localeVariantsJson: target.localeVariantsJson,
                       markdown: target.markdown,
                       mjml: target.mjml,
                       note: effectiveNote,
@@ -671,10 +752,12 @@ export const TemplatesLive = Layer.effect(
                 }
 
                 const baseValues = {
+                  defaultLocale: target.defaultLocale,
                   document: target.document,
                   format: target.format,
                   hasUnpublishedChanges: nextHasUnpublishedChanges,
                   html: target.html,
+                  localeVariantsJson: target.localeVariantsJson,
                   markdown: target.markdown,
                   mjml: target.mjml,
                   requiredVariables: target.requiredVariables,
@@ -741,10 +824,15 @@ export const TemplatesLive = Layer.effect(
                 const [updated] = yield* tx
                   .update(templates)
                   .set({
+                    defaultLocale: input.defaultLocale,
                     document: input.document,
                     format: input.format,
                     hasUnpublishedChanges: sql`${templates.publishedVersionId} is not null`,
                     html: input.html,
+                    localeVariantsJson:
+                      input.localeVariants.length === 0
+                        ? null
+                        : [...input.localeVariants],
                     markdown: input.markdown,
                     mjml: input.mjml,
                     name: input.name,

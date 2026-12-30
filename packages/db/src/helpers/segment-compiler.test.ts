@@ -249,4 +249,77 @@ describe("compileSegmentDefinition date validation", () => {
       "group by s.contact_id having min(coalesce(s.consented_at, s.created_at))"
     );
   });
+
+  it("compiles locale predicates across equals, list, starts_with, null checks, and any-match unions", () => {
+    const equals = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [{ kind: "locale", operator: "equals", value: "de" }],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(equals.sql, "lower(c.locale) = lower($1)");
+    assert.deepStrictEqual(equals.params, ["de"]);
+
+    const isOneOf = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              kind: "locale",
+              operator: "is_one_of",
+              values: ["fr", "fr-CA", "ar"],
+            },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(isOneOf.sql, "lower(c.locale) = any($1::text[])");
+    assert.deepStrictEqual(isOneOf.params, [["fr", "fr-ca", "ar"]]);
+
+    const startsWith = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [{ kind: "locale", operator: "starts_with", value: "pt" }],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(startsWith.sql, "lower(c.locale) = $1");
+    assert.include(startsWith.sql, "like $2");
+    assert.deepStrictEqual(startsWith.params, ["pt", "pt-%"]);
+
+    const unset = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        { match: "all", rules: [{ kind: "locale", operator: "is_unset" }] },
+        baseContext
+      )
+    );
+
+    assert.include(unset.sql, "c.locale is null");
+
+    const anyUnion = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "any",
+          rules: [
+            { kind: "locale", operator: "is_one_of", values: ["de", "fr"] },
+            { kind: "locale", operator: "starts_with", value: "es" },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(anyUnion.sql, " union ");
+    assert.include(anyUnion.sql, "from contacts c_loc");
+  });
 });

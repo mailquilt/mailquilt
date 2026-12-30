@@ -100,9 +100,11 @@ const createTemplateRow = (
       const repo = yield* Templates;
 
       return yield* repo.create({
+        defaultLocale: "en",
         document: null,
         format: "html",
         html: "<p>Template</p>",
+        localeVariants: [],
         markdown: null,
         mjml: null,
         name,

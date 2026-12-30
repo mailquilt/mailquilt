@@ -719,6 +719,8 @@ export const contacts = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
+    /** Optional Contact preferred BCP-47 locale (e.g. `de`, `fr-CA`, `ar`) used for multilingual Campaign variant selection and Segments. */
+    locale: text("locale"),
     /** Address hygiene and third-party verification flags recorded for this Contact. */
     addressFlags: text("address_flags")
       .array()
@@ -759,6 +761,13 @@ export const contacts = pgTable(
     index("contacts_org_opted_out_at_idx")
       .on(table.organizationId, table.optedOutAt)
       .where(sql`${table.optedOutAt} is not null`),
+    index("contacts_org_locale_idx")
+      .on(table.organizationId, sql`lower(${table.locale})`)
+      .where(sql`${table.locale} is not null`),
+    check(
+      "contacts_locale_check",
+      sql`${table.locale} is null or (${table.locale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.locale}) <= 35)`
+    ),
     check(
       "contacts_address_flags_valid_check",
       sql`${table.addressFlags} <@ array['disposable', 'no_mx', 'role', 'vendor-invalid', 'vendor-catch-all', 'vendor-unknown']::text[]`
@@ -1663,6 +1672,9 @@ export const campaigns = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     subject: text("subject").notNull(),
     preheader: text("preheader"),
+    defaultLocale: text("default_locale").notNull().default("en"),
+    localeVariantsJson: jsonb("locale_variants_json"),
+    localeVariantContentJson: jsonb("locale_variant_content_json"),
     fromName: text("from_name"),
     fromEmail: text("from_email"),
     replyTo: text("reply_to"),
@@ -1837,6 +1849,22 @@ export const campaigns = pgTable(
     check(
       "campaigns_ab_mutual_exclusion_check",
       sql`${table.abTestJson} is null or (not ${table.sampleFirst} and ${table.warmupRampJson} is null)`
+    ),
+    check(
+      "campaigns_default_locale_check",
+      sql`${table.defaultLocale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.defaultLocale}) <= 35`
+    ),
+    check(
+      "campaigns_locale_variants_json_check",
+      sql`${table.localeVariantsJson} is null or jsonb_typeof(${table.localeVariantsJson}) = 'array'`
+    ),
+    check(
+      "campaigns_locale_variant_content_json_check",
+      sql`${table.localeVariantContentJson} is null or (${table.localeVariantsJson} is not null and jsonb_typeof(${table.localeVariantContentJson}) = 'array')`
+    ),
+    check(
+      "campaigns_ab_locale_mutual_exclusion_check",
+      sql`${table.abTestJson} is null or ${table.localeVariantsJson} is null`
     ),
     check(
       "campaigns_ab_counts_check",
@@ -2024,6 +2052,7 @@ export const campaignRecipients = pgTable(
     isSample: boolean("is_sample").notNull().default(false),
     abPhase: text("ab_phase"),
     abVariantId: text("ab_variant_id"),
+    resolvedLocale: text("resolved_locale"),
     status: text("status").notNull().default("queued"),
     providerMessageId: text("provider_message_id"),
     failureReason: text("failure_reason"),
@@ -2100,6 +2129,10 @@ export const campaignRecipients = pgTable(
     check(
       "campaign_recipients_ab_pair_check",
       sql`(${table.abPhase} = 'test' and ${table.abVariantId} is not null) or (${table.abPhase} = 'holdout' and ${table.abVariantId} is null) or (${table.abPhase} is null and ${table.abVariantId} is null)`
+    ),
+    check(
+      "campaign_recipients_resolved_locale_check",
+      sql`${table.resolvedLocale} is null or (${table.resolvedLocale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.resolvedLocale}) <= 35)`
     ),
   ]
 );
@@ -2819,6 +2852,8 @@ export const templates = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     subject: text("subject"),
+    defaultLocale: text("default_locale").notNull().default("en"),
+    localeVariantsJson: jsonb("locale_variants_json"),
     format: text("format").notNull(),
     document: jsonb("document"),
     mjml: text("mjml"),
@@ -2875,6 +2910,14 @@ export const templates = pgTable(
       "templates_required_variables_array_check",
       sql`jsonb_typeof(${table.requiredVariables}) = 'array'`
     ),
+    check(
+      "templates_default_locale_check",
+      sql`${table.defaultLocale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.defaultLocale}) <= 35`
+    ),
+    check(
+      "templates_locale_variants_json_check",
+      sql`${table.localeVariantsJson} is null or jsonb_typeof(${table.localeVariantsJson}) = 'array'`
+    ),
   ]
 );
 
@@ -2892,6 +2935,8 @@ export const templateVersions = pgTable(
     versionNumber: integer("version_number").notNull(),
     format: text("format").notNull(),
     subject: text("subject"),
+    defaultLocale: text("default_locale").notNull().default("en"),
+    localeVariantsJson: jsonb("locale_variants_json"),
     document: jsonb("document"),
     mjml: text("mjml"),
     markdown: text("markdown"),
@@ -2945,6 +2990,14 @@ export const templateVersions = pgTable(
     check(
       "template_versions_note_check",
       sql`${table.note} is null or (char_length(${table.note}) between 1 and 300 and ${table.note} = btrim(${table.note}))`
+    ),
+    check(
+      "template_versions_default_locale_check",
+      sql`${table.defaultLocale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.defaultLocale}) <= 35`
+    ),
+    check(
+      "template_versions_locale_variants_json_check",
+      sql`${table.localeVariantsJson} is null or jsonb_typeof(${table.localeVariantsJson}) = 'array'`
     ),
   ]
 );

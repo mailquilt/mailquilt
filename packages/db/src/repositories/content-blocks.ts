@@ -2,10 +2,13 @@ import {
   applyAndRenderSyncedVisualRow,
   ContentBlocks,
   currentOrganizationId,
+  renderVisualDocument,
   stampSyncedVisualRow,
 } from "@repo/core";
 import {
   CampaignAbVariantContent,
+  CampaignHtml,
+  CampaignLocaleVariantContent,
   ContentBlock,
   ContentBlockLimitReached,
   ContentBlockNotFound,
@@ -15,6 +18,7 @@ import {
   newContentBlockId,
   SyncContentBlockResult,
   SyncedBlockUsage,
+  TemplateLocaleVariant,
   validateLockedRegions,
 } from "@repo/domain";
 import type {
@@ -35,8 +39,14 @@ import {
 } from "../schema.ts";
 import {
   decodeAbVariantContentJson,
+  decodeLocaleVariantContentJson,
   encodeAbVariantContentJson,
+  encodeLocaleVariantContentJson,
 } from "./campaigns/shared.ts";
+import {
+  decodeStoredTemplateLocaleVariantsSync,
+  encodeTemplateLocaleVariantsJson,
+} from "./templates.ts";
 
 const decodeBlock = Schema.decodeUnknownEffect(ContentBlock);
 const decodeSyncedUsage = Schema.decodeUnknownEffect(SyncedBlockUsage);
@@ -153,15 +163,30 @@ interface SyncedCampaignCandidate {
   readonly document: unknown;
   readonly format: string;
   readonly id: string;
+  readonly localeVariantContentJson: unknown;
 }
 
 interface SyncedCampaignUpdateFields {
   abVariantContentJson?: Schema.Json;
   document?: TemplateDocumentValue;
   html?: string;
+  localeVariantContentJson?: Schema.Json;
 }
 
-const buildSyncedCampaignUpdate = (
+interface SyncedTemplateCandidate {
+  readonly document: unknown;
+  readonly id: string;
+  readonly localeVariantsJson: unknown;
+}
+
+interface SyncedTemplateUpdateFields {
+  readonly document: TemplateDocumentValue;
+  readonly html: string;
+  readonly localeVariantsJson?: Schema.Json;
+  readonly text: string;
+}
+
+export const buildSyncedCampaignUpdate = (
   campaignRow: SyncedCampaignCandidate,
   blockId: ContentBlockId,
   typedRow: Parameters<typeof applyAndRenderSyncedVisualRow>[2],
@@ -205,6 +230,39 @@ const buildSyncedCampaignUpdate = (
       fields.document = rendered.document;
       fields.html = rendered.html;
       hasChanges = true;
+
+      if (
+        campaignRow.localeVariantContentJson !== null &&
+        campaignRow.localeVariantContentJson !== undefined
+      ) {
+        const localeContents = yield* decodeLocaleVariantContentJson(
+          campaignRow.localeVariantContentJson
+        ).pipe(Effect.orDie);
+
+        if (localeContents.length > 0) {
+          const nextLocaleContents: CampaignLocaleVariantContent[] = [];
+
+          for (const variant of localeContents) {
+            const variantRendered = yield* renderVisualDocument(
+              rendered.document,
+              { includeText: false, locale: variant.locale }
+            );
+
+            nextLocaleContents.push(
+              new CampaignLocaleVariantContent({
+                html: CampaignHtml.make(variantRendered.html),
+                locale: variant.locale,
+                markdown: variant.markdown,
+              })
+            );
+          }
+
+          fields.localeVariantContentJson =
+            yield* encodeLocaleVariantContentJson(nextLocaleContents).pipe(
+              Effect.orDie
+            );
+        }
+      }
     }
 
     if (campaignRow.abVariantContentJson !== null) {
@@ -264,6 +322,84 @@ const buildSyncedCampaignUpdate = (
     }
 
     return hasChanges ? fields : undefined;
+  });
+
+export const buildSyncedTemplateUpdate = (
+  templateRow: SyncedTemplateCandidate,
+  blockId: ContentBlockId,
+  typedRow: Parameters<typeof applyAndRenderSyncedVisualRow>[2],
+  canBypassLocks: boolean
+) =>
+  Effect.gen(function* computeTemplateUpdate() {
+    // SAFETY: Postgres `templates.document` is validated JSONB matching `TemplateDocumentValue`.
+    const existingDoc = templateRow.document as TemplateDocumentValue | null;
+
+    const rendered = yield* applyAndRenderSyncedVisualRow(
+      existingDoc,
+      blockId,
+      typedRow,
+      { includeText: true }
+    );
+
+    if (!canBypassLocks) {
+      const lockCheck = validateLockedRegions(existingDoc, rendered.document);
+
+      if (!lockCheck.ok) {
+        return yield* new LockedRegionModificationNotAllowed({
+          detail: lockCheck.detail,
+          lockedRows: [...lockCheck.lockedRows],
+        });
+      }
+    }
+
+    let localeVariantsJson: Schema.Json | undefined;
+
+    if (
+      templateRow.localeVariantsJson !== null &&
+      templateRow.localeVariantsJson !== undefined
+    ) {
+      const existingVariants = decodeStoredTemplateLocaleVariantsSync(
+        templateRow.localeVariantsJson
+      );
+
+      if (existingVariants.length > 0) {
+        const nextVariants: TemplateLocaleVariant[] = [];
+
+        for (const variant of existingVariants) {
+          const variantRendered = yield* renderVisualDocument(
+            rendered.document,
+            { includeText: true, locale: variant.locale }
+          );
+
+          nextVariants.push(
+            new TemplateLocaleVariant({
+              ...variant,
+              html: CampaignHtml.make(variantRendered.html),
+              text: variantRendered.text,
+            })
+          );
+        }
+
+        localeVariantsJson = yield* encodeTemplateLocaleVariantsJson(
+          nextVariants
+        ).pipe(Effect.orDie);
+      }
+    }
+
+    if (localeVariantsJson === undefined) {
+      return {
+        document: rendered.document,
+        html: rendered.html,
+        text: rendered.text,
+      } satisfies SyncedTemplateUpdateFields;
+    }
+
+    return {
+      document: rendered.document,
+      html: rendered.html,
+      localeVariantsJson,
+      text: rendered.text,
+    } satisfies SyncedTemplateUpdateFields;
   });
 
 /**
@@ -495,6 +631,8 @@ export const ContentBlocksLive = Layer.effect(
                     document: campaigns.document,
                     format: campaigns.format,
                     id: campaigns.id,
+                    localeVariantContentJson:
+                      campaigns.localeVariantContentJson,
                   })
                   .from(campaigns)
                   .where(
@@ -556,6 +694,7 @@ export const ContentBlocksLive = Layer.effect(
                   .select({
                     document: templates.document,
                     id: templates.id,
+                    localeVariantsJson: templates.localeVariantsJson,
                     publishedVersionId: templates.publishedVersionId,
                   })
                   .from(templates)
@@ -577,40 +716,20 @@ export const ContentBlocksLive = Layer.effect(
                 }[] = [];
 
                 for (const templateRow of matchingTemplates) {
-                  // SAFETY: Postgres `templates.document` is validated JSONB matching `TemplateDocumentValue`.
-                  const existingDoc =
-                    templateRow.document as TemplateDocumentValue | null;
-
-                  const rendered = yield* applyAndRenderSyncedVisualRow(
-                    existingDoc,
+                  const templateUpdate = yield* buildSyncedTemplateUpdate(
+                    templateRow,
                     id,
                     stamped.typedRow,
-                    { includeText: true }
+                    canBypassLocks
                   );
-
-                  if (!canBypassLocks) {
-                    const lockCheck = validateLockedRegions(
-                      existingDoc,
-                      rendered.document
-                    );
-
-                    if (!lockCheck.ok) {
-                      return yield* new LockedRegionModificationNotAllowed({
-                        detail: lockCheck.detail,
-                        lockedRows: [...lockCheck.lockedRows],
-                      });
-                    }
-                  }
 
                   const [savedTemplate] = yield* tx
                     .update(templates)
                     .set({
-                      document: rendered.document,
+                      ...templateUpdate,
                       hasUnpublishedChanges:
                         templateRow.publishedVersionId !== null,
-                      html: rendered.html,
                       revision: sql`${templates.revision} + 1`,
-                      text: rendered.text,
                       updatedAt: sql`now()`,
                     })
                     .where(

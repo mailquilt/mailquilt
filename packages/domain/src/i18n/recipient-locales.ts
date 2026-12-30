@@ -224,11 +224,93 @@ export const RECIPIENT_LOCALE_INFO: Readonly<
 
 const isRecipientLocale = Schema.is(RecipientLocaleSchema);
 
+const buildCanonicalLocaleLookup = () => {
+  const map = new Map<string, RecipientLocale>();
+
+  for (const code of RECIPIENT_LOCALES) {
+    map.set(code.toLowerCase(), code);
+  }
+
+  return map;
+};
+
+const CANONICAL_LOCALE_LOOKUP = buildCanonicalLocaleLookup();
+
+/**
+ * Normalizes a BCP-47 string (case-insensitive, accepting `_` or `-`
+ * separators) to a canonical `RecipientLocale` in the 50-locale catalog, or
+ * returns `null` when unsupported or blank.
+ */
+export const normalizeRecipientLocale = (value: string | null | undefined) => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const trimmed = value.trim();
+
+  if (trimmed === "") {
+    return null;
+  }
+
+  const normalized = trimmed.replaceAll("_", "-").toLowerCase();
+
+  return CANONICAL_LOCALE_LOOKUP.get(normalized) ?? null;
+};
+
 /** Resolves a stored or unknown locale string to a supported `RecipientLocale`, defaulting to `"en"`. */
 export const resolveRecipientLocale = (value: string | null | undefined) =>
   value !== null && value !== undefined && isRecipientLocale(value)
     ? value
-    : DEFAULT_RECIPIENT_LOCALE;
+    : (normalizeRecipientLocale(value) ?? DEFAULT_RECIPIENT_LOCALE);
+
+/**
+ * Resolves which configured variant locale a Contact receives:
+ * 1. Exact case-insensitive BCP-47 match (`fr-CA` -> `fr-CA`)
+ * 2. Progressive language-prefix match (`fr-CA` -> `fr`, `zh-Hant-TW` -> `zh-Hant` -> `zh`)
+ * 3. Fallback to `defaultLocale` when unset or unmatched
+ */
+export const resolveRecipientLocaleVariant = (
+  contactLocale: string | null | undefined,
+  defaultLocale: RecipientLocale,
+  availableLocales: readonly RecipientLocale[]
+) => {
+  const availableByLower = new Map<string, RecipientLocale>();
+  availableByLower.set(defaultLocale.toLowerCase(), defaultLocale);
+
+  for (const locale of availableLocales) {
+    availableByLower.set(locale.toLowerCase(), locale);
+  }
+
+  if (contactLocale === null || contactLocale === undefined) {
+    return { locale: defaultLocale, matchKind: "fallback" };
+  }
+
+  const trimmed = contactLocale.trim();
+
+  if (trimmed === "") {
+    return { locale: defaultLocale, matchKind: "fallback" };
+  }
+
+  const normalized = trimmed.replaceAll("_", "-").toLowerCase();
+  const exact = availableByLower.get(normalized);
+
+  if (exact !== undefined) {
+    return { locale: exact, matchKind: "exact" };
+  }
+
+  const parts = normalized.split("-").filter((part) => part !== "");
+
+  for (let len = parts.length - 1; len >= 1; len -= 1) {
+    const prefix = parts.slice(0, len).join("-");
+    const prefixMatch = availableByLower.get(prefix);
+
+    if (prefixMatch !== undefined) {
+      return { locale: prefixMatch, matchKind: "prefix" };
+    }
+  }
+
+  return { locale: defaultLocale, matchKind: "fallback" };
+};
 
 /** Whether `locale` uses right-to-left script layout (`ar`, `he`, `fa`, `ur`). */
 export const isRtlLocale = (locale: RecipientLocale) =>

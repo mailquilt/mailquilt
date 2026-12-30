@@ -1,6 +1,13 @@
 import { Schema } from "effect";
 
 import {
+  CampaignLocaleVariantInput,
+  hasValidLocaleVariantKeys,
+  matchesCampaignLocaleVariantSources,
+  MAX_LOCALE_VARIANTS,
+} from "../i18n/locale-variants.ts";
+import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
+import {
   ListIdSchema,
   ProviderConnectionIdSchema,
   SegmentIdSchema,
@@ -19,6 +26,7 @@ import {
   withinCampaignMarkdownBudget,
   withinCampaignVisualBudget,
 } from "./campaign-primitives.ts";
+import type { CampaignFormat } from "./campaign-primitives.ts";
 import { CampaignWarmupRampInput } from "./campaign-warmup.ts";
 import { UtmConfigInputSchema } from "./utm-config.ts";
 
@@ -273,9 +281,57 @@ const campaignAbTestClickTrackingCheck = Schema.makeFilter(
   }
 );
 
+const campaignLocaleVariantKeysCheck = Schema.makeFilter(
+  (draft: {
+    readonly defaultLocale?: typeof RecipientLocaleSchema.Type | undefined;
+    readonly localeVariants?:
+      | readonly (typeof CampaignLocaleVariantInput.Type)[]
+      | undefined;
+  }) => hasValidLocaleVariantKeys(draft.defaultLocale, draft.localeVariants),
+  {
+    message: `Include at most ${MAX_LOCALE_VARIANTS} unique non-default locale variants.`,
+  }
+);
+
+const campaignLocaleVariantSourceCheck = Schema.makeFilter(
+  (draft: {
+    readonly format?: CampaignFormat | undefined;
+    readonly localeVariants?:
+      | readonly (typeof CampaignLocaleVariantInput.Type)[]
+      | undefined;
+  }) => matchesCampaignLocaleVariantSources(draft.format, draft.localeVariants),
+  {
+    message:
+      "Each locale variant must match the campaign’s format and stay within per-variant size limits.",
+  }
+);
+
+const campaignAbLocaleMutualExclusionCheck = Schema.makeFilter(
+  (draft: {
+    readonly abTest?: typeof CampaignAbTestInput.Type | null | undefined;
+    readonly localeVariants?:
+      | readonly (typeof CampaignLocaleVariantInput.Type)[]
+      | undefined;
+  }) => {
+    if (draft.abTest === undefined || draft.abTest === null) {
+      return true;
+    }
+
+    return (
+      draft.localeVariants === undefined || draft.localeVariants.length === 0
+    );
+  },
+  {
+    message:
+      "A/B testing cannot be combined with multilingual locale variants. Remove extra locales to run an A/B test.",
+  }
+);
+
 const campaignDraftFields = {
   subject: CampaignSubject,
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
+  defaultLocale: Schema.optionalKey(RecipientLocaleSchema),
+  localeVariants: Schema.optionalKey(Schema.Array(CampaignLocaleVariantInput)),
   from: Schema.optionalKey(Schema.NullOr(SenderInput)),
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
@@ -298,8 +354,9 @@ const campaignDraftFields = {
  * Provider Connection, its authoring format (`"visual"`, `"markdown"`, or
  * `"html"`, defaulting to `"html"`), content (`document` + `html` for visual,
  * `markdown` for Markdown, `html` for HTML), optional `utmConfig`, optional
- * `abTest`, and delivery/tracking flags. Flexible drafts may omit `from` and
- * target lists until ready to send or schedule.
+ * `abTest`, optional `defaultLocale` / `localeVariants`, and delivery/tracking
+ * flags. Flexible drafts may omit `from` and target lists until ready to send
+ * or schedule.
  */
 export const CampaignDraft = Schema.Struct(campaignDraftFields).check(
   neverBothCampaignLists,
@@ -308,7 +365,10 @@ export const CampaignDraft = Schema.Struct(campaignDraftFields).check(
   campaignVisualContentBudgetCheck,
   campaignMarkdownRenderedSizeCheck,
   campaignAbTestMutualExclusionCheck,
-  campaignAbTestClickTrackingCheck
+  campaignAbTestClickTrackingCheck,
+  campaignLocaleVariantKeysCheck,
+  campaignLocaleVariantSourceCheck,
+  campaignAbLocaleMutualExclusionCheck
 );
 
 /**
@@ -326,5 +386,8 @@ export const CampaignUpdateDraft = Schema.Struct({
   campaignVisualContentBudgetCheck,
   campaignMarkdownRenderedSizeCheck,
   campaignAbTestMutualExclusionCheck,
-  campaignAbTestClickTrackingCheck
+  campaignAbTestClickTrackingCheck,
+  campaignLocaleVariantKeysCheck,
+  campaignLocaleVariantSourceCheck,
+  campaignAbLocaleMutualExclusionCheck
 );

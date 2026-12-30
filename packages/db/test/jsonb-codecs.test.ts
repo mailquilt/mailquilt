@@ -8,6 +8,8 @@ import {
   CampaignAbVariantContent,
   CampaignAbVariantReport,
   CampaignAbVariantSummary,
+  CampaignLocaleVariantContent,
+  CampaignLocaleVariantSummary,
   CampaignWarmupRamp,
   ClickBotReasonSchema,
   ConsentArtifactPayloadSchema,
@@ -39,6 +41,7 @@ import {
   SystemMailerSesAccount,
   TagIdSchema,
   TemplateDocument,
+  TemplateLocaleVariant,
   TemplateVariables,
   TransactionalAttachmentMetadata,
   TransactionalCustomHeaders,
@@ -374,6 +377,34 @@ const JSONB_COLUMN_REGISTRY = {
         blocks: [{ id: "b1", text: "Welcome", type: "text" }],
         version: 1,
       })
+    ),
+  },
+  "campaigns.locale_variant_content_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        Schema.NullOr(Schema.Array(CampaignLocaleVariantContent)),
+        [
+          new CampaignLocaleVariantContent({
+            html: "<p>Hallo Welt</p>",
+            locale: "de",
+            markdown: null,
+          }),
+        ]
+      )
+    ),
+  },
+  "campaigns.locale_variants_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        Schema.NullOr(Schema.Array(CampaignLocaleVariantSummary)),
+        [
+          new CampaignLocaleVariantSummary({
+            locale: "de",
+            preheader: "Vorschau",
+            subject: "Willkommen",
+          }),
+        ]
+      )
     ),
   },
   "campaigns.utm_config_json": {
@@ -849,6 +880,21 @@ const JSONB_COLUMN_REGISTRY = {
       })
     ),
   },
+  "template_versions.locale_variants_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(Schema.Array(TemplateLocaleVariant)), [
+        new TemplateLocaleVariant({
+          html: "<p>Hallo Welt</p>",
+          locale: "de",
+          markdown: null,
+          mjml: null,
+          preheader: "Vorschau",
+          subject: "Willkommen",
+          text: "Hallo Welt",
+        }),
+      ])
+    ),
+  },
   "template_versions.required_variables": {
     roundTrip: Effect.asVoid(
       roundTripSchema(TemplateVariables, [
@@ -873,6 +919,21 @@ const JSONB_COLUMN_REGISTRY = {
         blocks: [{ id: "b1", text: "Welcome", type: "text" }],
         version: 1,
       })
+    ),
+  },
+  "templates.locale_variants_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(Schema.Array(TemplateLocaleVariant)), [
+        new TemplateLocaleVariant({
+          html: "<p>Hallo Welt</p>",
+          locale: "de",
+          markdown: null,
+          mjml: null,
+          preheader: "Vorschau",
+          subject: "Willkommen",
+          text: "Hallo Welt",
+        }),
+      ])
     ),
   },
   "mcp_approval_requests.payload_json": {

@@ -146,6 +146,7 @@ describe("cross-organization cloning hardening & unresolved segment gates", () =
 
         const sourceTemplate = new Template({
           createdAt: NOW,
+          defaultLocale: "en",
           document: null,
           format: "html",
           hasUnpublishedChanges: false,
@@ -153,6 +154,8 @@ describe("cross-organization cloning hardening & unresolved segment gates", () =
             `<img src="https://cdn.mailquilt.example/images/${ORG_A}/${IMG_SRC}"><img src="https://cdn.mailquilt.example/images/${ORG_A}/${IMG_SECOND}">`
           ),
           id: TPL_SRC,
+          locales: [],
+          localeVariants: [],
           markdown: null,
           mjml: null,
           name: "Two images",
@@ -318,11 +321,14 @@ describe("cross-organization cloning hardening & unresolved segment gates", () =
         const sourceTemplate = new Template(
           {
             createdAt: NOW,
+            defaultLocale: "en",
             document: documentWithNulByte,
             format: "visual",
             hasUnpublishedChanges: false,
             html: CampaignHtml.make("<p>Hi</p>"),
             id: TPL_SRC,
+            locales: [],
+            localeVariants: [],
             markdown: null,
             mjml: null,
             name: "Corrupt doc",
@@ -616,6 +622,7 @@ describe("cross-organization cloning hardening & unresolved segment gates", () =
               archivedAt: null,
               archiveSlug: null,
               createdAt: NOW,
+              defaultLocale: "en",
               document: null,
               excludedListIds: [],
               excludedSegmentIds: options.excludedSegmentIds,
@@ -624,6 +631,7 @@ describe("cross-organization cloning hardening & unresolved segment gates", () =
               html: CampaignHtml.make("<p>Hello</p>"),
               id: cmpId,
               listIds: options.listIds,
+              localeVariants: [],
               markdown: null,
               pauseDetail: null,
               pauseReason: null,

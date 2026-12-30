@@ -33,11 +33,14 @@ const V2_ID = TemplateVersionIdSchema.make("tpv_01h455vb4pex5vsknk084sn02r");
 
 interface MockTemplateFixture {
   readonly createdAt: string;
+  readonly defaultLocale: string;
   readonly document: null;
   readonly format: "html";
   readonly hasUnpublishedChanges: boolean;
   readonly html: string;
   readonly id: typeof TEMPLATE_ID;
+  readonly locales: readonly string[];
+  readonly localeVariants: readonly unknown[];
   readonly markdown: null;
   readonly mjml: null;
   readonly name: string;
@@ -79,6 +82,9 @@ const BASE_TEMPLATE: MockTemplateFixture = {
   subject: "Reset your password",
   text: "Hello {{ first_name }}",
   updatedAt: "2026-12-04T12:00:00.000Z",
+  defaultLocale: "en",
+  locales: ["en"],
+  localeVariants: [],
 };
 
 const PUBLISHED_V1 = {
@@ -90,6 +96,8 @@ const PUBLISHED_V1 = {
   subject: "Reset your password",
   templateId: TEMPLATE_ID,
   versionNumber: 1,
+  defaultLocale: "en",
+  locales: ["en"],
 };
 
 const instanceStatusHandler = http.get("*/api/instance", () =>

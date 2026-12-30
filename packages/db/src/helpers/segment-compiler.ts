@@ -75,6 +75,49 @@ const ENGAGEMENT_TIMESTAMP_COLUMNS = {
   last_sent_at: sql.raw("last_sent_at"),
 } as const;
 
+const compileLocalePredicate: PredicateCompiler<"locale"> = (
+  predicate,
+  { contactAlias }
+) => {
+  if (predicate.operator === "is_set") {
+    return sql`${contactAlias}.locale is not null`;
+  }
+
+  if (predicate.operator === "is_unset") {
+    return sql`${contactAlias}.locale is null`;
+  }
+
+  if (predicate.operator === "equals") {
+    return sql`lower(${contactAlias}.locale) = lower(${predicate.value})`;
+  }
+
+  if (predicate.operator === "not_equals") {
+    return sql`(${contactAlias}.locale is null or lower(${contactAlias}.locale) <> lower(${predicate.value}))`;
+  }
+
+  if (predicate.operator === "starts_with") {
+    const lowerPrefix = predicate.value.toLowerCase();
+    const pattern = `${escapeLikePattern(lowerPrefix)}-%`;
+
+    return sql`(${contactAlias}.locale is not null and (lower(${contactAlias}.locale) = ${lowerPrefix} or lower(${contactAlias}.locale) like ${pattern} escape '\\'))`;
+  }
+
+  if (
+    predicate.operator === "is_one_of" ||
+    predicate.operator === "is_not_one_of"
+  ) {
+    const lowerValues = predicate.values.map((value) => value.toLowerCase());
+
+    if (predicate.operator === "is_one_of") {
+      return sql`(${contactAlias}.locale is not null and lower(${contactAlias}.locale) = any(${sql.param(lowerValues)}::text[]))`;
+    }
+
+    return sql`(${contactAlias}.locale is null or not (lower(${contactAlias}.locale) = any(${sql.param(lowerValues)}::text[])))`;
+  }
+
+  return sql`false`;
+};
+
 const compileEmailPredicate: PredicateCompiler<"email"> = (
   predicate,
   { contactAlias }
@@ -693,6 +736,29 @@ const compilePositiveAddressFlagOrEmailSelect = (
   }
 };
 
+const POSITIVE_LOCALE_OPERATORS = new Set([
+  "equals",
+  "is_one_of",
+  "is_set",
+  "starts_with",
+]);
+
+const compilePositiveLocaleSelect = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "locale" }>,
+  context: SegmentCompileContext
+) => {
+  if (!POSITIVE_LOCALE_OPERATORS.has(predicate.operator)) {
+    return;
+  }
+
+  const localeCondition = compileLocalePredicate(predicate, {
+    ...context,
+    contactAlias: sql.raw("c_loc"),
+  });
+
+  return sql`select c_loc.id as contact_id from contacts c_loc where c_loc.organization_id = ${context.organizationId} and ${localeCondition}`;
+};
+
 const compilePositiveContactIdSelect = (
   predicate: SegmentPredicate,
   context: SegmentCompileContext
@@ -751,6 +817,10 @@ const compilePositiveContactIdSelect = (
     return sql`select ce.contact_id from contact_events ce where ${sql.join(conditions, sql` and `)}`;
   }
 
+  if (predicate.kind === "locale") {
+    return compilePositiveLocaleSelect(predicate, context);
+  }
+
   if (predicate.kind === "address_flag" || predicate.kind === "email") {
     return compilePositiveAddressFlagOrEmailSelect(predicate, context);
   }
@@ -765,6 +835,7 @@ const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
   event: compileEventPredicate,
   field: compileFieldPredicate,
   list_subscription: compileListSubscriptionPredicate,
+  locale: compileLocalePredicate,
   opted_out: compileOptedOutPredicate,
   tag: compileTagPredicate,
 };

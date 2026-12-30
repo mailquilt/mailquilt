@@ -85,6 +85,7 @@ export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "BillingAccountNotFound",
   "BillingAccountReadOnly",
   "BillingPlanChangeNotAllowed",
+  "CampaignAbLocaleConflict",
   "CampaignAbVariantNotFound",
   "CampaignAbWinnerAlreadySelected",
   "CampaignAudienceRequired",

@@ -1,6 +1,7 @@
 import type { ContactFilter } from "@repo/core";
 import { Contacts, currentOrganizationId } from "@repo/core";
 import type {
+  AddressFlag,
   ContactFieldFilterOperator,
   ContactFieldsPatch,
   ContactFieldValue,
@@ -25,6 +26,7 @@ import {
   ListNotFound,
   newContactId,
   newSubscriptionId,
+  normalizeRecipientLocale,
   PAGE_SIZE,
   PAGE_TOTAL_CAP,
   parseContactFieldFilterValue,
@@ -155,15 +157,66 @@ interface ContactRow {
   readonly addressVerifiedAt: Date | null;
   readonly id: string;
   readonly email: string;
+  readonly locale: string | null;
   readonly optedOutAt: Date | null;
   readonly createdAt: Date;
 }
+
+const buildContactRowUpdates = (
+  locked: { readonly email: string; readonly locale: string | null },
+  changes: {
+    readonly addressFlags?: readonly AddressFlag[] | undefined;
+    readonly email?: string | undefined;
+    readonly locale?: string | null | undefined;
+  }
+) => {
+  const emailChanged =
+    changes.email !== undefined && changes.email !== locked.email;
+
+  const emailAddressChanged =
+    changes.email !== undefined &&
+    changes.email.toLowerCase() !== locked.email.toLowerCase();
+
+  const shouldUpdateFlags =
+    emailAddressChanged && changes.addressFlags !== undefined;
+
+  const localeChanged =
+    changes.locale !== undefined && changes.locale !== locked.locale;
+
+  if (!emailChanged && !shouldUpdateFlags && !localeChanged) {
+    return null;
+  }
+
+  const contactUpdates: ContactUpdateValues = {
+    updatedAt: sql`now()`,
+  };
+
+  if (emailChanged && changes.email !== undefined) {
+    contactUpdates.email = changes.email;
+  }
+
+  if (emailAddressChanged) {
+    contactUpdates.addressVerificationStatus = null;
+    contactUpdates.addressVerifiedAt = null;
+  }
+
+  if (shouldUpdateFlags && changes.addressFlags !== undefined) {
+    contactUpdates.addressFlags = [...changes.addressFlags];
+  }
+
+  if (localeChanged && changes.locale !== undefined) {
+    contactUpdates.locale = changes.locale;
+  }
+
+  return contactUpdates;
+};
 
 interface ContactUpdateValues {
   addressFlags?: string[];
   addressVerificationStatus?: null;
   addressVerifiedAt?: null;
   email?: string;
+  locale?: string | null;
   updatedAt: ReturnType<typeof sql>;
 }
 
@@ -198,6 +251,7 @@ const contactColumns = {
   createdAt: contacts.createdAt,
   email: contacts.email,
   id: contacts.id,
+  locale: contacts.locale,
   optedOutAt: contacts.optedOutAt,
 };
 
@@ -401,6 +455,7 @@ const toContact = (
   },
   fields,
   id: row.id,
+  locale: normalizeRecipientLocale(row.locale),
   optedOutAt: optionalDate(row.optedOutAt),
   subscriptions: subscriptionRows.map((subscription) => ({
     consentSource: subscription.consentSource,
@@ -860,6 +915,7 @@ interface FirstContactsPageRow extends EngagementRow, SuppressionColumnsRow {
   readonly hydratedSubscriptions: readonly HydratedSubscriptionJson[];
   readonly hydratedTags: readonly HydratedTagJson[];
   readonly id: string | null;
+  readonly locale: string | null;
   readonly optedOutAt: Date | null;
   readonly probeCount: number;
   readonly rawTotal: number;
@@ -887,6 +943,7 @@ const loadFirstContactsPage = (
           select
             ${contacts.id} as id,
             ${contacts.email} as email,
+            ${contacts.locale} as locale,
             ${contacts.addressFlags} as address_flags,
             ${contacts.addressVerificationStatus} as address_verification_status,
             ${contacts.addressVerifiedAt} as address_verified_at,
@@ -928,6 +985,7 @@ const loadFirstContactsPage = (
           pm.raw_total as "rawTotal",
           pr.id as "id",
           pr.email as "email",
+          pr.locale as "locale",
           pr.address_flags as "addressFlags",
           pr.address_verification_status as "addressVerificationStatus",
           pr.address_verified_at as "addressVerifiedAt",
@@ -1451,7 +1509,8 @@ export const ContactsLive = Layer.effect(
         fields,
         addressFlags,
         onPending,
-        source = "member"
+        source = "member",
+        locale = null
       ) =>
         Effect.gen(function* createContact() {
           const organization = yield* currentOrganizationId;
@@ -1502,6 +1561,7 @@ export const ContactsLive = Layer.effect(
                     addressFlags: [...addressFlags],
                     email,
                     id,
+                    locale: locale ?? null,
                     organizationId: organization,
                   })
                   .onConflictDoNothing()
@@ -2014,7 +2074,11 @@ export const ContactsLive = Layer.effect(
               const organization = yield* currentOrganizationId;
 
               const [locked] = yield* db
-                .select({ email: contacts.email, id: contacts.id })
+                .select({
+                  email: contacts.email,
+                  id: contacts.id,
+                  locale: contacts.locale,
+                })
                 .from(contacts)
                 .where(
                   and(
@@ -2038,38 +2102,13 @@ export const ContactsLive = Layer.effect(
                     }
                   : yield* resolveFieldWrites(organization, changes.fields);
 
-              const emailChanged =
-                changes.email !== undefined && changes.email !== locked.email;
-
-              const emailAddressChanged =
-                changes.email !== undefined &&
-                changes.email.toLowerCase() !== locked.email.toLowerCase();
-
-              const shouldUpdateFlags =
-                emailAddressChanged && changes.addressFlags !== undefined;
-
               const fieldsChanged =
                 writes.toDeleteFieldIds.length > 0 ||
                 writes.toUpsert.length > 0;
 
-              if (emailChanged || shouldUpdateFlags) {
-                const contactUpdates: ContactUpdateValues = {
-                  updatedAt: sql`now()`,
-                };
+              const contactUpdates = buildContactRowUpdates(locked, changes);
 
-                if (emailChanged && changes.email !== undefined) {
-                  contactUpdates.email = changes.email;
-                }
-
-                if (shouldUpdateFlags && changes.addressFlags !== undefined) {
-                  contactUpdates.addressFlags = [...changes.addressFlags];
-                }
-
-                if (emailAddressChanged) {
-                  contactUpdates.addressVerificationStatus = null;
-                  contactUpdates.addressVerifiedAt = null;
-                }
-
+              if (contactUpdates !== null) {
                 yield* db
                   .update(contacts)
                   .set(contactUpdates)
@@ -2102,7 +2141,7 @@ export const ContactsLive = Layer.effect(
                   yield* onFieldsChanged(changed);
                 }
 
-                if (!emailChanged && !shouldUpdateFlags) {
+                if (contactUpdates === null) {
                   yield* db
                     .update(contacts)
                     .set({ updatedAt: sql`now()` })

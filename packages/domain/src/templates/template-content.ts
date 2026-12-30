@@ -12,6 +12,13 @@ import {
 } from "../campaigns/campaign-content.ts";
 import { CampaignWarmupRampInput } from "../campaigns/campaign-warmup.ts";
 import { UtmConfigInputSchema } from "../campaigns/utm-config.ts";
+import {
+  hasValidLocaleVariantKeys,
+  matchesTemplateLocaleVariantSources,
+  MAX_LOCALE_VARIANTS,
+  TemplateLocaleVariantInput,
+} from "../i18n/locale-variants.ts";
+import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
 import { ProviderConnectionIdSchema } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
@@ -134,10 +141,12 @@ export const templateContentBytes = (content: {
     : campaignHtmlBytes(content.text));
 
 const templateDraftFields = {
+  defaultLocale: Schema.optionalKey(RecipientLocaleSchema),
   document: Schema.optionalKey(Schema.NullOr(TemplateDocumentSchema)),
   format: TemplateFormatSchema,
   fromStarter: Schema.optionalKey(Schema.Boolean),
   html: Schema.optionalKey(TemplateHtml),
+  localeVariants: Schema.optionalKey(Schema.Array(TemplateLocaleVariantInput)),
   markdown: Schema.optionalKey(Schema.NullOr(TemplateMarkdown)),
   mjml: Schema.optionalKey(Schema.NullOr(TemplateMjml)),
   name: TemplateName,
@@ -193,6 +202,31 @@ const templateContentBudgetCheck = Schema.makeFilter(
   }
 );
 
+const templateLocaleVariantKeysCheck = Schema.makeFilter(
+  (draft: {
+    readonly defaultLocale?: typeof RecipientLocaleSchema.Type | undefined;
+    readonly localeVariants?:
+      | readonly (typeof TemplateLocaleVariantInput.Type)[]
+      | undefined;
+  }) => hasValidLocaleVariantKeys(draft.defaultLocale, draft.localeVariants),
+  {
+    message: `Include at most ${MAX_LOCALE_VARIANTS} unique non-default locale variants.`,
+  }
+);
+
+const templateLocaleVariantSourceCheck = Schema.makeFilter(
+  (draft: {
+    readonly format: TemplateFormat;
+    readonly localeVariants?:
+      | readonly (typeof TemplateLocaleVariantInput.Type)[]
+      | undefined;
+  }) => matchesTemplateLocaleVariantSources(draft.format, draft.localeVariants),
+  {
+    message:
+      "Each locale variant must match the template’s format and stay within per-variant size limits.",
+  }
+);
+
 /**
  * What a member saves into a Template. In `"visual"` format, `document` is
  * required and `mjml` must be absent or null; in `"mjml"` format, `mjml` is
@@ -202,7 +236,9 @@ const templateContentBudgetCheck = Schema.makeFilter(
  */
 export const TemplateDraft = Schema.Struct(templateDraftFields).check(
   templateFormatSourceMatch,
-  templateContentBudgetCheck
+  templateContentBudgetCheck,
+  templateLocaleVariantKeysCheck,
+  templateLocaleVariantSourceCheck
 );
 
 /**
@@ -212,7 +248,12 @@ export const TemplateDraft = Schema.Struct(templateDraftFields).check(
 export const TemplateUpdateDraft = Schema.Struct({
   ...templateDraftFields,
   expectedRevision: Schema.optionalKey(TemplateRevision),
-}).check(templateFormatSourceMatch, templateContentBudgetCheck);
+}).check(
+  templateFormatSourceMatch,
+  templateContentBudgetCheck,
+  templateLocaleVariantKeysCheck,
+  templateLocaleVariantSourceCheck
+);
 
 /** Request body for publishing a Template draft into a new immutable version. */
 export const PublishTemplateRequest = Schema.Struct({

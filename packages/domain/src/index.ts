@@ -231,17 +231,38 @@ export { RECIPIENT_EMAIL_FOOTER_COPY } from "./i18n/email-footer-copy.ts";
 export {
   DEFAULT_RECIPIENT_LOCALE,
   GERMAN_IMPRESSUM_TEMPLATE,
+  isRtlLocale,
   LegalFooter,
+  normalizeRecipientLocale,
   OptionalLegalFooter,
   RECIPIENT_LOCALE_CATALOG,
   RECIPIENT_LOCALE_INFO,
   RECIPIENT_LOCALES,
   RecipientLocaleSchema,
   resolveRecipientLocale,
+  resolveRecipientLocaleVariant,
   textDirectionOf,
 } from "./i18n/recipient-locales.ts";
 
 export type { RecipientLocale } from "./i18n/recipient-locales.ts";
+
+export {
+  CampaignLocaleVariant,
+  CampaignLocaleVariantContent,
+  CampaignLocaleVariantInput,
+  CampaignLocaleVariantSummary,
+  hasValidLocaleVariantKeys,
+  LocalePreflightBreakdownEntry,
+  LocalePreflightReadinessEntry,
+  MAX_LOCALE_VARIANTS,
+  TemplateLocaleVariant,
+  TemplateLocaleVariantInput,
+} from "./i18n/locale-variants.ts";
+
+export type {
+  CampaignLocaleVariantInputValue,
+  TemplateLocaleVariantInputValue,
+} from "./i18n/locale-variants.ts";
 
 export {
   scheduledInstant,
@@ -282,6 +303,7 @@ export type {
 export {
   AbTestAudienceTooSmall,
   AbTestClickTrackingRequired,
+  CampaignAbLocaleConflict,
   CampaignAbVariantNotFound,
   CampaignAbWinnerAlreadySelected,
   CampaignAudienceRequired,

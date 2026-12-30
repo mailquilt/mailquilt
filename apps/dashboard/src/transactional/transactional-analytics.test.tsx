@@ -213,6 +213,8 @@ const mockBaseHandlers = (
             revision: 1,
             subject: "Reset your password",
             updatedAt: "2026-03-01T10:00:00.000Z",
+            defaultLocale: "en",
+            locales: ["en"],
           },
         ],
         total: 1,

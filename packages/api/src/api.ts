@@ -91,7 +91,7 @@ const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
 
 const MAX_CONTENT_API_BODY_SIZE = ByteSize.mebibytes(1);
 
-const MAX_AB_CAMPAIGN_API_BODY_SIZE = ByteSize.mebibytes(4);
+const MAX_MULTILINGUAL_API_BODY_SIZE = ByteSize.mebibytes(8);
 
 const MAX_AUTOMATION_API_BODY_SIZE = ByteSize.bytes(MAX_AUTOMATION_DRAFT_BYTES);
 
@@ -107,7 +107,7 @@ const TRANSACTIONAL_API_BODY_ROUTES: readonly {
   },
 ];
 
-const CAMPAIGN_API_BODY_ROUTES: readonly {
+const MULTILINGUAL_API_BODY_ROUTES: readonly {
   readonly method: "POST" | "PUT";
   readonly pattern: RegExp;
 }[] = [
@@ -115,6 +115,11 @@ const CAMPAIGN_API_BODY_ROUTES: readonly {
   {
     method: "PUT",
     pattern: /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+$/u,
+  },
+  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/templates$/u },
+  {
+    method: "PUT",
+    pattern: /^\/api\/organizations\/[^/]+\/templates\/[^/]+$/u,
   },
 ];
 
@@ -133,14 +138,9 @@ const CONTENT_API_BODY_ROUTES: readonly {
   readonly method: "POST" | "PUT";
   readonly pattern: RegExp;
 }[] = [
-  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/templates$/u },
   {
     method: "POST",
     pattern: /^\/api\/organizations\/[^/]+\/templates\/import$/u,
-  },
-  {
-    method: "PUT",
-    pattern: /^\/api\/organizations\/[^/]+\/templates\/[^/]+$/u,
   },
   { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/blocks$/u },
   {
@@ -204,12 +204,12 @@ export const ApiBodySizeMiddleware = HttpRouter.middleware(
             limit = MAX_TRANSACTIONAL_API_BODY_SIZE;
           } else if (
             matchesBodySizeRoute(
-              CAMPAIGN_API_BODY_ROUTES,
+              MULTILINGUAL_API_BODY_ROUTES,
               request.method,
               pathname
             )
           ) {
-            limit = MAX_AB_CAMPAIGN_API_BODY_SIZE;
+            limit = MAX_MULTILINGUAL_API_BODY_SIZE;
           } else if (
             matchesBodySizeRoute(
               AUTOMATION_API_BODY_ROUTES,
@@ -492,11 +492,13 @@ export const AppOriginIsolationMiddleware = HttpRouter.middleware(
  * webhook SES's bounces and complaints arrive at. The ports its use cases call are request requirements: each
  * runtime provides them per request. Ordinary JSON API routes refuse request
  * bodies larger than 64 KiB with 413 before anyone is signed in, single-email
- * content routes (templates, blocks, campaign/automation test-send, preview,
- * preflight, and AI completions) accept up to 1 MiB, Campaign and Automation
- * create/update routes accept up to 4 MiB (covering multi-variant A/B content
- * drafts and multi-step Automation drafts), and Transactional send/batch
- * routes accept up to 15 MiB without weakening the global cap.
+ * content routes (template imports, blocks, campaign/automation test-send,
+ * preview, preflight, and AI completions) accept up to 1 MiB, Automation
+ * create/update routes accept up to 4 MiB (`MAX_AUTOMATION_DRAFT_BYTES`),
+ * Campaign and Template create/update routes accept up to 8 MiB (covering
+ * multi-variant A/B content drafts and up to 20 multilingual locale variants),
+ * and Transactional send/batch routes accept up to 15 MiB without weakening
+ * the global cap.
  */
 export const ApiLive = Layer.mergeAll(
   Layer.mergeAll(

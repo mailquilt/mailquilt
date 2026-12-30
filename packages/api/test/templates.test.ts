@@ -467,20 +467,20 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
 
         assert.strictEqual(ordinaryOver64K.status, 413);
 
-        const contentOver1M = yield* request(
+        const templateOver8M = yield* request(
           "POST",
           `/api/organizations/${params.organizationId}/templates`,
           {
             body: {
               format: "html",
-              html: "x".repeat(1025 * 1024),
+              html: "x".repeat(8 * 1024 * 1024 + 1024),
               name: "Too Big",
             },
             headers: { cookie },
           }
         );
 
-        assert.strictEqual(contentOver1M.status, 413);
+        assert.strictEqual(templateOver8M.status, 413);
       })
   );
 

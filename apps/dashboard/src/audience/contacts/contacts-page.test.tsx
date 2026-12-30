@@ -111,21 +111,15 @@ const ADA = {
   subscriptions: [subscribed(NEWS.id, "subscribed")],
   suppression: null,
   tags: [],
+  locale: null,
 };
 
 const ALAN = {
+  ...ADA,
   createdAt: "2026-11-20T09:00:00.000Z",
   email: "alan@example.com",
-  engagement: NO_ENGAGEMENT,
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
-  fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02p",
-  optedOutAt: null,
   subscriptions: [subscribed(NEWS.id, "unsubscribed")],
-  suppression: null,
-  tags: [],
 };
 
 const page = (

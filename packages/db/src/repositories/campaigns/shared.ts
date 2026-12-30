@@ -17,6 +17,8 @@ import {
   CampaignAbTestSummary,
   CampaignAbVariantContent,
   CampaignAbVariantReport,
+  CampaignLocaleVariantContent,
+  CampaignLocaleVariantSummary,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignWarmupRamp,
@@ -29,6 +31,7 @@ import {
   normalizeSenderName,
   OrganizationSuspended,
   ProviderConnectionNotFound,
+  resolveRecipientLocale,
   SegmentDefinitionSchema,
   SegmentNotFound,
   StoredAbSummary,
@@ -39,7 +42,10 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Schema } from "effect";
 
-import { makeJsonbCodec } from "../../helpers/jsonb-codec.ts";
+import {
+  makeJsonbCodec,
+  makeKnownLocaleJsonbArrayCodec,
+} from "../../helpers/jsonb-codec.ts";
 import {
   campaignRecipientsSql,
   loadFieldsForSegments,
@@ -103,6 +109,30 @@ const abSummaryCodec = makeJsonbCodec(StoredAbSummary);
 const encodeAbSummaryJson = abSummaryCodec.encode;
 
 export const decodeAbSummaryJson = abSummaryCodec.decode;
+
+const localeVariantsSummaryCodec = makeKnownLocaleJsonbArrayCodec(
+  CampaignLocaleVariantSummary
+);
+
+export const encodeLocaleVariantsSummaryJson =
+  localeVariantsSummaryCodec.encode;
+
+export const decodeLocaleVariantsSummaryJson =
+  localeVariantsSummaryCodec.decode;
+
+export const decodeStoredLocaleVariantsSummarySync =
+  localeVariantsSummaryCodec.decodeSync;
+
+const localeVariantContentCodec = makeKnownLocaleJsonbArrayCodec(
+  CampaignLocaleVariantContent
+);
+
+export const encodeLocaleVariantContentJson = localeVariantContentCodec.encode;
+
+export const decodeLocaleVariantContentJson = localeVariantContentCodec.decode;
+
+export const decodeStoredLocaleVariantContentSync =
+  localeVariantContentCodec.decodeSync;
 
 export const decodeAbVariantId = Schema.decodeUnknownSync(
   Schema.NullOr(AbVariantIdSchema)
@@ -354,6 +384,7 @@ export const summaryColumns = {
   archiveSlug: campaigns.archiveSlug,
   archivedAt: campaigns.archivedAt,
   createdAt: campaigns.createdAt,
+  defaultLocale: campaigns.defaultLocale,
   failed: campaigns.recipientsFailed,
   format: campaigns.format,
   fromEmail: campaigns.fromEmail,
@@ -368,6 +399,7 @@ export const summaryColumns = {
   listIds: sql<
     string[]
   >`array(select list_id from ${campaignLists} where campaign_id = ${campaigns.id} and not excluded order by list_id)`,
+  localeVariantsJson: campaigns.localeVariantsJson,
   pauseDetail: campaigns.pauseDetail,
   pauseReason: campaigns.pauseReason,
   preheader: campaigns.preheader,
@@ -405,6 +437,7 @@ const campaignColumns = {
   abVariantContentJson: campaigns.abVariantContentJson,
   document: campaigns.document,
   html: campaigns.html,
+  localeVariantContentJson: campaigns.localeVariantContentJson,
   markdown: campaigns.markdown,
 };
 
@@ -419,6 +452,8 @@ interface SummaryRow {
   readonly id: string;
   readonly subject: string;
   readonly preheader: string | null;
+  readonly defaultLocale: string;
+  readonly localeVariantsJson: unknown;
   readonly format: string;
   readonly fromName: string | null;
   readonly fromEmail: string | null;
@@ -471,6 +506,11 @@ export const toSummary = (row: SummaryRow) => {
       ? null
       : decodeStoredAbTestSummarySync(row.abTestJson);
 
+  const localeVariants =
+    row.localeVariantsJson === null || row.localeVariantsJson === undefined
+      ? []
+      : decodeStoredLocaleVariantsSummarySync(row.localeVariantsJson);
+
   const winnerVariantId = decodeAbVariantId(row.abWinnerVariantId);
 
   const hasAbRuntimeState =
@@ -507,6 +547,7 @@ export const toSummary = (row: SummaryRow) => {
     archiveSlug: row.archiveSlug,
     archivedAt: optionalDate(row.archivedAt),
     createdAt: DateTime.fromDateUnsafe(row.createdAt),
+    defaultLocale: resolveRecipientLocale(row.defaultLocale),
     format: row.format,
     from:
       row.fromEmail === null
@@ -516,6 +557,7 @@ export const toSummary = (row: SummaryRow) => {
     excludedSegmentIds: row.excludedSegmentIds,
     id: row.id,
     listIds: row.listIds,
+    localeVariants,
     pauseDetail: row.pauseDetail,
     pauseReason: row.pauseReason,
     preheader: row.preheader,
@@ -557,6 +599,7 @@ const toCampaign = (
     readonly abVariantContentJson: unknown;
     readonly document: unknown;
     readonly html: string;
+    readonly localeVariantContentJson: unknown;
     readonly markdown: string | null;
   }
 ) => {
@@ -619,11 +662,34 @@ const toCampaign = (
           }),
         };
 
+  const localeContentList =
+    row.localeVariantContentJson === null ||
+    row.localeVariantContentJson === undefined
+      ? []
+      : decodeStoredLocaleVariantContentSync(row.localeVariantContentJson);
+
+  const localeContentByCode = new Map(
+    localeContentList.map((item) => [item.locale, item])
+  );
+
+  const fullLocaleVariants = summary.localeVariants.map((variant) => {
+    const body = localeContentByCode.get(variant.locale);
+
+    return {
+      html: body?.html ?? row.html,
+      locale: variant.locale,
+      markdown: body?.markdown ?? null,
+      preheader: variant.preheader,
+      subject: variant.subject,
+    };
+  });
+
   return {
     ...summary,
     abTest,
     document: row.document === null ? null : row.document,
     html: row.html,
+    localeVariants: fullLocaleVariants,
     markdown: row.markdown,
   };
 };

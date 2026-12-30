@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 
 import { CampaignSubject } from "../campaigns/campaign-content.ts";
+import { TemplateLocaleVariant } from "../i18n/locale-variants.ts";
+import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
 import { TemplateIdSchema, TemplateVersionIdSchema } from "../ids.ts";
 import { Count } from "../shared/count.ts";
 import {
@@ -28,6 +30,8 @@ export class TemplateSummary extends Schema.Class<TemplateSummary>(
   name: TemplateName,
   format: TemplateFormatSchema,
   subject: Schema.NullOr(CampaignSubject),
+  defaultLocale: RecipientLocaleSchema,
+  locales: Schema.Array(RecipientLocaleSchema),
   revision: TemplateRevision,
   publishedVersionId: Schema.NullOr(TemplateVersionIdSchema),
   publishedVersionNumber: Schema.NullOr(TemplateVersionNumber),
@@ -50,6 +54,7 @@ export class Template extends Schema.Class<Template>("Template")({
   markdown: Schema.NullOr(TemplateMarkdown),
   html: TemplateHtml,
   text: TemplateText,
+  localeVariants: Schema.Array(TemplateLocaleVariant),
   requiredVariables: TemplateVariables,
 }) {}
 
@@ -78,6 +83,8 @@ export class TemplateVersionSummary extends Schema.Class<TemplateVersionSummary>
   versionNumber: TemplateVersionNumber,
   format: TemplateFormatSchema,
   subject: Schema.NullOr(CampaignSubject),
+  defaultLocale: RecipientLocaleSchema,
+  locales: Schema.Array(RecipientLocaleSchema),
   note: Schema.NullOr(TemplateVersionNote),
   requiredVariables: TemplateVariables,
   createdAt: Schema.DateTimeUtc,
@@ -97,6 +104,7 @@ export class TemplateVersion extends Schema.Class<TemplateVersion>(
   markdown: Schema.NullOr(TemplateMarkdown),
   html: TemplateHtml,
   text: TemplateText,
+  localeVariants: Schema.Array(TemplateLocaleVariant),
 }) {}
 
 /** One page of a Template's immutable published versions, newest first (ADR 0008). */

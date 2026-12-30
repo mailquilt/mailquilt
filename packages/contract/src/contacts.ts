@@ -19,6 +19,7 @@ import {
   ListIdSchema,
   MAX_CONTACTS_TAGGED_AT_ONCE,
   MAX_TAGS_PER_CONTACT,
+  RecipientLocaleSchema,
   SegmentIdentifyPayload,
   SubscriptionStatusSchema,
   TagIdSchema,
@@ -223,6 +224,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
             Schema.isMaxLength(MAX_LISTS_FOR_NEW_CONTACT)
           )
         ),
+        locale: Schema.optionalKey(Schema.NullOr(RecipientLocaleSchema)),
         testContact: Schema.optionalKey(Schema.Boolean),
       }),
       success: Contact.pipe(HttpApiSchema.status(201)),
@@ -341,6 +343,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         payload: Schema.Struct({
           email: Schema.optionalKey(ContactEmail),
           fields: Schema.optionalKey(ContactFieldsInput),
+          locale: Schema.optionalKey(Schema.NullOr(RecipientLocaleSchema)),
         }),
         success: Contact,
       }
