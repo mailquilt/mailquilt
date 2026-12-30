@@ -36,6 +36,7 @@ export type TokenPurpose =
   | "preferences"
   | "confirmation"
   | "invitation"
+  | "organization-transfer"
   | "ses-notifications"
   | "mailgun-notifications"
   | "postmark-notifications"

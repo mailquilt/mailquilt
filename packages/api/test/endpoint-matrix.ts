@@ -8,6 +8,7 @@ import {
   BillingAccountIdSchema,
   McpApprovalRequestIdSchema,
   McpOAuthGrantIdSchema,
+  OrganizationTransferIdSchema,
   OutboundWebhookDeliveryIdSchema,
   ProviderWebhookDeliveryIdSchema,
   TransactionalMessageIdSchema,
@@ -376,6 +377,56 @@ export const ENDPOINT_MATRIX = {
     role: "owner",
     call: (client, { memberId, organizationId }) =>
       client.members.remove({ params: { memberId, organizationId } }),
+  },
+  "DELETE /api/organizations/:organizationId/ownership-transfer/:transferId": {
+    access: "session-only",
+    billingAccountOwnerOnly: true,
+    role: "owner",
+    call: (client, { organizationId }) =>
+      client.organizationTransfers.cancel({
+        params: {
+          organizationId,
+          transferId: OrganizationTransferIdSchema.make(
+            "otr_01h455vb4pex5vsknk084sn02q"
+          ),
+        },
+      }),
+  },
+  "GET /api/organizations/:organizationId/ownership-transfer": {
+    access: "session-only",
+    billingAccountOwnerOnly: true,
+    role: "owner",
+    call: (client, { organizationId }) =>
+      client.organizationTransfers.getPending({
+        params: { organizationId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/ownership-transfer": {
+    access: "session-only",
+    billingAccountOwnerOnly: true,
+    role: "owner",
+    call: (client, { organizationId }) =>
+      client.organizationTransfers.create({
+        params: { organizationId },
+        payload: {
+          initiatorStaysAsAdmin: true,
+          targetOwnerEmail: uniqueEmail(),
+        },
+      }),
+  },
+  "GET /api/transfers/preview": {
+    access: "session-only",
+    call: (client) =>
+      client.organizationTransfers.preview({
+        query: { token: "invalid-token" },
+      }),
+  },
+  "POST /api/transfers/accept": {
+    access: "session-only",
+    call: (client) =>
+      client.organizationTransfers.accept({
+        payload: { token: "invalid-token" },
+      }),
   },
   "DELETE /api/organizations/:organizationId/outbound-webhooks/:outboundWebhookId":
     {
@@ -2872,15 +2923,20 @@ export const billingMutationEndpointsInContract = () => {
 
   HttpApi.reflect(MailquiltApi, {
     onEndpoint: ({ endpoint }) => {
-      if (
+      const isBillingPath =
         endpoint.path.startsWith(
           "/api/organizations/:organizationId/billing"
         ) &&
         !(
           endpoint.method === "GET" &&
           endpoint.path === "/api/organizations/:organizationId/billing"
-        )
-      ) {
+        );
+
+      const isOwnershipTransferPath = endpoint.path.startsWith(
+        "/api/organizations/:organizationId/ownership-transfer"
+      );
+
+      if (isBillingPath || isOwnershipTransferPath) {
         endpoints.push(`${endpoint.method} ${endpoint.path}`);
       }
     },

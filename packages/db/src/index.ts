@@ -28,6 +28,7 @@ import { McpApprovalsLive } from "./repositories/mcp-approvals.ts";
 import { McpOAuthStoreLive } from "./repositories/mcp-oauth.ts";
 import { MembersLive } from "./repositories/members.ts";
 import { OnboardingEmailsLive } from "./repositories/onboarding-emails.ts";
+import { OrganizationTransfersLive } from "./repositories/organization-transfers.ts";
 import { OrganizationsLive } from "./repositories/organizations.ts";
 import { OutboundWebhooksLive } from "./repositories/outbound-webhooks.ts";
 import { PreferencesLive } from "./repositories/preferences.ts";
@@ -100,6 +101,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   MembersLive,
   OnboardingEmailsLive,
   OperationalRetentionLive,
+  OrganizationTransfersLive,
   OrganizationsLive,
   OutboundWebhooksLive,
   PreferencesLive,

@@ -192,6 +192,18 @@ export const newInvitationId = newId("inv").pipe(
   Effect.map((id) => InvitationIdSchema.make(id))
 );
 
+/** An Organization ownership transfer request's ID, `otr_…`. */
+export const OrganizationTransferIdSchema = Schema.String.check(
+  hasPrefix("otr")
+).pipe(Schema.brand("OrganizationTransferId"));
+
+export type OrganizationTransferId = typeof OrganizationTransferIdSchema.Type;
+
+/** A new Organization ownership transfer ID. IDs made later sort after earlier ones. */
+export const newOrganizationTransferId = newId("otr").pipe(
+  Effect.map((id) => OrganizationTransferIdSchema.make(id))
+);
+
 /** A Contact custom field's ID, `fld_…`. */
 export const ContactFieldIdSchema = Schema.String.check(hasPrefix("fld")).pipe(
   Schema.brand("ContactFieldId")

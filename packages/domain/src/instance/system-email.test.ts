@@ -9,6 +9,9 @@ import {
   EMAIL_LOGO_PATH,
   emailVerificationContent,
   invitationEmailContent,
+  organizationTransferCancelledEmailContent,
+  organizationTransferCompletedEmailContent,
+  organizationTransferRequestEmailContent,
   magicLinkEmailContent,
   onboardingTrialEndingEmailContent,
   onboardingWelcomeEmailContent,
@@ -89,6 +92,67 @@ describe("system email rendering", () => {
     });
 
     assert.include(memberInvite.text, "as a member.");
+  });
+
+  it("renders and escapes Organization ownership transfer request, cancellation, and completion emails", () => {
+    const requestEmail = organizationTransferRequestEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      initiatorEmail: "maya@harbor.example",
+      initiatorName: "Maya <Agency>",
+      initiatorStaysAsAdmin: true,
+      organizationName: "Northbound <Roasters>",
+      url: "https://app.mailquilt.example/transfers/accept?token=otr_1&x=2",
+    });
+
+    assert.notInclude(requestEmail.html, "<Roasters>");
+    assert.notInclude(requestEmail.html, "<Agency>");
+    assert.include(requestEmail.html, "Northbound &lt;Roasters&gt;");
+    assert.include(requestEmail.html, "Maya &lt;Agency&gt;");
+    assert.include(
+      requestEmail.html,
+      'href="https://app.mailquilt.example/transfers/accept?token=otr_1&amp;x=2"'
+    );
+    assert.include(requestEmail.text, "stay as an admin");
+
+    const cancelledEmail = organizationTransferCancelledEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      cancelledByEmail: "maya@harbor.example",
+      organizationName: "Northbound <Roasters>",
+    });
+
+    assert.notInclude(cancelledEmail.html, "<Roasters>");
+    assert.include(cancelledEmail.html, "Northbound &lt;Roasters&gt;");
+    assert.include(cancelledEmail.text, "maya@harbor.example");
+
+    const completedTarget = organizationTransferCompletedEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      initiatorEmail: "maya@harbor.example",
+      initiatorStaysAsAdmin: false,
+      organizationName: "Northbound Roasters",
+      recipientRole: "target",
+      targetOwnerEmail: "clara@northbound.example",
+    });
+
+    assert.include(
+      completedTarget.text,
+      "now owned by your Mailquilt billing account"
+    );
+    assert.include(completedTarget.text, "removed from the organization");
+
+    const completedInitiator = organizationTransferCompletedEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      initiatorEmail: "maya@harbor.example",
+      initiatorStaysAsAdmin: true,
+      organizationName: "Northbound Roasters",
+      recipientRole: "initiator",
+      targetOwnerEmail: "clara@northbound.example",
+    });
+
+    assert.include(completedInitiator.text, "clara@northbound.example");
+    assert.include(
+      completedInitiator.text,
+      "remains a member with the admin role"
+    );
   });
 
   it("escapes user-controlled fields in security, test, and auto-pause emails and omits Performed by when actorEmail is null", () => {

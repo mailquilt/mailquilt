@@ -792,6 +792,8 @@ export {
   newListId,
   newMemberId,
   newOrganizationId,
+  newOrganizationTransferId,
+  OrganizationTransferIdSchema,
   newOutboundWebhookDeliveryId,
   newOutboundWebhookId,
   newProviderConnectionId,
@@ -1492,6 +1494,9 @@ export {
   emailVerificationContent,
   invitationEmailContent,
   invitationEmailSubject,
+  organizationTransferCancelledEmailContent,
+  organizationTransferCompletedEmailContent,
+  organizationTransferRequestEmailContent,
   MAGIC_LINK_EMAIL_SUBJECT,
   magicLinkEmailContent,
   ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT,
@@ -1797,6 +1802,25 @@ export {
   ArchiveSlugRequired,
   ArchiveSlugTaken,
 } from "./organizations/organization-errors.ts";
+
+export {
+  InitiateOrganizationTransferInput,
+  ORGANIZATION_TRANSFER_LIFETIME_DAYS,
+  ORGANIZATION_TRANSFER_SEND_LIMIT,
+  OrganizationTransfer,
+  OrganizationTransferPreview,
+} from "./organizations/organization-transfer.ts";
+
+export type { OrganizationTransferBlockedReason } from "./organizations/organization-transfer.ts";
+
+export {
+  OrganizationTransferAlreadyPending,
+  OrganizationTransferNotEligible,
+  OrganizationTransferNotFound,
+  OrganizationTransferTargetUnavailable,
+} from "./organizations/organization-transfer-errors.ts";
+
+export type { OrganizationTransferId } from "./ids.ts";
 
 export {
   ARCHIVE_PUBLIC_RATE_LIMIT,

@@ -77,6 +77,7 @@ import { PublicArchiveSection } from "./public-archive-section.tsx";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
+import { TransferOwnershipSection } from "./transfer-ownership-section.tsx";
 
 export type OrganizationSettingsTab =
   | "address-checks"
@@ -1321,6 +1322,11 @@ const SettingsTabPanel = ({
           key={`archive-${organization.id}`}
           organization={organization}
           publicPagesOrigin={publicPagesOrigin}
+        />
+        <TransferOwnershipSection
+          hosted={hosted}
+          key={`transfer-${organization.id}`}
+          organization={organization}
         />
         <DeleteOrganizationSection
           onDeleted={onDeleted}

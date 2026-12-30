@@ -1817,6 +1817,10 @@ export const makeBillingAccountMethods = (deps: {
         }),
 
       flushUsage: usageFlusher.flushPendingUsage,
+      invalidateAccountCache: (billingAccountId: BillingAccountId) =>
+        Effect.sync(() => {
+          usageFlusher.invalidateAccountCache(billingAccountId);
+        }),
       organizationsHealthForCurrentBillingAccount:
         healthMethods.organizationsHealthForCurrentBillingAccount,
       setOrganizationSendQuota: healthMethods.setOrganizationSendQuota,
@@ -1842,5 +1846,6 @@ export const makeBillingAccountMethods = (deps: {
       | "claimDueReadOnlyReminders"
       | "purgeExpiredOrganizations"
       | "flushUsage"
+      | "invalidateAccountCache"
     >;
   });

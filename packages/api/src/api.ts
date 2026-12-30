@@ -42,6 +42,7 @@ import { MembersHandlers } from "./members.ts";
 import { HttpMetricsMiddleware, MetricsRoutes } from "./metrics.ts";
 import { OnboardingUnsubscribeRoutes } from "./onboarding-unsubscribe/routes.ts";
 import { OpenApiRoutes } from "./openapi.ts";
+import { OrganizationTransfersHandlers } from "./organization-transfers.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
 import {
   OperationsHandlers,
@@ -522,6 +523,7 @@ export const ApiLive = Layer.mergeAll(
           McpHandlers,
           MembersHandlers,
           OperationsHandlers,
+          OrganizationTransfersHandlers,
           OrganizationsHandlers,
           OutboundWebhooksHandlers,
           ProviderConnectionsHandlers,
