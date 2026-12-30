@@ -144,9 +144,11 @@ const BillingSidebarTrail = ({
 const BillingSidebarItem = ({
   active,
   organizationId,
+  role,
 }: {
   readonly active: boolean;
   readonly organizationId: OrganizationId;
+  readonly role: Organization["role"];
 }) => {
   const billing = useOrganizationBilling(
     organizationId,
@@ -154,7 +156,9 @@ const BillingSidebarItem = ({
   );
 
   const account = billing.data?.hosted ? billing.data.billingAccount : null;
-  const isBillingOwner = account?.isBillingAccountOwner === true;
+
+  const isBillingOwner =
+    role === "owner" && account?.isBillingAccountOwner === true;
 
   const health = useBillingOrganizationsHealth(organizationId, {
     ...BILLING_NAV_QUERY_OPTIONS,
@@ -216,8 +220,10 @@ const BillingSidebarItem = ({
 
 const SidebarFooterNav = ({
   organizationId,
+  role,
 }: {
   readonly organizationId: OrganizationId;
+  readonly role: Organization["role"];
 }) => {
   const { pathname } = useLocation();
   const instanceStatus = useInstanceStatus();
@@ -247,6 +253,7 @@ const SidebarFooterNav = ({
           <BillingSidebarItem
             active={billingActive}
             organizationId={organizationId}
+            role={role}
           />
         ) : null}
       </Sidebar.Menu>
@@ -428,7 +435,9 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
     <Frame
       account={<AccountMenu account={account} />}
       footerNav={
-        active === null ? null : <SidebarFooterNav organizationId={active.id} />
+        active === null ? null : (
+          <SidebarFooterNav organizationId={active.id} role={active.role} />
+        )
       }
       mobileSwitcher={active ? <OrganizationSwitcher variant="topbar" /> : null}
       navigation={

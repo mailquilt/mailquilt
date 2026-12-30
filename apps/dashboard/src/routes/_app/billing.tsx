@@ -188,9 +188,10 @@ const billingHeaderProps = (
         readonly plan: Parameters<typeof planDefinition>[0];
       }
     | null
-    | undefined
+    | undefined,
+  role: NonNullable<ReturnType<typeof useOrganizations>["active"]>["role"]
 ) => {
-  const isOwner = account?.isBillingAccountOwner === true;
+  const isOwner = role === "owner" && account?.isBillingAccountOwner === true;
 
   return {
     description: isOwner
@@ -230,7 +231,7 @@ const BillingReadyView = ({
   readonly onSelectTab: (tab: "health" | "plan") => void;
   readonly requestedTab: "health" | "plan" | undefined;
 }) => {
-  const header = billingHeaderProps(account);
+  const header = billingHeaderProps(account, active.role);
 
   if (header.isOwner && !checkoutConfirming) {
     const activeTab =

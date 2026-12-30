@@ -754,130 +754,136 @@ export const makeBillingOrganizationsHealthMethods = (deps: {
     readonly now: DateTime.Utc;
     readonly targetOrganizationId: OrganizationId;
   }) =>
-    db
-      .transaction(() =>
-        Effect.gen(function* updateOrgQuotaTx() {
-          const [joined] = yield* db
-            .select({
-              accountCreatedAt: billingAccounts.createdAt,
-              accountStatus: billingAccounts.status,
-              accountTrialEndsAt: billingAccounts.trialEndsAt,
-              organizationId: organizations.id,
-            })
-            .from(organizations)
-            .innerJoin(
-              billingAccounts,
-              eq(billingAccounts.id, organizations.billingAccountId)
-            )
-            .where(
-              and(
-                eq(organizations.id, input.targetOrganizationId),
-                eq(organizations.billingAccountId, input.billingAccountId)
+    Effect.gen(function* updateOrganizationSendQuota() {
+      if (coalesceUsage) {
+        yield* usageFlusher.flushPendingUsage;
+      }
+
+      return yield* db
+        .transaction(() =>
+          Effect.gen(function* updateOrgQuotaTx() {
+            const [joined] = yield* db
+              .select({
+                accountCreatedAt: billingAccounts.createdAt,
+                accountStatus: billingAccounts.status,
+                accountTrialEndsAt: billingAccounts.trialEndsAt,
+                organizationId: organizations.id,
+              })
+              .from(organizations)
+              .innerJoin(
+                billingAccounts,
+                eq(billingAccounts.id, organizations.billingAccountId)
               )
-            )
-            .for("no key update")
-            .pipe(Effect.orDie);
+              .where(
+                and(
+                  eq(organizations.id, input.targetOrganizationId),
+                  eq(organizations.billingAccountId, input.billingAccountId)
+                )
+              )
+              .for("no key update")
+              .pipe(Effect.orDie);
 
-          if (joined === undefined) {
-            return Option.none<OrganizationSendQuota>();
-          }
+            if (joined === undefined) {
+              return Option.none<OrganizationSendQuota>();
+            }
 
-          const nowDate = DateTime.toDateUtc(input.now);
+            const nowDate = DateTime.toDateUtc(input.now);
 
-          yield* db
-            .update(organizations)
-            .set({
+            yield* db
+              .update(organizations)
+              .set({
+                monthlyHardSendQuota: input.monthlyHardSendQuota,
+                monthlySoftSendQuota: input.monthlySoftSendQuota,
+                updatedAt: nowDate,
+              })
+              .where(
+                and(
+                  eq(organizations.id, input.targetOrganizationId),
+                  eq(organizations.billingAccountId, input.billingAccountId)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            const status = yield* decodeStatus(joined.accountStatus).pipe(
+              Effect.orDie
+            );
+
+            const period = billingUsagePeriodFor(
+              {
+                createdAt: joined.accountCreatedAt,
+                status,
+                trialEndsAt: joined.accountTrialEndsAt,
+              },
+              input.now
+            );
+
+            yield* input.monthlySoftSendQuota === null
+              ? db
+                  .execute(sql`
+                    update billing_usage_periods
+                    set org_soft_quota_alert_sent_at = null
+                    where billing_account_id = ${input.billingAccountId}
+                      and organization_id = ${input.targetOrganizationId}
+                      and period_start = ${period.periodStart}
+                      and org_soft_quota_alert_sent_at is not null
+                  `)
+                  .pipe(Effect.orDie)
+              : db
+                  .execute(sql`
+                    update billing_usage_periods
+                    set org_soft_quota_alert_sent_at = null
+                    where billing_account_id = ${input.billingAccountId}
+                      and organization_id = ${input.targetOrganizationId}
+                      and period_start = ${period.periodStart}
+                      and sent_count < ${input.monthlySoftSendQuota}
+                      and org_soft_quota_alert_sent_at is not null
+                  `)
+                  .pipe(Effect.orDie);
+
+            const [usageRow] = yield* db
+              .select({
+                orgSoftQuotaAlertSentAt:
+                  billingUsagePeriods.orgSoftQuotaAlertSentAt,
+              })
+              .from(billingUsagePeriods)
+              .where(
+                and(
+                  eq(
+                    billingUsagePeriods.billingAccountId,
+                    input.billingAccountId
+                  ),
+                  eq(
+                    billingUsagePeriods.organizationId,
+                    input.targetOrganizationId
+                  ),
+                  eq(billingUsagePeriods.periodStart, period.periodStart)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            const decoded = yield* decodeOrganizationSendQuota({
               monthlyHardSendQuota: input.monthlyHardSendQuota,
               monthlySoftSendQuota: input.monthlySoftSendQuota,
-              updatedAt: nowDate,
-            })
-            .where(
-              and(
-                eq(organizations.id, input.targetOrganizationId),
-                eq(organizations.billingAccountId, input.billingAccountId)
-              )
-            )
-            .pipe(Effect.orDie);
+              organizationId: input.targetOrganizationId,
+              orgSoftQuotaAlertSentAt: toNullableUtc(
+                usageRow?.orgSoftQuotaAlertSentAt ?? null
+              ),
+            }).pipe(Effect.orDie);
 
-          const status = yield* decodeStatus(joined.accountStatus).pipe(
-            Effect.orDie
-          );
-
-          const period = billingUsagePeriodFor(
-            {
-              createdAt: joined.accountCreatedAt,
-              status,
-              trialEndsAt: joined.accountTrialEndsAt,
-            },
-            input.now
-          );
-
-          yield* input.monthlySoftSendQuota === null
-            ? db
-                .execute(sql`
-                  update billing_usage_periods
-                  set org_soft_quota_alert_sent_at = null
-                  where billing_account_id = ${input.billingAccountId}
-                    and organization_id = ${input.targetOrganizationId}
-                    and period_start = ${period.periodStart}
-                    and org_soft_quota_alert_sent_at is not null
-                `)
-                .pipe(Effect.orDie)
-            : db
-                .execute(sql`
-                  update billing_usage_periods
-                  set org_soft_quota_alert_sent_at = null
-                  where billing_account_id = ${input.billingAccountId}
-                    and organization_id = ${input.targetOrganizationId}
-                    and period_start = ${period.periodStart}
-                    and sent_count < ${input.monthlySoftSendQuota}
-                    and org_soft_quota_alert_sent_at is not null
-                `)
-                .pipe(Effect.orDie);
-
-          const [usageRow] = yield* db
-            .select({
-              orgSoftQuotaAlertSentAt:
-                billingUsagePeriods.orgSoftQuotaAlertSentAt,
-            })
-            .from(billingUsagePeriods)
-            .where(
-              and(
-                eq(
-                  billingUsagePeriods.billingAccountId,
-                  input.billingAccountId
-                ),
-                eq(
-                  billingUsagePeriods.organizationId,
-                  input.targetOrganizationId
-                ),
-                eq(billingUsagePeriods.periodStart, period.periodStart)
-              )
-            )
-            .pipe(Effect.orDie);
-
-          const decoded = yield* decodeOrganizationSendQuota({
-            monthlyHardSendQuota: input.monthlyHardSendQuota,
-            monthlySoftSendQuota: input.monthlySoftSendQuota,
-            organizationId: input.targetOrganizationId,
-            orgSoftQuotaAlertSentAt: toNullableUtc(
-              usageRow?.orgSoftQuotaAlertSentAt ?? null
-            ),
-          }).pipe(Effect.orDie);
-
-          return Option.some(decoded);
-        })
-      )
-      .pipe(
-        Effect.tap((result) =>
-          Effect.sync(() => {
-            if (Option.isSome(result)) {
-              usageFlusher.invalidateAccountCache(input.billingAccountId);
-            }
+            return Option.some(decoded);
           })
-        ),
-        Effect.catchTag("SqlError", Effect.die)
-      );
+        )
+        .pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => {
+              if (Option.isSome(result)) {
+                usageFlusher.invalidateAccountCache(input.billingAccountId);
+              }
+            })
+          ),
+          Effect.catchTag("SqlError", Effect.die)
+        );
+    });
 
   return {
     organizationsHealthForCurrentBillingAccount,

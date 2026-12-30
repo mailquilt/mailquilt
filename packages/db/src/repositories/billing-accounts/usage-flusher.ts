@@ -67,6 +67,7 @@ export interface CachedBillingGuard {
   combinedSentCount: number;
   readonly expiresAtMs: number;
   firstSendRecorded: boolean;
+  hasOrgSentCount: boolean;
   readonly hasUsageSnapshot: boolean;
   readonly limits: {
     readonly betaMonthlyLimit: number | null;
@@ -151,14 +152,21 @@ const mergeExistingGuardSnapshot = (
     existing.combinedSentCount,
     snapshot.combinedSentCount
   );
-  snapshot.orgSentCount = Math.max(
-    existing.orgSentCount,
-    snapshot.orgSentCount
-  );
+
+  if (existing.hasOrgSentCount && snapshot.hasOrgSentCount) {
+    snapshot.orgSentCount = Math.max(
+      existing.orgSentCount,
+      snapshot.orgSentCount
+    );
+  }
+
   snapshot.firstSendRecorded =
     existing.firstSendRecorded || snapshot.firstSendRecorded;
-  snapshot.orgSoftQuotaAlertSent =
-    existing.orgSoftQuotaAlertSent || snapshot.orgSoftQuotaAlertSent;
+
+  if (existing.monthlySoftSendQuota === snapshot.monthlySoftSendQuota) {
+    snapshot.orgSoftQuotaAlertSent =
+      existing.orgSoftQuotaAlertSent || snapshot.orgSoftQuotaAlertSent;
+  }
 };
 
 export const logDroppedRequeue = (dropped: {
@@ -290,10 +298,10 @@ export const makeBillingUsageFlusher = (deps: {
         );
 
         if (orgId === input.organizationId) {
-          cached.orgSentCount = Math.max(
-            cached.orgSentCount,
-            input.orgSentCount
-          );
+          cached.orgSentCount = cached.hasOrgSentCount
+            ? Math.max(cached.orgSentCount, input.orgSentCount)
+            : input.orgSentCount;
+          cached.hasOrgSentCount = true;
         }
       }
     };
@@ -417,6 +425,10 @@ export const makeBillingUsageFlusher = (deps: {
       }
 
       if (entry.perOrgAllowance !== null) {
+        if (!entry.hasOrgSentCount) {
+          return false;
+        }
+
         const effectiveOrg =
           entry.orgSentCount +
           pendingDeltaForOrg(
@@ -435,6 +447,10 @@ export const makeBillingUsageFlusher = (deps: {
         entry.monthlyHardSendQuota !== null ||
         (entry.monthlySoftSendQuota !== null && !entry.orgSoftQuotaAlertSent)
       ) {
+        if (!entry.hasOrgSentCount) {
+          return false;
+        }
+
         const effectiveOrg =
           entry.orgSentCount +
           pendingDeltaForOrg(
@@ -499,6 +515,7 @@ export const makeBillingUsageFlusher = (deps: {
             combinedSentCount: 0,
             expiresAtMs: nowMs + guardCacheTtlMs,
             firstSendRecorded: true,
+            hasOrgSentCount: false,
             hasUsageSnapshot: true,
             limits: null,
             monthlyHardSendQuota: null,
@@ -567,9 +584,7 @@ export const makeBillingUsageFlusher = (deps: {
           period.periodStart
         );
 
-        const orgSentCount = needsOrgRow
-          ? toSafeCount(orgUsage?.sentCount)
-          : combinedSentCount;
+        const orgSentCount = needsOrgRow ? toSafeCount(orgUsage?.sentCount) : 0;
 
         let readOnly = false;
 
@@ -592,6 +607,7 @@ export const makeBillingUsageFlusher = (deps: {
           combinedSentCount,
           expiresAtMs: nowMs + guardCacheTtlMs,
           firstSendRecorded: account.firstSendAt !== null,
+          hasOrgSentCount: needsOrgRow,
           hasUsageSnapshot: true,
           limits,
           monthlyHardSendQuota,

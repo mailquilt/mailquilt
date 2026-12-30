@@ -22,8 +22,18 @@ const isBillingQuery = (query: Query) =>
   query.queryKey[0] === "organizations" &&
   query.queryKey[2] === "billing";
 
+const isActiveOrgBillingSummaryQuery = (
+  organizationId: OrganizationId,
+  query: Query
+) =>
+  query.queryKey.length === 3 &&
+  query.queryKey[0] === "organizations" &&
+  query.queryKey[1] === organizationId &&
+  query.queryKey[2] === "billing";
+
 const isSiblingBillingQuery = (organizationId: OrganizationId, query: Query) =>
-  isBillingQuery(query) && query.queryKey[1] !== organizationId;
+  isBillingQuery(query) &&
+  !isActiveOrgBillingSummaryQuery(organizationId, query);
 
 /** Invalidates cached billing state for every Organization in this tab. */
 export const invalidateAllBillingQueries = (queryClient: QueryClient) =>
@@ -31,7 +41,7 @@ export const invalidateAllBillingQueries = (queryClient: QueryClient) =>
     predicate: isBillingQuery,
   });
 
-/** Invalidates cached billing state for sibling Organizations sharing an Agency Billing Account. */
+/** Invalidates sibling Organization billing caches and active-Organization billing sub-queries (such as `organizations-health`). */
 export const invalidateSiblingBillingQueries = (
   queryClient: QueryClient,
   organizationId: OrganizationId

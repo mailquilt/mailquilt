@@ -19,6 +19,7 @@ import { OrganizationsContext } from "../organizations/organizations.tsx";
 import { ACME, BOLT } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
+import { invalidateSiblingBillingQueries } from "./billing-api.ts";
 import { OrganizationsHealthTab } from "./organizations-health-tab.tsx";
 import {
   computeOrgQuotaMeter,
@@ -469,5 +470,57 @@ describe(OrganizationsHealthTab, () => {
       screen.findByText("Organizations health didn’t load")
     ).resolves.toBeDefined();
     expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+
+  it("invalidates active-org organizations-health and sibling billing queries without invalidating the active org summary", async () => {
+    const queryClient = createTestQueryClient();
+
+    const activeSummaryKey = ["organizations", BOLT.id, "billing"] as const;
+
+    const activeHealthKey = [
+      "organizations",
+      BOLT.id,
+      "billing",
+      "organizations-health",
+    ] as const;
+
+    const siblingSummaryKey = ["organizations", ACME.id, "billing"] as const;
+
+    const siblingHealthKey = [
+      "organizations",
+      ACME.id,
+      "billing",
+      "organizations-health",
+    ] as const;
+
+    for (const key of [
+      activeSummaryKey,
+      activeHealthKey,
+      siblingSummaryKey,
+      siblingHealthKey,
+    ]) {
+      queryClient.setQueryData(key, { ok: true });
+    }
+
+    await invalidateSiblingBillingQueries(
+      queryClient,
+      OrganizationIdSchema.make(BOLT.id)
+    );
+
+    expect({
+      activeHealthInvalid:
+        queryClient.getQueryState(activeHealthKey)?.isInvalidated,
+      activeSummaryInvalid:
+        queryClient.getQueryState(activeSummaryKey)?.isInvalidated,
+      siblingHealthInvalid:
+        queryClient.getQueryState(siblingHealthKey)?.isInvalidated,
+      siblingSummaryInvalid:
+        queryClient.getQueryState(siblingSummaryKey)?.isInvalidated,
+    }).toStrictEqual({
+      activeHealthInvalid: true,
+      activeSummaryInvalid: false,
+      siblingHealthInvalid: true,
+      siblingSummaryInvalid: true,
+    });
   });
 });

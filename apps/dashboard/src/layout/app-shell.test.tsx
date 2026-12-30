@@ -835,6 +835,81 @@ describe("app shell", () => {
     expect(billingLink.textContent).not.toContain("Trial, 0d left");
   });
 
+  it("does not request organizations-health from the sidebar Billing item when a Billing Account owner is an admin in the active org", async () => {
+    let healthRequests = 0;
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          ...SELF_HOSTED_INSTANCE,
+          hosted: true,
+          magicLinkEnabled: true,
+          signUp: "open",
+        })
+      ),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "admin" }])
+      ),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-12-10T00:00:00.000Z",
+            deleteAfter: null,
+            extraBurstBlocks: 0,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            firstSendAt: "2026-12-11T00:00:00.000Z",
+            graceEndsAt: null,
+            hasProviderCustomer: true,
+            hasProviderSubscription: true,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: true,
+            monthlySendLimit: 1_000_000,
+            organizationCount: 2,
+            organizationLimit: 2,
+            organizationReadOnly: false,
+            ownerUserId: SESSION.user.id,
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "active",
+            trialEndsAt: null,
+            trialExtendedAt: null,
+            updatedAt: "2026-12-10T00:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.get(`${ORGANIZATION}/billing/organizations-health`, () => {
+        healthRequests += 1;
+
+        return HttpResponse.json(
+          { error: "InsufficientRole" },
+          { status: 403 }
+        );
+      }),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    const billingLink = await screen.findByRole("link", {
+      name: "Billing (billing account)",
+    });
+
+    expect(billingLink.textContent).toContain("Account");
+    expect(healthRequests).toBe(0);
+  });
+
   it("recomputes the 64rem sidebar breakpoint on resize after a live root font-size increase", async () => {
     document.documentElement.style.fontSize = "16px";
     window.happyDOM?.setViewport({ height: 900, width: 1440 });

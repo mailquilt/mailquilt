@@ -208,6 +208,38 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
   });
 
+  it("renders Plan & billing without calling organizations-health when a Billing Account owner is an admin in the active org", async () => {
+    let healthRequests = 0;
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...BOLT, role: "admin" }])
+      ),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(billingPayload({ isBillingAccountOwner: true }))
+      ),
+      http.get(`${BILLING_URL}/organizations-health`, () => {
+        healthRequests += 1;
+
+        return HttpResponse.json(
+          { error: "InsufficientRole" },
+          { status: 403 }
+        );
+      })
+    );
+
+    renderBillingRoutes("/billing");
+
+    await expect(
+      screen.findByRole("region", { name: "Plan" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(healthRequests).toBe(0);
+  });
+
   it("redirects legacy /settings?tab=billing&checkout=success to /billing, confirms checkout, and cleans ?checkout=success", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let calls = 0;
