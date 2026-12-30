@@ -10,6 +10,7 @@ import type {
   CampaignId,
   CampaignWarmupRamp,
   OrganizationId,
+  RecipientLocale,
   WarmupDayBatchPlan,
 } from "@repo/domain";
 import {
@@ -27,6 +28,7 @@ import {
   OrganizationSuspended,
   PostalAddressRequired,
   ProviderConnectionNotFound,
+  resolveRecipientLocale,
   SAMPLE_FIRST_MAX_SIZE,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   SAMPLE_FIRST_RATE,
@@ -42,12 +44,14 @@ import {
   campaignRecipients,
   campaignSegments,
   campaigns,
+  contacts,
   providerConnections,
   smtpBounceMailboxes,
 } from "../../schema.ts";
 import {
   connectionSupportsFeedback,
   decodeAbTestSummaryJson,
+  decodeLocaleVariantsSummaryJson,
   decodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsConfig,
@@ -83,6 +87,70 @@ interface SampleSnapshotResult {
   readonly recipients: number;
   readonly sampleSize: number | null;
 }
+
+const stampSnapshotResolvedLocales = (options: {
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly defaultLocaleRaw: string;
+  readonly localeVariantsJson: unknown;
+  readonly organization: OrganizationId;
+}) =>
+  Effect.gen(function* stampLocales() {
+    if (options.localeVariantsJson === null) {
+      return;
+    }
+
+    const summaries = yield* decodeLocaleVariantsSummaryJson(
+      options.localeVariantsJson
+    ).pipe(Effect.orDie);
+
+    if (summaries.length === 0) {
+      return;
+    }
+
+    const defaultLocale = resolveRecipientLocale(options.defaultLocaleRaw);
+
+    const allLocales: readonly RecipientLocale[] = [
+      defaultLocale,
+      ...summaries.map((item) => item.locale),
+    ];
+
+    const exactBranches = allLocales.map(
+      (code) =>
+        sql`when lower(replace(c.locale, '_', '-')) = ${code.toLowerCase()} then ${code}`
+    );
+
+    const twoPartPrefixBranches = allLocales.map(
+      (code) =>
+        sql`when split_part(lower(replace(c.locale, '_', '-')), '-', 2) <> '' and (split_part(lower(replace(c.locale, '_', '-')), '-', 1) || '-' || split_part(lower(replace(c.locale, '_', '-')), '-', 2)) = ${code.toLowerCase()} then ${code}`
+    );
+
+    const onePartPrefixBranches = allLocales.map(
+      (code) =>
+        sql`when split_part(lower(replace(c.locale, '_', '-')), '-', 1) = ${code.toLowerCase()} then ${code}`
+    );
+
+    const resolvedExpr = sql`case
+      when c.locale is null or btrim(c.locale) = '' then ${defaultLocale}
+      ${sql.join(exactBranches, sql` `)}
+      ${sql.join(twoPartPrefixBranches, sql` `)}
+      ${sql.join(onePartPrefixBranches, sql` `)}
+      else ${defaultLocale}
+    end`;
+
+    yield* options.db
+      .execute(sql`
+        update ${campaignRecipients} as cr
+        set resolved_locale = (${resolvedExpr})
+        from ${contacts} as c
+        where cr.organization_id = ${options.organization}
+          and cr.campaign_id = ${options.campaignId}
+          and cr.resolved_locale is null
+          and c.organization_id = cr.organization_id
+          and c.id = cr.contact_id
+      `)
+      .pipe(Effect.orDie);
+  });
 
 const abVariantCaseSql = (rnExpr: SQL, variantIds: readonly string[]) => {
   const count = variantIds.length;
@@ -1871,6 +1939,25 @@ const requireLockedStartConnection = (
     return connection;
   });
 
+const isBillingAccountReadOnly = (
+  db: EffectPgDatabase,
+  billingAccountId: string | null
+) =>
+  Effect.gen(function* checkBillingReadOnly() {
+    if (billingAccountId === null) {
+      return false;
+    }
+
+    const [account] = yield* db
+      .select({ status: billingAccounts.status })
+      .from(billingAccounts)
+      .where(eq(billingAccounts.id, billingAccountId))
+      .limit(1)
+      .pipe(Effect.orDie);
+
+    return account?.status === "read_only";
+  });
+
 export const makeCampaignSnapshotMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly lookups: CampaignLookups;
@@ -1945,12 +2032,14 @@ export const makeCampaignSnapshotMethods = (deps: {
                 )
                 .returning({
                   abTestJson: campaigns.abTestJson,
+                  defaultLocale: campaigns.defaultLocale,
                   hasIncludedSegments: sql<boolean>`exists (
                     select 1 from ${campaignSegments}
                     where ${campaignSegments.organizationId} = ${organization}
                       and ${campaignSegments.campaignId} = ${id}
                       and not ${campaignSegments.excluded}
                   )`,
+                  localeVariantsJson: campaigns.localeVariantsJson,
                   providerConnectionId: campaigns.providerConnectionId,
                   sampleFirst: campaigns.sampleFirst,
                   warmupRampJson: campaigns.warmupRampJson,
@@ -2057,6 +2146,14 @@ export const makeCampaignSnapshotMethods = (deps: {
                 return yield* new NoSubscribedContacts();
               }
 
+              yield* stampSnapshotResolvedLocales({
+                campaignId: id,
+                db,
+                defaultLocaleRaw: started.defaultLocale,
+                localeVariantsJson: started.localeVariantsJson,
+                organization,
+              });
+
               const initialBatches = yield* resolveInlineInitialBatches({
                 batchesToEnqueue,
                 batchSize,
@@ -2136,7 +2233,9 @@ export const makeCampaignSnapshotMethods = (deps: {
                 .select({
                   abTestCount: campaigns.abTestCount,
                   abTestJson: campaigns.abTestJson,
+                  defaultLocale: campaigns.defaultLocale,
                   id: campaigns.id,
+                  localeVariantsJson: campaigns.localeVariantsJson,
                   recipientsTotal: campaigns.recipientsTotal,
                   sampleFirst: campaigns.sampleFirst,
                   snapshotCursorContactId: campaigns.snapshotCursorContactId,
@@ -2153,18 +2252,10 @@ export const makeCampaignSnapshotMethods = (deps: {
                 return Option.none<Campaign>();
               }
 
-              let billingReadOnly = false;
-
-              if (org.billingAccountId !== null) {
-                const [account] = yield* db
-                  .select({ status: billingAccounts.status })
-                  .from(billingAccounts)
-                  .where(eq(billingAccounts.id, org.billingAccountId))
-                  .limit(1)
-                  .pipe(Effect.orDie);
-
-                billingReadOnly = account?.status === "read_only";
-              }
+              const billingReadOnly = yield* isBillingAccountReadOnly(
+                db,
+                org.billingAccountId
+              );
 
               if (org.suspendedAt !== null || billingReadOnly) {
                 yield* db
@@ -2262,6 +2353,16 @@ export const makeCampaignSnapshotMethods = (deps: {
                   locked.recipientsTotal,
                   nonSampleWarmupPlan
                 );
+              }
+
+              if (chunk.insertedCount > 0) {
+                yield* stampSnapshotResolvedLocales({
+                  campaignId: id,
+                  db,
+                  defaultLocaleRaw: locked.defaultLocale,
+                  localeVariantsJson: locked.localeVariantsJson,
+                  organization,
+                });
               }
 
               const totalRecipients =

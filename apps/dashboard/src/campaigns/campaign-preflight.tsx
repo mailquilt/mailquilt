@@ -994,6 +994,21 @@ const CLIP_STATUS_RANK = {
 
 const campaignVariantContents = (campaign: Campaign) => {
   if (campaign.abTest?.axis !== "content") {
+    if (campaign.localeVariants.length > 0) {
+      return [
+        {
+          html: campaign.html,
+          preheader: campaign.preheader,
+          variantId: campaign.defaultLocale.toUpperCase(),
+        },
+        ...campaign.localeVariants.map((variant) => ({
+          html: variant.html,
+          preheader: variant.preheader,
+          variantId: variant.locale.toUpperCase(),
+        })),
+      ];
+    }
+
     return [
       {
         html: campaign.html,

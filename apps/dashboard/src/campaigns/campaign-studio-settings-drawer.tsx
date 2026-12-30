@@ -9,6 +9,8 @@ import {
   ListIdSchema,
   MAX_CAMPAIGN_LISTS,
   MAX_CAMPAIGN_SEGMENTS,
+  MAX_LOCALE_VARIANTS,
+  RECIPIENT_LOCALE_INFO,
   minimumRecipientsForAbTest,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MIN_RECIPIENTS,
@@ -20,6 +22,7 @@ import type {
   List,
   Organization,
   ProviderConnection,
+  RecipientLocale,
   Segment,
 } from "@repo/domain";
 import { Predicate } from "effect";
@@ -27,6 +30,13 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
+import {
+  BdiLocaleName,
+  buildLocalePickerOptions,
+  LocaleCodeChips,
+  parseRecipientLocaleOption,
+} from "../i18n/locale-ui.tsx";
 import { PlusIcon, WarningIcon, XIcon } from "../icons/icons.tsx";
 import {
   DESKTOP,
@@ -38,8 +48,11 @@ import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { Tabs } from "../layout/tabs.tsx";
 import { getTransactionalOnlySmtpPreset } from "../providers/smtp-presets.ts";
 import {
+  addCampaignLocaleVariant,
   formatAbHoldoutSummary,
   hasAbVariantBContent,
+  removeCampaignLocaleVariant,
+  setCampaignDefaultLocale,
   switchAbAxisDraft,
 } from "./campaign-studio-state.ts";
 import type {
@@ -941,6 +954,147 @@ const AB_METRIC_ITEMS: Record<AbTestWinningMetric, string> = {
   verified_human_ctr: "Verified human clicks",
 };
 
+const LanguagesSection = ({
+  draft,
+  onChangeDraft,
+  onSelectLocale,
+}: {
+  readonly draft: CampaignStudioDraft;
+  readonly onChangeDraft: (
+    updater: (current: CampaignStudioDraft) => CampaignStudioDraft
+  ) => void;
+  readonly onSelectLocale?: ((locale: RecipientLocale) => void) | undefined;
+}) => {
+  const existing = useMemo(
+    () =>
+      new Set<RecipientLocale>([
+        draft.defaultLocale,
+        ...draft.localeVariants.map((variant) => variant.locale),
+      ]),
+    [draft.defaultLocale, draft.localeVariants]
+  );
+
+  const addOptions = useMemo(
+    () => buildLocalePickerOptions(existing),
+    [existing]
+  );
+
+  const totalCount = 1 + draft.localeVariants.length;
+  const atLimit = draft.localeVariants.length >= MAX_LOCALE_VARIANTS;
+  const addDisabled = draft.abEnabled || atLimit;
+  const defaultInfo = RECIPIENT_LOCALE_INFO[draft.defaultLocale];
+
+  const handleAddLocale = (id: string) => {
+    const parsed = parseRecipientLocaleOption(id);
+
+    if (parsed === undefined || existing.has(parsed)) {
+      return;
+    }
+
+    onChangeDraft((current) => addCampaignLocaleVariant(current, parsed));
+    onSelectLocale?.(parsed);
+  };
+
+  return (
+    <section className="flex flex-col gap-3.5 border-t border-kumo-hairline pt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-kumo-strong">Languages</h3>
+          <SquareChip>{totalCount} active</SquareChip>
+        </div>
+
+        {addOptions.length > 0 ? (
+          <SearchablePicker
+            align="end"
+            disabled={addDisabled}
+            emptyMessage="No matching language"
+            label="Add language"
+            mode="single"
+            onSelect={handleAddLocale}
+            options={addOptions}
+            searchPlaceholder="Search 50 languages…"
+            trigger={
+              <Button
+                disabled={addDisabled}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                <PlusIcon aria-hidden="true" className="size-3.5" />
+                <span>Add locale</span>
+              </Button>
+            }
+          />
+        ) : null}
+      </div>
+
+      {draft.abEnabled ? (
+        <p className="text-xs leading-snug text-kumo-subtle">
+          Turn off A/B test to add languages.
+        </p>
+      ) : null}
+
+      <ul className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline">
+        <li className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <LocaleCodeChips isDefault locale={draft.defaultLocale} />
+            <span className="truncate text-sm font-medium text-kumo-strong">
+              <BdiLocaleName locale={draft.defaultLocale} />
+            </span>
+          </div>
+          <span className="shrink-0 text-xs text-kumo-subtle">Fallback</span>
+        </li>
+
+        {draft.localeVariants.map((variant) => (
+          <li
+            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+            key={variant.locale}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <LocaleCodeChips locale={variant.locale} />
+              <span className="truncate text-sm font-medium text-kumo-strong">
+                <BdiLocaleName locale={variant.locale} />
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                onClick={() => {
+                  onChangeDraft((current) =>
+                    setCampaignDefaultLocale(current, variant.locale)
+                  );
+                }}
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                Set as default
+              </Button>
+              <Button
+                aria-label={`Remove ${RECIPIENT_LOCALE_INFO[variant.locale].englishName}`}
+                onClick={() => {
+                  onChangeDraft((current) =>
+                    removeCampaignLocaleVariant(current, variant.locale)
+                  );
+                }}
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                Remove
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <p className="text-xs leading-snug text-pretty text-kumo-subtle">
+        Contacts with no matching locale receive {defaultInfo.englishName} (
+        {draft.defaultLocale}) with the {defaultInfo.englishName} footer.
+      </p>
+    </section>
+  );
+};
+
 const AbTestSection = ({
   draft,
   onChangeDraft,
@@ -954,6 +1108,7 @@ const AbTestSection = ({
     updater: (current: CampaignStudioDraft) => CampaignStudioDraft
   ) => void;
   readonly onSeedVisualHtmlB?: ((html: string) => void) | undefined;
+  readonly onSelectLocale?: ((locale: RecipientLocale) => void) | undefined;
   readonly recipientCount: number | undefined;
   readonly trackingBlocked: boolean;
   readonly visualHtmlA: string;
@@ -1023,13 +1178,15 @@ const AbTestSection = ({
             A/B test
           </label>
           <p className="mt-0.5 text-xs leading-snug text-pretty text-kumo-subtle">
-            Send two variants to a sample of recipients, then send the winner to
-            the rest.
+            {draft.localeVariants.length > 0
+              ? "Remove extra languages to run an A/B test."
+              : "Send two variants to a sample of recipients, then send the winner to the rest."}
           </p>
         </div>
         <Switch
           aria-labelledby="studio-ab-enabled-label"
           checked={draft.abEnabled}
+          disabled={draft.localeVariants.length > 0}
           id="studio-ab-enabled"
           onCheckedChange={handleToggleAb}
         />
@@ -1586,6 +1743,7 @@ export const CampaignSettingsDrawer = ({
   onChangeDraft,
   onOpenChange,
   onSeedVisualHtmlB,
+  onSelectLocale,
   open,
   organization,
   recipientCount,
@@ -1604,6 +1762,7 @@ export const CampaignSettingsDrawer = ({
   ) => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSeedVisualHtmlB?: ((html: string) => void) | undefined;
+  readonly onSelectLocale?: ((locale: RecipientLocale) => void) | undefined;
   readonly open: boolean;
   readonly organization: Organization;
   readonly recipientCount: ReturnType<typeof useRecipientCount>;
@@ -1729,6 +1888,11 @@ export const CampaignSettingsDrawer = ({
                 errors={errors}
                 onChangeDraft={onChangeDraft}
                 organization={organization}
+              />
+              <LanguagesSection
+                draft={draft}
+                onChangeDraft={onChangeDraft}
+                onSelectLocale={onSelectLocale}
               />
               <AbTestSection
                 draft={draft}

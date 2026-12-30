@@ -210,7 +210,10 @@ export const applyAndRenderSyncedVisualRow = (
  */
 export const renderVisualDocument = (
   rawDocument: TemplateDocumentValue,
-  options: { readonly includeText: boolean }
+  options: {
+    readonly includeText: boolean;
+    readonly locale?: string | undefined;
+  }
 ) =>
   Effect.gen(function* compileVisualDocument() {
     const loaded = loadBlocksDocument(rawDocument);
@@ -226,7 +229,11 @@ export const renderVisualDocument = (
         new InvalidTemplateContent({
           detail: "Could not compile visual email HTML.",
         }),
-      try: () => renderEmail(loaded.document, { mergeTagSyntax: "liquid" }),
+      try: () =>
+        renderEmail(loaded.document, {
+          locale: options.locale,
+          mergeTagSyntax: "liquid",
+        }),
     });
 
     if (html === "") {
@@ -245,6 +252,7 @@ export const renderVisualDocument = (
 
     if (options.includeText) {
       const renderedText = renderText(loaded.document, {
+        locale: options.locale,
         mergeTagSyntax: "liquid",
       });
 
@@ -257,8 +265,9 @@ export const renderVisualDocument = (
       }
 
       if (
+        options.locale === undefined &&
         templateContentBytes({ document: rawDocument, html, text }) >
-        MAX_TEMPLATE_CONTENT_BYTES
+          MAX_TEMPLATE_CONTENT_BYTES
       ) {
         return yield* new InvalidTemplateContent({
           detail:
@@ -266,8 +275,9 @@ export const renderVisualDocument = (
         });
       }
     } else if (
+      options.locale === undefined &&
       templateContentBytes({ document: rawDocument, html }) >
-      MAX_TEMPLATE_CONTENT_BYTES
+        MAX_TEMPLATE_CONTENT_BYTES
     ) {
       return yield* new InvalidTemplateContent({
         detail:

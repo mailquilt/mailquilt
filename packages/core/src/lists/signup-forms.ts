@@ -26,6 +26,7 @@ import {
   MAX_CONTACT_FIELD_TEXT_LENGTH,
   normalizeConsentIp,
   normalizeConsentUtm,
+  normalizeRecipientLocale,
   RateLimited,
   scrubConsentUserAgent,
   SignupForm,
@@ -179,6 +180,7 @@ export interface SignupSubscribeExtras {
   readonly customFields?:
     | Readonly<Record<string, TypedContactFieldValue>>
     | undefined;
+  readonly locale?: RecipientLocale | undefined;
   readonly selectedAdditionalListIds?: readonly ListId[] | undefined;
 }
 
@@ -191,6 +193,7 @@ export interface SubmitSignupFormInput {
   readonly email: string;
   readonly honeypot: string;
   readonly keepEmail?: string | undefined;
+  readonly locale?: string | undefined;
   readonly remoteIp: string | null;
   readonly slug: string;
   readonly userAgent?: string | null | undefined;
@@ -743,6 +746,11 @@ export const submitSignupForm = (
 
     const subscribedTargets: PendingSignupSubscription[] = [];
 
+    const normalizedLocale =
+      input.locale === undefined
+        ? undefined
+        : (normalizeRecipientLocale(input.locale) ?? undefined);
+
     const result = yield* signupForms.subscribe(
       input.slug,
       email,
@@ -774,6 +782,7 @@ export const submitSignupForm = (
         }),
       {
         customFields,
+        locale: normalizedLocale,
         selectedAdditionalListIds,
       }
     );

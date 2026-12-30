@@ -40,12 +40,14 @@ const makeCampaign = (
   archiveSlug: null,
   archivedAt: null,
   createdAt: "2026-12-01T10:00:00.000Z",
+  defaultLocale: "en",
   excludedListIds: [],
   excludedSegmentIds: [],
   format: "html",
   from: null,
   id,
   listIds: [],
+  localeVariants: [],
   pauseDetail: null,
   pauseReason: null,
   preheader: null,
@@ -114,6 +116,8 @@ const makeTemplate = (id: string, name: string, subject: string | null) => ({
   revision: 1,
   subject,
   updatedAt: "2026-12-01T10:00:00.000Z",
+  defaultLocale: "en",
+  locales: ["en"],
 });
 
 const renderPaletteShell = (options?: {

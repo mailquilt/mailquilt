@@ -700,6 +700,14 @@ export type CampaignAbHoldoutReportEncoded = {
 };
 
 /**
+ * Campaign Ab Locale Conflict schema.
+ * @public
+ */
+export type CampaignAbLocaleConflictEncoded = {
+  readonly _tag: "CampaignAbLocaleConflict";
+};
+
+/**
  * Campaign Ab Report schema.
  * @public
  */
@@ -870,6 +878,7 @@ export type CampaignEncoded = {
   readonly archiveSlug: string | null;
   readonly archivedAt: string | null;
   readonly createdAt: string;
+  readonly defaultLocale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
   readonly document: Readonly<Record<string, never>> | null;
   readonly excludedListIds: readonly (string)[];
   readonly excludedSegmentIds: readonly (string)[];
@@ -881,6 +890,7 @@ export type CampaignEncoded = {
   readonly html: string;
   readonly id: string;
   readonly listIds: readonly (string)[];
+  readonly localeVariants: readonly (CampaignLocaleVariantEncoded)[];
   readonly markdown: string | null;
   readonly pauseDetail: string | null;
   readonly pauseReason: "manual" | "complaint-rate" | "hard-bounce-rate" | "sample-failed" | "ses-tenant-disabled" | null;
@@ -953,6 +963,28 @@ export type CampaignLinkClickEncoded = {
   readonly uniqueClicks: number;
   readonly uniqueHumanClicks: number;
   readonly url: string;
+};
+
+/**
+ * Campaign Locale Variant schema.
+ * @public
+ */
+export type CampaignLocaleVariantEncoded = {
+  readonly html: string;
+  readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+  readonly markdown: string | null;
+  readonly preheader: string | null;
+  readonly subject: string;
+};
+
+/**
+ * Campaign Locale Variant Summary schema.
+ * @public
+ */
+export type CampaignLocaleVariantSummaryEncoded = {
+  readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+  readonly preheader: string | null;
+  readonly subject: string;
 };
 
 /**
@@ -1088,6 +1120,7 @@ export type CampaignSummaryEncoded = {
   readonly archiveSlug: string | null;
   readonly archivedAt: string | null;
   readonly createdAt: string;
+  readonly defaultLocale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
   readonly excludedListIds: readonly (string)[];
   readonly excludedSegmentIds: readonly (string)[];
   readonly format: "visual" | "html" | "markdown";
@@ -1097,6 +1130,7 @@ export type CampaignSummaryEncoded = {
   } | null;
   readonly id: string;
   readonly listIds: readonly (string)[];
+  readonly localeVariants: readonly (CampaignLocaleVariantSummaryEncoded)[];
   readonly pauseDetail: string | null;
   readonly pauseReason: "manual" | "complaint-rate" | "hard-bounce-rate" | "sample-failed" | "ses-tenant-disabled" | null;
   readonly preheader: string | null;
@@ -1295,6 +1329,7 @@ export type ContactEncoded = {
   readonly engagement: ContactEngagementEncoded;
   readonly fields: Readonly<Record<string, string | number | boolean>>;
   readonly id: string;
+  readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null;
   readonly optedOutAt: string | null;
   readonly subscriptions: readonly (SubscriptionEncoded)[];
   readonly suppression: ContactSuppressionEncoded | null;
@@ -1410,6 +1445,7 @@ export type ContactImportEncoded = {
     readonly attributesColumn: number | null;
     readonly emailColumn: number;
     readonly fields: Readonly<Record<string, number>>;
+    readonly localeColumn?: number | null | undefined;
     readonly tagsColumn: number | null;
   } | null;
   readonly optOutUnsubscribed: boolean;
@@ -1511,6 +1547,7 @@ export type ContactImportSummaryEncoded = {
     readonly attributesColumn: number | null;
     readonly emailColumn: number;
     readonly fields: Readonly<Record<string, number>>;
+    readonly localeColumn?: number | null | undefined;
     readonly tagsColumn: number | null;
   } | null;
   readonly optOutUnsubscribed: boolean;
@@ -1822,6 +1859,8 @@ export type EmailPreflightReportEncoded = {
     readonly severity: "error" | "warning" | "info";
     readonly title: string;
   })[];
+  readonly localeBreakdown?: readonly (LocalePreflightBreakdownEntryEncoded)[] | undefined;
+  readonly localeChecks?: readonly (LocalePreflightReadinessEntryEncoded)[] | undefined;
   readonly score: number;
   readonly size: {
     readonly estimatedDeliveredBytes: number;
@@ -2309,6 +2348,78 @@ export type ListSubscriptionSegmentPredicate = {
 };
 
 /**
+ * Locale List Segment Predicate schema.
+ * @public
+ */
+export type LocaleListSegmentPredicate = {
+  readonly kind: "locale";
+  readonly operator: "is_one_of" | "is_not_one_of";
+  readonly values: readonly ["en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af", ...("en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af")[]];
+};
+
+/**
+ * Locale Prefix Segment Predicate schema.
+ * @public
+ */
+export type LocalePrefixSegmentPredicate = {
+  readonly kind: "locale";
+  readonly operator: "starts_with";
+  readonly value: string;
+};
+
+/**
+ * Locale Preflight Breakdown Entry schema.
+ * @public
+ */
+export type LocalePreflightBreakdownEntryEncoded = {
+  readonly exactCount: number;
+  readonly fallbackCount: number;
+  readonly isDefault: boolean;
+  readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+  readonly prefixCount: number;
+  readonly samplePrefixLocale: string | null;
+  readonly totalCount: number;
+};
+
+/**
+ * Locale Preflight Readiness Entry schema.
+ * @public
+ */
+export type LocalePreflightReadinessEntryEncoded = {
+  readonly clipStatus: "ok" | "warning" | "clipping";
+  readonly estimatedDeliveredBytes: number;
+  readonly hasSubject: boolean;
+  readonly htmlBytes: number;
+  readonly isDefault: boolean;
+  readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+};
+
+/**
+ * Locale Presence Segment Predicate schema.
+ * @public
+ */
+export type LocalePresenceSegmentPredicate = {
+  readonly kind: "locale";
+  readonly operator: "is_set" | "is_unset";
+};
+
+/**
+ * Matches a Contact's preferred BCP-47 `locale` by exact value, multi-locale list, language prefix (such as `fr` matching `fr` and `fr-CA`), or presence.
+ * @public
+ */
+export type LocaleSegmentPredicate = LocaleSingleSegmentPredicate | LocaleListSegmentPredicate | LocalePrefixSegmentPredicate | LocalePresenceSegmentPredicate;
+
+/**
+ * Locale Single Segment Predicate schema.
+ * @public
+ */
+export type LocaleSingleSegmentPredicate = {
+  readonly kind: "locale";
+  readonly operator: "equals" | "not_equals";
+  readonly value: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+};
+
+/**
  * Locked Region Modification Not Allowed schema.
  * @public
  */
@@ -2600,7 +2711,7 @@ export type SegmentNotFoundEncoded = {
  * Segment Predicate schema.
  * @public
  */
-export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | EngagementSegmentPredicate;
+export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | LocaleSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | EngagementSegmentPredicate;
 
 /**
  * Request payload for live-evaluating an unsaved Segment rule tree.
@@ -2947,11 +3058,14 @@ export type TagSegmentPredicate = {
  */
 export type TemplateEncoded = {
   readonly createdAt: string;
+  readonly defaultLocale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
   readonly document: Readonly<Record<string, never>> | null;
   readonly format: "visual" | "html" | "mjml" | "markdown";
   readonly hasUnpublishedChanges: boolean;
   readonly html: string;
   readonly id: string;
+  readonly localeVariants: readonly (TemplateLocaleVariantEncoded)[];
+  readonly locales: readonly ("en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af")[];
   readonly markdown: string | null;
   readonly mjml: string | null;
   readonly name: string;
@@ -3008,6 +3122,20 @@ export type TemplateImportWarningEncoded = {
 };
 
 /**
+ * Template Locale Variant schema.
+ * @public
+ */
+export type TemplateLocaleVariantEncoded = {
+  readonly html: string;
+  readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+  readonly markdown: string | null;
+  readonly mjml: string | null;
+  readonly preheader: string | null;
+  readonly subject: string | null;
+  readonly text: string;
+};
+
+/**
  * Returned with `404` when the requested Template does not exist in this scope.
  * @public
  */
@@ -3044,9 +3172,11 @@ export type TemplateRevisionConflictEncoded = {
  */
 export type TemplateSummaryEncoded = {
   readonly createdAt: string;
+  readonly defaultLocale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
   readonly format: "visual" | "html" | "mjml" | "markdown";
   readonly hasUnpublishedChanges: boolean;
   readonly id: string;
+  readonly locales: readonly ("en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af")[];
   readonly name: string;
   readonly publishedVersionId: string | null;
   readonly publishedVersionNumber: number | null;
@@ -3076,10 +3206,13 @@ export type TemplateVariablesInvalidEncoded = {
  */
 export type TemplateVersionEncoded = {
   readonly createdAt: string;
+  readonly defaultLocale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
   readonly document: Readonly<Record<string, never>> | null;
   readonly format: "visual" | "html" | "mjml" | "markdown";
   readonly html: string;
   readonly id: string;
+  readonly localeVariants: readonly (TemplateLocaleVariantEncoded)[];
+  readonly locales: readonly ("en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af")[];
   readonly markdown: string | null;
   readonly mjml: string | null;
   readonly note: string | null;
@@ -3122,8 +3255,10 @@ export type TemplateVersionPageEncoded = {
  */
 export type TemplateVersionSummaryEncoded = {
   readonly createdAt: string;
+  readonly defaultLocale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
   readonly format: "visual" | "html" | "mjml" | "markdown";
   readonly id: string;
+  readonly locales: readonly ("en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af")[];
   readonly note: string | null;
   readonly requiredVariables: readonly ({
     readonly description: string | null;
@@ -3445,6 +3580,7 @@ export type MailquiltErrorTag =
   | "AutomationRunNotFound"
   | "AutomationVersionNotFound"
   | "BillingAccountReadOnly"
+  | "CampaignAbLocaleConflict"
   | "CampaignAbVariantNotFound"
   | "CampaignAbWinnerAlreadySelected"
   | "CampaignAudienceRequired"
@@ -3780,6 +3916,7 @@ export interface MailquiltOperations {
         })[];
         readonly winningMetric?: "verified_human_ctr" | "manual" | undefined;
       } | null | undefined;
+      readonly defaultLocale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | undefined;
       readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly excludedListIds?: readonly (string)[] | undefined;
       readonly excludedSegmentIds?: readonly (string)[] | undefined;
@@ -3790,6 +3927,13 @@ export interface MailquiltOperations {
       } | null | undefined;
       readonly html?: string | undefined;
       readonly listIds?: readonly (string)[] | undefined;
+      readonly localeVariants?: readonly ({
+        readonly html?: string | undefined;
+        readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+        readonly markdown?: string | null | undefined;
+        readonly preheader?: string | null | undefined;
+        readonly subject: string;
+      })[] | undefined;
       readonly markdown?: string | null | undefined;
       readonly preheader?: string | null | undefined;
       readonly providerConnectionId: string | null;
@@ -3917,6 +4061,7 @@ export interface MailquiltOperations {
     readonly organizationId?: string | undefined;
     readonly body: {
       readonly html?: string | undefined;
+      readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | undefined;
       readonly markdown?: string | null | undefined;
       readonly preheader?: string | null | undefined;
       readonly subject?: string | undefined;
@@ -3939,6 +4084,7 @@ export interface MailquiltOperations {
       readonly email?: string | undefined;
       readonly fields?: Readonly<Record<string, string | number | boolean>> | undefined;
       readonly html?: string | undefined;
+      readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | undefined;
       readonly markdown?: string | null | undefined;
       readonly preheader?: string | null | undefined;
       readonly subject?: string | undefined;
@@ -4014,6 +4160,7 @@ export interface MailquiltOperations {
         })[];
         readonly winningMetric?: "verified_human_ctr" | "manual" | undefined;
       } | null | undefined;
+      readonly defaultLocale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | undefined;
       readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly excludedListIds?: readonly (string)[] | undefined;
       readonly excludedSegmentIds?: readonly (string)[] | undefined;
@@ -4025,6 +4172,13 @@ export interface MailquiltOperations {
       } | null | undefined;
       readonly html?: string | undefined;
       readonly listIds?: readonly (string)[] | undefined;
+      readonly localeVariants?: readonly ({
+        readonly html?: string | undefined;
+        readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+        readonly markdown?: string | null | undefined;
+        readonly preheader?: string | null | undefined;
+        readonly subject: string;
+      })[] | undefined;
       readonly markdown?: string | null | undefined;
       readonly preheader?: string | null | undefined;
       readonly providerConnectionId: string | null;
@@ -4192,6 +4346,7 @@ export interface MailquiltOperations {
         readonly attributesColumn?: number | null | undefined;
         readonly emailColumn: number;
         readonly fields: Readonly<Record<string, number>>;
+        readonly localeColumn?: number | null | undefined;
         readonly tagsColumn?: number | null | undefined;
       };
       readonly optOutUnsubscribed?: boolean | undefined;
@@ -4272,6 +4427,7 @@ export interface MailquiltOperations {
       readonly email: string;
       readonly fields?: Readonly<Record<string, string | number | boolean | null>> | undefined;
       readonly listIds?: readonly (string)[] | undefined;
+      readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null | undefined;
       readonly testContact?: boolean | undefined;
     };
   };
@@ -4397,6 +4553,7 @@ export interface MailquiltOperations {
     readonly body: {
       readonly email?: string | undefined;
       readonly fields?: Readonly<Record<string, string | number | boolean | null>> | undefined;
+      readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/contacts/{contactId}";
@@ -4999,10 +5156,20 @@ export interface MailquiltOperations {
     readonly params: {
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly defaultLocale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | undefined;
       readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly format: "visual" | "html" | "mjml" | "markdown";
       readonly fromStarter?: boolean | undefined;
       readonly html?: string | undefined;
+      readonly localeVariants?: readonly ({
+        readonly html?: string | undefined;
+        readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+        readonly markdown?: string | null | undefined;
+        readonly mjml?: string | null | undefined;
+        readonly preheader?: string | null | undefined;
+        readonly subject?: string | null | undefined;
+        readonly text?: string | null | undefined;
+      })[] | undefined;
       readonly markdown?: string | null | undefined;
       readonly mjml?: string | null | undefined;
       readonly name: string;
@@ -5174,11 +5341,21 @@ export interface MailquiltOperations {
     readonly organizationId?: string | undefined;
     readonly templateId: string;
     readonly body: {
+      readonly defaultLocale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | undefined;
       readonly document?: Readonly<Record<string, never>> | null | undefined;
       readonly expectedRevision?: number | undefined;
       readonly format: "visual" | "html" | "mjml" | "markdown";
       readonly fromStarter?: boolean | undefined;
       readonly html?: string | undefined;
+      readonly localeVariants?: readonly ({
+        readonly html?: string | undefined;
+        readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+        readonly markdown?: string | null | undefined;
+        readonly mjml?: string | null | undefined;
+        readonly preheader?: string | null | undefined;
+        readonly subject?: string | null | undefined;
+        readonly text?: string | null | undefined;
+      })[] | undefined;
       readonly markdown?: string | null | undefined;
       readonly mjml?: string | null | undefined;
       readonly name: string;

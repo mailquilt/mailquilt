@@ -29,6 +29,8 @@ const templateSummary = (index: number) => ({
   revision: 1,
   subject: `Subject ${index}`,
   updatedAt: "2026-12-01T09:00:00.000Z",
+  defaultLocale: "en",
+  locales: ["en"],
 });
 
 describe("template XSS attribute escaping and image markup", () => {

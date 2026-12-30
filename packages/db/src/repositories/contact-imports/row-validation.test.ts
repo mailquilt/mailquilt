@@ -303,4 +303,62 @@ describe("contact import row validation precedence and hygiene flags", () => {
       value: 25,
     });
   });
+
+  it("normalizes valid localeColumn values, skips subscribed rows with invalid locales, and preserves opted_out rows", () => {
+    const localeMapping: ContactImportMapping = {
+      attributesColumn: null,
+      emailColumn: 0,
+      fields: {},
+      localeColumn: 1,
+      tagsColumn: null,
+    };
+
+    const result = validateBatchRows(
+      [
+        {
+          disposition: "subscribed",
+          rowNumber: 1,
+          values: ["de@example.com", "DE"],
+        },
+        {
+          disposition: "subscribed",
+          rowNumber: 2,
+          values: ["fr@example.com", "fr_ca"],
+        },
+        {
+          disposition: "subscribed",
+          rowNumber: 3,
+          values: ["bad@example.com", "xx-INVALID"],
+        },
+        {
+          disposition: "opted_out",
+          rowNumber: 4,
+          values: ["optout-bad-locale@example.com", "not-a-locale"],
+        },
+      ],
+      localeMapping,
+      "csv",
+      new Map(),
+      new Map()
+    );
+
+    assert.strictEqual(
+      result.mergedByLowerEmail.get("de@example.com")?.locale,
+      "de"
+    );
+    assert.strictEqual(
+      result.mergedByLowerEmail.get("fr@example.com")?.locale,
+      "fr-CA"
+    );
+    assert.isUndefined(result.mergedByLowerEmail.get("bad@example.com"));
+    assert.strictEqual(result.skipped.length, 1);
+    assert.strictEqual(result.skipped[0]?.email, "bad@example.com");
+
+    const optOut = result.mergedByLowerEmail.get(
+      "optout-bad-locale@example.com"
+    );
+
+    assert.strictEqual(optOut?.disposition, "opted_out");
+    assert.isUndefined(optOut?.locale);
+  });
 });

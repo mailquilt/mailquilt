@@ -103,6 +103,7 @@ const CHRIS = {
     { id: "tag_01h455vb4pex5vsknk084sn02q", name: "Welcome completed" },
     { id: "tag_01h455vb4pex5vsknk084sn02r", name: "Pro plan" },
   ],
+  locale: null,
 };
 
 const SAM = {
@@ -145,6 +146,7 @@ const SAM = {
     reason: "hard-bounce",
   },
   tags: [],
+  locale: null,
 };
 
 const CUSTOM_FIELDS = [

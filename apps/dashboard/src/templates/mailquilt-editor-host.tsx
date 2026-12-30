@@ -5,6 +5,7 @@ import {
 } from "@mailquilt/core";
 import type { Row } from "@mailquilt/core";
 import type {
+  AvailableLocale,
   BlocksDocument,
   CheckRule,
   EditorAiClient,
@@ -14,6 +15,7 @@ import type {
   MailquiltErrorEvent,
   MailquiltPreset,
   MailquiltStrings,
+  MailquiltViewChangeEvent,
   MediaLibraryProvider,
   SavedRow,
   StarterEmail,
@@ -516,15 +518,18 @@ const syncedBlockToastTitle = (result: SyncContentBlockResult) => {
  * `sendTest`).
  */
 export const MailquiltEditorHost = ({
+  availableLocales,
   checkRules,
   chrome = "docked",
   className = "mq-editor-host block min-h-[600px] w-full flex-1",
   documentValue,
   editorRef,
+  hideTopBar,
   imageUploadsEnabled = false,
   includeStarterEmails = false,
   instanceLoading = false,
   loadingMinHeightClass = "min-h-[600px]",
+  locale,
   lockingEnabled,
   media: mediaProp,
   mergeTags,
@@ -532,6 +537,7 @@ export const MailquiltEditorHost = ({
   onChangeDocument,
   onClearError,
   onError,
+  onLocaleChange,
   onMountMeasure,
   onSyncedBlockApplied,
   organization,
@@ -542,15 +548,18 @@ export const MailquiltEditorHost = ({
   subject,
   uploadImage: uploadImageProp,
 }: {
+  readonly availableLocales?: readonly AvailableLocale[] | undefined;
   readonly checkRules?: readonly CheckRule[] | undefined;
   readonly chrome?: MailquiltChrome | undefined;
   readonly className?: string | undefined;
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly hideTopBar?: boolean | undefined;
   readonly imageUploadsEnabled?: boolean | undefined;
   readonly includeStarterEmails?: boolean | undefined;
   readonly instanceLoading?: boolean | undefined;
   readonly loadingMinHeightClass?: string | undefined;
+  readonly locale?: string | undefined;
   readonly lockingEnabled?: boolean | undefined;
   readonly media?: MediaLibraryProvider | undefined;
   readonly mergeTags: readonly MergeTagOption[];
@@ -558,6 +567,7 @@ export const MailquiltEditorHost = ({
   readonly onChangeDocument: (doc: BlocksDocument) => void;
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
+  readonly onLocaleChange?: ((locale: string | undefined) => void) | undefined;
   readonly onMountMeasure?: (() => void) | undefined;
   readonly onSyncedBlockApplied?:
     | ((result: SyncContentBlockResult) => void)
@@ -592,6 +602,7 @@ export const MailquiltEditorHost = ({
   const localRef = useRef<MailquiltEditor | null>(null);
   const onChangeRef = useRef(onChangeDocument);
   const onErrorRef = useRef(onError);
+  const onLocaleChangeRef = useRef(onLocaleChange);
   const onMountMeasureRef = useRef(onMountMeasure);
   const documentValueRef = useRef(documentValue);
   const syncDialog = useDialog();
@@ -775,7 +786,8 @@ export const MailquiltEditorHost = ({
 
   useEffect(() => {
     onErrorRef.current = onError;
-  }, [onError]);
+    onLocaleChangeRef.current = onLocaleChange;
+  }, [onError, onLocaleChange]);
 
   useEffect(() => {
     onMountMeasureRef.current = onMountMeasure;
@@ -845,12 +857,18 @@ export const MailquiltEditorHost = ({
       onErrorRef.current(event.detail.reason);
     };
 
+    const handleViewChange = (event: MailquiltViewChangeEvent) => {
+      onLocaleChangeRef.current?.(event.detail.locale);
+    };
+
     node.addEventListener("mq-change", handleChange);
     node.addEventListener("mq-error", handleError);
+    node.addEventListener("mq-view-change", handleViewChange);
 
     return () => {
       node.removeEventListener("mq-change", handleChange);
       node.removeEventListener("mq-error", handleError);
+      node.removeEventListener("mq-view-change", handleViewChange);
     };
   }, [mounted]);
 
@@ -861,6 +879,14 @@ export const MailquiltEditorHost = ({
       node.value = documentValue;
     }
   }, [documentValue, mounted]);
+
+  useLayoutEffect(() => {
+    const node = localRef.current;
+
+    if (mounted && node !== null && Predicate.isFunction(node.setLocale)) {
+      node.setLocale(locale);
+    }
+  }, [locale, mounted]);
 
   useEffect(() => {
     if (mounted) {
@@ -907,6 +933,7 @@ export const MailquiltEditorHost = ({
     <>
       <mailquilt-editor
         ai={editorAi}
+        availableLocales={availableLocales}
         brand={brandCheckOptions}
         canLock={canManageLocks}
         canUnlock={canManageLocks}
@@ -916,6 +943,7 @@ export const MailquiltEditorHost = ({
         className={`${className} outline-none`}
         compatibility
         hideEmailStyle={hideEmailStyle}
+        hideTopBar={hideTopBar}
         media={media}
         mergeTagSyntax="liquid"
         mergeTags={mergeTags}

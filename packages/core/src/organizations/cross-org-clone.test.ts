@@ -147,6 +147,7 @@ describe("cross-organization cloning use cases", () => {
 
         const sourceTemplate = new Template({
           createdAt: NOW,
+          defaultLocale: "en",
           document: {
             kind: "blocks",
             rows: [
@@ -191,6 +192,20 @@ describe("cross-organization cloning use cases", () => {
             `<img src="https://cdn.mailquilt.example/images/${ORG_A}/${IMG_SRC}" /><img src="https://cdn.mailquilt.example/images/${ORG_A}/${IMG_MISSING}" /><img src="https://external.example/banner.png" />`
           ),
           id: TPL_SRC,
+          locales: ["de"],
+          localeVariants: [
+            {
+              html: CampaignHtml.make(
+                `<img src="https://cdn.mailquilt.example/images/${ORG_A}/${IMG_SRC}" /><p>Frühling</p>`
+              ),
+              locale: "de",
+              markdown: null,
+              mjml: null,
+              preheader: null,
+              subject: "Frühlingsstart",
+              text: "Frühling",
+            },
+          ],
           markdown: null,
           mjml: null,
           name: "Spring launch newsletter",
@@ -263,11 +278,14 @@ describe("cross-organization cloning use cases", () => {
                 savedInOrg = yield* currentOrganizationId;
                 createdTemplate = new Template({
                   createdAt: NOW,
+                  defaultLocale: input.defaultLocale,
                   document: input.document,
                   format: input.format,
                   hasUnpublishedChanges: false,
                   html: CampaignHtml.make(input.html),
                   id: TPL_DST,
+                  locales: input.localeVariants.map((v) => v.locale),
+                  localeVariants: [...input.localeVariants],
                   markdown: input.markdown,
                   mjml: input.mjml,
                   name: input.name,
@@ -308,6 +326,17 @@ describe("cross-organization cloning use cases", () => {
         assert.match(
           cloned.template.html,
           /src="https:\/\/external\.example\/banner\.png"/u
+        );
+        assert.strictEqual(cloned.template.defaultLocale, "en");
+        assert.strictEqual(cloned.template.localeVariants.length, 1);
+        assert.strictEqual(cloned.template.localeVariants[0]?.locale, "de");
+        assert.isFalse(
+          cloned.template.localeVariants[0]?.html.includes(ORG_A) ?? true
+        );
+        assert.isTrue(
+          cloned.template.localeVariants[0]?.html.includes(
+            `/images/${ORG_B}/img_`
+          ) ?? false
         );
 
         const serializedDoc = JSON.stringify(cloned.template.document);

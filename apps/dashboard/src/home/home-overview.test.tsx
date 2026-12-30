@@ -86,11 +86,13 @@ const LISTS = [
 ];
 
 const CAMPAIGN_BASE = {
+  defaultLocale: "en",
   excludedListIds: [],
   excludedSegmentIds: [],
   format: "html",
   from: { email: "news@acme.example", name: "Acme" },
   listIds: [WEEKLY_LIST_ID],
+  localeVariants: [],
   pauseDetail: null,
   abState: null,
   abTest: null,

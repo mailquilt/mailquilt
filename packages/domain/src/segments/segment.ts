@@ -14,6 +14,7 @@ import {
 } from "../contacts/contact-field.ts";
 import type { ContactFieldType } from "../contacts/contact-field.ts";
 import { Contact } from "../contacts/contact.ts";
+import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
 import {
   CampaignIdSchema,
   ContactIdSchema,
@@ -288,6 +289,61 @@ const ContactDateSegmentPredicateSchema = Schema.Union([
   identifier: "ContactDateSegmentPredicate",
 });
 
+const MAX_LOCALE_PREFIX_LENGTH = 35;
+
+const LOCALE_PREFIX_PATTERN = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{1,8})*$/u;
+
+const LocalePrefixValue = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a language prefix like de or fr." }),
+  Schema.isMaxLength(MAX_LOCALE_PREFIX_LENGTH, {
+    message: `Use at most ${MAX_LOCALE_PREFIX_LENGTH} characters.`,
+  }),
+  Schema.isPattern(LOCALE_PREFIX_PATTERN, {
+    message:
+      "Enter a valid BCP-47 language prefix (for example de, fr, or zh-CN).",
+  }),
+  noNulCharacters
+);
+
+const LocaleSingleSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("locale"),
+  operator: Schema.Literals(["equals", "not_equals"]),
+  value: RecipientLocaleSchema,
+}).annotate({ identifier: "LocaleSingleSegmentPredicate" });
+
+const LocaleListSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("locale"),
+  operator: Schema.Literals(["is_one_of", "is_not_one_of"]),
+  values: Schema.NonEmptyArray(RecipientLocaleSchema).check(
+    Schema.isMaxLength(50, {
+      message: "Choose at most 50 locales.",
+    }),
+    Schema.isUnique({ message: "Choose each locale once." })
+  ),
+}).annotate({ identifier: "LocaleListSegmentPredicate" });
+
+const LocalePrefixSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("locale"),
+  operator: Schema.Literal("starts_with"),
+  value: LocalePrefixValue,
+}).annotate({ identifier: "LocalePrefixSegmentPredicate" });
+
+const LocalePresenceSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("locale"),
+  operator: Schema.Literals(["is_set", "is_unset"]),
+}).annotate({ identifier: "LocalePresenceSegmentPredicate" });
+
+const LocaleSegmentPredicateSchema = Schema.Union([
+  LocaleSingleSegmentPredicateSchema,
+  LocaleListSegmentPredicateSchema,
+  LocalePrefixSegmentPredicateSchema,
+  LocalePresenceSegmentPredicateSchema,
+]).annotate({
+  description:
+    "Matches a Contact's preferred BCP-47 `locale` by exact value, multi-locale list, language prefix (such as `fr` matching `fr` and `fr-CA`), or presence.",
+  identifier: "LocaleSegmentPredicate",
+});
+
 /**
  * One leaf predicate in a Segment rule tree. Structured as a discriminated
  * union on `kind` so every predicate compiles through one registry.
@@ -299,6 +355,7 @@ export const SegmentPredicateSchema = Schema.Union([
   EmailSegmentPredicateSchema,
   EventSegmentPredicateSchema,
   FieldSegmentPredicateSchema,
+  LocaleSegmentPredicateSchema,
   TagSegmentPredicateSchema,
   ListSubscriptionSegmentPredicateSchema,
   OptedOutSegmentPredicateSchema,

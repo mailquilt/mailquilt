@@ -7,6 +7,7 @@ import {
 } from "@cloudflare/kumo";
 import { createEmail, loadBlocksDocument } from "@mailquilt/core";
 import type {
+  AvailableLocale,
   BlocksDocument,
   CheckRule,
   MailquiltEditor,
@@ -16,6 +17,10 @@ import type {
 import {
   campaignHtmlBytes,
   CampaignSubject,
+  DEFAULT_RECIPIENT_LOCALE,
+  isRtlLocale,
+  MAX_LOCALE_VARIANTS,
+  RECIPIENT_LOCALE_INFO,
   countLockedRegions,
   estimateDeliveredEmailSize,
   GMAIL_CLIP_LIMIT_BYTES,
@@ -38,8 +43,10 @@ import {
 } from "@repo/domain";
 import type {
   Organization,
+  RecipientLocale,
   SyncContentBlockResult,
   Template,
+  TemplateLocaleVariantInput,
   TemplateFormat,
   TemplateId,
   TemplateVersionSummary,
@@ -78,6 +85,11 @@ import {
 } from "../campaigns/email-clip-meter.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import {
+  LocaleCodeChips,
+  LocaleMultilingualBar,
+  parseRecipientLocaleOption,
+} from "../i18n/locale-ui.tsx";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
@@ -503,12 +515,139 @@ type BuildPayloadResult =
       readonly kind: "mjml" | "validation" | "variables";
     };
 
+const encodeOneTemplateLocaleVariant = async ({
+  brandKit,
+  candidateHtml,
+  documentValue,
+  format,
+  htmlSource,
+  markdownSource,
+  mjmlSource,
+  organizationName,
+  variant,
+}: {
+  readonly brandKit: Organization["brandKit"];
+  readonly candidateHtml: string;
+  readonly documentValue: BlocksDocument;
+  readonly format: TemplateFormat;
+  readonly htmlSource: string;
+  readonly markdownSource: string;
+  readonly mjmlSource: string;
+  readonly organizationName: string;
+  readonly variant: DraftTemplateLocaleVariant;
+}) => {
+  const trimmedVariantSubject = variant.subject.trim();
+  let variantSubject: string | null = null;
+
+  if (trimmedVariantSubject !== "") {
+    const validVariantSubject = decodeCampaignSubject(trimmedVariantSubject);
+
+    if (Result.isFailure(validVariantSubject)) {
+      return {
+        error: schemaErrorMessage(validVariantSubject.failure),
+        kind: "validation" as const,
+        ok: false as const,
+      };
+    }
+
+    variantSubject = validVariantSubject.success;
+  }
+
+  const trimmedPreheader = variant.preheader.trim();
+  const variantPreheader = trimmedPreheader === "" ? null : trimmedPreheader;
+
+  if (format === "visual") {
+    let variantHtml = variant.html;
+    let variantText = variant.text;
+
+    try {
+      const { renderEmail, renderText } = await import("@mailquilt/renderer");
+      variantHtml = await renderEmail(documentValue, {
+        locale: variant.locale,
+        mergeTagSyntax: "liquid",
+      });
+      variantText = renderText(documentValue, {
+        locale: variant.locale,
+        mergeTagSyntax: "liquid",
+      });
+    } catch {
+      // WARNING: keep existing variant html/text if renderer throws.
+    }
+
+    return {
+      ok: true as const,
+      value: {
+        html: variantHtml.trim() === "" ? candidateHtml : variantHtml,
+        locale: variant.locale,
+        preheader: variantPreheader,
+        subject: variantSubject,
+        text: variantText,
+      } satisfies typeof TemplateLocaleVariantInput.Encoded,
+    };
+  }
+
+  if (format === "mjml") {
+    const mjmlInput = variant.mjml.trim() === "" ? mjmlSource : variant.mjml;
+    const compiledVariant = await compileMjml(mjmlInput);
+
+    if (!compiledVariant.ok) {
+      return {
+        error: `${variant.locale.toUpperCase()}: ${compiledVariant.error}`,
+        kind: "mjml" as const,
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      value: {
+        html: compiledVariant.html,
+        locale: variant.locale,
+        mjml: mjmlInput,
+        preheader: variantPreheader,
+        subject: variantSubject,
+      } satisfies typeof TemplateLocaleVariantInput.Encoded,
+    };
+  }
+
+  if (format === "markdown") {
+    const md =
+      variant.markdown.trim() === "" ? markdownSource : variant.markdown;
+
+    return {
+      ok: true as const,
+      value: {
+        html: renderMarkdownEmailHtml(md, {
+          brandKit,
+          organizationName,
+        }),
+        locale: variant.locale,
+        markdown: md,
+        preheader: variantPreheader,
+        subject: variantSubject,
+      } satisfies typeof TemplateLocaleVariantInput.Encoded,
+    };
+  }
+
+  return {
+    ok: true as const,
+    value: {
+      html: variant.html.trim() === "" ? htmlSource : variant.html,
+      locale: variant.locale,
+      preheader: variantPreheader,
+      subject: variantSubject,
+    } satisfies typeof TemplateLocaleVariantInput.Encoded,
+  };
+};
+
 const buildTemplatePayload = async ({
   brandKit,
+  defaultLocale,
   documentValue,
   editorElement,
   format,
   htmlSource,
+  localeVariants,
   markdownSource,
   mjmlSource,
   name,
@@ -517,10 +656,12 @@ const buildTemplatePayload = async ({
   subject,
 }: {
   readonly brandKit: Organization["brandKit"];
+  readonly defaultLocale: RecipientLocale;
   readonly documentValue: BlocksDocument;
   readonly editorElement: MailquiltEditor | null;
   readonly format: TemplateFormat;
   readonly htmlSource: string;
+  readonly localeVariants: readonly DraftTemplateLocaleVariant[];
   readonly markdownSource: string;
   readonly mjmlSource: string;
   readonly name: string;
@@ -690,6 +831,39 @@ const buildTemplatePayload = async ({
       subject: subjectOrNull,
     };
   }
+
+  const encodedVariantResults = await Promise.all(
+    localeVariants.map((variant) =>
+      encodeOneTemplateLocaleVariant({
+        brandKit,
+        candidateHtml: candidate.html ?? "",
+        documentValue,
+        format,
+        htmlSource,
+        markdownSource,
+        mjmlSource,
+        organizationName,
+        variant,
+      })
+    )
+  );
+
+  const encodedLocaleVariants: (typeof TemplateLocaleVariantInput.Encoded)[] =
+    [];
+
+  for (const variantResult of encodedVariantResults) {
+    if (!variantResult.ok) {
+      return variantResult satisfies BuildPayloadResult;
+    }
+
+    encodedLocaleVariants.push(variantResult.value);
+  }
+
+  candidate = {
+    ...candidate,
+    defaultLocale,
+    localeVariants: encodedLocaleVariants,
+  };
 
   const decodedPayload = decodeTemplateDraft(candidate);
 
@@ -929,17 +1103,24 @@ const MjmlWarningsBanner = ({
 };
 
 const SubjectFieldRow = ({
+  activeLocale,
   className = "",
+  isDefaultLocale = true,
+  isMultilingual = false,
   mergeTags,
   onChangeSubject,
   subject,
 }: {
+  readonly activeLocale?: RecipientLocale | undefined;
   readonly className?: string;
+  readonly isDefaultLocale?: boolean | undefined;
+  readonly isMultilingual?: boolean | undefined;
   readonly mergeTags: readonly MergeTagOption[];
   readonly onChangeSubject: (value: string) => void;
   readonly subject: string;
 }) => {
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
+  const isRtl = activeLocale !== undefined && isRtlLocale(activeLocale);
 
   return (
     <div
@@ -951,10 +1132,14 @@ const SubjectFieldRow = ({
       >
         Subject
       </label>
+      {isMultilingual && activeLocale !== undefined ? (
+        <LocaleCodeChips isDefault={isDefaultLocale} locale={activeLocale} />
+      ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Input
           aria-label="Default subject (optional)"
           className="h-9 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          dir={isRtl ? "rtl" : undefined}
           id="template-subject"
           onValueChange={onChangeSubject}
           placeholder="Default subject (optional)"
@@ -1727,30 +1912,36 @@ const CodeTemplatePane = ({
 };
 
 const MailquiltEditorSurface = ({
+  availableLocales,
   documentValue,
   editorRef,
   instanceLoading,
+  locale,
   media,
   mergeTags,
   mode,
   onChangeDocument,
   onClearError,
   onError,
+  onLocaleChange,
   onMountMeasure,
   onSyncedBlockApplied,
   organization,
   subject,
   uploadImage,
 }: {
+  readonly availableLocales?: readonly AvailableLocale[] | undefined;
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly instanceLoading: boolean;
+  readonly locale?: string | undefined;
   readonly media: MediaLibraryProvider;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
+  readonly onLocaleChange?: ((locale: string | undefined) => void) | undefined;
   readonly onMountMeasure: (() => void) | undefined;
   readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
@@ -1763,17 +1954,20 @@ const MailquiltEditorSurface = ({
     | undefined;
 }) => (
   <MailquiltEditorHost
+    availableLocales={availableLocales}
     checkRules={TEMPLATE_CHECK_RULES}
     chrome="docked"
     documentValue={documentValue}
     editorRef={editorRef}
     instanceLoading={instanceLoading}
+    locale={locale}
     media={media}
     mergeTags={mergeTags}
     mode={mode}
     onChangeDocument={onChangeDocument}
     onClearError={onClearError}
     onError={onError}
+    onLocaleChange={onLocaleChange}
     onMountMeasure={onMountMeasure}
     onSyncedBlockApplied={onSyncedBlockApplied}
     organization={organization}
@@ -1784,30 +1978,36 @@ const MailquiltEditorSurface = ({
 );
 
 const VisualTemplatePane = ({
+  availableLocales,
   documentValue,
   editorRef,
   instanceLoading,
+  locale,
   media,
   mergeTags,
   mode,
   onChangeDocument,
   onClearError,
   onError,
+  onLocaleChange,
   onMountMeasure,
   onSyncedBlockApplied,
   organization,
   subject,
   uploadImage,
 }: {
+  readonly availableLocales?: readonly AvailableLocale[] | undefined;
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly instanceLoading: boolean;
+  readonly locale?: string | undefined;
   readonly media: MediaLibraryProvider;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
+  readonly onLocaleChange?: ((locale: string | undefined) => void) | undefined;
   readonly onMountMeasure: (() => void) | undefined;
   readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
@@ -1822,15 +2022,18 @@ const VisualTemplatePane = ({
   <div className="relative flex min-h-0 flex-1 flex-col">
     <div className="flex min-h-[600px] flex-1 flex-col">
       <MailquiltEditorSurface
+        availableLocales={availableLocales}
         documentValue={documentValue}
         editorRef={editorRef}
         instanceLoading={instanceLoading}
+        locale={locale}
         media={media}
         mergeTags={mergeTags}
         mode={mode}
         onChangeDocument={onChangeDocument}
         onClearError={onClearError}
         onError={onError}
+        onLocaleChange={onLocaleChange}
         onMountMeasure={onMountMeasure}
         onSyncedBlockApplied={onSyncedBlockApplied}
         organization={organization}
@@ -2377,7 +2580,19 @@ const initialStudioState = (initial: Template | null) => ({
   updateId: initial?.id ?? PLACEHOLDER_TEMPLATE_ID,
 });
 
+interface DraftTemplateLocaleVariant {
+  readonly html: string;
+  readonly locale: RecipientLocale;
+  readonly markdown: string;
+  readonly mjml: string;
+  readonly preheader: string;
+  readonly subject: string;
+  readonly text: string;
+}
+
 interface TemplateStudioDraft {
+  readonly defaultLocale: RecipientLocale;
+  readonly localeVariants: readonly DraftTemplateLocaleVariant[];
   readonly documentValue: BlocksDocument;
   readonly format: TemplateFormat;
   readonly htmlSource: string;
@@ -2408,6 +2623,7 @@ const normalizeDocumentForComparison = (doc: BlocksDocument) => ({
 });
 
 const normalizeTemplateStudioDraft = (values: TemplateStudioDraft) => ({
+  defaultLocale: values.defaultLocale,
   documentValue:
     values.format === "visual"
       ? normalizeDocumentForComparison(values.documentValue)
@@ -2423,6 +2639,14 @@ const normalizeTemplateStudioDraft = (values: TemplateStudioDraft) => ({
     item.required,
     item.description,
   ]),
+  localeVariants: values.localeVariants.map((variant) => ({
+    html: values.format === "html" ? variant.html : "",
+    locale: variant.locale,
+    markdown: values.format === "markdown" ? variant.markdown : "",
+    mjml: values.format === "mjml" ? variant.mjml : "",
+    preheader: variant.preheader,
+    subject: variant.subject,
+  })),
   subject: values.subject,
 });
 
@@ -2440,7 +2664,17 @@ const studioDraftFromTemplate = (template: Template) => {
   const sources = initialSourcesFor(template);
 
   return {
+    defaultLocale: template.defaultLocale,
     documentValue: loadedDoc.ok ? loadedDoc.document : createEmail(),
+    localeVariants: template.localeVariants.map((variant) => ({
+      html: variant.html,
+      locale: variant.locale,
+      markdown: variant.markdown ?? "",
+      mjml: variant.mjml ?? "",
+      preheader: variant.preheader ?? "",
+      subject: variant.subject ?? "",
+      text: variant.text,
+    })),
     format: template.format,
     htmlSource: sources.html,
     markdownSource: sources.markdown,
@@ -2719,8 +2953,12 @@ const copyTemplateIdToClipboard = async (
 };
 
 const VisualTemplateWorkspace = ({
+  activeLocale,
+  availableLocales,
   contentBytes,
   documentValue,
+  isDefaultLocale,
+  isMultilingual,
   editorRef,
   instanceLoading,
   media,
@@ -2731,6 +2969,7 @@ const VisualTemplateWorkspace = ({
   onChangeVariables,
   onClearError,
   onError,
+  onLocaleChange,
   onMountMeasure,
   onSyncedBlockApplied,
   onVariablesOpenChange,
@@ -2743,8 +2982,12 @@ const VisualTemplateWorkspace = ({
   variablesOpen,
   variableValidationEpoch,
 }: {
+  readonly activeLocale: RecipientLocale;
+  readonly availableLocales: readonly AvailableLocale[] | undefined;
   readonly contentBytes: number;
   readonly documentValue: BlocksDocument;
+  readonly isDefaultLocale: boolean;
+  readonly isMultilingual: boolean;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly instanceLoading: boolean;
   readonly media: MediaLibraryProvider;
@@ -2757,6 +3000,7 @@ const VisualTemplateWorkspace = ({
   ) => void;
   readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
+  readonly onLocaleChange: (locale: string | undefined) => void;
   readonly onMountMeasure: (() => void) | undefined;
   readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly onVariablesOpenChange: (open: boolean) => void;
@@ -2780,7 +3024,10 @@ const VisualTemplateWorkspace = ({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4 max-sm:py-3">
         <SubjectFieldRow
+          activeLocale={activeLocale}
           className="sm:max-w-xl"
+          isDefaultLocale={isDefaultLocale}
+          isMultilingual={isMultilingual}
           mergeTags={mergeTags}
           onChangeSubject={onChangeSubject}
           subject={subject}
@@ -2800,15 +3047,18 @@ const VisualTemplateWorkspace = ({
         </Button>
       </div>
       <VisualTemplatePane
+        availableLocales={availableLocales}
         documentValue={documentValue}
         editorRef={editorRef}
         instanceLoading={instanceLoading}
+        locale={isDefaultLocale ? undefined : activeLocale}
         media={media}
         mergeTags={mergeTags}
         mode={mode}
         onChangeDocument={onChangeDocument}
         onClearError={onClearError}
         onError={onError}
+        onLocaleChange={onLocaleChange}
         onMountMeasure={onMountMeasure}
         onSyncedBlockApplied={onSyncedBlockApplied}
         organization={organization}
@@ -2932,6 +3182,139 @@ const computeTemplateStudioStatus = ({
   };
 };
 
+const resolveNextTemplateLocale = (
+  next: string | undefined,
+  defaultLocale: RecipientLocale
+) => {
+  if (next === undefined) {
+    return defaultLocale;
+  }
+
+  return parseRecipientLocaleOption(next) ?? defaultLocale;
+};
+
+const addTemplateLocaleVariantDraft = (
+  current: TemplateStudioDraft,
+  locale: RecipientLocale
+) => {
+  if (
+    locale === current.defaultLocale ||
+    current.localeVariants.some((variant) => variant.locale === locale) ||
+    current.localeVariants.length >= MAX_LOCALE_VARIANTS
+  ) {
+    return current;
+  }
+
+  return {
+    ...current,
+    localeVariants: [
+      ...current.localeVariants,
+      {
+        html: current.format === "html" ? current.htmlSource : "",
+        locale,
+        markdown: current.format === "markdown" ? current.markdownSource : "",
+        mjml: current.format === "mjml" ? current.mjmlSource : "",
+        preheader: "",
+        subject: "",
+        text: "",
+      },
+    ],
+  };
+};
+
+const resolveTemplateActiveLocaleView = (
+  defaultLocale: RecipientLocale,
+  activeLocale: RecipientLocale,
+  localeVariants: readonly DraftTemplateLocaleVariant[],
+  defaults: {
+    readonly htmlSource: string;
+    readonly markdownSource: string;
+    readonly mjmlSource: string;
+    readonly subject: string;
+  }
+) => {
+  const validLocaleSet = new Set<RecipientLocale>([
+    defaultLocale,
+    ...localeVariants.map((variant) => variant.locale),
+  ]);
+
+  const effectiveActiveLocale: RecipientLocale = validLocaleSet.has(
+    activeLocale
+  )
+    ? activeLocale
+    : defaultLocale;
+
+  const activeVariant =
+    effectiveActiveLocale === defaultLocale
+      ? undefined
+      : localeVariants.find(
+          (variant) => variant.locale === effectiveActiveLocale
+        );
+
+  const availableLocales: readonly AvailableLocale[] | undefined =
+    localeVariants.length > 0
+      ? [defaultLocale, ...localeVariants.map((variant) => variant.locale)].map(
+          (code) => ({
+            code,
+            direction: RECIPIENT_LOCALE_INFO[code].dir,
+            label: RECIPIENT_LOCALE_INFO[code].englishName,
+          })
+        )
+      : undefined;
+
+  return {
+    availableLocales,
+    effectiveActiveLocale,
+    effectiveHtml: activeVariant?.html ?? defaults.htmlSource,
+    effectiveMarkdown: activeVariant?.markdown ?? defaults.markdownSource,
+    effectiveMjml: activeVariant?.mjml ?? defaults.mjmlSource,
+    effectiveSubject: activeVariant?.subject ?? defaults.subject,
+    isDefaultLocale: effectiveActiveLocale === defaultLocale,
+    isMultilingual: localeVariants.length > 0,
+    tabEntries: [
+      { isDefault: true, locale: defaultLocale, ready: true },
+      ...localeVariants.map((variant) => ({
+        isDefault: false,
+        locale: variant.locale,
+        ready: true,
+      })),
+    ],
+  };
+};
+
+const NewTemplateFormatBar = ({
+  format,
+  isNew,
+  onSelectFormat,
+}: {
+  readonly format: TemplateFormat;
+  readonly isNew: boolean;
+  readonly onSelectFormat: (next: TemplateFormat) => void;
+}) =>
+  isNew ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-elevated/50 px-6 py-2.5 max-sm:px-4">
+      <FormatSwitcher format={format} onChange={onSelectFormat} />
+      <p className="text-xs leading-snug text-kumo-subtle">
+        {formatTradeoffNote(format)}
+      </p>
+    </div>
+  ) : null;
+
+const TemplateFallbackBanner = ({
+  where,
+}: {
+  readonly where: string | null;
+}) =>
+  where === null ? null : (
+    <output className="block border-b border-kumo-hairline px-6 py-3 max-sm:px-4">
+      <Banner
+        description={`Your ${where} still contains default: 'fallback'. Replace 'fallback' with real text so recipients without that field don’t see the placeholder word.`}
+        title="Replace placeholder fallback text before sending"
+        variant="alert"
+      />
+    </output>
+  );
+
 const TemplateStudio = ({
   initial,
   onDirtyChange,
@@ -2997,7 +3380,21 @@ const TemplateStudio = ({
 
   const sourceDraft = useMemo<TemplateStudioDraft>(
     () => ({
+      defaultLocale:
+        initial?.defaultLocale ??
+        organization.recipientLocale ??
+        DEFAULT_RECIPIENT_LOCALE,
       documentValue: initialDoc.ok ? initialDoc.document : blankVisualDoc,
+      localeVariants:
+        initial?.localeVariants.map((variant) => ({
+          html: variant.html,
+          locale: variant.locale,
+          markdown: variant.markdown ?? "",
+          mjml: variant.mjml ?? "",
+          preheader: variant.preheader ?? "",
+          subject: variant.subject ?? "",
+          text: variant.text,
+        })) ?? [],
       format: initialValues.format,
       htmlSource: initialSources.html,
       markdownSource: initialSources.markdown,
@@ -3008,7 +3405,10 @@ const TemplateStudio = ({
     }),
     [
       blankVisualDoc,
+      initial?.defaultLocale,
+      initial?.localeVariants,
       initialDoc,
+      organization.recipientLocale,
       initialRequiredVariables,
       initialSources.html,
       initialSources.markdown,
@@ -3036,9 +3436,11 @@ const TemplateStudio = ({
   }, [synced.draft]);
 
   const {
+    defaultLocale,
     documentValue,
     format,
     htmlSource,
+    localeVariants,
     markdownSource,
     mjmlSource,
     name,
@@ -3046,19 +3448,31 @@ const TemplateStudio = ({
     subject,
   } = synced.draft;
 
+  const [activeLocale, setActiveLocale] =
+    useState<RecipientLocale>(defaultLocale);
+
+  const localeView = resolveTemplateActiveLocaleView(
+    defaultLocale,
+    activeLocale,
+    localeVariants,
+    { htmlSource, markdownSource, mjmlSource, subject }
+  );
+
+  const { effectiveActiveLocale } = localeView;
+
   const { setDraft } = synced;
 
   const setName = (next: string) =>
     setDraft((current) => ({ ...current, name: next }));
-
-  const setSubject = (next: string) =>
-    setDraft((current) => ({ ...current, subject: next }));
 
   const setFormat = (next: TemplateFormat) =>
     setDraft((current) => ({ ...current, format: next }));
 
   const setDocumentValue = (next: BlocksDocument) =>
     setDraft((current) => ({ ...current, documentValue: next }));
+
+  const setSubject = (next: string) =>
+    setDraft((current) => ({ ...current, subject: next }));
 
   const setHtmlSource = (next: string) =>
     setDraft((current) => ({ ...current, htmlSource: next }));
@@ -3265,10 +3679,12 @@ const TemplateStudio = ({
 
       const built = await buildTemplatePayload({
         brandKit: organization.brandKit,
+        defaultLocale,
         documentValue,
         editorElement: editorRef.current,
         format,
         htmlSource,
+        localeVariants,
         markdownSource,
         mjmlSource,
         name,
@@ -3357,10 +3773,12 @@ const TemplateStudio = ({
 
       const built = await buildTemplatePayload({
         brandKit: organization.brandKit,
+        defaultLocale,
         documentValue,
         editorElement: editorRef.current,
         format,
         htmlSource,
+        localeVariants,
         markdownSource,
         mjmlSource,
         name,
@@ -3445,6 +3863,21 @@ const TemplateStudio = ({
     markdownSource
   );
 
+  const handleOpenPublish = () => {
+    clearErrors();
+
+    if (
+      format === "visual" &&
+      validateEditableVariables(requiredVariables).size > 0
+    ) {
+      revealVariableValidation();
+
+      return;
+    }
+
+    publishDialog.setOpen(true);
+  };
+
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] w-full flex-col lg:min-h-[calc(100svh-1rem)]">
       <StudioTopBar
@@ -3458,20 +3891,7 @@ const TemplateStudio = ({
         }}
         onClone={canClone ? () => cloneDialog.setOpen(true) : undefined}
         onCopyId={handleCopyId}
-        onOpenPublish={() => {
-          clearErrors();
-
-          if (
-            format === "visual" &&
-            validateEditableVariables(requiredVariables).size > 0
-          ) {
-            revealVariableValidation();
-
-            return;
-          }
-
-          publishDialog.setOpen(true);
-        }}
+        onOpenPublish={handleOpenPublish}
         onOpenVersions={() => {
           versionsDialog.setOpen(true);
         }}
@@ -3484,35 +3904,33 @@ const TemplateStudio = ({
         versionsButtonRef={versionsButtonRef}
       />
 
-      {initialValues.id === null ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-elevated/50 px-6 py-2.5 max-sm:px-4">
-          <FormatSwitcher
-            format={format}
-            onChange={(next) => {
-              setFormat(next);
+      <NewTemplateFormatBar
+        format={format}
+        isNew={initialValues.id === null}
+        onSelectFormat={(next) => {
+          setFormat(next);
 
-              if (next !== "visual") {
-                setVariablesOpen(false);
-              }
+          if (next !== "visual") {
+            setVariablesOpen(false);
+          }
 
-              clearErrors();
-            }}
-          />
-          <p className="text-xs leading-snug text-kumo-subtle">
-            {formatTradeoffNote(format)}
-          </p>
-        </div>
-      ) : null}
+          clearErrors();
+        }}
+      />
 
-      {fallbackWarningWhere === null ? null : (
-        <output className="block border-b border-kumo-hairline px-6 py-3 max-sm:px-4">
-          <Banner
-            description={`Your ${fallbackWarningWhere} still contains default: 'fallback'. Replace 'fallback' with real text so recipients without that field don’t see the placeholder word.`}
-            title="Replace placeholder fallback text before sending"
-            variant="alert"
-          />
-        </output>
-      )}
+      <TemplateFallbackBanner where={fallbackWarningWhere} />
+
+      <LocaleMultilingualBar
+        activeLocale={effectiveActiveLocale}
+        defaultLocale={defaultLocale}
+        entries={localeView.tabEntries}
+        onAddLocale={(locale) => {
+          setDraft((current) => addTemplateLocaleVariantDraft(current, locale));
+          setActiveLocale(locale);
+          clearErrors();
+        }}
+        onSelectLocale={setActiveLocale}
+      />
 
       <StudioErrorBanner
         error={activeError}
@@ -3529,8 +3947,12 @@ const TemplateStudio = ({
 
       {format === "visual" ? (
         <VisualTemplateWorkspace
+          activeLocale={effectiveActiveLocale}
+          availableLocales={localeView.availableLocales}
           contentBytes={budget.contentBytes}
           documentValue={documentValue}
+          isDefaultLocale={localeView.isDefaultLocale}
+          isMultilingual={localeView.isMultilingual}
           editorRef={editorRef}
           instanceLoading={instanceLoading}
           media={media}
@@ -3542,7 +3964,19 @@ const TemplateStudio = ({
             clearErrors();
           }}
           onChangeSubject={(value) => {
-            setSubject(value);
+            if (effectiveActiveLocale === defaultLocale) {
+              setSubject(value);
+            } else {
+              setDraft((current) => ({
+                ...current,
+                localeVariants: current.localeVariants.map((variant) =>
+                  variant.locale === effectiveActiveLocale
+                    ? { ...variant, subject: value }
+                    : variant
+                ),
+              }));
+            }
+
             clearErrors();
           }}
           onChangeVariables={(next) => {
@@ -3551,6 +3985,9 @@ const TemplateStudio = ({
           }}
           onClearError={clearErrors}
           onError={(reason) => setLocalError(reason)}
+          onLocaleChange={(next) =>
+            setActiveLocale(resolveNextTemplateLocale(next, defaultLocale))
+          }
           onMountMeasure={initial === null ? budget.measureNow : undefined}
           onSyncedBlockApplied={(result) => {
             if (initial === null) {
@@ -3578,7 +4015,7 @@ const TemplateStudio = ({
           overCap={budget.overCap}
           requiredVariables={requiredVariables}
           showVariableValidation={showVariableValidation}
-          subject={subject}
+          subject={localeView.effectiveSubject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
           variablesOpen={variablesOpen}
           variableValidationEpoch={variableValidationEpoch}
@@ -3588,26 +4025,74 @@ const TemplateStudio = ({
           compiledMjmlHtml={mjml.compiledHtml}
           contentBytes={budget.contentBytes}
           format={format}
-          htmlSource={htmlSource}
-          markdownSource={markdownSource}
+          htmlSource={localeView.effectiveHtml}
+          markdownSource={localeView.effectiveMarkdown}
           mergeTags={mergeTags}
           mjmlError={mjml.error}
-          mjmlSource={mjmlSource}
+          mjmlSource={localeView.effectiveMjml}
           mjmlWarnings={mjml.warnings}
           onChangeHtml={(value) => {
-            setHtmlSource(value);
+            if (effectiveActiveLocale === defaultLocale) {
+              setHtmlSource(value);
+            } else {
+              setDraft((current) => ({
+                ...current,
+                localeVariants: current.localeVariants.map((variant) =>
+                  variant.locale === effectiveActiveLocale
+                    ? { ...variant, html: value }
+                    : variant
+                ),
+              }));
+            }
+
             clearErrors();
           }}
           onChangeMarkdown={(value) => {
-            setMarkdownSource(value);
+            if (effectiveActiveLocale === defaultLocale) {
+              setMarkdownSource(value);
+            } else {
+              setDraft((current) => ({
+                ...current,
+                localeVariants: current.localeVariants.map((variant) =>
+                  variant.locale === effectiveActiveLocale
+                    ? { ...variant, markdown: value }
+                    : variant
+                ),
+              }));
+            }
+
             clearErrors();
           }}
           onChangeMjml={(value) => {
-            setMjmlSource(value);
+            if (effectiveActiveLocale === defaultLocale) {
+              setMjmlSource(value);
+            } else {
+              setDraft((current) => ({
+                ...current,
+                localeVariants: current.localeVariants.map((variant) =>
+                  variant.locale === effectiveActiveLocale
+                    ? { ...variant, mjml: value }
+                    : variant
+                ),
+              }));
+            }
+
             clearErrors();
           }}
           onChangeSubject={(value) => {
-            setSubject(value);
+            if (effectiveActiveLocale === defaultLocale) {
+              setSubject(value);
+            } else {
+              setDraft((current) => ({
+                ...current,
+                localeVariants: current.localeVariants.map((variant) =>
+                  variant.locale === effectiveActiveLocale
+                    ? { ...variant, subject: value }
+                    : variant
+                ),
+              }));
+            }
+
             clearErrors();
           }}
           onChangeVariables={(next) => {
@@ -3619,7 +4104,7 @@ const TemplateStudio = ({
           publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
           requiredVariables={requiredVariables}
           showVariableValidation={showVariableValidation}
-          subject={subject}
+          subject={localeView.effectiveSubject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
           variableValidationEpoch={variableValidationEpoch}
         />

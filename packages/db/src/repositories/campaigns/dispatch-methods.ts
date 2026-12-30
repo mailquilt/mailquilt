@@ -17,6 +17,7 @@ import type {
   ContactId,
   MailboxProvider,
   OrganizationId,
+  RecipientLocale,
 } from "@repo/domain";
 import {
   Campaign,
@@ -34,6 +35,7 @@ import {
   normalizeSenderName,
   ProviderConnectionIdSchema,
   resolveRecipientLocale,
+  resolveRecipientLocaleVariant,
   SAMPLE_FIRST_WAIT_MINUTES,
   selectAbTestWinner,
   warmupDayMaxBatch,
@@ -67,6 +69,8 @@ import {
   decodeAbTestSummaryJson,
   decodeAbVariantContentJson,
   decodeAbVariantId,
+  decodeLocaleVariantContentJson,
+  decodeLocaleVariantsSummaryJson,
   decodeUtmConfig,
   decodeWarmupRampJson,
   inOrganization,
@@ -418,6 +422,79 @@ export const campaignNeedsContactFields = (campaign: {
   hasLiquidSyntax(campaign.html) ||
   hasLiquidSyntax(campaign.subject) ||
   (campaign.preheader !== null && hasLiquidSyntax(campaign.preheader));
+
+const resolveEffectiveDefaultLocale = (
+  hasVariants: boolean,
+  rawDefaultLocale: string,
+  defaultLocale: RecipientLocale,
+  orgLocale: RecipientLocale
+) => (hasVariants || rawDefaultLocale !== "en" ? defaultLocale : orgLocale);
+
+const resolveQueuedRecipientLocale = (
+  availableLocales: readonly RecipientLocale[],
+  defaultLocale: RecipientLocale,
+  effectiveDefaultLocale: RecipientLocale,
+  storedResolvedLocale: string | null,
+  contactLocale: string | null
+) => {
+  if (availableLocales.length === 0) {
+    return effectiveDefaultLocale;
+  }
+
+  if (storedResolvedLocale !== null) {
+    return resolveRecipientLocale(storedResolvedLocale);
+  }
+
+  return resolveRecipientLocaleVariant(
+    contactLocale,
+    defaultLocale,
+    availableLocales
+  ).locale;
+};
+
+const loadBatchLocaleVariants = (campaign: {
+  readonly html: string;
+  readonly localeVariantContentJson: typeof campaigns.$inferSelect.localeVariantContentJson;
+  readonly localeVariantsJson: typeof campaigns.$inferSelect.localeVariantsJson;
+}) =>
+  Effect.gen(function* resolveLocaleVariants() {
+    if (campaign.localeVariantsJson === null) {
+      return;
+    }
+
+    const summaries = yield* decodeLocaleVariantsSummaryJson(
+      campaign.localeVariantsJson
+    ).pipe(Effect.orDie);
+
+    if (summaries.length === 0) {
+      return;
+    }
+
+    const contents =
+      campaign.localeVariantContentJson === null
+        ? []
+        : yield* decodeLocaleVariantContentJson(
+            campaign.localeVariantContentJson
+          ).pipe(Effect.orDie);
+
+    const htmlByLocale = new Map<RecipientLocale, string>();
+
+    for (const content of contents) {
+      htmlByLocale.set(content.locale, content.html);
+    }
+
+    const variants = new Map<RecipientLocale, CampaignBatchVariantContent>();
+
+    for (const summary of summaries) {
+      variants.set(summary.locale, {
+        html: htmlByLocale.get(summary.locale) ?? campaign.html,
+        preheader: summary.preheader,
+        subject: summary.subject,
+      });
+    }
+
+    return variants;
+  });
 
 const loadBatchAbVariants = (campaign: {
   readonly abTestJson: typeof campaigns.$inferSelect.abTestJson;
@@ -1096,10 +1173,13 @@ export const makeCampaignDispatchMethods = (deps: {
             abTestJson: campaigns.abTestJson,
             abVariantContentJson: campaigns.abVariantContentJson,
             abWinnerVariantId: campaigns.abWinnerVariantId,
+            defaultLocale: campaigns.defaultLocale,
             fromEmail: campaigns.fromEmail,
             fromName: campaigns.fromName,
             html: campaigns.html,
             legalFooter: organizations.legalFooter,
+            localeVariantContentJson: campaigns.localeVariantContentJson,
+            localeVariantsJson: campaigns.localeVariantsJson,
             organizationName: organizations.name,
             postalAddress: organizations.postalAddress,
             preheader: campaigns.preheader,
@@ -1203,9 +1283,20 @@ export const makeCampaignDispatchMethods = (deps: {
 
         const winnerVariantId = decodeAbVariantId(campaign.abWinnerVariantId);
         const abVariants = yield* loadBatchAbVariants(campaign);
+        const localeVariants = yield* loadBatchLocaleVariants(campaign);
+        const defaultLocale = resolveRecipientLocale(campaign.defaultLocale);
+        const orgLocale = resolveRecipientLocale(campaign.recipientLocale);
+
+        const effectiveDefaultLocale = resolveEffectiveDefaultLocale(
+          localeVariants !== undefined && localeVariants.size > 0,
+          campaign.defaultLocale,
+          defaultLocale,
+          orgLocale
+        );
 
         const baseBatch = {
           abVariants,
+          defaultLocale: effectiveDefaultLocale,
           from: {
             email: campaign.fromEmail,
             name: normalizeSenderName(campaign.fromName),
@@ -1214,6 +1305,7 @@ export const makeCampaignDispatchMethods = (deps: {
           legalFooter: campaign.legalFooter,
           listIdName,
           listIdScope,
+          localeVariants,
           organizationName: campaign.organizationName,
           postalAddress: campaign.postalAddress,
           preheader: campaign.preheader,
@@ -1221,7 +1313,7 @@ export const makeCampaignDispatchMethods = (deps: {
             campaign.providerConnectionId === null
               ? null
               : ProviderConnectionIdSchema.make(campaign.providerConnectionId),
-          recipientLocale: resolveRecipientLocale(campaign.recipientLocale),
+          recipientLocale: effectiveDefaultLocale,
           replyTo: campaign.replyTo,
           status,
           subject: campaign.subject,
@@ -1247,9 +1339,18 @@ export const makeCampaignDispatchMethods = (deps: {
             abPhase: campaignRecipients.abPhase,
             abVariantId: campaignRecipients.abVariantId,
             contactId: campaignRecipients.contactId,
+            contactLocale: contacts.locale,
             email: campaignRecipients.email,
+            resolvedLocale: campaignRecipients.resolvedLocale,
           })
           .from(campaignRecipients)
+          .leftJoin(
+            contacts,
+            and(
+              eq(contacts.organizationId, campaignRecipients.organizationId),
+              eq(contacts.id, campaignRecipients.contactId)
+            )
+          )
           .where(
             and(
               eq(campaignRecipients.organizationId, organization),
@@ -1270,10 +1371,14 @@ export const makeCampaignDispatchMethods = (deps: {
         );
 
         const anyVariantNeedsContactFields =
-          abVariants !== undefined &&
-          [...abVariants.values()].some((variant) =>
-            campaignNeedsContactFields(variant)
-          );
+          (abVariants !== undefined &&
+            [...abVariants.values()].some((variant) =>
+              campaignNeedsContactFields(variant)
+            )) ||
+          (localeVariants !== undefined &&
+            [...localeVariants.values()].some((variant) =>
+              campaignNeedsContactFields(variant)
+            ));
 
         const needsContactFields =
           recipients.length > 0 &&
@@ -1315,6 +1420,9 @@ export const makeCampaignDispatchMethods = (deps: {
             )
           : new Map<string, Record<string, never>>();
 
+        const availableLocales =
+          localeVariants === undefined ? [] : [...localeVariants.keys()];
+
         return Option.some({
           ...baseBatch,
           recipients: recipients.map((recipient) => ({
@@ -1325,6 +1433,13 @@ export const makeCampaignDispatchMethods = (deps: {
             contactId: ContactIdSchema.make(recipient.contactId),
             email: recipient.email,
             fields: fieldsByContact.get(recipient.contactId) ?? {},
+            resolvedLocale: resolveQueuedRecipientLocale(
+              availableLocales,
+              defaultLocale,
+              effectiveDefaultLocale,
+              recipient.resolvedLocale,
+              recipient.contactLocale
+            ),
           })),
         });
       }).pipe(Effect.orDie),

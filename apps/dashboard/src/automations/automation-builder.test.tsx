@@ -2051,6 +2051,7 @@ describe("automation flowchart builder", () => {
       subscriptions: [],
       suppression: null,
       tags: [],
+      locale: null,
     };
 
     const requestedVersions: string[] = [];
@@ -2223,6 +2224,7 @@ describe("automation flowchart builder", () => {
         reason: "hard-bounce",
       },
       tags: [],
+      locale: null,
     };
 
     let shouldFail = true;

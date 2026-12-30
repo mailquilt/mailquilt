@@ -300,6 +300,9 @@ describe("Locked brand regions UI", () => {
           subject: "Spring dispatch",
           text: "Brand header",
           updatedAt: "2026-12-01T00:00:00.000Z",
+          defaultLocale: "en",
+          locales: ["en"],
+          localeVariants: [],
         })
       ),
       http.put(`*/api/organizations/${ACME.id}/templates/${TEMPLATE_ID}`, () =>
@@ -389,6 +392,7 @@ describe("Locked brand regions UI", () => {
       archivedAt: null,
       archiveSlug: null,
       createdAt: DateTime.makeUnsafe("2026-12-01T00:00:00Z"),
+      defaultLocale: "en",
       document: serverDoc,
       excludedListIds: [],
       excludedSegmentIds: [],
@@ -399,6 +403,7 @@ describe("Locked brand regions UI", () => {
       ),
       id: CAMPAIGN_ID,
       listIds: [],
+      localeVariants: [],
       markdown: null,
       pauseDetail: null,
       pauseReason: null,

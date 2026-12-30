@@ -69,6 +69,7 @@ export const makeContactFixture = (
     readonly email: string;
     readonly fields: Record<string, boolean | number | string>;
     readonly id: string;
+    readonly locale: string | null;
     readonly optedOutAt: string | null;
     readonly subscriptions: readonly object[];
     readonly suppression: object | null;
@@ -83,6 +84,7 @@ export const makeContactFixture = (
   engagement: NO_ENGAGEMENT,
   fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02q",
+  locale: null,
   optedOutAt: null,
   subscriptions: [],
   suppression: null,

@@ -10,6 +10,7 @@ import {
 } from "../address-checks/address-checks.ts";
 import { StepIdSchema } from "../automations/automation-definition.ts";
 import { CampaignSubject } from "../campaigns/campaign-content.ts";
+import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
 import {
   AutomationRunIdSchema,
   CampaignIdSchema,
@@ -105,6 +106,7 @@ export class Contact extends Schema.Class<Contact>("Contact")({
   engagement: ContactEngagement,
   fields: ContactFieldsSchema,
   id: ContactIdSchema,
+  locale: Schema.NullOr(RecipientLocaleSchema),
   optedOutAt: Schema.NullOr(Schema.DateTimeUtc),
   subscriptions: Schema.Array(Subscription),
   suppression: Schema.NullOr(ContactSuppression),

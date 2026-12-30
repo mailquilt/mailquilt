@@ -1,6 +1,6 @@
 import { Textarea } from "@cloudflare/kumo";
-import { renderMarkdownEmailHtml } from "@repo/domain";
-import type { Organization } from "@repo/domain";
+import { isRtlLocale, renderMarkdownEmailHtml } from "@repo/domain";
+import type { Organization, RecipientLocale } from "@repo/domain";
 import { useMemo, useRef, useState } from "react";
 
 import { Tabs } from "../layout/tabs.tsx";
@@ -30,6 +30,7 @@ export const CampaignStudioCodePane = ({
   fromEmail,
   fromName,
   html,
+  locale,
   markdown,
   mergeTags,
   onChangeHtml,
@@ -43,6 +44,7 @@ export const CampaignStudioCodePane = ({
   readonly fromEmail: string;
   readonly fromName: string;
   readonly html: string;
+  readonly locale?: RecipientLocale | undefined;
   readonly markdown: string;
   readonly mergeTags: readonly MergeTagOption[];
   readonly onChangeHtml: (next: string) => void;
@@ -138,6 +140,11 @@ export const CampaignStudioCodePane = ({
 
       <Textarea
         aria-invalid={contentError === undefined ? undefined : true}
+        dir={
+          format === "markdown" && locale !== undefined && isRtlLocale(locale)
+            ? "rtl"
+            : undefined
+        }
         className="min-h-[26rem] w-full flex-1 resize-y font-mono text-sm leading-relaxed max-sm:text-lg pointer-coarse:text-lg"
         id="campaign-studio-code-source"
         onChange={(event) => setSource(event.target.value)}
@@ -164,6 +171,7 @@ export const CampaignStudioCodePane = ({
     <div className="flex min-h-0 flex-1 flex-col bg-kumo-recessed/40 p-5 max-sm:p-4">
       <CampaignPreviewFrame
         className="min-h-[30rem] flex-1"
+        locale={locale}
         fit
         from={previewFrom}
         html={renderedHtml}

@@ -39,6 +39,7 @@ import {
   CREATE_FIELD_TARGET,
   DiscardImportDialog,
   EMAIL_TARGET,
+  LOCALE_TARGET,
   FIELD_TYPE_LABELS,
   formatTagPreview,
   ImportSection,
@@ -56,6 +57,7 @@ interface MutableMappingDraft {
   attributesColumn?: number;
   emailColumn: number;
   fields: Record<string, number>;
+  localeColumn?: number;
   tagsColumn?: number;
 }
 
@@ -73,6 +75,7 @@ const buildMappingDraft = (
   customFields: readonly ContactField[]
 ) => {
   let emailColumn: number | undefined;
+  let localeColumn: number | undefined;
   let tagsColumn: number | undefined;
   let attributesColumn: number | undefined;
   const fields: Record<string, number> = {};
@@ -90,6 +93,18 @@ const buildMappingDraft = (
       }
 
       emailColumn = index;
+      continue;
+    }
+
+    if (target === LOCALE_TARGET) {
+      if (localeColumn !== undefined) {
+        return {
+          error: "Map only one column to Preferred language.",
+          ok: false as const,
+        };
+      }
+
+      localeColumn = index;
       continue;
     }
 
@@ -140,6 +155,10 @@ const buildMappingDraft = (
 
   if (attributesColumn !== undefined) {
     mapping.attributesColumn = attributesColumn;
+  }
+
+  if (localeColumn !== undefined) {
+    mapping.localeColumn = localeColumn;
   }
 
   if (tagsColumn !== undefined) {
@@ -359,6 +378,12 @@ export const StepMapping = ({
         id: EMAIL_TARGET,
         label: "Email (required)",
         searchText: "email required",
+      },
+      {
+        detail: "BCP-47",
+        id: LOCALE_TARGET,
+        label: "Preferred language",
+        searchText: "locale language lang preferred bcp-47",
       },
     ];
 

@@ -81,6 +81,7 @@ const ADA_RAW = {
   subscriptions: [],
   suppression: null,
   tags: [{ id: VIP_RAW.id, name: VIP_RAW.name }],
+  locale: null,
 };
 
 const ALAN_RAW = {
@@ -96,6 +97,7 @@ const ALAN_RAW = {
   subscriptions: [],
   suppression: null,
   tags: [],
+  locale: null,
 };
 
 const ADA = Schema.decodeUnknownSync(Contact)({

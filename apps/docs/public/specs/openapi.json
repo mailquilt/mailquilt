@@ -9285,6 +9285,18 @@
                           "exclusiveMaximum": 100
                         }
                       },
+                      "localeColumn": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMaximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "tagsColumn": {
                         "anyOf": [
                           {
@@ -10017,6 +10029,68 @@
                     },
                     "maxItems": 100
                   },
+                  "locale": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "en",
+                          "de",
+                          "fr",
+                          "fr-CA",
+                          "es",
+                          "it",
+                          "nl",
+                          "pt",
+                          "pt-BR",
+                          "pl",
+                          "cs",
+                          "sk",
+                          "hu",
+                          "ro",
+                          "ca",
+                          "sv",
+                          "nb",
+                          "da",
+                          "fi",
+                          "is",
+                          "et",
+                          "lv",
+                          "lt",
+                          "el",
+                          "bg",
+                          "hr",
+                          "sl",
+                          "sr",
+                          "uk",
+                          "ru",
+                          "tr",
+                          "ar",
+                          "he",
+                          "fa",
+                          "ur",
+                          "ja",
+                          "ko",
+                          "zh-CN",
+                          "zh-TW",
+                          "vi",
+                          "th",
+                          "id",
+                          "ms",
+                          "fil",
+                          "hi",
+                          "bn",
+                          "ta",
+                          "te",
+                          "mr",
+                          "af"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "testContact": {
                     "type": "boolean"
                   }
@@ -10575,6 +10649,68 @@
                         }
                       ]
                     }
+                  },
+                  "locale": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "en",
+                          "de",
+                          "fr",
+                          "fr-CA",
+                          "es",
+                          "it",
+                          "nl",
+                          "pt",
+                          "pt-BR",
+                          "pl",
+                          "cs",
+                          "sk",
+                          "hu",
+                          "ro",
+                          "ca",
+                          "sv",
+                          "nb",
+                          "da",
+                          "fi",
+                          "is",
+                          "et",
+                          "lv",
+                          "lt",
+                          "el",
+                          "bg",
+                          "hr",
+                          "sl",
+                          "sr",
+                          "uk",
+                          "ru",
+                          "tr",
+                          "ar",
+                          "he",
+                          "fa",
+                          "ur",
+                          "ja",
+                          "ko",
+                          "zh-CN",
+                          "zh-TW",
+                          "vi",
+                          "th",
+                          "id",
+                          "ms",
+                          "fil",
+                          "hi",
+                          "bn",
+                          "ta",
+                          "te",
+                          "mr",
+                          "af"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -15380,7 +15516,7 @@
             }
           },
           "400": {
-            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired",
+            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired | CampaignAbLocaleConflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -15390,6 +15526,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AbTestClickTrackingRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignAbLocaleConflictEncoded"
                     }
                   ]
                 }
@@ -31417,6 +31556,16 @@
               }
             }
           },
+          "400": {
+            "description": "CampaignAbLocaleConflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignAbLocaleConflictEncoded"
+                }
+              }
+            }
+          },
           "401": {
             "description": "SignInRequired",
             "content": {
@@ -31546,6 +31695,154 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "defaultLocale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
+                  },
+                  "localeVariants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "html": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "de",
+                            "fr",
+                            "fr-CA",
+                            "es",
+                            "it",
+                            "nl",
+                            "pt",
+                            "pt-BR",
+                            "pl",
+                            "cs",
+                            "sk",
+                            "hu",
+                            "ro",
+                            "ca",
+                            "sv",
+                            "nb",
+                            "da",
+                            "fi",
+                            "is",
+                            "et",
+                            "lv",
+                            "lt",
+                            "el",
+                            "bg",
+                            "hr",
+                            "sl",
+                            "sr",
+                            "uk",
+                            "ru",
+                            "tr",
+                            "ar",
+                            "he",
+                            "fa",
+                            "ur",
+                            "ja",
+                            "ko",
+                            "zh-CN",
+                            "zh-TW",
+                            "vi",
+                            "th",
+                            "id",
+                            "ms",
+                            "fil",
+                            "hi",
+                            "bn",
+                            "ta",
+                            "te",
+                            "mr",
+                            "af"
+                          ]
+                        },
+                        "markdown": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "preheader": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["locale", "subject"],
+                      "additionalProperties": false
+                    }
                   },
                   "from": {
                     "anyOf": [
@@ -32351,6 +32648,16 @@
               }
             }
           },
+          "400": {
+            "description": "CampaignAbLocaleConflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignAbLocaleConflictEncoded"
+                }
+              }
+            }
+          },
           "401": {
             "description": "SignInRequired",
             "content": {
@@ -32496,6 +32803,154 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "defaultLocale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
+                  },
+                  "localeVariants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "html": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "de",
+                            "fr",
+                            "fr-CA",
+                            "es",
+                            "it",
+                            "nl",
+                            "pt",
+                            "pt-BR",
+                            "pl",
+                            "cs",
+                            "sk",
+                            "hu",
+                            "ro",
+                            "ca",
+                            "sv",
+                            "nb",
+                            "da",
+                            "fi",
+                            "is",
+                            "et",
+                            "lv",
+                            "lt",
+                            "el",
+                            "bg",
+                            "hr",
+                            "sl",
+                            "sr",
+                            "uk",
+                            "ru",
+                            "tr",
+                            "ar",
+                            "he",
+                            "fa",
+                            "ur",
+                            "ja",
+                            "ko",
+                            "zh-CN",
+                            "zh-TW",
+                            "vi",
+                            "th",
+                            "id",
+                            "ms",
+                            "fil",
+                            "hi",
+                            "bn",
+                            "ta",
+                            "te",
+                            "mr",
+                            "af"
+                          ]
+                        },
+                        "markdown": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "preheader": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["locale", "subject"],
+                      "additionalProperties": false
+                    }
                   },
                   "from": {
                     "anyOf": [
@@ -33606,7 +34061,7 @@
             }
           },
           "400": {
-            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired",
+            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired | CampaignAbLocaleConflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -33616,6 +34071,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AbTestClickTrackingRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignAbLocaleConflictEncoded"
                     }
                   ]
                 }
@@ -33820,7 +34278,7 @@
             }
           },
           "400": {
-            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired",
+            "description": "AbTestAudienceTooSmall | AbTestClickTrackingRequired | CampaignAbLocaleConflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -33830,6 +34288,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AbTestClickTrackingRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignAbLocaleConflictEncoded"
                     }
                   ]
                 }
@@ -34977,6 +35438,61 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "locale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
+                  },
                   "markdown": {
                     "anyOf": [
                       {
@@ -35156,6 +35672,61 @@
                 "properties": {
                   "html": {
                     "type": "string"
+                  },
+                  "locale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
                   },
                   "markdown": {
                     "anyOf": [
@@ -35413,6 +35984,61 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "locale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
                   },
                   "markdown": {
                     "anyOf": [
@@ -39823,6 +40449,61 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "defaultLocale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
+                  },
                   "document": {
                     "anyOf": [
                       {
@@ -39843,6 +40524,127 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "localeVariants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "html": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "de",
+                            "fr",
+                            "fr-CA",
+                            "es",
+                            "it",
+                            "nl",
+                            "pt",
+                            "pt-BR",
+                            "pl",
+                            "cs",
+                            "sk",
+                            "hu",
+                            "ro",
+                            "ca",
+                            "sv",
+                            "nb",
+                            "da",
+                            "fi",
+                            "is",
+                            "et",
+                            "lv",
+                            "lt",
+                            "el",
+                            "bg",
+                            "hr",
+                            "sl",
+                            "sr",
+                            "uk",
+                            "ru",
+                            "tr",
+                            "ar",
+                            "he",
+                            "fa",
+                            "ur",
+                            "ja",
+                            "ko",
+                            "zh-CN",
+                            "zh-TW",
+                            "vi",
+                            "th",
+                            "id",
+                            "ms",
+                            "fil",
+                            "hi",
+                            "bn",
+                            "ta",
+                            "te",
+                            "mr",
+                            "af"
+                          ]
+                        },
+                        "markdown": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "mjml": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "preheader": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "subject": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["locale"],
+                      "additionalProperties": false
+                    }
                   },
                   "markdown": {
                     "anyOf": [
@@ -40535,6 +41337,61 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "defaultLocale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
+                  },
                   "document": {
                     "anyOf": [
                       {
@@ -40555,6 +41412,127 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "localeVariants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "html": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "de",
+                            "fr",
+                            "fr-CA",
+                            "es",
+                            "it",
+                            "nl",
+                            "pt",
+                            "pt-BR",
+                            "pl",
+                            "cs",
+                            "sk",
+                            "hu",
+                            "ro",
+                            "ca",
+                            "sv",
+                            "nb",
+                            "da",
+                            "fi",
+                            "is",
+                            "et",
+                            "lv",
+                            "lt",
+                            "el",
+                            "bg",
+                            "hr",
+                            "sl",
+                            "sr",
+                            "uk",
+                            "ru",
+                            "tr",
+                            "ar",
+                            "he",
+                            "fa",
+                            "ur",
+                            "ja",
+                            "ko",
+                            "zh-CN",
+                            "zh-TW",
+                            "vi",
+                            "th",
+                            "id",
+                            "ms",
+                            "fil",
+                            "hi",
+                            "bn",
+                            "ta",
+                            "te",
+                            "mr",
+                            "af"
+                          ]
+                        },
+                        "markdown": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "mjml": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "preheader": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "subject": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["locale"],
+                      "additionalProperties": false
+                    }
                   },
                   "markdown": {
                     "anyOf": [
@@ -41469,6 +42447,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CampaignEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CampaignAbLocaleConflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignAbLocaleConflictEncoded"
                 }
               }
             }
@@ -46839,6 +47827,119 @@
               }
             ]
           },
+          "defaultLocale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "de",
+                "fr",
+                "fr-CA",
+                "es",
+                "it",
+                "nl",
+                "pt",
+                "pt-BR",
+                "pl",
+                "cs",
+                "sk",
+                "hu",
+                "ro",
+                "ca",
+                "sv",
+                "nb",
+                "da",
+                "fi",
+                "is",
+                "et",
+                "lv",
+                "lt",
+                "el",
+                "bg",
+                "hr",
+                "sl",
+                "sr",
+                "uk",
+                "ru",
+                "tr",
+                "ar",
+                "he",
+                "fa",
+                "ur",
+                "ja",
+                "ko",
+                "zh-CN",
+                "zh-TW",
+                "vi",
+                "th",
+                "id",
+                "ms",
+                "fil",
+                "hi",
+                "bn",
+                "ta",
+                "te",
+                "mr",
+                "af"
+              ]
+            }
+          },
           "revision": {
             "type": "integer",
             "minimum": 1,
@@ -46915,6 +48016,12 @@
           "text": {
             "type": "string"
           },
+          "localeVariants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateLocaleVariantEncoded"
+            }
+          },
           "requiredVariables": {
             "type": "array",
             "items": {
@@ -46952,6 +48059,8 @@
           "name",
           "format",
           "subject",
+          "defaultLocale",
+          "locales",
           "revision",
           "publishedVersionId",
           "publishedVersionNumber",
@@ -46963,10 +48072,131 @@
           "markdown",
           "html",
           "text",
+          "localeVariants",
           "requiredVariables"
         ],
         "additionalProperties": false,
         "description": "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies."
+      },
+      "TemplateLocaleVariantEncoded": {
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mjml": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "html",
+          "locale",
+          "markdown",
+          "mjml",
+          "preheader",
+          "subject",
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "Template Locale Variant schema."
       },
       "CloneResolutionSummary": {
         "type": "object",
@@ -47085,6 +48315,18 @@
         "additionalProperties": false,
         "description": "Tracking Domain Required schema."
       },
+      "CampaignAbLocaleConflictEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CampaignAbLocaleConflict"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Campaign Ab Locale Conflict schema."
+      },
       "ProviderConnectionNotFoundEncoded": {
         "type": "object",
         "properties": {
@@ -47140,6 +48382,67 @@
                 "type": "null"
               }
             ]
+          },
+          "defaultLocale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "localeVariants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignLocaleVariantEncoded"
+            }
           },
           "from": {
             "anyOf": [
@@ -47601,6 +48904,8 @@
           "id",
           "subject",
           "preheader",
+          "defaultLocale",
+          "localeVariants",
           "from",
           "replyTo",
           "revision",
@@ -47861,6 +49166,97 @@
         "additionalProperties": false,
         "description": "Campaign Warmup Ramp schema."
       },
+      "CampaignLocaleVariantEncoded": {
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": ["html", "locale", "markdown", "preheader", "subject"],
+        "additionalProperties": false,
+        "description": "Campaign Locale Variant schema."
+      },
       "TemplateRevisionConflictEncoded": {
         "type": "object",
         "properties": {
@@ -47924,6 +49320,119 @@
                 "type": "null"
               }
             ]
+          },
+          "defaultLocale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "de",
+                "fr",
+                "fr-CA",
+                "es",
+                "it",
+                "nl",
+                "pt",
+                "pt-BR",
+                "pl",
+                "cs",
+                "sk",
+                "hu",
+                "ro",
+                "ca",
+                "sv",
+                "nb",
+                "da",
+                "fi",
+                "is",
+                "et",
+                "lv",
+                "lt",
+                "el",
+                "bg",
+                "hr",
+                "sl",
+                "sr",
+                "uk",
+                "ru",
+                "tr",
+                "ar",
+                "he",
+                "fa",
+                "ur",
+                "ja",
+                "ko",
+                "zh-CN",
+                "zh-TW",
+                "vi",
+                "th",
+                "id",
+                "ms",
+                "fil",
+                "hi",
+                "bn",
+                "ta",
+                "te",
+                "mr",
+                "af"
+              ]
+            }
           },
           "note": {
             "anyOf": [
@@ -48007,6 +49516,12 @@
           },
           "text": {
             "type": "string"
+          },
+          "localeVariants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateLocaleVariantEncoded"
+            }
           }
         },
         "required": [
@@ -48015,6 +49530,8 @@
           "versionNumber",
           "format",
           "subject",
+          "defaultLocale",
+          "locales",
           "note",
           "requiredVariables",
           "createdAt",
@@ -48022,7 +49539,8 @@
           "mjml",
           "markdown",
           "html",
-          "text"
+          "text",
+          "localeVariants"
         ],
         "additionalProperties": false,
         "description": "Template Version schema."
@@ -48106,6 +49624,119 @@
               }
             ]
           },
+          "defaultLocale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "de",
+                "fr",
+                "fr-CA",
+                "es",
+                "it",
+                "nl",
+                "pt",
+                "pt-BR",
+                "pl",
+                "cs",
+                "sk",
+                "hu",
+                "ro",
+                "ca",
+                "sv",
+                "nb",
+                "da",
+                "fi",
+                "is",
+                "et",
+                "lv",
+                "lt",
+                "el",
+                "bg",
+                "hr",
+                "sl",
+                "sr",
+                "uk",
+                "ru",
+                "tr",
+                "ar",
+                "he",
+                "fa",
+                "ur",
+                "ja",
+                "ko",
+                "zh-CN",
+                "zh-TW",
+                "vi",
+                "th",
+                "id",
+                "ms",
+                "fil",
+                "hi",
+                "bn",
+                "ta",
+                "te",
+                "mr",
+                "af"
+              ]
+            }
+          },
           "note": {
             "anyOf": [
               {
@@ -48157,6 +49788,8 @@
           "versionNumber",
           "format",
           "subject",
+          "defaultLocale",
+          "locales",
           "note",
           "requiredVariables",
           "createdAt"
@@ -48413,6 +50046,119 @@
               }
             ]
           },
+          "defaultLocale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "de",
+                "fr",
+                "fr-CA",
+                "es",
+                "it",
+                "nl",
+                "pt",
+                "pt-BR",
+                "pl",
+                "cs",
+                "sk",
+                "hu",
+                "ro",
+                "ca",
+                "sv",
+                "nb",
+                "da",
+                "fi",
+                "is",
+                "et",
+                "lv",
+                "lt",
+                "el",
+                "bg",
+                "hr",
+                "sl",
+                "sr",
+                "uk",
+                "ru",
+                "tr",
+                "ar",
+                "he",
+                "fa",
+                "ur",
+                "ja",
+                "ko",
+                "zh-CN",
+                "zh-TW",
+                "vi",
+                "th",
+                "id",
+                "ms",
+                "fil",
+                "hi",
+                "bn",
+                "ta",
+                "te",
+                "mr",
+                "af"
+              ]
+            }
+          },
           "revision": {
             "type": "integer",
             "minimum": 1,
@@ -48456,6 +50202,8 @@
           "name",
           "format",
           "subject",
+          "defaultLocale",
+          "locales",
           "revision",
           "publishedVersionId",
           "publishedVersionNumber",
@@ -51889,6 +53637,18 @@
               "additionalProperties": false
             }
           },
+          "localeBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalePreflightBreakdownEntryEncoded"
+            }
+          },
+          "localeChecks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalePreflightReadinessEntryEncoded"
+            }
+          },
           "score": {
             "type": "integer",
             "minimum": 0,
@@ -51983,6 +53743,200 @@
         "required": ["issues", "score", "size", "status", "summary"],
         "additionalProperties": false,
         "description": "Email Preflight Report schema."
+      },
+      "LocalePreflightReadinessEntryEncoded": {
+        "type": "object",
+        "properties": {
+          "clipStatus": {
+            "type": "string",
+            "enum": ["ok", "warning", "clipping"]
+          },
+          "estimatedDeliveredBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "hasSubject": {
+            "type": "boolean"
+          },
+          "htmlBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          }
+        },
+        "required": [
+          "clipStatus",
+          "estimatedDeliveredBytes",
+          "hasSubject",
+          "htmlBytes",
+          "isDefault",
+          "locale"
+        ],
+        "additionalProperties": false,
+        "description": "Locale Preflight Readiness Entry schema."
+      },
+      "LocalePreflightBreakdownEntryEncoded": {
+        "type": "object",
+        "properties": {
+          "exactCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "fallbackCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "prefixCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "samplePrefixLocale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "exactCount",
+          "fallbackCount",
+          "isDefault",
+          "locale",
+          "prefixCount",
+          "samplePrefixLocale",
+          "totalCount"
+        ],
+        "additionalProperties": false,
+        "description": "Locale Preflight Breakdown Entry schema."
       },
       "CampaignPreviewEncoded": {
         "type": "object",
@@ -52949,6 +54903,67 @@
               }
             ]
           },
+          "defaultLocale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "localeVariants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignLocaleVariantSummaryEncoded"
+            }
+          },
           "from": {
             "anyOf": [
               {
@@ -53384,6 +55399,8 @@
           "id",
           "subject",
           "preheader",
+          "defaultLocale",
+          "localeVariants",
           "from",
           "replyTo",
           "revision",
@@ -53484,6 +55501,82 @@
         "required": ["id", "preheader", "subject"],
         "additionalProperties": false,
         "description": "Campaign Ab Variant Summary schema."
+      },
+      "CampaignLocaleVariantSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": ["locale", "preheader", "subject"],
+        "additionalProperties": false,
+        "description": "Campaign Locale Variant Summary schema."
       },
       "SendingDomainNotFoundEncoded": {
         "type": "object",
@@ -56598,6 +58691,9 @@
             "$ref": "#/components/schemas/FieldSegmentPredicate"
           },
           {
+            "$ref": "#/components/schemas/LocaleSegmentPredicate"
+          },
+          {
             "$ref": "#/components/schemas/TagSegmentPredicate"
           },
           {
@@ -56794,6 +58890,263 @@
         "required": ["kind", "operator", "tagId"],
         "additionalProperties": false,
         "description": "Tag Segment Predicate schema."
+      },
+      "LocaleSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LocaleSingleSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/LocaleListSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/LocalePrefixSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/LocalePresenceSegmentPredicate"
+          }
+        ],
+        "description": "Matches a Contact's preferred BCP-47 `locale` by exact value, multi-locale list, language prefix (such as `fr` matching `fr` and `fr-CA`), or presence."
+      },
+      "LocalePresenceSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["locale"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["is_set", "is_unset"]
+          }
+        },
+        "required": ["kind", "operator"],
+        "additionalProperties": false,
+        "description": "Locale Presence Segment Predicate schema."
+      },
+      "LocalePrefixSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["locale"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["starts_with"]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Locale Prefix Segment Predicate schema."
+      },
+      "LocaleListSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["locale"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["is_one_of", "is_not_one_of"]
+          },
+          "values": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de",
+                  "fr",
+                  "fr-CA",
+                  "es",
+                  "it",
+                  "nl",
+                  "pt",
+                  "pt-BR",
+                  "pl",
+                  "cs",
+                  "sk",
+                  "hu",
+                  "ro",
+                  "ca",
+                  "sv",
+                  "nb",
+                  "da",
+                  "fi",
+                  "is",
+                  "et",
+                  "lv",
+                  "lt",
+                  "el",
+                  "bg",
+                  "hr",
+                  "sl",
+                  "sr",
+                  "uk",
+                  "ru",
+                  "tr",
+                  "ar",
+                  "he",
+                  "fa",
+                  "ur",
+                  "ja",
+                  "ko",
+                  "zh-CN",
+                  "zh-TW",
+                  "vi",
+                  "th",
+                  "id",
+                  "ms",
+                  "fil",
+                  "hi",
+                  "bn",
+                  "ta",
+                  "te",
+                  "mr",
+                  "af"
+                ]
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "en",
+                "de",
+                "fr",
+                "fr-CA",
+                "es",
+                "it",
+                "nl",
+                "pt",
+                "pt-BR",
+                "pl",
+                "cs",
+                "sk",
+                "hu",
+                "ro",
+                "ca",
+                "sv",
+                "nb",
+                "da",
+                "fi",
+                "is",
+                "et",
+                "lv",
+                "lt",
+                "el",
+                "bg",
+                "hr",
+                "sl",
+                "sr",
+                "uk",
+                "ru",
+                "tr",
+                "ar",
+                "he",
+                "fa",
+                "ur",
+                "ja",
+                "ko",
+                "zh-CN",
+                "zh-TW",
+                "vi",
+                "th",
+                "id",
+                "ms",
+                "fil",
+                "hi",
+                "bn",
+                "ta",
+                "te",
+                "mr",
+                "af"
+              ]
+            },
+            "maxItems": 50,
+            "uniqueItems": true
+          }
+        },
+        "required": ["kind", "operator", "values"],
+        "additionalProperties": false,
+        "description": "Locale List Segment Predicate schema."
+      },
+      "LocaleSingleSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["locale"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["equals", "not_equals"]
+          },
+          "value": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Locale Single Segment Predicate schema."
       },
       "FieldSegmentPredicate": {
         "anyOf": [
@@ -57227,6 +59580,68 @@
             "type": "string",
             "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de",
+                  "fr",
+                  "fr-CA",
+                  "es",
+                  "it",
+                  "nl",
+                  "pt",
+                  "pt-BR",
+                  "pl",
+                  "cs",
+                  "sk",
+                  "hu",
+                  "ro",
+                  "ca",
+                  "sv",
+                  "nb",
+                  "da",
+                  "fi",
+                  "is",
+                  "et",
+                  "lv",
+                  "lt",
+                  "el",
+                  "bg",
+                  "hr",
+                  "sl",
+                  "sr",
+                  "uk",
+                  "ru",
+                  "tr",
+                  "ar",
+                  "he",
+                  "fa",
+                  "ur",
+                  "ja",
+                  "ko",
+                  "zh-CN",
+                  "zh-TW",
+                  "vi",
+                  "th",
+                  "id",
+                  "ms",
+                  "fil",
+                  "hi",
+                  "bn",
+                  "ta",
+                  "te",
+                  "mr",
+                  "af"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "optedOutAt": {
             "anyOf": [
               {
@@ -57269,6 +59684,7 @@
           "engagement",
           "fields",
           "id",
+          "locale",
           "optedOutAt",
           "subscriptions",
           "suppression",
@@ -60874,6 +63290,18 @@
                       "exclusiveMaximum": 100
                     }
                   },
+                  "localeColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "tagsColumn": {
                     "anyOf": [
                       {
@@ -61281,6 +63709,18 @@
                       "minimum": 0,
                       "exclusiveMaximum": 100
                     }
+                  },
+                  "localeColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "tagsColumn": {
                     "anyOf": [

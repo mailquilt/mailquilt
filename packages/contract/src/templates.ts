@@ -24,6 +24,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   BillingAccountReadOnlyError,
+  CampaignAbLocaleConflictError,
   CrossOrganizationCloneNotAllowedError,
   InsufficientRoleError,
   InsufficientScopeError,
@@ -284,6 +285,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           BillingAccountReadOnlyError,
           RateLimitedError,
           TemplateNotFoundError,
+          CampaignAbLocaleConflictError,
           InvalidTemplateContentError,
           ListNotFoundError,
           SegmentNotFoundError,

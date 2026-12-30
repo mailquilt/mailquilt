@@ -57,6 +57,7 @@ export type AttributeId =
   | "email"
   | "event"
   | "list_subscription"
+  | "locale"
   | "tag"
   | "opted_out"
   | "engagement:sent_count"
@@ -152,6 +153,16 @@ const PICKABLE_CAMPAIGN_STATUSES = new Set<CampaignStatus>([
 /** Whether a Campaign status can have delivery/open/click activity in the picker. */
 export const isActivityCampaignStatus = (status: CampaignStatus) =>
   PICKABLE_CAMPAIGN_STATUSES.has(status);
+
+const LOCALE_OPERATORS: readonly OperatorOption[] = [
+  { id: "is_one_of", label: "is one of" },
+  { id: "is_not_one_of", label: "is not one of" },
+  { id: "equals", label: "equals" },
+  { id: "not_equals", label: "does not equal" },
+  { id: "starts_with", label: "starts with" },
+  { id: "is_set", label: "is set" },
+  { id: "is_unset", label: "is unset" },
+];
 
 const EMAIL_OPERATORS: readonly OperatorOption[] = [
   { id: "eq", label: "equals" },
@@ -256,6 +267,7 @@ const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["engagement:sent_count", "Emails sent"],
   ["event", "Event"],
   ["list_subscription", "List"],
+  ["locale", "Locale"],
   ["opted_out", "Opt-out status"],
   ["tag", "Tag"],
 ]);
@@ -270,6 +282,7 @@ const SUMMARY_OPERATOR_SHORT = new Map<string, string>([
   ["gte", "≥"],
   ["is_empty", "is empty"],
   ["is_set", "is set"],
+  ["is_unset", "is unset"],
   ["lt", "<"],
   ["lte", "≤"],
   ["neq", "≠"],
@@ -315,6 +328,12 @@ export const buildAttributeOptions = (
     { group: "Contact", id: "list_subscription", label: "List" },
     { group: "Contact", id: "tag", label: "Tag" },
     { group: "Contact", id: "email", label: "Email" },
+    {
+      group: "Contact",
+      id: "locale",
+      label: "Locale",
+      searchText: "locale language lang bcp-47",
+    },
     { group: "Contact", id: "address_flag", label: "Address flag" },
     { group: "Contact", id: "opted_out", label: "Opt-out status" },
     { group: "Contact", id: "contact_date:created_at", label: "Created at" },
@@ -412,6 +431,10 @@ export const operatorOptionsFor = (
     return EMAIL_OPERATORS;
   }
 
+  if (attribute === "locale") {
+    return LOCALE_OPERATORS;
+  }
+
   if (attribute === "list_subscription") {
     return LIST_OPERATORS;
   }
@@ -464,6 +487,7 @@ export const labelForOperator = (
 
 const operatorHasNoValue = (operator: string) =>
   operator === "is_set" ||
+  operator === "is_unset" ||
   operator === "is_empty" ||
   operator === "any_flag" ||
   operator === "clean";
@@ -498,6 +522,18 @@ export const valueInputKind = (
 ) => {
   if (operatorHasNoValue(operator)) {
     return "none" as const;
+  }
+
+  if (attribute === "locale") {
+    if (operator === "is_one_of" || operator === "is_not_one_of") {
+      return "locale_multi" as const;
+    }
+
+    if (operator === "equals" || operator === "not_equals") {
+      return "locale_single" as const;
+    }
+
+    return "locale_prefix" as const;
   }
 
   const direct = DIRECT_VALUE_INPUT_KINDS.get(attribute);
@@ -542,6 +578,7 @@ const STATIC_ATTRIBUTE_DEFAULTS = new Map<
   { readonly operator: string; readonly value: string }
 >([
   ["address_flag", { operator: "clean", value: "" }],
+  ["locale", { operator: "is_one_of", value: "" }],
   ["opted_out", { operator: "eq", value: "false" }],
 ]);
 
@@ -781,6 +818,33 @@ const eventPredicateToDraftRule = (
   } satisfies DraftRule;
 };
 
+const localePredicateToDraftRule = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "locale" }>,
+  id: string
+) => {
+  let value = "";
+
+  if (
+    predicate.operator === "is_one_of" ||
+    predicate.operator === "is_not_one_of"
+  ) {
+    value = predicate.values.join(",");
+  } else if (
+    predicate.operator === "equals" ||
+    predicate.operator === "not_equals" ||
+    predicate.operator === "starts_with"
+  ) {
+    ({ value } = predicate);
+  }
+
+  return {
+    attribute: "locale",
+    id,
+    operator: predicate.operator,
+    value,
+  } satisfies DraftRule;
+};
+
 const predicateToDraftRule = (predicate: SegmentPredicate) => {
   const id = newDraftId("rule");
 
@@ -791,6 +855,10 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
       operator: predicate.operator,
       value: predicate.value,
     } satisfies DraftRule;
+  }
+
+  if (predicate.kind === "locale") {
+    return localePredicateToDraftRule(predicate, id);
   }
 
   if (predicate.kind === "list_subscription") {
@@ -921,6 +989,12 @@ type CandidatePredicateInput =
       readonly kind: "email";
       readonly operator: string;
       readonly value: string;
+    }
+  | {
+      readonly kind: "locale";
+      readonly operator: string;
+      readonly value?: string;
+      readonly values?: readonly string[];
     }
   | {
       readonly eventName: string;
@@ -1468,7 +1542,63 @@ const compileAddressFlagRule = (rule: DraftRule) => {
   );
 };
 
-/** Compiles a single editable draft rule into a `SegmentPredicate` or returns its validation error. */
+const compileLocaleRule = (rule: DraftRule) => {
+  if (rule.operator === "is_set" || rule.operator === "is_unset") {
+    return parseCandidatePredicate(
+      {
+        kind: "locale",
+        operator: rule.operator,
+      },
+      "Check the locale condition."
+    );
+  }
+
+  if (rule.operator === "is_one_of" || rule.operator === "is_not_one_of") {
+    const values = rule.value
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item !== "");
+
+    if (values.length === 0) {
+      return {
+        error: "Choose at least one locale.",
+        ok: false,
+      } satisfies CompiledRule;
+    }
+
+    return parseCandidatePredicate(
+      {
+        kind: "locale",
+        operator: rule.operator,
+        values,
+      },
+      "Choose valid languages for the locale condition."
+    );
+  }
+
+  const trimmed = rule.value.trim();
+
+  if (trimmed === "") {
+    return {
+      error:
+        rule.operator === "starts_with"
+          ? "Enter a language prefix (for example de or fr)."
+          : "Choose a locale for the locale condition.",
+      ok: false,
+    } satisfies CompiledRule;
+  }
+
+  return parseCandidatePredicate(
+    {
+      kind: "locale",
+      operator: rule.operator,
+      value: trimmed,
+    },
+    "Check the locale condition."
+  );
+};
+
+/** Compiles a single editable draft rule into a `SegmentPredicate` or returns a validation message. */
 export const compileDraftRule = (
   rule: DraftRule,
   context: SegmentContextData
@@ -1491,6 +1621,10 @@ export const compileDraftRule = (
       },
       "Check the email condition."
     );
+  }
+
+  if (rule.attribute === "locale") {
+    return compileLocaleRule(rule);
   }
 
   if (rule.attribute === "list_subscription") {
@@ -1807,12 +1941,46 @@ const summarizeFieldPredicate = (
     : `${fieldName} ${op}`;
 };
 
+const summarizeLocalePredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "locale" }>
+) => {
+  if (predicate.operator === "is_set") {
+    return "Locale is set";
+  }
+
+  if (predicate.operator === "is_unset") {
+    return "Locale is unset";
+  }
+
+  if (predicate.operator === "is_one_of") {
+    return `Locale in ${predicate.values.join(", ")}`;
+  }
+
+  if (predicate.operator === "is_not_one_of") {
+    return `Locale not in ${predicate.values.join(", ")}`;
+  }
+
+  if (predicate.operator === "starts_with") {
+    return `Locale starts with ${predicate.value}`;
+  }
+
+  if (predicate.operator === "not_equals") {
+    return `Locale ≠ ${predicate.value}`;
+  }
+
+  return `Locale = ${predicate.operator === "equals" ? predicate.value : ""}`;
+};
+
 const summarizePredicate = (
   predicate: SegmentPredicate,
   context: SegmentContextData
 ) => {
   if (predicate.kind === "email") {
     return `Email ${SUMMARY_OPERATOR_SHORT.get(predicate.operator) ?? predicate.operator} ${predicate.value}`;
+  }
+
+  if (predicate.kind === "locale") {
+    return summarizeLocalePredicate(predicate);
   }
 
   if (predicate.kind === "list_subscription") {

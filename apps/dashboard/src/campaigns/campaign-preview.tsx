@@ -1,6 +1,7 @@
 import {
   ContactIdSchema,
   findLastClosingBodyIndex,
+  isRtlLocale,
   normalizeLegalFooter,
   normalizePreheaderText,
   postalAddressLine,
@@ -14,6 +15,7 @@ import type {
   CampaignId,
   Contact,
   Organization,
+  RecipientLocale,
   Sender,
 } from "@repo/domain";
 import { useMemo, useState } from "react";
@@ -58,14 +60,17 @@ const replaceLast = (text: string, search: string, replacement: string) => {
  */
 export const appendPreviewFooter = (
   html: string,
-  organization: Organization
+  organization: Organization,
+  locale?: RecipientLocale
 ) => {
+  const effectiveLocale = locale ?? organization.recipientLocale;
+
   if (organization.postalAddress === null) {
     return replaceLast(
       withFooterHtml(html, {
         addressLine: ADDRESS_SLOT,
         legalFooter: organization.legalFooter,
-        locale: organization.recipientLocale,
+        locale: effectiveLocale,
         preferencesUrl: "#",
         unsubscribeUrl: "#",
       }),
@@ -80,7 +85,7 @@ export const appendPreviewFooter = (
       organization.postalAddress
     ),
     legalFooter: organization.legalFooter,
-    locale: organization.recipientLocale,
+    locale: effectiveLocale,
     preferencesUrl: "#",
     unsubscribeUrl: "#",
   });
@@ -419,10 +424,12 @@ export const PreviewToolbar = ({
 
 export const InboxHeader = ({
   from,
+  locale,
   preheader,
   subject,
 }: {
   from: Pick<typeof Sender.Type, "email" | "name"> | null;
+  locale?: RecipientLocale | undefined;
   preheader?: string | null;
   subject: string;
 }) => {
@@ -430,6 +437,9 @@ export const InboxHeader = ({
   const senderName = from?.name ?? null;
   const hasName = senderName !== null && senderName.trim() !== "";
   const trimmedPreheader = preheader?.trim() ?? "";
+
+  const rtlDir =
+    locale !== undefined && isRtlLocale(locale) ? "rtl" : undefined;
 
   return (
     <div className="mq-preview-head">
@@ -439,22 +449,32 @@ export const InboxHeader = ({
           {hasName ? (
             <>
               <strong className="mq-preview-head-strong">{senderName}</strong>{" "}
-              &lt;{email}&gt;
+              &lt;<bdi dir="ltr">{email}</bdi>&gt;
             </>
           ) : (
-            <strong className="mq-preview-head-strong">{email}</strong>
+            <strong className="mq-preview-head-strong">
+              <bdi dir="ltr">{email}</bdi>
+            </strong>
           )}
         </span>
       </div>
-      <p className="mq-preview-subject">
+      <p className="mq-preview-subject" dir={rtlDir}>
         {subject.trim() === "" ? "No subject" : subject}
       </p>
       {trimmedPreheader === "" ? null : (
-        <p className="mq-preview-preheader">{trimmedPreheader}</p>
+        <p className="mq-preview-preheader" dir={rtlDir}>
+          {trimmedPreheader}
+        </p>
       )}
     </div>
   );
 };
+
+interface MutablePreviewRequest {
+  contactId?: ReturnType<typeof ContactIdSchema.make>;
+  locale?: RecipientLocale;
+  variantId?: AbVariantId;
+}
 
 /**
  * Sandboxed email preview with a fused top toolbar for personalizing merge
@@ -463,12 +483,14 @@ export const InboxHeader = ({
  * the server preview endpoint (`POST .../campaigns/:campaignId/preview`);
  * unsaved edits in the form render merge tags client-side for instant feedback.
  */
+
 export const CampaignPreviewFrame = ({
   campaignId,
   className = "",
   fit = false,
   from,
   html,
+  locale,
   organization,
   preheader,
   subject,
@@ -480,6 +502,7 @@ export const CampaignPreviewFrame = ({
   fit?: boolean;
   from: Pick<typeof Sender.Type, "email" | "name"> | null;
   html: string;
+  locale?: RecipientLocale;
   organization: Organization;
   preheader?: string | null;
   subject: string;
@@ -496,23 +519,22 @@ export const CampaignPreviewFrame = ({
   const serverEnabled = useServerPreview && campaignId !== undefined;
 
   const previewRequest = useMemo(() => {
-    if (chosenContact !== undefined && variantId !== undefined) {
-      return {
-        contactId: ContactIdSchema.make(chosenContact.id),
-        variantId,
-      };
-    }
+    const base: MutablePreviewRequest = {};
 
     if (chosenContact !== undefined) {
-      return { contactId: ContactIdSchema.make(chosenContact.id) };
+      base.contactId = ContactIdSchema.make(chosenContact.id);
     }
 
     if (variantId !== undefined) {
-      return { variantId };
+      base.variantId = variantId;
     }
 
-    return {};
-  }, [chosenContact, variantId]);
+    if (locale !== undefined) {
+      base.locale = locale;
+    }
+
+    return base;
+  }, [chosenContact, locale, variantId]);
 
   const serverPreview = useCampaignPreview(
     organization.id,
@@ -547,11 +569,12 @@ export const CampaignPreviewFrame = ({
       withPreheaderHtml(
         appendPreviewFooter(
           renderMergeTagsHtml(html, clientContext),
-          organization
+          organization,
+          locale
         ),
         clientPreheader
       ),
-    [clientContext, clientPreheader, html, organization]
+    [clientContext, clientPreheader, html, locale, organization]
   );
 
   const hasCurrentServerPreview =
@@ -622,6 +645,7 @@ export const CampaignPreviewFrame = ({
         >
           <InboxHeader
             from={from}
+            locale={locale}
             preheader={renderedPreheader}
             subject={renderedSubject}
           />
@@ -632,6 +656,7 @@ export const CampaignPreviewFrame = ({
               dark={theme === "dark"}
               fit={fit}
               html={renderedHtml}
+              locale={locale}
             />
           ) : (
             <pre

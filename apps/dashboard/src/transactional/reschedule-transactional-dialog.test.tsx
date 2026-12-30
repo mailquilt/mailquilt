@@ -144,6 +144,8 @@ const mockSupport = () => {
             revision: 1,
             subject: "Invoice",
             updatedAt: "2026-11-01T10:00:00.000Z",
+            defaultLocale: "en",
+            locales: ["en"],
           },
         ],
         total: 1,

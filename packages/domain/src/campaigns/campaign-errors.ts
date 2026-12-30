@@ -87,3 +87,9 @@ export class CampaignAbVariantNotFound extends Schema.TaggedError<CampaignAbVari
   "CampaignAbVariantNotFound",
   {}
 ) {}
+
+/** A Campaign cannot combine an A/B test with multilingual locale variants. */
+export class CampaignAbLocaleConflict extends Schema.TaggedError<CampaignAbLocaleConflict>()(
+  "CampaignAbLocaleConflict",
+  {}
+) {}

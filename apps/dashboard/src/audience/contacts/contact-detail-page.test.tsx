@@ -141,6 +141,7 @@ const ACTIVE_CONTACT = {
   ],
   suppression: null,
   tags: [{ id: VIP_TAG.id, name: VIP_TAG.name }],
+  locale: null,
 };
 
 const EMPTY_CONTACT = {
@@ -166,6 +167,7 @@ const EMPTY_CONTACT = {
   subscriptions: [],
   suppression: null,
   tags: [],
+  locale: null,
 };
 
 const BLOCKED_CONTACT = {

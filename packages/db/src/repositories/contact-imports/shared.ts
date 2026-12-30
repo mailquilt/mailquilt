@@ -3,6 +3,7 @@ import type {
   AddressFlag,
   ContactFieldType,
   ContactImportRowDisposition,
+  RecipientLocale,
   SuppressionReason,
   TypedContactFieldValue,
 } from "@repo/domain";
@@ -120,6 +121,7 @@ const StoredMappingJsonSchema = Schema.Union([
     attributesColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     emailColumn: Schema.Number,
     fields: Schema.Record(Schema.String, Schema.Number),
+    localeColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     tagsColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   }),
 ]);
@@ -139,6 +141,7 @@ export const normalizeStoredMapping = (row: { readonly mapping: unknown }) => {
     attributesColumn: parsed.attributesColumn ?? null,
     emailColumn: parsed.emailColumn,
     fields: parsed.fields,
+    localeColumn: parsed.localeColumn ?? null,
     tagsColumn: parsed.tagsColumn ?? null,
   };
 };
@@ -197,6 +200,7 @@ export interface MergedImportContact {
   disposition: ContactImportRowDisposition;
   readonly email: string;
   hasAddressCheck: boolean;
+  locale?: RecipientLocale | undefined;
   readonly lowerEmail: string;
   readonly fields: Map<string, TypedContactFieldValue>;
   readonly tags: Map<string, string>;

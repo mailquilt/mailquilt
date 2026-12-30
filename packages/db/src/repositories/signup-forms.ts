@@ -612,6 +612,38 @@ const enqueueActiveAddressVerifier = (
     }
   });
 
+const syncSignupContactLocale = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  contact: { readonly id: string; readonly locale: string | null },
+  isNewContact: boolean,
+  locale: string | null | undefined
+) =>
+  Effect.gen(function* updateSignupLocale() {
+    if (locale === undefined || locale === null) {
+      return;
+    }
+
+    if (!isNewContact && contact.locale !== null) {
+      return;
+    }
+
+    if (contact.locale === locale) {
+      return;
+    }
+
+    yield* db
+      .update(contacts)
+      .set({ locale, updatedAt: sql`now()` })
+      .where(
+        and(
+          eq(contacts.organizationId, organizationId),
+          eq(contacts.id, contact.id)
+        )
+      )
+      .pipe(Effect.orDie);
+  });
+
 /**
  * Signup form settings and public signup submissions in Postgres. Management
  * queries (`get`, `update`) are scoped to `CurrentOrganization`; public
@@ -845,6 +877,7 @@ export const SignupFormsLive = Layer.effect(
                   addressFlags: [...addressFlags],
                   email,
                   id: candidateContactId,
+                  locale: extras?.locale ?? null,
                   organizationId,
                 })
                 .onConflictDoNothing()
@@ -856,6 +889,7 @@ export const SignupFormsLive = Layer.effect(
               const [contact] = yield* db
                 .select({
                   id: contacts.id,
+                  locale: contacts.locale,
                   optedOutAt: contacts.optedOutAt,
                 })
                 .from(contacts)
@@ -875,6 +909,14 @@ export const SignupFormsLive = Layer.effect(
                   slug: list.slug,
                 });
               }
+
+              yield* syncSignupContactLocale(
+                db,
+                organizationId,
+                contact,
+                isNewContact,
+                extras?.locale
+              );
 
               const resolved = yield* resolveConfiguredFieldsAndLists(
                 db,

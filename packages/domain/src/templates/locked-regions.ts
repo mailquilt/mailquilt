@@ -731,12 +731,197 @@ const collectLockedRowViolations = (
   return violatedLabels;
 };
 
+const collectContentLockedBlockLabels = (storedRows: readonly RawRow[]) => {
+  const lockedBlockLabels = new Map<string, string>();
+
+  for (const [rowIndex, row] of storedRows.entries()) {
+    const label = formatLockedRowLabel(row, rowIndex);
+    const rowLock = normalizeLockConfig(readLockConfig(row.props));
+
+    for (const column of row.columns) {
+      for (const block of column.blocks) {
+        const blockLock = normalizeLockConfig(readLockConfig(block.props));
+        const effective = effectiveLockConfig(rowLock, blockLock);
+
+        if (effective.content) {
+          lockedBlockLabels.set(block.id, label);
+        }
+      }
+    }
+  }
+
+  return lockedBlockLabels;
+};
+
+const extractTranslationsRecord = (
+  document: VisualDocumentInput | null | undefined
+) => {
+  if (!isJsonRecord(document)) {
+    return null;
+  }
+
+  const record: Record<string, PropValue> = document;
+
+  return asRecord(record.translations);
+};
+
+const extractTranslationBlocks = (variantValue: PropValue) => {
+  const variantRecord = asRecord(variantValue);
+
+  if (variantRecord === null) {
+    return null;
+  }
+
+  return asRecord(variantRecord.blocks);
+};
+
+const collectTranslationLockedViolations = (
+  stored: VisualDocumentInput | null | undefined,
+  incoming: VisualDocumentInput | null | undefined,
+  contentLockedBlockLabels: ReadonlyMap<string, string>
+) => {
+  const violated: string[] = [];
+
+  if (contentLockedBlockLabels.size === 0) {
+    return violated;
+  }
+
+  const storedTranslations = extractTranslationsRecord(stored);
+  const incomingTranslations = extractTranslationsRecord(incoming);
+
+  if (storedTranslations === null && incomingTranslations === null) {
+    return violated;
+  }
+
+  const locales = new Set([
+    ...(storedTranslations === null ? [] : Object.keys(storedTranslations)),
+    ...(incomingTranslations === null ? [] : Object.keys(incomingTranslations)),
+  ]);
+
+  const seen = new Set<string>();
+
+  for (const locale of locales) {
+    const storedBlocks = extractTranslationBlocks(
+      storedTranslations?.[locale] ?? null
+    );
+
+    const incomingBlocks = extractTranslationBlocks(
+      incomingTranslations?.[locale] ?? null
+    );
+
+    for (const [blockId, label] of contentLockedBlockLabels) {
+      if (
+        !deepEqualValues(storedBlocks?.[blockId], incomingBlocks?.[blockId]) &&
+        !seen.has(label)
+      ) {
+        seen.add(label);
+        violated.push(label);
+      }
+    }
+  }
+
+  return violated;
+};
+
+const restoreOneLocaleTranslation = (
+  storedVariant: PropsMap | null,
+  incomingVariant: PropsMap | null,
+  contentLockedBlockLabels: ReadonlyMap<string, string>
+) => {
+  const storedBlocks = extractTranslationBlocks(storedVariant);
+  const incomingBlocks = extractTranslationBlocks(incomingVariant);
+
+  const hasStoredLocked = [...contentLockedBlockLabels.keys()].some(
+    (blockId) => storedBlocks !== null && Object.hasOwn(storedBlocks, blockId)
+  );
+
+  if (incomingVariant === null && !hasStoredLocked) {
+    return null;
+  }
+
+  const baseVariant =
+    incomingVariant === null
+      ? clonePropsMap(storedVariant ?? {})
+      : clonePropsMap(incomingVariant);
+
+  const nextBlocksEntries = new Map<string, PropValue>();
+
+  if (incomingBlocks !== null) {
+    for (const [blockId, value] of Object.entries(incomingBlocks)) {
+      if (!contentLockedBlockLabels.has(blockId)) {
+        nextBlocksEntries.set(blockId, clonePropValue(value));
+      }
+    }
+  }
+
+  for (const blockId of contentLockedBlockLabels.keys()) {
+    if (storedBlocks !== null && Object.hasOwn(storedBlocks, blockId)) {
+      nextBlocksEntries.set(blockId, clonePropValue(storedBlocks[blockId]));
+    }
+  }
+
+  if (nextBlocksEntries.size > 0) {
+    baseVariant.blocks = Object.fromEntries(nextBlocksEntries);
+  } else {
+    delete baseVariant.blocks;
+  }
+
+  return baseVariant;
+};
+
+const restoreLockedTranslations = (
+  stored: VisualDocumentInput | null | undefined,
+  incomingClone: PropsMap,
+  contentLockedBlockLabels: ReadonlyMap<string, string>
+) => {
+  if (contentLockedBlockLabels.size === 0) {
+    return incomingClone;
+  }
+
+  const storedTranslations = extractTranslationsRecord(stored);
+  const incomingTranslations = extractTranslationsRecord(incomingClone);
+
+  if (storedTranslations === null && incomingTranslations === null) {
+    return incomingClone;
+  }
+
+  const nextTranslations = new Map<string, PropValue>();
+
+  const locales = new Set([
+    ...(incomingTranslations === null ? [] : Object.keys(incomingTranslations)),
+    ...(storedTranslations === null ? [] : Object.keys(storedTranslations)),
+  ]);
+
+  for (const locale of locales) {
+    const restored = restoreOneLocaleTranslation(
+      asRecord(storedTranslations?.[locale] ?? null),
+      asRecord(incomingTranslations?.[locale] ?? null),
+      contentLockedBlockLabels
+    );
+
+    if (restored !== null) {
+      nextTranslations.set(locale, restored);
+    }
+  }
+
+  const result = clonePropsMap(incomingClone);
+
+  if (nextTranslations.size > 0) {
+    result.translations = Object.fromEntries(nextTranslations);
+  } else {
+    delete result.translations;
+  }
+
+  return result satisfies PropsMap;
+};
+
 /**
  * Compares `incoming` against `stored` for non-privileged callers (`member`
  * sessions and API keys). Rejects lock-flag mutations on any row or block,
  * deletions or reordering of locked rows/blocks, design changes when
- * `lock.design` is set, content changes when `lock.content` is set, and
- * format switches away from a locked visual document.
+ * `lock.design` is set, content changes when `lock.content` is set (including
+ * translated block overrides inside `document.translations`), and format
+ * switches away from a locked visual document.
  */
 export const validateLockedRegions = (
   stored: VisualDocumentInput | null | undefined,
@@ -776,10 +961,22 @@ export const validateLockedRegions = (
     rowLabelById
   );
 
-  if (violatedLabels.length > 0) {
+  const contentLockedBlockLabels = collectContentLockedBlockLabels(storedRows);
+
+  const translationViolations = collectTranslationLockedViolations(
+    stored,
+    incoming,
+    contentLockedBlockLabels
+  );
+
+  const combinedViolations = [
+    ...new Set([...violatedLabels, ...translationViolations]),
+  ];
+
+  if (combinedViolations.length > 0) {
     return {
-      detail: formatLockedRowsDetail(violatedLabels),
-      lockedRows: violatedLabels,
+      detail: formatLockedRowsDetail(combinedViolations),
+      lockedRows: combinedViolations,
       ok: false,
     } satisfies LockedRegionValidationResult;
   }
@@ -1175,7 +1372,11 @@ export const restoreLockedRegions = <T extends VisualDocumentInput>(
     .filter((row): row is RawRow => row !== undefined);
 
   const incomingClone = isJsonRecord(incoming)
-    ? clonePropsMap(incoming)
+    ? restoreLockedTranslations(
+        stored,
+        clonePropsMap(incoming),
+        collectContentLockedBlockLabels(storedRows)
+      )
     : incoming;
 
   // SAFETY: `incoming` is a visual BlocksDocument object whose `rows` array is replaced with restored rows of identical schema.

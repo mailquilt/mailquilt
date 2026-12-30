@@ -167,6 +167,7 @@ const SAMPLE_CONTACT_RAW = {
   subscriptions: [],
   suppression: null,
   tags: [],
+  locale: null,
 };
 
 const installEditorHandlers = (options: {

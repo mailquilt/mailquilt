@@ -293,6 +293,7 @@ const setupV2Handlers = (
             subscriptions: [],
             suppression: null,
             tags: [],
+            locale: null,
           },
         ],
         next: null,

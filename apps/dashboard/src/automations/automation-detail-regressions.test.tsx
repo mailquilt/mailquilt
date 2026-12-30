@@ -412,6 +412,7 @@ describe("AutomationDetailPage regressions", () => {
       subscriptions: [],
       suppression: null,
       tags: [],
+      locale: null,
     };
 
     const requestedVersions: string[] = [];

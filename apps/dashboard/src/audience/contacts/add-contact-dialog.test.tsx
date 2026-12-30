@@ -324,6 +324,7 @@ describe(useAddTestContact, () => {
       unsubscribed: 0,
     },
     fields: {},
+    locale: null,
     optedOutAt: null,
     subscriptions: [],
     suppression: null,

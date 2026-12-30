@@ -7,6 +7,7 @@ import type {
   CampaignDraft,
   CampaignId,
   CampaignPage,
+  CampaignPreflightRequest,
   CampaignPreviewRequest,
   CampaignSummary,
   CampaignTestSendRequest,
@@ -835,6 +836,39 @@ export const useCampaignPreview = (
       "one",
       campaignId ?? "unsaved",
       "preview",
+      request,
+    ],
+  });
+
+/** Runs server-side Campaign preflight checks and multilingual locale breakdown. */
+export const useCampaignPreflight = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId | undefined,
+  request: typeof CampaignPreflightRequest.Type,
+  enabled: boolean
+) =>
+  useQuery({
+    enabled: enabled && campaignId !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      if (campaignId === undefined) {
+        throw new Error("Missing campaignId");
+      }
+
+      return callApi(
+        (client) =>
+          client.campaigns.preflight({
+            params: { campaignId, organizationId },
+            payload: request,
+          }),
+        signal
+      );
+    },
+    queryKey: [
+      ...campaignsKey(organizationId),
+      "one",
+      campaignId ?? "unsaved",
+      "preflight",
       request,
     ],
   });

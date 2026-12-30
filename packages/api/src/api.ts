@@ -89,9 +89,9 @@ import { SmtpWebhookRoutes } from "./webhooks/smtp.ts";
 
 const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
 
-const MAX_CONTENT_API_BODY_SIZE = ByteSize.mebibytes(1);
+const MAX_CONTENT_API_BODY_SIZE = ByteSize.mebibytes(8);
 
-const MAX_AB_CAMPAIGN_API_BODY_SIZE = ByteSize.mebibytes(4);
+const MAX_AB_CAMPAIGN_API_BODY_SIZE = ByteSize.mebibytes(8);
 
 const MAX_AUTOMATION_API_BODY_SIZE = ByteSize.bytes(MAX_AUTOMATION_DRAFT_BYTES);
 

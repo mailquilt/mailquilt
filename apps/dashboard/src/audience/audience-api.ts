@@ -16,6 +16,7 @@ import type {
   List,
   ListId,
   OrganizationId,
+  RecipientLocale,
   Segment,
   SegmentDefinition,
   SegmentId,
@@ -690,6 +691,7 @@ export const useCreateContact = (organizationId: OrganizationId) => {
       readonly email: string;
       readonly fields?: ContactFieldsPatch;
       readonly listIds: readonly ListId[];
+      readonly locale?: RecipientLocale | null;
     }) =>
       callApi((client) =>
         client.contacts.create({ params: { organizationId }, payload: contact })
@@ -698,7 +700,13 @@ export const useCreateContact = (organizationId: OrganizationId) => {
   });
 };
 
-/** Updates a Contact's email address and/or custom field values. */
+interface ContactUpdatePayload {
+  email?: string;
+  fields?: ContactFieldsPatch;
+  locale?: RecipientLocale | null;
+}
+
+/** Updates a Contact's email address, preferred language, and/or custom field values. */
 export const useUpdateContact = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
@@ -707,36 +715,31 @@ export const useUpdateContact = (organizationId: OrganizationId) => {
       contactId,
       email,
       fields,
+      locale,
     }: {
       readonly contactId: ContactId;
       readonly email?: string;
       readonly fields?: ContactFieldsPatch;
+      readonly locale?: RecipientLocale | null;
     }) =>
       callApi((client) => {
-        if (email !== undefined && fields !== undefined) {
-          return client.contacts.update({
-            params: { contactId, organizationId },
-            payload: { email, fields },
-          });
-        }
+        const payload: ContactUpdatePayload = {};
 
         if (email !== undefined) {
-          return client.contacts.update({
-            params: { contactId, organizationId },
-            payload: { email },
-          });
+          payload.email = email;
         }
 
         if (fields !== undefined) {
-          return client.contacts.update({
-            params: { contactId, organizationId },
-            payload: { fields },
-          });
+          payload.fields = fields;
+        }
+
+        if (locale !== undefined) {
+          payload.locale = locale;
         }
 
         return client.contacts.update({
           params: { contactId, organizationId },
-          payload: {},
+          payload,
         });
       }),
     onSuccess: async (updated) => {

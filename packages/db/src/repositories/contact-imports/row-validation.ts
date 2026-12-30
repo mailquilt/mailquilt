@@ -9,12 +9,14 @@ import type {
   ContactImportMapping,
   ContactImportRowDisposition,
   ContactImportSourcePlatform,
+  RecipientLocale,
   SuppressionReason,
   TypedContactFieldValue,
 } from "@repo/domain";
 import {
   addressBlockedImportReason,
   mergeRowDisposition,
+  normalizeRecipientLocale,
   parseListmonkAttributesCell,
   parsePlatformFieldValue,
   parsePlatformTagsCell,
@@ -197,6 +199,7 @@ const mergeValidatedContactRow = (
     readonly email: string;
     readonly fields: Map<string, TypedContactFieldValue>;
     readonly hasAddressCheck: boolean;
+    readonly locale?: RecipientLocale | undefined;
     readonly lowerEmail: string;
     readonly rowTags: readonly string[];
     readonly verification?: ImportEmailVerificationResult | undefined;
@@ -217,6 +220,7 @@ const mergeValidatedContactRow = (
       email: entry.email,
       fields: entry.fields,
       hasAddressCheck: entry.hasAddressCheck,
+      locale: entry.locale,
       lowerEmail: entry.lowerEmail,
       rowCount: 1,
       tags: tagMap,
@@ -241,6 +245,10 @@ const mergeValidatedContactRow = (
     existing.verification = entry.verification;
   }
 
+  if (entry.locale !== undefined) {
+    existing.locale = entry.locale;
+  }
+
   for (const [key, typedValue] of entry.fields) {
     existing.fields.set(key, typedValue);
   }
@@ -252,6 +260,37 @@ const mergeValidatedContactRow = (
       existing.tags.set(lowerTag, tagName);
     }
   }
+};
+
+const validateRowLocaleCell = (
+  cells: readonly string[],
+  mapping: ContactImportMapping,
+  shouldApplyAddressBlock: boolean
+) => {
+  if (mapping.localeColumn === undefined || mapping.localeColumn === null) {
+    return { ok: true as const, value: undefined };
+  }
+
+  const rawLocale = (cells[mapping.localeColumn] ?? "").trim();
+
+  if (rawLocale.length === 0) {
+    return { ok: true as const, value: undefined };
+  }
+
+  const normalized = normalizeRecipientLocale(rawLocale);
+
+  if (normalized !== null) {
+    return { ok: true as const, value: normalized };
+  }
+
+  if (!shouldApplyAddressBlock) {
+    return { ok: true as const, value: undefined };
+  }
+
+  return {
+    ok: false as const,
+    reason: `Unsupported locale "${rawLocale.slice(0, 35)}".`,
+  };
 };
 
 export const validateBatchRows = (
@@ -356,6 +395,23 @@ export const validateBatchRows = (
       continue;
     }
 
+    const localeCheck = validateRowLocaleCell(
+      cells,
+      mapping,
+      shouldApplyAddressBlock
+    );
+
+    if (!localeCheck.ok) {
+      skipped.push({
+        email,
+        reason: localeCheck.reason,
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const rowLocale = localeCheck.value;
+
     const rowTags =
       mapping.tagsColumn === null
         ? []
@@ -367,6 +423,7 @@ export const validateBatchRows = (
       email,
       fields: fieldsResult.fields,
       hasAddressCheck: shouldApplyAddressBlock,
+      locale: rowLocale,
       lowerEmail,
       rowTags,
       verification,

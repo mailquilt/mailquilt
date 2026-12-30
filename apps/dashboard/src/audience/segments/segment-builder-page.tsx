@@ -2,6 +2,7 @@ import { Banner, Button, Input, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
   MAX_SEGMENT_NAME_LENGTH,
   MAX_SEGMENT_PREDICATES,
+  isRtlLocale,
   MAX_SEGMENT_RELATIVE_DAYS,
   SegmentIdSchema,
   SegmentName,
@@ -26,8 +27,16 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { SquareChip } from "../../brand/quilt-block.tsx";
 import { useCampaignPickerPages } from "../../campaigns/campaigns-api.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
+import {
+  ALL_RECIPIENT_LOCALE_OPTIONS,
+  BdiLocaleName,
+  buildLocalePickerOptions,
+  formatLocalePlainLabel,
+  parseRecipientLocaleOption,
+} from "../../i18n/locale-ui.tsx";
 import { PlusIcon, XIcon } from "../../icons/icons.tsx";
 import { useDialog } from "../../layout/action-dialog.tsx";
 import { Breakable } from "../../layout/breakable.tsx";
@@ -537,6 +546,128 @@ const isPickerValueKind = (
   | "opted_out"
   | "tag" => PICKER_VALUE_KINDS.has(kind);
 
+const LocaleRuleValueControl = ({
+  ariaDescribedBy,
+  ariaInvalid,
+  invalid,
+  invalidRing,
+  kind,
+  onChange,
+  value,
+}: {
+  readonly ariaDescribedBy: string | undefined;
+  readonly ariaInvalid: boolean | undefined;
+  readonly invalid: boolean;
+  readonly invalidRing: string;
+  readonly kind: "locale_multi" | "locale_prefix" | "locale_single";
+  readonly onChange: (value: string) => void;
+  readonly value: string;
+}) => {
+  if (kind === "locale_single") {
+    const parsed = parseRecipientLocaleOption(value);
+
+    return (
+      <SearchablePicker
+        aria-describedby={ariaDescribedBy}
+        invalid={invalid}
+        label="Locale"
+        mode="single"
+        onSelect={onChange}
+        options={ALL_RECIPIENT_LOCALE_OPTIONS}
+        searchPlaceholder="Search 50 languages…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[13rem] text-base"
+        triggerDataEmpty={parsed === undefined}
+        triggerValue={
+          parsed === undefined
+            ? "Choose language"
+            : formatLocalePlainLabel(parsed)
+        }
+        value={parsed}
+      />
+    );
+  }
+
+  if (kind === "locale_multi") {
+    const selectedCodes = value
+      .split(",")
+      .map((item) => parseRecipientLocaleOption(item.trim()))
+      .filter((item): item is NonNullable<typeof item> => item !== undefined);
+
+    const selectedSet = new Set(selectedCodes);
+    const availableOptions = buildLocalePickerOptions(selectedSet);
+
+    const addLocale = (id: string) => {
+      const parsed = parseRecipientLocaleOption(id);
+
+      if (parsed === undefined || selectedSet.has(parsed)) {
+        return;
+      }
+
+      onChange([...selectedCodes, parsed].join(","));
+    };
+
+    const removeLocale = (code: string) => {
+      onChange(selectedCodes.filter((item) => item !== code).join(","));
+    };
+
+    return (
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        {selectedCodes.map((code) => (
+          <span
+            className="inline-flex max-w-full items-center gap-1.5 rounded border border-kumo-hairline bg-kumo-elevated px-2 py-1 text-xs text-kumo-strong"
+            key={code}
+          >
+            <span className="font-mono uppercase">{code}</span>
+            <BdiLocaleName locale={code} />
+            {isRtlLocale(code) ? (
+              <SquareChip tone="strong">RTL</SquareChip>
+            ) : null}
+            <button
+              aria-label={`Remove locale ${code}`}
+              className="mq-press -mr-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              onClick={() => removeLocale(code)}
+              type="button"
+            >
+              <XIcon aria-hidden="true" className="size-3" />
+            </button>
+          </span>
+        ))}
+        {availableOptions.length > 0 ? (
+          <SearchablePicker
+            aria-describedby={ariaDescribedBy}
+            invalid={invalid && selectedCodes.length === 0}
+            label="Add locale"
+            mode="single"
+            onSelect={addLocale}
+            options={availableOptions}
+            searchPlaceholder="Search 50 languages…"
+            triggerClassName="h-9 max-sm:w-full sm:min-w-[10.5rem] text-base"
+            triggerDataEmpty={selectedCodes.length === 0}
+            triggerValue={
+              selectedCodes.length === 0 ? "Choose languages" : "+ Add language"
+            }
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  if (kind === "locale_prefix") {
+    return (
+      <Input
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-label="Language prefix"
+        className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[14rem] sm:min-w-[9rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="e.g. de, fr, zh-Hans"
+        type="text"
+        value={value}
+      />
+    );
+  }
+};
+
 const RuleValueControl = ({
   context,
   errorId,
@@ -572,6 +703,24 @@ const RuleValueControl = ({
   const ariaInvalid = invalid || undefined;
   const ariaDescribedBy = invalid ? errorId : undefined;
   const invalidRing = invalid ? " !ring-kumo-danger" : "";
+
+  if (
+    kind === "locale_single" ||
+    kind === "locale_multi" ||
+    kind === "locale_prefix"
+  ) {
+    return (
+      <LocaleRuleValueControl
+        ariaDescribedBy={ariaDescribedBy}
+        ariaInvalid={ariaInvalid}
+        invalid={invalid}
+        invalidRing={invalidRing}
+        kind={kind}
+        onChange={onChange}
+        value={rule.value}
+      />
+    );
+  }
 
   if (kind === "days") {
     return (
@@ -1294,6 +1443,10 @@ const RuleRow = ({
         nextValue = "false";
       } else if (nextKind === "address_flag") {
         nextValue = "disposable";
+      } else if (prevKind === "locale_single" && nextKind === "locale_multi") {
+        nextValue = rule.value;
+      } else if (prevKind === "locale_multi" && nextKind === "locale_single") {
+        nextValue = rule.value.split(",")[0] ?? "";
       } else {
         nextValue = "";
       }
@@ -1681,6 +1834,12 @@ const MatchingContactsCard = ({
                   className="hidden px-4 py-2.5 font-medium sm:table-cell"
                   scope="col"
                 >
+                  Locale
+                </th>
+                <th
+                  className="hidden px-4 py-2.5 font-medium sm:table-cell"
+                  scope="col"
+                >
                   Lists
                 </th>
                 <th className="px-4 py-2.5 text-right font-medium" scope="col">
@@ -1706,6 +1865,21 @@ const MatchingContactsCard = ({
                       >
                         <Breakable value={contact.email} />
                       </Link>
+                    </td>
+                    <td className="hidden px-4 py-2.5 whitespace-nowrap sm:table-cell">
+                      {contact.locale === null ? (
+                        <span className="text-kumo-subtle">Unset</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-kumo-strong">
+                          <SquareChip>
+                            {contact.locale.toUpperCase()}
+                          </SquareChip>
+                          <BdiLocaleName locale={contact.locale} />
+                          {isRtlLocale(contact.locale) ? (
+                            <SquareChip tone="strong">RTL</SquareChip>
+                          ) : null}
+                        </span>
+                      )}
                     </td>
                     <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-kumo-subtle sm:table-cell">
                       {listsText}

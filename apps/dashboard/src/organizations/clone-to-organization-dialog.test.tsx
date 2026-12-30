@@ -117,6 +117,9 @@ describe(CloneToOrganizationDialog, () => {
                 subject: "Hello",
                 text: "Hi",
                 updatedAt: "2026-12-01T00:00:00.000Z",
+                defaultLocale: "en",
+                locales: ["en"],
+                localeVariants: [],
               },
             },
             { status: 201 }

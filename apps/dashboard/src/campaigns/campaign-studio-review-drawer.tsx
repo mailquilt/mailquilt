@@ -3,6 +3,7 @@ import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
   computeAbTestSplit,
   isFeedbackCapableConnection,
+  RECIPIENT_LOCALE_INFO,
   MailAddress,
   minimumRecipientsForAbTest,
   RateLimited,
@@ -16,15 +17,24 @@ import type {
   Organization,
   OrganizationBilling,
   ProviderConnection,
+  RecipientLocale,
   Segment,
   SendingDomain,
 } from "@repo/domain";
-import { Result, Schema } from "effect";
+import { Predicate, Result, Schema } from "effect";
 import { useRef, useState, useSyncExternalStore } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { domainOf } from "../domains/dns-records.ts";
+import {
+  BdiLocaleName,
+  formatLocalePlainLabel,
+  LocaleCodeChips,
+  parseRecipientLocaleOption,
+} from "../i18n/locale-ui.tsx";
 import { XIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
@@ -43,8 +53,12 @@ import type { Problem } from "./campaign-preflight.tsx";
 import { shouldBlockDrawerDismiss } from "./campaign-studio-settings-drawer.tsx";
 import { formatAbHoldoutSummary } from "./campaign-studio-state.ts";
 import type { useRecipientCount } from "./campaigns-api.ts";
-import { useSendCampaignTest } from "./campaigns-api.ts";
-import { EmailClipMeter, formatClipKiB } from "./email-clip-meter.tsx";
+import { useCampaignPreflight, useSendCampaignTest } from "./campaigns-api.ts";
+import {
+  EmailClipMeter,
+  estimateForOrganization,
+  formatClipKiB,
+} from "./email-clip-meter.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 
 const SHEET_MOTION = "mq-sheet-motion";
@@ -410,9 +424,32 @@ const InlineTestSend = ({
 }) => {
   const account = useAccount();
   const [recipient, setRecipient] = useState(account?.email ?? "");
+
+  const [selectedLocale, setSelectedLocale] = useState<RecipientLocale>(
+    campaign.defaultLocale
+  );
+
   const [recipientError, setRecipientError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const sendTest = useSendCampaignTest(organization.id, campaign.id);
+
+  const configuredLocales: readonly RecipientLocale[] = [
+    campaign.defaultLocale,
+    ...campaign.localeVariants.map((variant) => variant.locale),
+  ];
+
+  const activeTestLocale = configuredLocales.includes(selectedLocale)
+    ? selectedLocale
+    : campaign.defaultLocale;
+
+  const localeItems = Object.fromEntries(
+    configuredLocales.map((code) => [
+      code,
+      code === campaign.defaultLocale
+        ? `${formatLocalePlainLabel(code)} · Default`
+        : formatLocalePlainLabel(code),
+    ])
+  );
 
   const handleSendTest = (event: React.FormEvent) => {
     event.preventDefault();
@@ -434,7 +471,9 @@ const InlineTestSend = ({
     setSentTo(null);
 
     sendTest.mutate(
-      { to: decoded.success },
+      campaign.localeVariants.length > 0
+        ? { locale: activeTestLocale, to: decoded.success }
+        : { to: decoded.success },
       {
         onSuccess: () => {
           setSentTo(decoded.success);
@@ -451,6 +490,31 @@ const InlineTestSend = ({
       >
         Send a test email
       </label>
+      {campaign.localeVariants.length > 0 ? (
+        <LabeledSelect
+          className="w-full"
+          disabled={!canSendTest}
+          items={localeItems}
+          label="Test language"
+          onValueChange={(value) => {
+            if (Predicate.isString(value)) {
+              const parsed = parseRecipientLocaleOption(value);
+
+              if (parsed !== undefined) {
+                setSelectedLocale(parsed);
+              }
+            }
+          }}
+          touchTall
+          value={activeTestLocale}
+        >
+          {configuredLocales.map((code) => (
+            <LabeledSelect.Option key={code} value={code}>
+              {localeItems[code]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+      ) : null}
       <div className="flex items-start gap-2 max-sm:flex-col">
         <div className="min-w-0 flex-1 max-sm:w-full">
           <Input
@@ -600,6 +664,16 @@ const ReviewSummaryList = ({
       <dt className="text-kumo-subtle">Message size</dt>
       <dd className="text-kumo-strong tabular-nums">{sizeSummary}</dd>
     </div>
+    {campaign.localeVariants.length === 0 ? null : (
+      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2.5 max-sm:grid-cols-1 max-sm:gap-0.5">
+        <dt className="text-kumo-subtle">Languages</dt>
+        <dd className="break-words text-kumo-strong">
+          {1 + campaign.localeVariants.length} languages · Default:{" "}
+          {RECIPIENT_LOCALE_INFO[campaign.defaultLocale].englishName} (
+          {campaign.defaultLocale})
+        </dd>
+      </div>
+    )}
     {campaign.abTest === null ? null : (
       <AbTestReviewSummaryRows ab={campaign.abTest} counted={counted} />
     )}
@@ -613,6 +687,169 @@ const ReviewSummaryList = ({
     )}
   </dl>
 );
+
+const LocalePreflightBreakdownSection = ({
+  campaign,
+  organization,
+  preflightData,
+  preflightPending,
+  publicPagesOrigin,
+}: {
+  readonly campaign: Campaign;
+  readonly organization: Organization;
+  readonly preflightData:
+    | ReturnType<typeof useCampaignPreflight>["data"]
+    | undefined;
+  readonly preflightPending: boolean;
+  readonly publicPagesOrigin: string | null | undefined;
+}) => {
+  if (campaign.localeVariants.length === 0) {
+    return null;
+  }
+
+  const breakdown = preflightData?.localeBreakdown ?? [];
+
+  const readinessRows = [
+    {
+      html: campaign.html,
+      isDefault: true,
+      locale: campaign.defaultLocale,
+      preheader: campaign.preheader,
+      subject: campaign.subject,
+    },
+    ...campaign.localeVariants.map((variant) => ({
+      html: variant.html,
+      isDefault: false,
+      locale: variant.locale,
+      preheader: variant.preheader,
+      subject: variant.subject,
+    })),
+  ];
+
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-kumo-hairline bg-kumo-elevated/40 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-kumo-strong">
+          Locale delivery breakdown
+        </h3>
+        <SquareChip>{readinessRows.length} languages</SquareChip>
+      </div>
+
+      {preflightPending && breakdown.length === 0 ? (
+        <p className="text-xs text-kumo-subtle">
+          Counting recipients by preferred language…
+        </p>
+      ) : null}
+
+      {breakdown.length > 0 ? (
+        <ul className="divide-y divide-kumo-hairline text-sm">
+          {breakdown.map((entry) => {
+            const detailParts: string[] = [];
+
+            if (entry.prefixCount > 0) {
+              const sampleSuffix =
+                entry.samplePrefixLocale === null
+                  ? ""
+                  : `, e.g. ${entry.samplePrefixLocale}`;
+
+              detailParts.push(
+                `incl. ${formatCount(entry.prefixCount)} regional${sampleSuffix}`
+              );
+            }
+
+            if (entry.fallbackCount > 0) {
+              detailParts.push(
+                `incl. ${formatCount(entry.fallbackCount)} fallback`
+              );
+            }
+
+            return (
+              <li
+                className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                key={entry.locale}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <LocaleCodeChips
+                    isDefault={entry.isDefault}
+                    locale={entry.locale}
+                  />
+                  <span className="truncate font-medium text-kumo-strong">
+                    <BdiLocaleName locale={entry.locale} />
+                  </span>
+                </div>
+                <div className="text-right tabular-nums">
+                  <span className="font-medium text-kumo-strong">
+                    {formatCount(entry.totalCount)}
+                  </span>
+                  {detailParts.length > 0 ? (
+                    <span className="ml-1.5 text-xs text-kumo-subtle">
+                      ({detailParts.join(", ")})
+                    </span>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+
+      {!preflightPending && breakdown.length === 0 ? (
+        <p className="text-xs text-kumo-subtle">
+          Contacts receive their matching language variant or fall back to{" "}
+          {RECIPIENT_LOCALE_INFO[campaign.defaultLocale].englishName} (
+          {campaign.defaultLocale}).
+        </p>
+      ) : null}
+
+      <div className="border-t border-kumo-hairline pt-3">
+        <p className="mb-2 text-xs font-medium text-kumo-subtle">
+          Per-locale clip and subject readiness
+        </p>
+        <ul className="flex flex-col gap-1.5 text-xs">
+          {readinessRows.map((row) => {
+            const estimate = estimateForOrganization({
+              html: row.html,
+              organization,
+              preheader: row.preheader,
+              publicPagesOrigin,
+              targetKind: "campaign",
+              trackClicks: campaign.trackClicks,
+              trackOpens: campaign.trackOpens,
+            });
+
+            const missingSubject = row.subject.trim() === "";
+
+            let tone: "danger" | "ok" | "warn" = "ok";
+
+            if (missingSubject || estimate.status === "clipping") {
+              tone = "danger";
+            } else if (estimate.status === "warning") {
+              tone = "warn";
+            }
+
+            return (
+              <li
+                className="flex items-center justify-between gap-2"
+                key={row.locale}
+              >
+                <span className="flex min-w-0 items-center gap-1.5 text-kumo-strong">
+                  <QuiltStatusBlock className="size-2.5!" tone={tone} />
+                  <span className="font-mono uppercase">{row.locale}</span>
+                  <BdiLocaleName locale={row.locale} />
+                </span>
+                <span className="shrink-0 text-kumo-subtle tabular-nums">
+                  {missingSubject
+                    ? "Missing subject"
+                    : `~${formatClipKiB(estimate.totalBytes)}`}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  );
+};
 
 const ReviewDrawerStatusBanners = ({
   isGone,
@@ -795,12 +1032,18 @@ const computeReviewDrawerDerived = ({
   };
 };
 
-/**
- * Flush-right desktop (`480px`) / swipeable phone bottom sheet (`86dvh`) for
- * reviewing a Campaign draft before sending or scheduling: summary list,
- * `CampaignPreflight` readiness checklist, full Gmail clip warning banner when
- * over threshold, inline `Send test`, `Schedule`, and primary ink `Send now`.
- */
+const shouldFetchMultilingualPreflight = (
+  open: boolean,
+  campaign: Campaign | null,
+  refusal: SendRefusal | undefined,
+  savingBeforeReview: boolean
+) =>
+  open &&
+  campaign !== null &&
+  campaign.localeVariants.length > 0 &&
+  refusal !== "gone" &&
+  !savingBeforeReview;
+
 export const CampaignReviewDrawer = ({
   billing,
   blockedByDialog = false,
@@ -860,6 +1103,20 @@ export const CampaignReviewDrawer = ({
   }
 
   const isDesktop = openedOnDesktop ?? isDesktopMedia;
+
+  const preflightEnabled = shouldFetchMultilingualPreflight(
+    open,
+    campaign,
+    refusal,
+    savingBeforeReview
+  );
+
+  const serverPreflight = useCampaignPreflight(
+    organization.id,
+    campaign?.id,
+    {},
+    preflightEnabled
+  );
 
   const {
     audienceSummary,
@@ -993,6 +1250,14 @@ export const CampaignReviewDrawer = ({
                     deliveryParts={deliveryParts}
                     fromSummary={fromSummary}
                     sizeSummary={sizeSummary}
+                  />
+
+                  <LocalePreflightBreakdownSection
+                    campaign={campaign}
+                    organization={organization}
+                    preflightData={serverPreflight.data}
+                    preflightPending={serverPreflight.isPending}
+                    publicPagesOrigin={publicPagesOrigin}
                   />
 
                   {worstClip !== null && worstClip.estimate.status !== "ok" ? (

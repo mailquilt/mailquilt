@@ -91,6 +91,7 @@ export const SuppressionsFirstCallout = ({
 
 export const SKIP_COLUMN = "__skip__";
 export const EMAIL_TARGET = "__email__";
+export const LOCALE_TARGET = "__locale__";
 export const TAGS_TARGET = "__tags__";
 export const ATTRIBUTES_TARGET = "__attributes__";
 export const CREATE_FIELD_TARGET = "__create_field__";
@@ -590,6 +591,15 @@ export const initialMappingFor = (
   );
 
   const usedFields = new Set<string>();
+  let usedLocale = false;
+
+  const LOCALE_HEADERS = new Set([
+    "locale",
+    "language",
+    "lang",
+    "preferred_language",
+    "preferred_locale",
+  ]);
 
   const entries = headers.map((rawHeader, index) => {
     if (roles.emailColumn === index) {
@@ -602,6 +612,12 @@ export const initialMappingFor = (
 
     if (roles.attributesColumn === index) {
       return [index, ATTRIBUTES_TARGET] as const;
+    }
+
+    if (!usedLocale && LOCALE_HEADERS.has(normalizeAttrKey(rawHeader))) {
+      usedLocale = true;
+
+      return [index, LOCALE_TARGET] as const;
     }
 
     const matchedKey = suggestPlatformFieldKey(
