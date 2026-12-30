@@ -6,6 +6,7 @@ import {
   formatPostmarkDate,
   parseBlogFrontmatter,
   slugFromBlogPath,
+  sortBlogPosts,
   stampPalette,
 } from "../../src/blog/posts.ts";
 import type {
@@ -23,30 +24,37 @@ const modules = import.meta.glob<MdxModule>(
   { eager: true }
 );
 
-const posts: BlogPostRecord[] = Object.entries(modules)
-  .map(([filePath, mod]) => {
-    const slug = slugFromBlogPath(filePath);
-    const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
+const posts: BlogPostRecord[] = sortBlogPosts(
+  Object.entries(modules)
+    .map(([filePath, mod]) => {
+      const slug = slugFromBlogPath(filePath);
+      const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
 
-    return {
-      frontmatter,
-      headings: mod.getHeadings?.() ?? [],
-      href: `/blog/${slug}`,
-      slug,
-    };
-  })
-  .filter((post) => !post.frontmatter.draft)
-  .toSorted((a, b) => b.frontmatter.date.localeCompare(a.frontmatter.date));
+      return {
+        frontmatter,
+        headings: mod.getHeadings?.() ?? [],
+        href: `/blog/${slug}`,
+        slug,
+      };
+    })
+    .filter((post) => !post.frontmatter.draft)
+);
 
 const [leadPost, ...otherPosts] = posts;
 
 const populatedCategories = BLOG_CATEGORIES.filter((category) =>
   posts.some((post) => post.frontmatter.category === category)
 );
+
+const blogCollectionItems = posts.map((post) => ({
+  name: post.frontmatter.title,
+  url: post.href,
+}));
 ---
 
 <MarketingLayout
   activePage="blog"
+  collectionItems={blogCollectionItems}
   description="Deliverability, engineering and email craft from the team that builds Mailquilt, backed by our own numbers."
   headerVariant="light"
   idPrefix="blog"
@@ -97,7 +105,7 @@ const populatedCategories = BLOG_CATEGORIES.filter((category) =>
                           <div class="stamp-in">
                             <div
                               class="stamp-art"
-                              style={`background:${palette.background};color:${palette.color};font-size:4cqw`}
+                              style={`background:${palette.background};color:${palette.color};font-size:3.3cqw`}
                             >
                               {leadPost.frontmatter.stampCode}
                             </div>

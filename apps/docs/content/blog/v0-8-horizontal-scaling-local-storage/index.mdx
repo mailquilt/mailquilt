@@ -1,0 +1,111 @@
+---
+title: "Split API/Worker Scaling & Disk Uploads (v0.8)"
+description: "Scaling beyond one container with split runtime modes, optional Redis, PgBouncer, async campaign prep, local disk uploads, and concurrent boot indexes."
+date: "2026-12-24"
+updated: "2026-12-25"
+category: "Engineering"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 7
+stampCode: "V0.8"
+stampColor: "ink"
+airmail: false
+envelopeTo: "Self-hosters and operators scaling past one box"
+envelopeHeading: "v0.8: API/worker split & disk storage"
+ogImage: "/images/blog/og-v0-8-horizontal-scaling-local-storage.png"
+---
+
+Most Mailquilt installs run inside a single Docker container on the [v0.1 PostgreSQL-only architecture](/blog/v0-1-why-we-built-mailquilt-phase-1-mvp), and that default stays intact. Across `v0.8.0` (December 24) and `v0.8.1` (December 25), we handled both ends of deployment: scaling past one machine without rewriting your stack, and uploading images on a single VPS without provisioning an object store first.
+
+## One image splits into `all`, `api`, and `worker`
+
+`MAILQUILT_RUNTIME_MODE` splits HTTP traffic from background queue execution using the same `ghcr.io/mailquilt/mailquilt` image (built on the [v0.5 Bun runtime move](/blog/v0-5-moving-mailquilt-to-bun-aot)):
+
+- `all` (default) runs the HTTP server, dashboard, public pages, webhooks, `pg-boss` workers, rate-limit pruner, and cache invalidation in one process.
+- `api` serves HTTP traffic with an enqueue-only `pg-boss` client, skipping queue workers, cron schedules, `LISTEN` sockets, and the rate-limit pruner.
+- `worker` runs all `pg-boss` workers, the rate-limit pruner, and a probe server on `PORT` exposing only `GET /health` and `GET /api/internal/metrics`.
+
+Every replica validates its environment on boot and acquires a PostgreSQL advisory lock before running migrations so concurrent deploys serialize without colliding. In `compose.cloud.yaml`, `api` and `worker` use `expose` on port `3000` instead of host ports, so `docker compose -f compose.cloud.yaml up -d --scale api=2 --scale worker=2` works cleanly.
+
+| Concern | Single-box default (`v0.8.1`) | Scaled multi-node (`compose.cloud.yaml`) |
+| --- | --- | --- |
+| Runtime mode | `MAILQUILT_RUNTIME_MODE=all` | Split `api` and `worker` replicas |
+| Image storage | Named `storage` volume at `/var/lib/mailquilt/storage` | `S3_*` (S3, Cloudflare R2, MinIO) |
+| Rate limits and send pacing | PostgreSQL | Valkey or Redis via `REDIS_URL` |
+| Database pooling | Direct Postgres (`DATABASE_PREPARE=true`) | PgBouncer transaction mode (`DATABASE_PREPARE=false`) + `DATABASE_DIRECT_URL` |
+| Campaign snapshot (`> 20,000` recipients) | Background `preparing` chunks | Background `preparing` chunks across workers |
+| Queue and drain grace period | `stop_grace_period: 90s` | `stop_grace_period: 90s` |
+
+## Optional Redis and transaction-mode PgBouncer
+
+When `REDIS_URL` (`redis://` or `rediss://`) is unset, Mailquilt runs strictly on PostgreSQL and executes zero Redis code. When you set `REDIS_URL` across multiple replicas, three hot paths move off Postgres:
+
+1. `RATE_LIMITER_BACKEND=redis` activates automatically for atomic, fail-closed rate limiting.
+2. Lua-backed `send_slots` pacing coordinates per-minute provider rate limits across worker replicas without row-lock contention, falling back to PostgreSQL if Redis is briefly unreachable.
+3. Pub/Sub cache invalidation evicts cached public images and Tracking Domains across `api` replicas.
+
+For high replica counts, transaction-mode PgBouncer keeps idle PostgreSQL backends bounded. Three environment variables belong together:
+
+```bash
+# Pooled application traffic through PgBouncer (transaction mode)
+DATABASE_URL=postgres://mailquilt:<password>@pgbouncer:6432/mailquilt
+
+# Disable named prepared statements to prevent PostgreSQL 42P05 errors
+DATABASE_PREPARE=false
+
+# Direct PostgreSQL URL for session-level and DDL operations
+DATABASE_DIRECT_URL=postgres://mailquilt:<password>@postgres:5432/mailquilt
+
+# Optional Valkey / Redis coordinator for rate limits, send_slots, and cache eviction
+REDIS_URL=redis://:<password>@valkey:6379
+```
+
+`DATABASE_DIRECT_URL` handles the work transaction pooling breaks: boot migrations behind session advisory locks, `pg-boss` `LISTEN`/`NOTIFY` wakeups, `REINDEX INDEX CONCURRENTLY`, and monthly partition detachment. Note that `v0.8.1` also requires `VALKEY_PASSWORD` (`--requirepass`) and pins `pgbouncer` and `valkey` by digest in `compose.cloud.yaml`.
+
+If you run Postgres directly (`DATABASE_PREPARE=true`), leave `DATABASE_DIRECT_URL` unset. Zero extra connection pools are opened.
+
+## Campaigns over 20,000 recipients prepare asynchronously
+
+Before `v0.8.0`, starting a campaign built the full `campaign_recipients` snapshot inline inside the HTTP request. That works fine for a few thousand subscribers. At tens or hundreds of thousands, an HTTP request stalls waiting on a large `INSERT`.
+
+Migration `20261224113118_campaign_preparing_snapshot` adds a `'preparing'` state alongside `snapshot_cursor_contact_id` and `snapshot_next_batch`:
+
+- Campaigns at or under `20,000` recipients still snapshot inline and transition directly to `"sending"`.
+- Campaigns above `20,000` recipients return `status: "preparing"` immediately while background chunks populate recipients before switching to `"sending"`.
+- `cancel` stops a campaign in `preparing`, `sending`, or `paused`; `pause` and `resume` stay scoped to `sending` and `paused`. `ListInUse` and `SegmentInUse` also protect `preparing` campaigns from accidental list or segment deletion.
+
+If your integration switches exhaustively on `Campaign.status`, handle `"preparing"`. We also added session-only `GET /api/organizations/:organizationId/sidebar-counts` and `totalCapped` (`PAGE_TOTAL_CAP`) so opening the dashboard on a large list skips full-table `COUNT(*)` scans. Badge counts cap at `10,000`, and OpenAPI 3.1 grows to `198` operations.
+
+## Operational metrics and bounded PostgreSQL growth
+
+Set `METRICS_SECRET` to enable the Bearer-protected Prometheus endpoint at `GET /api/internal/metrics` (unset leaves it disabled), alongside OTLP operational metrics export. We also added `scripts/bench/run.ts`, query and bundle gates in `scripts/check-budgets.ts` and `packages/api/test/query-budgets.test.ts`, and a nightly `.github/workflows/perf-guard.yml` job. Keep `/api/internal/*` blocked at your reverse proxy per our [self-hosting guide](/docs/self-hosting).
+
+Migration `20261224093231_retention_columns_partition_indexes_and_storage_tuning` pairs with bounded background jobs that prune terminal `campaign_recipients`, link clicks, automation run history, and contact import skipped rows. `v0.8.0` also added IP-pinned SMTP connection pooling, SES send-rate caching with STS `AssumeRole` deduplication, micro-batched tracking, and batched webhook feedback writes.
+
+## Local disk uploads and zero-downtime indexes in v0.8.1
+
+Requiring S3, R2, or MinIO just to upload a newsletter logo adds friction to single-VPS installs, storing blobs in PostgreSQL bloats backups and WAL, and writing to an unmounted container path wipes images on recreate.
+
+[ADR 0031](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md) stores images in a named `storage` volume at `/var/lib/mailquilt/storage` (or explicit `STORAGE_LOCAL_DIR`) when `MAILQUILT_HOSTED=false` and `MAILQUILT_RUNTIME_MODE=all`:
+
+- Both Docker targets pre-create `/var/lib/mailquilt/storage` owned by uid `1000` with no Dockerfile `VOLUME` instruction, so anonymous volumes never hide a missing mount.
+- On boot, `StorageFromEnv` checks `/proc/self/mountinfo` (with a `stat.dev` fallback) to confirm `/var/lib/mailquilt/storage` is an actual mountpoint, then runs a temp-file create/unlink writability probe. Unmounted directories stay `StorageUnconfigured` and log a warning.
+- `localStorageLayer` validates every path segment, enforces `realpath` prefix containment, checks intermediate directories with `lstat`, opens files with `O_NOFOLLOW` to refuse symlinks, writes through sibling `.tmp-<uuid>` files with atomic `rename`, and streams reads in 64 KiB chunks.
+- `S3_*` always takes precedence over the default mount. Local disk is disabled when `MAILQUILT_HOSTED=true` or in split `api`/`worker` modes; setting `STORAGE_LOCAL_DIR` explicitly alongside `S3_*` or in split/hosted modes fails fast at startup.
+
+Both backends use the same object keys (`organizations/<organizationId>/images/<imageId>`) and the same `/images/:organizationId/:imageId` URLs. When you outgrow local disk, add `S3_*` and run the built-in migration command:
+
+```bash
+# Default JIT image
+bun apps/server/dist/main.mjs sync-local-to-s3
+
+# Opt-in AOT image
+./mailquilt-server sync-local-to-s3
+```
+
+The command skips objects already in S3, ignores symlinks and dotfiles, leaves local files untouched, and writes a `.mailquilt-synced-to-s3` marker that clears the `pendingLocalStorageSync` readiness warning on `/instance`.
+
+`v0.8.1` also carried 40 pull requests of hardening. On the database side, we converted the remaining `v0.8.0` index migrations to `CREATE INDEX CONCURRENTLY`, scoped `lock_timeout` clearing strictly to `CONCURRENTLY` DDL, removed the live-table `SET UNLOGGED` rewrite from `rate_limits`, and fixed partition and AB-BA lock ordering. Graceful shutdown drain budgets moved up to `stop_grace_period: 90s` across all three Compose files. On the security side, API keys calling `GET .../campaigns/:campaignId/issues` or `GET .../automations/:automationId/runs` now need `contacts:read` alongside their existing scopes, and accounts with 2FA enabled can no longer pass `POST /api/account/step-up` with password-only confirmation.
+
+If you are starting on a single VPS today, deploy the default single-container stack from [/self-host](/self-host). When send volume grows past one node, add `api`/`worker`, PgBouncer, Valkey, and `S3_*` using the same container image and database. For how deliverability guardrails interact with multi-replica queues, see [/deliverability](/deliverability).

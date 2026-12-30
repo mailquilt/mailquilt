@@ -1,0 +1,121 @@
+---
+title: "Campaign Studio, A/B Tests & Stripe Sync (v0.11)"
+description: "A calm writing-first campaign sheet with autosave, Command Palette, Verified-Human-Click A/B testing, and 1-click Stripe billing sync."
+date: "2026-12-30"
+category: "Product updates"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 7
+stampCode: "V0.11"
+stampColor: "red"
+airmail: true
+envelopeTo: "Everyone sending from Mailquilt"
+envelopeHeading: "v0.11: Studio, A/B tests & Stripe"
+ogImage: "/images/blog/og-v0-11-campaign-studio-ab-testing-stripe.png"
+---
+
+Previous versions of Mailquilt forced you through audience pickers, tracking switches, and delivery dropdowns before you could type a subject line. In v0.11, a new campaign opens straight onto a blank writing sheet, alongside Campaign A/B testing scored on Verified Human CTR (ADR 0047), living Brand Kit guardrails with synced blocks, optional BYO-key AI writing, 1-click Stripe billing sync, a `Cmd/Ctrl+K` Command Palette, and a contact quick-inspect drawer.
+
+<figure>
+  <img
+    src="/images/blog/campaign-studio.png"
+    alt="Mailquilt v0.11 writing-first Campaign Studio with Simple and Studio modes, live Gmail clip meter, and Settings drawer"
+    width="1440"
+    height="900"
+    decoding="async"
+  />
+  <figcaption>
+    The writing-first Campaign Studio opens on a calm sheet with Simple and
+    Studio modes, a live size meter, and delivery controls tucked into Settings.
+  </figcaption>
+</figure>
+
+## A writing sheet first, delivery controls inside Settings
+
+The new [Campaign Studio](/campaigns) replaces the old 2,610-line campaign form with a two-mode canvas. By default, a draft opens in **Simple** mode: subject line, preview text, and a single sheet where you write or type `/` to insert a block. Flip to **Studio** mode for the full block palette and Inspector side by side, or switch between Visual, Markdown, and raw HTML in the top bar.
+
+Drafts autosave on a `1,200 ms` debounce. Lists, Segments, Provider routing, click tracking, warm-up ramps, and A/B test rules live in the **Settings** drawer; preflight checks run in **Review & send**. Beside the format tabs, the live Gmail clip meter starts around `~3.9 KB` after the required footer, warns at `90 KB`, and flags clipping at `102 KB` post-tracking. New organizations follow create-first onboarding, so you can draft and preview a campaign before wiring a provider or importing a list.
+
+## Living Brand Kit, synced visual blocks, and optional BYO-key AI
+
+Weekly newsletters drift in two ways: off-brand hex colors slip into copied templates, and outdated footers linger in half-finished drafts.
+
+Building on the Brand Kit and Saved Blocks introduced in [v0.10](/blog/v0-10-mcp-server-cli-lettermint-transactional), v0.11 wires your Organization Brand Kit directly to the editor's **Check** mode. Define approved colors, an email-safe font stack (`system-sans`, `serif`, `georgia`, `helvetica`, or `monospace`), logo URL, up to `6` social links, and an HTML size budget (`60`, `80`, `90`, or `102 KB`). Switching from **Edit** to **Check** audits the draft before you open the send dialog.
+
+Reusable headers, announcements, and footers save as synced visual blocks (up to `100` per Organization, `64 KiB` each). Editing a synced block updates every draft referencing it after confirmation, so a postal address or promo change happens once.
+
+Optional AI writing proxies your own API key through `POST /api/organizations/:organizationId/ai/complete` for OpenRouter (default), OpenAI, Anthropic, Google Gemini, or any OpenAI-compatible gateway. Keys are verified against your chosen model before saving, sealed with row-bound encryption, never shown again, and rate-limited to `60` requests per `10` minutes per user with zero token markup. Changing the provider or base URL requires re-entering the key so stored credentials cannot be steered to another endpoint.
+
+## Why A/B winners use Verified Human CTR instead of opens
+
+Apple Mail Privacy Protection pre-fetches tracking pixels, and scanners like Microsoft Defender Safe Links or Proofpoint crawl links seconds after arrival. Both poison open-rate and raw-click A/B tests, so [ADR 0047](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0047-campaign-ab-testing.md) scores winners using [our v0.9 bot-click classifier write-up](/blog/v0-9-bot-click-filtering-auto-pause-locales) (ADR 0034).
+
+Test `subject_preheader` or full `content` across two variants (`A` and `B`, with schema room for `C`). Sample slices run `10%` to `50%` (default `20%`: `10%` `A`, `10%` `B`, `80%` holdout), evaluation windows run `1` to `24` hours (default `4`), and winners use `verified_human_ctr` or `manual`.
+
+```sql
+-- Deterministic, deduplicated snapshot order at campaign send time
+ORDER BY hashtextextended(contact_id || ':' || campaign_id, 0), contact_id
+```
+
+That single `ORDER BY` makes partitioning reproducible across both inline (`<= 20,000` recipients) and chunked async `preparing` (`> 20,000`) snapshots, placing test rows in contiguous `ab_phase = 'test'` batches and remaining contacts in `ab_phase = 'holdout'` with `ab_variant_id = NULL`.
+
+Leaving `ab_variant_id` empty on holdout rows keeps winner selection **O(1)**: locking the winner writes `campaigns.ab_winner_variant_id` instead of updating hundreds of thousands of `campaign_recipients` rows. Holdout workers read that value at send time behind a `NoHoldoutWithoutWinner` database guard.
+
+| Rule | Exact value or constraint |
+| --- | --- |
+| Minimum audience | `AB_TEST_MIN_RECIPIENTS = 20` (at least 1 per variant and 1 holdout) |
+| Test slice range | `10%` to `50%` integer (default `20%`) |
+| Evaluation window | `1` to `24` hours (default `4` hours) |
+| Click-tracking invariant | `verified_human_ctr` requires `trackClicks: true` (plus verified tracking domain on Cloud) |
+| Mutual exclusion (v1) | Cannot combine `abTest` with `sampleFirst: true` or `warmupRamp` |
+| Auto-pause during test | `>= 2.0%` hard bounces or `>= 0.08%` complaints once `>= 100` sent stays active across all phases |
+
+When the last test batch settles, `settleBatch` stamps `ab_evaluate_at` once and queues `EvaluateCampaignAbTest`. If the campaign is paused, cancelled, or given a manual winner first, the job locks the row with `FOR UPDATE` and exits cleanly; resuming after expiry aggregates results inline and dispatches the holdout in the same transaction.
+
+Automatic ties resolve with exact integer math:
+
+1. Highest Verified Human CTR (`humanClicked / delivered`, excluding `bot` and `review` clicks).
+2. Highest verified human click count.
+3. Lowest combined bounce and complaint rate (`(hardBounced + softBounced + complained) / (sent + syncBounced)`).
+4. Variant order (`A`, `B`, `C`).
+
+Before retention pruning deletes the first chunk of raw recipient rows, `pruneExpiredRecipients` snapshots finalized metrics into `campaigns.ab_summary_json` so past A/B reports survive past 13 months.
+
+## Native 1-click Stripe sync and SaaS lifecycle blueprints
+
+On [Integrations](/integrations), v0.11 ships a 1-click Stripe incoming webhook preset (alongside Paddle, Polar, Lemon Squeezy, Creem, Gumroad, Cal.com, Calendly, Tally, Typeform, Clerk, and Standard Webhooks). It configures `Stripe-Signature` HMAC verification (5-minute replay window), 7-day deduplication on `id`, fallback email extraction (`data.object.customer_email`, `receipt_email`, `billing_details.email`, `email`), and field mapping for `billing_status`, `customer_id`, `mrr_cents`, `plan_name`, and `trial_ends_at`:
+
+| Incoming Stripe event           | Mapped Mailquilt event  |
+| ------------------------------- | ----------------------- |
+| `customer.subscription.created` | `trial_started`         |
+| `invoice.payment_failed`        | `payment_failed`        |
+| `invoice.paid`                  | `invoice_paid`          |
+| `customer.subscription.deleted` | `subscription_canceled` |
+
+Those events pair with three SaaS lifecycle blueprints in [Automations](/automations): **Trial onboarding sequence**, **Failed-payment dunning recovery** (exits on `invoice_paid` via ADR 0035 Exit Goals), and **Cancellation win-back**. Signatures verify before parsing and opt-outs stay monotonic, so retried Stripe webhooks never double-enroll or resurrect an unsubscribed contact.
+
+## Command Palette, quick-inspect drawer, and keyboard speed
+
+Press `Cmd+K` (`Ctrl+K`) anywhere to search campaigns, templates, contacts, and actions, or use keyboard shortcuts (`C` for a new campaign; `G H` Home, `G C` Campaigns, `G A` Automations, `G O` Contacts, `G L` Lists, `G T` Templates, `G S` Settings). On the Contacts table, clicking a subscriber opens a quick-inspect drawer with subscription state, custom fields, and Activity Timeline without losing scroll position or filters.
+
+<div class="ps">
+  <b>Try v0.11 today</b>
+  <ol>
+    <li>
+      <strong>Self-hosted:</strong> Pull the updated Docker image and restart.
+      Additive database migrations run automatically on boot, keeping existing
+      Campaigns and Templates compatible.
+    </li>
+    <li>
+      <strong>Mailquilt Cloud:</strong> Start a 14-day free trial (no card
+      required, up to 10,000 emails and 2 Organizations) and open{" "}
+      <em>New campaign</em> to try the writing-first Studio and Stripe preset.
+    </li>
+    <li>
+      <strong>Existing senders:</strong> Open <em>Settings &rarr; Brand kit</em>{" "}
+      to lock your allowed colors and HTML size budget, then flip any draft into{" "}
+      <em>Check</em> mode before your next send.
+    </li>
+  </ol>
+</div>

@@ -57,6 +57,7 @@ export default defineConfig({
       { label: "Agencies", path: "/agencies" },
       { label: "Pricing", path: "/pricing" },
       { label: "Compare", path: "/compare" },
+      { label: "Blog", path: "/blog" },
       { label: "Docs", path: "/docs" },
       { label: "API", path: "/docs/reference" },
     ],

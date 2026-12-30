@@ -1,0 +1,110 @@
+---
+title: "Live-SQL Segments, Importers & Sample Sends (v0.2)"
+description: "Evaluating audience segments directly in SQL with no stale cache, staged CSV/ZIP importers, built-in address hygiene, and 5% sample-first sending."
+date: "2026-12-19"
+category: "Deliverability"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 7
+stampCode: "V0.2"
+stampColor: "red"
+airmail: false
+envelopeTo: "Teams migrating an existing list"
+envelopeHeading: "v0.2: Live segments & sample sends"
+ogImage: "/images/blog/og-v0-2-live-sql-segments-importers-deliverability-guardrails.png"
+---
+
+Most email tools cache segment membership on a nightly cron. Someone unsubscribes five seconds before a send and still gets mailed.
+
+In `v0.2.0`, we skipped materialized segment caches completely. Two-level `all`/`any` rule-based segments (`seg_…`, up to 25 predicates) compile into a single parameterized PostgreSQL query evaluated live both when you browse a segment and at the moment a campaign snapshots its recipients.
+
+<figure>
+  <img
+    src="/images/blog/segments-builder.png"
+    alt="Mailquilt Segment builder showing live-evaluated rules up to 25 predicates and matching contacts"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Segments compile straight into parameterized SQL evaluated at browse and
+    send time, with no background membership cache to drift (current dashboard
+    shown; event, campaign-activity, and date predicates landed in v0.3 and
+    v0.9).
+  </figcaption>
+</figure>
+
+Predicates in v0.2.0 cover email matching, typed custom fields, tags, list subscriptions, opt-outs, `address_flags`, and engagement summaries. Later releases (v0.3 and v0.9) added event predicates, campaign-activity predicates, and relative or UTC contact date filters (visible in the screenshot above) on the same live compiler.
+
+Alongside segments, v0.2.0 shipped flat organization-scoped tags (`tag_…`, case-insensitive unique, up to 500 per organization and 50 per contact), bulk tag attach and detach actions, and `tags:read`, `tags:write`, `segments:read`, and `segments:write` API scopes. Campaigns accept up to 10 included segments and 10 excluded segments alongside 20 included or excluded lists. When a contact unsubscribes from a segment-only campaign, Mailquilt records an organization-wide opt-out rather than silently removing them from a single list.
+
+To keep large lists fast in the browser, we wired `@tanstack/react-virtual` across contacts, lists, tags, custom fields, imports, segments, and campaign target pickers.
+
+## Staged platform importers preserve unsubscribes and cleaned bounces
+
+The fastest way to burn a domain during migration is importing a raw CSV export as "all subscribed" and accidentally mailing three years of hard bounces and unsubscribes.
+
+v0.2.0 layered platform presets on top of our staged import pipeline so Mailquilt reads the export format before writing a single contact row:
+
+- **Mailchimp:** accepts multi-CSV audience ZIP files or individual CSVs. Subscribed contacts, unsubscribed contacts, cleaned bounces, and tags are preserved in one pass.
+- **Kit, Substack, Sendy, and listmonk:** map each platform's columns into subscriptions, tags, typed custom fields, opt-outs, and suppressions.
+- **Standard CSV:** remains available for custom exports up to 10 MiB, 100 columns, and 100,000 rows.
+
+<figure>
+  <img
+    src="/images/blog/contacts-import.png"
+    alt="Mailquilt Import contacts screen with platform presets for Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Staged platform importers preserve subscriptions, tags, unsubscribes, and
+    cleaned bounces before writing a contact row (current dashboard shown; v0.2
+    launched with 5 platforms, later releases expanded to 9 presets).
+  </figcaption>
+</figure>
+
+Later releases expanded from 5 platforms to 9 presets (adding Klaviyo, Beehiiv, and Brevo CSVs in v0.10, plus live API pull for Mailchimp, Kit, and listmonk). Export steps live in the [migration guides](/docs/migrating).
+
+## Built-in address hygiene and optional BYO ZeroBounce
+
+Cleaning a list does not always require paying a third-party verifier for every row. v0.2.0 added built-in, organization-configurable address checks (`Block`, `Flag`, or `Off`) across signup forms, imports, and the API:
+
+- Syntax validation and signup typo suggestions (catching common domain typos before confirmation mail goes out).
+- RFC 7505 null-MX and RFC 5321 mail-server DNS checks cached per import batch, with zero port-25 SMTP probing.
+- Bundled throwaway-domain detection and role-address flagging (`info@`, `admin@`, and similar) stored in `contacts.address_flags` so you can exclude them inside segments.
+
+Teams that want mailbox-level verification can attach their own **ZeroBounce** key (`int_…`, sealed with row-bound AES-256-GCM and routed through our outbound SSRF guard). Results cache for 90 days so you avoid paying twice per address, Step 2 estimates credits upfront, signup forms verify asynchronously, and segments can target `vendor-invalid`, `vendor-catch-all`, or `vendor-unknown`. Later, [v0.6 MillionVerifier and Bouncer](/blog/v0-6-mailgun-postmark-sendgrid-smtp-feedback) adapters joined behind the same `AddressVerifier` port.
+
+## Sample-first sending and automatic pause guardrails
+
+Migrating an old list onto a fresh sending domain is where reputation damage usually happens. v0.2.0 added two automated brakes for feedback-capable providers (defaulting ON for newly imported lists):
+
+| Guardrail | v0.2.0 rule | [v0.9 tightened 2.0% / 0.08% guardrails](/blog/v0-9-bot-click-filtering-auto-pause-locales) |
+| --- | --- | --- |
+| Sample-first batch | Send 5% first (clamped 100 to 1,000; skipped under 200 recipients), wait 30 minutes, check rates before dispatching the remaining 95% | Same 5% / 30-minute holdback, evaluated against tighter ceilings |
+| Hard-bounce auto-pause | Pause past 100 sent at `>= 5.0%` hard bounces | Lowered to **`>= 2.0%`** hard bounces |
+| Complaint auto-pause | Pause past 100 sent at `>= 0.2%` complaints | Lowered to **`>= 0.08%`** complaints |
+
+When an automatic pause fires, Mailquilt records `pause_reason` and `pause_detail`, stops remaining batches, and emails owners via the System Mailer to resume or cancel. We also added `POST /api/organizations/:organizationId/campaigns/:campaignId/duplicate` to clone a campaign into a clean draft. See [deliverability](/deliverability) and [comparisons](/compare) for the tradeoffs.
+
+## Append-only consent logs and GDPR exports
+
+v0.2.0 also closed the day-to-day compliance loop around contacts and lists:
+
+- **Contact detail (`/contacts/:contactId`):** case-insensitive email editing with `409` conflict checks. Subscriptions, tags, and opt-outs stay intact, and manual subscribe/unsubscribe actions never override `unsubscribed` or opt-out states.
+- **Deletion that preserves suppression:** deleting a contact leaves a non-removable `unsubscribed` suppression behind and anonymizes `campaign_recipients.email`, while keeping `campaign_totals` and ID-only `delivery_events` accurate. Hard list deletion returns `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` campaign or segment.
+- **Append-only `contact_consent_events`:** recorded transactionally across dashboard actions, imports, signup forms, double opt-in confirmations, unsubscribes, preference centers, and the Public API.
+- **Per-contact GDPR export:** `GET /api/organizations/:organizationId/contacts/:contactId/export` bundles the contact record, subscriptions, tags, and consent audit trail into one JSON download.
+
+<div class="ps">
+  <b>P.S.</b> Export guides for Mailchimp, Klaviyo, Kit, Substack, Sendy, and
+  listmonk live in <a href="/docs/migrating">/docs/migrating</a>. Bounce and
+  complaint guardrails are documented on{" "}
+  <a href="/deliverability">/deliverability</a>, with platform comparisons on{" "}
+  <a href="/compare">/compare</a>.
+</div>

@@ -887,6 +887,107 @@ const initCompareReceipt = (signal: AbortSignal) => {
   }
 };
 
+const initBlogToc = (signal: AbortSignal) => {
+  const toc = document.querySelector<HTMLElement>(".toc");
+
+  if (!toc) {
+    return;
+  }
+
+  const items = [...toc.querySelectorAll<HTMLLIElement>("li")];
+
+  const entries = items.flatMap((li) => {
+    const link = li.querySelector<HTMLAnchorElement>("a[href^='#']");
+    const id = link?.getAttribute("href")?.slice(1);
+
+    const heading = id
+      ? document.querySelector<HTMLElement>(`#${CSS.escape(id)}`)
+      : null;
+
+    return heading && link ? [{ heading, li, link }] : [];
+  });
+
+  if (entries.length < 2) {
+    return;
+  }
+
+  const setActive = (target: HTMLLIElement) => {
+    for (const { li, link } of entries) {
+      const active = li === target;
+
+      li.classList.toggle("on", active);
+
+      if (active) {
+        link.setAttribute("aria-current", "location");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    }
+  };
+
+  let rafId = 0;
+
+  const updateActive = () => {
+    rafId = 0;
+
+    const nearBottom =
+      window.innerHeight + window.scrollY >=
+      document.documentElement.scrollHeight - 48;
+
+    if (nearBottom) {
+      const last = entries.at(-1);
+
+      if (last) {
+        setActive(last.li);
+      }
+
+      return;
+    }
+
+    const threshold = 132;
+    let [activeEntry] = entries;
+
+    for (const entry of entries) {
+      if (entry.heading.getBoundingClientRect().top <= threshold) {
+        activeEntry = entry;
+      }
+    }
+
+    if (activeEntry) {
+      setActive(activeEntry.li);
+    }
+  };
+
+  const scheduleUpdate = () => {
+    if (!rafId) {
+      rafId = window.requestAnimationFrame(updateActive);
+    }
+  };
+
+  for (const entry of entries) {
+    entry.link.addEventListener(
+      "click",
+      () => {
+        setActive(entry.li);
+      },
+      { signal }
+    );
+  }
+
+  updateActive();
+  window.addEventListener("scroll", scheduleUpdate, { passive: true, signal });
+  window.addEventListener("resize", scheduleUpdate, { passive: true, signal });
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+    },
+    { once: true }
+  );
+};
+
 const initNotFoundRoute = () => {
   const pathEl = document.querySelector<HTMLElement>("[data-nf-path]");
 
@@ -913,6 +1014,7 @@ export const initMarketingPage = () => {
   initPricingPage(signal);
   initAgencyMargin(signal);
   initBlogFilters(signal);
+  initBlogToc(signal);
   initCompareFilters(signal);
   initCompareReceipt(signal);
   initNotFoundRoute();

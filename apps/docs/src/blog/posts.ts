@@ -12,22 +12,22 @@ export type BlogCategory = (typeof BLOG_CATEGORIES)[number];
 export type BlogStampColor = "blue" | "ink" | "ochre" | "red";
 
 export interface RawBlogFrontmatter {
-  readonly airmail?: boolean;
-  readonly author?: string;
-  readonly authorInitials?: string;
-  readonly authorRole?: string;
-  readonly category?: string;
-  readonly date?: Date | string;
-  readonly description?: string;
-  readonly draft?: boolean;
-  readonly envelopeHeading?: string;
-  readonly envelopeTo?: string;
-  readonly ogImage?: string;
-  readonly readMinutes?: number | string;
-  readonly stampCode?: string;
-  readonly stampColor?: string;
-  readonly title?: string;
-  readonly updated?: Date | string;
+  readonly airmail?: boolean | undefined;
+  readonly author?: string | undefined;
+  readonly authorInitials?: string | undefined;
+  readonly authorRole?: string | undefined;
+  readonly category?: string | undefined;
+  readonly date?: Date | string | undefined;
+  readonly description?: string | undefined;
+  readonly draft?: boolean | undefined;
+  readonly envelopeHeading?: string | undefined;
+  readonly envelopeTo?: string | undefined;
+  readonly ogImage?: string | undefined;
+  readonly readMinutes?: number | string | undefined;
+  readonly stampCode?: string | undefined;
+  readonly stampColor?: string | undefined;
+  readonly title?: string | undefined;
+  readonly updated?: Date | string | undefined;
 }
 
 export interface BlogFrontmatter {
@@ -247,6 +247,75 @@ export const slugFromBlogPath = (filePath: string) => {
   }
 
   throw new Error(`Cannot derive blog slug from path "${filePath}".`);
+};
+
+/**
+ * Sort blog posts newest-first by ISO date, breaking same-day ties by
+ * natural descending slug order (e.g. `v0-5-...` before `v0-4-...`).
+ */
+export const sortBlogPosts = <
+  T extends {
+    readonly frontmatter: { readonly date: string };
+    readonly slug: string;
+  },
+>(
+  posts: readonly T[]
+) =>
+  posts.toSorted(
+    (a, b) =>
+      b.frontmatter.date.localeCompare(a.frontmatter.date) ||
+      b.slug.localeCompare(a.slug, undefined, { numeric: true })
+  );
+
+/**
+ * Pick up to `limit` related letters for a post: adjacent releases first
+ * (newer/older neighbors), then same-category letters, then newest fallback.
+ */
+export const selectRelatedBlogPosts = <
+  T extends {
+    readonly frontmatter: { readonly category: BlogCategory };
+    readonly slug: string;
+  },
+>(
+  orderedPosts: readonly T[],
+  currentSlug: string,
+  limit = 3
+) => {
+  const index = orderedPosts.findIndex((post) => post.slug === currentSlug);
+  const current = index === -1 ? undefined : orderedPosts[index];
+  const picked: T[] = [];
+  const seen = new Set<string>([currentSlug]);
+
+  const add = (candidate: T | undefined) => {
+    if (!candidate || seen.has(candidate.slug) || picked.length >= limit) {
+      return;
+    }
+
+    seen.add(candidate.slug);
+    picked.push(candidate);
+  };
+
+  if (index > 0) {
+    add(orderedPosts[index - 1]);
+  }
+
+  if (index !== -1 && index + 1 < orderedPosts.length) {
+    add(orderedPosts[index + 1]);
+  }
+
+  if (current) {
+    for (const candidate of orderedPosts) {
+      if (candidate.frontmatter.category === current.frontmatter.category) {
+        add(candidate);
+      }
+    }
+  }
+
+  for (const candidate of orderedPosts) {
+    add(candidate);
+  }
+
+  return picked;
 };
 
 /** Map a blog stamp color token to its background and ink color. */

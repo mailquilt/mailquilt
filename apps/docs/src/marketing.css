@@ -2907,7 +2907,7 @@ a.st:focus-visible {
 .envc .es .stamp-art {
   display: grid;
   place-items: center;
-  font: 700 6cqw / 1 var(--sg);
+  font: 700 4.8cqw / 1 var(--sg);
   color: #ffffff;
 }
 
@@ -3151,6 +3151,11 @@ a.st:focus-visible {
   text-decoration-thickness: 1.5px;
 }
 
+.prose :is(h2, h3, h4) a {
+  color: inherit;
+  text-decoration: none;
+}
+
 .prose ul,
 .prose ol {
   padding-left: 1.375rem;
@@ -3186,7 +3191,14 @@ a.st:focus-visible {
 }
 
 .prose img {
+  display: block;
+  width: 100%;
+  height: auto;
   border-radius: 0.625rem;
+  border: 1px solid var(--line);
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.04),
+    0 18px 34px -26px rgba(0, 0, 0, 0.32);
 }
 
 .prose figcaption {
@@ -3196,7 +3208,10 @@ a.st:focus-visible {
 }
 
 .prose table {
-  width: 100%;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-collapse: collapse;
   font-size: 0.9375rem;
 }
@@ -3218,6 +3233,25 @@ a.st:focus-visible {
   padding: 2rem;
   background: var(--blue);
   color: #ffffff;
+}
+
+.prose .ps strong,
+.prose .ps b {
+  color: #ffffff;
+}
+
+.prose .ps a {
+  color: #ffffff;
+  text-decoration-color: rgba(255, 255, 255, 0.72);
+}
+
+.prose .ps p {
+  margin-top: 0.75rem;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.prose .ps > p:first-child {
+  margin-top: 0;
 }
 
 .ps b {

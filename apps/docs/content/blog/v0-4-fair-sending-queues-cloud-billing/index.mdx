@@ -1,0 +1,98 @@
+---
+title: "Fair Priority Queues & Flat Cloud Billing (v0.4)"
+description: "How four priority pg-boss queues keep password resets ahead of bulk sends, plus flat billing accounts with a 10% soft buffer and 30-day export window."
+date: "2026-12-20"
+category: "Engineering"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 7
+stampCode: "V0.4"
+stampColor: "ochre"
+airmail: false
+envelopeTo: "Operators running bulk and transactional together"
+envelopeHeading: "v0.4: Priority queues & Cloud billing"
+ogImage: "/images/blog/og-v0-4-fair-sending-queues-cloud-billing.png"
+---
+
+In v0.1 through v0.3, starting a campaign inserted one `pg-boss` job upfront for every 100-recipient batch into a single FIFO queue. On a shared Cloud deployment, one 200,000-contact newsletter from Tenant A dumps 2,000 batch jobs in front of Tenant B's 400-contact note and every password reset from the [v0.3 Transactional API](/blog/v0-3-visual-automations-transactional-api-webhooks).
+
+`v0.4.0` solves that without leaving PostgreSQL: priority queues with a bounded sliding window, plus Billing Accounts that pool send capacity across isolated client workspaces without touching self-hosted installs.
+
+We rejected three alternatives before writing [ADR 0027](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md): Redis with BullMQ would add a second stateful service to Docker Compose and Coolify; one `pg-boss` queue per organization forces Postgres to poll thousands of queues; and a Scale-only split still lets one large Pro campaign starve every other Pro tenant. We stayed on PostgreSQL and `pg-boss` and changed queue priority and dispatch shape instead.
+
+## Four priority queues and a bounded 4-batch sliding window
+
+We split outbound sending into four `pg-boss` queues (plus a drain-only legacy `mailquilt` worker so in-flight v0.3.0 jobs finish cleanly during upgrades):
+
+| Queue | Workload | v0.4.0 concurrency | Current concurrency |
+| --- | --- | --- | --- |
+| `send-transactional` | Transactional API sends and double opt-in confirmations | 4 | 8 (group cap 4) |
+| `send-automation` | Automation run advancement and send steps | 4 | 8 (group cap 4) |
+| `send-campaign-scale` | Hosted Scale plan campaigns (active and `past_due`) | 4 | 8 (group cap 4) |
+| `send-campaign` | Standard Cloud campaigns and self-hosted installs | 2 | 4 (group cap 2) |
+
+Second, `campaigns.next_dispatch_batch` tracks a bounded sliding window. Starting or resuming a campaign enqueues at most `4` in-flight batch jobs (`CAMPAIGN_DISPATCH_WINDOW_SIZE = 4`, 100 recipients each). As each batch finishes while the campaign stays in `sending`, the worker atomically advances `next_dispatch_batch` and queues the next batch.
+
+On a 200,000-contact send, the queue holds 4 pending rows instead of 2,000. Smaller campaigns interleave right behind those 4 batches, and password resets on `send-transactional` bypass campaign queues altogether. Later releases doubled worker concurrency and widened the Scale lane to 12 batches (`CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE = 12`).
+
+`CampaignDispatchLaneResolver` routes `active` and `past_due` hosted Scale plans onto `send-campaign-scale` and leaves self-hosted installs on `send-campaign`. Pausing stops in-flight batches before their next email and halts refills; resuming scans remaining queued or claimed batches and refills the lane window; cancelling stops refills and leaves remaining recipients unsent.
+
+We also cached immutable list-only target IDs inside `CampaignsLive.claim` for active sending campaigns, removing two redundant database round-trips per recipient while keeping live SQL reloads for segment-targeted sends.
+
+## Billing attaches to a Billing Account so agencies pool capacity cleanly
+
+Every Mailquilt organization is isolated at the repository level. Contacts, lists, templates, domains, and provider credentials never cross organization boundaries. Putting Creem columns directly on `organizations` blocks multi-organization pooling; attaching billing to `users` breaks when ownership transfers or multiple owners share billing.
+
+In [ADR 0028](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md), we added `billing_accounts` (`bac_…`) above `organizations` for hosted installs only:
+
+<figure>
+  <img
+    src="/images/blog/billing-account.png"
+    alt="Mailquilt Billing screen showing Agency plan, shared monthly send pool with 10 percent soft buffer, and per-organization usage breakdown"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Hosted billing attaches to a Billing Account so agencies pool send capacity
+    across isolated organizations while keeping a 10% soft buffer for
+    transactional mail (current v0.9+ Agency tier shown; v0.4 launch tiers are
+    noted below).
+  </figcaption>
+</figure>
+
+Single-organization accounts see a 1:1 Billing screen. Agencies pool one monthly send allowance across isolated client workspaces under one invoice while keeping contacts, suppressions, and sending keys sealed per client. See [agency workflows](/agencies) for multi-org details.
+
+All billing calls and webhooks sit behind a `BillingProvider` port in `@repo/core`. The Creem Merchant of Record adapter (`POST .../billing/checkout`, `POST .../billing/portal`, `PUT .../billing/plan`) verifies `POST /api/webhooks/creem` with a 256 KiB payload cap, constant-time HMAC-SHA256 `creem-signature` verification, atomic `(provider, event_id)` replay deduplication in `billing_webhook_events`, `OutboundGuard` SSRF checks, redirect refusal, and secret redaction. Unbilled add-ons are blocked during initial checkout and adjusted only on active subscriptions.
+
+## A 10% soft buffer, honest alerts, and a 30-day export window
+
+Hard-stopping every email at 100.0% breaks sign-in flows and leaves newsletters half-sent. Auto-charging overages breaks flat pricing. Instead, `billing_usage_periods` meters accepted sends atomically across campaigns, automation send steps, transactional messages, and double opt-in confirmations (test sends and System Mailer account emails are excluded):
+
+- **14-day cardless trial (`trialing`):** capped at 10,000 sends, with `beta` overrides for instance admins (see the [v0.7 14-day hosted trial](/blog/v0-7-system-mailer-blueprints-transactional-inspector) onboarding flow).
+- **80% and 100% owner alerts:** sent idempotently via the System Mailer alongside a global banner stack (`read_only`, `past_due`, `usage_100`, dismissible `usage_80`).
+- **In-flight completion and 10% soft buffer:** hitting 100% blocks new and scheduled campaigns with `409 PlanVolumeLimitReached` while in-flight campaigns finish. Transactional messages, active automations, and confirmations keep sending up to `floor(allowance * 11 / 10)`.
+- **One-time `>10M/month` gate:** crossing 10M sends requires admin approval (`409 HighVolumeVerificationRequired`).
+- **7-day `past_due` grace:** preserves sending and the Scale lane while owners update payment.
+- **30-day `read_only` export window:** after cancellation, sending stops while exports and reports stay open for 30 days, with owner reminders on Days 1, 23, and 29 before `maintainBillingLifecycle` purges organization rows and object-storage images.
+
+At v0.4.0 launch, plans started at Pro `$39/mo` (1M), Agency `$99/mo` (5 orgs), and Scale `$149/mo` (10M). In v0.9 we added Starter (`$19/mo`, 100k, 1 org) and updated Pro (`$49/mo`, 2 orgs, 1M), Agency (`$149/mo`, 5 orgs, 5M pool, shown above), and Scale (`$249/mo`, 3 orgs, 10M). Current tiers live on [pricing](/pricing).
+
+## Self-hosted installs bypass billing completely
+
+`organizations.billing_account_id` is nullable, and `MAILQUILT_HOSTED=false` short-circuits billing before touching Postgres: no `billing_accounts` queries, no license keys, no organization limits. `GET .../billing` returns `hosted: false`, billing mutations return `503 BillingNotConfigured`, and `POST /api/webhooks/creem` returns `404`. Start on [self-host](/self-host) for the AGPL-3.0 core with unlimited sends.
+
+## GDPR legal docs and upload fix
+
+v0.4.0 published cookieless legal pages on `PUBLIC_PAGES_URL` and mirrored them here: the [Data Processing Agreement](/docs/legal/dpa) and the [Subprocessors list](/docs/legal/subprocessors). Hetzner Cloud hosts EU compute and PostgreSQL, Cloudflare covers edge DNS, Turnstile, and R2 storage, Creem handles billing with zero contact data, and PostHog gets anonymous non-PII server-side counts only. Your sending provider and BYO verifier stay your own subprocessors.
+
+We also materialized bounded upload bodies to `Uint8Array` (without `duplex`) in the dashboard HTTP client after Chromium over HTTP/1.1, Safari, and Firefox hit `ERR_ALPN_NEGOTIATION_FAILED` on streamed CSV/ZIP and image uploads.
+
+<div class="ps">
+  <b>P.S.</b> Check <a href="/agencies">/agencies</a> for isolated client
+  workspaces, review the <a href="/docs/legal/dpa">Data Processing Agreement</a>{" "}
+  before a security review, or compare <a href="/pricing">/pricing</a> against
+  running Mailquilt via <a href="/self-host">/self-host</a>.
+</div>

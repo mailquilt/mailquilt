@@ -1030,6 +1030,7 @@ export const PRIMARY_NAV_ITEMS = [
   { href: "/agencies", id: "agencies", label: "Agencies" },
   { href: "/pricing", id: "pricing", label: "Pricing" },
   { href: "/compare", id: "compare", label: "Compare" },
+  { href: "/blog", id: "blog", label: "Blog" },
   { href: "/docs", id: "docs", label: "Docs" },
 ] as const;
 

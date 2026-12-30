@@ -1,11 +1,172 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
   formatPostmarkDate,
   parseBlogFrontmatter,
+  selectRelatedBlogPosts,
   slugFromBlogPath,
+  sortBlogPosts,
   stampPalette,
 } from "./posts.ts";
+import type { RawBlogFrontmatter } from "./posts.ts";
+
+const DOCS_ROOT = path.resolve(import.meta.dirname, "../..");
+const BLOG_CONTENT_DIR = path.resolve(DOCS_ROOT, "content/blog");
+const PUBLIC_DIR = path.resolve(DOCS_ROOT, "public");
+
+const FRONTMATTER_BLOCK_RE =
+  /^---\r?\n(?<frontmatter>[\s\S]*?)\r?\n---\r?\n(?<body>[\s\S]*)$/u;
+
+const FRONTMATTER_LINE_RE = /^(?<key>[a-zA-Z0-9_]+):\s*(?<value>.*)$/u;
+const IMAGE_TAG_RE = /<img\b[^>]*>/gu;
+const IMAGE_SRC_RE = /\bsrc="(?<src>[^"]+)"/u;
+const H2_RE = /^##\s+\S/gmu;
+
+const BANNED_COPY_RE =
+  /\b(?:delve|tapestry|game-changer|plethora|myriad|utilize|supercharge|turbocharge|synergy|paradigm|seamless|seamlessly|robust|streamline|streamlined|unleash|embark)\b|In today['’]s|Let['’]s dive in|Here['’]s the thing|worth (?:noting|stating|flagging)|Ready to [a-z]/iu;
+
+const parseSimpleYamlFrontmatter = (block: string) => {
+  const strings = new Map<string, string>();
+  const booleans = new Map<string, boolean>();
+  const numbers = new Map<string, number>();
+
+  for (const rawLine of block.split(/\r?\n/u)) {
+    const trimmed = rawLine.trim();
+
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+
+    const match = FRONTMATTER_LINE_RE.exec(trimmed);
+    const key = match?.groups?.key;
+    const rawVal = match?.groups?.value?.trim() ?? "";
+
+    if (!key) {
+      continue;
+    }
+
+    if (rawVal === "true") {
+      booleans.set(key, true);
+    } else if (rawVal === "false") {
+      booleans.set(key, false);
+    } else if (/^\d+$/u.test(rawVal)) {
+      numbers.set(key, Number(rawVal));
+    } else if (
+      (rawVal.startsWith('"') && rawVal.endsWith('"')) ||
+      (rawVal.startsWith("'") && rawVal.endsWith("'"))
+    ) {
+      strings.set(key, rawVal.slice(1, -1));
+    } else {
+      strings.set(key, rawVal);
+    }
+  }
+
+  return {
+    airmail: booleans.get("airmail"),
+    author: strings.get("author"),
+    authorInitials: strings.get("authorInitials"),
+    authorRole: strings.get("authorRole"),
+    category: strings.get("category"),
+    date: strings.get("date"),
+    description: strings.get("description"),
+    draft: booleans.get("draft"),
+    envelopeHeading: strings.get("envelopeHeading"),
+    envelopeTo: strings.get("envelopeTo"),
+    ogImage: strings.get("ogImage"),
+    readMinutes: numbers.get("readMinutes"),
+    stampCode: strings.get("stampCode"),
+    stampColor: strings.get("stampColor"),
+    title: strings.get("title"),
+    updated: strings.get("updated"),
+  } satisfies RawBlogFrontmatter;
+};
+
+const auditPostImages = (slug: string, body: string) => {
+  const issues: string[] = [];
+
+  for (const imgTagMatch of body.matchAll(IMAGE_TAG_RE)) {
+    const [tag] = imgTagMatch;
+    const src = IMAGE_SRC_RE.exec(tag)?.groups?.src;
+
+    if (!src?.startsWith("/")) {
+      continue;
+    }
+
+    if (!existsSync(path.resolve(PUBLIC_DIR, src.slice(1)))) {
+      issues.push(`${slug}: missing embedded image ${src}`);
+    }
+
+    if (!(tag.includes("width=") && tag.includes("height="))) {
+      issues.push(`${slug}: missing width/height on ${src}`);
+    }
+  }
+
+  return issues;
+};
+
+const auditCommittedPost = (slug: string) => {
+  const issues: string[] = [];
+  const mdxPath = path.resolve(BLOG_CONTENT_DIR, slug, "index.mdx");
+  const mdPath = path.resolve(BLOG_CONTENT_DIR, slug, "index.md");
+  const filePath = existsSync(mdxPath) ? mdxPath : mdPath;
+
+  if (!existsSync(filePath)) {
+    return { issues: [`Missing index.mdx for ${slug}`], post: null };
+  }
+
+  const raw = readFileSync(filePath, "utf-8");
+  const match = FRONTMATTER_BLOCK_RE.exec(raw);
+
+  if (!(match?.groups?.frontmatter && match.groups.body)) {
+    return { issues: [`Invalid frontmatter block in ${slug}`], post: null };
+  }
+
+  const parsed = parseBlogFrontmatter(
+    parseSimpleYamlFrontmatter(match.groups.frontmatter),
+    slug
+  );
+
+  const { body } = match.groups;
+
+  if (parsed.title.length > 58) {
+    issues.push(`${slug}: title too long (${parsed.title.length} > 58)`);
+  }
+
+  if (parsed.description.length > 155) {
+    issues.push(
+      `${slug}: description too long (${parsed.description.length} > 155)`
+    );
+  }
+
+  if (parsed.envelopeHeading.length > 45) {
+    issues.push(`${slug}: envelopeHeading too long`);
+  }
+
+  if (!parsed.ogImage) {
+    issues.push(`${slug}: missing ogImage`);
+  } else if (!existsSync(path.resolve(PUBLIC_DIR, parsed.ogImage.slice(1)))) {
+    issues.push(`${slug}: missing OG file ${parsed.ogImage}`);
+  }
+
+  if ((body.match(H2_RE) ?? []).length < 3) {
+    issues.push(`${slug}: fewer than 3 H2 sections`);
+  }
+
+  issues.push(...auditPostImages(slug, body));
+
+  const banned = BANNED_COPY_RE.exec(
+    `${parsed.title}\n${parsed.description}\n${body}`
+  );
+
+  if (banned) {
+    issues.push(`${slug}: banned AI-tell "${banned[0]}"`);
+  }
+
+  return { issues, post: { frontmatter: parsed, slug } };
+};
 
 describe("code-first blog loader helpers", () => {
   it("parses valid blog frontmatter and derives author initials and envelope defaults", () => {
@@ -93,5 +254,64 @@ describe("code-first blog loader helpers", () => {
       background: "#e9b83b",
       color: "#111113",
     });
+  });
+
+  it("validates every committed blog post's frontmatter, assets, structure, and copy bar", () => {
+    const dirs = existsSync(BLOG_CONTENT_DIR)
+      ? readdirSync(BLOG_CONTENT_DIR, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+          .toSorted()
+      : [];
+
+    const allIssues: string[] = [];
+
+    const parsedPosts: {
+      readonly frontmatter: ReturnType<typeof parseBlogFrontmatter>;
+      readonly slug: string;
+    }[] = [];
+
+    for (const slug of dirs) {
+      const { issues, post } = auditCommittedPost(slug);
+
+      allIssues.push(...issues);
+
+      if (post) {
+        parsedPosts.push(post);
+      }
+    }
+
+    const ordered = sortBlogPosts(parsedPosts);
+
+    const orderedVersions = ordered.map((item) =>
+      item.slug.split("-").slice(0, 2).join("-")
+    );
+
+    const relatedForMid = selectRelatedBlogPosts(
+      ordered,
+      "v0-5-moving-mailquilt-to-bun-aot",
+      3
+    );
+
+    expect(allIssues).toStrictEqual([]);
+    expect(orderedVersions).toStrictEqual([
+      "v0-11",
+      "v0-10",
+      "v0-9",
+      "v0-8",
+      "v0-7",
+      "v0-6",
+      "v0-5",
+      "v0-4",
+      "v0-3",
+      "v0-2",
+      "v0-1",
+    ]);
+    expect(relatedForMid.map((post) => post.slug.slice(0, 4))).toContain(
+      "v0-6"
+    );
+    expect(relatedForMid.map((post) => post.slug.slice(0, 4))).toContain(
+      "v0-4"
+    );
   });
 });

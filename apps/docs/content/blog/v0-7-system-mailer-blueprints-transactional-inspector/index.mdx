@@ -1,0 +1,104 @@
+---
+title: "Starter Blueprints, Dry Runs & Inspector (v0.7)"
+description: "Five-provider system email parity through one seam, starter templates and automation blueprints, an automation dry-run simulator, and hosted 14-day trials."
+date: "2026-12-23"
+category: "Product updates"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 6
+stampCode: "V0.7"
+stampColor: "ochre"
+airmail: false
+envelopeTo: "Teams setting up their first workspace"
+envelopeHeading: "v0.7: Blueprints & dry-run simulator"
+ogImage: "/images/blog/og-v0-7-system-mailer-blueprints-transactional-inspector.png"
+---
+
+Getting a new workspace from sign-up to a verified first send still took too many clicks. `v0.7.0` fixes that across 17 new API endpoints (`197` OpenAPI 3.1 operations total, `6` additive migrations) while keeping every adapter from our [v0.6 native providers](/blog/v0-6-mailgun-postmark-sendgrid-smtp-feedback) release behind one dispatch function.
+
+## Five-provider System Mailer through one `sendThrough` seam
+
+Every Mailquilt instance sends its own account emails: email verification, magic links, password resets, organization invitations, and billing alerts. Previously, that System Mailer supported only SMTP and Amazon SES, which meant an operator using Mailgun, Postmark, or SendGrid for campaigns still needed a second relay credential just for login links.
+
+`v0.7.0` adds Mailgun, Postmark, and SendGrid to the System Mailer, matching all five providers available for workspace sending at this release. Following [ADR 0015](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md), `instance:system_mailer` settings and row-bound encrypted credentials stay separate from organization `provider_connections` and webhook metadata. Adapter dispatch still runs through one function, `sendThrough(connection, email)` in `packages/core/src/providers/provider.ts`.
+
+Putting every adapter behind `sendThrough` enforces parity at compile time. Adding a provider adds its port to `sendThrough`'s requirements, so any runtime or API test suite missing that adapter fails the build. The function signature reflects that separation:
+
+```ts
+export const sendThrough = (
+  opened: ProviderConnectionWithCredentials | ProviderSendTarget,
+  email: OutgoingEmail
+) => // dispatches to the active adapter and records send metrics
+```
+
+System Mailer builds a `ProviderSendTarget` from `instance:system_mailer` and never touches organization `provider_connections` or webhook tables. Migration `20261223153242_system_mailer_all_providers` expanded `instance_system_mailer_provider_check`, and `compose.hosted.yaml` gained `SYSTEM_MAILER_MAILGUN_*`, `SYSTEM_MAILER_POSTMARK_*`, and `SYSTEM_MAILER_SENDGRID_*`. Instance admins can now verify delivery with `POST /instance/settings/system-mailer/test` straight from `/instance`.
+
+## Starter blueprints replace the blank canvas
+
+Opening an empty Templates screen or an empty automation flowchart slows down first-time setup. In `v0.7.0`, we added `@mailquilt/templates` and `@mailquilt/renderer` to power unified split-pane browser dialogs for both starter Templates and Automation starter blueprints.
+
+<figure>
+  <img
+    src="/images/blog/templates-list.png"
+    alt="Mailquilt Templates screen with Browse starters button and Draft/Published template statuses"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Starter templates and automation blueprints shipped in v0.7 (current
+    dashboard shown; HTML/MJML import and Draft/Published versioning arrived in
+    v0.10).
+  </figcaption>
+</figure>
+
+This release also adds a Step 4 test-contact shortcut (`testContact` on Contact creation), draft campaigns before attaching a provider, and persisted SES sandbox status (`provider_connections.ses_production_access_enabled`). Campaigns gain a Template Picker, draft deletion, a pre-flight checklist, delivery issues drill-down (`GET .../campaigns/:campaignId/issues`), resend confirmation, and an unsaved-changes leave guard.
+
+## Trace automations with a dry-run simulator before going live
+
+`v0.7.0` adds `POST /api/organizations/:organizationId/automations/:automationId/simulate`, a dry-run simulator that walks a real or synthetic contact through waits, branches, and filters without sending mail or mutating subscriber state:
+
+1. Run `simulate` to verify branches, waits, and exclusion conditions.
+2. Call `POST .../automations/:automationId/test-send` to deliver one email step to your own inbox.
+
+The builder also gains step reordering, run filters by version and step with failed counts, delete/exit confirmations with Undo, persisted visual editor documents on send steps, and `GET /organizations/:organizationId/events/names` so you stop typing event keys from memory. See the [automations overview](/automations).
+
+## Top-level transactional inspector and billing routes
+
+Transactional sends and billing controls move out of settings panels to top-level routes in `v0.7.0` (later expanded with attachments, scheduling, and redaction in [v0.10 transactional parity](/blog/v0-10-mcp-server-cli-lettermint-transactional)).
+
+<figure>
+  <img
+    src="/images/blog/transactional-inspector.png"
+    alt="Mailquilt Transactional inspector listing recent API sends, statuses, and filters"
+    width="1440"
+    height="900"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>
+    Top-level Transactional screen for searching by recipient, subject, or trx_
+    ID (current dashboard shown; attachments, scheduling, redaction, sandbox
+    mode, and Analytics shipped in v0.10).
+  </figcaption>
+</figure>
+
+The `/transactional` screen wraps a new cursor-paged feed (`GET /organizations/:organizationId/transactional`), a message inspector, a developer quickstart, an in-browser transactional test send, and dedicated Transactional default provider badges. For API capabilities and throughput details, check [/transactional](/transactional).
+
+`/billing` moves to a top-level route too, paired with in-place step-up re-authentication (`GET` and `POST /account/step-up`) and `>10M` volume decision emails. Self-hosted installs continue to bypass billing completely when `MAILQUILT_HOSTED=false`.
+
+Under Audience and Webhooks, `v0.7.0` adds `incoming_webhook_deliveries` (`GET .../incoming-webhooks/:webhookId/deliveries`), Contact Import history with `pending_count`, discard (`DELETE .../contact-imports/:importId`), and skipped CSV export, Suppressions filtering and CSV export, double opt-in confirmation resend (`POST .../lists/:listId/subscriptions/:contactId/resend-confirmation`), and Organization rename (`PUT /organizations/:organizationId/name`).
+
+## Hosted 14-day trials with honest metering
+
+Hosted sign-ups now start their 14-day free trial when the user creates their first Organization. No card is required. Each trial covers up to `10,000` emails and `2` Organizations, plus a one-time `7`-day extension available before the first send (`POST /organizations/:organizationId/billing/extend-trial`, tracked via `billing_accounts.trial_extended_at` and `billing_accounts.first_send_at`).
+
+One database detail mattered here. Migration `20261223091749_onboarding_foundations` dropped the foreign key from `billing_usage_periods` to `organizations`. A user on a `read_only` account can now delete an excess Organization without erasing the send-cap counter tied to their billing account.
+
+Onboarding lifecycle emails (Welcome, Stalled Setup, Trial Ending) ship with RFC 8058 one-click unsubscribe, user-controlled preferences (`GET` and `PUT /account/onboarding-emails`), and an optional `OPERATOR_POSTAL_ADDRESS` footer variable. Hosted `/sign-up` adds social auth, explicit trial terms, legal links, and automatic sign-in after email verification. Hosted activation telemetry emits opaque, non-PII `user_id` and `billing_account_id` events strictly when `MAILQUILT_HOSTED=true`, with zero effect on self-hosted installs.
+
+In `v0.7.0`, `feedbackTracked` and Sample-first gating on Mailgun, Postmark, and SendGrid align directly with `webhookConfigured` ([ADR 0030](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0030-smtp-delivery-feedback-and-metrics.md)).
+
+Full Cloud plan limits and trial rules live on [/pricing](/pricing). Every added endpoint is additive; the only behavior change is that `deleteOrganization` no longer rejects `read_only` billing accounts.

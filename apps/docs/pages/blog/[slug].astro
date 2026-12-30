@@ -7,7 +7,9 @@ import Postmark from "../../src/components/postmark.astro";
 import {
   formatPostmarkDate,
   parseBlogFrontmatter,
+  selectRelatedBlogPosts,
   slugFromBlogPath,
+  sortBlogPosts,
   stampPalette,
 } from "../../src/blog/posts.ts";
 import type {
@@ -38,27 +40,28 @@ export const getStaticPaths = () => {
     { eager: true }
   );
 
-  const allPosts: StaticPostItem[] = Object.entries(modules)
-    .map(([filePath, mod]) => {
-      const slug = slugFromBlogPath(filePath);
-      const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
+  const allPosts: StaticPostItem[] = sortBlogPosts(
+    Object.entries(modules)
+      .map(([filePath, mod]) => {
+        const slug = slugFromBlogPath(filePath);
+        const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
 
-      return {
-        Content: mod.default,
-        frontmatter,
-        headings: mod.getHeadings?.() ?? [],
-        href: `/blog/${slug}`,
-        slug,
-      };
-    })
-    .filter((post) => !post.frontmatter.draft)
-    .toSorted((a, b) => b.frontmatter.date.localeCompare(a.frontmatter.date));
+        return {
+          Content: mod.default,
+          frontmatter,
+          headings: mod.getHeadings?.() ?? [],
+          href: `/blog/${slug}`,
+          slug,
+        };
+      })
+      .filter((post) => !post.frontmatter.draft)
+  );
 
   return allPosts.map((post) => ({
     params: { slug: post.slug },
     props: {
       post,
-      related: allPosts.filter((other) => other.slug !== post.slug).slice(0, 3),
+      related: selectRelatedBlogPosts(allPosts, post.slug, 3),
     },
   }));
 }
