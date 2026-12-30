@@ -157,25 +157,77 @@ const acceptTransferErrorMessage = (error: Error) =>
     },
   });
 
-const TransferExpiredView = () => (
-  <AuthLayout>
-    <div className="flex flex-col items-start">
-      <div className="mb-5">
-        <SlotArt size={48} />
+const TransferExpiredView = ({
+  onUseDifferentAccount,
+  signedInEmail,
+  signOutFailed = false,
+  signingOut = false,
+}: {
+  readonly onUseDifferentAccount?: (() => void) | undefined;
+  readonly signedInEmail?: string | undefined;
+  readonly signOutFailed?: boolean | undefined;
+  readonly signingOut?: boolean | undefined;
+}) => {
+  const canSwitchAccount =
+    signedInEmail !== undefined && onUseDifferentAccount !== undefined;
+
+  const description = canSwitchAccount
+    ? "This transfer link has expired, was cancelled, has already been accepted, or was sent to a different account."
+    : "This transfer link has expired, was cancelled by the current owner, or has already been accepted. Ask the organization owner to send a new transfer request.";
+
+  return (
+    <AuthLayout>
+      <div className="flex flex-col items-start">
+        <div className="mb-5">
+          <SlotArt size={48} />
+        </div>
+        <AuthHeading description={description}>
+          Transfer link expired or cancelled
+        </AuthHeading>
+        {canSwitchAccount ? (
+          <p className="mb-4 text-sm text-kumo-subtle">
+            Signed in as{" "}
+            <span className="font-medium wrap-anywhere text-kumo-strong">
+              {signedInEmail}
+            </span>
+          </p>
+        ) : null}
+        {canSwitchAccount && signOutFailed ? (
+          <div className="mb-4 w-full">
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title="Couldn’t sign out. Check your connection, then try again."
+              variant="error"
+            />
+          </div>
+        ) : null}
+        <div className="flex w-full flex-col gap-2.5">
+          <LinkButton
+            className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
+            href="/"
+            onClick={clearPendingTransferToken}
+            variant="primary"
+          >
+            Go to Mailquilt
+          </LinkButton>
+          {canSwitchAccount ? (
+            <BusyButton
+              busy={signingOut}
+              busyLabel="Signing out…"
+              className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
+              onClick={onUseDifferentAccount}
+              type="button"
+              variant="secondary"
+            >
+              Use a different account
+            </BusyButton>
+          ) : null}
+        </div>
       </div>
-      <AuthHeading description="This transfer link has expired, was cancelled by the current owner, or has already been accepted. Ask the organization owner to send a new transfer request.">
-        Transfer link expired or cancelled
-      </AuthHeading>
-      <LinkButton
-        className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
-        href="/"
-        variant="primary"
-      >
-        Go to Mailquilt
-      </LinkButton>
-    </div>
-  </AuthLayout>
-);
+    </AuthLayout>
+  );
+};
 
 const MissingTransferTokenView = ({
   signedIn,
@@ -208,13 +260,18 @@ const MissingTransferTokenView = ({
 };
 
 const SignedOutTransferRedirect = ({ token }: { readonly token: string }) => {
+  const navigate = useNavigate();
+
   useEffect(() => {
     savePendingTransferToken(token);
-  }, [token]);
+    void navigate({
+      replace: true,
+      search: { next: "/transfers/accept" },
+      to: "/sign-in",
+    });
+  }, [navigate, token]);
 
-  return (
-    <Redirect replace search={{ next: "/transfers/accept" }} to="/sign-in" />
-  );
+  return null;
 };
 
 const resolveAcceptErrorText = (
@@ -431,16 +488,22 @@ export const AcceptTransferPage = ({
   const preview = useOrganizationTransferPreview(effectiveToken, isSignedIn);
   const accept = useAcceptOrganizationTransfer();
 
-  const previewNotFound =
+  const previewTransferNotFound =
     failedWithoutRealData(preview) &&
-    (isApiErrorTag(preview.error, "OrganizationTransferNotFound") ||
-      isApiErrorTag(preview.error, "BillingNotConfigured"));
+    isApiErrorTag(preview.error, "OrganizationTransferNotFound");
+
+  const previewBillingNotConfigured =
+    failedWithoutRealData(preview) &&
+    isApiErrorTag(preview.error, "BillingNotConfigured");
+
+  const previewNotFound =
+    previewTransferNotFound || previewBillingNotConfigured;
 
   useEffect(() => {
-    if (previewNotFound) {
+    if (previewBillingNotConfigured) {
       clearPendingTransferToken();
     }
-  }, [previewNotFound]);
+  }, [previewBillingNotConfigured]);
 
   const signOut = useMutation({
     mutationFn: async () => {
@@ -497,9 +560,41 @@ export const AcceptTransferPage = ({
     return <PageLoading />;
   }
 
+  const currentUser = session.data.user;
+
+  const actionLocked =
+    accept.isPending ||
+    accept.isSuccess ||
+    signOut.isPending ||
+    signOut.isSuccess;
+
+  const handleUseDifferentAccount = () => {
+    if (actionLocked) {
+      return;
+    }
+
+    if (accept.isError) {
+      accept.reset();
+    }
+
+    savePendingTransferToken(effectiveToken);
+    signOut.mutate();
+  };
+
   if (failedWithoutRealData(preview) || preview.data === undefined) {
     if (previewNotFound) {
-      return <TransferExpiredView />;
+      return (
+        <TransferExpiredView
+          onUseDifferentAccount={
+            previewTransferNotFound ? handleUseDifferentAccount : undefined
+          }
+          signedInEmail={
+            previewTransferNotFound ? currentUser.email : undefined
+          }
+          signOutFailed={signOut.isError}
+          signingOut={signOut.isPending}
+        />
+      );
     }
 
     return (
@@ -515,13 +610,6 @@ export const AcceptTransferPage = ({
   }
 
   const transfer = preview.data;
-  const currentUser = session.data.user;
-
-  const actionLocked =
-    accept.isPending ||
-    accept.isSuccess ||
-    signOut.isPending ||
-    signOut.isSuccess;
 
   const handleAccept = () => {
     if (actionLocked || transfer.blockedReason !== null) {
@@ -555,6 +643,9 @@ export const AcceptTransferPage = ({
           queryClient.invalidateQueries({
             queryKey: organizationsQueryKey(currentUser.id),
           }),
+          queryClient.invalidateQueries({
+            queryKey: ["organizations", transferred.id],
+          }),
           invalidateAllBillingQueries(queryClient),
         ]);
         toasts.add({
@@ -563,19 +654,6 @@ export const AcceptTransferPage = ({
         void navigate({ to: "/" });
       },
     });
-  };
-
-  const handleUseDifferentAccount = () => {
-    if (actionLocked) {
-      return;
-    }
-
-    if (accept.isError) {
-      accept.reset();
-    }
-
-    savePendingTransferToken(effectiveToken);
-    signOut.mutate();
   };
 
   return (

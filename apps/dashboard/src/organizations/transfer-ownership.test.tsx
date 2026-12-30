@@ -239,7 +239,7 @@ describe("Transfer ownership in Organization Settings", () => {
     });
 
     fireEvent.click(
-      within(section).getByRole("button", { name: "Transfer ownership" })
+      await within(section).findByRole("button", { name: "Transfer ownership" })
     );
 
     const dialog = await screen.findByRole("dialog", {
@@ -284,6 +284,43 @@ describe("Transfer ownership in Organization Settings", () => {
     );
 
     await screen.findByText("Cancelled ownership transfer");
+  });
+
+  it("shows a retryable load error instead of flashing Transfer ownership when pending lookup fails", async () => {
+    let shouldFail = true;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: BILLING_ACCOUNT,
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/ownership-transfer`, () =>
+        shouldFail
+          ? HttpResponse.json({ message: "Temporary failure" }, { status: 500 })
+          : HttpResponse.json(null)
+      )
+    );
+
+    renderWithOrganizations(<SettingsPageStandIn hosted />);
+
+    const section = await screen.findByRole("region", {
+      name: "Transfer ownership",
+    });
+
+    await within(section).findByText("Ownership transfer status didn’t load");
+    expect(
+      within(section).queryByRole("button", { name: "Transfer ownership" })
+    ).toBeNull();
+
+    shouldFail = false;
+    fireEvent.click(within(section).getByRole("button", { name: "Try again" }));
+
+    await within(section).findByRole("button", { name: "Transfer ownership" });
   });
 });
 
@@ -406,5 +443,61 @@ describe("Accept organization transfer page", () => {
       name: "Transfer link expired or cancelled",
     });
     expect(screen.getByRole("link", { name: "Go to Mailquilt" })).toBeDefined();
+  });
+
+  it("lets a signed-in user who hits OrganizationTransferNotFound switch accounts while preserving the pending token", async () => {
+    clearPendingTransferToken();
+    let signedIn = true;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        signedIn
+          ? HttpResponse.json({
+              session: { createdAt: "2026-12-30T10:00:00.000Z" },
+              user: {
+                email: "maya@harboragency.co",
+                id: "usr_maya",
+                instanceAdmin: false,
+                name: "Maya Lin",
+              },
+            })
+          : HttpResponse.json(null)
+      ),
+      http.post("*/api/auth/sign-out", () => {
+        signedIn = false;
+
+        return HttpResponse.json({ success: true });
+      }),
+      http.get("*/api/transfers/preview", () =>
+        HttpResponse.json(
+          { _tag: "OrganizationTransferNotFound" },
+          { status: 404 }
+        )
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderAcceptTransfer("1.wrong-account.sig");
+
+    await screen.findByText(
+      "This transfer link has expired, was cancelled, has already been accepted, or was sent to a different account."
+    );
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "Signed in as maya@harboragency.co"
+      )
+    ).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use a different account" })
+    );
+
+    await screen.findByText(
+      "Sign in landed: /sign-in?next=%2Ftransfers%2Faccept"
+    );
+    expect(readPendingTransferToken()).toBe("1.wrong-account.sig");
+    clearPendingTransferToken();
   });
 });

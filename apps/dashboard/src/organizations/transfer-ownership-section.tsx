@@ -15,6 +15,7 @@ import {
   matchApiError,
   recentSignInMessage,
 } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
@@ -25,6 +26,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import {
   BANNER_SINGLE_ACTION_CLASS,
   NoticeBanner,
@@ -375,7 +377,37 @@ export const TransferOwnershipSection = ({
     return null;
   }
 
-  const pendingTransfer = pendingQuery.data ?? null;
+  const sectionAbout = `Hand off ${organization.name} to another billing account owner. Contacts, domains, campaigns, and history move intact.`;
+
+  if (loadingFirstTime(pendingQuery)) {
+    return (
+      <SettingsSection about={sectionAbout} title="Transfer ownership">
+        <div className="flex justify-center py-6">
+          <output aria-label="Loading ownership transfer status">
+            <PatchLoader />
+          </output>
+        </div>
+      </SettingsSection>
+    );
+  }
+
+  if (failedWithoutRealData(pendingQuery) || pendingQuery.data === undefined) {
+    return (
+      <SettingsSection about={sectionAbout} title="Transfer ownership">
+        <div className="rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline">
+          <LoadFailed
+            onRetry={() => {
+              void pendingQuery.refetch();
+            }}
+            retrying={pendingQuery.isFetching}
+            title="Ownership transfer status didn’t load"
+          />
+        </div>
+      </SettingsSection>
+    );
+  }
+
+  const pendingTransfer = pendingQuery.data;
 
   const billingOwnerLabel =
     account !== null && account.name.trim().length > 0
@@ -389,10 +421,7 @@ export const TransferOwnershipSection = ({
 
   return (
     <>
-      <SettingsSection
-        about={`Hand off ${organization.name} to another billing account owner. Contacts, domains, campaigns, and history move intact.`}
-        title="Transfer ownership"
-      >
+      <SettingsSection about={sectionAbout} title="Transfer ownership">
         <div className="flex min-w-0 flex-col gap-4">
           {pendingTransfer === null ? (
             <div className="flex flex-col gap-4 rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline sm:flex-row sm:items-center sm:justify-between">

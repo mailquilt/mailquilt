@@ -32,7 +32,7 @@ import {
   resolveRecipientLocale,
   TrackingDomainCheck,
 } from "@repo/domain";
-import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -529,7 +529,10 @@ export const OrganizationTransfersLive = Layer.effect(
                   .select()
                   .from(billingAccounts)
                   .where(eq(billingAccounts.ownerUserId, targetUser.id))
-                  .orderBy(desc(billingAccounts.createdAt))
+                  .orderBy(
+                    asc(billingAccounts.createdAt),
+                    asc(billingAccounts.id)
+                  )
                   .limit(1)
                   .pipe(Effect.orDie);
 

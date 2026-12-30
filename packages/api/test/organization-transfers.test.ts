@@ -1,21 +1,25 @@
 import { assert, layer } from "@effect/vitest";
-import { SystemMailerOutbox } from "@repo/core/testing";
+import { QueueInbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   ContactEmail,
   DomainName,
   RECENT_SIGN_IN_WINDOW_MINUTES,
 } from "@repo/domain";
-import { DateTime, Duration, Effect } from "effect";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 
-import { inviteAndJoin, signUpVerified, uniqueEmail } from "./accounts.ts";
+import {
+  ageSessionsForEmail,
+  inviteAndJoin,
+  signUpVerified,
+  uniqueEmail,
+} from "./accounts.ts";
 import {
   CREEM_CONFIG,
   makeFakeCreemProvider,
   postCreemWebhook,
 } from "./creem-helpers.ts";
-import { makeTestApp } from "./harness.ts";
+import { makeTestApp, QueueWorker } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 const TRANSFER_TOKEN_URL = /\/transfers\/accept\?token=(?<token>[^\s&"']+)/u;
@@ -288,6 +292,45 @@ layer(
 
         assert.strictEqual(sendResult.status, "queued");
 
+        const queue = yield* QueueInbox;
+        const worker = yield* QueueWorker;
+
+        for (let round = 0; round < 10; round += 1) {
+          const messages = yield* queue.takeAll;
+
+          if (messages.length === 0) {
+            break;
+          }
+
+          for (const message of messages) {
+            yield* worker.deliver(message);
+          }
+        }
+
+        const postTransferBilling = yield* client.billing.get({ params });
+        assert.strictEqual(postTransferBilling.billingAccount?.id, clientBaId);
+        assert.strictEqual(postTransferBilling.usage?.sentCount, 1);
+
+        const usageRows = yield* sql<{
+          readonly billing_account_id: string;
+          readonly sent_count: number;
+        }>`
+          select billing_account_id, sent_count::int as sent_count
+          from billing_usage_periods
+          where organization_id = ${org.id}
+        `;
+
+        const clientUsage = usageRows
+          .filter((row) => row.billing_account_id === clientBaId)
+          .reduce((sum, row) => sum + row.sent_count, 0);
+
+        const agencyUsage = usageRows
+          .filter((row) => row.billing_account_id === agencyBaId)
+          .reduce((sum, row) => sum + row.sent_count, 0);
+
+        assert.strictEqual(clientUsage, 1);
+        assert.strictEqual(agencyUsage, 0);
+
         const events = yield* client.securityEvents.list({
           params,
           query: {},
@@ -413,8 +456,9 @@ layer(
         );
         assert.strictEqual(secondTransfer.initiatorStaysAsAdmin, false);
 
-        yield* TestClock.adjust(
-          Duration.minutes(RECENT_SIGN_IN_WINDOW_MINUTES + 1)
+        yield* ageSessionsForEmail(
+          agencyEmail,
+          RECENT_SIGN_IN_WINDOW_MINUTES + 1
         );
 
         const anotherOrg = yield* agency.organizations.create({
@@ -432,8 +476,6 @@ layer(
           .pipe(Effect.flip);
 
         assert.strictEqual(staleErr._tag, "RecentSignInRequired");
-        const now = yield* DateTime.now;
-        assert.isTrue(DateTime.isDateTime(now));
       })
   );
 });

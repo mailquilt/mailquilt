@@ -1772,18 +1772,31 @@ export const makeBillingAccountMethods = (deps: {
             const removed = yield* db
               .transaction(() =>
                 Effect.gen(function* purgeSingleOrganization() {
+                  // WARNING: lock billing_accounts before organizations to match OrganizationTransfersLive.accept and avoid AB-BA deadlocks (40P01).
+                  const [dueAccount] = yield* db
+                    .select({ id: billingAccounts.id })
+                    .from(billingAccounts)
+                    .where(
+                      and(
+                        eq(billingAccounts.id, billingAccountId),
+                        eq(billingAccounts.status, "read_only"),
+                        lte(billingAccounts.deleteAfter, nowDate)
+                      )
+                    )
+                    .for("update")
+                    .pipe(Effect.orDie);
+
+                  if (dueAccount === undefined) {
+                    return Option.none<readonly string[]>();
+                  }
+
                   const [stillDue] = yield* db
                     .select({ id: organizations.id })
                     .from(organizations)
-                    .innerJoin(
-                      billingAccounts,
-                      eq(billingAccounts.id, organizations.billingAccountId)
-                    )
                     .where(
                       and(
                         eq(organizations.id, organizationId),
-                        eq(billingAccounts.status, "read_only"),
-                        lte(billingAccounts.deleteAfter, nowDate)
+                        eq(organizations.billingAccountId, billingAccountId)
                       )
                     )
                     .for("update")
