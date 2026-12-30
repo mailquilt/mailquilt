@@ -764,29 +764,28 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
           "Template versioning, Liquid loops, Markdown, Brand Kit, Outbound Webhooks & RSS archive",
         ],
       },
+      {
+        heading: "Studio, A/B Testing & Stripe Sync",
+        items: [
+          "Writing-first visual Campaign Studio, simple sheet & draft autosave",
+          "Living Brand Kit guardrails, synced visual rows & BYO-key AI writing",
+          "Command Palette (Cmd/Ctrl+K) & 60-second create-first onboarding",
+          "Native 1-click Stripe billing sync & Campaign A/B tests (Verified Human CTR)",
+        ],
+      },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.10.0",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.11.0",
     id: "p2",
     number: "2",
     state: "done",
-    statusLabel: "Phase 2 & Waves 1–2 · Shipped (v0.2.0 – v0.10.0)",
+    statusLabel: "Phase 2, Waves 1–2 & Studio · Shipped (v0.2.0 – v0.11.0)",
     summary:
-      "Everything a switcher relies on is live in v0.10.0: migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Markdown/Brand Kit/Saved Blocks, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.10",
+      "Everything a switcher relies on is live in v0.11.0: writing-first Campaign Studio with autosave, Command Palette, living Brand Kit checks, BYO-key AI writing, Campaign A/B testing with Verified-Human-Click auto-winner, native 1-click Stripe billing sync, migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.11",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
     columns: [
-      {
-        heading: "Studio & SaaS UX · v0.11",
-        items: [
-          "Writing-first visual Campaign studio, simple sheet & draft autosave",
-          "Living Brand Kit guardrails, synced visual blocks & BYO-key AI",
-          "60-second create-first onboarding, Command Palette & quick drawers",
-          "Native 1-click Stripe/SaaS billing sync & lifecycle blueprints",
-          "Campaign A/B testing with Verified-Human-Click auto-winner",
-        ],
-      },
       {
         heading: "Agency & Privacy · v0.12 – v0.13",
         items: [
@@ -812,9 +811,9 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     id: "p2b",
     number: "2b",
     state: "next",
-    statusLabel: "Phase 2b · Building next (v0.11 – v1.0)",
+    statusLabel: "Phase 2b · Building next (v0.12 – v1.0)",
     summary:
-      "Waves 1 and 2 shipped through v0.10.0; remaining milestones lead into Cloud GA — v0.11 (Studio & SaaS UX), v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
+      "Waves 1, 2, and Studio UX shipped through v0.11.0; remaining milestones lead into Cloud GA — v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
     tabLabel: "Phase 2b · Next",
     title: "Studio UX, integrations, transactional parity & Agency readiness",
   },
@@ -941,15 +940,25 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
     title: "v0.1 to v0.10",
   },
   {
-    issued: false,
+    issued: true,
     stamps: [
-      { badge: "NEXT", issued: false, name: "Writing studio" },
-      { badge: "NEXT", issued: false, name: "Command palette" },
-      { badge: "NEXT", issued: false, name: "AI writing" },
-      { badge: "NEXT", issued: false, name: "Campaign A/B tests" },
-      { badge: "NEXT", issued: false, name: "Billing webhooks & Stripe sync" },
+      { badge: "ISSUED", color: "red", issued: true, name: "Writing studio" },
+      { badge: "ISSUED", color: "ink", issued: true, name: "Command palette" },
+      { badge: "ISSUED", color: "ochre", issued: true, name: "AI writing" },
+      {
+        badge: "ISSUED",
+        color: "blue",
+        issued: true,
+        name: "Campaign A/B tests",
+      },
+      {
+        badge: "ISSUED",
+        color: "paper",
+        issued: true,
+        name: "Native Stripe sync",
+      },
     ],
-    statusLabel: "NEXT",
+    statusLabel: "ISSUED",
     subtitle: "Writing studio",
     summary:
       "Writing-first campaign studio with autosave, command palette, bring-your-own-key AI writing, campaign A/B testing and native Stripe sync.",
@@ -958,13 +967,13 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
   {
     issued: false,
     stamps: [
-      { badge: "PLANNED", issued: false, name: "SES tenant per client" },
-      { badge: "PLANNED", issued: false, name: "All-client health screen" },
-      { badge: "PLANNED", issued: false, name: "Client sign-off links" },
-      { badge: "PLANNED", issued: false, name: "Reuse across clients" },
-      { badge: "PLANNED", issued: false, name: "Language variants" },
+      { badge: "NEXT", issued: false, name: "SES tenant per client" },
+      { badge: "NEXT", issued: false, name: "All-client health screen" },
+      { badge: "NEXT", issued: false, name: "Client sign-off links" },
+      { badge: "NEXT", issued: false, name: "Reuse across clients" },
+      { badge: "NEXT", issued: false, name: "Language variants" },
     ],
-    statusLabel: "PLANNED",
+    statusLabel: "NEXT",
     subtitle: "Agencies",
     summary:
       "AWS SES tenant isolation, unified multi-client health screen, zero-seat client sign-off links, cross-client templates and language variants.",

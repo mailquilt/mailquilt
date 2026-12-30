@@ -444,7 +444,7 @@ describe("GEO and machine-readable markdown parity", () => {
 
     const publicShipped = [
       findSectionByPrefix(publicSections, "Phase 1 · Shipped"),
-      findSectionByPrefix(publicSections, "Phase 2 & Waves 1–2 · Shipped"),
+      findSectionByPrefix(publicSections, "Phase 2 & Waves 1–2"),
     ].join("\n");
 
     const publicBuildingNext = findSectionByPrefix(
@@ -467,7 +467,7 @@ describe("GEO and machine-readable markdown parity", () => {
     const [, rootP2bAfterShippedHeader = ""] = rootP2b.split("### Shipped in");
 
     const [rootP2bShipped = "", rootP2bPlanned = ""] =
-      rootP2bAfterShippedHeader.split("### Studio & SaaS UX");
+      rootP2bAfterShippedHeader.split("### Wave 3");
 
     const rootShipped = [rootP1, rootP2, rootP2bShipped].join("\n");
     const rootP3 = findSectionByPrefix(rootSections, "P3:");
@@ -485,9 +485,6 @@ describe("GEO and machine-readable markdown parity", () => {
       "/mcp",
       "@mailquilt/sdk",
       "SMTP relay",
-    ];
-
-    const studioPlannedCapabilities = [
       "Campaign Studio",
       "Command Palette",
       "Stripe",
@@ -509,7 +506,6 @@ describe("GEO and machine-readable markdown parity", () => {
     const phase4PlannedCapabilities = ["SAML 2.0", "SCIM", "offline signed"];
 
     const allPlannedExclusiveCapabilities = [
-      ...studioPlannedCapabilities,
       ...wave3PlannedCapabilities,
       ...phase3PlannedCapabilities,
       ...phase4PlannedCapabilities,
@@ -538,9 +534,6 @@ describe("GEO and machine-readable markdown parity", () => {
       missingPublicShipped: shippedCapabilities.filter(
         (token) => !includesIgnoreCase(publicShipped, token)
       ),
-      missingPublicStudio: studioPlannedCapabilities.filter(
-        (token) => !includesIgnoreCase(publicBuildingNext, token)
-      ),
       missingPublicWave3: wave3PlannedCapabilities.filter(
         (token) => !includesIgnoreCase(publicBuildingNext, token)
       ),
@@ -553,10 +546,9 @@ describe("GEO and machine-readable markdown parity", () => {
       missingRootShipped: shippedCapabilities.filter(
         (token) => !includesIgnoreCase(rootShipped, token)
       ),
-      missingRootStudioAndWave3: [
-        ...studioPlannedCapabilities,
-        ...wave3PlannedCapabilities,
-      ].filter((token) => !includesIgnoreCase(rootP2bPlanned, token)),
+      missingRootWave3: wave3PlannedCapabilities.filter(
+        (token) => !includesIgnoreCase(rootP2bPlanned, token)
+      ),
       phaseStates: ROADMAP_PHASES.map((phase) => ({
         id: phase.id,
         state: phase.state,
@@ -568,12 +560,11 @@ describe("GEO and machine-readable markdown parity", () => {
       missingPublicPhase3: [],
       missingPublicPhase4: [],
       missingPublicShipped: [],
-      missingPublicStudio: [],
       missingPublicWave3: [],
       missingRootPhase3: [],
       missingRootPhase4: [],
       missingRootShipped: [],
-      missingRootStudioAndWave3: [],
+      missingRootWave3: [],
       phaseStates: [
         { id: "p1", state: "done" },
         { id: "p2", state: "done" },

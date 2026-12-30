@@ -67,13 +67,14 @@ const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
 ]);
 
 const SOFTWARE_FEATURES = [
-  "Visual, Markdown, MJML and HTML campaign templates",
-  "Visual event-driven automations with exit goals and A/B split steps",
+  "Writing-first campaign studio with autosave, living Brand Kit checks and optional BYO-key AI writing",
+  "Campaign A/B testing with automatic winners picked by verified human clicks",
+  "Visual event-driven automations with exit goals, A/B splits and native 1-click Stripe billing sync",
   "Transactional email API, TypeScript SDK and SMTP submission relay",
   "Six native sending providers (Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, SMTP)",
   "Live DKIM and DMARC send gate, sample-first sends and automatic bounce/complaint pause",
   "Verified human click filtering and per-inbox deliverability reports",
-  "Remote OAuth 2.1 MCP server with human approval gates and CLI",
+  "Remote OAuth 2.1 MCP server with human approval gates, Command Palette and CLI",
   "Isolated multi-client agency workspaces and free AGPL-3.0 self-hosting on Docker",
 ] as const;
 
@@ -236,7 +237,7 @@ export const buildMarketingJsonLd = (
       operatingSystem: "Web, Docker",
       publisher: { "@id": organizationId },
       sameAs: [GITHUB_REPO_URL],
-      softwareVersion: "0.10.0",
+      softwareVersion: "0.11.0",
       url: rootUrl,
     });
   }
