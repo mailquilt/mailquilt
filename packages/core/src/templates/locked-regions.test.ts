@@ -2,16 +2,22 @@ import { assert, describe, it } from "@effect/vitest";
 import { effectiveLock, headingText, richText } from "@mailquilt/core";
 import { CONTENT_PROP_KEYS } from "@mailquilt/core/internal";
 import {
+  AbVariantIdSchema,
   Campaign,
   CampaignHtml,
   CampaignIdSchema,
+  ContentBlock,
+  ContentBlockIdSchema,
   effectiveLockConfig,
   LOCK_CONTENT_PROP_KEYS,
+  LockedRegionModificationNotAllowed,
   OrganizationIdSchema,
+  SyncContentBlockResult,
   Template,
   TemplateIdSchema,
   TemplateVersion,
   TemplateVersionIdSchema,
+  validateLockedRegions,
 } from "@repo/domain";
 import type { TemplateDocumentValue } from "@repo/domain";
 import { DateTime, Effect, Layer } from "effect";
@@ -21,11 +27,15 @@ import { DeploymentMode } from "../instance/instance-config.ts";
 import { CurrentMembership } from "../organizations/current-membership.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { ContentBlocks, syncVisualContentBlock } from "./content-blocks.ts";
+import type { NormalizedSyncVisualRowInput } from "./content-blocks.ts";
+import { applyAndRenderSyncedVisualRow } from "./synced-row.ts";
 import {
   rollbackTemplateVersion,
   Templates,
   updateTemplate,
 } from "./templates.ts";
+import type { NormalizedTemplateInput } from "./templates.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const TPL_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
@@ -483,6 +493,554 @@ describe("locked brand region enforcement in @repo/core", () => {
         );
 
         assert.strictEqual(adminUpdate.revision, 2);
+      })
+  );
+
+  it.effect(
+    "re-renders template html and text server-side on locked visual docs and pins expectedRevision for non-admins",
+    () =>
+      Effect.gen(function* testTemplateServerRenderAndRevision() {
+        const storedDoc = makeVisualDoc({ headerLocked: true });
+
+        const allowedDoc = makeVisualDoc({
+          bodyText: "Member updated unlocked body",
+          headerLocked: true,
+        });
+
+        let savedInput: NormalizedTemplateInput | null = null;
+        let savedExpectedRevision: number | undefined;
+        let rollbackExpectedRevision: number | undefined;
+
+        const templatesLayer = Layer.mock(Templates, {
+          get: () => Effect.succeed(makeStoredTemplate(storedDoc)),
+          getVersion: () =>
+            Effect.succeed(
+              new TemplateVersion({
+                createdAt: NOW,
+                document: storedDoc,
+                format: "visual",
+                html: CampaignHtml.make("<p>Version</p>"),
+                id: VER_ID,
+                markdown: null,
+                mjml: null,
+                note: null,
+                requiredVariables: [],
+                subject: "Hello",
+                templateId: TPL_ID,
+                text: "Version",
+                versionNumber: 1,
+              })
+            ),
+          rollback: (_id, _ver, options) => {
+            rollbackExpectedRevision = options.expectedRevision;
+
+            return Effect.succeed(makeStoredTemplate(storedDoc));
+          },
+          update: (_id, input, expectedRevision) => {
+            savedInput = input;
+            savedExpectedRevision = expectedRevision;
+
+            return Effect.succeed(
+              new Template({
+                ...makeStoredTemplate(input.document ?? storedDoc),
+                html: CampaignHtml.make(input.html),
+                revision: 3,
+                text: input.text,
+              })
+            );
+          },
+        });
+
+        const baseLayer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          templatesLayer
+        );
+
+        const updated = yield* updateTemplate(TPL_ID, {
+          document: allowedDoc,
+          format: "visual",
+          html: CampaignHtml.make("<p>TAMPERED CLIENT HTML</p>"),
+          name: "Brand Newsletter",
+          text: "TAMPERED CLIENT TEXT",
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              baseLayer,
+              Layer.succeed(CurrentMembership, {
+                actor: "member",
+                role: "member",
+              })
+            )
+          )
+        );
+
+        assert.isNotNull(savedInput);
+        assert.isFalse(updated.html.includes("TAMPERED CLIENT HTML"));
+        assert.isTrue(updated.html.includes("FERNHILL"));
+        assert.isTrue(updated.html.includes("Member updated unlocked body"));
+        assert.isFalse(updated.text.includes("TAMPERED CLIENT TEXT"));
+        assert.isTrue(updated.text.includes("FERNHILL"));
+        assert.strictEqual(savedExpectedRevision, 2);
+
+        yield* rollbackTemplateVersion(TPL_ID, VER_ID, {}).pipe(
+          Effect.provide(
+            Layer.merge(
+              baseLayer,
+              Layer.succeed(CurrentMembership, {
+                actor: "api",
+                role: "member",
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(rollbackExpectedRevision, 2);
+      })
+  );
+
+  it.effect(
+    "re-renders campaign main and A/B content variant html server-side, blocks A/B lock injection, and pins expectedRevision",
+    () =>
+      Effect.gen(function* testCampaignServerRenderAndAbLocks() {
+        const storedDocA = makeVisualDoc({ headerLocked: true });
+
+        const storedDocB = makeVisualDoc({
+          bodyText: "Variant B body",
+          headerLocked: true,
+          headerTitle: "BRAND B",
+        });
+
+        const unlockedDoc = makeVisualDoc({ headerLocked: false });
+        const varA = AbVariantIdSchema.make("A");
+        const varB = AbVariantIdSchema.make("B");
+
+        let lastSavedHtml: string | undefined;
+        let lastSavedVariantBHtml: string | null | undefined;
+        let lastExpectedRevision: number | undefined;
+
+        const makeCampaign = (options: {
+          readonly abTest: Campaign["abTest"];
+          readonly document: TemplateDocumentValue | null;
+        }) =>
+          new Campaign({
+            abState: null,
+            abTest: options.abTest,
+            archivedAt: null,
+            archiveSlug: null,
+            createdAt: NOW,
+            document: options.document,
+            excludedListIds: [],
+            excludedSegmentIds: [],
+            format: options.document === null ? "html" : "visual",
+            from: { email: "news@fernhill.example", name: "Fernhill" },
+            html: CampaignHtml.make("<p>Stored</p>"),
+            id: CMP_ID,
+            listIds: [],
+            markdown: null,
+            pauseDetail: null,
+            pauseReason: null,
+            preheader: null,
+            providerConnectionId: null,
+            publishedToArchive: false,
+            recipients: { failed: 0, sent: 0, total: 0 },
+            replyTo: null,
+            revision: 4,
+            sampleEvaluateAt: null,
+            sampleEvaluatedAt: null,
+            sampleFirst: false,
+            sampleSize: null,
+            schedule: null,
+            segmentIds: [],
+            sendingStartedAt: null,
+            sentAt: null,
+            status: "draft",
+            subject: "Spring drop",
+            trackClicks: false,
+            trackOpens: false,
+            utmConfig: null,
+            warmupCurrentDayLimit: null,
+            warmupDay: null,
+            warmupDaySentCount: 0,
+            warmupNextSliceAt: null,
+            warmupRamp: null,
+          });
+
+        const makeLayerFor = (stored: Campaign) =>
+          Layer.mergeAll(
+            Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+            Layer.succeed(DeploymentMode, { hosted: false }),
+            Layer.mock(Organizations, {}),
+            Layer.succeed(CurrentMembership, {
+              actor: "member",
+              role: "member",
+            }),
+            Layer.mock(Campaigns, {
+              get: () => Effect.succeed(stored),
+              update: (_id, draft, expectedRevision) => {
+                lastSavedHtml = draft.html;
+
+                lastSavedVariantBHtml =
+                  draft.abTest?.axis === "content"
+                    ? draft.abTest.variants.find((v) => v.id === varB)?.html
+                    : undefined;
+
+                lastExpectedRevision = expectedRevision;
+
+                return Effect.succeed(
+                  new Campaign({
+                    ...stored,
+                    html: CampaignHtml.make(draft.html ?? "<p>ok</p>"),
+                    revision: stored.revision + 1,
+                  })
+                );
+              },
+            })
+          );
+
+        const abCampaign = makeCampaign({
+          abTest: {
+            axis: "content",
+            evaluationWindowHours: 4,
+            samplePercent: 20,
+            variants: [
+              {
+                document: storedDocA,
+                format: "visual",
+                html: CampaignHtml.make("<p>A</p>"),
+                id: varA,
+                markdown: null,
+                preheader: null,
+                subject: "Subject A",
+              },
+              {
+                document: storedDocB,
+                format: "visual",
+                html: CampaignHtml.make("<p>B</p>"),
+                id: varB,
+                markdown: null,
+                preheader: null,
+                subject: "Subject B",
+              },
+            ],
+            winningMetric: "verified_human_ctr",
+          },
+          document: storedDocA,
+        });
+
+        yield* updateCampaign(CMP_ID, {
+          abTest: {
+            axis: "content",
+            variants: [
+              {
+                document: makeVisualDoc({
+                  bodyText: "Updated A body",
+                  headerLocked: true,
+                }),
+                format: "visual",
+                html: CampaignHtml.make("<p>TAMPERED A HTML</p>"),
+                id: varA,
+                subject: "Subject A",
+              },
+              {
+                document: makeVisualDoc({
+                  bodyText: "Updated B body",
+                  headerLocked: true,
+                  headerTitle: "BRAND B",
+                }),
+                format: "visual",
+                html: CampaignHtml.make("<p>TAMPERED B HTML</p>"),
+                id: varB,
+                subject: "Subject B",
+              },
+            ],
+          },
+          document: storedDocA,
+          format: "visual",
+          html: CampaignHtml.make("<p>TAMPERED TOP HTML</p>"),
+          providerConnectionId: null,
+          subject: "Subject A",
+        }).pipe(Effect.provide(makeLayerFor(abCampaign)));
+
+        assert.strictEqual(lastExpectedRevision, 4);
+        assert.isFalse((lastSavedHtml ?? "").includes("TAMPERED"));
+        assert.isTrue((lastSavedHtml ?? "").includes("FERNHILL"));
+        assert.isTrue((lastSavedHtml ?? "").includes("Updated A body"));
+        assert.isFalse((lastSavedVariantBHtml ?? "").includes("TAMPERED"));
+        assert.isTrue((lastSavedVariantBHtml ?? "").includes("BRAND B"));
+        assert.isTrue((lastSavedVariantBHtml ?? "").includes("Updated B body"));
+
+        const noAbCampaign = makeCampaign({
+          abTest: null,
+          document: unlockedDoc,
+        });
+
+        const injectedOnNewContentAb = yield* updateCampaign(CMP_ID, {
+          abTest: {
+            axis: "content",
+            variants: [
+              {
+                document: unlockedDoc,
+                format: "visual",
+                html: CampaignHtml.make("<p>A</p>"),
+                id: varA,
+                subject: "Subject A",
+              },
+              {
+                document: storedDocB,
+                format: "visual",
+                html: CampaignHtml.make("<p>B</p>"),
+                id: varB,
+                subject: "Subject B",
+              },
+            ],
+          },
+          document: unlockedDoc,
+          format: "visual",
+          html: CampaignHtml.make("<p>A</p>"),
+          providerConnectionId: null,
+          subject: "Subject A",
+        }).pipe(Effect.provide(makeLayerFor(noAbCampaign)), Effect.flip);
+
+        assert.strictEqual(
+          injectedOnNewContentAb._tag,
+          "LockedRegionModificationNotAllowed"
+        );
+
+        const htmlVariantBCampaign = makeCampaign({
+          abTest: {
+            axis: "content",
+            evaluationWindowHours: 4,
+            samplePercent: 20,
+            variants: [
+              {
+                document: unlockedDoc,
+                format: "visual",
+                html: CampaignHtml.make("<p>A</p>"),
+                id: varA,
+                markdown: null,
+                preheader: null,
+                subject: "Subject A",
+              },
+              {
+                document: null,
+                format: "html",
+                html: CampaignHtml.make("<p>B</p>"),
+                id: varB,
+                markdown: null,
+                preheader: null,
+                subject: "Subject B",
+              },
+            ],
+            winningMetric: "verified_human_ctr",
+          },
+          document: unlockedDoc,
+        });
+
+        const injectedOnNullVariantDoc = yield* updateCampaign(CMP_ID, {
+          abTest: {
+            axis: "content",
+            variants: [
+              {
+                document: unlockedDoc,
+                format: "visual",
+                html: CampaignHtml.make("<p>A</p>"),
+                id: varA,
+                subject: "Subject A",
+              },
+              {
+                document: storedDocB,
+                format: "visual",
+                html: CampaignHtml.make("<p>B</p>"),
+                id: varB,
+                subject: "Subject B",
+              },
+            ],
+          },
+          document: unlockedDoc,
+          format: "visual",
+          html: CampaignHtml.make("<p>A</p>"),
+          providerConnectionId: null,
+          subject: "Subject A",
+        }).pipe(
+          Effect.provide(makeLayerFor(htmlVariantBCampaign)),
+          Effect.flip
+        );
+
+        assert.strictEqual(
+          injectedOnNullVariantDoc._tag,
+          "LockedRegionModificationNotAllowed"
+        );
+      })
+  );
+
+  it.effect(
+    "threads canBypassLocks into syncVisualContentBlock and rejects synced overwrites of locked rows",
+    () =>
+      Effect.gen(function* testSyncVisualContentBlockLocks() {
+        const blockId = ContentBlockIdSchema.make(
+          "blk_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const lockedDoc = makeVisualDoc({ headerLocked: true });
+        const [firstRow] = lockedDoc.rows;
+        assert.isDefined(firstRow);
+
+        const lockedSyncedDoc: TemplateDocumentValue = {
+          ...lockedDoc,
+          rows: [
+            {
+              ...firstRow,
+              props: {
+                ...firstRow.props,
+                syncedRowId: blockId,
+                syncedRowName: "Brand header",
+              },
+            },
+            lockedDoc.rows[1],
+          ],
+        };
+
+        const receivedBypassFlags: boolean[] = [];
+
+        const syncedRowPayload = {
+          columns: [
+            {
+              blocks: [
+                {
+                  id: "blk_header_new",
+                  props: {
+                    align: "left",
+                    color: "#ffffff",
+                    content: headingText("HIJACKED HEADER"),
+                    fontSize: 18,
+                    level: 2,
+                  },
+                  type: "heading",
+                },
+              ],
+              id: "col_header_new",
+              props: {},
+              width: 100,
+            },
+          ],
+          id: "row_header_new",
+          props: {
+            backgroundColor: "#111113",
+            syncedRowId: blockId,
+            syncedRowName: "Brand header",
+          },
+        };
+
+        const blocksLayer = Layer.mock(ContentBlocks, {
+          syncVisualRow: (_id, input: NormalizedSyncVisualRowInput) => {
+            receivedBypassFlags.push(input.canBypassLocks === true);
+
+            return Effect.gen(function* simulateSyncLockCheck() {
+              const rendered = yield* applyAndRenderSyncedVisualRow(
+                lockedSyncedDoc,
+                blockId,
+                input.row,
+                { includeText: true }
+              );
+
+              if (input.canBypassLocks !== true) {
+                const check = validateLockedRegions(
+                  lockedSyncedDoc,
+                  rendered.document
+                );
+
+                if (!check.ok) {
+                  return yield* new LockedRegionModificationNotAllowed({
+                    detail: check.detail,
+                    lockedRows: [...check.lockedRows],
+                  });
+                }
+              }
+
+              return new SyncContentBlockResult({
+                block: new ContentBlock({
+                  category: "header",
+                  content: JSON.stringify(input.row),
+                  createdAt: NOW,
+                  format: "visual",
+                  id: blockId,
+                  kind: "visual_row",
+                  name: "Brand header",
+                  row: syncedRowPayload,
+                  rowDocumentVersion: 7,
+                  updatedAt: NOW,
+                  version: 2,
+                }),
+                updatedCampaigns: [],
+                updatedTemplates: [{ id: TPL_ID, revision: 3 }],
+              });
+            });
+          },
+        });
+
+        const baseLayer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          blocksLayer
+        );
+
+        const memberSyncError = yield* syncVisualContentBlock(blockId, {
+          row: syncedRowPayload,
+          rowDocumentVersion: 7,
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              baseLayer,
+              Layer.succeed(CurrentMembership, {
+                actor: "member",
+                role: "member",
+              })
+            )
+          ),
+          Effect.flip
+        );
+
+        assert.strictEqual(
+          memberSyncError._tag,
+          "LockedRegionModificationNotAllowed"
+        );
+
+        const apiKeySyncError = yield* syncVisualContentBlock(blockId, {
+          row: syncedRowPayload,
+          rowDocumentVersion: 7,
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              baseLayer,
+              Layer.succeed(CurrentMembership, {
+                actor: "api",
+                role: "member",
+              })
+            )
+          ),
+          Effect.flip
+        );
+
+        assert.strictEqual(
+          apiKeySyncError._tag,
+          "LockedRegionModificationNotAllowed"
+        );
+
+        yield* syncVisualContentBlock(blockId, {
+          row: syncedRowPayload,
+          rowDocumentVersion: 7,
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              baseLayer,
+              Layer.succeed(CurrentMembership, {
+                actor: "member",
+                role: "admin",
+              })
+            )
+          )
+        );
+
+        assert.deepStrictEqual(receivedBypassFlags, [false, false, true]);
       })
   );
 });

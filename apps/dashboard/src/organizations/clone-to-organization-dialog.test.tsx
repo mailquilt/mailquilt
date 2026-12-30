@@ -228,6 +228,45 @@ describe(CloneToOrganizationDialog, () => {
     ).toBeTruthy();
   });
 
+  it("marks destination Different account without downgrading role after a hosted CrossOrganizationCloneNotAllowed 403", async () => {
+    server.use(
+      http.post(
+        `*/api/organizations/${ACME.id}/templates/${TEMPLATE_ID}/clone`,
+        () =>
+          HttpResponse.json(
+            {
+              _tag: "CrossOrganizationCloneNotAllowed",
+              detail:
+                "Cross-organization cloning is only allowed between organizations in the same billing account.",
+              reason: "different_billing_account",
+            },
+            { status: 403 }
+          )
+      )
+    );
+
+    renderDialog(TEMPLATE_ITEM, [ACME, BOLT]);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Clone to another organization",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clone template" })
+    );
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toMatch(/same billing account/u);
+    expect(within(dialog).getByText("Different account")).toBeTruthy();
+    expect(within(dialog).queryByText("Admin required")).toBeNull();
+    expect(within(dialog).getByText("Owner")).toBeTruthy();
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Clone template" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
+  });
+
   it("renders both Needs attention and Matched automatically sections for cloned automations", async () => {
     server.use(
       http.post(

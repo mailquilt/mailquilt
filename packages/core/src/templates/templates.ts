@@ -21,6 +21,7 @@ import type {
 import {
   campaignHtmlBytes,
   CampaignSubject,
+  countLockedRegions,
   importTemplateSource,
   InvalidTemplateContent,
   LockedRegionModificationNotAllowed,
@@ -47,6 +48,7 @@ import { currentOrganizationId } from "../organizations/current-organization.ts"
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
+import { renderVisualDocument } from "./synced-row.ts";
 
 /** Which page of Templates to list (ADR 0008). */
 export interface TemplateFilter {
@@ -397,9 +399,10 @@ export const updateTemplate = (
   draft: typeof TemplateUpdateDraft.Type
 ) =>
   Effect.gen(function* updateOrganizationTemplate() {
-    const input = yield* normalizeTemplateDraft(draft);
+    let input = yield* normalizeTemplateDraft(draft);
     const templates = yield* Templates;
     const canBypass = yield* canBypassContentLocks;
+    let effectiveExpectedRevision = draft.expectedRevision;
 
     if (!canBypass) {
       const existing = yield* templates.get(id);
@@ -414,6 +417,8 @@ export const updateTemplate = (
         });
       }
 
+      effectiveExpectedRevision = draft.expectedRevision ?? existing.revision;
+
       const lockCheck = validateLockedRegions(
         existing.document,
         input.document
@@ -425,12 +430,32 @@ export const updateTemplate = (
           lockedRows: [...lockCheck.lockedRows],
         });
       }
+
+      if (
+        countLockedRegions(existing.document) > 0 &&
+        input.document !== null
+      ) {
+        const rendered = yield* renderVisualDocument(input.document, {
+          includeText: true,
+        });
+
+        input = {
+          ...input,
+          html: rendered.html,
+          text: rendered.text,
+        };
+      }
     }
 
     const organizationId = yield* currentOrganizationId;
     const deployment = yield* Effect.serviceOption(DeploymentMode);
     const user = yield* Effect.serviceOption(CurrentUser);
-    const updated = yield* templates.update(id, input, draft.expectedRevision);
+
+    const updated = yield* templates.update(
+      id,
+      input,
+      effectiveExpectedRevision
+    );
 
     const userId =
       Option.isSome(deployment) &&
@@ -505,6 +530,7 @@ export const rollbackTemplateVersion = (
   Effect.gen(function* rollbackOrganizationTemplateVersion() {
     const templates = yield* Templates;
     const canBypass = yield* canBypassContentLocks;
+    let effectiveExpectedRevision = request.expectedRevision;
 
     if (!canBypass) {
       const existing = yield* templates.get(templateId);
@@ -518,6 +544,8 @@ export const rollbackTemplateVersion = (
           expectedRevision: request.expectedRevision,
         });
       }
+
+      effectiveExpectedRevision = request.expectedRevision ?? existing.revision;
 
       const targetVersion = yield* templates.getVersion(templateId, versionId);
 
@@ -535,7 +563,7 @@ export const rollbackTemplateVersion = (
     }
 
     return yield* templates.rollback(templateId, versionId, {
-      expectedRevision: request.expectedRevision,
+      expectedRevision: effectiveExpectedRevision,
       note: request.note ?? null,
       publish: request.publish ?? false,
     });

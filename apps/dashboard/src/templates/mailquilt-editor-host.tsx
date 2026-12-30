@@ -481,6 +481,30 @@ const applyLocalSyncedRowUpdate = (
   };
 };
 
+const canManageEditorLocks = (
+  lockingEnabled: boolean | undefined,
+  role: Organization["role"]
+) => lockingEnabled !== false && hasRole(role, "admin");
+
+const isAiWritingActive = (
+  status:
+    | { readonly configured: boolean; readonly enabled: boolean }
+    | undefined
+) => status?.configured === true && status.enabled;
+
+const syncedBlockToastTitle = (result: SyncContentBlockResult) => {
+  const totalUpdated =
+    result.updatedCampaigns.length + result.updatedTemplates.length;
+
+  if (totalUpdated > 0) {
+    const noun = totalUpdated === 1 ? "draft" : "drafts";
+
+    return `Updated “${result.block.name}” across ${totalUpdated} ${noun}`;
+  }
+
+  return `Updated “${result.block.name}”`;
+};
+
 /**
  * Shared React host seam around `<mailquilt-editor>`: lazily loads the custom
  * element, attaches `mq-change`/`mq-error` listeners before assigning `value`,
@@ -501,6 +525,7 @@ export const MailquiltEditorHost = ({
   includeStarterEmails = false,
   instanceLoading = false,
   loadingMinHeightClass = "min-h-[600px]",
+  lockingEnabled,
   media: mediaProp,
   mergeTags,
   mode: modeProp,
@@ -526,6 +551,7 @@ export const MailquiltEditorHost = ({
   readonly includeStarterEmails?: boolean | undefined;
   readonly instanceLoading?: boolean | undefined;
   readonly loadingMinHeightClass?: string | undefined;
+  readonly lockingEnabled?: boolean | undefined;
   readonly media?: MediaLibraryProvider | undefined;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode?: "light" | "dark" | undefined;
@@ -584,9 +610,7 @@ export const MailquiltEditorHost = ({
   const createBlock = useCreateContentBlock(organization.id);
   const aiStatusQuery = useAiWritingIntegration(organization.id);
 
-  const aiEnabled =
-    aiStatusQuery.data?.configured === true &&
-    aiStatusQuery.data?.enabled === true;
+  const aiEnabled = isAiWritingActive(aiStatusQuery.data);
 
   const editorAi = useEditorAiClient(organization.id, aiEnabled);
 
@@ -874,7 +898,10 @@ export const MailquiltEditorHost = ({
     );
   }
 
-  const canManageLocks = hasRole(organization.role, "admin");
+  const canManageLocks = canManageEditorLocks(
+    lockingEnabled,
+    organization.role
+  );
 
   return (
     <>
@@ -931,21 +958,7 @@ export const MailquiltEditorHost = ({
             }
 
             onSyncedBlockApplied(result);
-
-            const totalUpdated =
-              result.updatedCampaigns.length + result.updatedTemplates.length;
-
-            if (totalUpdated > 0) {
-              const noun = totalUpdated === 1 ? "draft" : "drafts";
-
-              toasts.add({
-                title: `Updated “${result.block.name}” across ${totalUpdated} ${noun}`,
-              });
-            } else {
-              toasts.add({
-                title: `Updated “${result.block.name}”`,
-              });
-            }
+            toasts.add({ title: syncedBlockToastTitle(result) });
           }}
           onExited={() => {
             setPendingSync(null);

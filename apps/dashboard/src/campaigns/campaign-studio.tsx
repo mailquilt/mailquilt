@@ -2772,39 +2772,67 @@ const restoreCampaignLockedDraft = (
   if (
     serverCampaign.format === "visual" &&
     serverCampaign.document !== null &&
-    current.format === "visual"
+    countLockedRegions(serverCampaign.document) > 0
   ) {
     const restoredA = loadBlocksDocument(
       restoreLockedRegions(serverCampaign.document, current.document)
     );
 
     if (restoredA.ok) {
-      next = { ...next, document: restoredA.document };
+      next = {
+        ...next,
+        document: restoredA.document,
+        format: "visual",
+      };
+    }
+  } else if (
+    current.format === "visual" &&
+    countLockedRegions(current.document) > 0
+  ) {
+    const strippedA = loadBlocksDocument(
+      restoreLockedRegions(null, current.document)
+    );
+
+    if (strippedA.ok) {
+      next = { ...next, document: strippedA.document };
     }
   }
 
+  const serverVariantB =
+    serverCampaign.abTest?.axis === "content"
+      ? serverCampaign.abTest.variants.find((variant) => variant.id === "B")
+      : undefined;
+
   if (
-    serverCampaign.abTest?.axis === "content" &&
-    current.abVariantBFormat === "visual"
+    serverVariantB?.format === "visual" &&
+    serverVariantB.document !== null &&
+    countLockedRegions(serverVariantB.document) > 0
   ) {
-    const serverVariantB = serverCampaign.abTest.variants.find(
-      (variant) => variant.id === "B"
+    const restoredB = loadBlocksDocument(
+      restoreLockedRegions(serverVariantB.document, current.abVariantBDocument)
     );
 
-    if (
-      serverVariantB?.format === "visual" &&
-      serverVariantB.document !== null
-    ) {
-      const restoredB = loadBlocksDocument(
-        restoreLockedRegions(
-          serverVariantB.document,
-          current.abVariantBDocument
-        )
-      );
+    if (restoredB.ok) {
+      next = {
+        ...next,
+        abAxis: "content",
+        abEnabled: true,
+        abVariantBDocument: restoredB.document,
+        abVariantBFormat: "visual",
+      };
+    }
+  } else if (
+    current.abEnabled &&
+    current.abAxis === "content" &&
+    current.abVariantBFormat === "visual" &&
+    countLockedRegions(current.abVariantBDocument) > 0
+  ) {
+    const strippedB = loadBlocksDocument(
+      restoreLockedRegions(null, current.abVariantBDocument)
+    );
 
-      if (restoredB.ok) {
-        next = { ...next, abVariantBDocument: restoredB.document };
-      }
+    if (strippedB.ok) {
+      next = { ...next, abVariantBDocument: strippedB.document };
     }
   }
 
@@ -4210,10 +4238,73 @@ export const CampaignStudio = ({
       return;
     }
 
-    setDraft((current) => restoreCampaignLockedDraft(serverCampaign, current));
+    const restoredDraft = restoreCampaignLockedDraft(
+      serverCampaign,
+      draftRef.current
+    );
 
+    draftRef.current = restoredDraft;
+    setDraft(restoredDraft);
     setSaveState({ kind: "idle" });
-    void exportCurrentVisualHtml();
+
+    if (restoredDraft.format === "visual") {
+      visualHtmlRef.current = "";
+      setVisualHtml("");
+    }
+
+    const renderVariantB =
+      restoredDraft.abEnabled &&
+      restoredDraft.abAxis === "content" &&
+      restoredDraft.abVariantBFormat === "visual";
+
+    if (renderVariantB) {
+      visualHtmlBRef.current = "";
+      setVisualHtmlB("");
+    }
+
+    const renderRestored = async () => {
+      if (restoredDraft.format === "visual") {
+        try {
+          const compiledA = await renderInactiveVisualHtml(
+            restoredDraft.document
+          );
+
+          if (
+            mountedRef.current &&
+            draftRef.current.document === restoredDraft.document
+          ) {
+            visualHtmlRef.current = compiledA;
+            setVisualHtml(compiledA);
+          }
+        } catch {
+          // WARNING: fallback to live editor export on next save if renderer is unavailable.
+        }
+      }
+
+      if (renderVariantB) {
+        try {
+          const compiledB = await renderInactiveVisualHtml(
+            restoredDraft.abVariantBDocument
+          );
+
+          if (
+            mountedRef.current &&
+            draftRef.current.abVariantBDocument ===
+              restoredDraft.abVariantBDocument
+          ) {
+            visualHtmlBRef.current = compiledB;
+            setVisualHtmlB(compiledB);
+          }
+        } catch {
+          // WARNING: fallback to live editor export on next save if renderer is unavailable.
+        }
+      }
+    };
+
+    const renderPromise = renderRestored();
+    inactiveRenderRef.current = renderPromise;
+    void renderPromise;
+
     toast.add({
       title: "Restored locked regions. Your edits to unlocked rows were kept.",
     });

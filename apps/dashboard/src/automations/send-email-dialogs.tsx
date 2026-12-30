@@ -1487,6 +1487,7 @@ const VisualSurface = ({
       editorRef={editorRef}
       imageUploadsEnabled={imageUploadsEnabled}
       loadingMinHeightClass="min-h-96"
+      lockingEnabled={false}
       mergeTags={mergeTags}
       mode={mode}
       onChangeDocument={onChangeDocument}

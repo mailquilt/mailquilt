@@ -14569,11 +14569,14 @@
             }
           },
           "422": {
-            "description": "ScheduleInPast | AutomationInvalidDefinition",
+            "description": "InvalidSegmentDefinition | ScheduleInPast | AutomationInvalidDefinition",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/ScheduleInPastEncoded"
                     },
@@ -32755,6 +32758,16 @@
               }
             }
           },
+          "422": {
+            "description": "InvalidSegmentDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -32960,11 +32973,18 @@
             }
           },
           "422": {
-            "description": "ScheduleInPast",
+            "description": "InvalidSegmentDefinition | ScheduleInPast",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -41495,7 +41515,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -41505,6 +41525,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LockedRegionModificationNotAllowedEncoded"
                     }
                   ]
                 }
@@ -41960,7 +41983,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -41970,6 +41993,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LockedRegionModificationNotAllowedEncoded"
                     }
                   ]
                 }
@@ -45493,6 +45519,27 @@
         "additionalProperties": false,
         "description": "Invalid Template Content schema."
       },
+      "LockedRegionModificationNotAllowedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["LockedRegionModificationNotAllowed"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "lockedRows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["_tag", "detail", "lockedRows"],
+        "additionalProperties": false,
+        "description": "Locked Region Modification Not Allowed schema."
+      },
       "SyncContentBlockResultEncoded": {
         "type": "object",
         "properties": {
@@ -46883,27 +46930,6 @@
         "required": ["_tag", "currentRevision", "expectedRevision"],
         "additionalProperties": false,
         "description": "Template Revision Conflict schema."
-      },
-      "LockedRegionModificationNotAllowedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["LockedRegionModificationNotAllowed"]
-          },
-          "detail": {
-            "type": "string"
-          },
-          "lockedRows": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": ["_tag", "detail", "lockedRows"],
-        "additionalProperties": false,
-        "description": "Locked Region Modification Not Allowed schema."
       },
       "TemplateVersionNotFoundEncoded": {
         "type": "object",
@@ -51126,6 +51152,21 @@
         "required": ["_tag", "actualRecipients", "minimumRecipients"],
         "additionalProperties": false,
         "description": "Ab Test Audience Too Small schema."
+      },
+      "InvalidSegmentDefinitionEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidSegmentDefinition"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Invalid Segment Definition schema."
       },
       "NoSubscribedContactsEncoded": {
         "type": "object",
@@ -55475,21 +55516,6 @@
         "required": ["_tag"],
         "additionalProperties": false,
         "description": "Tag Limit Reached schema."
-      },
-      "InvalidSegmentDefinitionEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["InvalidSegmentDefinition"]
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "detail"],
-        "additionalProperties": false,
-        "description": "Invalid Segment Definition schema."
       },
       "ClonedSegmentResultEncoded": {
         "type": "object",

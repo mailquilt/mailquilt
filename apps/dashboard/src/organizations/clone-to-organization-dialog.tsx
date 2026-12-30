@@ -10,6 +10,7 @@ import type {
   TemplateId,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
+import { Predicate } from "effect";
 import { useId, useMemo, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
@@ -204,10 +205,27 @@ const CloneChecklistView = ({
   );
 };
 
+type DestinationDenialReason =
+  | "different_billing_account"
+  | "insufficient_role"
+  | "not_eligible";
+
 const isDestinationEligible = (
   org: Organization,
-  ineligibleOrgIds: ReadonlySet<OrganizationId>
-) => hasRole(org.role, "admin") && !ineligibleOrgIds.has(org.id);
+  ineligibleOrgs: ReadonlyMap<OrganizationId, DestinationDenialReason>
+) => hasRole(org.role, "admin") && !ineligibleOrgs.has(org.id);
+
+const ineligibleChipFor = (reason: DestinationDenialReason | undefined) => {
+  if (reason === "different_billing_account") {
+    return { label: "Different account", tone: "default" as const };
+  }
+
+  if (reason === "not_eligible") {
+    return { label: "Not eligible", tone: "default" as const };
+  }
+
+  return { label: "Admin required", tone: "danger" as const };
+};
 
 const EmptyDestinationOrganizations = () => (
   <div className="flex flex-col items-center gap-3 px-4 py-6 text-center">
@@ -265,9 +283,9 @@ export const CloneToOrganizationDialog = ({
     null
   );
 
-  const [ineligibleOrgIds, setIneligibleOrgIds] = useState<
-    ReadonlySet<OrganizationId>
-  >(() => new Set());
+  const [ineligibleOrgs, setIneligibleOrgs] = useState<
+    ReadonlyMap<OrganizationId, DestinationDenialReason>
+  >(() => new Map());
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [completed, setCompleted] = useState<CloneCompletedState | null>(null);
@@ -280,9 +298,9 @@ export const CloneToOrganizationDialog = ({
   const eligibleOrganizations = useMemo(
     () =>
       otherOrganizations.filter((org) =>
-        isDestinationEligible(org, ineligibleOrgIds)
+        isDestinationEligible(org, ineligibleOrgs)
       ),
-    [ineligibleOrgIds, otherOrganizations]
+    [ineligibleOrgs, otherOrganizations]
   );
 
   const effectiveSelectedId = useMemo(() => {
@@ -290,8 +308,7 @@ export const CloneToOrganizationDialog = ({
       selectedOrgId !== null &&
       otherOrganizations.some(
         (org) =>
-          org.id === selectedOrgId &&
-          isDestinationEligible(org, ineligibleOrgIds)
+          org.id === selectedOrgId && isDestinationEligible(org, ineligibleOrgs)
       )
     ) {
       return selectedOrgId;
@@ -300,7 +317,7 @@ export const CloneToOrganizationDialog = ({
     return eligibleOrganizations[0]?.id ?? null;
   }, [
     eligibleOrganizations,
-    ineligibleOrgIds,
+    ineligibleOrgs,
     otherOrganizations,
     selectedOrgId,
   ]);
@@ -383,9 +400,26 @@ export const CloneToOrganizationDialog = ({
 
     const handleError = (error: Error) => {
       if (isApiErrorTag(error, "InsufficientRole")) {
-        setIneligibleOrgIds((prev) => {
-          const next = new Set(prev);
-          next.add(targetOrg.id);
+        setIneligibleOrgs((prev) => {
+          const next = new Map(prev);
+          next.set(targetOrg.id, "insufficient_role");
+
+          return next;
+        });
+
+        if (selectedOrgId === targetOrg.id) {
+          setSelectedOrgId(null);
+        }
+      } else if (isApiErrorTag(error, "CrossOrganizationCloneNotAllowed")) {
+        const reason: DestinationDenialReason =
+          Predicate.hasProperty(error, "reason") &&
+          error.reason === "different_billing_account"
+            ? "different_billing_account"
+            : "not_eligible";
+
+        setIneligibleOrgs((prev) => {
+          const next = new Map(prev);
+          next.set(targetOrg.id, reason);
 
           return next;
         });
@@ -553,13 +587,16 @@ export const CloneToOrganizationDialog = ({
                     filteredOrganizations.map((org) => {
                       const eligible = isDestinationEligible(
                         org,
-                        ineligibleOrgIds
+                        ineligibleOrgs
                       );
 
                       const selected =
                         eligible && effectiveSelectedId === org.id;
 
                       if (!eligible) {
+                        const denialReason = ineligibleOrgs.get(org.id);
+                        const chip = ineligibleChipFor(denialReason);
+
                         return (
                           <li
                             className="flex w-full cursor-not-allowed items-center justify-between gap-3 bg-kumo-base px-3.5 py-2.5 text-left"
@@ -577,14 +614,14 @@ export const CloneToOrganizationDialog = ({
                                   {org.name}
                                 </div>
                                 <div className="text-xs text-kumo-subtle">
-                                  {ineligibleOrgIds.has(org.id)
+                                  {denialReason === "insufficient_role"
                                     ? "Member"
                                     : ROLE_LABELS[org.role]}
                                 </div>
                               </div>
                             </div>
-                            <SquareChip className="shrink-0" tone="danger">
-                              Admin required
+                            <SquareChip className="shrink-0" tone={chip.tone}>
+                              {chip.label}
                             </SquareChip>
                           </li>
                         );

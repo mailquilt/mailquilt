@@ -1,12 +1,19 @@
 import { createEmail, isBlocksDocument, richText } from "@mailquilt/core";
 import type { BlocksDocument, MailquiltEditor } from "@mailquilt/editor";
-import { Organization, TemplateIdSchema } from "@repo/domain";
+import {
+  Campaign,
+  CampaignHtml,
+  CampaignIdSchema,
+  Organization,
+  TemplateIdSchema,
+} from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { CampaignStudio } from "../campaigns/campaign-studio.tsx";
 import {
   ACME,
   organizationsHandler,
@@ -19,6 +26,7 @@ import { EditTemplatePage } from "./template-editor-page.tsx";
 const OWNER_ORG = Schema.decodeSync(Organization)({ ...ACME, role: "owner" });
 const MEMBER_ORG = Schema.decodeSync(Organization)({ ...ACME, role: "member" });
 const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
+const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
 
 const buildLockedVisualDoc = () =>
   ({
@@ -208,6 +216,28 @@ describe("Locked brand regions UI", () => {
       canLock: memberEditorRef.current?.canLock,
       canUnlock: memberEditorRef.current?.canUnlock,
     }).toStrictEqual({ canLock: false, canUnlock: false });
+
+    const optedOutOwnerRef = createRef<MailquiltEditor | null>();
+
+    renderWithOrganizations(
+      <MailquiltEditorHost
+        documentValue={buildLockedVisualDoc()}
+        editorRef={optedOutOwnerRef}
+        lockingEnabled={false}
+        mergeTags={[]}
+        onChangeDocument={vi.fn<(doc: BlocksDocument) => void>()}
+        onClearError={vi.fn<() => void>()}
+        onError={vi.fn<(reason: string) => void>()}
+        organization={OWNER_ORG}
+        subject="Automation send step test"
+      />
+    );
+
+    await waitFor(() => expect(optedOutOwnerRef.current).not.toBeNull());
+    expect({
+      canLock: optedOutOwnerRef.current?.canLock,
+      canUnlock: optedOutOwnerRef.current?.canUnlock,
+    }).toStrictEqual({ canLock: false, canUnlock: false });
   });
 
   it("shows quiet locked count in StudioTopBar and restores locked rows after a 403 refusal", async () => {
@@ -348,5 +378,178 @@ describe("Locked brand regions UI", () => {
       body: { content: richText("Member updated body copy") },
       header: { content: richText("Brand header") },
     });
+  });
+
+  it("restores visual format and locked rows in CampaignStudio after a format-switch 403 without looping", async () => {
+    const serverDoc = buildLockedVisualDoc();
+
+    const initialCampaign = new Campaign({
+      abState: null,
+      abTest: null,
+      archivedAt: null,
+      archiveSlug: null,
+      createdAt: DateTime.makeUnsafe("2026-12-01T00:00:00Z"),
+      document: serverDoc,
+      excludedListIds: [],
+      excludedSegmentIds: [],
+      format: "visual",
+      from: { email: "news@acme.example", name: "Acme" },
+      html: CampaignHtml.make(
+        "<p>Brand header</p><p>Editable body copy</p><p>Legal footer</p>"
+      ),
+      id: CAMPAIGN_ID,
+      listIds: [],
+      markdown: null,
+      pauseDetail: null,
+      pauseReason: null,
+      preheader: null,
+      providerConnectionId: null,
+      publishedToArchive: false,
+      recipients: { failed: 0, sent: 0, total: 0 },
+      replyTo: null,
+      revision: 1,
+      sampleEvaluateAt: null,
+      sampleEvaluatedAt: null,
+      sampleFirst: false,
+      sampleSize: null,
+      schedule: null,
+      segmentIds: [],
+      sendingStartedAt: null,
+      sentAt: null,
+      status: "draft",
+      subject: "Spring drop",
+      trackClicks: false,
+      trackOpens: false,
+      utmConfig: null,
+      warmupCurrentDayLimit: null,
+      warmupDay: null,
+      warmupDaySentCount: 0,
+      warmupNextSliceAt: null,
+      warmupRamp: null,
+    });
+
+    const receivedFormats: string[] = [];
+
+    server.use(
+      organizationsHandler([{ ...ACME, role: "member" }]),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          captchaProvider: "none",
+          domainConnectEnabled: false,
+          emailEnabled: false,
+          hosted: false,
+          imageUploadsEnabled: false,
+          publicPagesOrigin: null,
+          signUp: "open",
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/sending-domains`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/segments`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/integrations/ai-writing`, () =>
+        HttpResponse.json({
+          apiKeyHint: null,
+          baseUrl: null,
+          configured: false,
+          enabled: false,
+          model: null,
+          provider: null,
+          updatedAt: null,
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.put(
+        `*/api/organizations/${ACME.id}/campaigns/${CAMPAIGN_ID}`,
+        async ({ request }) => {
+          const decodedBody = Schema.decodeUnknownOption(
+            Schema.Struct({
+              format: Schema.optionalKey(Schema.String),
+            })
+          )(await request.json());
+
+          const format =
+            decodedBody._tag === "Some"
+              ? (decodedBody.value.format ?? "unknown")
+              : "unknown";
+
+          receivedFormats.push(format);
+
+          if (format !== "visual") {
+            return HttpResponse.json(
+              {
+                _tag: "LockedRegionModificationNotAllowed",
+                detail: "Row 1 is locked by an organization admin.",
+                lockedRows: ["Row 1"],
+              },
+              { status: 403 }
+            );
+          }
+
+          return HttpResponse.json({
+            ...initialCampaign,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            revision: 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <CampaignStudio
+        connections={[]}
+        initialCampaign={initialCampaign}
+        lists={[]}
+        organization={MEMBER_ORG}
+        segments={[]}
+      />
+    );
+
+    await waitFor(() =>
+      expect(document.querySelector("mailquilt-editor")).not.toBeNull()
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "HTML" }));
+
+    const switchButton = await screen.findByRole("button", {
+      name: /Switch to HTML/u,
+    });
+
+    fireEvent.click(switchButton);
+
+    const restoreBtn = await screen.findByRole("button", {
+      name: "Restore locked regions",
+    });
+
+    expect(receivedFormats).toStrictEqual(["html"]);
+
+    fireEvent.click(restoreBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Restore locked regions" })
+      ).toBeNull();
+      expect(document.querySelector("mailquilt-editor")).not.toBeNull();
+    });
+
+    expect(
+      screen.getByRole("tab", { name: "Visual" }).getAttribute("aria-selected")
+    ).toBe("true");
   });
 });

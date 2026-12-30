@@ -115,6 +115,7 @@ import {
   optionalDate,
   requireConnection,
   requireNotSuspended,
+  requireResolvedCampaignSegments,
   requireSegments,
   summaryColumns,
   toSummary,
@@ -2672,6 +2673,11 @@ export const makeCampaignCrudMethods = (deps: {
             ) {
               return yield* new CampaignAudienceRequired();
             }
+
+            yield* requireResolvedCampaignSegments([
+              ...recipientsConfig.targetSegments,
+              ...recipientsConfig.excludedSegments,
+            ]);
 
             yield* verifyScheduleRecipientAvailability({
               abTestJson: scheduled.abTestJson,

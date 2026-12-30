@@ -1283,6 +1283,13 @@ export const describeTrigger = (
   }
 
   if (trigger.kind === "field_changed") {
+    if (trigger.fieldKey === null) {
+      return {
+        detail: "Choose a custom field for this trigger.",
+        title: "Choose a custom field",
+      };
+    }
+
     const fieldName =
       lookup.fields.find((item) => item.key === trigger.fieldKey)?.name ??
       trigger.fieldKey;
@@ -1404,6 +1411,15 @@ const describeBranchStep = (
   }
 
   if (condition.kind === "field_value") {
+    if (condition.fieldKey === null) {
+      return {
+        badge: undefined,
+        detail: "Checks a contact custom field value.",
+        missingTitle: true,
+        title: "Choose a custom field",
+      };
+    }
+
     const fieldName =
       lookup.fields.find((item) => item.key === condition.fieldKey)?.name ??
       condition.fieldKey;

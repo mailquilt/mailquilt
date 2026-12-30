@@ -3,9 +3,12 @@ import type {
   AutomationId,
   AutomationStep,
   AutomationTrigger,
+  BranchComparisonOperator,
   CloneResolutionMatchedItem,
   CloneResolutionUnresolvedItem,
   ContactField,
+  ContactFieldType,
+  ContactFieldValue,
   ImageId,
   ListId,
   OrganizationId,
@@ -40,6 +43,7 @@ import {
   StorageUnavailable,
   stripSyncedRowReferences,
   TemplateDocument,
+  validateContactFieldValue,
   validateSegmentFieldPredicate,
 } from "@repo/domain";
 import { Effect, Option, Schema } from "effect";
@@ -174,6 +178,36 @@ const requireCrossOrgCloneAccess = (targetOrganizationId: OrganizationId) =>
     return { sourceOrganizationId, userId: user.id };
   });
 
+const cleanupTargetImages = (input: {
+  readonly imageIds: readonly ImageId[];
+  readonly keys: readonly string[];
+  readonly targetOrganizationId: OrganizationId;
+}) =>
+  Effect.gen(function* removeOrphanedTargetImages() {
+    if (input.imageIds.length > 0) {
+      const images = yield* Images;
+
+      yield* Effect.forEach(
+        input.imageIds,
+        (id) =>
+          images
+            .remove(id)
+            .pipe(withOrg(input.targetOrganizationId), Effect.ignore),
+        { discard: true }
+      );
+    }
+
+    if (input.keys.length > 0) {
+      const storage = yield* Storage;
+
+      yield* Effect.forEach(
+        input.keys,
+        (key) => storage.delete(key).pipe(Effect.ignore),
+        { discard: true }
+      );
+    }
+  });
+
 const duplicateReferencedImages = (input: {
   readonly imageIds: ReadonlySet<ImageId>;
   readonly sourceOrganizationId: OrganizationId;
@@ -184,20 +218,27 @@ const duplicateReferencedImages = (input: {
     const idMap = new Map<ImageId, ImageId>();
     const missingIds = new Set<ImageId>();
     const uploadedKeys: string[] = [];
+    const createdImageIds: ImageId[] = [];
 
     if (input.imageIds.size === 0) {
-      return { copiedCount: 0, idMap, missingIds, uploadedKeys };
+      return {
+        copiedCount: 0,
+        createdImageIds,
+        idMap,
+        missingIds,
+        uploadedKeys,
+      };
     }
 
     const images = yield* Images;
     const storage = yield* Storage;
 
     const cleanup = () =>
-      Effect.forEach(
-        uploadedKeys,
-        (key) => storage.delete(key).pipe(Effect.ignore),
-        { discard: true }
-      );
+      cleanupTargetImages({
+        imageIds: createdImageIds,
+        keys: uploadedKeys,
+        targetOrganizationId: input.targetOrganizationId,
+      });
 
     return yield* Effect.gen(function* copyEachImage() {
       for (const sourceImageId of input.imageIds) {
@@ -267,31 +308,18 @@ const duplicateReferencedImages = (input: {
           })
           .pipe(withOrg(input.targetOrganizationId));
 
+        createdImageIds.push(targetImageId);
         idMap.set(sourceImageId, targetImageId);
       }
 
       return {
         copiedCount: idMap.size,
+        createdImageIds,
         idMap,
         missingIds,
         uploadedKeys,
       };
     }).pipe(Effect.onError(cleanup));
-  });
-
-const cleanupTargetImageKeys = (keys: readonly string[]) =>
-  Effect.gen(function* removeOrphanedBlobs() {
-    if (keys.length === 0) {
-      return;
-    }
-
-    const storage = yield* Storage;
-
-    yield* Effect.forEach(
-      keys,
-      (key) => storage.delete(key).pipe(Effect.ignore),
-      { discard: true }
-    );
   });
 
 const rewriteDocumentForTarget = (
@@ -302,7 +330,7 @@ const rewriteDocumentForTarget = (
   missingIds: ReadonlySet<ImageId>
 ) => {
   if (document === null) {
-    return null;
+    return Effect.succeed<TemplateDocumentValue | null>(null);
   }
 
   const stripped = stripSyncedRowReferences(document);
@@ -317,7 +345,15 @@ const rewriteDocumentForTarget = (
 
   const decoded = decodeTemplateDocument(rewritten);
 
-  return Option.isSome(decoded) ? decoded.value : stripped;
+  if (Option.isNone(decoded)) {
+    return Effect.die(
+      new Error(
+        "Rewritten visual document failed TemplateDocument schema validation during cross-organization clone."
+      )
+    );
+  }
+
+  return Effect.succeed<TemplateDocumentValue | null>(decoded.value);
 };
 
 const templateFormatLabel = (
@@ -395,47 +431,58 @@ export const cloneTemplateToOrganization = (
       uploadedByUserId: userId,
     });
 
-    const nextDocument = rewriteDocumentForTarget(
-      source.document,
-      sourceOrganizationId,
-      targetOrganizationId,
-      copiedImages.idMap,
-      copiedImages.missingIds
+    const { created, nextDocument } = yield* Effect.gen(
+      function* rewriteAndCreateTemplate() {
+        const rewrittenDoc = yield* rewriteDocumentForTarget(
+          source.document,
+          sourceOrganizationId,
+          targetOrganizationId,
+          copiedImages.idMap,
+          copiedImages.missingIds
+        );
+
+        const rewriteText = (value: string) =>
+          rewriteOrganizationImageUrls(
+            value,
+            sourceOrganizationId,
+            targetOrganizationId,
+            copiedImages.idMap,
+            copiedImages.missingIds
+          );
+
+        const nextHtml = rewriteText(source.html);
+
+        const nextMarkdown =
+          source.markdown === null ? null : rewriteText(source.markdown);
+
+        const nextMjml = source.mjml === null ? null : rewriteText(source.mjml);
+        const nextText = rewriteText(source.text);
+
+        const inserted = yield* templates
+          .create({
+            document: rewrittenDoc,
+            format: source.format,
+            html: nextHtml,
+            markdown: nextMarkdown,
+            mjml: nextMjml,
+            name: source.name,
+            requiredVariables: source.requiredVariables,
+            subject: source.subject,
+            text: nextText,
+          })
+          .pipe(withOrg(targetOrganizationId));
+
+        return { created: inserted, nextDocument: rewrittenDoc };
+      }
+    ).pipe(
+      Effect.onError(() =>
+        cleanupTargetImages({
+          imageIds: copiedImages.createdImageIds,
+          keys: copiedImages.uploadedKeys,
+          targetOrganizationId,
+        })
+      )
     );
-
-    const rewriteText = (value: string) =>
-      rewriteOrganizationImageUrls(
-        value,
-        sourceOrganizationId,
-        targetOrganizationId,
-        copiedImages.idMap,
-        copiedImages.missingIds
-      );
-
-    const nextHtml = rewriteText(source.html);
-
-    const nextMarkdown =
-      source.markdown === null ? null : rewriteText(source.markdown);
-
-    const nextMjml = source.mjml === null ? null : rewriteText(source.mjml);
-    const nextText = rewriteText(source.text);
-
-    const created = yield* templates
-      .create({
-        document: nextDocument,
-        format: source.format,
-        html: nextHtml,
-        markdown: nextMarkdown,
-        mjml: nextMjml,
-        name: source.name,
-        requiredVariables: source.requiredVariables,
-        subject: source.subject,
-        text: nextText,
-      })
-      .pipe(
-        withOrg(targetOrganizationId),
-        Effect.onError(() => cleanupTargetImageKeys(copiedImages.uploadedKeys))
-      );
 
     const matched: CloneResolutionMatchedItem[] = [];
     const unresolved: CloneResolutionUnresolvedItem[] = [];
@@ -839,6 +886,53 @@ export const cloneSegmentToOrganization = (
     });
   });
 
+const RANGE_BRANCH_OPERATORS = new Set<BranchComparisonOperator>([
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+]);
+
+type AutomationFieldCompatibilityCheck =
+  | { readonly kind: "value"; readonly value: ContactFieldValue | null }
+  | {
+      readonly kind: "branch";
+      readonly operator: BranchComparisonOperator;
+      readonly value: ContactFieldValue | null;
+    };
+
+const isAutomationFieldCompatible = (
+  fieldType: ContactFieldType,
+  check: AutomationFieldCompatibilityCheck
+) => {
+  if (check.kind === "value") {
+    return (
+      check.value === null ||
+      validateContactFieldValue(fieldType, check.value).ok
+    );
+  }
+
+  if (check.operator === "is_set" || check.operator === "is_empty") {
+    return true;
+  }
+
+  if (check.operator === "contains" && fieldType !== "text") {
+    return false;
+  }
+
+  if (
+    RANGE_BRANCH_OPERATORS.has(check.operator) &&
+    fieldType !== "number" &&
+    fieldType !== "date"
+  ) {
+    return false;
+  }
+
+  return (
+    check.value !== null && validateContactFieldValue(fieldType, check.value).ok
+  );
+};
+
 const emailDomainOf = (email: string) =>
   email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 
@@ -1076,7 +1170,11 @@ export const cloneAutomationToOrganization = (
       return null;
     };
 
-    const remapFieldKey = (fieldKey: string | null, contextLabel: string) => {
+    const remapFieldKey = (
+      fieldKey: string | null,
+      contextLabel: string,
+      compatibility: AutomationFieldCompatibilityCheck
+    ) => {
       if (fieldKey === null) {
         pushUniqueUnresolved(
           unresolved,
@@ -1093,15 +1191,33 @@ export const cloneAutomationToOrganization = (
         return null;
       }
 
-      if (targetFieldMap.has(fieldKey)) {
-        pushUniqueMatched(matched, matchedSeen, `field:${fieldKey}`, {
-          detail: "Matched by exact key",
-          kind: "field",
-          label: `Custom field ${fieldKey}`,
-          status: "remapped",
-        });
+      const targetField = targetFieldMap.get(fieldKey);
 
-        return fieldKey;
+      if (targetField !== undefined) {
+        if (isAutomationFieldCompatible(targetField.type, compatibility)) {
+          pushUniqueMatched(matched, matchedSeen, `field:${fieldKey}`, {
+            detail: "Matched by exact key",
+            kind: "field",
+            label: `Custom field ${fieldKey}`,
+            status: "remapped",
+          });
+
+          return fieldKey;
+        }
+
+        pushUniqueUnresolved(
+          unresolved,
+          unresolvedSeen,
+          `field:${contextLabel}:${fieldKey}:type`,
+          {
+            actionLabel: "Needs field",
+            detail: `Custom field “${fieldKey}” has a different type in destination`,
+            kind: "field",
+            label: contextLabel,
+          }
+        );
+
+        return null;
       }
 
       pushUniqueUnresolved(
@@ -1169,7 +1285,10 @@ export const cloneAutomationToOrganization = (
       if (trigger.kind === "field_changed") {
         return {
           ...trigger,
-          fieldKey: remapFieldKey(trigger.fieldKey, "Trigger custom field"),
+          fieldKey: remapFieldKey(trigger.fieldKey, "Trigger custom field", {
+            kind: "value",
+            value: trigger.value,
+          }),
         };
       }
 
@@ -1188,183 +1307,208 @@ export const cloneAutomationToOrganization = (
     let unresolvedSendDomainSteps = 0;
     let sendStepCount = 0;
 
-    const remapStep = (step: AutomationStep) => {
-      if (step.kind === "send") {
-        sendStepCount += 1;
-        const stepProviderId = remapProviderId(step.providerConnectionId);
-        let nextFromEmail = step.fromEmail;
+    const remapStep = (step: AutomationStep) =>
+      Effect.gen(function* remapSingleStep() {
+        if (step.kind === "send") {
+          sendStepCount += 1;
+          const stepProviderId = remapProviderId(step.providerConnectionId);
+          let nextFromEmail = step.fromEmail;
 
-        if (nextFromEmail === null) {
-          unresolvedSendDomainSteps += 1;
-        } else {
-          const domain = emailDomainOf(nextFromEmail);
-
-          if (verifiedTargetDomains.has(domain)) {
-            pushUniqueMatched(matched, matchedSeen, `domain:${domain}`, {
-              detail: "Verified sending domain in destination",
-              kind: "domain",
-              label: `Sending domain ${domain}`,
-              status: "remapped",
-            });
-          } else {
-            nextFromEmail = null;
+          if (nextFromEmail === null) {
             unresolvedSendDomainSteps += 1;
+          } else {
+            const domain = emailDomainOf(nextFromEmail);
+
+            if (verifiedTargetDomains.has(domain)) {
+              pushUniqueMatched(matched, matchedSeen, `domain:${domain}`, {
+                detail: "Verified sending domain in destination",
+                kind: "domain",
+                label: `Sending domain ${domain}`,
+                status: "remapped",
+              });
+            } else {
+              nextFromEmail = null;
+              unresolvedSendDomainSteps += 1;
+            }
+          }
+
+          const nextDocument = yield* rewriteDocumentForTarget(
+            step.document,
+            sourceOrganizationId,
+            targetOrganizationId,
+            copiedImages.idMap,
+            copiedImages.missingIds
+          );
+
+          const nextHtml = CampaignHtml.make(rewriteText(step.html));
+
+          const nextMarkdown =
+            step.markdown === undefined || step.markdown === null
+              ? undefined
+              : rewriteText(step.markdown);
+
+          const nextText = step.text === null ? null : rewriteText(step.text);
+
+          const baseSendStep = {
+            ...step,
+            document: nextDocument,
+            fromEmail: nextFromEmail,
+            html: nextHtml,
+            providerConnectionId: stepProviderId,
+            text: nextText,
+          };
+
+          return nextMarkdown === undefined
+            ? baseSendStep
+            : { ...baseSendStep, markdown: nextMarkdown };
+        }
+
+        if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
+          return {
+            ...step,
+            listId: remapListId(step.listId, "List step"),
+          };
+        }
+
+        if (step.kind === "add_tag" || step.kind === "remove_tag") {
+          return {
+            ...step,
+            tagId: remapTagId(step.tagId, "Tag step"),
+          };
+        }
+
+        if (step.kind === "update_field") {
+          return {
+            ...step,
+            fieldKey: remapFieldKey(step.fieldKey, "Update field step", {
+              kind: "value",
+              value: step.value,
+            }),
+          };
+        }
+
+        if (step.kind === "branch") {
+          if (step.condition.kind === "has_tag") {
+            return {
+              ...step,
+              condition: {
+                ...step.condition,
+                tagId: remapTagId(step.condition.tagId, "Branch tag"),
+              },
+            };
+          }
+
+          if (step.condition.kind === "field_value") {
+            return {
+              ...step,
+              condition: {
+                ...step.condition,
+                fieldKey: remapFieldKey(
+                  step.condition.fieldKey,
+                  "Branch custom field",
+                  {
+                    kind: "branch",
+                    operator: step.condition.operator,
+                    value: step.condition.value,
+                  }
+                ),
+              },
+            };
           }
         }
 
-        const nextDocument = rewriteDocumentForTarget(
-          step.document,
-          sourceOrganizationId,
+        return step;
+      });
+
+    const created = yield* Effect.gen(function* remapAndCreateAutomation() {
+      const nextTrigger = remapTrigger(source.draftDefinition.trigger);
+      const nextSteps: AutomationStep[] = [];
+
+      for (const step of source.draftDefinition.steps) {
+        nextSteps.push(yield* remapStep(step));
+      }
+
+      if (unresolvedSendDomainSteps > 0) {
+        pushUniqueUnresolved(unresolved, unresolvedSeen, "sending-domain", {
+          actionLabel: "Needs domain",
+          detail:
+            unresolvedSendDomainSteps === 1
+              ? "Choose a verified domain for 1 send step"
+              : `Choose a verified domain for ${unresolvedSendDomainSteps} send steps`,
+          kind: "domain",
+          label: "Sending domain",
+        });
+      }
+
+      if (
+        needsProvider ||
+        (sendStepCount > 0 && targetProviders.length === 0)
+      ) {
+        pushUniqueUnresolved(unresolved, unresolvedSeen, "provider", {
+          actionLabel: "Needs provider",
+          detail: "Assign an active sending provider",
+          kind: "provider",
+          label: "Provider connection",
+        });
+      }
+
+      if (copiedImages.copiedCount > 0) {
+        matched.push({
+          detail: "Copied to destination storage",
+          kind: "image",
+          label:
+            copiedImages.copiedCount === 1
+              ? "Email image (1)"
+              : `Email images (${copiedImages.copiedCount})`,
+          status: "copied",
+        });
+      }
+
+      if (copiedImages.missingIds.size > 0) {
+        const missingCount = copiedImages.missingIds.size;
+
+        unresolved.push({
+          actionLabel: "Needs image",
+          detail:
+            missingCount === 1
+              ? "1 source image was no longer available and was cleared"
+              : `${missingCount} source images were no longer available and were cleared`,
+          kind: "image",
+          label: "Missing source images",
+        });
+      }
+
+      if (matched.length === 0 && unresolved.length === 0) {
+        matched.push({
+          detail: `Automation flow with ${nextSteps.length} ${nextSteps.length === 1 ? "step" : "steps"}`,
+          kind: "content",
+          label: "Automation steps",
+          status: "copied",
+        });
+      }
+
+      const nextDraft: AutomationDraft = {
+        definition: {
+          entryStepId: source.draftDefinition.entryStepId,
+          goal: source.draftDefinition.goal ?? null,
+          steps: nextSteps,
+          trigger: nextTrigger,
+        },
+        name: source.name,
+        providerConnectionId: remappedTopProviderId,
+      };
+
+      return yield* automations
+        .create(nextDraft)
+        .pipe(withOrg(targetOrganizationId));
+    }).pipe(
+      Effect.onError(() =>
+        cleanupTargetImages({
+          imageIds: copiedImages.createdImageIds,
+          keys: copiedImages.uploadedKeys,
           targetOrganizationId,
-          copiedImages.idMap,
-          copiedImages.missingIds
-        );
-
-        const nextHtml = CampaignHtml.make(rewriteText(step.html));
-
-        const nextMarkdown =
-          step.markdown === undefined || step.markdown === null
-            ? undefined
-            : rewriteText(step.markdown);
-
-        const nextText = step.text === null ? null : rewriteText(step.text);
-
-        const baseSendStep = {
-          ...step,
-          document: nextDocument,
-          fromEmail: nextFromEmail,
-          html: nextHtml,
-          providerConnectionId: stepProviderId,
-          text: nextText,
-        };
-
-        return nextMarkdown === undefined
-          ? baseSendStep
-          : { ...baseSendStep, markdown: nextMarkdown };
-      }
-
-      if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
-        return {
-          ...step,
-          listId: remapListId(step.listId, "List step"),
-        };
-      }
-
-      if (step.kind === "add_tag" || step.kind === "remove_tag") {
-        return {
-          ...step,
-          tagId: remapTagId(step.tagId, "Tag step"),
-        };
-      }
-
-      if (step.kind === "update_field") {
-        return {
-          ...step,
-          fieldKey: remapFieldKey(step.fieldKey, "Update field step"),
-        };
-      }
-
-      if (step.kind === "branch") {
-        if (step.condition.kind === "has_tag") {
-          return {
-            ...step,
-            condition: {
-              ...step.condition,
-              tagId: remapTagId(step.condition.tagId, "Branch tag"),
-            },
-          };
-        }
-
-        if (step.condition.kind === "field_value") {
-          return {
-            ...step,
-            condition: {
-              ...step.condition,
-              fieldKey: remapFieldKey(
-                step.condition.fieldKey,
-                "Branch custom field"
-              ),
-            },
-          };
-        }
-      }
-
-      return step;
-    };
-
-    const nextTrigger = remapTrigger(source.draftDefinition.trigger);
-    const nextSteps = source.draftDefinition.steps.map(remapStep);
-
-    if (unresolvedSendDomainSteps > 0) {
-      pushUniqueUnresolved(unresolved, unresolvedSeen, "sending-domain", {
-        actionLabel: "Needs domain",
-        detail:
-          unresolvedSendDomainSteps === 1
-            ? "Choose a verified domain for 1 send step"
-            : `Choose a verified domain for ${unresolvedSendDomainSteps} send steps`,
-        kind: "domain",
-        label: "Sending domain",
-      });
-    }
-
-    if (needsProvider || (sendStepCount > 0 && targetProviders.length === 0)) {
-      pushUniqueUnresolved(unresolved, unresolvedSeen, "provider", {
-        actionLabel: "Needs provider",
-        detail: "Assign an active sending provider",
-        kind: "provider",
-        label: "Provider connection",
-      });
-    }
-
-    if (copiedImages.copiedCount > 0) {
-      matched.push({
-        detail: "Copied to destination storage",
-        kind: "image",
-        label:
-          copiedImages.copiedCount === 1
-            ? "Email image (1)"
-            : `Email images (${copiedImages.copiedCount})`,
-        status: "copied",
-      });
-    }
-
-    if (copiedImages.missingIds.size > 0) {
-      const missingCount = copiedImages.missingIds.size;
-
-      unresolved.push({
-        actionLabel: "Needs image",
-        detail:
-          missingCount === 1
-            ? "1 source image was no longer available and was cleared"
-            : `${missingCount} source images were no longer available and were cleared`,
-        kind: "image",
-        label: "Missing source images",
-      });
-    }
-
-    if (matched.length === 0 && unresolved.length === 0) {
-      matched.push({
-        detail: `Automation flow with ${nextSteps.length} ${nextSteps.length === 1 ? "step" : "steps"}`,
-        kind: "content",
-        label: "Automation steps",
-        status: "copied",
-      });
-    }
-
-    const nextDraft: AutomationDraft = {
-      definition: {
-        entryStepId: source.draftDefinition.entryStepId,
-        goal: source.draftDefinition.goal ?? null,
-        steps: nextSteps,
-        trigger: nextTrigger,
-      },
-      name: source.name,
-      providerConnectionId: remappedTopProviderId,
-    };
-
-    const created = yield* automations.create(nextDraft).pipe(
-      withOrg(targetOrganizationId),
-      Effect.onError(() => cleanupTargetImageKeys(copiedImages.uploadedKeys))
+        })
+      )
     );
 
     return new ClonedAutomationResult({

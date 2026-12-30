@@ -3166,7 +3166,11 @@ const TemplateStudio = ({
       return;
     }
 
-    setDocumentValue(restored);
+    setDraft((current) => ({
+      ...current,
+      documentValue: restored,
+      format: "visual",
+    }));
     budget.scheduleMeasure();
     clearErrors();
     toast.add({

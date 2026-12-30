@@ -1185,7 +1185,9 @@ export const campaignRecipientsSql = ({
   if (applyExclusions && excludedSegments.length > 0) {
     for (const definition of excludedSegments) {
       exclusionClauses.push(
-        sql`not (${compileSegmentDefinition(definition, compileContext)})`
+        findUnresolvedSegmentReference(definition) === null
+          ? sql`not (${compileSegmentDefinition(definition, compileContext)})`
+          : sql`false`
       );
     }
   }
