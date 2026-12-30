@@ -139,19 +139,35 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <ul class="ticks">
           <li>
             <span>
-              <b>Separate suppression lists.</b> An unsubscribe at one client
-              never removes someone from another.
+              <b>5M shared email pool.</b> Five isolated workspaces included
+              with no per-client caps, plus $15 for each additional client.
             </span>
           </li>
           <li>
             <span>
-              <b>Roles per workspace.</b> A client’s marketer sees their
-              workspace and nothing else.
+              <b>Separate provider and suppression lists.</b> Each client
+              connects its own SES, Lettermint, Postmark, Mailgun, SendGrid or
+              SMTP account; an unsubscribe never crosses workspaces.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Unlimited team seats and scoped roles.</b> Invite teammates or
+              client marketers as Owner, Admin or Member with zero per-seat
+              fees.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Eight-platform importers.</b> Pull existing lists, tags and
+              suppressions from Mailchimp, Klaviyo, Beehiiv, Brevo, Kit,
+              Substack, Sendy or listmonk straight into a client workspace.
             </span>
           </li>
           <li class="s">
             <span>
-              <b>SES tenant per client and per-client quotas.</b> Planned.
+              <b>SES tenant per client and unified multi-client health.</b>{" "}
+              Planned for v0.12.
             </span>
           </li>
         </ul>
@@ -331,6 +347,11 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             <span>${AGENCY_RETAINER_SLIDER.max}</span>
           </div>
         </div>
+
+        <p class="ag-note" data-ag-note>
+          Compared with roughly $2,100 a month across 10 separate per-contact
+          SaaS plans (assuming 25,000 subscribers each).
+        </p>
 
         <div aria-atomic="true" aria-live="polite" class="sr-only" data-ag-live></div>
       </div>

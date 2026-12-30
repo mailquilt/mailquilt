@@ -898,7 +898,7 @@ export const NON_GOALS = [
   },
   {
     description:
-      "Mailquilt focuses on clean email marketing and deliverability — not taking a cut of your revenue.",
+      "Mailquilt focuses on clean email marketing and deliverability, without taking a cut of your revenue.",
     title: "Paid subscriptions, referral networks, or ad marketplaces",
   },
   {
@@ -927,76 +927,11 @@ export interface RoadmapAlbumPage {
   readonly stamps: readonly RoadmapAlbumStamp[];
   readonly statusLabel: string;
   readonly subtitle: string;
+  readonly summary: string;
   readonly title: string;
 }
 
 export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
-  {
-    issued: false,
-    stamps: [
-      { badge: "NEXT", issued: false, name: "Writing studio" },
-      { badge: "NEXT", issued: false, name: "Command palette" },
-      { badge: "NEXT", issued: false, name: "AI writing" },
-      { badge: "NEXT", issued: false, name: "Campaign A/B tests" },
-      { badge: "NEXT", issued: false, name: "Billing webhooks & Stripe sync" },
-    ],
-    statusLabel: "NEXT",
-    subtitle: "Writing studio",
-    title: "v0.11",
-  },
-  {
-    issued: false,
-    stamps: [
-      { badge: "PLANNED", issued: false, name: "SES tenant per client" },
-      { badge: "PLANNED", issued: false, name: "All-client health screen" },
-      { badge: "PLANNED", issued: false, name: "Client sign-off links" },
-      { badge: "PLANNED", issued: false, name: "Reuse across clients" },
-      { badge: "PLANNED", issued: false, name: "Language variants" },
-    ],
-    statusLabel: "NEXT",
-    subtitle: "Agencies",
-    title: "v0.12",
-  },
-  {
-    issued: false,
-    stamps: [
-      {
-        badge: "V0.13",
-        issued: false,
-        name: "Quebec, France and Canada consent rules",
-      },
-      { badge: "V0.13", issued: false, name: "Required two-factor" },
-      { badge: "V0.14", issued: false, name: "Snooze and topics" },
-      {
-        badge: "V0.14",
-        issued: false,
-        name: "Custom domains for public pages",
-      },
-      { badge: "V1.0", issued: false, name: "Free DNS and clip tools" },
-      { badge: "V1.0", issued: false, name: "Fully EU-hosted stack" },
-    ],
-    statusLabel: "PLANNED",
-    subtitle: "Privacy laws, retention and the Cloud launch",
-    title: "v0.13 to v1.0",
-  },
-  {
-    issued: false,
-    stamps: [
-      {
-        badge: "V1.1",
-        issued: false,
-        name: "Forms, popups and landing pages",
-      },
-      { badge: "V1.1", issued: false, name: "Native integrations" },
-      { badge: "V1.2", issued: false, name: "Shopify and WooCommerce" },
-      { badge: "V1.3", issued: false, name: "Postmaster Tools and BIMI" },
-      { badge: "V1.3", issued: false, name: "Reply tracking" },
-      { badge: "V1.4", issued: false, name: "SSO and white-label" },
-    ],
-    statusLabel: "LATER",
-    subtitle: "Forms, commerce, deliverability and teams",
-    title: "v1.1 to v1.4",
-  },
   {
     issued: true,
     stamps: [
@@ -1019,7 +954,83 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
     ],
     statusLabel: "ISSUED",
     subtitle: "Already in your album",
+    summary:
+      "Campaigns, six sending providers, visual automations, transactional API, deliverability guardrails, MCP server, CLI and EU Cloud billing.",
     title: "v0.1 to v0.10",
+  },
+  {
+    issued: false,
+    stamps: [
+      { badge: "NEXT", issued: false, name: "Writing studio" },
+      { badge: "NEXT", issued: false, name: "Command palette" },
+      { badge: "NEXT", issued: false, name: "AI writing" },
+      { badge: "NEXT", issued: false, name: "Campaign A/B tests" },
+      { badge: "NEXT", issued: false, name: "Billing webhooks & Stripe sync" },
+    ],
+    statusLabel: "NEXT",
+    subtitle: "Writing studio",
+    summary:
+      "Writing-first campaign studio with autosave, command palette, bring-your-own-key AI writing, campaign A/B testing and native Stripe sync.",
+    title: "v0.11",
+  },
+  {
+    issued: false,
+    stamps: [
+      { badge: "PLANNED", issued: false, name: "SES tenant per client" },
+      { badge: "PLANNED", issued: false, name: "All-client health screen" },
+      { badge: "PLANNED", issued: false, name: "Client sign-off links" },
+      { badge: "PLANNED", issued: false, name: "Reuse across clients" },
+      { badge: "PLANNED", issued: false, name: "Language variants" },
+    ],
+    statusLabel: "PLANNED",
+    subtitle: "Agencies",
+    summary:
+      "AWS SES tenant isolation, unified multi-client health screen, zero-seat client sign-off links, cross-client templates and language variants.",
+    title: "v0.12",
+  },
+  {
+    issued: false,
+    stamps: [
+      {
+        badge: "V0.13",
+        issued: false,
+        name: "Quebec, France and Canada consent rules",
+      },
+      { badge: "V0.13", issued: false, name: "Required two-factor" },
+      { badge: "V0.14", issued: false, name: "Snooze and topics" },
+      {
+        badge: "V0.14",
+        issued: false,
+        name: "Custom domains for public pages",
+      },
+      { badge: "V1.0", issued: false, name: "Free DNS and clip tools" },
+      { badge: "V1.0", issued: false, name: "Fully EU-hosted stack" },
+    ],
+    statusLabel: "PLANNED",
+    subtitle: "Privacy laws, retention and the Cloud launch",
+    summary:
+      "Regional consent defaults, required two-factor, preference snooze, custom public domains, free DNS and clip tools, and the full EU Cloud launch.",
+    title: "v0.13 to v1.0",
+  },
+  {
+    issued: false,
+    stamps: [
+      {
+        badge: "V1.1",
+        issued: false,
+        name: "Forms, popups and landing pages",
+      },
+      { badge: "V1.1", issued: false, name: "Native integrations" },
+      { badge: "V1.2", issued: false, name: "Shopify and WooCommerce" },
+      { badge: "V1.3", issued: false, name: "Postmaster Tools and BIMI" },
+      { badge: "V1.3", issued: false, name: "Reply tracking" },
+      { badge: "V1.4", issued: false, name: "SSO and white-label" },
+    ],
+    statusLabel: "LATER",
+    subtitle: "Forms, commerce, deliverability and teams",
+    summary:
+      "Visual forms and popups, WooCommerce and Shopify revenue attribution, Postmaster Tools and BIMI, reply tracking, SSO and white-label.",
+    title: "v1.1 to v1.4",
   },
 ] as const;
 

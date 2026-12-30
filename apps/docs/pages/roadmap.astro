@@ -1,6 +1,6 @@
 ---
 import MarketingLayout from "../src/components/marketing-layout.astro";
-import { ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
+import { NON_GOALS, ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
 ---
 
 <MarketingLayout
@@ -26,13 +26,14 @@ import { ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
     </div>
   </section>
 
-  <section style="padding-bottom:8rem">
+  <section style="padding-bottom:5rem">
     <div class="wrap album">
       {ROADMAP_ALBUM_PAGES.map((page) => (
         <div class="apage">
           <div class="apage-h">
-            <b>{page.title}</b>
+            <h2>{page.title}</h2>
             <span>{page.subtitle}</span>
+            <p class="apage-summary">{page.summary}</p>
             <span class:list={["st8", page.issued ? "issued" : "planned"]}>
               {page.statusLabel}
             </span>
@@ -61,6 +62,29 @@ import { ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
           </div>
         </div>
       ))}
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <span class="kicker">Deliberate non-goals</span>
+        <h2 class="d2" style="margin-top:1rem">
+          What Mailquilt will not build.
+        </h2>
+        <p>
+          Saying no keeps the software small, predictable and free of revenue
+          cuts or sending markups.
+        </p>
+      </div>
+      <div class="print print-three">
+        {NON_GOALS.map((goal) => (
+          <div>
+            <h3>{goal.title}</h3>
+            <p>{goal.description}</p>
+          </div>
+        ))}
+      </div>
     </div>
   </section>
 </MarketingLayout>

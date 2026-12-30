@@ -89,6 +89,69 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
   </section>
 
   <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <span class="kicker">Before it leaves</span>
+        <h2 class="d2" style="margin-top:1rem">
+          DNS, list hygiene and preflight checks.
+        </h2>
+        <p>
+          Every sending domain, contact address and HTML template passes through
+          automated verification before Mailquilt opens a send queue.
+        </p>
+      </div>
+
+      <div class="customs">
+        <div class="customs-h">
+          <b>PRE-SEND CHECKS</b>
+          <span>LIVE ON EVERY PLAN</span>
+        </div>
+        <div class="customs-grid customs-two">
+          <div class="customs-col">
+            <h3>DOMAINS &amp; ADDRESSES</h3>
+            <ul>
+              <li>
+                Domain Connect 1-click DNS setup on Cloudflare and compatible
+                hosts
+              </li>
+              <li>
+                Live DKIM, DMARC and return-path alignment gate before sending
+              </li>
+              <li>
+                Built-in syntax, MX, disposable and role-address checks on
+                import
+              </li>
+              <li>
+                Connect your own ZeroBounce, MillionVerifier or Bouncer API key
+                for bulk list cleaning
+              </li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>CONTENT &amp; ACCOUNT HEALTH</h3>
+            <ul>
+              <li>
+                102 KB Gmail clipping meter and Apple Intelligence opening-line
+                lint
+              </li>
+              <li>
+                Automatic RFC 8058 one-click unsubscribe and List-Id headers
+              </li>
+              <li>
+                Amazon SES account health polling and bounce-loop preflight
+              </li>
+              <li>
+                Custom tracking domains with automatic on-demand TLS
+                certificates
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
     <div class="wrap split">
       <div class="copy">
         <span class="kicker">Returned to sender</span>
@@ -160,9 +223,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <h2 class="d2">Your click rate counts people.</h2>
         <p class="lede" style="color:#c9c9cf">
           Microsoft Safe Links, Proofpoint and Mimecast open every link seconds
-          after an email lands. Mailquilt checks each click for scanner signals
-          and keeps them out of your click rate, your test winners and your
-          journey triggers.
+          after an email lands. Mailquilt applies a 3-second settlement window,
+          a 3-link scanner burst classifier and known scanner fingerprints to
+          keep automated clicks out of your click rate and journey triggers.
         </p>
       </div>
 
@@ -192,7 +255,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
               <span class="num">144</span>
             </div>
             <div class="thanks" style="margin-top:1rem">
-              Used for reports, A/B winners and triggers
+              Used for reports and journey triggers
             </div>
           </div>
         </div>

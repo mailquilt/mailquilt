@@ -283,6 +283,7 @@ describe("marketing DOM widgets", () => {
           <b data-ag-retainer-val></b>
           <input data-ag-retainer max="500" min="50" step="10" type="range" value="250" />
         </div>
+        <p data-ag-note></p>
         <div data-ag-live></div>
         <span data-ag-retainers-label></span>
         <span data-ag-retainers-val></span>
@@ -299,6 +300,9 @@ describe("marketing DOM widgets", () => {
     expect(document.querySelector("[data-ag-keep]")?.textContent).toBe(
       "$2,276"
     );
+    expect(document.querySelector("[data-ag-note]")?.textContent).toContain(
+      "$2,100 a month across 10 separate"
+    );
     expect(
       document.querySelector<HTMLElement>("[data-ag-extra-row]")?.hidden
     ).toBeFalsy();
@@ -311,10 +315,12 @@ describe("marketing DOM widgets", () => {
         ?.hidden,
       keep: document.querySelector("[data-ag-keep]")?.textContent,
       live: document.querySelector("[data-ag-live]")?.textContent,
+      note: document.querySelector("[data-ag-note]")?.textContent,
     }).toStrictEqual({
       extraHidden: true,
       keep: "−$99",
       live: "1 client at $50 a month: Mailquilt costs $149 a month and you keep −$99.",
+      note: "Running 1 client? Mailquilt Pro ($49 a month) already includes 2 isolated workspaces and up to 1M emails.",
     });
   });
 

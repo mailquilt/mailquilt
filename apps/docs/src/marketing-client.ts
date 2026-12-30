@@ -718,7 +718,13 @@ const initAgencyMargin = (signal: AbortSignal) => {
 
     const clientNoun = orgs === 1 ? "client" : "clients";
 
+    const agencyNote =
+      orgs <= 2
+        ? `Running ${orgs} ${clientNoun}? Mailquilt Pro ($${PRICING.proMonthly} a month) already includes ${PRICING.proIncludedOrgs} isolated workspaces and up to 1M emails.`
+        : `Compared with roughly $${(orgs * 210).toLocaleString("en-US")} a month across ${orgs} separate per-contact SaaS plans (assuming 25,000 subscribers each).`;
+
     setText(section, "[data-ag-keep]", formattedKeep);
+    setText(section, "[data-ag-note]", agencyNote);
     setText(
       section,
       "[data-ag-live]",

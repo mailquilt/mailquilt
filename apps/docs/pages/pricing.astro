@@ -416,7 +416,9 @@ const providerChoices = [
 
         <div class="customs-grid">
           <div class="customs-col">
-            <h3>WRITE</h3>
+            <h3>
+              <a href="/campaigns">WRITE</a>
+            </h3>
             <ul>
               <li>Visual, Markdown, MJML and HTML editors</li>
               <li>Brand kit and saved blocks</li>
@@ -426,7 +428,9 @@ const providerChoices = [
             </ul>
           </div>
           <div class="customs-col">
-            <h3>AUTOMATE</h3>
+            <h3>
+              <a href="/automations">AUTOMATE</a>
+            </h3>
             <ul>
               <li>Visual journeys</li>
               <li>Wait for events, goals, exits</li>
@@ -436,7 +440,9 @@ const providerChoices = [
             </ul>
           </div>
           <div class="customs-col">
-            <h3>SEND</h3>
+            <h3>
+              <a href="/transactional">SEND</a>
+            </h3>
             <ul>
               <li>Transactional API and SMTP relay</li>
               <li>Attachments, CC, scheduling</li>
@@ -446,7 +452,9 @@ const providerChoices = [
             </ul>
           </div>
           <div class="customs-col">
-            <h3>DELIVER</h3>
+            <h3>
+              <a href="/deliverability">DELIVER</a>
+            </h3>
             <ul>
               <li>DKIM and DMARC send gate</li>
               <li>Auto-pause on bounces</li>
@@ -477,7 +485,9 @@ const providerChoices = [
             </ul>
           </div>
           <div class="customs-col">
-            <h3>DEVELOPERS &amp; AI</h3>
+            <h3>
+              <a href="/ai-agents">DEVELOPERS &amp; AI</a>
+            </h3>
             <ul>
               <li>REST API and TypeScript SDK</li>
               <li>CLI with templates in Git</li>
@@ -486,7 +496,9 @@ const providerChoices = [
             </ul>
           </div>
           <div class="customs-col">
-            <h3>TEAMS</h3>
+            <h3>
+              <a href="/agencies">TEAMS</a>
+            </h3>
             <ul>
               <li>Unlimited teammates</li>
               <li>Roles and two-factor</li>
@@ -515,8 +527,9 @@ const providerChoices = [
         <div>
           <h3>Near your limit</h3>
           <p>
-            We email you at 80% and 100% of your plan’s emails. Add a burst
-            pack or move up a plan.
+            We email you at 80% and 100%, with a 10% soft buffer so in-flight
+            campaigns, transactional emails and active journeys finish cleanly
+            without surprise overages.
           </p>
         </div>
         <div>
@@ -527,10 +540,12 @@ const providerChoices = [
           </p>
         </div>
         <div>
-          <h3>Canceling</h3>
+          <h3>Retention &amp; canceling</h3>
           <p>
-            Cancel anytime. Your workspace stays readable for{" "}
-            {PRICING.postCancelExportDays} days so you can export everything.
+            Raw delivery, open, click and bounce events stay stored for{" "}
+            {PRICING.rawEventRetentionMonths} months on Cloud (configurable when
+            self-hosted), and campaign totals stay indefinitely. Cancel anytime
+            and export for {PRICING.postCancelExportDays} days.
           </p>
         </div>
       </div>
@@ -547,8 +562,12 @@ const providerChoices = [
         <p>
           Free on Docker and PostgreSQL, with no license key and no send caps.
           Company licenses add governance and support.{" "}
+          <a class="inline-link" href="/self-host">
+            See self-hosting options
+          </a>{" "}
+          or{" "}
           <a class="inline-link" href="/docs/self-hosting/docker">
-            Read the Docker guide
+            read the Docker guide
           </a>.
         </p>
       </div>
