@@ -10,6 +10,7 @@ import {
   McpOAuthGrantIdSchema,
   OrganizationTransferIdSchema,
   OutboundWebhookDeliveryIdSchema,
+  ProofingCommentIdSchema,
   ProviderWebhookDeliveryIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
@@ -121,6 +122,10 @@ type TenantEndpointMatrixEntry = EndpointMatrixEntry & {
 
 const SAMPLE_PNG = VALID_TINY_PNG;
 
+const SAMPLE_PROOFING_COMMENT_ID = ProofingCommentIdSchema.make(
+  "pfc_01h455vb4pex5vsknk084sn02q"
+);
+
 const SAMPLE_SMTP = {
   from: { email: "news@acme.example" },
   name: "Matrix Relay",
@@ -221,6 +226,43 @@ export const ENDPOINT_MATRIX = {
     destructive: true,
     scopes: ["campaigns:write"],
   },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId/proofing/comments/:commentId":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { campaignId, organizationId }) =>
+        client.campaigns.deleteProofingComment({
+          params: {
+            campaignId,
+            commentId: SAMPLE_PROOFING_COMMENT_ID,
+            organizationId,
+          },
+        }),
+      destructive: true,
+      scopes: ["campaigns:write"],
+    },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId/proofing/link":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { campaignId, organizationId }) =>
+        client.campaigns.revokeProofingLink({
+          params: { campaignId, organizationId },
+        }),
+      destructive: true,
+      scopes: ["campaigns:write"],
+    },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId/report/link":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { campaignId, organizationId }) =>
+        client.campaigns.revokeLiveReportLink({
+          params: { campaignId, organizationId },
+        }),
+      destructive: true,
+      scopes: ["campaigns:write"],
+    },
   "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
     access: "api-key",
     role: "member",
@@ -517,6 +559,34 @@ export const ENDPOINT_MATRIX = {
     destructive: true,
     scopes: [],
   },
+  "DELETE /api/organizations/:organizationId/templates/:templateId/proofing/comments/:commentId":
+    {
+      access: "api-key",
+      anyOfScopes: ["templates:write", "campaigns:write"],
+      role: "member",
+      call: (client, { organizationId, templateId }) =>
+        client.templates.deleteProofingComment({
+          params: {
+            commentId: SAMPLE_PROOFING_COMMENT_ID,
+            organizationId,
+            templateId,
+          },
+        }),
+      destructive: true,
+      scopes: [],
+    },
+  "DELETE /api/organizations/:organizationId/templates/:templateId/proofing/link":
+    {
+      access: "api-key",
+      anyOfScopes: ["templates:write", "campaigns:write"],
+      role: "member",
+      call: (client, { organizationId, templateId }) =>
+        client.templates.revokeProofingLink({
+          params: { organizationId, templateId },
+        }),
+      destructive: true,
+      scopes: [],
+    },
   "GET /api/account/onboarding-emails": {
     access: "session-only",
     call: (client) => client.account.getOnboardingEmailPreferences(),
@@ -695,6 +765,13 @@ export const ENDPOINT_MATRIX = {
         query: { type: "hard-bounce" },
       }),
     scopes: ["campaigns:read", "contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/proofing": {
+    access: "api-key",
+    role: "member",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.getProofing({ params: { campaignId, organizationId } }),
+    scopes: ["campaigns:read"],
   },
   "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {
     access: "api-key",
@@ -1167,6 +1244,14 @@ export const ENDPOINT_MATRIX = {
       client.templates.get({ params: { organizationId, templateId } }),
     scopes: [],
   },
+  "GET /api/organizations/:organizationId/templates/:templateId/proofing": {
+    access: "api-key",
+    anyOfScopes: ["templates:read", "campaigns:read"],
+    role: "member",
+    call: (client, { organizationId, templateId }) =>
+      client.templates.getProofing({ params: { organizationId, templateId } }),
+    scopes: [],
+  },
   "GET /api/organizations/:organizationId/templates/:templateId/versions": {
     access: "api-key",
     anyOfScopes: ["templates:read", "campaigns:read"],
@@ -1375,6 +1460,38 @@ export const ENDPOINT_MATRIX = {
     call: (client, { campaignId, organizationId }) =>
       client.campaigns.send({ params: { campaignId, organizationId } }),
     destructive: true,
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/proofing/comments":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { campaignId, organizationId }) =>
+        client.campaigns.createProofingComment({
+          params: { campaignId, organizationId },
+          payload: { body: "Matrix review note" },
+        }),
+      scopes: ["campaigns:write"],
+    },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/proofing/link":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { campaignId, organizationId }) =>
+        client.campaigns.createProofingLink({
+          params: { campaignId, organizationId },
+          payload: {},
+        }),
+      scopes: ["campaigns:write"],
+    },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/report/link": {
+    access: "api-key",
+    role: "member",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.createLiveReportLink({
+        params: { campaignId, organizationId },
+        payload: {},
+      }),
     scopes: ["campaigns:write"],
   },
   "POST /api/organizations/:organizationId/campaigns/:campaignId/test-send": {
@@ -1964,6 +2081,30 @@ export const ENDPOINT_MATRIX = {
         payload: { targetOrganizationId: organizationId },
       }),
   },
+  "POST /api/organizations/:organizationId/templates/:templateId/proofing/comments":
+    {
+      access: "api-key",
+      anyOfScopes: ["templates:write", "campaigns:write"],
+      role: "member",
+      call: (client, { organizationId, templateId }) =>
+        client.templates.createProofingComment({
+          params: { organizationId, templateId },
+          payload: { body: "Matrix template note" },
+        }),
+      scopes: [],
+    },
+  "POST /api/organizations/:organizationId/templates/:templateId/proofing/link":
+    {
+      access: "api-key",
+      anyOfScopes: ["templates:write", "campaigns:write"],
+      role: "member",
+      call: (client, { organizationId, templateId }) =>
+        client.templates.createProofingLink({
+          params: { organizationId, templateId },
+          payload: {},
+        }),
+      scopes: [],
+    },
   "POST /api/organizations/:organizationId/segments/:segmentId/clone": {
     access: "session-only",
     role: "admin",
@@ -2346,6 +2487,37 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: ["campaigns:write"],
   },
+  "PATCH /api/organizations/:organizationId/campaigns/:campaignId/proofing/comments/:commentId":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { campaignId, organizationId }) =>
+        client.campaigns.resolveProofingComment({
+          params: {
+            campaignId,
+            commentId: SAMPLE_PROOFING_COMMENT_ID,
+            organizationId,
+          },
+          payload: { resolved: true },
+        }),
+      scopes: ["campaigns:write"],
+    },
+  "PATCH /api/organizations/:organizationId/templates/:templateId/proofing/comments/:commentId":
+    {
+      access: "api-key",
+      anyOfScopes: ["templates:write", "campaigns:write"],
+      role: "member",
+      call: (client, { organizationId, templateId }) =>
+        client.templates.resolveProofingComment({
+          params: {
+            commentId: SAMPLE_PROOFING_COMMENT_ID,
+            organizationId,
+            templateId,
+          },
+          payload: { resolved: true },
+        }),
+      scopes: [],
+    },
   "PATCH /api/organizations/:organizationId/transactional/:messageId/schedule":
     {
       access: "api-key",

@@ -32,6 +32,7 @@ import { OrganizationTransfersLive } from "./repositories/organization-transfers
 import { OrganizationsLive } from "./repositories/organizations.ts";
 import { OutboundWebhooksLive } from "./repositories/outbound-webhooks.ts";
 import { PreferencesLive } from "./repositories/preferences.ts";
+import { ProofingLive } from "./repositories/proofing.ts";
 import { ProviderConnectionsLive } from "./repositories/provider-connections.ts";
 import { ProviderSetupSessionsLive } from "./repositories/provider-setup-sessions.ts";
 import { PublicArchiveLive } from "./repositories/public-archive.ts";
@@ -105,6 +106,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   OrganizationsLive,
   OutboundWebhooksLive,
   PreferencesLive,
+  ProofingLive,
   ProviderConnectionsLive,
   ProviderSetupSessionsLive,
   PublicArchiveLive,

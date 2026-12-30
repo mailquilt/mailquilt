@@ -31,6 +31,8 @@ import {
   MailgunTarget,
   McpApprovalPayloadSchema,
   PostmarkTarget,
+  ProofingBlockAnchor,
+  ProofingBlockAnchorsSchema,
   SegmentDefinitionSchema,
   SignupFormAdditionalListIdsSchema,
   SignupFormFieldsSchema,
@@ -684,6 +686,24 @@ const JSONB_COLUMN_REGISTRY = {
       roundTripSchema(Schema.NullOr(Schema.Json), {
         events: [{ kind: "hard_bounce", providerMessageId: "msg-1" }],
       })
+    ),
+  },
+  "proofing_versions.block_anchors_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(ProofingBlockAnchorsSchema, [
+        new ProofingBlockAnchor({
+          id: "blk_hero",
+          index: 1,
+          kind: "block",
+          label: "Hero headline",
+        }),
+        new ProofingBlockAnchor({
+          id: "blk_cta",
+          index: 2,
+          kind: "block",
+          label: "Primary button",
+        }),
+      ])
     ),
   },
   "provider_connections.settings": {

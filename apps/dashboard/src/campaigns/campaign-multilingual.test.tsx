@@ -612,6 +612,19 @@ describe("multilingual campaign studio state and UI", () => {
       ),
       http.get(`${ORGANIZATION}/images`, () => HttpResponse.json([])),
       http.get(`${ORGANIZATION}/blocks`, () => HttpResponse.json([])),
+      http.get(`${ORGANIZATION}/templates/${TEMPLATE_ID}/proofing`, () =>
+        HttpResponse.json({
+          comments: [],
+          currentVersion: null,
+          invalidatedApproval: null,
+          latestApproval: null,
+          liveReportLink: null,
+          proofingLink: null,
+          targetId: TEMPLATE_ID,
+          targetKind: "template",
+          versions: [],
+        })
+      ),
       http.get(`${ORGANIZATION}/templates/${TEMPLATE_ID}`, () =>
         HttpResponse.json({
           ...TEMPLATE_VERSION_DEFAULTS,

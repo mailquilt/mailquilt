@@ -4,9 +4,16 @@ import {
   ClonedTemplateResult,
   CloneToOrganizationRequest,
   ContactSearch,
+  CreatePublicShareLinkInput,
+  CreateTeamProofingCommentInput,
   LinkCheckRequest,
   LinkCheckResponse,
+  ProofingCommentIdSchema,
+  ProofingCommentItem,
+  ProofingStatus,
+  PublicShareLinkSummary,
   PublishTemplateRequest,
+  ResolveProofingCommentInput,
   RollbackTemplateVersionRequest,
   Template,
   TemplateDraft,
@@ -33,7 +40,9 @@ import {
   LockedRegionModificationNotAllowedError,
   OrganizationNotFoundError,
   OrganizationSuspendedError,
+  ProofingCommentNotFoundError,
   ProviderConnectionNotFoundError,
+  PublicShareLinkNotFoundError,
   RateLimitedError,
   SegmentNotFoundError,
   SignInRequiredError,
@@ -54,6 +63,11 @@ const templateParams = { ...organizationParams, templateId: TemplateIdSchema };
 const templateVersionParams = {
   ...templateParams,
   versionId: TemplateVersionIdSchema,
+};
+
+const templateCommentParams = {
+  ...templateParams,
+  commentId: ProofingCommentIdSchema,
 };
 
 const TemplateQuery = Schema.Struct({
@@ -317,6 +331,120 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         params: templateParams,
         payload: CloneToOrganizationRequest,
         success: ClonedTemplateResult.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getProofing",
+      "/organizations/:organizationId/templates/:templateId/proofing",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          TemplateNotFoundError,
+        ],
+        params: templateParams,
+        success: ProofingStatus,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createProofingLink",
+      "/organizations/:organizationId/templates/:templateId/proofing/link",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          TemplateNotFoundError,
+        ],
+        params: templateParams,
+        payload: CreatePublicShareLinkInput,
+        success: PublicShareLinkSummary.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "revokeProofingLink",
+      "/organizations/:organizationId/templates/:templateId/proofing/link",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          PublicShareLinkNotFoundError,
+        ],
+        params: templateParams,
+        success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createProofingComment",
+      "/organizations/:organizationId/templates/:templateId/proofing/comments",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          ProofingCommentNotFoundError,
+        ],
+        params: templateParams,
+        payload: CreateTeamProofingCommentInput,
+        success: ProofingCommentItem.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.patch(
+      "resolveProofingComment",
+      "/organizations/:organizationId/templates/:templateId/proofing/comments/:commentId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          ProofingCommentNotFoundError,
+        ],
+        params: templateCommentParams,
+        payload: ResolveProofingCommentInput,
+        success: ProofingCommentItem,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "deleteProofingComment",
+      "/organizations/:organizationId/templates/:templateId/proofing/comments/:commentId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          ProofingCommentNotFoundError,
+        ],
+        params: templateCommentParams,
+        success: HttpApiSchema.NoContent,
       }
     )
   ) {}

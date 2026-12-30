@@ -30,6 +30,8 @@ const NO_SALT = new Uint8Array(KEY_BYTES);
  */
 export type TokenPurpose =
   | "altcha-challenge"
+  | "campaign-live-report"
+  | "client-proofing"
   | "domain-connect"
   | "unsubscribe"
   | "onboarding-unsubscribe"

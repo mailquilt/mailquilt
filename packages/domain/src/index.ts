@@ -1999,3 +1999,56 @@ export type {
 export { findUnresolvedSegmentReference } from "./segments/segment.ts";
 
 export { findUnresolvedAutomationReference } from "./automations/automation-definition.ts";
+
+export {
+  newProofingApprovalId,
+  newProofingCommentId,
+  newProofingVersionId,
+  newPublicShareLinkId,
+  ProofingApprovalIdSchema,
+  ProofingCommentIdSchema,
+  ProofingVersionIdSchema,
+  PublicShareLinkIdSchema,
+} from "./ids.ts";
+
+export type {
+  ProofingCommentId,
+  ProofingVersionId,
+  PublicShareLinkId,
+} from "./ids.ts";
+
+export {
+  CreatePublicShareLinkInput,
+  CreateTeamProofingCommentInput,
+  extractProofingBlockAnchors,
+  ProofingApprovalSummary,
+  ProofingBlockAnchor,
+  ProofingBlockAnchorsSchema,
+  ProofingCommentItem,
+  ProofingInvalidationReasonSchema,
+  ProofingStatus,
+  ProofingTargetKindSchema,
+  proofingVerificationIdOf,
+  ProofingVersionSummary,
+  PUBLIC_PROOFING_WRITE_RATE_LIMIT,
+  PUBLIC_SHARE_READ_RATE_LIMIT,
+  PublicClientApprovalInput,
+  PublicClientCommentInput,
+  PublicShareLinkSummary,
+  ResolveProofingCommentInput,
+  ShareLinkKindSchema,
+} from "./proofing/proofing.ts";
+
+export type {
+  ProofingAnchorTargetType,
+  ProofingAuthorKind,
+  ProofingInvalidationReason,
+  ProofingTargetKind,
+  ShareLinkKind,
+} from "./proofing/proofing.ts";
+
+export {
+  ProofingCommentNotFound,
+  ProofingNotAvailable,
+  PublicShareLinkNotFound,
+} from "./proofing/proofing-errors.ts";

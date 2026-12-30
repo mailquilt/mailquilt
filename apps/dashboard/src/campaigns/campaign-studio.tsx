@@ -8,8 +8,14 @@ import {
 } from "@mailquilt/core";
 import type {
   AvailableLocale,
+  CommentAuthor,
+  CommentThread,
+  CreateCommentInput,
+  DeleteCommentInput,
   MailquiltEditor,
   MailquiltStrings,
+  ReplyCommentInput,
+  ResolveCommentInput,
 } from "@mailquilt/editor";
 import {
   CampaignAbTest,
@@ -17,6 +23,7 @@ import {
   CampaignNotDraft,
   CampaignNotFound,
   countLockedRegions,
+  hasRole,
   InvalidTemplateContent,
   isFeedbackCapableConnection,
   isRtlLocale,
@@ -72,10 +79,12 @@ import {
 } from "../i18n/locale-ui.tsx";
 import type { LocaleTabEntry } from "../i18n/locale-ui.tsx";
 import {
+  ChatCircleIcon,
   CopyIcon,
   DotsThreeIcon,
   GearSixIcon,
   LayoutIcon,
+  LinkIcon,
   LockSimpleIcon,
   PaperPlaneTiltIcon,
   PlusIcon,
@@ -99,6 +108,14 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
+import { InvalidatedApprovalBanner } from "../proofing/invalidated-approval-banner.tsx";
+import {
+  countOpenProofingThreads,
+  useEditorCommentsAdapter,
+  useProofingStatus,
+} from "../proofing/proofing-api.ts";
+import { ProofingCommentsDrawer } from "../proofing/proofing-comments-drawer.tsx";
+import { ShareProofingDialog } from "../proofing/share-proofing-dialog.tsx";
 import { MailquiltEditorHost } from "../templates/mailquilt-editor-host.tsx";
 import {
   buildMergeTagOptions,
@@ -952,8 +969,11 @@ const StudioMoreMenu = ({
   hasSavedCampaign,
   onDelete,
   onDuplicate,
+  onOpenComments,
+  onOpenShare,
   onSendTest,
   onStartFromTemplate,
+  openCommentsCount,
   triggerClassName,
   triggerRef,
 }: {
@@ -961,8 +981,11 @@ const StudioMoreMenu = ({
   readonly hasSavedCampaign: boolean;
   readonly onDelete: () => void;
   readonly onDuplicate: () => void;
+  readonly onOpenComments: () => void;
+  readonly onOpenShare: () => void;
   readonly onSendTest: () => void;
   readonly onStartFromTemplate: () => void;
+  readonly openCommentsCount: number;
   readonly triggerClassName: string;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => (
@@ -975,6 +998,26 @@ const StudioMoreMenu = ({
       <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
+      {hasSavedCampaign ? (
+        <DropdownMenu.Item
+          className="sm:hidden"
+          icon={ChatCircleIcon}
+          onClick={onOpenComments}
+        >
+          {openCommentsCount > 0
+            ? `Comments (${openCommentsCount})`
+            : "Comments"}
+        </DropdownMenu.Item>
+      ) : null}
+      {hasSavedCampaign ? (
+        <DropdownMenu.Item
+          className="sm:hidden"
+          icon={LinkIcon}
+          onClick={onOpenShare}
+        >
+          Share proofing link
+        </DropdownMenu.Item>
+      ) : null}
       <DropdownMenu.Item icon={LayoutIcon} onClick={onStartFromTemplate}>
         Start from template
       </DropdownMenu.Item>
@@ -1009,6 +1052,8 @@ const StudioMoreMenu = ({
 );
 
 const StudioTopBar = ({
+  commentsButtonRef,
+  commentsOpen,
   duplicating,
   effectiveHtml,
   format,
@@ -1019,11 +1064,14 @@ const StudioTopBar = ({
   onChangeFormat,
   onDelete,
   onDuplicate,
+  onOpenComments,
   onOpenReview,
   onOpenSettings,
+  onOpenShare,
   onRetrySave,
   onSendTest,
   onStartFromTemplate,
+  openCommentsCount,
   organization,
   preheader,
   publicPagesOrigin,
@@ -1031,9 +1079,12 @@ const StudioTopBar = ({
   saveState,
   savingReview,
   settingsButtonRef,
+  shareButtonRef,
   trackClicks,
   trackOpens,
 }: {
+  readonly commentsButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly commentsOpen: boolean;
   readonly duplicating: boolean;
   readonly effectiveHtml: string;
   readonly format: CampaignFormat;
@@ -1044,11 +1095,14 @@ const StudioTopBar = ({
   readonly onChangeFormat: (next: CampaignFormat) => void;
   readonly onDelete: () => void;
   readonly onDuplicate: () => void;
+  readonly onOpenComments: () => void;
   readonly onOpenReview: () => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenShare: () => void;
   readonly onRetrySave: () => void;
   readonly onSendTest: () => void;
   readonly onStartFromTemplate: () => void;
+  readonly openCommentsCount: number;
   readonly organization: Organization;
   readonly preheader: string;
   readonly publicPagesOrigin: string | null | undefined;
@@ -1056,6 +1110,7 @@ const StudioTopBar = ({
   readonly saveState: SaveState;
   readonly savingReview: boolean;
   readonly settingsButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly shareButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly trackClicks: boolean;
   readonly trackOpens: boolean;
 }) => (
@@ -1147,6 +1202,44 @@ const StudioTopBar = ({
           </LabeledSelect>
         </div>
 
+        {hasSavedCampaign ? (
+          <>
+            <Button
+              aria-expanded={commentsOpen}
+              aria-haspopup="dialog"
+              aria-label={
+                openCommentsCount > 0
+                  ? `Comments (${openCommentsCount} open)`
+                  : "Comments"
+              }
+              className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
+              icon={ChatCircleIcon}
+              onClick={onOpenComments}
+              ref={commentsButtonRef}
+              type="button"
+              variant="secondary"
+            >
+              <span className="hidden md:inline">
+                {openCommentsCount > 0
+                  ? `Comments (${openCommentsCount})`
+                  : "Comments"}
+              </span>
+            </Button>
+
+            <Button
+              aria-label="Share"
+              className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
+              icon={LinkIcon}
+              onClick={onOpenShare}
+              ref={shareButtonRef}
+              type="button"
+              variant="secondary"
+            >
+              <span className="hidden md:inline">Share</span>
+            </Button>
+          </>
+        ) : null}
+
         <Button
           aria-label="Settings"
           className="h-9 shrink-0 whitespace-nowrap max-sm:size-11 max-sm:justify-center max-sm:px-0 pointer-coarse:h-11"
@@ -1176,8 +1269,11 @@ const StudioTopBar = ({
           hasSavedCampaign={hasSavedCampaign}
           onDelete={onDelete}
           onDuplicate={onDuplicate}
+          onOpenComments={onOpenComments}
+          onOpenShare={onOpenShare}
           onSendTest={onSendTest}
           onStartFromTemplate={onStartFromTemplate}
+          openCommentsCount={openCommentsCount}
           triggerClassName="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
           triggerRef={moreButtonRef}
         />
@@ -2149,7 +2245,11 @@ const StudioBodyPane = ({
   activeMarkdown,
   activePreheader,
   activeSubject,
+  comments,
   contentError,
+  createComment,
+  currentUser,
+  deleteComment,
   draft,
   editorKey,
   editorRef,
@@ -2170,6 +2270,8 @@ const StudioBodyPane = ({
   onSyncedBlockApplied,
   organization,
   reloadingConflict,
+  replyToComment,
+  resolveComment,
   saveState,
   sendTest,
 }: {
@@ -2181,7 +2283,15 @@ const StudioBodyPane = ({
   readonly activeMarkdown: string;
   readonly activePreheader: string;
   readonly activeSubject: string;
+  readonly comments?: readonly CommentThread[] | undefined;
   readonly contentError?: string | undefined;
+  readonly createComment?:
+    | ((input: CreateCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly currentUser?: CommentAuthor | undefined;
+  readonly deleteComment?:
+    | ((input: DeleteCommentInput) => Promise<void> | void)
+    | undefined;
   readonly draft: CampaignStudioDraft;
   readonly editorKey: string;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
@@ -2202,6 +2312,12 @@ const StudioBodyPane = ({
   readonly onSyncedBlockApplied: (result: SyncContentBlockResult) => void;
   readonly organization: Organization;
   readonly reloadingConflict: boolean;
+  readonly replyToComment?:
+    | ((input: ReplyCommentInput) => Promise<void> | void)
+    | undefined;
+  readonly resolveComment?:
+    | ((input: ResolveCommentInput) => Promise<void> | void)
+    | undefined;
   readonly saveState: SaveState;
   readonly sendTest?:
     | ((email: {
@@ -2246,6 +2362,10 @@ const StudioBodyPane = ({
           checkRules={TEMPLATE_CHECK_RULES}
           chrome="docked"
           className="mq-editor-host block min-h-[600px] w-full flex-1"
+          comments={comments}
+          createComment={createComment}
+          currentUser={currentUser}
+          deleteComment={deleteComment}
           documentValue={activeDocument}
           editorRef={editorRef}
           imageUploadsEnabled={imageUploadsEnabled}
@@ -2263,6 +2383,8 @@ const StudioBodyPane = ({
           onSyncedBlockApplied={onSyncedBlockApplied}
           organization={organization}
           preset="simple"
+          replyToComment={replyToComment}
+          resolveComment={resolveComment}
           sendTest={sendTest}
           strings={STUDIO_EDITOR_STRINGS}
           subject={activeSubject}
@@ -3439,6 +3561,32 @@ export const CampaignStudio = ({
   const scheduleDialog = useDialog();
   const testDialog = useDialog();
   const deleteDialog = useDialog();
+  const shareDialog = useDialog();
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const commentsButtonRef = useRef<HTMLButtonElement>(null);
+  const shareButtonRef = useRef<HTMLButtonElement>(null);
+
+  const proofingTarget = useMemo(
+    () =>
+      savedCampaign === null
+        ? null
+        : ({ campaignId: savedCampaign.id, kind: "campaign" } as const),
+    [savedCampaign]
+  );
+
+  const proofingStatusQuery = useProofingStatus(
+    organization.id,
+    proofingTarget
+  );
+
+  const editorComments = useEditorCommentsAdapter({
+    organizationId: organization.id,
+    status: proofingStatusQuery.data,
+    target: proofingTarget,
+  });
+
+  const openCommentsCount = countOpenProofingThreads(proofingStatusQuery.data);
+  const canManageProofing = hasRole(organization.role, "member");
 
   const createCampaign = useCreateCampaign(organization.id);
   const updateCampaign = useUpdateCampaign(organization.id);
@@ -4861,6 +5009,8 @@ export const CampaignStudio = ({
       </h1>
 
       <StudioTopBar
+        commentsButtonRef={commentsButtonRef}
+        commentsOpen={commentsOpen}
         duplicating={duplicateAction.isPending}
         effectiveHtml={effectiveHtml}
         format={activeFormat}
@@ -4875,10 +5025,12 @@ export const CampaignStudio = ({
             duplicateAction.duplicate(savedCampaign.id);
           }
         }}
+        onOpenComments={() => setCommentsOpen((current) => !current)}
         onOpenReview={() => {
           void handleOpenReview();
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenShare={() => shareDialog.setOpen(true)}
         onRetrySave={() => {
           void persistDraft({ silentValidation: false });
         }}
@@ -4886,6 +5038,7 @@ export const CampaignStudio = ({
           void handleOpenSendTest();
         }}
         onStartFromTemplate={() => templatePickerDialog.setOpen(true)}
+        openCommentsCount={openCommentsCount}
         organization={organization}
         preheader={effectivePreheader}
         publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
@@ -4893,8 +5046,16 @@ export const CampaignStudio = ({
         saveState={saveState}
         savingReview={savingReview}
         settingsButtonRef={settingsButtonRef}
+        shareButtonRef={shareButtonRef}
         trackClicks={draft.trackClicks}
         trackOpens={draft.trackOpens}
+      />
+
+      <InvalidatedApprovalBanner
+        className="border-b border-kumo-hairline bg-kumo-base px-5 py-2.5 max-sm:px-4"
+        onOpenShare={() => shareDialog.setOpen(true)}
+        status={proofingStatusQuery.data}
+        targetNoun="draft"
       />
 
       <StudioMultilingualStrip
@@ -4947,7 +5108,11 @@ export const CampaignStudio = ({
         activePreheader={effectivePreheader}
         activeSubject={effectiveSubject}
         availableLocales={editorAvailableLocales}
+        comments={editorComments.comments}
         contentError={effectiveContentError}
+        createComment={editorComments.createComment}
+        currentUser={editorComments.currentUser}
+        deleteComment={editorComments.deleteComment}
         draft={draft}
         editorKey={editorKey}
         editorRef={editorRef}
@@ -5012,6 +5177,8 @@ export const CampaignStudio = ({
         onSyncedBlockApplied={handleSyncedBlockApplied}
         organization={organization}
         reloadingConflict={reloadingConflict}
+        replyToComment={editorComments.replyToComment}
+        resolveComment={editorComments.resolveComment}
         saveState={saveState}
         sendTest={
           resolveSyncedEditorKey(connections.length, saveState.kind)
@@ -5068,6 +5235,27 @@ export const CampaignStudio = ({
         trackingDomainRequired={trackingDomainRequired}
         validationErrors={validationErrors}
         visualHtml={visualHtml}
+      />
+      <ProofingCommentsDrawer
+        canManage={canManageProofing}
+        onOpenChange={setCommentsOpen}
+        open={commentsOpen}
+        organizationId={organization.id}
+        status={proofingStatusQuery.data}
+        target={proofingTarget}
+        triggerRef={commentsButtonRef}
+      />
+
+      <ShareProofingDialog
+        canManage={canManageProofing}
+        finalFocus={shareButtonRef}
+        key={shareDialog.key}
+        mode="proofing"
+        onExited={shareDialog.handleExited}
+        onOpenChange={shareDialog.handleOpenChange}
+        open={shareDialog.open}
+        organizationId={organization.id}
+        target={proofingTarget}
       />
     </div>
   );

@@ -3,6 +3,7 @@ import type {
   IncomingWebhookDeliveryOutcome,
   IncomingWebhookMapping,
   JsonValue,
+  ProofingBlockAnchor,
   StoredTransactionalAttachmentValue,
   TransactionalAttachmentMetadataValue,
 } from "@repo/domain";
@@ -4555,6 +4556,320 @@ export const organizationAiIntegrations = pgTable(
     check(
       "organization_ai_integrations_key_hint_check",
       sql`char_length(${table.keyHint}) between 1 and 32`
+    ),
+  ]
+);
+
+/**
+ * Revocable purpose-bound public share links (`shl_…`) backing zero-seat
+ * Client Proofing (`/proof/:token`) and signed Live Campaign Reports
+ * (`/report/:token`) (ADR 0048). At most one non-revoked link exists per
+ * `(organization_id, kind, target_kind, target_id)`.
+ */
+export const publicShareLinks = pgTable(
+  "public_share_links",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    kind: text("kind").notNull(),
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    tokenGeneration: integer("token_generation").notNull().default(1),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdByUserId: text("created_by_user_id"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedByUserId: text("revoked_by_user_id"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique("public_share_links_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    uniqueIndex("public_share_links_active_target_uidx")
+      .on(table.organizationId, table.kind, table.targetKind, table.targetId)
+      .where(sql`${table.revokedAt} is null`),
+    index("public_share_links_org_target_idx").on(
+      table.organizationId,
+      table.targetKind,
+      table.targetId
+    ),
+    index("public_share_links_created_by_user_id_idx").on(
+      table.createdByUserId
+    ),
+    index("public_share_links_revoked_by_user_id_idx").on(
+      table.revokedByUserId
+    ),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "public_share_links_organization_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.createdByUserId],
+      foreignColumns: [users.id],
+      name: "public_share_links_created_by_fkey",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [table.revokedByUserId],
+      foreignColumns: [users.id],
+      name: "public_share_links_revoked_by_fkey",
+    }).onDelete("set null"),
+    check(
+      "public_share_links_kind_check",
+      sql`${table.kind} in ('proofing', 'live_report')`
+    ),
+    check(
+      "public_share_links_target_kind_check",
+      sql`${table.targetKind} in ('campaign', 'template')`
+    ),
+    check(
+      "public_share_links_live_report_target_check",
+      sql`${table.kind} <> 'live_report' or ${table.targetKind} = 'campaign'`
+    ),
+    check(
+      "public_share_links_token_generation_check",
+      sql`${table.tokenGeneration} > 0`
+    ),
+    check(
+      "public_share_links_revoked_by_check",
+      sql`${table.revokedByUserId} is null or ${table.revokedAt} is not null`
+    ),
+  ]
+);
+
+/**
+ * Numbered draft proofing snapshots (`pfv_…`) for Campaigns and Templates
+ * (ADR 0048). Each snapshot stores the rendered preview HTML, content digest,
+ * and visual block anchors so comments and approvals pin cleanly to a version.
+ */
+export const proofingVersions = pgTable(
+  "proofing_versions",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    versionNumber: integer("version_number").notNull(),
+    contentSha256: text("content_sha256").notNull(),
+    subject: text("subject").notNull(),
+    preheader: text("preheader"),
+    html: text("html").notNull(),
+    blockAnchorsJson: jsonb("block_anchors_json")
+      .$type<readonly ProofingBlockAnchor[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    createdByUserId: text("created_by_user_id"),
+    createdByName: text("created_by_name"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique("proofing_versions_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    uniqueIndex("proofing_versions_target_version_uidx").on(
+      table.organizationId,
+      table.targetKind,
+      table.targetId,
+      table.versionNumber
+    ),
+    index("proofing_versions_created_by_user_id_idx").on(table.createdByUserId),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "proofing_versions_organization_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.createdByUserId],
+      foreignColumns: [users.id],
+      name: "proofing_versions_created_by_fkey",
+    }).onDelete("set null"),
+    check(
+      "proofing_versions_target_kind_check",
+      sql`${table.targetKind} in ('campaign', 'template')`
+    ),
+    check(
+      "proofing_versions_version_number_check",
+      sql`${table.versionNumber} >= 1`
+    ),
+    check(
+      "proofing_versions_content_sha256_check",
+      sql`char_length(${table.contentSha256}) = 64`
+    ),
+  ]
+);
+
+/**
+ * Threaded review comments (`pfc_…`) anchored to an email, row, or block,
+ * shared between `<mailquilt-editor>` and cookieless client proofing links
+ * (ADR 0048).
+ */
+export const proofingComments = pgTable(
+  "proofing_comments",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    versionId: text("version_id").notNull(),
+    parentCommentId: text("parent_comment_id"),
+    targetType: text("target_type").notNull().default("email"),
+    blockId: text("block_id"),
+    blockLabel: text("block_label"),
+    authorKind: text("author_kind").notNull(),
+    authorUserId: text("author_user_id"),
+    authorName: text("author_name").notNull(),
+    authorEmail: text("author_email"),
+    body: text("body").notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedByUserId: text("resolved_by_user_id"),
+    resolvedByName: text("resolved_by_name"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("proofing_comments_org_target_created_idx").on(
+      table.organizationId,
+      table.targetKind,
+      table.targetId,
+      table.createdAt
+    ),
+    index("proofing_comments_org_version_idx").on(
+      table.organizationId,
+      table.versionId
+    ),
+    index("proofing_comments_parent_comment_id_idx").on(table.parentCommentId),
+    index("proofing_comments_author_user_id_idx").on(table.authorUserId),
+    index("proofing_comments_resolved_by_user_id_idx").on(
+      table.resolvedByUserId
+    ),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "proofing_comments_organization_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.versionId],
+      foreignColumns: [proofingVersions.organizationId, proofingVersions.id],
+      name: "proofing_comments_version_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.authorUserId],
+      foreignColumns: [users.id],
+      name: "proofing_comments_author_user_fkey",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [table.resolvedByUserId],
+      foreignColumns: [users.id],
+      name: "proofing_comments_resolved_by_fkey",
+    }).onDelete("set null"),
+    check(
+      "proofing_comments_target_kind_check",
+      sql`${table.targetKind} in ('campaign', 'template')`
+    ),
+    check(
+      "proofing_comments_target_type_check",
+      sql`${table.targetType} in ('email', 'row', 'block')`
+    ),
+    check(
+      "proofing_comments_target_anchor_check",
+      sql`(${table.targetType} = 'email' and ${table.blockId} is null) or (${table.targetType} in ('row', 'block') and ${table.blockId} is not null)`
+    ),
+    check(
+      "proofing_comments_author_kind_check",
+      sql`${table.authorKind} in ('team', 'client')`
+    ),
+    check(
+      "proofing_comments_client_no_user_check",
+      sql`${table.authorKind} <> 'client' or ${table.authorUserId} is null`
+    ),
+    check(
+      "proofing_comments_resolved_by_check",
+      sql`${table.resolvedByUserId} is null or ${table.resolvedAt} is not null`
+    ),
+    check(
+      "proofing_comments_body_length_check",
+      sql`char_length(${table.body}) between 1 and 4000`
+    ),
+  ]
+);
+
+/**
+ * Immutable timestamped client proofing approvals (`pfa_…`) bound to a
+ * numbered proofing version and content SHA-256 (ADR 0048). Automatically
+ * marked invalidated whenever the underlying draft is modified after sign-off.
+ */
+export const proofingApprovals = pgTable(
+  "proofing_approvals",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    versionId: text("version_id").notNull(),
+    contentSha256: text("content_sha256").notNull(),
+    approverName: text("approver_name").notNull(),
+    approverEmail: text("approver_email"),
+    note: text("note"),
+    approvedAt: timestamp("approved_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
+    invalidatedByUserId: text("invalidated_by_user_id"),
+    invalidatedReason: text("invalidated_reason"),
+  },
+  (table) => [
+    uniqueIndex("proofing_approvals_active_target_uidx")
+      .on(table.organizationId, table.targetKind, table.targetId)
+      .where(sql`${table.invalidatedAt} is null`),
+    index("proofing_approvals_org_target_approved_idx").on(
+      table.organizationId,
+      table.targetKind,
+      table.targetId,
+      table.approvedAt
+    ),
+    index("proofing_approvals_org_version_idx").on(
+      table.organizationId,
+      table.versionId
+    ),
+    index("proofing_approvals_invalidated_by_user_id_idx").on(
+      table.invalidatedByUserId
+    ),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "proofing_approvals_organization_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.versionId],
+      foreignColumns: [proofingVersions.organizationId, proofingVersions.id],
+      name: "proofing_approvals_version_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.invalidatedByUserId],
+      foreignColumns: [users.id],
+      name: "proofing_approvals_invalidated_by_fkey",
+    }).onDelete("set null"),
+    check(
+      "proofing_approvals_target_kind_check",
+      sql`${table.targetKind} in ('campaign', 'template')`
+    ),
+    check(
+      "proofing_approvals_content_sha256_check",
+      sql`char_length(${table.contentSha256}) = 64`
+    ),
+    check(
+      "proofing_approvals_invalidated_pair_check",
+      sql`(${table.invalidatedAt} is null) = (${table.invalidatedReason} is null)`
+    ),
+    check(
+      "proofing_approvals_invalidated_by_check",
+      sql`${table.invalidatedByUserId} is null or ${table.invalidatedAt} is not null`
+    ),
+    check(
+      "proofing_approvals_invalidated_reason_check",
+      sql`${table.invalidatedReason} is null or ${table.invalidatedReason} in ('edited', 'content_block_synced', 'rolled_back')`
     ),
   ]
 );

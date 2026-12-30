@@ -17,8 +17,15 @@ import {
   ContactIdSchema,
   ContactSearch,
   Count,
+  CreatePublicShareLinkInput,
+  CreateTeamProofingCommentInput,
   EmailPreflightReport,
   PickAbWinnerInput,
+  ProofingCommentIdSchema,
+  ProofingCommentItem,
+  ProofingStatus,
+  PublicShareLinkSummary,
+  ResolveProofingCommentInput,
   ScheduleRequest,
   TestEmailSent,
 } from "@repo/domain";
@@ -52,7 +59,10 @@ import {
   PostalAddressRequiredError,
   OrganizationNotFoundError,
   OrganizationSuspendedError,
+  ProofingCommentNotFoundError,
+  ProofingNotAvailableError,
   ProviderConnectionNotFoundError,
+  PublicShareLinkNotFoundError,
   RateLimitedError,
   ScheduleInPastError,
   SegmentNotFoundError,
@@ -65,6 +75,11 @@ import {
 import { organizationParams, singleCursorFilter } from "./params.ts";
 
 const campaignParams = { ...organizationParams, campaignId: CampaignIdSchema };
+
+const campaignCommentParams = {
+  ...campaignParams,
+  commentId: ProofingCommentIdSchema,
+};
 
 const CampaignQuery = Schema.Struct({
   after: Schema.optionalKey(CampaignIdSchema),
@@ -562,6 +577,160 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         params: campaignParams,
         payload: CampaignTestSendRequest,
         success: TestEmailSent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getProofing",
+      "/organizations/:organizationId/campaigns/:campaignId/proofing",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          CampaignNotFoundError,
+        ],
+        params: campaignParams,
+        success: ProofingStatus,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createProofingLink",
+      "/organizations/:organizationId/campaigns/:campaignId/proofing/link",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ProofingNotAvailableError,
+        ],
+        params: campaignParams,
+        payload: CreatePublicShareLinkInput,
+        success: PublicShareLinkSummary.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "revokeProofingLink",
+      "/organizations/:organizationId/campaigns/:campaignId/proofing/link",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          PublicShareLinkNotFoundError,
+        ],
+        params: campaignParams,
+        success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createLiveReportLink",
+      "/organizations/:organizationId/campaigns/:campaignId/report/link",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ProofingNotAvailableError,
+        ],
+        params: campaignParams,
+        payload: CreatePublicShareLinkInput,
+        success: PublicShareLinkSummary.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "revokeLiveReportLink",
+      "/organizations/:organizationId/campaigns/:campaignId/report/link",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          PublicShareLinkNotFoundError,
+        ],
+        params: campaignParams,
+        success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createProofingComment",
+      "/organizations/:organizationId/campaigns/:campaignId/proofing/comments",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ProofingCommentNotFoundError,
+        ],
+        params: campaignParams,
+        payload: CreateTeamProofingCommentInput,
+        success: ProofingCommentItem.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.patch(
+      "resolveProofingComment",
+      "/organizations/:organizationId/campaigns/:campaignId/proofing/comments/:commentId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ProofingCommentNotFoundError,
+        ],
+        params: campaignCommentParams,
+        payload: ResolveProofingCommentInput,
+        success: ProofingCommentItem,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "deleteProofingComment",
+      "/organizations/:organizationId/campaigns/:campaignId/proofing/comments/:commentId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ProofingCommentNotFoundError,
+        ],
+        params: campaignCommentParams,
+        success: HttpApiSchema.NoContent,
       }
     )
   ) {}

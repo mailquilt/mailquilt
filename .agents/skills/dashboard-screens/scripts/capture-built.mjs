@@ -2192,6 +2192,174 @@ export const createDefaultCaptureFixtures = ({
         updatedAt: nowIso,
       },
     ],
+    campaignProofing: {
+      comments: [
+        {
+          authorEmail: "maya@fernhill.example",
+          authorKind: "client",
+          authorName: "Maya Lin",
+          authorUserId: null,
+          blockId: "blk_hero",
+          blockLabel: "Hero headline",
+          body: "Can we tighten the first line so the roast date is visible above the fold?",
+          createdAt: nowIso,
+          id: "pfc_01h455vb4pex5vsknk084sn02q",
+          parentCommentId: null,
+          resolvedAt: null,
+          resolvedByName: null,
+          resolvedByUserId: null,
+          targetType: "block",
+          versionId: "pfv_01h455vb4pex5vsknk084sn02r",
+          versionNumber: 2,
+        },
+        {
+          authorEmail: null,
+          authorKind: "team",
+          authorName: "Ada Lovelace",
+          authorUserId: "usr_01h455vb4pex5vsknk084sn02q",
+          blockId: "blk_hero",
+          blockLabel: "Hero headline",
+          body: "Trimmed it down to one short line in v2.",
+          createdAt: nowIso,
+          id: "pfc_01h455vb4pex5vsknk084sn02r",
+          parentCommentId: "pfc_01h455vb4pex5vsknk084sn02q",
+          resolvedAt: null,
+          resolvedByName: null,
+          resolvedByUserId: null,
+          targetType: "block",
+          versionId: "pfv_01h455vb4pex5vsknk084sn02r",
+          versionNumber: 2,
+        },
+      ],
+      currentVersion: {
+        approval: null,
+        blockAnchors: [
+          {
+            id: "blk_hero",
+            index: 1,
+            kind: "block",
+            label: "Hero headline",
+          },
+          {
+            id: "blk_cta",
+            index: 2,
+            kind: "block",
+            label: "Primary button",
+          },
+        ],
+        contentSha256: "b".repeat(64),
+        createdAt: nowIso,
+        createdByName: "Ada Lovelace",
+        id: "pfv_01h455vb4pex5vsknk084sn02r",
+        preheader: "Single-origin washed Ethiopia, roasted Tuesday.",
+        subject: "December roast: Ethiopia Guji Hambela",
+        verificationId: "bbbbbbbb",
+        versionNumber: 2,
+      },
+      invalidatedApproval: {
+        approvedAt: nowIso,
+        approverEmail: "maya@fernhill.example",
+        approverName: "Maya Lin",
+        contentSha256: "a".repeat(64),
+        id: "pfa_01h455vb4pex5vsknk084sn02q",
+        invalidatedAt: nowIso,
+        invalidatedReason: "edited",
+        note: null,
+        verificationId: "aaaaaaaa",
+        versionId: "pfv_01h455vb4pex5vsknk084sn02q",
+        versionNumber: 1,
+      },
+      latestApproval: null,
+      liveReportLink: {
+        createdAt: nowIso,
+        expiresAt: null,
+        id: "shl_01h455vb4pex5vsknk084sn02r",
+        kind: "live_report",
+        targetId: "cmp_01h455vb4pex5vsknk084sn02q",
+        targetKind: "campaign",
+        url: "https://pages.mailquilt.app/report/eyJleGFtcGxlIjoicmVwb3J0In0",
+      },
+      proofingLink: {
+        createdAt: nowIso,
+        expiresAt: null,
+        id: "shl_01h455vb4pex5vsknk084sn02q",
+        kind: "proofing",
+        targetId: "cmp_01h455vb4pex5vsknk084sn02q",
+        targetKind: "campaign",
+        url: "https://pages.mailquilt.app/proof/eyJleGFtcGxlIjoicHJvb2YifQ",
+      },
+      targetId: "cmp_01h455vb4pex5vsknk084sn02q",
+      targetKind: "campaign",
+      versions: [
+        {
+          approval: null,
+          blockAnchors: [
+            {
+              id: "blk_hero",
+              index: 1,
+              kind: "block",
+              label: "Hero headline",
+            },
+            {
+              id: "blk_cta",
+              index: 2,
+              kind: "block",
+              label: "Primary button",
+            },
+          ],
+          contentSha256: "b".repeat(64),
+          createdAt: nowIso,
+          createdByName: "Ada Lovelace",
+          id: "pfv_01h455vb4pex5vsknk084sn02r",
+          preheader: "Single-origin washed Ethiopia, roasted Tuesday.",
+          subject: "December roast: Ethiopia Guji Hambela",
+          verificationId: "bbbbbbbb",
+          versionNumber: 2,
+        },
+        {
+          approval: {
+            approvedAt: nowIso,
+            approverEmail: "maya@fernhill.example",
+            approverName: "Maya Lin",
+            contentSha256: "a".repeat(64),
+            id: "pfa_01h455vb4pex5vsknk084sn02q",
+            invalidatedAt: nowIso,
+            invalidatedReason: "edited",
+            note: null,
+            verificationId: "aaaaaaaa",
+            versionId: "pfv_01h455vb4pex5vsknk084sn02q",
+            versionNumber: 1,
+          },
+          blockAnchors: [
+            {
+              id: "blk_hero",
+              index: 1,
+              kind: "block",
+              label: "Hero headline",
+            },
+          ],
+          contentSha256: "a".repeat(64),
+          createdAt: nowIso,
+          createdByName: "Ada Lovelace",
+          id: "pfv_01h455vb4pex5vsknk084sn02q",
+          preheader: "Single-origin washed Ethiopia, roasted Tuesday.",
+          subject: "December roast: Ethiopia Guji Hambela",
+          verificationId: "aaaaaaaa",
+          versionNumber: 1,
+        },
+      ],
+    },
+    templateProofing: {
+      comments: [],
+      currentVersion: null,
+      invalidatedApproval: null,
+      latestApproval: null,
+      liveReportLink: null,
+      proofingLink: null,
+      targetId: "tpl_01h455vb4pex5vsknk084sn02q",
+      targetKind: "template",
+      versions: [],
+    },
   };
 };
 
@@ -2621,6 +2789,62 @@ export const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (/\/campaigns\/cmp_[a-z0-9]+\/report$/u.test(p)) {
       return json(route, fixtures.campaignReport);
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/proofing$/u.test(p)) {
+      return json(route, fixtures.campaignProofing);
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/proofing\/link$/u.test(p)) {
+      if (route.request().method() === "DELETE") {
+        return route.fulfill({ status: 204 });
+      }
+
+      return json(route, fixtures.campaignProofing.proofingLink, 201);
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/report\/link$/u.test(p)) {
+      if (route.request().method() === "DELETE") {
+        return route.fulfill({ status: 204 });
+      }
+
+      return json(route, fixtures.campaignProofing.liveReportLink, 201);
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/proofing\/comments/u.test(p)) {
+      if (route.request().method() === "DELETE") {
+        return route.fulfill({ status: 204 });
+      }
+
+      return json(
+        route,
+        fixtures.campaignProofing.comments[0],
+        route.request().method() === "POST" ? 201 : 200
+      );
+    }
+
+    if (/\/templates\/tpl_[a-z0-9]+\/proofing$/u.test(p)) {
+      return json(route, fixtures.templateProofing);
+    }
+
+    if (/\/templates\/tpl_[a-z0-9]+\/proofing\/link$/u.test(p)) {
+      if (route.request().method() === "DELETE") {
+        return route.fulfill({ status: 204 });
+      }
+
+      return json(route, fixtures.campaignProofing.proofingLink, 201);
+    }
+
+    if (/\/templates\/tpl_[a-z0-9]+\/proofing\/comments/u.test(p)) {
+      if (route.request().method() === "DELETE") {
+        return route.fulfill({ status: 204 });
+      }
+
+      return json(
+        route,
+        fixtures.campaignProofing.comments[0],
+        route.request().method() === "POST" ? 201 : 200
+      );
     }
 
     if (/\/campaigns\/cmp_[a-z0-9]+\/issues$/u.test(p)) {

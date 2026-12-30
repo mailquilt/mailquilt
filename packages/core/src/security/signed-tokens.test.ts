@@ -12,6 +12,8 @@ import type { TokenPurpose } from "./signed-tokens.ts";
 
 const ALL_PURPOSE_MAP = {
   "altcha-challenge": true,
+  "campaign-live-report": true,
+  "client-proofing": true,
   confirmation: true,
   "domain-connect": true,
   "incoming-webhook": true,
@@ -101,7 +103,7 @@ describe("signed tokens", () => {
       Effect.gen(function* wrongPurposeMatrix() {
         const tokens = yield* SignedTokens;
 
-        assert.strictEqual(ALL_PURPOSES.length, 19);
+        assert.strictEqual(ALL_PURPOSES.length, 21);
 
         for (const signPurpose of ALL_PURPOSES) {
           const token = yield* tokens.sign(signPurpose, PAYLOAD);

@@ -93,6 +93,8 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
             "/preferences",
             "/confirm",
             "/subscribe/news",
+            "/proof/token-123",
+            "/report/token-123",
             "/legal/privacy",
             "/abuse",
             "/images/org_1/img_1",

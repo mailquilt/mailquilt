@@ -13,6 +13,7 @@ import {
   ArrowUp01Icon,
   Calendar03Icon,
   Cancel01Icon,
+  Chat01Icon,
   Clock01Icon,
   CodeIcon as HugeCodeIcon,
   ComputerIcon,
@@ -183,6 +184,7 @@ export const CaretLeftIcon = hugeicon(ArrowLeft01Icon, "CaretLeftIcon");
 export const CaretRightIcon = hugeicon(ArrowRight01Icon, "CaretRightIcon");
 export const CaretUpDownIcon = hugeicon(UnfoldMoreIcon, "CaretUpDownIcon");
 export const CaretUpIcon = hugeicon(ArrowUp01Icon, "CaretUpIcon");
+export const ChatCircleIcon = hugeicon(Chat01Icon, "ChatCircleIcon");
 export const CheckIcon = hugeicon(Tick02Icon, "CheckIcon");
 export const CopyIcon = hugeicon(Copy01Icon, "CopyIcon");
 export const CopySimpleIcon = hugeicon(Copy01Icon, "CopySimpleIcon");

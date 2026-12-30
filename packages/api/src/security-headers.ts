@@ -61,6 +61,8 @@ const TOKEN_PUBLIC_PREFIXES = [
   "/preferences",
   "/confirm",
   "/subscribe",
+  "/proof",
+  "/report",
   "/t",
   "/legal",
   "/abuse",

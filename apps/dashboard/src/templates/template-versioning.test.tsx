@@ -20,6 +20,7 @@ import { server } from "../test-setup.ts";
 import { EditTemplatePage } from "./template-editor-page.tsx";
 import { validateEditableVariables } from "./template-variables-panel.tsx";
 import { TemplatesPage } from "./templates-page.tsx";
+import { emptyTemplateProofingHandler } from "./test-templates.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const decodeUpdateDraft = Schema.decodeUnknownSync(TemplateUpdateDraft);
@@ -185,7 +186,8 @@ describe("template draft vs. published versioning UI", () => {
           start: 0,
           total: 0,
         })
-      )
+      ),
+      emptyTemplateProofingHandler()
     );
   });
 

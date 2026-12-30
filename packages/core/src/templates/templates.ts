@@ -58,6 +58,7 @@ import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { notifyTemplateDraftEdited } from "../proofing/proofing-port.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 import { renderVisualDocument } from "./synced-row.ts";
 
@@ -629,6 +630,8 @@ export const updateTemplate = (
       effectiveExpectedRevision
     );
 
+    yield* notifyTemplateDraftEdited(updated, "edited");
+
     const userId =
       Option.isSome(deployment) &&
       deployment.value.hosted &&
@@ -734,11 +737,15 @@ export const rollbackTemplateVersion = (
       }
     }
 
-    return yield* templates.rollback(templateId, versionId, {
+    const rolledBack = yield* templates.rollback(templateId, versionId, {
       expectedRevision: effectiveExpectedRevision,
       note: request.note ?? null,
       publish: request.publish ?? false,
     });
+
+    yield* notifyTemplateDraftEdited(rolledBack, "rolled_back");
+
+    return rolledBack;
   });
 
 /**

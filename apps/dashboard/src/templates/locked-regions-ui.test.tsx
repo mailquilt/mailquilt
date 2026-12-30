@@ -22,6 +22,7 @@ import {
 import { server } from "../test-setup.ts";
 import { MailquiltEditorHost } from "./mailquilt-editor-host.tsx";
 import { EditTemplatePage } from "./template-editor-page.tsx";
+import { emptyTemplateProofingHandler } from "./test-templates.ts";
 
 const OWNER_ORG = Schema.decodeSync(Organization)({ ...ACME, role: "owner" });
 const MEMBER_ORG = Schema.decodeSync(Organization)({ ...ACME, role: "member" });
@@ -305,6 +306,7 @@ describe("Locked brand regions UI", () => {
           localeVariants: [],
         })
       ),
+      emptyTemplateProofingHandler(),
       http.put(`*/api/organizations/${ACME.id}/templates/${TEMPLATE_ID}`, () =>
         HttpResponse.json(
           {
@@ -456,6 +458,21 @@ describe("Locked brand regions UI", () => {
       ),
       http.get(`*/api/organizations/${ACME.id}/segments`, () =>
         HttpResponse.json([])
+      ),
+      http.get(
+        `*/api/organizations/${ACME.id}/campaigns/${CAMPAIGN_ID}/proofing`,
+        () =>
+          HttpResponse.json({
+            comments: [],
+            currentVersion: null,
+            invalidatedApproval: null,
+            latestApproval: null,
+            liveReportLink: null,
+            proofingLink: null,
+            targetId: CAMPAIGN_ID,
+            targetKind: "campaign",
+            versions: [],
+          })
       ),
       http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
         HttpResponse.json([])

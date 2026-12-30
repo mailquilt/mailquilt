@@ -1,0 +1,2481 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f11a5e06-5113-465b-b9f2-6258f604ddbd",
+  "prevIds": [
+    "ba753af6-1550-4fde-8ecf-8d2b43295752",
+    "966475e5-6062-4715-bddc-c90799c28536"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "proofing_approvals"],
+      "writes": [
+        "s|tbl|public.proofing_approvals",
+        "n|tbl|public.proofing_approvals",
+        "e|tbl|public.proofing_approvals",
+        "n|rel|public.proofing_approvals",
+        "n|type|public.proofing_approvals",
+        "n|rel|public.proofing_approvals_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "proofing_comments"],
+      "writes": [
+        "s|tbl|public.proofing_comments",
+        "n|tbl|public.proofing_comments",
+        "e|tbl|public.proofing_comments",
+        "n|rel|public.proofing_comments",
+        "n|type|public.proofing_comments",
+        "n|rel|public.proofing_comments_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "proofing_versions"],
+      "writes": [
+        "s|tbl|public.proofing_versions",
+        "n|tbl|public.proofing_versions",
+        "e|tbl|public.proofing_versions",
+        "n|rel|public.proofing_versions",
+        "n|type|public.proofing_versions",
+        "n|rel|public.proofing_versions_pkey",
+        "n|rel|public.proofing_versions_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "public_share_links"],
+      "writes": [
+        "s|tbl|public.public_share_links",
+        "n|tbl|public.public_share_links",
+        "e|tbl|public.public_share_links",
+        "n|rel|public.public_share_links",
+        "n|type|public.public_share_links",
+        "n|rel|public.public_share_links_pkey",
+        "n|rel|public.public_share_links_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_approvals",
+        "proofing_approvals_active_target_uidx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_approvals_active_target_uidx",
+        "n|idx|public.proofing_approvals_active_target_uidx",
+        "e|idx|public.proofing_approvals_active_target_uidx",
+        "n|rel|public.proofing_approvals_active_target_uidx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_approvals",
+        "n|sch|public",
+        "n|col|public.proofing_approvals.organization_id",
+        "n|col|public.proofing_approvals.target_kind",
+        "n|col|public.proofing_approvals.target_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_approvals",
+        "proofing_approvals_org_target_approved_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_approvals_org_target_approved_idx",
+        "n|idx|public.proofing_approvals_org_target_approved_idx",
+        "e|idx|public.proofing_approvals_org_target_approved_idx",
+        "n|rel|public.proofing_approvals_org_target_approved_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_approvals",
+        "n|sch|public",
+        "n|col|public.proofing_approvals.organization_id",
+        "n|col|public.proofing_approvals.target_kind",
+        "n|col|public.proofing_approvals.target_id",
+        "n|col|public.proofing_approvals.approved_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_approvals",
+        "proofing_approvals_org_version_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_approvals_org_version_idx",
+        "n|idx|public.proofing_approvals_org_version_idx",
+        "e|idx|public.proofing_approvals_org_version_idx",
+        "n|rel|public.proofing_approvals_org_version_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_approvals",
+        "n|sch|public",
+        "n|col|public.proofing_approvals.organization_id",
+        "n|col|public.proofing_approvals.version_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_approvals",
+        "proofing_approvals_invalidated_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_approvals_invalidated_by_user_id_idx",
+        "n|idx|public.proofing_approvals_invalidated_by_user_id_idx",
+        "e|idx|public.proofing_approvals_invalidated_by_user_id_idx",
+        "n|rel|public.proofing_approvals_invalidated_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_approvals",
+        "n|sch|public",
+        "n|col|public.proofing_approvals.invalidated_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_comments",
+        "proofing_comments_org_target_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_comments_org_target_created_idx",
+        "n|idx|public.proofing_comments_org_target_created_idx",
+        "e|idx|public.proofing_comments_org_target_created_idx",
+        "n|rel|public.proofing_comments_org_target_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|col|public.proofing_comments.organization_id",
+        "n|col|public.proofing_comments.target_kind",
+        "n|col|public.proofing_comments.target_id",
+        "n|col|public.proofing_comments.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_comments",
+        "proofing_comments_org_version_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_comments_org_version_idx",
+        "n|idx|public.proofing_comments_org_version_idx",
+        "e|idx|public.proofing_comments_org_version_idx",
+        "n|rel|public.proofing_comments_org_version_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|col|public.proofing_comments.organization_id",
+        "n|col|public.proofing_comments.version_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_comments",
+        "proofing_comments_parent_comment_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_comments_parent_comment_id_idx",
+        "n|idx|public.proofing_comments_parent_comment_id_idx",
+        "e|idx|public.proofing_comments_parent_comment_id_idx",
+        "n|rel|public.proofing_comments_parent_comment_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|col|public.proofing_comments.parent_comment_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_comments",
+        "proofing_comments_author_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_comments_author_user_id_idx",
+        "n|idx|public.proofing_comments_author_user_id_idx",
+        "e|idx|public.proofing_comments_author_user_id_idx",
+        "n|rel|public.proofing_comments_author_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|col|public.proofing_comments.author_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_comments",
+        "proofing_comments_resolved_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_comments_resolved_by_user_id_idx",
+        "n|idx|public.proofing_comments_resolved_by_user_id_idx",
+        "e|idx|public.proofing_comments_resolved_by_user_id_idx",
+        "n|rel|public.proofing_comments_resolved_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|col|public.proofing_comments.resolved_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_versions",
+        "proofing_versions_target_version_uidx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_versions_target_version_uidx",
+        "n|idx|public.proofing_versions_target_version_uidx",
+        "e|idx|public.proofing_versions_target_version_uidx",
+        "n|rel|public.proofing_versions_target_version_uidx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_versions",
+        "n|sch|public",
+        "n|col|public.proofing_versions.organization_id",
+        "n|col|public.proofing_versions.target_kind",
+        "n|col|public.proofing_versions.target_id",
+        "n|col|public.proofing_versions.version_number"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "proofing_versions",
+        "proofing_versions_created_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.proofing_versions_created_by_user_id_idx",
+        "n|idx|public.proofing_versions_created_by_user_id_idx",
+        "e|idx|public.proofing_versions_created_by_user_id_idx",
+        "n|rel|public.proofing_versions_created_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_versions",
+        "n|sch|public",
+        "n|col|public.proofing_versions.created_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "public_share_links",
+        "public_share_links_active_target_uidx"
+      ],
+      "writes": [
+        "s|idx|public.public_share_links_active_target_uidx",
+        "n|idx|public.public_share_links_active_target_uidx",
+        "e|idx|public.public_share_links_active_target_uidx",
+        "n|rel|public.public_share_links_active_target_uidx"
+      ],
+      "reads": [
+        "n|tbl|public.public_share_links",
+        "n|sch|public",
+        "n|col|public.public_share_links.organization_id",
+        "n|col|public.public_share_links.kind",
+        "n|col|public.public_share_links.target_kind",
+        "n|col|public.public_share_links.target_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "public_share_links",
+        "public_share_links_org_target_idx"
+      ],
+      "writes": [
+        "s|idx|public.public_share_links_org_target_idx",
+        "n|idx|public.public_share_links_org_target_idx",
+        "e|idx|public.public_share_links_org_target_idx",
+        "n|rel|public.public_share_links_org_target_idx"
+      ],
+      "reads": [
+        "n|tbl|public.public_share_links",
+        "n|sch|public",
+        "n|col|public.public_share_links.organization_id",
+        "n|col|public.public_share_links.target_kind",
+        "n|col|public.public_share_links.target_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "public_share_links",
+        "public_share_links_created_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.public_share_links_created_by_user_id_idx",
+        "n|idx|public.public_share_links_created_by_user_id_idx",
+        "e|idx|public.public_share_links_created_by_user_id_idx",
+        "n|rel|public.public_share_links_created_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.public_share_links",
+        "n|sch|public",
+        "n|col|public.public_share_links.created_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "public_share_links",
+        "public_share_links_revoked_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.public_share_links_revoked_by_user_id_idx",
+        "n|idx|public.public_share_links_revoked_by_user_id_idx",
+        "e|idx|public.public_share_links_revoked_by_user_id_idx",
+        "n|rel|public.public_share_links_revoked_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.public_share_links",
+        "n|sch|public",
+        "n|col|public.public_share_links.revoked_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_approvals"],
+      "writes": [
+        "s|fk|public.proofing_approvals.proofing_approvals_organization_fkey",
+        "n|fk|public.proofing_approvals.proofing_approvals_organization_fkey",
+        "e|fk|public.proofing_approvals.proofing_approvals_organization_fkey",
+        "n|con|public.proofing_approvals.proofing_approvals_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_approvals",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.proofing_approvals.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_approvals"],
+      "writes": [
+        "s|fk|public.proofing_approvals.proofing_approvals_version_fkey",
+        "n|fk|public.proofing_approvals.proofing_approvals_version_fkey",
+        "e|fk|public.proofing_approvals.proofing_approvals_version_fkey",
+        "n|con|public.proofing_approvals.proofing_approvals_version_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_approvals",
+        "n|sch|public",
+        "n|tbl|public.proofing_versions",
+        "n|sch|public",
+        "n|col|public.proofing_approvals.organization_id",
+        "n|col|public.proofing_approvals.version_id",
+        "n|col|public.proofing_versions.organization_id",
+        "n|col|public.proofing_versions.id",
+        "e|uniqueness|public.proofing_versions.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_approvals"],
+      "writes": [
+        "s|fk|public.proofing_approvals.proofing_approvals_invalidated_by_fkey",
+        "n|fk|public.proofing_approvals.proofing_approvals_invalidated_by_fkey",
+        "e|fk|public.proofing_approvals.proofing_approvals_invalidated_by_fkey",
+        "n|con|public.proofing_approvals.proofing_approvals_invalidated_by_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_approvals",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.proofing_approvals.invalidated_by_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_comments"],
+      "writes": [
+        "s|fk|public.proofing_comments.proofing_comments_organization_fkey",
+        "n|fk|public.proofing_comments.proofing_comments_organization_fkey",
+        "e|fk|public.proofing_comments.proofing_comments_organization_fkey",
+        "n|con|public.proofing_comments.proofing_comments_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.proofing_comments.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_comments"],
+      "writes": [
+        "s|fk|public.proofing_comments.proofing_comments_version_fkey",
+        "n|fk|public.proofing_comments.proofing_comments_version_fkey",
+        "e|fk|public.proofing_comments.proofing_comments_version_fkey",
+        "n|con|public.proofing_comments.proofing_comments_version_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|tbl|public.proofing_versions",
+        "n|sch|public",
+        "n|col|public.proofing_comments.organization_id",
+        "n|col|public.proofing_comments.version_id",
+        "n|col|public.proofing_versions.organization_id",
+        "n|col|public.proofing_versions.id",
+        "e|uniqueness|public.proofing_versions.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_comments"],
+      "writes": [
+        "s|fk|public.proofing_comments.proofing_comments_author_user_fkey",
+        "n|fk|public.proofing_comments.proofing_comments_author_user_fkey",
+        "e|fk|public.proofing_comments.proofing_comments_author_user_fkey",
+        "n|con|public.proofing_comments.proofing_comments_author_user_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.proofing_comments.author_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_comments"],
+      "writes": [
+        "s|fk|public.proofing_comments.proofing_comments_resolved_by_fkey",
+        "n|fk|public.proofing_comments.proofing_comments_resolved_by_fkey",
+        "e|fk|public.proofing_comments.proofing_comments_resolved_by_fkey",
+        "n|con|public.proofing_comments.proofing_comments_resolved_by_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_comments",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.proofing_comments.resolved_by_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_versions"],
+      "writes": [
+        "s|fk|public.proofing_versions.proofing_versions_organization_fkey",
+        "n|fk|public.proofing_versions.proofing_versions_organization_fkey",
+        "e|fk|public.proofing_versions.proofing_versions_organization_fkey",
+        "n|con|public.proofing_versions.proofing_versions_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_versions",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.proofing_versions.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "proofing_versions"],
+      "writes": [
+        "s|fk|public.proofing_versions.proofing_versions_created_by_fkey",
+        "n|fk|public.proofing_versions.proofing_versions_created_by_fkey",
+        "e|fk|public.proofing_versions.proofing_versions_created_by_fkey",
+        "n|con|public.proofing_versions.proofing_versions_created_by_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.proofing_versions",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.proofing_versions.created_by_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "public_share_links"],
+      "writes": [
+        "s|fk|public.public_share_links.public_share_links_organization_fkey",
+        "n|fk|public.public_share_links.public_share_links_organization_fkey",
+        "e|fk|public.public_share_links.public_share_links_organization_fkey",
+        "n|con|public.public_share_links.public_share_links_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.public_share_links",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.public_share_links.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "public_share_links"],
+      "writes": [
+        "s|fk|public.public_share_links.public_share_links_created_by_fkey",
+        "n|fk|public.public_share_links.public_share_links_created_by_fkey",
+        "e|fk|public.public_share_links.public_share_links_created_by_fkey",
+        "n|con|public.public_share_links.public_share_links_created_by_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.public_share_links",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.public_share_links.created_by_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "public_share_links"],
+      "writes": [
+        "s|fk|public.public_share_links.public_share_links_revoked_by_fkey",
+        "n|fk|public.public_share_links.public_share_links_revoked_by_fkey",
+        "e|fk|public.public_share_links.public_share_links_revoked_by_fkey",
+        "n|con|public.public_share_links.public_share_links_revoked_by_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.public_share_links",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.public_share_links.revoked_by_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "proofing_approvals",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "proofing_comments",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "proofing_versions",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "public_share_links",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "target_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "target_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "version_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "content_sha256",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "approver_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "approver_email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "approved_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "invalidated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "invalidated_by_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "invalidated_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "target_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "target_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "version_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "parent_comment_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "target_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'email'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "block_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "block_label",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "author_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "author_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "author_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "author_email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "body",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "resolved_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "resolved_by_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "resolved_by_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "deleted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "target_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "target_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "version_number",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "content_sha256",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "subject",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "preheader",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "html",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "block_anchors_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "created_by_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "created_by_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "target_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "target_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "token_generation",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "created_by_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "revoked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "revoked_by_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_active_target_uidx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"invalidated_at\" is null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_org_target_approved_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "approved_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_org_version_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "version_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_invalidated_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "invalidated_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_org_target_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_org_version_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "version_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_parent_comment_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "parent_comment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_author_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "author_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_resolved_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "resolved_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_target_version_uidx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "version_number",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_created_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_active_target_uidx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"revoked_at\" is null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_org_target_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "target_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_created_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_revoked_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "revoked_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_version_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "version_id"],
+        "schemaTo": "public",
+        "tableTo": "proofing_versions",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_invalidated_by_fkey",
+        "nameExplicit": true,
+        "columns": ["invalidated_by_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_version_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "version_id"],
+        "schemaTo": "public",
+        "tableTo": "proofing_versions",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_author_user_fkey",
+        "nameExplicit": true,
+        "columns": ["author_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_resolved_by_fkey",
+        "nameExplicit": true,
+        "columns": ["resolved_by_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_created_by_fkey",
+        "nameExplicit": true,
+        "columns": ["created_by_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_created_by_fkey",
+        "nameExplicit": true,
+        "columns": ["created_by_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_revoked_by_fkey",
+        "nameExplicit": true,
+        "columns": ["revoked_by_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_target_kind_check",
+        "value": "\"target_kind\" in ('campaign', 'template')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_content_sha256_check",
+        "value": "char_length(\"content_sha256\") = 64",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_invalidated_pair_check",
+        "value": "(\"invalidated_at\" is null) = (\"invalidated_reason\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_invalidated_by_check",
+        "value": "\"invalidated_by_user_id\" is null or \"invalidated_at\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_approvals",
+        "name": "proofing_approvals_invalidated_reason_check",
+        "value": "\"invalidated_reason\" is null or \"invalidated_reason\" in ('edited', 'content_block_synced', 'rolled_back')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_target_kind_check",
+        "value": "\"target_kind\" in ('campaign', 'template')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_target_type_check",
+        "value": "\"target_type\" in ('email', 'row', 'block')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_target_anchor_check",
+        "value": "(\"target_type\" = 'email' and \"block_id\" is null) or (\"target_type\" in ('row', 'block') and \"block_id\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_author_kind_check",
+        "value": "\"author_kind\" in ('team', 'client')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_client_no_user_check",
+        "value": "\"author_kind\" <> 'client' or \"author_user_id\" is null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_resolved_by_check",
+        "value": "\"resolved_by_user_id\" is null or \"resolved_at\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_comments",
+        "name": "proofing_comments_body_length_check",
+        "value": "char_length(\"body\") between 1 and 4000",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_target_kind_check",
+        "value": "\"target_kind\" in ('campaign', 'template')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_version_number_check",
+        "value": "\"version_number\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "proofing_versions",
+        "name": "proofing_versions_content_sha256_check",
+        "value": "char_length(\"content_sha256\") = 64",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_kind_check",
+        "value": "\"kind\" in ('proofing', 'live_report')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_target_kind_check",
+        "value": "\"target_kind\" in ('campaign', 'template')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_live_report_target_check",
+        "value": "\"kind\" <> 'live_report' or \"target_kind\" = 'campaign'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_token_generation_check",
+        "value": "\"token_generation\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "public_share_links",
+        "name": "public_share_links_revoked_by_check",
+        "value": "\"revoked_by_user_id\" is null or \"revoked_at\" is not null",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

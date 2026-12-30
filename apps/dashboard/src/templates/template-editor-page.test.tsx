@@ -24,7 +24,10 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { EditTemplatePage, NewTemplatePage } from "./template-editor-page.tsx";
-import { TEMPLATE_VERSION_DEFAULTS } from "./test-templates.ts";
+import {
+  emptyTemplateProofingHandler,
+  TEMPLATE_VERSION_DEFAULTS,
+} from "./test-templates.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const TEMPLATES_URL = `*/api/organizations/${ACME.id}/templates`;
@@ -125,7 +128,8 @@ const installStudioHandlers = () => {
         start: 0,
         total: 0,
       })
-    )
+    ),
+    emptyTemplateProofingHandler()
   );
 };
 

@@ -276,6 +276,21 @@ describe("campaigns regressions", () => {
       http.get(`*/api/organizations/${ACME.id}/campaigns/recipient-count`, () =>
         HttpResponse.json({ recipients: 100 })
       ),
+      http.get(
+        `*/api/organizations/${ACME.id}/campaigns/${DRAFT_CAMPAIGN.id}/proofing`,
+        () =>
+          HttpResponse.json({
+            comments: [],
+            currentVersion: null,
+            invalidatedApproval: null,
+            latestApproval: null,
+            liveReportLink: null,
+            proofingLink: null,
+            targetId: DRAFT_CAMPAIGN.id,
+            targetKind: "campaign",
+            versions: [],
+          })
+      ),
       http.put(
         `*/api/organizations/${ACME.id}/campaigns/${DRAFT_CAMPAIGN.id}`,
         async ({ request }) => {
@@ -349,6 +364,21 @@ describe("campaigns regressions", () => {
       ),
       http.get(`*/api/organizations/${ACME.id}/campaigns/recipient-count`, () =>
         HttpResponse.json({ recipients: 100 })
+      ),
+      http.get(
+        `*/api/organizations/${ACME.id}/campaigns/${DRAFT_CAMPAIGN.id}/proofing`,
+        () =>
+          HttpResponse.json({
+            comments: [],
+            currentVersion: null,
+            invalidatedApproval: null,
+            latestApproval: null,
+            liveReportLink: null,
+            proofingLink: null,
+            targetId: DRAFT_CAMPAIGN.id,
+            targetKind: "campaign",
+            versions: [],
+          })
       )
     );
 

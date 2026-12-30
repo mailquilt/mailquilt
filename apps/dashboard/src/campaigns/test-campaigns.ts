@@ -182,6 +182,19 @@ export const ready = ({
     })
   ),
   http.get(RECIPIENT_COUNT, () => HttpResponse.json({ recipients })),
+  http.get(`${ORGANIZATION}/campaigns/:campaignId/proofing`, ({ params }) =>
+    HttpResponse.json({
+      comments: [],
+      currentVersion: null,
+      invalidatedApproval: null,
+      latestApproval: null,
+      liveReportLink: null,
+      proofingLink: null,
+      targetId: String(params.campaignId),
+      targetKind: "campaign",
+      versions: [],
+    })
+  ),
 ];
 
 /** Empty CampaignReport payload with all counters zeroed. */
@@ -238,6 +251,19 @@ export const campaignPageDefaults = [
       previous: null,
       start: 0,
       total: 0,
+    })
+  ),
+  http.get(`${ORGANIZATION}/campaigns/:campaignId/proofing`, ({ params }) =>
+    HttpResponse.json({
+      comments: [],
+      currentVersion: null,
+      invalidatedApproval: null,
+      latestApproval: null,
+      liveReportLink: null,
+      proofingLink: null,
+      targetId: String(params.campaignId),
+      targetKind: "campaign",
+      versions: [],
     })
   ),
 ];

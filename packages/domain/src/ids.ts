@@ -532,3 +532,49 @@ export type McpApprovalRequestId = typeof McpApprovalRequestIdSchema.Type;
 export const newMcpApprovalRequestId = newId("mpa").pipe(
   Effect.map((id) => McpApprovalRequestIdSchema.make(id))
 );
+
+/** A revocable public share link's ID, `shl_…` (ADR 0048). */
+export const PublicShareLinkIdSchema = Schema.String.check(
+  hasPrefix("shl")
+).pipe(Schema.brand("PublicShareLinkId"));
+
+export type PublicShareLinkId = typeof PublicShareLinkIdSchema.Type;
+
+/** A new Public Share Link ID. IDs made later sort after earlier ones. */
+export const newPublicShareLinkId = newId("shl").pipe(
+  Effect.map((id) => PublicShareLinkIdSchema.make(id))
+);
+
+/** A numbered client proofing snapshot's ID, `pfv_…` (ADR 0048). */
+export const ProofingVersionIdSchema = Schema.String.check(
+  hasPrefix("pfv")
+).pipe(Schema.brand("ProofingVersionId"));
+
+export type ProofingVersionId = typeof ProofingVersionIdSchema.Type;
+
+/** A new Proofing Version ID. IDs made later sort after earlier ones. */
+export const newProofingVersionId = newId("pfv").pipe(
+  Effect.map((id) => ProofingVersionIdSchema.make(id))
+);
+
+/** A canvas/proofing review comment's ID, `pfc_…` (ADR 0048). */
+export const ProofingCommentIdSchema = Schema.String.check(
+  hasPrefix("pfc")
+).pipe(Schema.brand("ProofingCommentId"));
+
+export type ProofingCommentId = typeof ProofingCommentIdSchema.Type;
+
+/** A new Proofing Comment ID. IDs made later sort after earlier ones. */
+export const newProofingCommentId = newId("pfc").pipe(
+  Effect.map((id) => ProofingCommentIdSchema.make(id))
+);
+
+/** An immutable client proofing approval receipt's ID, `pfa_…` (ADR 0048). */
+export const ProofingApprovalIdSchema = Schema.String.check(
+  hasPrefix("pfa")
+).pipe(Schema.brand("ProofingApprovalId"));
+
+/** A new Proofing Approval ID. IDs made later sort after earlier ones. */
+export const newProofingApprovalId = newId("pfa").pipe(
+  Effect.map((id) => ProofingApprovalIdSchema.make(id))
+);

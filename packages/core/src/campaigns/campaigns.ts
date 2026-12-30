@@ -146,6 +146,7 @@ import {
   deliverOutboundWebhook,
   enqueueOutboundWebhookEvent,
 } from "../outbound-webhooks/outbound-webhooks.ts";
+import { notifyCampaignDraftEdited } from "../proofing/proofing-port.ts";
 import type { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import type { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import type { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
@@ -1674,7 +1675,15 @@ export const updateCampaign = (
       }
     }
 
-    return yield* campaigns.update(id, prepared, effectiveExpectedRevision);
+    const updated = yield* campaigns.update(
+      id,
+      prepared,
+      effectiveExpectedRevision
+    );
+
+    yield* notifyCampaignDraftEdited(updated, "edited");
+
+    return updated;
   });
 
 /** Deletes a draft Campaign in the Organization this request acts in. */
