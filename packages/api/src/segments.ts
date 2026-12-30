@@ -1,5 +1,7 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  asMemberOf,
+  cloneSegmentToOrganization,
   createSegment,
   getSegment,
   listSegmentContacts,
@@ -14,6 +16,7 @@ import {
   authorizeOrganization,
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
+import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's saved Segments, for its members or scoped API keys (ADR 0007). */
 export const SegmentsHandlers = HttpApiBuilder.group(
@@ -78,5 +81,11 @@ export const SegmentsHandlers = HttpApiBuilder.group(
             scope: "segments:read",
           })
         )
+      )
+      .handle("clone", ({ params, payload }) =>
+        cloneSegmentToOrganization(
+          params.segmentId,
+          payload.targetOrganizationId
+        ).pipe(asMemberOf(params.organizationId, "admin"), signedIn)
       )
 );

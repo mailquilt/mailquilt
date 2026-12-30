@@ -75,6 +75,13 @@ const rollbackErrorMessage = (error: Error | null) => {
     fallback:
       "Mailquilt couldn’t restore that version. Check your connection, then try again.",
     overrides: {
+      LockedRegionModificationNotAllowed: (failure) => {
+        const detail = "detail" in failure ? String(failure.detail) : "";
+
+        return detail === ""
+          ? "Only organization admins and owners can restore a version that modifies locked brand regions."
+          : detail;
+      },
       TemplateNotFound: "This template was deleted, so it can’t be restored.",
       TemplateRevisionConflict: revisionConflictMessage,
       TemplateVersionNotFound: "That template version is no longer available.",

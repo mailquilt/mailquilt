@@ -6,6 +6,7 @@ import {
   Input,
   LinkButton,
 } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type { Organization, Segment } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import { useMemo, useRef, useState } from "react";
 import { loadingFirstTime } from "../../api.ts";
 import { useCampaignPage } from "../../campaigns/campaigns-api.ts";
 import {
+  CopySimpleIcon,
   DotsThreeIcon,
   MagnifyingGlassIcon,
   PaperPlaneTiltIcon,
@@ -32,6 +34,8 @@ import {
   useMediaQuery,
   VirtualList,
 } from "../../layout/virtual-list.tsx";
+import { CloneToOrganizationDialog } from "../../organizations/clone-to-organization-dialog.tsx";
+import type { CloneTargetItem } from "../../organizations/clone-to-organization-dialog.tsx";
 import {
   useContactFields,
   useLists,
@@ -55,10 +59,12 @@ interface SegmentRowData {
 
 const SegmentRow = ({
   isLast,
+  onClone,
   onDelete,
   row,
 }: {
   isLast: boolean;
+  onClone?: (row: SegmentRowData, trigger: HTMLButtonElement) => void;
   onDelete: (segment: Segment, trigger: HTMLButtonElement) => void;
   row: SegmentRowData;
 }) => {
@@ -122,6 +128,18 @@ const SegmentRow = ({
             >
               Edit rules
             </DropdownMenu.Item>
+            {onClone === undefined ? null : (
+              <DropdownMenu.Item
+                icon={CopySimpleIcon}
+                onClick={() => {
+                  if (menuTriggerRef.current !== null) {
+                    onClone(row, menuTriggerRef.current);
+                  }
+                }}
+              >
+                Clone to another organization
+              </DropdownMenu.Item>
+            )}
             <DropdownMenu.Separator />
             <DropdownMenu.Item
               icon={TrashIcon}
@@ -142,9 +160,11 @@ const SegmentRow = ({
 };
 
 const SegmentsVirtualTable = ({
+  onClone,
   onDelete,
   rows,
 }: {
+  onClone?: (row: SegmentRowData, trigger: HTMLButtonElement) => void;
   onDelete: (segment: Segment, trigger: HTMLButtonElement) => void;
   rows: readonly SegmentRowData[];
 }) => {
@@ -178,6 +198,7 @@ const SegmentsVirtualTable = ({
       renderItem={(row, index) => (
         <SegmentRow
           isLast={index === rows.length - 1}
+          onClone={onClone}
           onDelete={onDelete}
           row={row}
         />
@@ -206,10 +227,14 @@ export const SegmentsPage = ({
   });
 
   const deleting = useDialog();
+  const cloning = useDialog();
   const [search, setSearch] = useState("");
   const [activeSegment, setActiveSegment] = useState<Segment | undefined>();
+  const [cloneItem, setCloneItem] = useState<CloneTargetItem | null>(null);
   const rowTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const cloneTriggerRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const canClone = hasRole(organization.role, "admin");
 
   const campaignsIncomplete =
     campaignsPage.data !== undefined && campaignsPage.data.next !== null;
@@ -284,6 +309,17 @@ export const SegmentsPage = ({
     rowTriggerRef.current = trigger;
     setActiveSegment(segment);
     deleting.setOpen(true);
+  };
+
+  const startCloning = (row: SegmentRowData, trigger: HTMLButtonElement) => {
+    cloneTriggerRef.current = trigger;
+    setCloneItem({
+      id: row.segment.id,
+      kind: "segment",
+      name: row.segment.name,
+      subtitle: row.summary,
+    });
+    cloning.setOpen(true);
   };
 
   const newSegmentButton = (
@@ -450,6 +486,7 @@ export const SegmentsPage = ({
             />
           ) : (
             <SegmentsVirtualTable
+              onClone={canClone ? startCloning : undefined}
               onDelete={startDeleting}
               rows={filteredRows}
             />
@@ -486,6 +523,18 @@ export const SegmentsPage = ({
         open={deleting.open}
         organization={organization}
         segment={activeSegment}
+      />
+      <CloneToOrganizationDialog
+        finalFocus={cloneTriggerRef}
+        item={cloneItem}
+        key={cloning.key}
+        onExited={() => {
+          cloning.handleExited();
+          setCloneItem(null);
+        }}
+        onOpenChange={cloning.handleOpenChange}
+        open={cloning.open}
+        sourceOrganization={organization}
       />
     </TablePage>
   );

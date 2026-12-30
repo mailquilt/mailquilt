@@ -57,6 +57,7 @@ import {
   lockOrganizationForSend,
   matchesCheckedSend,
   NO_SCHEDULE,
+  requireResolvedCampaignSegments,
 } from "./shared.ts";
 import type { CampaignLookups } from "./shared.ts";
 
@@ -241,6 +242,11 @@ const requireCampaignRecipientsSql = (
     ) {
       return yield* new CampaignAudienceRequired();
     }
+
+    yield* requireResolvedCampaignSegments([
+      ...recipientsConfig.targetSegments,
+      ...recipientsConfig.excludedSegments,
+    ]);
 
     return recipientsConfig.query;
   });

@@ -1,4 +1,5 @@
 import { Banner, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type {
   Organization,
   TemplateFormat,
@@ -20,6 +21,7 @@ import { formatCappedCount, formatDay } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   CopyIcon,
+  CopySimpleIcon,
   DotsThreeIcon,
   FileArrowUpIcon,
   PencilSimpleIcon,
@@ -34,6 +36,8 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { CloneToOrganizationDialog } from "../organizations/clone-to-organization-dialog.tsx";
+import type { CloneTargetItem } from "../organizations/clone-to-organization-dialog.tsx";
 import { oneCursor } from "../search-in-url.ts";
 import { ImportTemplateDialog } from "./import-template-dialog.tsx";
 import { StarterBrowserDialog } from "./starter-browser.tsx";
@@ -71,6 +75,10 @@ const deleteErrorMessage = (error: Error | null) => {
 };
 
 interface TemplateRow {
+  readonly onClone?: (
+    template: TemplateSummary,
+    trigger: HTMLButtonElement
+  ) => void;
   readonly onCopyId: (template: TemplateSummary) => void;
   readonly onDelete: (
     template: TemplateSummary,
@@ -82,7 +90,12 @@ interface TemplateRow {
 const features = tableFeatures({});
 const helper = createColumnHelper<typeof features, TemplateRow>();
 
-const TemplateActions = ({ onCopyId, onDelete, template }: TemplateRow) => {
+const TemplateActions = ({
+  onClone,
+  onCopyId,
+  onDelete,
+  template,
+}: TemplateRow) => {
   const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
@@ -115,6 +128,18 @@ const TemplateActions = ({ onCopyId, onDelete, template }: TemplateRow) => {
           <DropdownMenu.Item icon={CopyIcon} onClick={() => onCopyId(template)}>
             Copy template ID
           </DropdownMenu.Item>
+          {onClone === undefined ? null : (
+            <DropdownMenu.Item
+              icon={CopySimpleIcon}
+              onClick={() => {
+                if (menuButton.current !== null) {
+                  onClone(template, menuButton.current);
+                }
+              }}
+            >
+              Clone to another organization
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Separator />
           <DropdownMenu.Item
             icon={TrashIcon}
@@ -310,6 +335,7 @@ export const TemplatesPage = ({
   const navigate = useNavigate();
   const toast = useConfirmationToast();
   const deleteDialog = useDialog();
+  const cloneDialog = useDialog();
   const importDialog = useDialog();
   const starterDialog = useDialog();
   const { setOpen: setStarterOpen } = starterDialog;
@@ -317,7 +343,10 @@ export const TemplatesPage = ({
   const importTemplateRef = useRef<HTMLButtonElement>(null);
   const browseStartersRef = useRef<HTMLButtonElement>(null);
   const deleteTriggerRef = useRef<HTMLElement | null>(null);
+  const cloneTriggerRef = useRef<HTMLElement | null>(null);
   const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
+  const [cloning, setCloning] = useState<CloneTargetItem | null>(null);
+  const canClone = hasRole(organization.role, "admin");
 
   useEffect(() => {
     if (isFirstLoad || search.starters === undefined) {
@@ -344,6 +373,23 @@ export const TemplatesPage = ({
     deleteTriggerRef.current = trigger;
     setDeleting(template);
     deleteDialog.setOpen(true);
+  };
+
+  const openClone = (template: TemplateSummary, trigger: HTMLButtonElement) => {
+    cloneTriggerRef.current = trigger;
+
+    const statusLabel =
+      template.publishedVersionNumber === null
+        ? "Draft"
+        : `Published v${template.publishedVersionNumber}`;
+
+    setCloning({
+      id: template.id,
+      kind: "template",
+      name: template.name,
+      subtitle: `${formatLabel(template.format)} template · ${statusLabel}`,
+    });
+    cloneDialog.setOpen(true);
   };
 
   const handleCopyId = (template: TemplateSummary) => {
@@ -379,6 +425,7 @@ export const TemplatesPage = ({
   const templates = failed ? undefined : page.data?.templates;
 
   const rows = (templates ?? []).map((template) => ({
+    onClone: canClone ? openClone : undefined,
     onCopyId: handleCopyId,
     onDelete: openDelete,
     template,
@@ -542,6 +589,18 @@ export const TemplatesPage = ({
         open={deleteDialog.open}
         organization={organization}
         template={deleting}
+      />
+      <CloneToOrganizationDialog
+        finalFocus={cloneTriggerRef}
+        item={cloning}
+        key={cloneDialog.key}
+        onExited={() => {
+          cloneDialog.handleExited();
+          setCloning(null);
+        }}
+        onOpenChange={cloneDialog.handleOpenChange}
+        open={cloneDialog.open}
+        sourceOrganization={organization}
       />
     </PageFrame>
   );

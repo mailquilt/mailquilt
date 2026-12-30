@@ -1283,6 +1283,13 @@ export const describeTrigger = (
   }
 
   if (trigger.kind === "field_changed") {
+    if (trigger.fieldKey === null) {
+      return {
+        detail: "Choose a custom field for this trigger.",
+        title: "Choose a custom field",
+      };
+    }
+
     const fieldName =
       lookup.fields.find((item) => item.key === trigger.fieldKey)?.name ??
       trigger.fieldKey;
@@ -1404,6 +1411,15 @@ const describeBranchStep = (
   }
 
   if (condition.kind === "field_value") {
+    if (condition.fieldKey === null) {
+      return {
+        badge: undefined,
+        detail: "Checks a contact custom field value.",
+        missingTitle: true,
+        title: "Choose a custom field",
+      };
+    }
+
     const fieldName =
       lookup.fields.find((item) => item.key === condition.fieldKey)?.name ??
       condition.fieldKey;
@@ -1495,22 +1511,28 @@ const describeMutationStep = (
   lookup: Pick<AutomationLookup, "fields" | "lists" | "tags">
 ) => {
   if (step.kind === "add_tag" || step.kind === "remove_tag") {
-    const tagName =
-      lookup.tags.find((item) => item.id === step.tagId)?.name ??
-      "Selected tag";
+    const missing = step.tagId === null;
+
+    const tagName = missing
+      ? "Choose a tag"
+      : (lookup.tags.find((item) => item.id === step.tagId)?.name ??
+        "Selected tag");
 
     return {
       badge: undefined,
       detail: undefined,
-      missingTitle: false,
+      missingTitle: missing,
       title: tagName,
     };
   }
 
   if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
-    const listName =
-      lookup.lists.find((item) => item.id === step.listId)?.name ??
-      "Selected list";
+    const missing = step.listId === null;
+
+    const listName = missing
+      ? "Choose a list"
+      : (lookup.lists.find((item) => item.id === step.listId)?.name ??
+        "Selected list");
 
     return {
       badge: undefined,
@@ -1518,14 +1540,17 @@ const describeMutationStep = (
         step.kind === "add_to_list"
           ? "Skips opted-out, suppressed, or unsubscribed contacts."
           : "Unsubscribes the contact from this list.",
-      missingTitle: false,
+      missingTitle: missing,
       title: listName,
     };
   }
 
-  const fieldName =
-    lookup.fields.find((item) => item.key === step.fieldKey)?.name ??
-    step.fieldKey;
+  const missingField = step.fieldKey === null;
+
+  const fieldName = missingField
+    ? "Choose a custom field"
+    : (lookup.fields.find((item) => item.key === step.fieldKey)?.name ??
+      step.fieldKey);
 
   return {
     badge: undefined,
@@ -1533,7 +1558,7 @@ const describeMutationStep = (
       step.value === null
         ? "Clears this field value."
         : `Sets value to ${String(step.value)}.`,
-    missingTitle: false,
+    missingTitle: missingField,
     title: fieldName,
   };
 };
@@ -1556,7 +1581,10 @@ export const describeStep = (
 
     return {
       badge: connection?.name,
-      detail: `From ${step.fromEmail}`,
+      detail:
+        step.fromEmail === null
+          ? "Choose a verified sender domain"
+          : `From ${step.fromEmail}`,
       missingTitle: !hasSubject,
       title: hasSubject ? step.subject : "Missing subject",
     };
@@ -1788,7 +1816,7 @@ const validateSendStep = (
     });
   }
 
-  if (Option.isNone(decodeMail(step.fromEmail))) {
+  if (step.fromEmail === null || Option.isNone(decodeMail(step.fromEmail))) {
     issues.push({
       message: "Send email step: Enter a valid From email address.",
       stepId: step.id,

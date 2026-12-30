@@ -18,7 +18,6 @@ import type {
   CampaignPreflightRequest,
   CampaignPreviewRequest,
   CampaignReport,
-  CampaignRevisionConflict,
   CampaignStatus,
   CampaignTestSendRequest,
   CampaignUpdateDraft,
@@ -54,8 +53,13 @@ import {
   CampaignNotDraft,
   CampaignNotSending,
   CampaignPreview,
+  CampaignRevisionConflict,
   CampaignSenderRequired,
+  countLockedRegions,
+  findUnresolvedSegmentReference,
+  InvalidSegmentDefinition,
   InvalidTemplateContent,
+  LockedRegionModificationNotAllowed,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   normalizePreheaderText,
@@ -74,6 +78,7 @@ import {
   TEST_EMAIL_LIMIT,
   TestEmailSent,
   TrackingDomainRequired,
+  validateLockedRegions,
   withFooterHtml,
   withFooterText,
   withPreheaderHtml,
@@ -101,6 +106,7 @@ import {
 } from "../billing/billing.ts";
 import { processContactImport } from "../contacts/contact-imports.ts";
 import { Contacts } from "../contacts/contacts.ts";
+import { Segments } from "../contacts/segments.ts";
 import { syncSesTenantSuppressions } from "../contacts/suppressions.ts";
 import { notifyOwnersCampaignAutoPaused } from "../delivery/delivery-feedback.ts";
 import type { AutoPausedCampaign } from "../delivery/delivery-feedback.ts";
@@ -122,6 +128,7 @@ import {
   whenTelemetryEnabled,
 } from "../observability/telemetry-port.ts";
 import type { TelemetryProvider } from "../observability/telemetry-port.ts";
+import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import {
   Organizations,
@@ -170,6 +177,7 @@ import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { requireReadySendingDomain } from "../sending-domains/sending-domains.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
+import { renderVisualDocument } from "../templates/synced-row.ts";
 import { deliverTransactionalMessage } from "../transactional/transactional-messages.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
@@ -435,6 +443,7 @@ export class Campaigns extends Context.Service<
       | CampaignChanged
       | CampaignNotFound
       | CampaignNotDraft
+      | InvalidSegmentDefinition
       | OrganizationSuspended
       | ProviderConnectionNotFound
       | PostalAddressRequired
@@ -482,6 +491,7 @@ export class Campaigns extends Context.Service<
       | CampaignChanged
       | CampaignNotFound
       | CampaignNotDraft
+      | InvalidSegmentDefinition
       | OrganizationSuspended
       | ProviderConnectionNotFound
       | PostalAddressRequired
@@ -858,12 +868,46 @@ const requireCampaignDeliveryReady = (
 const requireCampaignReadyToSend = (
   campaign: Pick<
     Campaign,
-    "abTest" | "from" | "listIds" | "segmentIds" | "trackClicks" | "trackOpens"
+    | "abTest"
+    | "excludedSegmentIds"
+    | "from"
+    | "listIds"
+    | "segmentIds"
+    | "trackClicks"
+    | "trackOpens"
   >
 ) =>
   Effect.gen(function* checkCampaignReadyToSend() {
     if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
       return yield* new CampaignAudienceRequired();
+    }
+
+    const referencedSegmentIds = [
+      ...new Set([...campaign.segmentIds, ...campaign.excludedSegmentIds]),
+    ];
+
+    if (referencedSegmentIds.length > 0) {
+      const segments = yield* Effect.serviceOption(Segments);
+
+      if (Option.isSome(segments)) {
+        for (const segmentId of referencedSegmentIds) {
+          const segmentOption = yield* segments.value
+            .get(segmentId)
+            .pipe(Effect.option);
+
+          if (Option.isSome(segmentOption)) {
+            const unresolved = findUnresolvedSegmentReference(
+              segmentOption.value.definition
+            );
+
+            if (unresolved !== null) {
+              return yield* new InvalidSegmentDefinition({
+                detail: unresolved,
+              });
+            }
+          }
+        }
+      }
     }
 
     if (
@@ -1314,6 +1358,146 @@ export const createCampaign = (draft: typeof CampaignDraft.Type) =>
     templateFormat: "none",
   });
 
+const storedDocumentForVariant = (
+  existing: Campaign,
+  storedVariants: readonly NonNullable<
+    Campaign["abTest"]
+  >["variants"][number][],
+  variantId: AbVariantId
+) => {
+  const storedVariant = storedVariants.find(
+    (candidate) => candidate.id === variantId
+  );
+
+  return (
+    storedVariant?.document ?? (variantId === "A" ? existing.document : null)
+  );
+};
+
+const validateCampaignLockedRegions = (
+  existing: Campaign,
+  prepared: typeof CampaignDraft.Type
+) =>
+  Effect.gen(function* verifyCampaignLocks() {
+    const mainCheck = validateLockedRegions(
+      existing.document,
+      prepared.document ?? null
+    );
+
+    if (!mainCheck.ok) {
+      return yield* new LockedRegionModificationNotAllowed({
+        detail: mainCheck.detail,
+        lockedRows: [...mainCheck.lockedRows],
+      });
+    }
+
+    const storedVariants =
+      existing.abTest?.axis === "content" ? existing.abTest.variants : [];
+
+    const incomingVariants =
+      prepared.abTest?.axis === "content" ? prepared.abTest.variants : [];
+
+    const variantIds = new Set<AbVariantId>([
+      ...storedVariants.map((variant) => variant.id),
+      ...incomingVariants.map((variant) => variant.id),
+    ]);
+
+    for (const variantId of variantIds) {
+      const incomingVariant = incomingVariants.find(
+        (candidate) => candidate.id === variantId
+      );
+
+      const variantCheck = validateLockedRegions(
+        storedDocumentForVariant(existing, storedVariants, variantId),
+        incomingVariant?.document ?? null
+      );
+
+      if (!variantCheck.ok) {
+        return yield* new LockedRegionModificationNotAllowed({
+          detail: variantCheck.detail,
+          lockedRows: [...variantCheck.lockedRows],
+        });
+      }
+    }
+  });
+
+const renderLockedCampaignVisualHtml = (
+  existing: Campaign,
+  prepared: typeof CampaignDraft.Type
+) =>
+  Effect.gen(function* compileLockedCampaignHtml() {
+    const storedVariants =
+      existing.abTest?.axis === "content" ? existing.abTest.variants : [];
+
+    if (prepared.abTest?.axis === "content") {
+      const renderedVariants: (typeof prepared.abTest.variants)[number][] = [];
+
+      for (const variant of prepared.abTest.variants) {
+        const storedDoc = storedDocumentForVariant(
+          existing,
+          storedVariants,
+          variant.id
+        );
+
+        if (
+          countLockedRegions(storedDoc) > 0 &&
+          variant.format === "visual" &&
+          variant.document !== undefined &&
+          variant.document !== null
+        ) {
+          const rendered = yield* renderVisualDocument(variant.document, {
+            includeText: false,
+          });
+
+          renderedVariants.push({ ...variant, html: rendered.html });
+        } else {
+          renderedVariants.push(variant);
+        }
+      }
+
+      const [variantA] = renderedVariants;
+      const nextHtml = variantA?.html ?? prepared.html;
+
+      const updated: typeof CampaignDraft.Type = {
+        ...prepared,
+        abTest: {
+          ...prepared.abTest,
+          variants: renderedVariants,
+        },
+      };
+
+      return nextHtml !== null && nextHtml !== undefined
+        ? ({ ...updated, html: nextHtml } satisfies typeof CampaignDraft.Type)
+        : updated;
+    }
+
+    if (
+      countLockedRegions(existing.document) > 0 &&
+      prepared.format === "visual" &&
+      prepared.document !== undefined &&
+      prepared.document !== null
+    ) {
+      const rendered = yield* renderVisualDocument(prepared.document, {
+        includeText: false,
+      });
+
+      return {
+        ...prepared,
+        html: rendered.html,
+      } satisfies typeof CampaignDraft.Type;
+    }
+
+    return prepared;
+  });
+
+const enforceCampaignLockedRegions = (
+  existing: Campaign,
+  prepared: typeof CampaignDraft.Type
+) =>
+  validateCampaignLockedRegions(existing, prepared).pipe(
+    Effect.andThen(renderLockedCampaignVisualHtml(existing, prepared))
+  );
+
 /** Replaces a draft Campaign's content, optionally enforcing `expectedRevision`. */
 export const updateCampaign = (
   id: CampaignId,
@@ -1325,10 +1509,31 @@ export const updateCampaign = (
       draft.trackClicks ?? false
     );
     const { expectedRevision, ...draftFields } = draft;
-    const prepared = yield* prepareCampaignDraft(draftFields);
+    let prepared = yield* prepareCampaignDraft(draftFields);
     const campaigns = yield* Campaigns;
+    const canBypass = yield* canBypassContentLocks;
+    let effectiveExpectedRevision = expectedRevision;
 
-    return yield* campaigns.update(id, prepared, expectedRevision);
+    if (!canBypass) {
+      const existing = yield* campaigns.get(id);
+
+      if (existing.status === "draft") {
+        if (
+          expectedRevision !== undefined &&
+          existing.revision !== expectedRevision
+        ) {
+          return yield* new CampaignRevisionConflict({
+            currentRevision: existing.revision,
+            expectedRevision,
+          });
+        }
+
+        effectiveExpectedRevision = expectedRevision ?? existing.revision;
+        prepared = yield* enforceCampaignLockedRegions(existing, prepared);
+      }
+    }
+
+    return yield* campaigns.update(id, prepared, effectiveExpectedRevision);
   });
 
 /** Deletes a draft Campaign in the Organization this request acts in. */
@@ -2235,6 +2440,8 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
             missed("no-subscribed-contacts")().pipe(Effect.as(Option.none())),
           CampaignSenderRequired: () =>
             missed("no-sending-domain")().pipe(Effect.as(Option.none())),
+          InvalidSegmentDefinition: () =>
+            missed("no-subscribed-contacts")().pipe(Effect.as(Option.none())),
           OrganizationSuspended: () =>
             missed("organization-suspended")().pipe(Effect.as(Option.none())),
           SendingDomainNotReady: () =>
@@ -2296,6 +2503,10 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
             CampaignChanged: () => Effect.succeed({ _tag: "retry" as const }),
             CampaignNotDraft: () => Effect.succeed({ _tag: "done" as const }),
             CampaignNotFound: () => Effect.succeed({ _tag: "done" as const }),
+            InvalidSegmentDefinition: () =>
+              missed("no-subscribed-contacts")().pipe(
+                Effect.as({ _tag: "done" as const })
+              ),
             NoSubscribedContacts: () =>
               missed("no-subscribed-contacts")().pipe(
                 Effect.as({ _tag: "done" as const })

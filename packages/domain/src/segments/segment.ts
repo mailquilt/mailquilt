@@ -97,13 +97,13 @@ const FieldPredicateValueSchema = Schema.Union([
 ]);
 
 const FieldPresenceSegmentPredicateSchema = Schema.Struct({
-  fieldKey: ContactFieldKey,
+  fieldKey: Schema.NullOr(ContactFieldKey),
   kind: Schema.Literal("field"),
   operator: FieldPresenceOperatorSchema,
 }).annotate({ identifier: "FieldPresenceSegmentPredicate" });
 
 const FieldComparisonSegmentPredicateSchema = Schema.Struct({
-  fieldKey: ContactFieldKey,
+  fieldKey: Schema.NullOr(ContactFieldKey),
   kind: Schema.Literal("field"),
   operator: FieldComparisonOperatorSchema,
   value: FieldPredicateValueSchema,
@@ -117,12 +117,12 @@ const FieldSegmentPredicateSchema = Schema.Union([
 const TagSegmentPredicateSchema = Schema.Struct({
   kind: Schema.Literal("tag"),
   operator: Schema.Literals(["has", "not_has"]),
-  tagId: TagIdSchema,
+  tagId: Schema.NullOr(TagIdSchema),
 }).annotate({ identifier: "TagSegmentPredicate" });
 
 const ListSubscriptionSegmentPredicateSchema = Schema.Struct({
   kind: Schema.Literal("list_subscription"),
-  listId: ListIdSchema,
+  listId: Schema.NullOr(ListIdSchema),
   operator: Schema.Literals([
     "subscribed",
     "pending",
@@ -246,7 +246,7 @@ const CampaignActivityOperatorSchema = Schema.Literals([
 ]);
 
 const CampaignActivitySegmentPredicateSchema = Schema.Struct({
-  campaignId: CampaignIdSchema,
+  campaignId: Schema.NullOr(CampaignIdSchema),
   kind: Schema.Literal("campaign_activity"),
   operator: CampaignActivityOperatorSchema,
 }).annotate({
@@ -394,12 +394,18 @@ export const collectSegmentReferences = (definition: SegmentDefinition) => {
 
   const visitPredicate = (predicate: SegmentPredicate) => {
     if (predicate.kind === "campaign_activity") {
-      campaignIds.add(predicate.campaignId);
+      if (predicate.campaignId !== null) {
+        campaignIds.add(predicate.campaignId);
+      }
     } else if (predicate.kind === "list_subscription") {
-      listIds.add(predicate.listId);
+      if (predicate.listId !== null) {
+        listIds.add(predicate.listId);
+      }
     } else if (predicate.kind === "tag") {
-      tagIds.add(predicate.tagId);
-    } else if (predicate.kind === "field") {
+      if (predicate.tagId !== null) {
+        tagIds.add(predicate.tagId);
+      }
+    } else if (predicate.kind === "field" && predicate.fieldKey !== null) {
       fieldKeys.add(predicate.fieldKey);
     }
   };
@@ -420,6 +426,55 @@ export const collectSegmentReferences = (definition: SegmentDefinition) => {
     listIds: Arr.sort([...listIds], Order.String),
     tagIds: Arr.sort([...tagIds], Order.String),
   };
+};
+
+const findUnresolvedPredicateReference = (predicate: SegmentPredicate) => {
+  if (predicate.kind === "list_subscription" && predicate.listId === null) {
+    return "Choose a list for every list subscription rule.";
+  }
+
+  if (predicate.kind === "tag" && predicate.tagId === null) {
+    return "Choose a tag for every tag rule.";
+  }
+
+  if (predicate.kind === "field" && predicate.fieldKey === null) {
+    return "Choose a custom field for every field rule.";
+  }
+
+  if (predicate.kind === "campaign_activity" && predicate.campaignId === null) {
+    return "Choose a campaign for every campaign activity rule.";
+  }
+
+  return null;
+};
+
+/**
+ * Returns a human-readable validation message if any rule in `definition`
+ * carries an unresolved `null` reference (for example after cross-Organization
+ * cloning), or `null` when every reference is assigned.
+ */
+export const findUnresolvedSegmentReference = (
+  definition: SegmentDefinition
+) => {
+  for (const item of definition.rules) {
+    if (item.kind === "group") {
+      for (const predicate of item.rules) {
+        const problem = findUnresolvedPredicateReference(predicate);
+
+        if (problem !== null) {
+          return problem;
+        }
+      }
+    } else {
+      const problem = findUnresolvedPredicateReference(item);
+
+      if (problem !== null) {
+        return problem;
+      }
+    }
+  }
+
+  return null;
 };
 
 const RANGE_FIELD_OPERATORS = new Set(["gt", "gte", "lt", "lte"]);

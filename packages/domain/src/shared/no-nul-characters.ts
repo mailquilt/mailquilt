@@ -20,7 +20,10 @@ type JsonRecord = typeof JsonRecordSchema.Type;
 
 const isString = Schema.is(Schema.String);
 
-const isRecord = Schema.is(JsonRecordSchema);
+/** Type guard matching plain string-keyed JSON record objects. */
+export const isJsonRecord = Schema.is(JsonRecordSchema);
+
+const isRecord = isJsonRecord;
 
 const hasNoNulInRecord = (root: JsonRecord) => {
   const stack: unknown[] = [root];

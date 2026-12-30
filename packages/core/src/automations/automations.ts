@@ -22,6 +22,7 @@ import {
   AutomationNotPublishable,
   CampaignHtml,
   campaignHtmlBytes,
+  findUnresolvedAutomationReference,
   hasLiquidSyntax,
   MAX_AUTOMATION_DRAFT_BYTES,
   MAX_AUTOMATION_STEPS,
@@ -506,6 +507,14 @@ export const publishAutomation = <E = never>(
 
       yield* requireValidPublishDefinition(existing.draftDefinition);
 
+      const unresolved = findUnresolvedAutomationReference(
+        existing.draftDefinition
+      );
+
+      if (unresolved !== null) {
+        return yield* new AutomationNotPublishable({ message: unresolved });
+      }
+
       const sends = sendStepsOf(existing.draftDefinition.steps);
       const checkedDomains = new Set<string>();
 
@@ -527,6 +536,12 @@ export const publishAutomation = <E = never>(
         }
 
         for (const step of sends) {
+          if (step.fromEmail === null) {
+            return yield* new AutomationNotPublishable({
+              message: `Choose a verified from address for send step "${step.id}" before publishing.`,
+            });
+          }
+
           const domain = step.fromEmail
             .slice(step.fromEmail.lastIndexOf("@") + 1)
             .toLowerCase();
@@ -801,7 +816,7 @@ const resolveTestSendInput = (
     }
 
     const rawHtml = yield* resolveTestSendHtml(request, step, organization);
-    const fromEmail = request.fromEmail ?? step?.fromEmail;
+    const fromEmail = request.fromEmail ?? step?.fromEmail ?? undefined;
     const rawSubject = request.subject ?? step?.subject;
 
     if (
@@ -1019,6 +1034,19 @@ const verifySendingDomainForStep = (
   Effect.gen(function* checkStepDomain() {
     const automations = yield* Automations;
 
+    if (step.fromEmail === null) {
+      yield* automations.recordSendStepFailed({
+        claimedByCaller: false,
+        detail: "Send step has no configured sender address.",
+        automationId: run.automationId,
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+      });
+
+      return false;
+    }
+
     const domainCheck = yield* requireReadySendingDomainCached(
       step.fromEmail
     ).pipe(
@@ -1162,13 +1190,21 @@ const buildAutomationStepEmail = (
     });
 
     const listIdScope =
-      run.trigger.kind === "list_joined"
+      run.trigger.kind === "list_joined" && run.trigger.listId !== null
         ? run.trigger.listId
         : run.automationId;
 
+    const { fromEmail } = step;
+
+    if (fromEmail === null) {
+      return yield* Effect.die(
+        new Error(`Published send step "${step.id}" is missing fromEmail`)
+      );
+    }
+
     const baseHeaders = marketingHeaders({
       displayName: claim.organizationName,
-      fromEmail: step.fromEmail,
+      fromEmail,
       organizationId,
       scopeId: listIdScope,
       unsubscribeUrl: unsubscribe,
@@ -1194,7 +1230,7 @@ const buildAutomationStepEmail = (
 
     const email: Types.Mutable<OutgoingEmail> = {
       from: {
-        email: step.fromEmail,
+        email: fromEmail,
         name: step.fromName,
       },
       headers,
@@ -1671,10 +1707,11 @@ const executeListStep = (
   Effect.gen(function* runListStep() {
     const automations = yield* Automations;
 
-    if (automations.executeListStep === undefined) {
+    if (automations.executeListStep === undefined || step.listId === null) {
       return false;
     }
 
+    const { listId } = step;
     const queueOption = yield* Effect.serviceOption(Queue);
     const organizationId = yield* currentOrganizationId;
 
@@ -1683,7 +1720,7 @@ const executeListStep = (
         action: step.kind === "add_to_list" ? "add" : "remove",
         automationId: run.automationId,
         contactId: run.contactId,
-        listId: step.listId,
+        listId,
         nextStepId: step.nextStepId,
         runId: run.runId,
         stepId: step.id,
@@ -1698,7 +1735,7 @@ const executeListStep = (
                 new SendConfirmationEmail({
                   claimId,
                   contactId: run.contactId,
-                  listId: step.listId,
+                  listId,
                   organizationId,
                 }),
               ]);
@@ -1716,7 +1753,7 @@ const executeListStep = (
         {
           contactId: run.contactId,
           kind: "list_joined",
-          listId: step.listId,
+          listId,
         },
         {
           hopDepth: run.hopDepth + 1,
@@ -1837,6 +1874,11 @@ const executeTagStep = (
   >
 ) =>
   Effect.gen(function* runTagStep() {
+    if (step.tagId === null) {
+      return false;
+    }
+
+    const { tagId } = step;
     const automations = yield* Automations;
 
     const outcome = yield* automations.executeTagStep({
@@ -1846,7 +1888,7 @@ const executeTagStep = (
       nextStepId: step.nextStepId,
       runId: run.runId,
       stepId: step.id,
-      tagId: step.tagId,
+      tagId,
       versionId: run.versionId,
     });
 
@@ -1855,7 +1897,7 @@ const executeTagStep = (
         {
           contactId: run.contactId,
           kind: step.kind === "add_tag" ? "tag_added" : "tag_removed",
-          tagId: step.tagId,
+          tagId,
         },
         {
           hopDepth: run.hopDepth + 1,
@@ -1872,12 +1914,17 @@ const executeUpdateFieldStep = (
   step: Extract<AutomationStep, { readonly kind: "update_field" }>
 ) =>
   Effect.gen(function* runUpdateFieldStep() {
+    if (step.fieldKey === null) {
+      return false;
+    }
+
+    const { fieldKey } = step;
     const automations = yield* Automations;
 
     const outcome = yield* automations.executeUpdateFieldStep({
       automationId: run.automationId,
       contactId: run.contactId,
-      fieldKey: step.fieldKey,
+      fieldKey,
       nextStepId: step.nextStepId,
       runId: run.runId,
       stepId: step.id,
@@ -1889,7 +1936,7 @@ const executeUpdateFieldStep = (
       yield* emitAutomationTrigger(
         {
           contactId: run.contactId,
-          fieldKey: step.fieldKey,
+          fieldKey,
           kind: "field_changed",
           value: step.value,
         },

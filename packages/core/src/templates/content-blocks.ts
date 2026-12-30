@@ -9,12 +9,14 @@ import type {
   ContentBlockLimitReached,
   ContentBlockNotFound,
   InvalidTemplateContent,
+  LockedRegionModificationNotAllowed,
   SyncContentBlockInputValue,
   SyncContentBlockResult,
   SyncedBlockUsage,
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
+import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { validateVisualRow } from "./synced-row.ts";
 
@@ -36,6 +38,7 @@ export interface NormalizedContentBlockInput {
 
 /** Validated synced visual row update passed to the persistence port. */
 export interface NormalizedSyncVisualRowInput {
+  readonly canBypassLocks?: boolean | undefined;
   readonly name?: string | undefined;
   readonly row: Row;
   readonly rowDocumentVersion: number;
@@ -66,7 +69,9 @@ export class ContentBlocks extends Context.Service<
       input: NormalizedSyncVisualRowInput
     ) => Effect.Effect<
       SyncContentBlockResult,
-      ContentBlockNotFound | InvalidTemplateContent,
+      | ContentBlockNotFound
+      | InvalidTemplateContent
+      | LockedRegionModificationNotAllowed,
       CurrentOrganization
     >;
     readonly update: (
@@ -186,6 +191,7 @@ export const syncVisualContentBlock = (
 ) =>
   Effect.gen(function* syncOrgVisualContentBlock() {
     const blocks = yield* ContentBlocks;
+    const canBypassLocks = yield* canBypassContentLocks;
 
     const validated = yield* validateVisualRow(
       input.row,
@@ -193,6 +199,7 @@ export const syncVisualContentBlock = (
     );
 
     return yield* blocks.syncVisualRow(id, {
+      canBypassLocks,
       name: input.name,
       row: validated.row,
       rowDocumentVersion: validated.rowDocumentVersion,

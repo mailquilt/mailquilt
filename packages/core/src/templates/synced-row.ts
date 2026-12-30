@@ -201,3 +201,79 @@ export const applyAndRenderSyncedVisualRow = (
       text,
     };
   });
+
+/**
+ * Compiles a validated visual `BlocksDocument` server-side via
+ * `@mailquilt/renderer` (Liquid merge-tag syntax) and checks Mailquilt's HTML,
+ * plain-text, and combined size caps so non-admin callers cannot sneak tampered
+ * client-supplied `html`/`text` past an unchanged locked `document`.
+ */
+export const renderVisualDocument = (
+  rawDocument: TemplateDocumentValue,
+  options: { readonly includeText: boolean }
+) =>
+  Effect.gen(function* compileVisualDocument() {
+    const loaded = loadBlocksDocument(rawDocument);
+
+    if (!loaded.ok) {
+      return yield* new InvalidTemplateContent({
+        detail: `Invalid Mailquilt editor document: ${loaded.reason}`,
+      });
+    }
+
+    const html = yield* Effect.tryPromise({
+      catch: () =>
+        new InvalidTemplateContent({
+          detail: "Could not compile visual email HTML.",
+        }),
+      try: () => renderEmail(loaded.document, { mergeTagSyntax: "liquid" }),
+    });
+
+    if (html === "") {
+      return yield* new InvalidTemplateContent({
+        detail: "Rendered email HTML cannot be empty.",
+      });
+    }
+
+    if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: "The HTML is too large to save. Keep it under 256 KB.",
+      });
+    }
+
+    let text = "";
+
+    if (options.includeText) {
+      const renderedText = renderText(loaded.document, {
+        mergeTagSyntax: "liquid",
+      });
+
+      text = renderedText.trim() === "" ? plainTextOf(html) : renderedText;
+
+      if (campaignHtmlBytes(text) > MAX_TEMPLATE_TEXT_BYTES) {
+        return yield* new InvalidTemplateContent({
+          detail: "The plain text is too large to save. Keep it under 256 KB.",
+        });
+      }
+
+      if (
+        templateContentBytes({ document: rawDocument, html, text }) >
+        MAX_TEMPLATE_CONTENT_BYTES
+      ) {
+        return yield* new InvalidTemplateContent({
+          detail:
+            "The template content is too large to save. Keep the combined content under 900 KB.",
+        });
+      }
+    } else if (
+      templateContentBytes({ document: rawDocument, html }) >
+      MAX_TEMPLATE_CONTENT_BYTES
+    ) {
+      return yield* new InvalidTemplateContent({
+        detail:
+          "The visual campaign content is too large to save. Keep the combined document and HTML under 900 KB.",
+      });
+    }
+
+    return { html, text };
+  });

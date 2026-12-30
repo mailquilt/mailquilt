@@ -357,6 +357,36 @@ export const useRollbackTemplateVersion = (
   });
 };
 
+/** Clones a Template into another Organization and invalidates the destination cache. */
+export const useCloneTemplate = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      targetOrganizationId,
+      templateId,
+    }: {
+      readonly targetOrganizationId: OrganizationId;
+      readonly templateId: TemplateId;
+    }) =>
+      callApi((client) =>
+        client.templates.clone({
+          params: { organizationId, templateId },
+          payload: { targetOrganizationId },
+        })
+      ),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(result.targetOrganizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(result.targetOrganizationId),
+      });
+      invalidateSidebarCounts(queryClient, result.targetOrganizationId);
+    },
+  });
+};
+
 /**
  * Deletes a Template in the Organization and invalidates the list cache.
  * One someone else already deleted counts as deleted.

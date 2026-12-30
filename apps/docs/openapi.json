@@ -15518,11 +15518,14 @@
             }
           },
           "422": {
-            "description": "ScheduleInPast | AutomationInvalidDefinition",
+            "description": "InvalidSegmentDefinition | ScheduleInPast | AutomationInvalidDefinition",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/ScheduleInPastEncoded"
                     },
@@ -16774,6 +16777,174 @@
         },
         "summary": "List Contacts matching a Segment",
         "description": "Evaluates a saved Segment live in one parameterized SQL query and returns one cursor-paged page of matching Contacts with total and emailable counts.\n\nRequires a signed-in session or an Organization API key with the `segments:read` and `contacts:read` scopes."
+      }
+    },
+    "/api/organizations/{organizationId}/segments/{segmentId}/clone": {
+      "post": {
+        "tags": ["segments"],
+        "operationId": "segments.clone",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "segmentId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Saved Segment identifier (`seg_…`).",
+            "example": "seg_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "ClonedSegmentResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClonedSegmentResultEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CrossOrganizationCloneNotAllowedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | SegmentNotFound | CampaignNotFound | ListNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidSegmentDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneToOrganizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Clone a Segment to another Organization",
+        "description": "Clones a Segment into another Organization where the signed-in user is an admin or owner (session-only; requires the same Billing Account on hosted installs). Remaps matching Lists, Tags, and custom fields by exact name/key, clears unmatched or Organization-private Campaign references to fail-closed placeholders, and returns a structured resolution checklist.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/tags": {
@@ -32191,7 +32362,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -32201,6 +32372,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LockedRegionModificationNotAllowedEncoded"
                     }
                   ]
                 }
@@ -33536,6 +33710,16 @@
               }
             }
           },
+          "422": {
+            "description": "InvalidSegmentDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -33741,11 +33925,18 @@
             }
           },
           "422": {
-            "description": "ScheduleInPast",
+            "description": "InvalidSegmentDefinition | ScheduleInPast",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -37508,6 +37699,187 @@
         "description": "Runs a read-only dry-run trace of an Automation's draft or latest published version for a single Contact without creating Runs, mutating state, or sending email. Accepts optional sample `eventProperties` to render `event.*` merge tags and evaluate event conditions, plus optional `goalEventMet` and `waitForEventOutcome` simulation toggles.\n\nRequires a signed-in session or an Organization API key with the `automations:read` and `contacts:read` scopes."
       }
     },
+    "/api/organizations/{organizationId}/automations/{automationId}/clone": {
+      "post": {
+        "tags": ["automations"],
+        "operationId": "automations.clone",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "automationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Automation identifier (`aut_…`).",
+            "example": "aut_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "ClonedAutomationResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClonedAutomationResultEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CrossOrganizationCloneNotAllowedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | AutomationNotFound | ListNotFound | TagNotFound | ContactFieldNotFound | ProviderConnectionNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactFieldNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "AutomationInvalidDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationInvalidDefinitionEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "StorageUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneToOrganizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Clone an Automation to another Organization",
+        "description": "Clones an Automation into another Organization where the signed-in user is an admin or owner (session-only; requires the same Billing Account on hosted installs). Always creates a draft with zero active runs, remaps matching Lists, Tags, custom fields, verified Sending Domains, and Provider Connections by exact name/key, clears unmatched references to safe placeholders, duplicates referenced internal images into destination storage, and returns a structured resolution checklist.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/transactional": {
       "get": {
         "tags": ["transactional"],
@@ -40060,7 +40432,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -40070,6 +40442,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LockedRegionModificationNotAllowedEncoded"
                     }
                   ]
                 }
@@ -40929,7 +41304,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -40939,6 +41314,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LockedRegionModificationNotAllowedEncoded"
                     }
                   ]
                 }
@@ -41425,6 +41803,165 @@
         },
         "summary": "Create Campaign from Template",
         "description": "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted), with optional single-line `preheader`.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/templates/{templateId}/clone": {
+      "post": {
+        "tags": ["templates"],
+        "operationId": "templates.clone",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "templateId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Template identifier (`tpl_…`).",
+            "example": "tpl_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "ClonedTemplateResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClonedTemplateResultEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CrossOrganizationCloneNotAllowedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TemplateNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "StorageUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneToOrganizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Clone a Template to another Organization",
+        "description": "Clones a Template into another Organization where the signed-in user is an admin or owner (session-only; requires the same Billing Account on hosted installs). Creates an unpublished draft copy, preserves locked brand regions, strips cross-Organization synced row links, duplicates referenced internal images into destination storage, and returns a structured resolution checklist.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/blocks": {
@@ -41930,7 +42467,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -41940,6 +42477,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LockedRegionModificationNotAllowedEncoded"
                     }
                   ]
                 }
@@ -42395,7 +42935,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
@@ -42405,6 +42945,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LockedRegionModificationNotAllowedEncoded"
                     }
                   ]
                 }
@@ -45928,6 +46471,27 @@
         "additionalProperties": false,
         "description": "Invalid Template Content schema."
       },
+      "LockedRegionModificationNotAllowedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["LockedRegionModificationNotAllowed"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "lockedRows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["_tag", "detail", "lockedRows"],
+        "additionalProperties": false,
+        "description": "Locked Region Modification Not Allowed schema."
+      },
       "SyncContentBlockResultEncoded": {
         "type": "object",
         "properties": {
@@ -46174,6 +46738,341 @@
         "additionalProperties": false,
         "description": "Content Block Limit Reached schema."
       },
+      "CrossOrganizationCloneNotAllowedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CrossOrganizationCloneNotAllowed"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["same_organization", "different_billing_account"]
+          }
+        },
+        "required": ["_tag", "detail", "reason"],
+        "additionalProperties": false,
+        "description": "Cross Organization Clone Not Allowed schema."
+      },
+      "InsufficientRoleEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InsufficientRole"]
+          },
+          "required": {
+            "type": "string",
+            "enum": ["owner", "admin", "member"]
+          }
+        },
+        "required": ["_tag", "required"],
+        "additionalProperties": false,
+        "description": "Returned with `403` when the signed-in Member's Organization role lacks permission for the operation."
+      },
+      "OrganizationSuspendedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationSuspended"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Organization Suspended schema."
+      },
+      "TemplateNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TemplateNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Template does not exist in this scope."
+      },
+      "ClonedTemplateResultEncoded": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/CloneResolutionSummary"
+          },
+          "targetOrganizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "template": {
+            "$ref": "#/components/schemas/TemplateEncoded"
+          }
+        },
+        "required": ["summary", "targetOrganizationId", "template"],
+        "additionalProperties": false,
+        "description": "Cloned Template Result schema."
+      },
+      "TemplateEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["visual", "html", "mjml", "markdown"]
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "publishedVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedVersionNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mjml": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string"
+          },
+          "requiredVariables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "key": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": ["string", "number", "boolean", "array", "object"]
+                }
+              },
+              "required": ["description", "key", "required", "type"],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "format",
+          "subject",
+          "revision",
+          "publishedVersionId",
+          "publishedVersionNumber",
+          "hasUnpublishedChanges",
+          "createdAt",
+          "updatedAt",
+          "document",
+          "mjml",
+          "markdown",
+          "html",
+          "text",
+          "requiredVariables"
+        ],
+        "additionalProperties": false,
+        "description": "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies."
+      },
+      "CloneResolutionSummary": {
+        "type": "object",
+        "properties": {
+          "matched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloneResolutionMatchedItem"
+            }
+          },
+          "unresolved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloneResolutionUnresolvedItem"
+            }
+          }
+        },
+        "required": ["matched", "unresolved"],
+        "additionalProperties": false,
+        "description": "Clone Resolution Summary schema."
+      },
+      "CloneResolutionUnresolvedItem": {
+        "type": "object",
+        "properties": {
+          "actionLabel": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloneUnresolvedKind"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": ["actionLabel", "detail", "kind", "label"],
+        "additionalProperties": false,
+        "description": "Clone Resolution Unresolved Item schema."
+      },
+      "CloneUnresolvedKind": {
+        "type": "string",
+        "enum": [
+          "list",
+          "tag",
+          "field",
+          "domain",
+          "provider",
+          "campaign",
+          "image"
+        ],
+        "description": "Clone Unresolved Kind schema."
+      },
+      "CloneResolutionMatchedItem": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloneMatchedKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CloneMatchedStatus"
+          }
+        },
+        "required": ["detail", "kind", "label", "status"],
+        "additionalProperties": false,
+        "description": "Clone Resolution Matched Item schema."
+      },
+      "CloneMatchedStatus": {
+        "type": "string",
+        "enum": ["remapped", "copied", "preserved"],
+        "description": "Clone Matched Status schema."
+      },
+      "CloneMatchedKind": {
+        "type": "string",
+        "enum": [
+          "content",
+          "list",
+          "tag",
+          "field",
+          "domain",
+          "provider",
+          "image",
+          "locked_region",
+          "variable"
+        ],
+        "description": "Clone Matched Kind schema."
+      },
+      "CloneToOrganizationRequest": {
+        "type": "object",
+        "properties": {
+          "targetOrganizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          }
+        },
+        "required": ["targetOrganizationId"],
+        "additionalProperties": false,
+        "description": "Clone To Organization Request schema."
+      },
       "TrackingDomainRequiredEncoded": {
         "type": "object",
         "properties": {
@@ -46221,18 +47120,6 @@
         "required": ["_tag"],
         "additionalProperties": false,
         "description": "Returned with `404` when the requested List does not exist in this scope."
-      },
-      "TemplateNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["TemplateNotFound"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false,
-        "description": "Returned with `404` when the requested Template does not exist in this scope."
       },
       "CampaignEncoded": {
         "type": "object",
@@ -47008,159 +47895,6 @@
         "additionalProperties": false,
         "description": "Returned with `404` when the requested Template Version does not exist in this scope."
       },
-      "TemplateEncoded": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "format": {
-            "type": "string",
-            "enum": ["visual", "html", "mjml", "markdown"]
-          },
-          "subject": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "publishedVersionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "publishedVersionNumber": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "hasUnpublishedChanges": {
-            "type": "boolean"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          },
-          "document": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "mjml": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "markdown": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "html": {
-            "type": "string",
-            "minLength": 1
-          },
-          "text": {
-            "type": "string"
-          },
-          "requiredVariables": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "description": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "key": {
-                  "type": "string"
-                },
-                "required": {
-                  "type": "boolean"
-                },
-                "type": {
-                  "type": "string",
-                  "enum": ["string", "number", "boolean", "array", "object"]
-                }
-              },
-              "required": ["description", "key", "required", "type"],
-              "additionalProperties": false
-            },
-            "maxItems": 50
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "format",
-          "subject",
-          "revision",
-          "publishedVersionId",
-          "publishedVersionNumber",
-          "hasUnpublishedChanges",
-          "createdAt",
-          "updatedAt",
-          "document",
-          "mjml",
-          "markdown",
-          "html",
-          "text",
-          "requiredVariables"
-        ],
-        "additionalProperties": false,
-        "description": "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies."
-      },
       "TemplateVersionEncoded": {
         "type": "object",
         "properties": {
@@ -47887,18 +48621,6 @@
         "additionalProperties": false,
         "description": "Plan Volume Limit Reached schema."
       },
-      "OrganizationSuspendedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["OrganizationSuspended"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false,
-        "description": "Organization Suspended schema."
-      },
       "TransactionalMessageNotFoundEncoded": {
         "type": "object",
         "properties": {
@@ -48418,6 +49140,1481 @@
         "additionalProperties": false,
         "description": "Cursor-paginated page of Transactional Message records with next/previous pagination cursors."
       },
+      "AutomationInvalidDefinitionEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["AutomationInvalidDefinition"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "message"],
+        "additionalProperties": false,
+        "description": "Automation Invalid Definition schema."
+      },
+      "ContactFieldNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["ContactFieldNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Contact Field does not exist in this scope."
+      },
+      "TagNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TagNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Tag does not exist in this scope."
+      },
+      "AutomationNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["AutomationNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Automation does not exist in this scope."
+      },
+      "ClonedAutomationResultEncoded": {
+        "type": "object",
+        "properties": {
+          "automation": {
+            "$ref": "#/components/schemas/AutomationEncoded"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CloneResolutionSummary"
+          },
+          "targetOrganizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          }
+        },
+        "required": ["automation", "summary", "targetOrganizationId"],
+        "additionalProperties": false,
+        "description": "Cloned Automation Result schema."
+      },
+      "AutomationEncoded": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "draftDefinition": {
+            "$ref": "#/components/schemas/AutomationDefinition"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "providerConnectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedVersion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationVersionEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^auv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/AutomationStatus"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "draftDefinition",
+          "id",
+          "name",
+          "providerConnectionId",
+          "publishedVersion",
+          "publishedVersionId",
+          "status",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "description": "Automation resource with its editable draft definition and latest immutable published version."
+      },
+      "AutomationStatus": {
+        "type": "string",
+        "enum": ["draft", "active", "paused", "archived"],
+        "description": "Automation Status schema."
+      },
+      "AutomationVersionEncoded": {
+        "type": "object",
+        "properties": {
+          "automationId": {
+            "type": "string",
+            "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "entryStepId": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationGoal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^auv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationStep"
+            }
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "automationId",
+          "createdAt",
+          "entryStepId",
+          "id",
+          "steps",
+          "trigger",
+          "versionNumber"
+        ],
+        "additionalProperties": false,
+        "description": "Immutable published snapshot of an Automation definition pinned to in-flight Runs."
+      },
+      "AutomationTrigger": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ListJoinedTrigger"
+          },
+          {
+            "$ref": "#/components/schemas/TagAddedTrigger"
+          },
+          {
+            "$ref": "#/components/schemas/TagRemovedTrigger"
+          },
+          {
+            "$ref": "#/components/schemas/FieldChangedTrigger"
+          },
+          {
+            "$ref": "#/components/schemas/EventRecordedTrigger"
+          },
+          {
+            "$ref": "#/components/schemas/LinkClickedTrigger"
+          },
+          {
+            "$ref": "#/components/schemas/EmailOpenedTrigger"
+          }
+        ],
+        "description": "Automation Trigger schema."
+      },
+      "EmailOpenedTrigger": {
+        "type": "object",
+        "properties": {
+          "excludeMachineOpens": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["email_opened"]
+          },
+          "reEntry": {
+            "$ref": "#/components/schemas/AutomationReEntryPolicy"
+          }
+        },
+        "required": ["excludeMachineOpens", "kind", "reEntry"],
+        "additionalProperties": false,
+        "description": "Email Opened Trigger schema."
+      },
+      "AutomationReEntryPolicy": {
+        "type": "string",
+        "enum": ["once", "when_not_active", "always"],
+        "description": "Automation Re Entry Policy schema."
+      },
+      "LinkClickedTrigger": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["link_clicked"]
+          },
+          "reEntry": {
+            "$ref": "#/components/schemas/AutomationReEntryPolicy"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "reEntry", "url"],
+        "additionalProperties": false,
+        "description": "Link Clicked Trigger schema."
+      },
+      "EventRecordedTrigger": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event_recorded"]
+          },
+          "reEntry": {
+            "$ref": "#/components/schemas/AutomationReEntryPolicy"
+          }
+        },
+        "required": ["eventName", "kind", "reEntry"],
+        "additionalProperties": false,
+        "description": "Event Recorded Trigger schema."
+      },
+      "FieldChangedTrigger": {
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["field_changed"]
+          },
+          "reEntry": {
+            "$ref": "#/components/schemas/AutomationReEntryPolicy"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["fieldKey", "kind", "reEntry", "value"],
+        "additionalProperties": false,
+        "description": "Field Changed Trigger schema."
+      },
+      "TagRemovedTrigger": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["tag_removed"]
+          },
+          "reEntry": {
+            "$ref": "#/components/schemas/AutomationReEntryPolicy"
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "reEntry", "tagId"],
+        "additionalProperties": false,
+        "description": "Tag Removed Trigger schema."
+      },
+      "TagAddedTrigger": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["tag_added"]
+          },
+          "reEntry": {
+            "$ref": "#/components/schemas/AutomationReEntryPolicy"
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "reEntry", "tagId"],
+        "additionalProperties": false,
+        "description": "Tag Added Trigger schema."
+      },
+      "ListJoinedTrigger": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["list_joined"]
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reEntry": {
+            "$ref": "#/components/schemas/AutomationReEntryPolicy"
+          }
+        },
+        "required": ["kind", "listId", "reEntry"],
+        "additionalProperties": false,
+        "description": "List Joined Trigger schema."
+      },
+      "AutomationStep": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AutomationSendStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationWaitStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationWaitForEventStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationBranchStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAbSplitStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAddTagStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationRemoveTagStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAddToListStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationRemoveFromListStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationUpdateFieldStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationExitStep"
+          }
+        ],
+        "description": "Automation Step schema."
+      },
+      "AutomationExitStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["exit"]
+          }
+        },
+        "required": ["id", "kind"],
+        "additionalProperties": false,
+        "description": "Automation Exit Step schema."
+      },
+      "StepId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "description": "Unique identifier for a Step within an Automation graph (1–64 alphanumeric, `_`, or `-` characters)."
+      },
+      "AutomationUpdateFieldStep": {
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["update_field"]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["fieldKey", "id", "kind", "nextStepId", "value"],
+        "additionalProperties": false,
+        "description": "Automation Update Field Step schema."
+      },
+      "AutomationRemoveFromListStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["remove_from_list"]
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "kind", "listId", "nextStepId"],
+        "additionalProperties": false,
+        "description": "Automation Remove From List Step schema."
+      },
+      "AutomationAddToListStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["add_to_list"]
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "kind", "listId", "nextStepId"],
+        "additionalProperties": false,
+        "description": "Automation Add To List Step schema."
+      },
+      "AutomationRemoveTagStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["remove_tag"]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "kind", "nextStepId", "tagId"],
+        "additionalProperties": false,
+        "description": "Automation Remove Tag Step schema."
+      },
+      "AutomationAddTagStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["add_tag"]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "kind", "nextStepId", "tagId"],
+        "additionalProperties": false,
+        "description": "Automation Add Tag Step schema."
+      },
+      "AutomationAbSplitStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["ab_split"]
+          },
+          "pathAStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pathBStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "percentageA": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          }
+        },
+        "required": ["id", "kind", "pathAStepId", "pathBStepId", "percentageA"],
+        "additionalProperties": false,
+        "description": "Automation Ab Split Step schema."
+      },
+      "AutomationBranchStep": {
+        "type": "object",
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/BranchCondition"
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["branch"]
+          },
+          "noStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "yesStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["condition", "id", "kind", "noStepId", "yesStepId"],
+        "additionalProperties": false,
+        "description": "Automation Branch Step schema."
+      },
+      "BranchCondition": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ClickedStepBranchCondition"
+          },
+          {
+            "$ref": "#/components/schemas/OpenedStepBranchCondition"
+          },
+          {
+            "$ref": "#/components/schemas/HasTagBranchCondition"
+          },
+          {
+            "$ref": "#/components/schemas/FieldValueBranchCondition"
+          },
+          {
+            "$ref": "#/components/schemas/EventPropertyBranchCondition"
+          }
+        ],
+        "description": "Branch Condition schema."
+      },
+      "EventPropertyBranchCondition": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["event_property"]
+          },
+          "operator": {
+            "$ref": "#/components/schemas/BranchComparisonOperator"
+          },
+          "propertyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "operator", "propertyKey", "value"],
+        "additionalProperties": false,
+        "description": "Event Property Branch Condition schema."
+      },
+      "BranchComparisonOperator": {
+        "type": "string",
+        "enum": [
+          "eq",
+          "neq",
+          "contains",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "is_set",
+          "is_empty"
+        ],
+        "description": "Branch Comparison Operator schema."
+      },
+      "FieldValueBranchCondition": {
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["field_value"]
+          },
+          "operator": {
+            "$ref": "#/components/schemas/BranchComparisonOperator"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["fieldKey", "kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Field Value Branch Condition schema."
+      },
+      "HasTagBranchCondition": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["has_tag"]
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "tagId"],
+        "additionalProperties": false,
+        "description": "Has Tag Branch Condition schema."
+      },
+      "OpenedStepBranchCondition": {
+        "type": "object",
+        "properties": {
+          "excludeMachineOpens": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["opened_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          }
+        },
+        "required": ["excludeMachineOpens", "kind", "stepId"],
+        "additionalProperties": false,
+        "description": "Opened Step Branch Condition schema."
+      },
+      "ClickedStepBranchCondition": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["clicked_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "stepId", "url"],
+        "additionalProperties": false,
+        "description": "Clicked Step Branch Condition schema."
+      },
+      "AutomationWaitForEventStep": {
+        "type": "object",
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/WaitForEventCondition"
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["wait_for_event"]
+          },
+          "matchedStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeout": {
+            "$ref": "#/components/schemas/DurationWaitSchedule"
+          },
+          "timeoutStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "condition",
+          "id",
+          "kind",
+          "matchedStepId",
+          "timeout",
+          "timeoutStepId"
+        ],
+        "additionalProperties": false,
+        "description": "Automation Wait For Event Step schema."
+      },
+      "DurationWaitSchedule": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["duration"]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/WaitDurationUnit"
+          }
+        },
+        "required": ["amount", "kind", "unit"],
+        "additionalProperties": false,
+        "description": "Duration Wait Schedule schema."
+      },
+      "WaitDurationUnit": {
+        "type": "string",
+        "enum": ["minutes", "hours", "days"],
+        "description": "Wait Duration Unit schema."
+      },
+      "WaitForEventCondition": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WaitForEventRecordedCondition"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForClickedStepCondition_1"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForOpenedStepCondition_1"
+          }
+        ],
+        "description": "Wait For Event Condition schema."
+      },
+      "WaitForOpenedStepCondition_1": {
+        "type": "object",
+        "properties": {
+          "excludeMachineOpens": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["opened_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          }
+        },
+        "required": ["excludeMachineOpens", "kind", "stepId"],
+        "additionalProperties": false,
+        "description": "Wait For Opened Step Condition_1 schema."
+      },
+      "WaitForClickedStepCondition_1": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["clicked_step"]
+          },
+          "stepId": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "stepId", "url"],
+        "additionalProperties": false,
+        "description": "Wait For Clicked Step Condition_1 schema."
+      },
+      "WaitForEventRecordedCondition": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event_recorded"]
+          },
+          "propertyFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventPropertyFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["eventName", "kind", "propertyFilter"],
+        "additionalProperties": false,
+        "description": "Wait For Event Recorded Condition schema."
+      },
+      "EventPropertyFilter": {
+        "type": "object",
+        "properties": {
+          "operator": {
+            "$ref": "#/components/schemas/BranchComparisonOperator"
+          },
+          "propertyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["operator", "propertyKey", "value"],
+        "additionalProperties": false,
+        "description": "Event Property Filter schema."
+      },
+      "AutomationWaitStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["wait"]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/WaitSchedule"
+          }
+        },
+        "required": ["id", "kind", "nextStepId", "schedule"],
+        "additionalProperties": false,
+        "description": "Automation Wait Step schema."
+      },
+      "WaitSchedule": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DurationWaitSchedule"
+          },
+          {
+            "$ref": "#/components/schemas/UntilWaitSchedule"
+          }
+        ],
+        "description": "Wait Schedule schema."
+      },
+      "UntilWaitSchedule": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["until"]
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "until"],
+        "additionalProperties": false,
+        "description": "Until Wait Schedule schema."
+      },
+      "AutomationSendStep": {
+        "type": "object",
+        "properties": {
+          "fromEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fromName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["send"]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerConnectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replyTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackClicks": {
+            "type": "boolean"
+          },
+          "trackOpens": {
+            "type": "boolean"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/AutomationSendFormat"
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "utmConfig": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaign": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "medium": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "overwriteExisting": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "term": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "campaign",
+                  "content",
+                  "enabled",
+                  "medium",
+                  "overwriteExisting",
+                  "source",
+                  "term"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fromEmail",
+          "fromName",
+          "id",
+          "kind",
+          "nextStepId",
+          "providerConnectionId",
+          "replyTo",
+          "subject",
+          "text",
+          "trackClicks",
+          "trackOpens",
+          "document",
+          "html",
+          "preheader"
+        ],
+        "additionalProperties": false,
+        "description": "Automation Send Step schema."
+      },
+      "AutomationSendFormat": {
+        "type": "string",
+        "enum": ["html", "markdown"],
+        "description": "Automation Send Format schema."
+      },
+      "AutomationGoal": {
+        "type": "object",
+        "properties": {
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationGoalCondition"
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": ["conditions"],
+        "additionalProperties": false,
+        "description": "Automation Goal schema."
+      },
+      "AutomationGoalCondition": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event_recorded"]
+          },
+          "propertyFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventPropertyFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["eventName", "kind", "propertyFilter"],
+        "additionalProperties": false,
+        "description": "Automation Goal Condition schema."
+      },
+      "AutomationDefinition": {
+        "type": "object",
+        "properties": {
+          "entryStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationGoal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationStep"
+            },
+            "maxItems": 50
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          }
+        },
+        "required": ["entryStepId", "steps", "trigger"],
+        "additionalProperties": false,
+        "description": "Validated immutable Automation Trigger and acyclic Step graph."
+      },
       "ContactNotFoundEncoded": {
         "type": "object",
         "properties": {
@@ -48441,18 +50638,6 @@
         "required": ["_tag"],
         "additionalProperties": false,
         "description": "Returned with `404` when the requested Automation Version does not exist in this scope."
-      },
-      "AutomationNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["AutomationNotFound"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false,
-        "description": "Returned with `404` when the requested Automation does not exist in this scope."
       },
       "AutomationSimulationResultEncoded": {
         "type": "object",
@@ -48581,13 +50766,6 @@
         "additionalProperties": false,
         "description": "Automation Simulation Step schema."
       },
-      "StepId": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 64,
-        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-        "description": "Unique identifier for a Step within an Automation graph (1–64 alphanumeric, `_`, or `-` characters)."
-      },
       "AutomationSimulationOutcome": {
         "type": "string",
         "enum": [
@@ -48695,26 +50873,6 @@
         "type": "string",
         "enum": ["matched", "timeout"],
         "description": "Automation Simulation Wait Outcome schema."
-      },
-      "AutomationInvalidDefinitionEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["AutomationInvalidDefinition"]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "message"],
-        "additionalProperties": false,
-        "description": "Automation Invalid Definition schema."
-      },
-      "AutomationSendFormat": {
-        "type": "string",
-        "enum": ["html", "markdown"],
-        "description": "Automation Send Format schema."
       },
       "AutomationStepCountEncoded": {
         "type": "object",
@@ -49019,1316 +51177,6 @@
         "enum": ["exit_step", "goal_met", "consent_blocked", "archived"],
         "description": "Automation Run Exit Reason schema."
       },
-      "AutomationEncoded": {
-        "type": "object",
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "draftDefinition": {
-            "$ref": "#/components/schemas/AutomationDefinition"
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "providerConnectionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "publishedVersion": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AutomationVersionEncoded"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "publishedVersionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^auv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "$ref": "#/components/schemas/AutomationStatus"
-          },
-          "updatedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "createdAt",
-          "draftDefinition",
-          "id",
-          "name",
-          "providerConnectionId",
-          "publishedVersion",
-          "publishedVersionId",
-          "status",
-          "updatedAt"
-        ],
-        "additionalProperties": false,
-        "description": "Automation resource with its editable draft definition and latest immutable published version."
-      },
-      "AutomationStatus": {
-        "type": "string",
-        "enum": ["draft", "active", "paused", "archived"],
-        "description": "Automation Status schema."
-      },
-      "AutomationVersionEncoded": {
-        "type": "object",
-        "properties": {
-          "automationId": {
-            "type": "string",
-            "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "entryStepId": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "goal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AutomationGoal"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^auv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AutomationStep"
-            }
-          },
-          "trigger": {
-            "$ref": "#/components/schemas/AutomationTrigger"
-          },
-          "versionNumber": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "automationId",
-          "createdAt",
-          "entryStepId",
-          "id",
-          "steps",
-          "trigger",
-          "versionNumber"
-        ],
-        "additionalProperties": false,
-        "description": "Immutable published snapshot of an Automation definition pinned to in-flight Runs."
-      },
-      "AutomationTrigger": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ListJoinedTrigger"
-          },
-          {
-            "$ref": "#/components/schemas/TagAddedTrigger"
-          },
-          {
-            "$ref": "#/components/schemas/TagRemovedTrigger"
-          },
-          {
-            "$ref": "#/components/schemas/FieldChangedTrigger"
-          },
-          {
-            "$ref": "#/components/schemas/EventRecordedTrigger"
-          },
-          {
-            "$ref": "#/components/schemas/LinkClickedTrigger"
-          },
-          {
-            "$ref": "#/components/schemas/EmailOpenedTrigger"
-          }
-        ],
-        "description": "Automation Trigger schema."
-      },
-      "EmailOpenedTrigger": {
-        "type": "object",
-        "properties": {
-          "excludeMachineOpens": {
-            "type": "boolean"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["email_opened"]
-          },
-          "reEntry": {
-            "$ref": "#/components/schemas/AutomationReEntryPolicy"
-          }
-        },
-        "required": ["excludeMachineOpens", "kind", "reEntry"],
-        "additionalProperties": false,
-        "description": "Email Opened Trigger schema."
-      },
-      "AutomationReEntryPolicy": {
-        "type": "string",
-        "enum": ["once", "when_not_active", "always"],
-        "description": "Automation Re Entry Policy schema."
-      },
-      "LinkClickedTrigger": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["link_clicked"]
-          },
-          "reEntry": {
-            "$ref": "#/components/schemas/AutomationReEntryPolicy"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["kind", "reEntry", "url"],
-        "additionalProperties": false,
-        "description": "Link Clicked Trigger schema."
-      },
-      "EventRecordedTrigger": {
-        "type": "object",
-        "properties": {
-          "eventName": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "pattern": "^[a-z0-9._-]{1,64}$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["event_recorded"]
-          },
-          "reEntry": {
-            "$ref": "#/components/schemas/AutomationReEntryPolicy"
-          }
-        },
-        "required": ["eventName", "kind", "reEntry"],
-        "additionalProperties": false,
-        "description": "Event Recorded Trigger schema."
-      },
-      "FieldChangedTrigger": {
-        "type": "object",
-        "properties": {
-          "fieldKey": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["field_changed"]
-          },
-          "reEntry": {
-            "$ref": "#/components/schemas/AutomationReEntryPolicy"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["fieldKey", "kind", "reEntry", "value"],
-        "additionalProperties": false,
-        "description": "Field Changed Trigger schema."
-      },
-      "TagRemovedTrigger": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["tag_removed"]
-          },
-          "reEntry": {
-            "$ref": "#/components/schemas/AutomationReEntryPolicy"
-          },
-          "tagId": {
-            "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          }
-        },
-        "required": ["kind", "reEntry", "tagId"],
-        "additionalProperties": false,
-        "description": "Tag Removed Trigger schema."
-      },
-      "TagAddedTrigger": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["tag_added"]
-          },
-          "reEntry": {
-            "$ref": "#/components/schemas/AutomationReEntryPolicy"
-          },
-          "tagId": {
-            "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          }
-        },
-        "required": ["kind", "reEntry", "tagId"],
-        "additionalProperties": false,
-        "description": "Tag Added Trigger schema."
-      },
-      "ListJoinedTrigger": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["list_joined"]
-          },
-          "listId": {
-            "type": "string",
-            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "reEntry": {
-            "$ref": "#/components/schemas/AutomationReEntryPolicy"
-          }
-        },
-        "required": ["kind", "listId", "reEntry"],
-        "additionalProperties": false,
-        "description": "List Joined Trigger schema."
-      },
-      "AutomationStep": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/AutomationSendStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationWaitStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationWaitForEventStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationBranchStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationAbSplitStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationAddTagStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationRemoveTagStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationAddToListStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationRemoveFromListStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationUpdateFieldStep"
-          },
-          {
-            "$ref": "#/components/schemas/AutomationExitStep"
-          }
-        ],
-        "description": "Automation Step schema."
-      },
-      "AutomationExitStep": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["exit"]
-          }
-        },
-        "required": ["id", "kind"],
-        "additionalProperties": false,
-        "description": "Automation Exit Step schema."
-      },
-      "AutomationUpdateFieldStep": {
-        "type": "object",
-        "properties": {
-          "fieldKey": {
-            "type": "string"
-          },
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["update_field"]
-          },
-          "nextStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["fieldKey", "id", "kind", "nextStepId", "value"],
-        "additionalProperties": false,
-        "description": "Automation Update Field Step schema."
-      },
-      "AutomationRemoveFromListStep": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["remove_from_list"]
-          },
-          "listId": {
-            "type": "string",
-            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "nextStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["id", "kind", "listId", "nextStepId"],
-        "additionalProperties": false,
-        "description": "Automation Remove From List Step schema."
-      },
-      "AutomationAddToListStep": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["add_to_list"]
-          },
-          "listId": {
-            "type": "string",
-            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "nextStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["id", "kind", "listId", "nextStepId"],
-        "additionalProperties": false,
-        "description": "Automation Add To List Step schema."
-      },
-      "AutomationRemoveTagStep": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["remove_tag"]
-          },
-          "nextStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tagId": {
-            "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          }
-        },
-        "required": ["id", "kind", "nextStepId", "tagId"],
-        "additionalProperties": false,
-        "description": "Automation Remove Tag Step schema."
-      },
-      "AutomationAddTagStep": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["add_tag"]
-          },
-          "nextStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tagId": {
-            "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          }
-        },
-        "required": ["id", "kind", "nextStepId", "tagId"],
-        "additionalProperties": false,
-        "description": "Automation Add Tag Step schema."
-      },
-      "AutomationAbSplitStep": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["ab_split"]
-          },
-          "pathAStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pathBStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "percentageA": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 99
-          }
-        },
-        "required": ["id", "kind", "pathAStepId", "pathBStepId", "percentageA"],
-        "additionalProperties": false,
-        "description": "Automation Ab Split Step schema."
-      },
-      "AutomationBranchStep": {
-        "type": "object",
-        "properties": {
-          "condition": {
-            "$ref": "#/components/schemas/BranchCondition"
-          },
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["branch"]
-          },
-          "noStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "yesStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["condition", "id", "kind", "noStepId", "yesStepId"],
-        "additionalProperties": false,
-        "description": "Automation Branch Step schema."
-      },
-      "BranchCondition": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ClickedStepBranchCondition"
-          },
-          {
-            "$ref": "#/components/schemas/OpenedStepBranchCondition"
-          },
-          {
-            "$ref": "#/components/schemas/HasTagBranchCondition"
-          },
-          {
-            "$ref": "#/components/schemas/FieldValueBranchCondition"
-          },
-          {
-            "$ref": "#/components/schemas/EventPropertyBranchCondition"
-          }
-        ],
-        "description": "Branch Condition schema."
-      },
-      "EventPropertyBranchCondition": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["event_property"]
-          },
-          "operator": {
-            "$ref": "#/components/schemas/BranchComparisonOperator"
-          },
-          "propertyKey": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["kind", "operator", "propertyKey", "value"],
-        "additionalProperties": false,
-        "description": "Event Property Branch Condition schema."
-      },
-      "BranchComparisonOperator": {
-        "type": "string",
-        "enum": [
-          "eq",
-          "neq",
-          "contains",
-          "gt",
-          "gte",
-          "lt",
-          "lte",
-          "is_set",
-          "is_empty"
-        ],
-        "description": "Branch Comparison Operator schema."
-      },
-      "FieldValueBranchCondition": {
-        "type": "object",
-        "properties": {
-          "fieldKey": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["field_value"]
-          },
-          "operator": {
-            "$ref": "#/components/schemas/BranchComparisonOperator"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["fieldKey", "kind", "operator", "value"],
-        "additionalProperties": false,
-        "description": "Field Value Branch Condition schema."
-      },
-      "HasTagBranchCondition": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["has_tag"]
-          },
-          "tagId": {
-            "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          }
-        },
-        "required": ["kind", "tagId"],
-        "additionalProperties": false,
-        "description": "Has Tag Branch Condition schema."
-      },
-      "OpenedStepBranchCondition": {
-        "type": "object",
-        "properties": {
-          "excludeMachineOpens": {
-            "type": "boolean"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["opened_step"]
-          },
-          "stepId": {
-            "$ref": "#/components/schemas/StepId"
-          }
-        },
-        "required": ["excludeMachineOpens", "kind", "stepId"],
-        "additionalProperties": false,
-        "description": "Opened Step Branch Condition schema."
-      },
-      "ClickedStepBranchCondition": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["clicked_step"]
-          },
-          "stepId": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["kind", "stepId", "url"],
-        "additionalProperties": false,
-        "description": "Clicked Step Branch Condition schema."
-      },
-      "AutomationWaitForEventStep": {
-        "type": "object",
-        "properties": {
-          "condition": {
-            "$ref": "#/components/schemas/WaitForEventCondition"
-          },
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["wait_for_event"]
-          },
-          "matchedStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "timeout": {
-            "$ref": "#/components/schemas/DurationWaitSchedule"
-          },
-          "timeoutStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "condition",
-          "id",
-          "kind",
-          "matchedStepId",
-          "timeout",
-          "timeoutStepId"
-        ],
-        "additionalProperties": false,
-        "description": "Automation Wait For Event Step schema."
-      },
-      "DurationWaitSchedule": {
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 525600
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["duration"]
-          },
-          "unit": {
-            "$ref": "#/components/schemas/WaitDurationUnit"
-          }
-        },
-        "required": ["amount", "kind", "unit"],
-        "additionalProperties": false,
-        "description": "Duration Wait Schedule schema."
-      },
-      "WaitDurationUnit": {
-        "type": "string",
-        "enum": ["minutes", "hours", "days"],
-        "description": "Wait Duration Unit schema."
-      },
-      "WaitForEventCondition": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WaitForEventRecordedCondition"
-          },
-          {
-            "$ref": "#/components/schemas/WaitForClickedStepCondition_1"
-          },
-          {
-            "$ref": "#/components/schemas/WaitForOpenedStepCondition_1"
-          }
-        ],
-        "description": "Wait For Event Condition schema."
-      },
-      "WaitForOpenedStepCondition_1": {
-        "type": "object",
-        "properties": {
-          "excludeMachineOpens": {
-            "type": "boolean"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["opened_step"]
-          },
-          "stepId": {
-            "$ref": "#/components/schemas/StepId"
-          }
-        },
-        "required": ["excludeMachineOpens", "kind", "stepId"],
-        "additionalProperties": false,
-        "description": "Wait For Opened Step Condition_1 schema."
-      },
-      "WaitForClickedStepCondition_1": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["clicked_step"]
-          },
-          "stepId": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["kind", "stepId", "url"],
-        "additionalProperties": false,
-        "description": "Wait For Clicked Step Condition_1 schema."
-      },
-      "WaitForEventRecordedCondition": {
-        "type": "object",
-        "properties": {
-          "eventName": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "pattern": "^[a-z0-9._-]{1,64}$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["event_recorded"]
-          },
-          "propertyFilter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EventPropertyFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["eventName", "kind", "propertyFilter"],
-        "additionalProperties": false,
-        "description": "Wait For Event Recorded Condition schema."
-      },
-      "EventPropertyFilter": {
-        "type": "object",
-        "properties": {
-          "operator": {
-            "$ref": "#/components/schemas/BranchComparisonOperator"
-          },
-          "propertyKey": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["operator", "propertyKey", "value"],
-        "additionalProperties": false,
-        "description": "Event Property Filter schema."
-      },
-      "AutomationWaitStep": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["wait"]
-          },
-          "nextStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "schedule": {
-            "$ref": "#/components/schemas/WaitSchedule"
-          }
-        },
-        "required": ["id", "kind", "nextStepId", "schedule"],
-        "additionalProperties": false,
-        "description": "Automation Wait Step schema."
-      },
-      "WaitSchedule": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/DurationWaitSchedule"
-          },
-          {
-            "$ref": "#/components/schemas/UntilWaitSchedule"
-          }
-        ],
-        "description": "Wait Schedule schema."
-      },
-      "UntilWaitSchedule": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["until"]
-          },
-          "until": {
-            "type": "string"
-          }
-        },
-        "required": ["kind", "until"],
-        "additionalProperties": false,
-        "description": "Until Wait Schedule schema."
-      },
-      "AutomationSendStep": {
-        "type": "object",
-        "properties": {
-          "fromEmail": {
-            "type": "string"
-          },
-          "fromName": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "$ref": "#/components/schemas/StepId"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["send"]
-          },
-          "nextStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "providerConnectionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "replyTo": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "subject": {
-            "type": "string"
-          },
-          "text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "trackClicks": {
-            "type": "boolean"
-          },
-          "trackOpens": {
-            "type": "boolean"
-          },
-          "document": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "format": {
-            "$ref": "#/components/schemas/AutomationSendFormat"
-          },
-          "html": {
-            "type": "string",
-            "minLength": 1
-          },
-          "markdown": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "preheader": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "utmConfig": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "campaign": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "content": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "medium": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "overwriteExisting": {
-                    "type": "boolean"
-                  },
-                  "source": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "term": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "campaign",
-                  "content",
-                  "enabled",
-                  "medium",
-                  "overwriteExisting",
-                  "source",
-                  "term"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "fromEmail",
-          "fromName",
-          "id",
-          "kind",
-          "nextStepId",
-          "providerConnectionId",
-          "replyTo",
-          "subject",
-          "text",
-          "trackClicks",
-          "trackOpens",
-          "document",
-          "html",
-          "preheader"
-        ],
-        "additionalProperties": false,
-        "description": "Automation Send Step schema."
-      },
-      "AutomationGoal": {
-        "type": "object",
-        "properties": {
-          "conditions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AutomationGoalCondition"
-            },
-            "minItems": 1,
-            "maxItems": 5
-          }
-        },
-        "required": ["conditions"],
-        "additionalProperties": false,
-        "description": "Automation Goal schema."
-      },
-      "AutomationGoalCondition": {
-        "type": "object",
-        "properties": {
-          "eventName": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "pattern": "^[a-z0-9._-]{1,64}$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["event_recorded"]
-          },
-          "propertyFilter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EventPropertyFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["eventName", "kind", "propertyFilter"],
-        "additionalProperties": false,
-        "description": "Automation Goal Condition schema."
-      },
-      "AutomationDefinition": {
-        "type": "object",
-        "properties": {
-          "entryStepId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepId"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "goal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AutomationGoal"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AutomationStep"
-            },
-            "maxItems": 50
-          },
-          "trigger": {
-            "$ref": "#/components/schemas/AutomationTrigger"
-          }
-        },
-        "required": ["entryStepId", "steps", "trigger"],
-        "additionalProperties": false,
-        "description": "Validated immutable Automation Trigger and acyclic Step graph."
-      },
       "AutomationNotPausedEncoded": {
         "type": "object",
         "properties": {
@@ -50391,30 +51239,6 @@
         "required": ["_tag", "message"],
         "additionalProperties": false,
         "description": "Automation Not Publishable schema."
-      },
-      "ContactFieldNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["ContactFieldNotFound"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false,
-        "description": "Returned with `404` when the requested Contact Field does not exist in this scope."
-      },
-      "TagNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["TagNotFound"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false,
-        "description": "Returned with `404` when the requested Tag does not exist in this scope."
       },
       "AutomationNotDraftEncoded": {
         "type": "object",
@@ -50666,7 +51490,14 @@
         "type": "object",
         "properties": {
           "fromEmail": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "fromName": {
             "anyOf": [
@@ -51273,6 +52104,21 @@
         "required": ["_tag", "actualRecipients", "minimumRecipients"],
         "additionalProperties": false,
         "description": "Ab Test Audience Too Small schema."
+      },
+      "InvalidSegmentDefinitionEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidSegmentDefinition"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Invalid Segment Definition schema."
       },
       "NoSubscribedContactsEncoded": {
         "type": "object",
@@ -52638,22 +53484,6 @@
         "required": ["id", "preheader", "subject"],
         "additionalProperties": false,
         "description": "Campaign Ab Variant Summary schema."
-      },
-      "InsufficientRoleEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["InsufficientRole"]
-          },
-          "required": {
-            "type": "string",
-            "enum": ["owner", "admin", "member"]
-          }
-        },
-        "required": ["_tag", "required"],
-        "additionalProperties": false,
-        "description": "Returned with `403` when the signed-in Member's Organization role lacks permission for the operation."
       },
       "SendingDomainNotFoundEncoded": {
         "type": "object",
@@ -55642,6 +56472,632 @@
         "additionalProperties": false,
         "description": "Tag Limit Reached schema."
       },
+      "ClonedSegmentResultEncoded": {
+        "type": "object",
+        "properties": {
+          "segment": {
+            "$ref": "#/components/schemas/SegmentEncoded"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CloneResolutionSummary"
+          },
+          "targetOrganizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          }
+        },
+        "required": ["segment", "summary", "targetOrganizationId"],
+        "additionalProperties": false,
+        "description": "Cloned Segment Result schema."
+      },
+      "SegmentEncoded": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/SegmentDefinition"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": ["createdAt", "definition", "id", "name", "updatedAt"],
+        "additionalProperties": false,
+        "description": "Saved Segment definition with its name, rule tree, and timestamps."
+      },
+      "SegmentDefinition": {
+        "type": "object",
+        "properties": {
+          "match": {
+            "type": "string",
+            "enum": ["all", "any"]
+          },
+          "rules": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/SegmentRuleItem"
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/SegmentRuleItem"
+            }
+          }
+        },
+        "required": ["match", "rules"],
+        "additionalProperties": false,
+        "description": "Two-level boolean rule tree evaluated live against Contacts in SQL."
+      },
+      "SegmentRuleItem": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/SegmentRuleGroup"
+          }
+        ],
+        "description": "Segment Rule Item schema."
+      },
+      "SegmentRuleGroup": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["group"]
+          },
+          "match": {
+            "type": "string",
+            "enum": ["all", "any"]
+          },
+          "rules": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/SegmentPredicate"
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/SegmentPredicate"
+            }
+          }
+        },
+        "required": ["kind", "match", "rules"],
+        "additionalProperties": false,
+        "description": "Segment Rule Group schema."
+      },
+      "SegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AddressFlagSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/CampaignActivitySegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/ContactDateSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EmailSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EventSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/FieldSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/TagSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/ListSubscriptionSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/OptedOutSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementSegmentPredicate"
+          }
+        ],
+        "description": "Segment Predicate schema."
+      },
+      "EngagementSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EngagementCountSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementRelativeDateSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementAbsoluteDateSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementPresenceSegmentPredicate"
+          }
+        ],
+        "description": "Engagement Segment Predicate schema."
+      },
+      "EngagementPresenceSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["is_set", "is_empty"]
+          }
+        },
+        "required": ["kind", "metric", "operator"],
+        "additionalProperties": false,
+        "description": "Engagement Presence Segment Predicate schema."
+      },
+      "EngagementAbsoluteDateSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["before", "after", "on"]
+          }
+        },
+        "required": ["date", "kind", "metric", "operator"],
+        "additionalProperties": false,
+        "description": "Engagement Absolute Date Segment Predicate schema."
+      },
+      "EngagementRelativeDateSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["within_last_days", "more_than_days_ago"]
+          }
+        },
+        "required": ["days", "kind", "metric", "operator"],
+        "additionalProperties": false,
+        "description": "Engagement Relative Date Segment Predicate schema."
+      },
+      "EngagementCountSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["sent_count", "opened_count", "clicked_count"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq", "gt", "gte", "lt", "lte"]
+          },
+          "value": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["kind", "metric", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Engagement Count Segment Predicate schema."
+      },
+      "OptedOutSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["opted_out"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq"]
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Opted Out Segment Predicate schema."
+      },
+      "ListSubscriptionSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["list_subscription"]
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["subscribed", "pending", "unsubscribed", "not_in"]
+          }
+        },
+        "required": ["kind", "listId", "operator"],
+        "additionalProperties": false,
+        "description": "List Subscription Segment Predicate schema."
+      },
+      "TagSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["tag"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["has", "not_has"]
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["kind", "operator", "tagId"],
+        "additionalProperties": false,
+        "description": "Tag Segment Predicate schema."
+      },
+      "FieldSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FieldPresenceSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/FieldComparisonSegmentPredicate"
+          }
+        ],
+        "description": "Field Segment Predicate schema."
+      },
+      "FieldComparisonSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["field"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq", "contains", "gt", "gte", "lt", "lte"]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "required": ["fieldKey", "kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Field Comparison Segment Predicate schema."
+      },
+      "FieldPresenceSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["field"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["is_set", "is_empty"]
+          }
+        },
+        "required": ["fieldKey", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Field Presence Segment Predicate schema."
+      },
+      "EventSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["occurred", "not_occurred"]
+          },
+          "property": {
+            "$ref": "#/components/schemas/EventPropertyMatch"
+          },
+          "withinDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          }
+        },
+        "required": ["eventName", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Event Segment Predicate schema."
+      },
+      "EventPropertyMatch": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["key", "value"],
+        "additionalProperties": false,
+        "description": "Event Property Match schema."
+      },
+      "EmailSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["email"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq", "contains", "ends_with"]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Email Segment Predicate schema."
+      },
+      "ContactDateSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ContactDateRelativeSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/ContactDateAbsoluteSegmentPredicate"
+          }
+        ],
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions, so multi-List Contacts fall into one non-overlapping signup cohort)."
+      },
+      "ContactDateAbsoluteSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "enum": ["created_at", "subscribed_at"]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["contact_date"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["before", "after", "on"]
+          }
+        },
+        "required": ["date", "field", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a UTC calendar date (`YYYY-MM-DD`)."
+      },
+      "ContactDateRelativeSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "field": {
+            "type": "string",
+            "enum": ["created_at", "subscribed_at"]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["contact_date"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["within_last_days", "more_than_days_ago"]
+          }
+        },
+        "required": ["days", "field", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a relative day window."
+      },
+      "CampaignActivitySegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["campaign_activity"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "received",
+              "not_received",
+              "opened",
+              "not_opened",
+              "clicked",
+              "not_clicked"
+            ]
+          }
+        },
+        "required": ["campaignId", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Matches per-recipient delivery, open, or click activity for a specific Campaign (`status = 'sent'`). `not_opened` and `not_clicked` scope to Contacts who received the Campaign; once a Campaign is deleted or its per-recipient rows are pruned after `EVENT_RETENTION_MONTHS`, all operators (including `not_received`) match 0 Contacts."
+      },
+      "AddressFlagSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AddressFlagMatchSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/AddressFlagPresenceSegmentPredicate"
+          }
+        ],
+        "description": "Address Flag Segment Predicate schema."
+      },
+      "AddressFlagPresenceSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["address_flag"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["any_flag", "clean"]
+          }
+        },
+        "required": ["kind", "operator"],
+        "additionalProperties": false,
+        "description": "Address Flag Presence Segment Predicate schema."
+      },
+      "AddressFlagMatchSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "flag": {
+            "type": "string",
+            "enum": [
+              "disposable",
+              "no_mx",
+              "role",
+              "vendor-invalid",
+              "vendor-catch-all",
+              "vendor-unknown"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["address_flag"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["has", "not_has"]
+          }
+        },
+        "required": ["flag", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Address Flag Match Segment Predicate schema."
+      },
       "SegmentContactPageEncoded": {
         "type": "object",
         "properties": {
@@ -56038,594 +57494,6 @@
         "required": ["id", "status", "subject"],
         "additionalProperties": false,
         "description": "List In Use Campaign schema."
-      },
-      "InvalidSegmentDefinitionEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["InvalidSegmentDefinition"]
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "detail"],
-        "additionalProperties": false,
-        "description": "Invalid Segment Definition schema."
-      },
-      "SegmentEncoded": {
-        "type": "object",
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "definition": {
-            "$ref": "#/components/schemas/SegmentDefinition"
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          }
-        },
-        "required": ["createdAt", "definition", "id", "name", "updatedAt"],
-        "additionalProperties": false,
-        "description": "Saved Segment definition with its name, rule tree, and timestamps."
-      },
-      "SegmentDefinition": {
-        "type": "object",
-        "properties": {
-          "match": {
-            "type": "string",
-            "enum": ["all", "any"]
-          },
-          "rules": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/SegmentRuleItem"
-              }
-            ],
-            "minItems": 1,
-            "items": {
-              "$ref": "#/components/schemas/SegmentRuleItem"
-            }
-          }
-        },
-        "required": ["match", "rules"],
-        "additionalProperties": false,
-        "description": "Two-level boolean rule tree evaluated live against Contacts in SQL."
-      },
-      "SegmentRuleItem": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/SegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/SegmentRuleGroup"
-          }
-        ],
-        "description": "Segment Rule Item schema."
-      },
-      "SegmentRuleGroup": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["group"]
-          },
-          "match": {
-            "type": "string",
-            "enum": ["all", "any"]
-          },
-          "rules": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/SegmentPredicate"
-              }
-            ],
-            "minItems": 1,
-            "items": {
-              "$ref": "#/components/schemas/SegmentPredicate"
-            }
-          }
-        },
-        "required": ["kind", "match", "rules"],
-        "additionalProperties": false,
-        "description": "Segment Rule Group schema."
-      },
-      "SegmentPredicate": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/AddressFlagSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/CampaignActivitySegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/ContactDateSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/EmailSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/EventSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/FieldSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/TagSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/ListSubscriptionSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/OptedOutSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/EngagementSegmentPredicate"
-          }
-        ],
-        "description": "Segment Predicate schema."
-      },
-      "EngagementSegmentPredicate": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/EngagementCountSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/EngagementRelativeDateSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/EngagementAbsoluteDateSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/EngagementPresenceSegmentPredicate"
-          }
-        ],
-        "description": "Engagement Segment Predicate schema."
-      },
-      "EngagementPresenceSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["engagement"]
-          },
-          "metric": {
-            "type": "string",
-            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["is_set", "is_empty"]
-          }
-        },
-        "required": ["kind", "metric", "operator"],
-        "additionalProperties": false,
-        "description": "Engagement Presence Segment Predicate schema."
-      },
-      "EngagementAbsoluteDateSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["engagement"]
-          },
-          "metric": {
-            "type": "string",
-            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["before", "after", "on"]
-          }
-        },
-        "required": ["date", "kind", "metric", "operator"],
-        "additionalProperties": false,
-        "description": "Engagement Absolute Date Segment Predicate schema."
-      },
-      "EngagementRelativeDateSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "days": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3650
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["engagement"]
-          },
-          "metric": {
-            "type": "string",
-            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["within_last_days", "more_than_days_ago"]
-          }
-        },
-        "required": ["days", "kind", "metric", "operator"],
-        "additionalProperties": false,
-        "description": "Engagement Relative Date Segment Predicate schema."
-      },
-      "EngagementCountSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["engagement"]
-          },
-          "metric": {
-            "type": "string",
-            "enum": ["sent_count", "opened_count", "clicked_count"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["eq", "neq", "gt", "gte", "lt", "lte"]
-          },
-          "value": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": ["kind", "metric", "operator", "value"],
-        "additionalProperties": false,
-        "description": "Engagement Count Segment Predicate schema."
-      },
-      "OptedOutSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["opted_out"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["eq"]
-          },
-          "value": {
-            "type": "boolean"
-          }
-        },
-        "required": ["kind", "operator", "value"],
-        "additionalProperties": false,
-        "description": "Opted Out Segment Predicate schema."
-      },
-      "ListSubscriptionSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["list_subscription"]
-          },
-          "listId": {
-            "type": "string",
-            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["subscribed", "pending", "unsubscribed", "not_in"]
-          }
-        },
-        "required": ["kind", "listId", "operator"],
-        "additionalProperties": false,
-        "description": "List Subscription Segment Predicate schema."
-      },
-      "TagSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["tag"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["has", "not_has"]
-          },
-          "tagId": {
-            "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          }
-        },
-        "required": ["kind", "operator", "tagId"],
-        "additionalProperties": false,
-        "description": "Tag Segment Predicate schema."
-      },
-      "FieldSegmentPredicate": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/FieldPresenceSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/FieldComparisonSegmentPredicate"
-          }
-        ],
-        "description": "Field Segment Predicate schema."
-      },
-      "FieldComparisonSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "fieldKey": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["field"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["eq", "neq", "contains", "gt", "gte", "lt", "lte"]
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              }
-            ]
-          }
-        },
-        "required": ["fieldKey", "kind", "operator", "value"],
-        "additionalProperties": false,
-        "description": "Field Comparison Segment Predicate schema."
-      },
-      "FieldPresenceSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "fieldKey": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["field"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["is_set", "is_empty"]
-          }
-        },
-        "required": ["fieldKey", "kind", "operator"],
-        "additionalProperties": false,
-        "description": "Field Presence Segment Predicate schema."
-      },
-      "EventSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "eventName": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "pattern": "^[a-z0-9._-]{1,64}$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["event"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["occurred", "not_occurred"]
-          },
-          "property": {
-            "$ref": "#/components/schemas/EventPropertyMatch"
-          },
-          "withinDays": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3650
-          }
-        },
-        "required": ["eventName", "kind", "operator"],
-        "additionalProperties": false,
-        "description": "Event Segment Predicate schema."
-      },
-      "EventPropertyMatch": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["key", "value"],
-        "additionalProperties": false,
-        "description": "Event Property Match schema."
-      },
-      "EmailSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["email"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["eq", "neq", "contains", "ends_with"]
-          },
-          "value": {
-            "type": "string"
-          }
-        },
-        "required": ["kind", "operator", "value"],
-        "additionalProperties": false,
-        "description": "Email Segment Predicate schema."
-      },
-      "ContactDateSegmentPredicate": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ContactDateRelativeSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/ContactDateAbsoluteSegmentPredicate"
-          }
-        ],
-        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions, so multi-List Contacts fall into one non-overlapping signup cohort)."
-      },
-      "ContactDateAbsoluteSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "type": "string"
-          },
-          "field": {
-            "type": "string",
-            "enum": ["created_at", "subscribed_at"]
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["contact_date"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["before", "after", "on"]
-          }
-        },
-        "required": ["date", "field", "kind", "operator"],
-        "additionalProperties": false,
-        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a UTC calendar date (`YYYY-MM-DD`)."
-      },
-      "ContactDateRelativeSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "days": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3650
-          },
-          "field": {
-            "type": "string",
-            "enum": ["created_at", "subscribed_at"]
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["contact_date"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["within_last_days", "more_than_days_ago"]
-          }
-        },
-        "required": ["days", "field", "kind", "operator"],
-        "additionalProperties": false,
-        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a relative day window."
-      },
-      "CampaignActivitySegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "campaignId": {
-            "type": "string",
-            "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["campaign_activity"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": [
-              "received",
-              "not_received",
-              "opened",
-              "not_opened",
-              "clicked",
-              "not_clicked"
-            ]
-          }
-        },
-        "required": ["campaignId", "kind", "operator"],
-        "additionalProperties": false,
-        "description": "Matches per-recipient delivery, open, or click activity for a specific Campaign (`status = 'sent'`). `not_opened` and `not_clicked` scope to Contacts who received the Campaign; once a Campaign is deleted or its per-recipient rows are pruned after `EVENT_RETENTION_MONTHS`, all operators (including `not_received`) match 0 Contacts."
-      },
-      "AddressFlagSegmentPredicate": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/AddressFlagMatchSegmentPredicate"
-          },
-          {
-            "$ref": "#/components/schemas/AddressFlagPresenceSegmentPredicate"
-          }
-        ],
-        "description": "Address Flag Segment Predicate schema."
-      },
-      "AddressFlagPresenceSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["address_flag"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["any_flag", "clean"]
-          }
-        },
-        "required": ["kind", "operator"],
-        "additionalProperties": false,
-        "description": "Address Flag Presence Segment Predicate schema."
-      },
-      "AddressFlagMatchSegmentPredicate": {
-        "type": "object",
-        "properties": {
-          "flag": {
-            "type": "string",
-            "enum": [
-              "disposable",
-              "no_mx",
-              "role",
-              "vendor-invalid",
-              "vendor-catch-all",
-              "vendor-unknown"
-            ]
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["address_flag"]
-          },
-          "operator": {
-            "type": "string",
-            "enum": ["has", "not_has"]
-          }
-        },
-        "required": ["flag", "kind", "operator"],
-        "additionalProperties": false,
-        "description": "Address Flag Match Segment Predicate schema."
       },
       "SegmentDraft": {
         "type": "object",

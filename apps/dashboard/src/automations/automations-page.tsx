@@ -10,6 +10,7 @@ import {
 import {
   AutomationDraftSchema,
   EventName,
+  hasRole,
   ListIdSchema,
   TagIdSchema,
 } from "@repo/domain";
@@ -36,6 +37,7 @@ import { formatCount, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import {
   ArchiveIcon,
+  CopySimpleIcon,
   DotsThreeIcon,
   MagnifyingGlassIcon,
   PauseIcon,
@@ -56,6 +58,8 @@ import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { CloneToOrganizationDialog } from "../organizations/clone-to-organization-dialog.tsx";
+import type { CloneTargetItem } from "../organizations/clone-to-organization-dialog.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { AutomationBlueprintsDialog } from "./automation-blueprints-dialog.tsx";
 import { TRIGGER_KIND_LABELS } from "./automation-dag.ts";
@@ -1039,6 +1043,7 @@ const AutomationRow = ({
   automation,
   isRowBusy,
   onArchive,
+  onClone,
   onDelete,
   onPause,
   onResume,
@@ -1046,6 +1051,10 @@ const AutomationRow = ({
   readonly automation: AutomationSummary;
   readonly isRowBusy: boolean;
   readonly onArchive: (
+    item: AutomationSummary,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly onClone?: (
     item: AutomationSummary,
     trigger: HTMLButtonElement | null
   ) => void;
@@ -1171,6 +1180,16 @@ const AutomationRow = ({
                 </DropdownMenu.Item>
               ) : null}
 
+              {onClone === undefined ? null : (
+                <DropdownMenu.Item
+                  disabled={isRowBusy}
+                  icon={CopySimpleIcon}
+                  onClick={() => onClone(automation, menuButtonRef.current)}
+                >
+                  Clone to another organization
+                </DropdownMenu.Item>
+              )}
+
               <DropdownMenu.Separator />
 
               {isDraft ? (
@@ -1291,6 +1310,11 @@ export const AutomationsPage = ({
   );
 
   const deleteTriggerRef = useRef<HTMLElement | null>(null);
+
+  const cloneDialog = useDialog();
+  const [cloneItem, setCloneItem] = useState<CloneTargetItem | null>(null);
+  const cloneTriggerRef = useRef<HTMLElement | null>(null);
+  const canClone = hasRole(organization.role, "admin");
 
   const automationsData = automations.data;
 
@@ -1706,6 +1730,20 @@ export const AutomationsPage = ({
                       setArchiveTarget(target);
                       archiveDialog.setOpen(true);
                     }}
+                    onClone={
+                      canClone
+                        ? (target, trigger) => {
+                            cloneTriggerRef.current = trigger;
+                            setCloneItem({
+                              id: target.id,
+                              kind: "automation",
+                              name: target.name,
+                              subtitle: `${TRIGGER_KIND_LABELS[target.triggerKind]} · ${STATUS_SELECT_ITEMS[target.status]}`,
+                            });
+                            cloneDialog.setOpen(true);
+                          }
+                        : undefined
+                    }
                     onDelete={(target, trigger) => {
                       deleteTriggerRef.current = trigger;
                       setDeleteTarget(target);
@@ -1819,6 +1857,19 @@ export const AutomationsPage = ({
         onOpenChange={deleteDialog.handleOpenChange}
         open={deleteDialog.open}
         organization={organization}
+      />
+
+      <CloneToOrganizationDialog
+        finalFocus={cloneTriggerRef}
+        item={cloneItem}
+        key={cloneDialog.key}
+        onExited={() => {
+          setCloneItem(null);
+          cloneDialog.handleExited();
+        }}
+        onOpenChange={cloneDialog.handleOpenChange}
+        open={cloneDialog.open}
+        sourceOrganization={organization}
       />
     </>
   );

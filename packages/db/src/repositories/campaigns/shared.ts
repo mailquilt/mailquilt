@@ -22,6 +22,8 @@ import {
   CampaignWarmupRamp,
   computeVerifiedHumanCtr,
   deriveAbTestPhase,
+  findUnresolvedSegmentReference,
+  InvalidSegmentDefinition,
   isFeedbackCapableConnection,
   ListIdSchema,
   normalizeSenderName,
@@ -814,6 +816,7 @@ export const loadCampaignRecipientsConfig = (
     ]);
 
     return {
+      excludedSegments,
       listIds,
       query: campaignRecipientsSql({
         applyExclusions: options.applyExclusions,
@@ -826,6 +829,20 @@ export const loadCampaignRecipientsConfig = (
       }),
       targetSegments,
     };
+  });
+
+/** Rejects sending or scheduling a Campaign whose included or excluded Segments still have unresolved cloned references. */
+export const requireResolvedCampaignSegments = (
+  definitions: readonly SegmentDefinition[]
+) =>
+  Effect.gen(function* verifyResolvedCampaignSegments() {
+    for (const definition of definitions) {
+      const unresolved = findUnresolvedSegmentReference(definition);
+
+      if (unresolved !== null) {
+        return yield* new InvalidSegmentDefinition({ detail: unresolved });
+      }
+    }
   });
 
 export const loadCampaignRecipientsSql = (

@@ -1092,23 +1092,27 @@ export const SendStepTestDialog = ({
     const currentAttempt = attemptRef.current;
     setRecipientError(null);
     setOutcome(null);
+
+    const basePayload = {
+      format: step.format ?? "html",
+      fromName: step.fromName,
+      preheader: step.preheader,
+      providerConnectionId:
+        step.providerConnectionId ?? draftProviderConnectionId ?? null,
+      replyTo: step.replyTo,
+      stepId: step.id,
+      subject: step.subject,
+      text: step.text,
+      to: decoded.value,
+      ...(step.format === "markdown"
+        ? { markdown: step.markdown ?? null }
+        : { html: step.html }),
+    };
+
     sendTest.mutate(
-      {
-        format: step.format ?? "html",
-        fromEmail: step.fromEmail,
-        fromName: step.fromName,
-        ...(step.format === "markdown"
-          ? { markdown: step.markdown ?? null }
-          : { html: step.html }),
-        preheader: step.preheader,
-        providerConnectionId:
-          step.providerConnectionId ?? draftProviderConnectionId ?? null,
-        replyTo: step.replyTo,
-        stepId: step.id,
-        subject: step.subject,
-        text: step.text,
-        to: decoded.value,
-      },
+      step.fromEmail === null
+        ? basePayload
+        : { ...basePayload, fromEmail: step.fromEmail },
       {
         onError: (error) => {
           setOutcome({
@@ -1401,7 +1405,7 @@ export const SendStepPreviewDialog = ({
       <div className="flex flex-col gap-3">
         {step.text !== null && step.text.trim() !== "" ? (
           <SendStepPreviewFrame
-            from={{ email: step.fromEmail, name: step.fromName }}
+            from={{ email: step.fromEmail ?? "", name: step.fromName }}
             html={effectiveHtml}
             organization={organization}
             preheader={step.preheader}
@@ -1411,7 +1415,7 @@ export const SendStepPreviewDialog = ({
         ) : (
           <CampaignPreviewFrame
             className="h-96"
-            from={{ email: step.fromEmail, name: step.fromName }}
+            from={{ email: step.fromEmail ?? "", name: step.fromName }}
             html={effectiveHtml}
             organization={organization}
             preheader={step.preheader}
@@ -1483,6 +1487,7 @@ const VisualSurface = ({
       editorRef={editorRef}
       imageUploadsEnabled={imageUploadsEnabled}
       loadingMinHeightClass="min-h-96"
+      lockingEnabled={false}
       mergeTags={mergeTags}
       mode={mode}
       onChangeDocument={onChangeDocument}

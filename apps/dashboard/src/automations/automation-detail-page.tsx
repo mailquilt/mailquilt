@@ -6,7 +6,7 @@ import {
   Input,
   LinkButton,
 } from "@cloudflare/kumo";
-import { AutomationDraftSchema } from "@repo/domain";
+import { AutomationDraftSchema, hasRole } from "@repo/domain";
 import type {
   Automation,
   AutomationDefinition,
@@ -43,6 +43,7 @@ import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import {
   ArchiveIcon,
   CopyIcon,
+  CopySimpleIcon,
   DotsThreeIcon,
   InfoIcon,
   PauseIcon,
@@ -63,6 +64,8 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
+import { CloneToOrganizationDialog } from "../organizations/clone-to-organization-dialog.tsx";
+import type { CloneTargetItem } from "../organizations/clone-to-organization-dialog.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import {
   areAutomationDefinitionsEqual,
@@ -815,6 +818,7 @@ const DetailSubbar = ({
 };
 
 const DetailHeaderActions = ({
+  canClone,
   canPublish,
   duplicating,
   hasUnpublishedChanges,
@@ -822,6 +826,7 @@ const DetailHeaderActions = ({
   moreMenuRef,
   nextVersionNumber,
   onArchiveOpen,
+  onCloneOpen,
   onDeleteOpen,
   onDuplicate,
   onPause,
@@ -837,6 +842,7 @@ const DetailHeaderActions = ({
   simulateBtnRef,
   status,
 }: {
+  readonly canClone: boolean;
   readonly canPublish: boolean;
   readonly duplicating: boolean;
   readonly hasUnpublishedChanges: boolean;
@@ -844,6 +850,7 @@ const DetailHeaderActions = ({
   readonly moreMenuRef: React.RefObject<HTMLButtonElement | null>;
   readonly nextVersionNumber: number;
   readonly onArchiveOpen: () => void;
+  readonly onCloneOpen: () => void;
   readonly onDeleteOpen: () => void;
   readonly onDuplicate: () => void;
   readonly onPause: () => void;
@@ -1000,6 +1007,11 @@ const DetailHeaderActions = ({
             <DropdownMenu.Item icon={CopyIcon} onClick={onDuplicate}>
               Duplicate
             </DropdownMenu.Item>
+            {canClone ? (
+              <DropdownMenu.Item icon={CopySimpleIcon} onClick={onCloneOpen}>
+                Clone to another organization
+              </DropdownMenu.Item>
+            ) : null}
             {status === "active" ? (
               <DropdownMenu.Item
                 className="sm:hidden"
@@ -1495,6 +1507,18 @@ const resolveResetSelectedTarget = (
   };
 };
 
+const automationCloneItem = (
+  automation: Automation,
+  draftName: string,
+  stepCount: number
+) =>
+  ({
+    id: automation.id,
+    kind: "automation",
+    name: draftName,
+    subtitle: `${formatStepCount(stepCount)} · ${automation.status}`,
+  }) satisfies CloneTargetItem;
+
 const AutomationDetailWorkspace = ({
   automation,
   lookup,
@@ -1601,6 +1625,7 @@ const AutomationDetailWorkspace = ({
     useState<PendingExitInsert | null>(null);
 
   const archiveDialog = useDialog();
+  const cloneDialog = useDialog();
   const deleteDialog = useDialog();
   const deleteStepDialog = useDialog();
   const discardDraftDialog = useDialog();
@@ -2355,7 +2380,8 @@ const AutomationDetailWorkspace = ({
     deleteStepDialog.open,
     discardDraftDialog.open,
     insertExitDialog.open,
-    simulateDialog.open
+    simulateDialog.open,
+    cloneDialog.open
   );
 
   const runsTotal = runsSummaryQuery.data?.total;
@@ -2398,6 +2424,7 @@ const AutomationDetailWorkspace = ({
           />
 
           <DetailHeaderActions
+            canClone={hasRole(organization.role, "admin")}
             canPublish={canPublish}
             duplicating={duplicate.isPending}
             hasUnpublishedChanges={hasUnpublishedChanges}
@@ -2405,6 +2432,7 @@ const AutomationDetailWorkspace = ({
             moreMenuRef={moreMenuRef}
             nextVersionNumber={nextVersionNumber}
             onArchiveOpen={() => archiveDialog.setOpen(true)}
+            onCloneOpen={() => cloneDialog.setOpen(true)}
             onDeleteOpen={() => deleteDialog.setOpen(true)}
             onDuplicate={handleDuplicate}
             onPause={handlePause}
@@ -2593,6 +2621,20 @@ const AutomationDetailWorkspace = ({
         onOpenChange={simulateDialog.handleOpenChange}
         open={simulateDialog.open}
         organization={organization}
+      />
+
+      <CloneToOrganizationDialog
+        finalFocus={moreMenuRef}
+        item={automationCloneItem(
+          automation,
+          draftName,
+          draftDefinition.steps.length
+        )}
+        key={cloneDialog.key}
+        onExited={cloneDialog.handleExited}
+        onOpenChange={cloneDialog.handleOpenChange}
+        open={cloneDialog.open}
+        sourceOrganization={organization}
       />
 
       <DiscardDraftDialog

@@ -843,7 +843,7 @@ const BranchConditionFields = ({
         options={tagOptions}
         placeholder="Choose a tag"
         searchPlaceholder="Filter tags…"
-        value={condition.tagId}
+        value={condition.tagId ?? ""}
       />
     );
   }

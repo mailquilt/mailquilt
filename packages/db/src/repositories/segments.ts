@@ -529,7 +529,7 @@ export const SegmentsLive = Layer.effect(
           })
         ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      create: (draft) =>
+      create: (draft, options) =>
         Effect.gen(function* createOrganizationSegment() {
           const organizationId = yield* currentOrganizationId;
 
@@ -544,7 +544,10 @@ export const SegmentsLive = Layer.effect(
                   db,
                   organizationId,
                   draft.definition,
-                  { lock: true }
+                  {
+                    allowUnresolved: options?.allowUnresolved,
+                    lock: true,
+                  }
                 );
 
                 const [created] = yield* db

@@ -12,6 +12,8 @@ import {
   AutomationSummary,
   AutomationTestSendRequest,
   AutomationVersionIdSchema,
+  ClonedAutomationResult,
+  CloneToOrganizationRequest,
   ContactSearch,
   StepIdSchema,
   TestEmailSent,
@@ -32,7 +34,9 @@ import {
   BillingAccountReadOnlyError,
   ContactFieldNotFoundError,
   ContactNotFoundError,
+  CrossOrganizationCloneNotAllowedError,
   DnsLookupFailedError,
+  InsufficientRoleError,
   InsufficientScopeError,
   ListNotFoundError,
   OrganizationNotFoundError,
@@ -44,6 +48,7 @@ import {
   SendingDomainNotReadyError,
   SendingDomainRequiredError,
   SignInRequiredError,
+  StorageUnavailableError,
   TagNotFoundError,
   TrackingDomainRequiredError,
 } from "./errors.ts";
@@ -361,6 +366,33 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         params: automationParams,
         payload: AutomationSimulationRequest,
         success: AutomationSimulationResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "clone",
+      "/organizations/:organizationId/automations/:automationId/clone",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          CrossOrganizationCloneNotAllowedError,
+          RateLimitedError,
+          AutomationNotFoundError,
+          AutomationInvalidDefinitionError,
+          ListNotFoundError,
+          TagNotFoundError,
+          ContactFieldNotFoundError,
+          ProviderConnectionNotFoundError,
+          StorageUnavailableError,
+        ],
+        params: automationParams,
+        payload: CloneToOrganizationRequest,
+        success: ClonedAutomationResult.pipe(HttpApiSchema.status(201)),
       }
     )
   ) {}
