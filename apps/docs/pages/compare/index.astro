@@ -2,15 +2,6 @@
 import LetterboxCta from "../../src/components/letterbox-cta.astro";
 import MarketingLayout from "../../src/components/marketing-layout.astro";
 import { COMPARE_CATEGORIES, COMPARE_TOOLS } from "../../src/compare/data.ts";
-import { parseHttpsUrl } from "../../src/facts.ts";
-
-const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
-  stripTrailingSlash: true,
-});
-
-const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
-const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
-const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 
 const sections = COMPARE_CATEGORIES.map((category) => ({
   ...category,
@@ -140,12 +131,10 @@ const sections = COMPARE_CATEGORIES.map((category) => ({
   </section>
 
   <LetterboxCta
-    body="Migration guides walk through exports, suppressions, DNS records and your first warm-up week for Mailchimp, Kit, Klaviyo, Beehiiv, Brevo, Sendy and listmonk."
-    envelopeLines={["Switch", "cleanly"]}
+    envelopeLine1="Switch"
+    envelopeLine2="cleanly"
     heading="Already decided? Bring your list over."
-    primaryExternal={isExternalTrial}
-    primaryHref={trialHref}
-    primaryLabel="Start 14-day free trial"
+    lede="Migration guides walk through exports, suppressions, DNS records and your first warm-up week for Mailchimp, Kit, Klaviyo, Beehiiv, Brevo, Sendy and listmonk."
     secondaryHref="/docs/migrating"
     secondaryLabel="Migration guides"
   />

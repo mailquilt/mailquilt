@@ -1,3 +1,4 @@
+import { calculateCompareSliderState } from "./compare/calculator.ts";
 import {
   PRICING,
   calculateSingleOrgBill,
@@ -814,6 +815,49 @@ const initCompareReceipt = (signal: AbortSignal) => {
     return;
   }
 
+  const slider = section.querySelector<HTMLInputElement>("[data-cmp-slider]");
+  const slug = section.dataset.cmpSlug;
+  const noteEl = section.querySelector<HTMLElement>("[data-cmp-note]");
+
+  if (slider && slug) {
+    const renderSlider = () => {
+      const state = calculateCompareSliderState(slug, Number(slider.value));
+
+      if (!state) {
+        return;
+      }
+
+      slider.setAttribute("aria-valuetext", state.activeLabel);
+      syncSliderPct(slider);
+      setText(section, "[data-cmp-active-label]", state.activeLabel);
+      setText(section, "[data-cmp-mq-subheading]", state.mqSubheading);
+      setText(section, "[data-cmp-mq-plan]", state.mqPlanName);
+      setText(section, "[data-cmp-mq-plan-cost]", state.mqPlanCost);
+      setText(section, "[data-cmp-mq-plan-cap]", state.mqPlanCap);
+      setText(section, "[data-cmp-mq-ses-cost]", state.mqSesCost);
+      setText(section, "[data-cmp-mq-ses-sub]", state.mqSesSub);
+      setText(section, "[data-cmp-mq-total]", state.mqTotal);
+      setText(section, "[data-cmp-mq-footer]", state.mqFooter);
+      setText(section, "[data-cmp-other-label]", state.otherLineLabel);
+      setText(section, "[data-cmp-other-price]", state.otherPriceDisplay);
+      setText(section, "[data-cmp-other-sub]", state.otherSub);
+      setText(section, "[data-cmp-other-total]", state.otherPriceDisplay);
+
+      if (noteEl) {
+        noteEl.textContent = state.note;
+        noteEl.classList.toggle("rc-note-alt", state.altWins);
+        noteEl.classList.toggle("rc-note-mq", !state.altWins);
+      }
+    };
+
+    renderSlider();
+    slider.addEventListener("input", renderSlider, { signal });
+    slider.addEventListener("change", renderSlider, { signal });
+    window.addEventListener("pageshow", renderSlider, { signal });
+
+    return;
+  }
+
   const presets = [
     ...section.querySelectorAll<HTMLButtonElement>("[data-cmp-preset]"),
   ];
@@ -821,9 +865,6 @@ const initCompareReceipt = (signal: AbortSignal) => {
   if (presets.length === 0) {
     return;
   }
-
-  const slider = section.querySelector<HTMLInputElement>("[data-cmp-slider]");
-  const noteEl = section.querySelector<HTMLElement>("[data-cmp-note]");
 
   const applyIndex = (rawIndex: number) => {
     const clamped = Math.min(presets.length - 1, Math.max(0, rawIndex));
@@ -835,13 +876,6 @@ const initCompareReceipt = (signal: AbortSignal) => {
 
     const { dataset } = chosen;
 
-    if (slider) {
-      slider.value = String(clamped);
-      slider.setAttribute("aria-valuetext", dataset.label ?? "");
-      syncSliderPct(slider);
-    }
-
-    setText(section, "[data-cmp-active-label]", dataset.label ?? "");
     setText(section, "[data-cmp-mq-subheading]", dataset.mqSubheading ?? "");
     setText(section, "[data-cmp-mq-plan]", dataset.mqPlan ?? "");
     setText(section, "[data-cmp-mq-plan-cost]", dataset.mqPlanCost ?? "");
@@ -870,16 +904,6 @@ const initCompareReceipt = (signal: AbortSignal) => {
       btn.setAttribute("aria-pressed", String(active));
     }
   };
-
-  if (slider) {
-    const onSlider = () => {
-      applyIndex(Number(slider.value));
-    };
-
-    slider.addEventListener("input", onSlider, { signal });
-    slider.addEventListener("change", onSlider, { signal });
-    window.addEventListener("pageshow", onSlider, { signal });
-  }
 
   for (const [idx, btn] of presets.entries()) {
     btn.addEventListener(

@@ -1,8 +1,12 @@
 ---
 import data from "blume:data";
 
+import {
+  calculateCompareSliderState,
+  calculateMailquiltVolumeReceipt,
+  getCompareSliderSpec,
+} from "../compare/calculator.ts";
 import type { CompareTool } from "../compare/data.ts";
-import { calculateMailquiltVolumeReceipt } from "../compare/data.ts";
 import { SITE_URL, parseHttpsUrl } from "../facts.ts";
 import { buildCompareJsonLd } from "../schema.ts";
 import LetterboxCta from "./letterbox-cta.astro";
@@ -38,7 +42,11 @@ const customJsonLd = buildCompareJsonLd(
 );
 
 const { receipt } = tool;
-const initialPoint = receipt.points[receipt.defaultIndex] ?? receipt.points[0];
+const sliderSpec = getCompareSliderSpec(tool.slug);
+
+const initialSliderState = sliderSpec
+  ? calculateCompareSliderState(tool.slug, sliderSpec.defaultValue)
+  : null;
 
 const serializedPoints = receipt.points.map((point) => {
   const mq = calculateMailquiltVolumeReceipt(point.mailquiltEmails, {
@@ -64,16 +72,18 @@ const serializedPoints = receipt.points.map((point) => {
   };
 });
 
-const initialRow =
+const fallbackPoint =
   serializedPoints[receipt.defaultIndex] ?? serializedPoints[0];
 
-const maxIdx = Math.max(0, receipt.points.length - 1);
+const initialRow = initialSliderState ?? fallbackPoint;
 
 const initialPct =
-  maxIdx > 0 ? (receipt.defaultIndex / maxIdx).toFixed(4) : "0";
-
-const firstPointLabel = receipt.points[0]?.label ?? "";
-const lastPointLabel = receipt.points.at(-1)?.label ?? "";
+  sliderSpec && sliderSpec.max > sliderSpec.min
+    ? (
+        (sliderSpec.defaultValue - sliderSpec.min) /
+        (sliderSpec.max - sliderSpec.min)
+      ).toFixed(4)
+    : "0";
 ---
 
 <MarketingLayout
@@ -85,32 +95,123 @@ const lastPointLabel = receipt.points.at(-1)?.label ?? "";
   title={`${tool.title} | Mailquilt`}
 >
   <section class="wrap phead" style="padding-bottom:4rem">
-    <div class="cmp-hero">
-      <nav aria-label="Breadcrumb" class="crumb">
-        <a href="/compare">Compare</a>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page">{tool.name}</span>
-      </nav>
-      <h1 class="d1">
-        {tool.heroTitle}{" "}
-        <span class="mute">{tool.heroMuted}</span>
-      </h1>
-      <p class="lede">{tool.heroLead}</p>
-      <div class="cmp-meta">
-        <div class="actions">
-          <a
-            class="btn btn-ink"
-            href={trialHref}
-            rel={isExternalTrial ? "noopener noreferrer" : undefined}
-            target={isExternalTrial ? "_blank" : undefined}
-          >
-            Start 14-day free trial
-          </a>
-          <a class="btn btn-ghost" href="#receipt">
-            Compare at your volume
-          </a>
+    <div class="cmp-head-grid">
+      <div class="cmp-head-copy">
+        <nav aria-label="Breadcrumb" class="crumb">
+          <a href="/compare">Compare</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">{tool.name}</span>
+        </nav>
+        <h1 class="d1">
+          {tool.heroTitle}{" "}
+          <span class="mute">{tool.heroMuted}</span>
+        </h1>
+        <p class="lede">{tool.heroLead}</p>
+        <div class="cmp-meta">
+          <div class="actions">
+            <a
+              class="btn btn-ink"
+              href={trialHref}
+              rel={isExternalTrial ? "noopener noreferrer" : undefined}
+              target={isExternalTrial ? "_blank" : undefined}
+            >
+              Start 14-day free trial
+            </a>
+            <a class="btn btn-ghost" href="#receipt">
+              Compare at your volume
+            </a>
+          </div>
+          <span class="kicker">{tool.checkedLabel}</span>
         </div>
-        <span class="kicker">{tool.checkedLabel}</span>
+      </div>
+
+      <div aria-hidden="true" class="cmp-head-art">
+        <div class="cmp-stamps">
+          <div class="cmp-st cmp-st-mq stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <div class="cmp-st-top">
+                    <span>Mailquilt</span>
+                  </div>
+                  <div class="cmp-st-mid">
+                    <span class="cmp-st-val num">$19+</span>
+                    <span class="cmp-st-sub">Flat volume, or $0 self-hosted</span>
+                  </div>
+                  <ul class="cmp-st-specs">
+                    <li>6 providers + SMTP</li>
+                    <li>AGPL&#8209;3.0, EU Cloud</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <svg class="cmp-st-pm" fill="none" viewBox="0 0 100 100">
+            <circle class="cmp-st-pm-bg" cx="50" cy="50" r="46" />
+            <circle
+              class="cmp-st-pm-ring"
+              cx="50"
+              cy="50"
+              r="44"
+              stroke-width="2.5"
+            />
+            <circle
+              class="cmp-st-pm-ring"
+              cx="50"
+              cy="50"
+              r="34"
+              stroke-width="1.25"
+            />
+            <line
+              class="cmp-st-pm-ring"
+              stroke-width="1.25"
+              x1="18"
+              x2="82"
+              y1="38"
+              y2="38"
+            />
+            <line
+              class="cmp-st-pm-ring"
+              stroke-width="1.25"
+              x1="18"
+              x2="82"
+              y1="62"
+              y2="62"
+            />
+            <text
+              class="cmp-st-pm-text"
+              font-family="Funnel Display, sans-serif"
+              font-size="18"
+              font-weight="700"
+              text-anchor="middle"
+              x="50"
+              y="56"
+            >
+              VS
+            </text>
+          </svg>
+
+          <div class="cmp-st cmp-st-alt stamp-wrap">
+            <div class="stamp">
+              <div class="stamp-in">
+                <div class="stamp-art">
+                  <div class="cmp-st-top">
+                    <span>{tool.name}</span>
+                  </div>
+                  <div class="cmp-st-mid">
+                    <span class="cmp-st-val num">{tool.stamp.value}</span>
+                    <span class="cmp-st-sub">{tool.stamp.sub}</span>
+                  </div>
+                  <ul class="cmp-st-specs">
+                    <li>{tool.stamp.specs[0]}</li>
+                    <li>{tool.stamp.specs[1]}</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -146,31 +247,38 @@ const lastPointLabel = receipt.points.at(-1)?.label ?? "";
     </div>
   </section>
 
-  <section class="sec sec-ink" data-cmp-receipt id="receipt">
+  <section
+    class="sec sec-ink"
+    data-cmp-receipt
+    data-cmp-slug={sliderSpec ? tool.slug : undefined}
+    id="receipt"
+  >
     <div class="wrap rc-grid">
       <div class="rc-copy">
         <span class="kicker" style="color:#a1a1aa">Cost comparison</span>
         <h2 class="d2" style="margin-top:1.25rem">Same emails, two bills.</h2>
         <p class="lede" style="margin-top:1.25rem">{receipt.intro}</p>
 
-        {receipt.points.length > 2 && (
+        {sliderSpec ? (
           <div class="slider-w" data-slider-box style={`--pct:${initialPct}`}>
             <label for={`cmp-slider-${tool.slug}`}>
               <span>{receipt.unitLabel}</span>
-              <b class="num" data-cmp-active-label>{initialPoint?.label}</b>
+              <b class="num" data-cmp-active-label>
+                {initialSliderState?.activeLabel}
+              </b>
             </label>
             <div class="slider-shell">
               <input
                 aria-label={receipt.unitLabel}
-                aria-valuetext={initialPoint?.label}
+                aria-valuetext={initialSliderState?.activeLabel}
                 class="slider-range"
                 data-cmp-slider
                 id={`cmp-slider-${tool.slug}`}
-                max={String(maxIdx)}
-                min="0"
-                step="1"
+                max={String(sliderSpec.max)}
+                min={String(sliderSpec.min)}
+                step={String(sliderSpec.step)}
                 type="range"
-                value={String(receipt.defaultIndex)}
+                value={String(sliderSpec.defaultValue)}
               />
               <div aria-hidden="true" class="slider-t">
                 <i />
@@ -178,43 +286,43 @@ const lastPointLabel = receipt.points.at(-1)?.label ?? "";
               </div>
             </div>
             <div aria-hidden="true" class="slider-s num">
-              <span>{firstPointLabel}</span>
-              <span>{lastPointLabel}</span>
+              <span>{sliderSpec.minLabel}</span>
+              <span>{sliderSpec.maxLabel}</span>
             </div>
           </div>
+        ) : (
+          <div
+            aria-label={receipt.unitLabel}
+            class="vol-pills"
+            data-cmp-presets
+            role="group"
+          >
+            {serializedPoints.map((point, index) => (
+              <button
+                aria-pressed={index === receipt.defaultIndex ? "true" : "false"}
+                class={index === receipt.defaultIndex ? "vol-pill on" : "vol-pill"}
+                data-alt-wins={point.altWins ? "true" : "false"}
+                data-cmp-preset={String(index)}
+                data-label={point.label}
+                data-mq-footer={point.mqFooter}
+                data-mq-plan={point.mqPlanName}
+                data-mq-plan-cap={point.mqPlanCap}
+                data-mq-plan-cost={point.mqPlanCost}
+                data-mq-ses-cost={point.mqSesCost}
+                data-mq-ses-sub={point.mqSesSub}
+                data-mq-subheading={point.mqSubheading}
+                data-mq-total={point.mqTotal}
+                data-note={point.note}
+                data-other-label={point.otherLineLabel}
+                data-other-price={point.otherPriceDisplay}
+                data-other-sub={point.otherSub}
+                type="button"
+              >
+                {point.label}
+              </button>
+            ))}
+          </div>
         )}
-
-        <div
-          aria-label={receipt.unitLabel}
-          class="vol-pills"
-          data-cmp-presets
-          role="group"
-        >
-          {serializedPoints.map((point, index) => (
-            <button
-              aria-pressed={index === receipt.defaultIndex ? "true" : "false"}
-              class={index === receipt.defaultIndex ? "vol-pill on" : "vol-pill"}
-              data-alt-wins={point.altWins ? "true" : "false"}
-              data-cmp-preset={String(index)}
-              data-label={point.label}
-              data-mq-footer={point.mqFooter}
-              data-mq-plan={point.mqPlanName}
-              data-mq-plan-cap={point.mqPlanCap}
-              data-mq-plan-cost={point.mqPlanCost}
-              data-mq-ses-cost={point.mqSesCost}
-              data-mq-ses-sub={point.mqSesSub}
-              data-mq-subheading={point.mqSubheading}
-              data-mq-total={point.mqTotal}
-              data-note={point.note}
-              data-other-label={point.otherLineLabel}
-              data-other-price={point.otherPriceDisplay}
-              data-other-sub={point.otherSub}
-              type="button"
-            >
-              {point.label}
-            </button>
-          ))}
-        </div>
 
         <div
           aria-live="polite"
@@ -386,12 +494,10 @@ const lastPointLabel = receipt.points.at(-1)?.label ?? "";
   </section>
 
   <LetterboxCta
-    body="14-day free trial with 10,000 emails and 2 workspaces. No credit card required, or self-host the open-source core free on Docker and PostgreSQL."
-    envelopeLines={tool.letterboxLines}
+    envelopeLine1={tool.letterboxLines[0]}
+    envelopeLine2={tool.letterboxLines[1]}
     heading="Try Mailquilt on your own provider."
-    primaryExternal={isExternalTrial}
-    primaryHref={trialHref}
-    primaryLabel="Start 14-day free trial"
+    lede="14-day free trial with 10,000 emails and 2 workspaces. No credit card required, or self-host the open-source core free on Docker and PostgreSQL."
     secondaryHref="/compare"
     secondaryLabel="All comparisons"
   />

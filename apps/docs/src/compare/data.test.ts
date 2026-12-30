@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  COMPARE_CATEGORIES,
-  COMPARE_TOOLS,
+  calculateCompareSliderState,
   calculateMailquiltVolumeReceipt,
-  getCompareTool,
-} from "./data.ts";
+  getCompareSliderSpec,
+} from "./calculator.ts";
+import { COMPARE_CATEGORIES, COMPARE_TOOLS, getCompareTool } from "./data.ts";
 
-const BANNED_COPY_RE = /·|—|\bBYO\b|\bPhase \d\b|\bDAG\b|\bMonotonic\b/u;
+const BANNED_COPY_RE =
+  /·|—|\bBYO\b|\bPhase \d\b|\bDAG\b|\bMonotonic\b|\bdecember\b/u;
 
 describe("compare data integrity", () => {
   it("defines all 14 unique comparisons across the 3 categories", () => {
@@ -61,10 +62,15 @@ describe("compare data integrity", () => {
         tool.indexKind,
         tool.indexNote,
         tool.indexRate,
+        tool.checkedLabel,
+        tool.stamp.value,
+        tool.stamp.sub,
+        ...tool.stamp.specs,
         tool.migration.title,
         tool.migration.body,
         tool.receipt.intro,
         tool.receipt.currencyNote,
+        tool.receipt.otherFooter,
         ...tool.chooseMailquilt.flatMap((b) => [b.lead, b.text]),
         ...tool.chooseOther.flatMap((b) => [b.lead, b.text]),
         ...tool.features.flatMap((f) => [f.area, f.mailquilt, f.other]),
@@ -149,6 +155,28 @@ describe("compare data integrity", () => {
       planCostFormatted: "$0.00",
       sesCostFormatted: "Your provider",
       totalFormatted: "$0",
+    });
+  });
+
+  it("computes smooth continuous slider states for volume and subscriber comparisons", () => {
+    expect(getCompareSliderSpec("listmonk")).toBeNull();
+    expect(calculateCompareSliderState("plunk", 5000)).toMatchObject({
+      activeLabel: "5,000",
+      altWins: true,
+      mqTotal: "$19.50",
+      otherPriceDisplay: "≈ €5",
+    });
+    expect(calculateCompareSliderState("plunk", 250_000)).toMatchObject({
+      activeLabel: "250,000",
+      altWins: false,
+      mqTotal: "$74",
+      otherPriceDisplay: "≈ €250",
+    });
+    expect(calculateCompareSliderState("kit", 25_000)).toMatchObject({
+      activeLabel: "25,000 subs",
+      altWins: false,
+      mqTotal: "$29",
+      otherPriceDisplay: "$199",
     });
   });
 

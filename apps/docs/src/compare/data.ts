@@ -60,6 +60,12 @@ interface CompareMigrationCta {
   readonly title: string;
 }
 
+interface CompareStampSpec {
+  readonly specs: readonly [string, string];
+  readonly sub: string;
+  readonly value: string;
+}
+
 export interface CompareTool {
   readonly category: CompareCategoryId;
   readonly checkedLabel: string;
@@ -80,10 +86,12 @@ export interface CompareTool {
   readonly ogTitle: string;
   readonly receipt: CompareReceiptConfig;
   readonly slug: string;
+  readonly stamp: CompareStampSpec;
   readonly title: string;
 }
 
 const CHECKED_DATE = "Checked December 2026";
+const CHECKED_INLINE = "checked December 2026";
 
 export const COMPARE_CATEGORIES: readonly CompareCategory[] = [
   {
@@ -106,7 +114,7 @@ export const COMPARE_CATEGORIES: readonly CompareCategory[] = [
 export const COMPARE_TOOLS: readonly CompareTool[] = [
   {
     category: "open-source",
-    checkedLabel: `Plunk prices ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Plunk prices ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You send past 25,000 emails a month.",
@@ -278,11 +286,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Emails a month",
     },
     slug: "plunk",
+    stamp: {
+      specs: ["Amazon SES only", "AGPL\u20113.0, EU Cloud"],
+      sub: "Per email, €0 base",
+      value: "€0.001",
+    },
     title: "Mailquilt vs Plunk: pricing, providers and when to choose each",
   },
   {
     category: "open-source",
-    checkedLabel: `listmonk details ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `listmonk details ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You need visual automations and a block editor.",
@@ -429,11 +442,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Deployment",
     },
     slug: "listmonk",
+    stamp: {
+      specs: ["Your own SMTP", "Single Go binary"],
+      sub: "Self-hosted only",
+      value: "$0",
+    },
     title: "Mailquilt vs listmonk: automations, editors and self-hosting",
   },
   {
     category: "open-source",
-    checkedLabel: `Sendy pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Sendy pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You want more than Amazon SES.",
@@ -563,11 +581,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Deployment",
     },
     slug: "sendy",
+    stamp: {
+      specs: ["Amazon SES only", "PHP + MySQL"],
+      sub: "One-time per domain",
+      value: "$69",
+    },
     title: "Mailquilt vs Sendy: providers, stack and when to choose each",
   },
   {
     category: "open-source",
-    checkedLabel: `Notifuse pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Notifuse pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You want a permanent OSI open-source license with no workspace cap.",
@@ -692,11 +715,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Scenario",
     },
     slug: "notifuse",
+    stamp: {
+      specs: ["Your own provider", "BSL\u20111.1, 3 orgs free"],
+      sub: "30-day active contacts",
+      value: "$16+",
+    },
     title: "Mailquilt vs Notifuse: license, active contacts and workspaces",
   },
   {
     category: "open-source",
-    checkedLabel: `useSend pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `useSend pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You need marketing, automations and transactional email in one stack.",
@@ -844,11 +872,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Emails a month",
     },
     slug: "usesend",
+    stamp: {
+      specs: ["Amazon SES only", "AGPL\u20113.0, 4 SDKs"],
+      sub: "25k tx on Cloud, or $0",
+      value: "$10+",
+    },
     title: "Mailquilt vs useSend: providers, automations and pricing",
   },
   {
     category: "open-source",
-    checkedLabel: `Mautic details ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Mautic details ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You want minimal operational upkeep.",
@@ -972,11 +1005,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Deployment",
     },
     slug: "mautic",
+    stamp: {
+      specs: ["Transport plugins", "GPL\u20113.0, PHP + MySQL"],
+      sub: "Self-hosted suite",
+      value: "$0",
+    },
     title: "Mailquilt vs Mautic: stack, upkeep and when to choose each",
   },
   {
     category: "marketing",
-    checkedLabel: `Mailchimp pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Mailchimp pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "Per-contact tiers are squeezing your budget.",
@@ -1078,7 +1116,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "Mailchimp Standard scales with your audience size and caps at 100,000 contacts. Mailquilt charges by monthly emails sent, with subscribers included.",
       kind: "tiers",
       otherBaseFee: "Contact tier",
-      otherFooter: `Mailchimp Standard, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `Mailchimp Standard, ${CHECKED_INLINE}`,
       otherFreeTier: "Limited free tier",
       otherFreeTierSub: "Mandrill transactional billed extra",
       otherHeading: "Mailchimp Standard",
@@ -1116,11 +1154,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "mailchimp",
+    stamp: {
+      specs: ["Managed IPs", "Mandrill sold extra"],
+      sub: "Standard at 10k subs",
+      value: "$135+",
+    },
     title: "Mailquilt vs Mailchimp: pricing at scale and migration",
   },
   {
     category: "marketing",
-    checkedLabel: `Klaviyo pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Klaviyo pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You send newsletters, SaaS email or agency campaigns at scale.",
@@ -1211,7 +1254,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "Klaviyo bills by active marketable profiles (suppressed profiles do not count). Mailquilt bills only by monthly email volume.",
       kind: "tiers",
       otherBaseFee: "Profile tier",
-      otherFooter: `Klaviyo Email-only, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `Klaviyo Email-only, ${CHECKED_INLINE}`,
       otherFreeTier: "Up to 250 profiles",
       otherFreeTierSub: "SMS/MMS billed separately",
       otherHeading: "Klaviyo Email",
@@ -1249,12 +1292,17 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Active profiles (weekly sends)",
     },
     slug: "klaviyo",
+    stamp: {
+      specs: ["Managed IPs + SMS", "Native Shopify sync"],
+      sub: "10k active profiles",
+      value: "$150+",
+    },
     title:
       "Mailquilt vs Klaviyo: pricing, commerce roadmap and when to choose each",
   },
   {
     category: "marketing",
-    checkedLabel: `Kit prices ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Kit prices ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "Your list is past 10,000 subscribers and the bill keeps climbing.",
@@ -1354,7 +1402,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "Kit is free up to 10,000 subscribers if you only send broadcasts without visual automations. Once you move to the paid Creator plan, the bill climbs with every bracket.",
       kind: "tiers",
       otherBaseFee: "Subscriber tier",
-      otherFooter: `Kit Creator monthly, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `Kit Creator monthly, ${CHECKED_INLINE}`,
       otherFreeTier: "Up to 10,000 subs",
       otherFreeTierSub: "Free plan excludes automations",
       otherHeading: "Kit Creator",
@@ -1402,11 +1450,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "kit",
+    stamp: {
+      specs: ["Managed sending", "Creator Network"],
+      sub: "Creator at 10k subs",
+      value: "$139+",
+    },
     title: "Mailquilt vs Kit: pricing, features and when to choose each",
   },
   {
     category: "marketing",
-    checkedLabel: `Beehiiv pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Beehiiv pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You already own your website and do not want a subscriber tax.",
@@ -1495,7 +1548,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "Beehiiv is free up to 2,500 subscribers. Past that, Lite and Pro plans scale with your active subscriber tier.",
       kind: "tiers",
       otherBaseFee: "Subscriber tier",
-      otherFooter: `Beehiiv Lite monthly, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `Beehiiv Lite monthly, ${CHECKED_INLINE}`,
       otherFreeTier: "Up to 2,500 subs",
       otherFreeTierSub: "No custom domain or automations",
       otherHeading: "Beehiiv Lite",
@@ -1543,11 +1596,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "beehiiv",
+    stamp: {
+      specs: ["Managed sending", "Web CMS + Ad Network"],
+      sub: "Lite at 10k subs",
+      value: "$139+",
+    },
     title: "Mailquilt vs Beehiiv: pricing, CMS and when to choose each",
   },
   {
     category: "saas-dev",
-    checkedLabel: `Resend pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Resend pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You send broadcasts to a growing list without wanting a second contact bill.",
@@ -1641,7 +1699,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "Resend prices Transactional email by volume ($20 for 50k, $35 for 100k), and prices Marketing Broadcasts separately by stored contacts. Mailquilt combines both under one tier.",
       kind: "tiers",
       otherBaseFee: "Contact tier",
-      otherFooter: `Resend Marketing Broadcasts, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `Resend Marketing Broadcasts, ${CHECKED_INLINE}`,
       otherFreeTier: "1,000 contacts",
       otherFreeTierSub: "Transactional billed separately",
       otherHeading: "Resend Broadcasts",
@@ -1689,11 +1747,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Broadcast contacts (weekly sends)",
     },
     slug: "resend",
+    stamp: {
+      specs: ["Managed sending", "Tx billed separately"],
+      sub: "10k broadcast contacts",
+      value: "$80+",
+    },
     title: "Mailquilt vs Resend: transactional, broadcasts and pricing",
   },
   {
     category: "saas-dev",
-    checkedLabel: `Brevo pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Brevo pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "You send 100,000+ emails a month and want wholesale sending rates.",
@@ -1785,7 +1848,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "Both price by monthly emails rather than pure list size. Brevo bundles managed sending into rising volume tiers; Mailquilt stays flat while you pay your provider wholesale.",
       kind: "volume",
       otherBaseFee: "Volume tier",
-      otherFooter: `Brevo Standard / Pro, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `Brevo Standard / Pro, ${CHECKED_INLINE}`,
       otherFreeTier: "300 emails / day",
       otherFreeTierSub: "Includes Brevo branding",
       otherHeading: "Brevo",
@@ -1833,11 +1896,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Emails a month",
     },
     slug: "brevo",
+    stamp: {
+      specs: ["Managed EU IPs", "Bundled CRM + SMS"],
+      sub: "Standard from 5k/mo",
+      value: "$18+",
+    },
     title: "Mailquilt vs Brevo: volume pricing, providers and CRM scope",
   },
   {
     category: "saas-dev",
-    checkedLabel: `Loops pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `Loops pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "Your product has tens of thousands of users on a subscriber list.",
@@ -1928,7 +1996,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "Loops counts active subscribed contacts and automatically adjusts your bracket as your user base grows. Mailquilt keeps subscribers free and bills by email volume.",
       kind: "tiers",
       otherBaseFee: "Contact tier",
-      otherFooter: `Loops monthly tiers, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `Loops monthly tiers, ${CHECKED_INLINE}`,
       otherFreeTier: "1,000 contacts",
       otherFreeTierSub: "4,000 sends/30d, Loops footer",
       otherHeading: "Loops",
@@ -1975,11 +2043,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribed contacts (weekly sends)",
     },
     slug: "loops",
+    stamp: {
+      specs: ["Managed sending", "Unlimited sends"],
+      sub: "From 5k contacts",
+      value: "$49+",
+    },
     title: "Mailquilt vs Loops: SaaS email pricing and ownership",
   },
   {
     category: "saas-dev",
-    checkedLabel: `MailerLite pricing ${CHECKED_DATE.toLowerCase()}`,
+    checkedLabel: `MailerLite pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
         lead: "Your list is past 5,000 subscribers and rising every quarter.",
@@ -2068,7 +2141,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         "MailerLite Comfort caps monthly sends at 10× your subscriber tier and climbs at every bracket. Mailquilt includes unlimited subscribers and transactional email on one plan.",
       kind: "tiers",
       otherBaseFee: "Subscriber tier",
-      otherFooter: `MailerLite Comfort monthly, ${CHECKED_DATE.toLowerCase()}`,
+      otherFooter: `MailerLite Comfort monthly, ${CHECKED_INLINE}`,
       otherFreeTier: "Up to 250 subs",
       otherFreeTierSub: "2,500 emails/mo, MailerLite badge",
       otherHeading: "MailerLite Comfort",
@@ -2115,6 +2188,11 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       unitLabel: "Subscribers (weekly sends)",
     },
     slug: "mailerlite",
+    stamp: {
+      specs: ["Managed sending", "MailerSend separate"],
+      sub: "Comfort from 5k subs",
+      value: "$49+",
+    },
     title: "Mailquilt vs MailerLite: pricing, transactional API and workspaces",
   },
 ];
@@ -2132,77 +2210,4 @@ export const getCompareTool = (slug: string) => {
   }
 
   return tool;
-};
-
-const formatDollars = (amount: number) => `$${amount.toFixed(2)}`;
-
-/** Compute Mailquilt Cloud or self-hosted (+ optional Amazon SES) monthly cost breakdown. */
-export const calculateMailquiltVolumeReceipt = (
-  monthlyEmails: number,
-  options?: { includeSes?: boolean; mode?: "cloud" | "selfhost" }
-) => {
-  const mode = options?.mode ?? "cloud";
-  const includeSes = options?.includeSes ?? true;
-  const sesRaw = includeSes ? (monthlyEmails / 1000) * 0.1 : 0;
-  const sesCost = Math.round(sesRaw * 100) / 100;
-
-  let planName = "Mailquilt Starter";
-  let planCost = 19;
-  let planCap = "fits up to 100,000 emails";
-
-  if (mode === "selfhost") {
-    planName = "Self-hosted core";
-    planCost = 0;
-    planCap = "AGPL\u20113.0, unlimited workspaces";
-  } else if (monthlyEmails > 100_000 && monthlyEmails <= 1_000_000) {
-    planName = "Mailquilt Pro";
-    planCost = 49;
-    planCap = "fits up to 1,000,000 emails";
-  } else if (monthlyEmails > 1_000_000) {
-    const extraMillions = Math.ceil((monthlyEmails - 1_000_000) / 1_000_000);
-    const proWithBurst = 49 + extraMillions * 25;
-
-    if (proWithBurst < 249) {
-      planName = `Mailquilt Pro + ${extraMillions}M`;
-      planCost = proWithBurst;
-      planCap = `fits up to ${1 + extraMillions}M emails`;
-    } else {
-      planName = "Mailquilt Scale";
-      planCost = 249;
-      planCap = "fits up to 10,000,000 emails";
-    }
-  }
-
-  const totalRaw = planCost + sesCost;
-
-  const totalFormatted = Number.isInteger(totalRaw)
-    ? `$${totalRaw.toLocaleString("en-US")}`
-    : `$${totalRaw.toFixed(2)}`;
-
-  const sesCostFormatted = includeSes
-    ? formatDollars(sesCost)
-    : "Your provider";
-
-  const sesSub = includeSes
-    ? `${monthlyEmails.toLocaleString("en-US")} × $0.10/1k, paid to AWS`
-    : "Billed directly by your provider";
-
-  const subheading =
-    mode === "selfhost" ? "Self-hosted estimate" : "Monthly Cloud statement";
-
-  const footerNote =
-    mode === "selfhost"
-      ? "Plus your own Docker + Postgres server"
-      : "Or $0 self-hosted (AGPL\u20113.0)";
-
-  return {
-    footerNote,
-    planCap,
-    planCostFormatted: formatDollars(planCost),
-    planName,
-    sesCostFormatted,
-    sesSub,
-    subheading,
-    totalFormatted,
-  };
 };
