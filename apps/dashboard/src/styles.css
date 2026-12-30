@@ -122,6 +122,7 @@
   --text-color-kumo-brand: #d4380f;
   --text-color-kumo-link: #111113;
   --text-color-kumo-info: var(--text-color-kumo-default);
+  --text-color-kumo-danger: var(--mq-danger-text);
 
   --color-kumo-canvas: #fafafa;
   --color-kumo-base: #ffffff;
@@ -142,6 +143,7 @@
 }
 
 :root[data-theme="mailquilt"][data-mode="dark"] {
+  color-scheme: dark;
   --mq-accent-text: #ec6236;
   --mq-logo-ink: #f0f6fc;
   --mq-logo-grey: #8b949e;
@@ -170,6 +172,7 @@
   --text-color-kumo-brand: #ec6236;
   --text-color-kumo-link: #f0f6fc;
   --text-color-kumo-info: var(--text-color-kumo-default);
+  --text-color-kumo-danger: var(--mq-danger-text);
 
   --color-kumo-canvas: #111113;
   --color-kumo-base: #18181b;

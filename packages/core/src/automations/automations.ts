@@ -1279,13 +1279,17 @@ const executeSendStep = (
 
     const volumeAllowed = yield* requireSoftBufferVolumeAvailable.pipe(
       Effect.as(true),
-      Effect.catchTag("PlanVolumeLimitReached", () =>
+      Effect.catchTag("PlanVolumeLimitReached", (error) =>
         automations
           .recordSendStepFailed({
             automationId: run.automationId,
             claimedByCaller: false,
             detail:
-              "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
+              error.scope === "organization" &&
+              error.limit !== null &&
+              error.limit === error.allowance
+                ? "This organization's monthly hard send cap was reached. Ask the billing account owner to adjust the cap in Billing, or wait for the next billing period."
+                : "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
             runId: run.runId,
             stepId: step.id,
             versionId: run.versionId,

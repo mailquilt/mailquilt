@@ -247,7 +247,9 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "billing.createPortal",
   "billing.extendTrial",
   "billing.get",
+  "billing.organizationsHealth",
   "billing.requestHighVolumeVerification",
+  "billing.setOrganizationQuota",
   "billing.updatePlan",
   "campaigns.testSend",
   "contactImports.liveLists",
@@ -510,6 +512,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (Billing Account owner only).",
       summary: "Extend trial by 7 days",
+    },
+  ],
+  [
+    "billing.organizationsHealth",
+    {
+      description:
+        "Returns multi-Organization deliverability health, paused campaigns, DNS/DMARC status, SES tenant status, and monthly quota usage across the caller's hosted Billing Account (Billing Account owner only).",
+      summary: "Get Billing Account organizations health",
+    },
+  ],
+  [
+    "billing.setOrganizationQuota",
+    {
+      description:
+        "Sets or clears an Organization's optional monthly soft alert threshold and hard send cap within the caller's hosted Billing Account (Billing Account owner only).",
+      summary: "Set Organization monthly send quota",
     },
   ],
   [
@@ -2762,6 +2780,14 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     "path:organizationId",
     {
       description: "Organization identifier (`org_…`).",
+      example: `org_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:targetOrganizationId",
+    {
+      description:
+        "Target Organization identifier (`org_…`) belonging to the caller's hosted Billing Account.",
       example: `org_${SAMPLE_ULID}`,
     },
   ],

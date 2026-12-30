@@ -879,6 +879,7 @@ export {
   sendBillingUsageAlertEmail,
   sendEmailVerification,
   sendMagicLinkEmail,
+  sendOrganizationSoftQuotaAlertEmail,
   sendPasswordResetEmail,
   sendSystemMailerTestEmail,
   SystemMailer,
@@ -1210,6 +1211,7 @@ export {
   createBillingCheckout,
   createBillingPortal,
   extendOrganizationTrial,
+  getBillingAccountOrganizationsHealth,
   getOrganizationBilling,
   listAllBillingAccounts,
   maintainBillingLifecycle,
@@ -1219,6 +1221,7 @@ export {
   requireBillingAccountWritable,
   setBillingAccountBeta,
   setBillingAccountHighVolumeVerification,
+  setOrganizationSendQuota,
   updateBillingPlan,
 } from "./billing/billing.ts";
 
@@ -1227,6 +1230,7 @@ export type {
   BillingUsageAlert,
   DueReadOnlyReminder,
   HighVolumeVerificationTransition,
+  OrganizationSoftQuotaAlert,
   PurgedBillingOrganization,
   SendVolumeGateMode,
 } from "./billing/billing.ts";

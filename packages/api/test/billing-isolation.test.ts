@@ -442,6 +442,93 @@ layer(
             `${endpointKey} must refuse an Org API key with SignInRequired`
           );
         }
+
+        const otherAccountOwner = yield* signUpVerified(uniqueEmail());
+
+        const otherOrg = yield* setUpAgencyClientOrg(
+          otherAccountOwner,
+          "Foreign Billing Account Org",
+          "foreign-billing-org.example"
+        );
+
+        const crossAccountQuotaErr = yield* agencyOwner.billing
+          .setOrganizationQuota({
+            params: {
+              organizationId: org1.org.id,
+              targetOrganizationId: otherOrg.org.id,
+            },
+            payload: {
+              monthlyHardSendQuota: 10_000,
+              monthlySoftSendQuota: 8000,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(crossAccountQuotaErr._tag, "OrganizationNotFound");
+
+        const health = yield* agencyOwner.billing.organizationsHealth({
+          params: org1.params,
+        });
+
+        assert.deepStrictEqual(
+          health.organizations.map((row) => row.organizationId).toSorted(),
+          [org1.org.id, org2.org.id].toSorted()
+        );
+
+        const updatedQuota = yield* agencyOwner.billing.setOrganizationQuota({
+          params: {
+            organizationId: org1.org.id,
+            targetOrganizationId: org1.org.id,
+          },
+          payload: {
+            monthlyHardSendQuota: 250_000,
+            monthlySoftSendQuota: 200_000,
+          },
+        });
+
+        assert.strictEqual(updatedQuota.monthlyHardSendQuota, 250_000);
+        assert.strictEqual(updatedQuota.monthlySoftSendQuota, 200_000);
+
+        yield* sql`
+          update billing_usage_periods
+          set sent_count = 0
+          where billing_account_id = ${billingAccountId}
+            and organization_id = ${org2.org.id}
+            and period_start = ${periodStart}
+        `;
+
+        const org1HardBlocked = yield* agencyOwner.transactional
+          .send({
+            headers: {},
+            params: org1.params,
+            payload: {
+              html: "<p>Org1 hard cap</p>",
+              subject: "Org1 hard cap",
+              to: ContactEmail.make(uniqueEmail()),
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(org1HardBlocked._tag, "PlanVolumeLimitReached");
+
+        if (org1HardBlocked._tag === "PlanVolumeLimitReached") {
+          assert.strictEqual(org1HardBlocked.scope, "organization");
+          assert.strictEqual(org1HardBlocked.limit, 250_000);
+          assert.strictEqual(org1HardBlocked.allowance, 250_000);
+          assert.strictEqual(org1HardBlocked.sentCount, 250_000);
+        }
+
+        const org2Allowed = yield* agencyOwner.transactional.send({
+          headers: {},
+          params: org2.params,
+          payload: {
+            html: "<p>Sibling org unaffected</p>",
+            subject: "Sibling org unaffected",
+            to: ContactEmail.make(uniqueEmail()),
+          },
+        });
+
+        assert.strictEqual(org2Allowed.status, "queued");
       })
   );
 });

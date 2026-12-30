@@ -117,13 +117,87 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
     });
   });
 
-  it("renders the top-level /billing page on hosted installs without Settings tabs", async () => {
+  it("renders Organizations health and Plan & billing tabs for Billing Account owners, and omits tabs for non-owners", async () => {
+    const healthResponse = {
+      billingAccountId: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
+      combinedAllowance: 1_000_000,
+      combinedSentCount: 12_500,
+      organizations: [
+        {
+          bounced30d: 40,
+          complained30d: 2,
+          dns: {
+            dmarcFailingDomains: 0,
+            failingDomains: 0,
+            primaryIssueDomain: null,
+            primaryIssueKind: null,
+            status: "passing",
+            totalDomains: 1,
+            warningDomains: 0,
+          },
+          hardBounced30d: 15,
+          ispAnomalies: [],
+          monthlyHardSendQuota: 50_000,
+          monthlySentCount: 12_500,
+          monthlySoftSendQuota: 40_000,
+          organizationId: BOLT.id,
+          organizationName: BOLT.name,
+          orgSoftQuotaAlertSentAt: null,
+          pausedCampaigns: [],
+          provider: {
+            primaryProvider: "ses",
+            sesEnforcementStatus: "HEALTHY",
+            sesTenantStatus: "ENABLED",
+          },
+          role: "owner",
+          sent30d: 12_500,
+          suspended: false,
+        },
+      ],
+      periodEnd: "2027-01-01T00:00:00.000Z",
+      periodStart: "2026-12-01T00:00:00.000Z",
+      plan: "pro",
+      status: "active",
+    };
+
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get("*/api/instance", () =>
         HttpResponse.json(billingInstanceStatus(true))
       ),
-      http.get(BILLING_URL, () => HttpResponse.json(BILLING_RESPONSE))
+      http.get(BILLING_URL, () => HttpResponse.json(BILLING_RESPONSE)),
+      http.get(`${BILLING_URL}/organizations-health`, () =>
+        HttpResponse.json(healthResponse)
+      )
+    );
+
+    renderBillingRoutes("/billing");
+
+    await expect(
+      screen.findByRole("tab", { name: "Organizations health" })
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("tab", { name: "Plan & billing" })).toBeDefined();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "Billing"
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Plan & billing" }));
+
+    await expect(
+      screen.findByRole("region", { name: "Plan" })
+    ).resolves.toBeDefined();
+    expect(screen.getByText("$49/month")).toBeDefined();
+  });
+
+  it("omits Organizations health tabs for non-Billing-Account-owner callers", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(billingPayload({ isBillingAccountOwner: false }))
+      )
     );
 
     renderBillingRoutes("/billing");
@@ -131,11 +205,7 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
     await expect(
       screen.findByRole("region", { name: "Plan" })
     ).resolves.toBeDefined();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Billing"
-    );
     expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByText("$49/month")).toBeDefined();
   });
 
   it("redirects legacy /settings?tab=billing&checkout=success to /billing, confirms checkout, and cleans ?checkout=success", async () => {
@@ -205,7 +275,9 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
 
         return HttpResponse.json(billingInstanceStatus(true));
       }),
-      http.get(BILLING_URL, () => HttpResponse.json(BILLING_RESPONSE))
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(billingPayload({ isBillingAccountOwner: false }))
+      )
     );
 
     const router = renderBillingRoutes("/billing");

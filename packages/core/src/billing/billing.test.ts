@@ -22,7 +22,10 @@ import {
   BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES,
   BillingAccounts,
   createBillingCheckout,
+  getBillingAccountOrganizationsHealth,
   receiveBillingWebhook,
+  recordHostedAcceptedSends,
+  setOrganizationSendQuota,
   updateBillingPlan,
 } from "./billing.ts";
 
@@ -32,6 +35,7 @@ const BILLING_ACCOUNT_ID = BillingAccountIdSchema.make(
 
 const ORG_ID = OrganizationIdSchema.make("org_01jq8m4k9v2x7m3n5p8q1r2s3t");
 const OWNER_ID = UserIdSchema.make("usr_01jq8m4k9v2x7m3n5p8q1r2s3t");
+const CLIENT_OWNER_ID = UserIdSchema.make("usr_01jq8m4k9v2x7m3n5p8q1r2s3u");
 const NOW = DateTime.makeUnsafe("2026-12-15T00:00:00.000Z");
 
 const makeAccountRecord = (isBillingAccountOwner: boolean) => ({
@@ -362,6 +366,147 @@ describe("billing use-case rollback and guards", () => {
 
         assert.strictEqual(err._tag, "BillingPlanChangeNotAllowed");
         assert.deepStrictEqual(providerUpdates, ["scale"]);
+      })
+  );
+
+  it.effect(
+    "gates getBillingAccountOrganizationsHealth and setOrganizationSendQuota to hosted Billing Account owners",
+    () =>
+      Effect.gen(function* testHealthAndQuotaGates() {
+        const selfHostedDeps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.succeed(CurrentUser, {
+            email: "owner@example.com",
+            id: OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_owner",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingAccounts, {})
+        );
+
+        const selfHostedHealthErr =
+          yield* getBillingAccountOrganizationsHealth.pipe(
+            Effect.flip,
+            Effect.provide(selfHostedDeps)
+          );
+
+        const selfHostedQuotaErr = yield* setOrganizationSendQuota(ORG_ID, {
+          monthlyHardSendQuota: 50_000,
+          monthlySoftSendQuota: 40_000,
+        }).pipe(Effect.flip, Effect.provide(selfHostedDeps));
+
+        assert.strictEqual(selfHostedHealthErr._tag, "BillingNotConfigured");
+        assert.strictEqual(selfHostedQuotaErr._tag, "BillingNotConfigured");
+
+        const nonOwnerDeps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentUser, {
+            email: "client-owner@example.com",
+            id: CLIENT_OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_client",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingAccounts, {
+            forCurrentOrganization: () =>
+              Effect.succeed(Option.some(makeAccountRecord(false))),
+          })
+        );
+
+        const nonOwnerHealthErr =
+          yield* getBillingAccountOrganizationsHealth.pipe(
+            Effect.flip,
+            Effect.provide(nonOwnerDeps)
+          );
+
+        const nonOwnerQuotaErr = yield* setOrganizationSendQuota(ORG_ID, {
+          monthlyHardSendQuota: 50_000,
+          monthlySoftSendQuota: 40_000,
+        }).pipe(Effect.flip, Effect.provide(nonOwnerDeps));
+
+        assert.strictEqual(nonOwnerHealthErr._tag, "InsufficientRole");
+        assert.strictEqual(nonOwnerQuotaErr._tag, "InsufficientRole");
+
+        const crossAccountDeps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentUser, {
+            email: "owner@example.com",
+            id: OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_owner",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingAccounts, {
+            forCurrentOrganization: () =>
+              Effect.succeed(Option.some(makeAccountRecord(true))),
+            setOrganizationSendQuota: () => Effect.succeed(Option.none()),
+          })
+        );
+
+        const crossAccountErr = yield* setOrganizationSendQuota(ORG_ID, {
+          monthlyHardSendQuota: 50_000,
+          monthlySoftSendQuota: 40_000,
+        }).pipe(Effect.flip, Effect.provide(crossAccountDeps));
+
+        assert.strictEqual(crossAccountErr._tag, "OrganizationNotFound");
+      })
+  );
+
+  it.effect(
+    "dispatches soft-quota alert email via SystemMailer when recordHostedAcceptedSends claims an org_soft_quota alert",
+    () =>
+      Effect.gen(function* testSoftQuotaAlertDispatch() {
+        const sentEmails: { readonly subject: string; readonly to: string }[] =
+          [];
+
+        const deps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingAccounts, {
+            recordAcceptedSends: () =>
+              Effect.succeed(
+                Option.some({
+                  allowance: 36_000,
+                  organizationName: "Harborlight Roasters",
+                  orgSoftQuotaAlert: {
+                    hardSendQuota: 45_000,
+                    organizationName: "Harborlight Roasters",
+                    ownerEmails: ["agency-owner@example.com"],
+                    sentCount: 36_050,
+                    softSendQuota: 36_000,
+                  },
+                  ownerEmails: ["agency-owner@example.com"],
+                  plan: "agency",
+                  scope: "organization",
+                  sentCount: 36_050,
+                  softBufferLimit: 45_000,
+                  status: "active",
+                  threshold: "org_soft_quota",
+                })
+              ),
+          }),
+          Layer.succeed(SystemMailer, {
+            send: (message) => {
+              sentEmails.push({ subject: message.subject, to: message.to });
+
+              return Effect.void;
+            },
+          })
+        );
+
+        yield* recordHostedAcceptedSends(50).pipe(Effect.provide(deps));
+
+        assert.deepStrictEqual(sentEmails, [
+          {
+            subject:
+              "Harborlight Roasters reached its monthly soft send alert threshold",
+            to: "agency-owner@example.com",
+          },
+        ]);
       })
   );
 });

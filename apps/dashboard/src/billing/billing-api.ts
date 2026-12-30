@@ -1,7 +1,9 @@
 import type {
+  BillingAccountOrganizationsHealth,
   BillingInterval,
   OrganizationBilling,
   OrganizationId,
+  OrganizationSendQuota,
   Plan,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,8 +14,11 @@ import { callApi, updateQueryData } from "../api.ts";
 const billingQueryKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "billing"] as const;
 
+const billingOrganizationsHealthQueryKey = (organizationId: OrganizationId) =>
+  ["organizations", organizationId, "billing", "organizations-health"] as const;
+
 const isBillingQuery = (query: Query) =>
-  query.queryKey.length === 3 &&
+  query.queryKey.length >= 3 &&
   query.queryKey[0] === "organizations" &&
   query.queryKey[2] === "billing";
 
@@ -189,6 +194,94 @@ export const useExtendTrial = (organizationId: OrganizationId) => {
 
       // WARNING: Agency Billing Accounts share trial state across Organizations; invalidate sibling caches so banners and sidebars stay in sync.
       void invalidateSiblingBillingQueries(queryClient, organizationId);
+    },
+  });
+};
+
+/** Reads the multi-Organization deliverability health and monthly quota table for the Billing Account owner. */
+export const useBillingOrganizationsHealth = (
+  organizationId: OrganizationId | undefined,
+  options?: {
+    readonly enabled?: boolean;
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
+) =>
+  useQuery({
+    enabled: organizationId !== undefined && (options?.enabled ?? true),
+    queryFn: ({ signal }) => {
+      if (organizationId === undefined) {
+        throw new Error(
+          "Organization ID is required to fetch organizations health."
+        );
+      }
+
+      return callApi(
+        (client) =>
+          client.billing.organizationsHealth({ params: { organizationId } }),
+        signal
+      );
+    },
+    queryKey:
+      organizationId === undefined
+        ? ([
+            "organizations",
+            "none",
+            "billing",
+            "organizations-health",
+          ] as const)
+        : billingOrganizationsHealthQueryKey(organizationId),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus,
+    staleTime: options?.staleTime,
+  });
+
+/** Updates an Organization's optional monthly soft alert threshold and hard send cap. */
+export const useSetOrganizationSendQuota = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      readonly monthlyHardSendQuota: number | null;
+      readonly monthlySoftSendQuota: number | null;
+      readonly targetOrganizationId: OrganizationId;
+    }) =>
+      callApi((client) =>
+        client.billing.setOrganizationQuota({
+          params: {
+            organizationId,
+            targetOrganizationId: input.targetOrganizationId,
+          },
+          payload: {
+            monthlyHardSendQuota: input.monthlyHardSendQuota,
+            monthlySoftSendQuota: input.monthlySoftSendQuota,
+          },
+        })
+      ),
+    onSuccess: async (updated: OrganizationSendQuota) => {
+      await updateQueryData<BillingAccountOrganizationsHealth>(
+        queryClient,
+        billingOrganizationsHealthQueryKey(organizationId),
+        (current) =>
+          current === undefined
+            ? undefined
+            : {
+                ...current,
+                organizations: current.organizations.map((row) =>
+                  row.organizationId === updated.organizationId
+                    ? {
+                        ...row,
+                        monthlyHardSendQuota: updated.monthlyHardSendQuota,
+                        monthlySoftSendQuota: updated.monthlySoftSendQuota,
+                        orgSoftQuotaAlertSentAt:
+                          updated.orgSoftQuotaAlertSentAt,
+                      }
+                    : row
+                ),
+              }
+      );
+
+      // WARNING: Per-Organization quotas affect sibling Organization caches and Billing sidebar alert counts; invalidate all billing queries in this tab.
+      void invalidateAllBillingQueries(queryClient);
     },
   });
 };

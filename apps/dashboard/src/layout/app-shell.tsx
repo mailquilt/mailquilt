@@ -13,9 +13,13 @@ import {
 
 import { sentenceEnd } from "../audience/format.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
-import { useOrganizationBilling } from "../billing/billing-api.ts";
+import {
+  useBillingOrganizationsHealth,
+  useOrganizationBilling,
+} from "../billing/billing-api.ts";
 import { daysRemainingUntil } from "../billing/billing-plans.ts";
 import { GlobalBillingBanner } from "../billing/global-billing-banner.tsx";
+import { countHealthBuckets } from "../billing/organizations-health.ts";
 import { CreditCardIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { OrganizationSwitcher } from "../organizations/organization-switcher.tsx";
@@ -93,43 +97,17 @@ const BILLING_NAV_QUERY_OPTIONS = {
   staleTime: 30_000,
 } as const;
 
-const BillingSidebarItem = ({
-  active,
-  organizationId,
+const BillingSidebarTrail = ({
+  attentionCount,
+  isTrialEndingSoon,
+  trialText,
 }: {
-  readonly active: boolean;
-  readonly organizationId: OrganizationId;
+  readonly attentionCount: number;
+  readonly isTrialEndingSoon: boolean;
+  readonly trialText: string | null;
 }) => {
-  const billing = useOrganizationBilling(
-    organizationId,
-    BILLING_NAV_QUERY_OPTIONS
-  );
-
-  const account = billing.data?.hosted ? billing.data.billingAccount : null;
-
-  const trialDaysLeft =
-    account?.status === "trialing" && account.trialEndsAt !== null
-      ? daysRemainingUntil(account.trialEndsAt)
-      : null;
-
-  const isTrialEndingSoon = trialDaysLeft !== null && trialDaysLeft <= 3;
-
-  let trialText: string | null = null;
-
-  if (trialDaysLeft !== null) {
-    trialText =
-      trialDaysLeft <= 0 ? "Trial ends today" : `Trial, ${trialDaysLeft}d left`;
-  }
-
-  const label =
-    trialText === null
-      ? "Billing (billing account)"
-      : `Billing (billing account), ${trialText}`;
-
-  const trailContent =
-    trialText === null ? (
-      <span className="text-xs text-kumo-subtle">Account</span>
-    ) : (
+  if (trialText !== null) {
+    return (
       <span
         className={`inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap tabular-nums ${
           isTrialEndingSoon
@@ -146,6 +124,75 @@ const BillingSidebarItem = ({
         {trialText}
       </span>
     );
+  }
+
+  if (attentionCount > 0) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-(--mq-warning-text) tabular-nums">
+        <span
+          aria-hidden="true"
+          className="size-1.5 shrink-0 rounded-xs bg-(--mq-warn)"
+        />
+        {attentionCount === 1 ? "1 alert" : `${attentionCount} alerts`}
+      </span>
+    );
+  }
+
+  return <span className="text-xs text-kumo-subtle">Account</span>;
+};
+
+const BillingSidebarItem = ({
+  active,
+  organizationId,
+}: {
+  readonly active: boolean;
+  readonly organizationId: OrganizationId;
+}) => {
+  const billing = useOrganizationBilling(
+    organizationId,
+    BILLING_NAV_QUERY_OPTIONS
+  );
+
+  const account = billing.data?.hosted ? billing.data.billingAccount : null;
+  const isBillingOwner = account?.isBillingAccountOwner === true;
+
+  const health = useBillingOrganizationsHealth(organizationId, {
+    ...BILLING_NAV_QUERY_OPTIONS,
+    enabled: isBillingOwner && account.status !== "trialing",
+  });
+
+  const attentionCount =
+    health.data === undefined
+      ? 0
+      : countHealthBuckets(health.data.organizations).attention;
+
+  const trialDaysLeft =
+    account?.status === "trialing" && account.trialEndsAt !== null
+      ? daysRemainingUntil(account.trialEndsAt)
+      : null;
+
+  const isTrialEndingSoon = trialDaysLeft !== null && trialDaysLeft <= 3;
+
+  let trialText: string | null = null;
+
+  if (trialDaysLeft !== null) {
+    trialText =
+      trialDaysLeft <= 0 ? "Trial ends today" : `Trial, ${trialDaysLeft}d left`;
+  }
+
+  let alertText: string | null = null;
+
+  if (trialText === null && attentionCount > 0) {
+    alertText = attentionCount === 1 ? "1 alert" : `${attentionCount} alerts`;
+  }
+
+  let label = "Billing (billing account)";
+
+  if (trialText !== null) {
+    label = `Billing (billing account), ${trialText}`;
+  } else if (alertText !== null) {
+    label = `Billing (billing account), ${alertText}`;
+  }
 
   return (
     <Sidebar.MenuButton
@@ -157,7 +204,11 @@ const BillingSidebarItem = ({
     >
       <span className="flex flex-1 items-center justify-between gap-2">
         <span>Billing</span>
-        {trailContent}
+        <BillingSidebarTrail
+          attentionCount={attentionCount}
+          isTrialEndingSoon={isTrialEndingSoon}
+          trialText={trialText}
+        />
       </span>
     </Sidebar.MenuButton>
   );

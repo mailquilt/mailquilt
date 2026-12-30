@@ -61,7 +61,13 @@ const makeAccountRow = (overrides?: Partial<RawBillingAccountRow>) =>
     ...overrides,
   }) satisfies RawBillingAccountRow;
 
-const makeAccountSelectArrayRow = (account: RawBillingAccountRow) => [
+const makeAccountSelectArrayRow = (
+  account: RawBillingAccountRow,
+  quotas?: {
+    readonly hard?: number | null;
+    readonly soft?: number | null;
+  }
+) => [
   account.id,
   account.ownerUserId,
   account.provider,
@@ -86,6 +92,8 @@ const makeAccountSelectArrayRow = (account: RawBillingAccountRow) => [
   account.lastWebhookOccurredAt,
   account.createdAt,
   account.updatedAt,
+  quotas?.hard ?? null,
+  quotas?.soft ?? null,
   "Acme Org",
 ];
 
@@ -197,6 +205,7 @@ const makeUnusedAlerts = (overrides?: Partial<BillingUsageAlerts>) =>
   ({
     claimAccountScopeAlert: () => Effect.succeed(Option.none()),
     claimAgencyUsageAlert: () => Effect.succeed(Option.none()),
+    claimOrganizationSoftQuotaAlert: () => Effect.succeed(Option.none()),
     dispatchClaimedAlertBestEffort: () => Effect.void,
     hasSystemMailer: true,
     ...overrides,
@@ -222,8 +231,11 @@ const seedUnder75Guard = (
       plan: "pro",
       status: "beta",
     },
+    monthlyHardSendQuota: null,
+    monthlySoftSendQuota: null,
     organizationName: "Acme Org",
     orgSentCount: sentCount,
+    orgSoftQuotaAlertSent: false,
     periodEnd: PERIOD_END,
     periodStart: PERIOD_START,
     perOrgAllowance: null,
@@ -261,6 +273,7 @@ describe("billing usage flusher & alerts unit guards", () => {
               {
                 alert80SentAt: null,
                 alert100SentAt: null,
+                orgSoftQuotaAlertSentAt: null,
                 otherSentCount: 0,
                 sentCount: 800,
               },
@@ -447,6 +460,7 @@ describe("billing usage flusher & alerts unit guards", () => {
               {
                 alert80SentAt: null,
                 alert100SentAt: null,
+                orgSoftQuotaAlertSentAt: null,
                 otherSentCount: 0,
                 sentCount: 700,
               },
@@ -856,8 +870,11 @@ describe("billing usage flusher & alerts unit guards", () => {
             plan: "pro",
             status: "beta",
           },
+          monthlyHardSendQuota: null,
+          monthlySoftSendQuota: null,
           organizationName: "Acme Org",
           orgSentCount: 10,
+          orgSoftQuotaAlertSent: false,
           periodEnd: PERIOD_END,
           periodStart: PERIOD_START,
           perOrgAllowance: null,
@@ -1082,8 +1099,11 @@ describe("billing usage flusher & alerts unit guards", () => {
             plan: "pro",
             status: "beta",
           },
+          monthlyHardSendQuota: null,
+          monthlySoftSendQuota: null,
           organizationName: "Acme Org",
           orgSentCount: 0,
+          orgSoftQuotaAlertSent: false,
           periodEnd: PERIOD_END,
           periodStart: PERIOD_START,
           perOrgAllowance: null,

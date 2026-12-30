@@ -1,9 +1,10 @@
 import {
   PublicUrl,
   sendBillingUsageAlertEmail,
+  sendOrganizationSoftQuotaAlertEmail,
   SystemMailer,
 } from "@repo/core";
-import type { BillingUsageAlert } from "@repo/core";
+import type { BillingUsageAlert, OrganizationSoftQuotaAlert } from "@repo/core";
 import { hasReachedUsageThreshold, softBufferLimitFor } from "@repo/domain";
 import type { OrganizationId, Plan } from "@repo/domain";
 import { eq, sql } from "drizzle-orm";
@@ -405,6 +406,49 @@ export const makeBillingUsageAlerts = (deps: {
         return Option.none<BillingUsageAlert>();
       });
 
+    const claimOrganizationSoftQuotaAlert = (input: {
+      readonly accountRow: RawBillingAccountRow;
+      readonly hardSendQuota: number | null;
+      readonly nowDate: Date;
+      readonly organizationId: string;
+      readonly organizationName: string;
+      readonly orgSentCount: number;
+      readonly periodStart: Date;
+      readonly softSendQuota: number;
+    }) =>
+      Effect.gen(function* claimSoftQuotaAlert() {
+        const claimed = yield* db
+          .execute<{ readonly organization_id: string }>(sql`
+          update billing_usage_periods
+          set org_soft_quota_alert_sent_at = ${input.nowDate}
+          where billing_account_id = ${input.accountRow.id}
+            and organization_id = ${input.organizationId}
+            and period_start = ${input.periodStart}
+            and org_soft_quota_alert_sent_at is null
+          returning organization_id
+        `)
+          .pipe(
+            Effect.map(({ rows }) => rows.length > 0),
+            Effect.orDie
+          );
+
+        if (!claimed) {
+          return Option.none<OrganizationSoftQuotaAlert>();
+        }
+
+        const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
+          input.accountRow.ownerUserId
+        );
+
+        return Option.some<OrganizationSoftQuotaAlert>({
+          hardSendQuota: input.hardSendQuota,
+          organizationName: input.organizationName,
+          ownerEmails,
+          sentCount: input.orgSentCount,
+          softSendQuota: input.softSendQuota,
+        });
+      });
+
     const dispatchClaimedAlertBestEffort = (alert: BillingUsageAlert) => {
       if (Option.isNone(systemMailer)) {
         return Effect.void;
@@ -412,27 +456,70 @@ export const makeBillingUsageAlerts = (deps: {
 
       const mailer = systemMailer.value;
 
-      return Effect.forEach(
-        alert.ownerEmails,
-        (to) => {
-          const sendEffect = sendBillingUsageAlertEmail({
-            allowance: alert.allowance,
-            organizationName: alert.organizationName,
-            plan: alert.plan,
-            scope: alert.scope,
-            sentCount: alert.sentCount,
-            softBufferLimit: alert.softBufferLimit,
-            status: alert.status,
-            threshold: alert.threshold,
-            to,
-          }).pipe(Effect.provideService(SystemMailer, mailer));
+      const sendSoftQuotaEmails = (soft: OrganizationSoftQuotaAlert) =>
+        Effect.forEach(
+          soft.ownerEmails,
+          (to) => {
+            const sendEffect = sendOrganizationSoftQuotaAlertEmail({
+              hardSendQuota: soft.hardSendQuota,
+              organizationName: soft.organizationName,
+              sentCount: soft.sentCount,
+              softSendQuota: soft.softSendQuota,
+              to,
+            }).pipe(Effect.provideService(SystemMailer, mailer));
 
-          return Option.isSome(publicUrl)
-            ? sendEffect.pipe(Effect.provideService(PublicUrl, publicUrl.value))
-            : sendEffect;
-        },
-        { discard: true }
-      ).pipe(
+            return Option.isSome(publicUrl)
+              ? sendEffect.pipe(
+                  Effect.provideService(PublicUrl, publicUrl.value)
+                )
+              : sendEffect;
+          },
+          { discard: true }
+        );
+
+      const dispatch = (() => {
+        if (alert.threshold === "org_soft_quota") {
+          return alert.orgSoftQuotaAlert !== null &&
+            alert.orgSoftQuotaAlert !== undefined
+            ? sendSoftQuotaEmails(alert.orgSoftQuotaAlert)
+            : Effect.void;
+        }
+
+        const { threshold } = alert;
+
+        return Effect.forEach(
+          alert.ownerEmails,
+          (to) => {
+            const sendEffect = sendBillingUsageAlertEmail({
+              allowance: alert.allowance,
+              organizationName: alert.organizationName,
+              plan: alert.plan,
+              scope: alert.scope,
+              sentCount: alert.sentCount,
+              softBufferLimit: alert.softBufferLimit,
+              status: alert.status,
+              threshold,
+              to,
+            }).pipe(Effect.provideService(SystemMailer, mailer));
+
+            return Option.isSome(publicUrl)
+              ? sendEffect.pipe(
+                  Effect.provideService(PublicUrl, publicUrl.value)
+                )
+              : sendEffect;
+          },
+          { discard: true }
+        ).pipe(
+          Effect.andThen(
+            alert.orgSoftQuotaAlert !== null &&
+              alert.orgSoftQuotaAlert !== undefined
+              ? sendSoftQuotaEmails(alert.orgSoftQuotaAlert)
+              : Effect.void
+          )
+        );
+      })();
+
+      return dispatch.pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.failCause(cause)
@@ -446,6 +533,7 @@ export const makeBillingUsageAlerts = (deps: {
     return {
       claimAccountScopeAlert,
       claimAgencyUsageAlert,
+      claimOrganizationSoftQuotaAlert,
       dispatchClaimedAlertBestEffort,
       hasSystemMailer: Option.isSome(systemMailer),
     };

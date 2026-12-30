@@ -4,8 +4,10 @@ import {
   createBillingCheckout,
   createBillingPortal,
   extendOrganizationTrial,
+  getBillingAccountOrganizationsHealth,
   getOrganizationBilling,
   requestHighVolumeVerification,
+  setOrganizationSendQuota,
   updateBillingPlan,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
@@ -54,6 +56,18 @@ export const BillingHandlers = HttpApiBuilder.group(
       )
       .handle("extendTrial", ({ params }) =>
         extendOrganizationTrial.pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("organizationsHealth", ({ params }) =>
+        getBillingAccountOrganizationsHealth.pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("setOrganizationQuota", ({ params, payload }) =>
+        setOrganizationSendQuota(params.targetOrganizationId, payload).pipe(
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )

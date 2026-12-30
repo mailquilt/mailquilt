@@ -414,6 +414,14 @@ export const organizations = pgTable(
       .default(
         sql`'{"mx":"block","disposableSignup":"block","disposableImport":"flag","role":"flag"}'::jsonb`
       ),
+    /** Optional per-Organization monthly soft send alert threshold (hosted Billing Accounts; triggers one owner alert email without blocking sends). */
+    monthlySoftSendQuota: bigint("monthly_soft_send_quota", {
+      mode: "number",
+    }),
+    /** Optional per-Organization monthly hard send cap (hosted Billing Accounts; blocks new sends for this Organization once reached without affecting siblings). */
+    monthlyHardSendQuota: bigint("monthly_hard_send_quota", {
+      mode: "number",
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -485,6 +493,18 @@ export const organizations = pgTable(
     uniqueIndex("organizations_tracking_domain_unique")
       .on(table.trackingDomain)
       .where(sql`${table.trackingDomain} is not null`),
+    check(
+      "organizations_monthly_soft_send_quota_check",
+      sql`${table.monthlySoftSendQuota} is null or ${table.monthlySoftSendQuota} > 0`
+    ),
+    check(
+      "organizations_monthly_hard_send_quota_check",
+      sql`${table.monthlyHardSendQuota} is null or ${table.monthlyHardSendQuota} > 0`
+    ),
+    check(
+      "organizations_monthly_send_quota_order_check",
+      sql`${table.monthlySoftSendQuota} is null or ${table.monthlyHardSendQuota} is null or ${table.monthlySoftSendQuota} <= ${table.monthlyHardSendQuota}`
+    ),
   ]
 );
 
@@ -505,6 +525,9 @@ export const billingUsagePeriods = pgTable(
     sentCount: bigint("sent_count", { mode: "number" }).notNull().default(0),
     alert80SentAt: timestamp("alert_80_sent_at", { withTimezone: true }),
     alert100SentAt: timestamp("alert_100_sent_at", { withTimezone: true }),
+    orgSoftQuotaAlertSentAt: timestamp("org_soft_quota_alert_sent_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     primaryKey({
