@@ -890,24 +890,6 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
   },
 ] as const;
 
-export const NON_GOALS = [
-  {
-    description:
-      "You always bring your own Provider Connection and pay wholesale directly.",
-    title: "Mailquilt-operated sending infrastructure",
-  },
-  {
-    description:
-      "Mailquilt focuses on clean email marketing and deliverability, without taking a cut of your revenue.",
-    title: "Paid subscriptions, referral networks, or ad marketplaces",
-  },
-  {
-    description:
-      "One PostgreSQL + Docker runtime keeps hosted and self-hosted behavior identical.",
-    title: "Databases other than PostgreSQL, or Workers-only runtimes",
-  },
-] as const;
-
 export const AGENCY_RETAINER_SLIDER = {
   defaultValue: 250,
   max: 500,

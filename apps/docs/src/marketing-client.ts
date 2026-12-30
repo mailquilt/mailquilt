@@ -38,50 +38,6 @@ export const cleanupMarketingPage = () => {
   pageAbortController = null;
 };
 
-const initThemeToggle = (signal: AbortSignal) => {
-  const buttons = [
-    ...document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]"),
-  ];
-
-  if (buttons.length === 0) {
-    return;
-  }
-
-  const syncLabels = () => {
-    const isDark = document.documentElement.dataset.theme === "dark";
-    const nextLabel = isDark ? "Switch to light theme" : "Switch to dark theme";
-
-    for (const button of buttons) {
-      button.setAttribute("aria-label", nextLabel);
-    }
-  };
-
-  syncLabels();
-
-  for (const button of buttons) {
-    button.addEventListener(
-      "click",
-      () => {
-        const nextTheme =
-          document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-
-        document.documentElement.dataset.theme = nextTheme;
-
-        try {
-          localStorage.setItem("blume-theme", nextTheme);
-        } catch {
-          syncLabels();
-
-          return;
-        }
-
-        syncLabels();
-      },
-      { signal }
-    );
-  }
-};
-
 const initMobileDrawer = (signal: AbortSignal) => {
   const toggles = [
     ...document.querySelectorAll<HTMLButtonElement>("[data-mob-toggle]"),
@@ -951,7 +907,6 @@ export const initMarketingPage = () => {
   pageAbortController = new AbortController();
   const { signal } = pageAbortController;
 
-  initThemeToggle(signal);
   initMobileDrawer(signal);
   initHomeBill(signal);
   initCodeTabs(signal);

@@ -23,25 +23,6 @@ describe("marketing DOM widgets", () => {
     delete document.documentElement.dataset.theme;
   });
 
-  it("toggles theme and syncs theme button aria-label", () => {
-    document.documentElement.dataset.theme = "light";
-    document.body.innerHTML = `<button data-theme-toggle type="button">Theme</button>`;
-
-    initMarketingPage();
-
-    const button = document.querySelector<HTMLButtonElement>(
-      "[data-theme-toggle]"
-    );
-
-    expect(button?.getAttribute("aria-label")).toBe("Switch to dark theme");
-
-    button?.click();
-
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(localStorage.getItem("blume-theme")).toBe("dark");
-    expect(button?.getAttribute("aria-label")).toBe("Switch to light theme");
-  });
-
   it("closes mobile drawer on Escape and returns focus to toggle", () => {
     document.body.innerHTML = `
       <header>

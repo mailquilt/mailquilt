@@ -1,6 +1,7 @@
 ---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
 import MarketingLayout from "../src/components/marketing-layout.astro";
-import { NON_GOALS, ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
+import { ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
 ---
 
 <MarketingLayout
@@ -13,20 +14,66 @@ import { NON_GOALS, ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
   title="Mailquilt roadmap: what has shipped and what is next"
 >
   <section class="wrap phead">
-    <h1 class="d1">
-      The stamp album. <span class="mute">Issued, and still to come.</span>
-    </h1>
-    <p class="lede">
-      Every feature is a stamp. Printed stamps are live for every customer.
-      Empty slots are planned, page by page, in the order we’ll build them.
-    </p>
-    <div class="legend">
-      <span><i aria-hidden="true"></i>Issued</span>
-      <span><i aria-hidden="true" class="d"></i>Planned</span>
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Roadmap</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          The stamp album. <span class="mute">Issued, and still to come.</span>
+        </h1>
+        <p class="lede">
+          Every feature is a stamp. Printed stamps are live for every customer.
+          Empty slots are planned, page by page, in the order we’ll build them.
+        </p>
+        <div class="legend">
+          <span><i aria-hidden="true"></i>Issued</span>
+          <span><i aria-hidden="true" class="d"></i>Planned</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="fwd tilt-right">
+          <div class="fwd-h">
+            <b>Album index</b>
+            <span>PUBLIC ROADMAP</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Latest release
+              <small>v0.10.0, live on Cloud and Docker</small>
+            </span>
+            <span class="v">ISSUED</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box box-alt"></span>
+            <span>
+              Building next
+              <small>v0.11, writing studio, A/B tests, Stripe</small>
+            </span>
+            <span class="v v-alt">NEXT</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box box-alt"></span>
+            <span>
+              Built-in sending
+              <small>Optional Mailquilt sender alongside your own</small>
+            </span>
+            <span class="v v-alt">PLANNED</span>
+          </div>
+          <div class="fwd-row">
+            <span aria-hidden="true" class="box"></span>
+            <span>
+              Open-source core
+              <small>AGPL-3.0 on Docker and PostgreSQL</small>
+            </span>
+            <span class="v">FREE</span>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section style="padding-bottom:5rem">
+  <section style="padding-bottom:6rem">
     <div class="wrap album">
       {ROADMAP_ALBUM_PAGES.map((page) => (
         <div class="apage">
@@ -65,28 +112,12 @@ import { NON_GOALS, ROADMAP_ALBUM_PAGES } from "../src/facts.ts";
     </div>
   </section>
 
-  <section class="sec sec-alt">
-    <div class="wrap">
-      <div class="head">
-        <div>
-          <span class="kicker">Deliberate non-goals</span>
-          <h2 class="d2" style="margin-top:1rem">
-            What Mailquilt will not build.
-          </h2>
-        </div>
-        <p>
-          Saying no keeps the software small, predictable and free of revenue
-          cuts or sending markups.
-        </p>
-      </div>
-      <div class="print print-three">
-        {NON_GOALS.map((goal) => (
-          <div>
-            <h3>{goal.title}</h3>
-            <p>{goal.description}</p>
-          </div>
-        ))}
-      </div>
-    </div>
-  </section>
+  <LetterboxCta
+    envelopeLine1="v0.10.0"
+    envelopeLine2="Live now"
+    heading="Everything printed is live today."
+    lede="Start a 14-day free trial on Mailquilt Cloud, or self-host the AGPL-3.0 core on Docker and PostgreSQL."
+    secondaryHref="/docs/quickstart"
+    secondaryLabel="Read the quickstart"
+  />
 </MarketingLayout>

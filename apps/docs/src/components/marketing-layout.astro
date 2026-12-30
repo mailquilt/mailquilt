@@ -1,7 +1,6 @@
 ---
 import DiscoveryLinks from "blume/components/layout/DiscoveryLinks.astro";
 import Favicon from "blume/components/layout/Favicon.astro";
-import { THEME_INIT_SCRIPT } from "blume/components/layout/head-scripts.ts";
 import data from "blume:data";
 
 import "../marketing.css";
@@ -94,7 +93,7 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
 ---
 
 <!doctype html>
-<html dir="ltr" lang="en">
+<html data-theme="light" dir="ltr" lang="en">
   <head>
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1" name="viewport" />
@@ -157,12 +156,6 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
     {!noindex && (
       <script is:inline set:html={jsonLdText} type="application/ld+json" />
     )}
-    <script
-      data-fixed={data.config.theme.toggle ? undefined : ""}
-      data-mode={data.config.theme.mode}
-      is:inline
-      set:html={THEME_INIT_SCRIPT}
-    />
   </head>
   <body>
     <svg aria-hidden="true" class="svg-defs" height="0" width="0">

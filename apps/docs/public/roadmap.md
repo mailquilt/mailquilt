@@ -47,7 +47,7 @@
 
 ## Deliberate Non-Goals
 
-- Mailquilt-operated sending infrastructure (you always bring your own Provider Connection).
+- Mandatory sending lock-in (bringing your own Provider Connection at $0 markup stays permanent; an optional built-in Mailquilt sender is planned for zero-setup sending).
 - Paid subscriptions, referral networks, or ad marketplaces.
 - Databases other than PostgreSQL or Workers-only runtimes.
 - Deferred past Phase 4: native first-party SMS and WhatsApp carrier operations beyond Phase 3's BYO-SMS webhook step.
