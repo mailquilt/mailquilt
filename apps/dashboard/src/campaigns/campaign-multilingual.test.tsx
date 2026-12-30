@@ -1,6 +1,22 @@
-import { createEmail } from "@mailquilt/core";
+import {
+  createEmail,
+  headingText,
+  loadBlocksDocument,
+  richText,
+  richTextToPlainText,
+} from "@mailquilt/core";
+import type { MailquiltEditor } from "@mailquilt/editor";
+import { CampaignIdSchema, Organization, TemplateIdSchema } from "@repo/domain";
 import type { SegmentDefinition } from "@repo/domain";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,12 +26,120 @@ import {
 } from "../audience/segments/segment-summary.ts";
 import { LocaleMultilingualBar } from "../i18n/locale-ui.tsx";
 import {
+  ACME,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
+import { EditTemplatePage } from "../templates/template-editor-page.tsx";
+import { TEMPLATE_VERSION_DEFAULTS } from "../templates/test-templates.ts";
+import { server } from "../test-setup.ts";
+import { EditCampaignPage } from "./campaign-form-pages.tsx";
+import {
   addCampaignLocaleVariant,
   removeCampaignLocaleVariant,
   setCampaignDefaultLocale,
   validateStudioFields,
 } from "./campaign-studio-state.ts";
 import type { CampaignStudioDraft } from "./campaign-studio-state.ts";
+import {
+  CAMPAIGN,
+  DRAFT,
+  ORGANIZATION,
+  POSTMARK,
+  ready,
+  ROAST,
+} from "./test-campaigns.ts";
+
+const testOrg = Schema.decodeUnknownSync(Organization)(ACME);
+const DRAFT_CAMPAIGN_ID = CampaignIdSchema.make(DRAFT.id);
+const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02m");
+const Body = Schema.Record(Schema.String, Schema.Unknown);
+
+const makeMultilingualVisualDoc = ({
+  arText = "النص العربي",
+  deText = "Deutscher Text",
+  enText = "English base copy",
+  frText = "Texte français",
+}: {
+  readonly arText?: string;
+  readonly deText?: string;
+  readonly enText?: string;
+  readonly frText?: string;
+} = {}) => {
+  const base = createEmail();
+
+  return {
+    ...base,
+    rows: [
+      {
+        columns: [
+          {
+            blocks: [
+              {
+                id: "blk_head_1",
+                props: {
+                  content: headingText("English heading"),
+                  level: 1 as const,
+                },
+                type: "heading" as const,
+              },
+              {
+                id: "blk_text_1",
+                props: { content: richText(enText) },
+                type: "text" as const,
+              },
+              {
+                id: "blk_btn_1",
+                props: {
+                  href: "https://fernhill.example/en",
+                  label: "Shop now",
+                },
+                type: "button" as const,
+              },
+            ],
+            id: "col_1",
+            props: {},
+            width: 100,
+          },
+        ],
+        id: "row_1",
+        props: {},
+      },
+    ],
+    settings: {
+      ...base.settings,
+      direction: "ltr" as const,
+      language: "en",
+      plainText: "English plain text",
+      preheader: "English preheader",
+    },
+    translations: {
+      ar: {
+        blocks: {
+          blk_text_1: { content: richText(arText) },
+        },
+        direction: "rtl" as const,
+      },
+      de: {
+        blocks: {
+          blk_text_1: { content: richText(deText) },
+        },
+      },
+      fr: {
+        blocks: {
+          blk_btn_1: {
+            href: "https://fernhill.example/fr",
+            label: "Acheter",
+          },
+          blk_head_1: { content: headingText("Titre français") },
+          blk_text_1: { content: richText(frText) },
+        },
+        direction: "ltr" as const,
+        plainText: "Texte brut français",
+        preheader: "Pré-en-tête français",
+      },
+    },
+  };
+};
 
 const makeDraft = (overrides: Partial<CampaignStudioDraft> = {}) =>
   ({
@@ -63,6 +187,25 @@ const makeDraft = (overrides: Partial<CampaignStudioDraft> = {}) =>
     warmupPreset: "standard",
     ...overrides,
   }) satisfies CampaignStudioDraft;
+
+const readVisualSnapshot = (doc: CampaignStudioDraft["document"]) => {
+  const blocks = doc.rows[0]?.columns[0]?.blocks ?? [];
+  const head = blocks.find((block) => block.id === "blk_head_1");
+  const text = blocks.find((block) => block.id === "blk_text_1");
+  const btn = blocks.find((block) => block.id === "blk_btn_1");
+
+  return {
+    buttonLabel: btn?.type === "button" ? btn.props.label : "",
+    direction: doc.settings.direction,
+    heading:
+      head?.type === "heading" ? richTextToPlainText(head.props.content) : "",
+    language: doc.settings.language,
+    plainText: doc.settings.plainText,
+    preheader: doc.settings.preheader,
+    text: text?.type === "text" ? richTextToPlainText(text.props.content) : "",
+    valid: loadBlocksDocument(doc).ok,
+  };
+};
 
 describe("multilingual campaign studio state and UI", () => {
   it("adds, promotes to default, and removes locale variants while validating mutual exclusion with A/B tests", () => {
@@ -194,5 +337,415 @@ describe("multilingual campaign studio state and UI", () => {
     expect(summary).toContain("Locale in de, fr, ar");
     expect(summary).toContain("Locale starts with es");
     expect(summary).toContain("Locale is unset");
+  });
+
+  it("rebases visual BlocksDocument rows and translations when promoting a locale to default and round-trips cleanly", () => {
+    const draft = makeDraft({
+      defaultLocale: "en",
+      document: makeMultilingualVisualDoc(),
+      format: "visual",
+      localeVariants: [
+        {
+          html: "<p>Texte français</p>",
+          locale: "fr",
+          markdown: "",
+          preheader: "Pré-en-tête français",
+          subject: "Récolte d'automne",
+        },
+        {
+          html: "<p>النص العربي</p>",
+          locale: "ar",
+          markdown: "",
+          preheader: "",
+          subject: "محصول الخريف",
+        },
+      ],
+      preheader: "English preheader",
+      subject: "Autumn harvest",
+    });
+
+    const promotedFr = setCampaignDefaultLocale(draft, "fr");
+
+    expect({
+      defaultLocale: promotedFr.defaultLocale,
+      enButtonLabel:
+        promotedFr.document.translations?.en?.blocks?.blk_btn_1?.label,
+      enPlainText: promotedFr.document.translations?.en?.plainText,
+      enPreheader: promotedFr.document.translations?.en?.preheader,
+      hasAr: promotedFr.document.translations?.ar !== undefined,
+      hasFr: promotedFr.document.translations?.fr !== undefined,
+      snapshot: readVisualSnapshot(promotedFr.document),
+    }).toStrictEqual({
+      defaultLocale: "fr",
+      enButtonLabel: "Shop now",
+      enPlainText: "English plain text",
+      enPreheader: "English preheader",
+      hasAr: true,
+      hasFr: false,
+      snapshot: {
+        buttonLabel: "Acheter",
+        direction: "ltr",
+        heading: "Titre français",
+        language: "fr",
+        plainText: "Texte brut français",
+        preheader: "Pré-en-tête français",
+        text: "Texte français",
+        valid: true,
+      },
+    });
+
+    const roundTrippedEn = setCampaignDefaultLocale(promotedFr, "en");
+
+    expect({
+      defaultLocale: roundTrippedEn.defaultLocale,
+      frButton: roundTrippedEn.document.translations?.fr?.blocks?.blk_btn_1,
+      hasEn: roundTrippedEn.document.translations?.en !== undefined,
+      snapshot: readVisualSnapshot(roundTrippedEn.document),
+    }).toStrictEqual({
+      defaultLocale: "en",
+      frButton: {
+        href: "https://fernhill.example/fr",
+        label: "Acheter",
+      },
+      hasEn: false,
+      snapshot: {
+        buttonLabel: "Shop now",
+        direction: "ltr",
+        heading: "English heading",
+        language: "en",
+        plainText: "English plain text",
+        preheader: "English preheader",
+        text: "English base copy",
+        valid: true,
+      },
+    });
+
+    const promotedAr = setCampaignDefaultLocale(roundTrippedEn, "ar");
+    const backToEn = setCampaignDefaultLocale(promotedAr, "en");
+
+    expect({
+      arDirection: promotedAr.document.settings.direction,
+      arEnDirection: promotedAr.document.translations?.en?.direction,
+      arValid: loadBlocksDocument(promotedAr.document).ok,
+      backArDirection: backToEn.document.translations?.ar?.direction,
+      backDirection: backToEn.document.settings.direction,
+    }).toStrictEqual({
+      arDirection: "rtl",
+      arEnDirection: "ltr",
+      arValid: true,
+      backArDirection: "rtl",
+      backDirection: "ltr",
+    });
+  });
+
+  it("preserves default-locale HTML when saving a visual Campaign while viewing a non-default locale tab", async () => {
+    const visualDoc = makeMultilingualVisualDoc({
+      deText: "Deutscher Kampagnentext",
+      enText: "English campaign default body",
+    });
+
+    const capturedPayloads: (typeof Body.Type)[] = [];
+
+    server.use(
+      ...ready({ connections: [POSTMARK], lists: [ROAST] }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          defaultLocale: "en",
+          document: visualDoc,
+          format: "visual",
+          html: "<p>English campaign default body</p>",
+          localeVariants: [
+            {
+              html: "<p>Deutscher Kampagnentext</p>",
+              locale: "de",
+              markdown: null,
+              preheader: null,
+              subject: "Herbsternte",
+            },
+          ],
+          revision: 1,
+          subject: "Autumn harvest",
+        })
+      ),
+      http.post(`${CAMPAIGN}/preflight`, () =>
+        HttpResponse.json({
+          issues: [],
+          localeBreakdown: [],
+          localeChecks: [],
+          score: 100,
+          size: {
+            estimatedDeliveredBytes: 1200,
+            htmlBytes: 400,
+            limitBytes: 104_448,
+            status: "ok",
+            warningBytes: 92_160,
+          },
+          status: "pass",
+          summary: {
+            errorCount: 0,
+            imageCount: 0,
+            imagesMissingAlt: 0,
+            infoCount: 0,
+            linkCount: 0,
+            warningCount: 0,
+          },
+        })
+      ),
+      http.put(CAMPAIGN, async ({ request }) => {
+        const parsed = Schema.decodeUnknownSync(Body)(await request.json());
+        capturedPayloads.push(parsed);
+
+        return HttpResponse.json({
+          ...DRAFT,
+          defaultLocale: "en",
+          document: visualDoc,
+          format: "visual",
+          html: String(parsed.html ?? ""),
+          localeVariants: [
+            {
+              html: "<p>Deutscher Kampagnentext</p>",
+              locale: "de",
+              markdown: null,
+              preheader: null,
+              subject: "Herbsternte",
+            },
+          ],
+          revision: 2,
+          subject: "Autumn harvest",
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage campaignId={DRAFT_CAMPAIGN_ID} organization={testOrg} />
+    );
+
+    await screen.findByDisplayValue("Autumn harvest");
+
+    const tablist = screen.getByRole("tablist", { name: "Language variants" });
+    fireEvent.click(within(tablist).getByRole("tab", { name: /Deutsch/iu }));
+
+    await screen.findByDisplayValue("Herbsternte");
+
+    // SAFETY: `<mailquilt-editor>` is the MailquiltEditor custom element mounted in visual mode.
+    const editorNode = document.querySelector(
+      "mailquilt-editor"
+    ) as MailquiltEditor | null;
+
+    if (editorNode !== null) {
+      editorNode.exportHtml = () =>
+        Promise.resolve("<p>Deutscher Kampagnentext</p>");
+    }
+
+    fireEvent.change(screen.getByDisplayValue("Herbsternte"), {
+      target: { value: "Herbsternte aktualisiert" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
+
+    await waitFor(() => {
+      expect(capturedPayloads).toHaveLength(1);
+    });
+
+    const [savedPayload] = capturedPayloads;
+    const baseHtml = String(savedPayload?.html ?? "");
+
+    const SavedVariants = Schema.Array(
+      Schema.Struct({
+        html: Schema.optionalKey(Schema.String),
+        locale: Schema.String,
+      })
+    );
+
+    const variants = Schema.decodeUnknownSync(SavedVariants)(
+      savedPayload?.localeVariants
+    );
+
+    expect({
+      baseHasDe: baseHtml.includes("Deutscher Kampagnentext"),
+      baseHasEn: baseHtml.includes("English campaign default body"),
+      variantHasDe: variants[0]?.html?.includes("Deutscher Kampagnentext"),
+      variantLocale: variants[0]?.locale,
+    }).toStrictEqual({
+      baseHasDe: false,
+      baseHasEn: true,
+      variantHasDe: true,
+      variantLocale: "de",
+    });
+  });
+
+  it("preserves default-locale HTML and text when saving a visual Template while viewing a non-default locale tab", async () => {
+    const baseDoc = makeMultilingualVisualDoc({
+      deText: "Deutscher Vorlagentext",
+      enText: "English template default body",
+    });
+
+    const { plainText: _omitPlainText, ...baseSettings } = baseDoc.settings;
+    const visualDoc = { ...baseDoc, settings: baseSettings };
+
+    const capturedPayloads: (typeof Body.Type)[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: false,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get(`${ORGANIZATION}/fields`, () => HttpResponse.json([])),
+      http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({ contacts: [], next: null, total: 0 })
+      ),
+      http.get(`${ORGANIZATION}/integrations/ai-writing`, () =>
+        HttpResponse.json({ configured: false, model: null, provider: null })
+      ),
+      http.get(`${ORGANIZATION}/images`, () => HttpResponse.json([])),
+      http.get(`${ORGANIZATION}/blocks`, () => HttpResponse.json([])),
+      http.get(`${ORGANIZATION}/templates/${TEMPLATE_ID}`, () =>
+        HttpResponse.json({
+          ...TEMPLATE_VERSION_DEFAULTS,
+          createdAt: "2026-12-04T10:00:00.000Z",
+          defaultLocale: "en",
+          document: visualDoc,
+          format: "visual",
+          html: "<p>English template default body</p>",
+          id: TEMPLATE_ID,
+          locales: ["de"],
+          localeVariants: [
+            {
+              html: "<p>Deutscher Vorlagentext</p>",
+              locale: "de",
+              markdown: null,
+              mjml: null,
+              preheader: null,
+              subject: "Deutsche Vorlage",
+              text: "Deutscher Vorlagentext",
+            },
+          ],
+          markdown: null,
+          mjml: null,
+          name: "Multilingual Welcome",
+          requiredVariables: [],
+          revision: 1,
+          subject: "English Welcome",
+          text: "English template default body",
+          updatedAt: "2026-12-04T10:00:00.000Z",
+        })
+      ),
+      http.put(
+        `${ORGANIZATION}/templates/${TEMPLATE_ID}`,
+        async ({ request }) => {
+          const parsed = Schema.decodeUnknownSync(Body)(await request.json());
+          capturedPayloads.push(parsed);
+
+          return HttpResponse.json({
+            ...TEMPLATE_VERSION_DEFAULTS,
+            createdAt: "2026-12-04T10:00:00.000Z",
+            defaultLocale: "en",
+            document: visualDoc,
+            format: "visual",
+            html: String(parsed.html ?? ""),
+            id: TEMPLATE_ID,
+            locales: ["de"],
+            localeVariants: [
+              {
+                html: "<p>Deutscher Vorlagentext</p>",
+                locale: "de",
+                markdown: null,
+                mjml: null,
+                preheader: null,
+                subject: "Deutsche Vorlage",
+                text: "Deutscher Vorlagentext",
+              },
+            ],
+            markdown: null,
+            mjml: null,
+            name: "Multilingual Welcome",
+            requiredVariables: [],
+            revision: 2,
+            subject: "English Welcome",
+            text: String(parsed.text ?? ""),
+            updatedAt: "2026-12-04T10:05:00.000Z",
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={testOrg} templateId={TEMPLATE_ID} />
+    );
+
+    await screen.findByDisplayValue("English Welcome");
+
+    const tablist = screen.getByRole("tablist", { name: "Language variants" });
+    fireEvent.click(within(tablist).getByRole("tab", { name: /Deutsch/iu }));
+
+    await screen.findByDisplayValue("Deutsche Vorlage");
+
+    // SAFETY: `<mailquilt-editor>` is the MailquiltEditor custom element mounted in visual mode.
+    const editorNode = document.querySelector(
+      "mailquilt-editor"
+    ) as MailquiltEditor | null;
+
+    if (editorNode !== null) {
+      editorNode.exportHtml = () =>
+        Promise.resolve("<p>Deutscher Vorlagentext</p>");
+      editorNode.exportText = () => "Deutscher Vorlagentext";
+    }
+
+    fireEvent.change(screen.getByDisplayValue("Deutsche Vorlage"), {
+      target: { value: "Deutsche Vorlage v2" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(capturedPayloads).toHaveLength(1);
+    });
+
+    const [savedPayload] = capturedPayloads;
+    const baseHtml = String(savedPayload?.html ?? "");
+    const baseText = String(savedPayload?.text ?? "");
+
+    const SavedTemplateVariants = Schema.Array(
+      Schema.Struct({
+        html: Schema.optionalKey(Schema.String),
+        locale: Schema.String,
+        text: Schema.optionalKey(Schema.String),
+      })
+    );
+
+    const variants = Schema.decodeUnknownSync(SavedTemplateVariants)(
+      savedPayload?.localeVariants
+    );
+
+    expect({
+      baseHtmlHasDe: baseHtml.includes("Deutscher Vorlagentext"),
+      baseHtmlHasEn: baseHtml.includes("English template default body"),
+      baseTextHasDe: baseText.includes("Deutscher Vorlagentext"),
+      baseTextHasEn: baseText.includes("English template default body"),
+      variantHtmlHasDe: variants[0]?.html?.includes("Deutscher Vorlagentext"),
+      variantLocale: variants[0]?.locale,
+      variantTextHasDe: variants[0]?.text?.includes("Deutscher Vorlagentext"),
+    }).toStrictEqual({
+      baseHtmlHasDe: false,
+      baseHtmlHasEn: true,
+      baseTextHasDe: false,
+      baseTextHasEn: true,
+      variantHtmlHasDe: true,
+      variantLocale: "de",
+      variantTextHasDe: true,
+    });
   });
 });

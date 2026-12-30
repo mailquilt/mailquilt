@@ -202,6 +202,7 @@ export {
 
 export {
   applyAndRenderSyncedVisualRow,
+  renderVisualDocument,
   stampSyncedVisualRow,
 } from "./templates/synced-row.ts";
 

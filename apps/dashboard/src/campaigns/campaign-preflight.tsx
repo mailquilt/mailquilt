@@ -1050,6 +1050,7 @@ export const worstVariantClipEstimate = ({
 
     const estimate = estimateForOrganization({
       html: variant.html,
+      locale: campaign.defaultLocale,
       organization,
       preheader: variant.preheader,
       publicPagesOrigin,

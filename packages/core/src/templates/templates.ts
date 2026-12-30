@@ -290,6 +290,38 @@ const resolveTemplateSourceFields = (
     return { document, html, markdown, mjml };
   });
 
+const validateTemplateVariantBody = (
+  locale: RecipientLocale,
+  html: string,
+  rawText: string | null | undefined
+) =>
+  Effect.gen(function* checkVariantBody() {
+    if (html === "") {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${locale}" rendered email HTML cannot be empty.`,
+      });
+    }
+
+    if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${locale}" rendered email HTML must stay under 256 KB.`,
+      });
+    }
+
+    const text =
+      rawText !== undefined && rawText !== null && rawText.trim() !== ""
+        ? rawText
+        : plainTextOf(html);
+
+    if (campaignHtmlBytes(text) > MAX_TEMPLATE_TEXT_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: `Locale "${locale}" plain text must stay under 256 KB.`,
+      });
+    }
+
+    return { html, text };
+  });
+
 const normalizeOneTemplateVariant = (
   draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type,
   variant: TemplateLocaleVariantInputValue,
@@ -341,27 +373,20 @@ const normalizeOneTemplateVariant = (
       ({ mjml } = variant);
     }
 
-    if (html === "") {
-      return yield* new InvalidTemplateContent({
-        detail: `Locale "${variant.locale}" rendered email HTML cannot be empty.`,
-      });
-    }
-
-    const text =
-      variant.text !== undefined &&
-      variant.text !== null &&
-      variant.text.trim() !== ""
-        ? variant.text
-        : plainTextOf(html);
+    const checkedBody = yield* validateTemplateVariantBody(
+      variant.locale,
+      html,
+      variant.text
+    );
 
     return new TemplateLocaleVariant({
-      html: CampaignHtml.make(html),
+      html: CampaignHtml.make(checkedBody.html),
       locale: variant.locale,
       markdown,
       mjml,
       preheader: preheaderOption.value,
       subject: subjectOption.value,
-      text,
+      text: checkedBody.text,
     });
   });
 

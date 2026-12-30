@@ -4,6 +4,7 @@ import {
   CampaignHtml,
   CampaignIdSchema,
   ContactIdSchema,
+  DEFAULT_BRAND_KIT,
   ListIdSchema,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
@@ -49,6 +50,7 @@ import { Scheduler } from "../queue/scheduler.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
 import { SendingDomains } from "../sending-domains/sending-domains.ts";
+import { createTemplate, Templates } from "../templates/templates.ts";
 import { TransactionalMessages } from "../transactional/transactional-messages.ts";
 import { SendCampaignBatch } from "./campaign-jobs.ts";
 import {
@@ -472,6 +474,60 @@ describe("multilingual campaigns", () => {
         );
 
         assert.strictEqual(exit._tag, "Failure");
+      })
+  );
+
+  it.effect(
+    "returns typed InvalidTemplateContent when a Markdown locale variant plus brandKit exceeds HTML byte limit",
+    () =>
+      Effect.gen(function* testMarkdownBrandKitVariantOverflow() {
+        const brandedOrg: Organization = {
+          ...TEST_ORG,
+          brandKit: {
+            ...DEFAULT_BRAND_KIT,
+            footerAddress: "Fernhill Coffee Roasters, 412 Cedar Lane, Portland",
+            logoUrl: "https://cdn.fernhill.example/logo.png",
+            socialLinks: [
+              { label: "Website", url: "https://fernhill.example" },
+              { label: "Blog", url: "https://blog.fernhill.example" },
+            ],
+          },
+        };
+
+        const layer = Layer.mergeAll(
+          baseLayers,
+          Layer.mock(Organizations, {
+            brandKitState: Effect.succeed(
+              Option.some({
+                brandKit: brandedOrg.brandKit,
+                name: brandedOrg.name,
+              })
+            ),
+            current: Effect.succeed(brandedOrg),
+          }),
+          Layer.mock(Templates, {})
+        );
+
+        const oversizedMarkdown = `# Hallo\n\n${"a".repeat(258 * 1024)}`;
+
+        const failure = yield* Effect.flip(
+          createTemplate({
+            defaultLocale: "en",
+            format: "markdown",
+            localeVariants: [
+              {
+                locale: "de",
+                markdown: oversizedMarkdown,
+                subject: "Zu groß",
+              },
+            ],
+            markdown: "# Hello\n\nShort English body.",
+            name: "Branded Markdown Template",
+            subject: "Hello",
+          }).pipe(Effect.provide(layer))
+        );
+
+        assert.strictEqual(failure._tag, "InvalidTemplateContent");
       })
   );
 });

@@ -42,7 +42,10 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Schema } from "effect";
 
-import { makeJsonbCodec } from "../../helpers/jsonb-codec.ts";
+import {
+  makeJsonbCodec,
+  makeKnownLocaleJsonbArrayCodec,
+} from "../../helpers/jsonb-codec.ts";
 import {
   campaignRecipientsSql,
   loadFieldsForSegments,
@@ -107,8 +110,8 @@ const encodeAbSummaryJson = abSummaryCodec.encode;
 
 export const decodeAbSummaryJson = abSummaryCodec.decode;
 
-const localeVariantsSummaryCodec = makeJsonbCodec(
-  Schema.Array(CampaignLocaleVariantSummary)
+const localeVariantsSummaryCodec = makeKnownLocaleJsonbArrayCodec(
+  CampaignLocaleVariantSummary
 );
 
 export const encodeLocaleVariantsSummaryJson =
@@ -117,21 +120,19 @@ export const encodeLocaleVariantsSummaryJson =
 export const decodeLocaleVariantsSummaryJson =
   localeVariantsSummaryCodec.decode;
 
-const decodeStoredLocaleVariantsSummarySync = Schema.decodeUnknownSync(
-  Schema.Array(CampaignLocaleVariantSummary)
-);
+export const decodeStoredLocaleVariantsSummarySync =
+  localeVariantsSummaryCodec.decodeSync;
 
-const localeVariantContentCodec = makeJsonbCodec(
-  Schema.Array(CampaignLocaleVariantContent)
+const localeVariantContentCodec = makeKnownLocaleJsonbArrayCodec(
+  CampaignLocaleVariantContent
 );
 
 export const encodeLocaleVariantContentJson = localeVariantContentCodec.encode;
 
 export const decodeLocaleVariantContentJson = localeVariantContentCodec.decode;
 
-const decodeStoredLocaleVariantContentSync = Schema.decodeUnknownSync(
-  Schema.Array(CampaignLocaleVariantContent)
-);
+export const decodeStoredLocaleVariantContentSync =
+  localeVariantContentCodec.decodeSync;
 
 export const decodeAbVariantId = Schema.decodeUnknownSync(
   Schema.NullOr(AbVariantIdSchema)

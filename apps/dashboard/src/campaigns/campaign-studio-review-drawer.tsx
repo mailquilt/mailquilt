@@ -709,6 +709,10 @@ const LocalePreflightBreakdownSection = ({
 
   const breakdown = preflightData?.localeBreakdown ?? [];
 
+  const serverChecksByLocale = new Map(
+    (preflightData?.localeChecks ?? []).map((entry) => [entry.locale, entry])
+  );
+
   const readinessRows = [
     {
       html: campaign.html,
@@ -807,23 +811,40 @@ const LocalePreflightBreakdownSection = ({
         </p>
         <ul className="flex flex-col gap-1.5 text-xs">
           {readinessRows.map((row) => {
-            const estimate = estimateForOrganization({
-              html: row.html,
-              organization,
-              preheader: row.preheader,
-              publicPagesOrigin,
-              targetKind: "campaign",
-              trackClicks: campaign.trackClicks,
-              trackOpens: campaign.trackOpens,
-            });
+            const serverCheck = serverChecksByLocale.get(row.locale);
 
-            const missingSubject = row.subject.trim() === "";
+            const fallbackEstimate =
+              serverCheck === undefined
+                ? estimateForOrganization({
+                    html: row.html,
+                    locale: row.locale,
+                    organization,
+                    preheader: row.preheader,
+                    publicPagesOrigin,
+                    targetKind: "campaign",
+                    trackClicks: campaign.trackClicks,
+                    trackOpens: campaign.trackOpens,
+                  })
+                : undefined;
+
+            const clipStatus =
+              serverCheck?.clipStatus ?? fallbackEstimate?.status ?? "ok";
+
+            const totalBytes =
+              serverCheck?.estimatedDeliveredBytes ??
+              fallbackEstimate?.totalBytes ??
+              0;
+
+            const missingSubject =
+              serverCheck === undefined
+                ? row.subject.trim() === ""
+                : !serverCheck.hasSubject;
 
             let tone: "danger" | "ok" | "warn" = "ok";
 
-            if (missingSubject || estimate.status === "clipping") {
+            if (missingSubject || clipStatus === "clipping") {
               tone = "danger";
-            } else if (estimate.status === "warning") {
+            } else if (clipStatus === "warning") {
               tone = "warn";
             }
 
@@ -840,7 +861,7 @@ const LocalePreflightBreakdownSection = ({
                 <span className="shrink-0 text-kumo-subtle tabular-nums">
                   {missingSubject
                     ? "Missing subject"
-                    : `~${formatClipKiB(estimate.totalBytes)}`}
+                    : `~${formatClipKiB(totalBytes)}`}
                 </span>
               </li>
             );

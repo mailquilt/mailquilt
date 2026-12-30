@@ -1,7 +1,14 @@
 import {
   createEmail,
+  isRtlLanguage,
   loadBlocksDocument,
+  resolveDocumentLocale,
   richTextToPlainText,
+} from "@mailquilt/core";
+import type {
+  Block,
+  BlockTranslationOverride,
+  TranslationVariant,
 } from "@mailquilt/core";
 import type { BlocksDocument } from "@mailquilt/editor";
 import {
@@ -981,6 +988,180 @@ export const removeCampaignLocaleVariant = (
   ),
 });
 
+const extractBlockTranslationOverride = (block: Block) => {
+  switch (block.type) {
+    case "text":
+    case "heading": {
+      return {
+        content: structuredClone(block.props.content),
+      } satisfies BlockTranslationOverride;
+    }
+
+    case "button": {
+      const override: BlockTranslationOverride = {
+        label: block.props.label,
+      };
+
+      if (block.props.href !== undefined) {
+        override.href = block.props.href;
+      }
+
+      return override;
+    }
+
+    case "image": {
+      if (block.props.decorative === true) {
+        return;
+      }
+
+      const override: BlockTranslationOverride = {};
+
+      if (block.props.alt !== undefined) {
+        override.alt = block.props.alt;
+      }
+
+      if (block.props.href !== undefined) {
+        override.href = block.props.href;
+      }
+
+      return Object.keys(override).length > 0 ? override : undefined;
+    }
+
+    case "video": {
+      const override: BlockTranslationOverride = {};
+
+      if (block.props.alt !== undefined) {
+        override.alt = block.props.alt;
+      }
+
+      if (block.props.label !== undefined) {
+        override.label = block.props.label;
+      }
+
+      return Object.keys(override).length > 0 ? override : undefined;
+    }
+
+    case "table": {
+      return {
+        rows: structuredClone(block.props.rows),
+      } satisfies BlockTranslationOverride;
+    }
+
+    default: {
+      break;
+    }
+  }
+};
+
+const extractPreviousDocumentVariant = (
+  document: BlocksDocument,
+  previousDefault: RecipientLocale
+) => {
+  const previousBlocks: Record<string, BlockTranslationOverride> = {};
+
+  for (const row of document.rows) {
+    for (const column of row.columns) {
+      for (const block of column.blocks) {
+        const override = extractBlockTranslationOverride(block);
+
+        if (override !== undefined) {
+          previousBlocks[block.id] = override;
+        }
+      }
+    }
+  }
+
+  const previousVariant: TranslationVariant = {
+    direction:
+      document.settings.direction ??
+      (isRtlLanguage(previousDefault) ? "rtl" : "ltr"),
+  };
+
+  if (Object.keys(previousBlocks).length > 0) {
+    previousVariant.blocks = previousBlocks;
+  }
+
+  if (document.settings.plainText !== undefined) {
+    previousVariant.plainText = document.settings.plainText;
+  }
+
+  if (document.settings.preheader !== undefined) {
+    previousVariant.preheader = document.settings.preheader;
+  }
+
+  return previousVariant;
+};
+
+const resolveRebasedDirection = (
+  document: BlocksDocument,
+  nextDefault: RecipientLocale,
+  targetDirection: TranslationVariant["direction"]
+) => {
+  if (targetDirection !== undefined) {
+    return targetDirection;
+  }
+
+  if (isRtlLanguage(nextDefault)) {
+    return "rtl";
+  }
+
+  if (document.settings.direction === "rtl") {
+    return "ltr";
+  }
+
+  return document.settings.direction;
+};
+
+const rebaseVisualDocumentDefaultLocale = (
+  document: BlocksDocument,
+  previousDefault: RecipientLocale,
+  nextDefault: RecipientLocale
+) => {
+  const previousVariant = extractPreviousDocumentVariant(
+    document,
+    previousDefault
+  );
+
+  const nextTargetTranslation = document.translations?.[nextDefault];
+  const rebased = structuredClone(resolveDocumentLocale(document, nextDefault));
+  rebased.settings.language = nextDefault;
+
+  const nextDirection = resolveRebasedDirection(
+    document,
+    nextDefault,
+    nextTargetTranslation?.direction
+  );
+
+  if (nextDirection === undefined) {
+    delete rebased.settings.direction;
+  } else {
+    rebased.settings.direction = nextDirection;
+  }
+
+  if (nextTargetTranslation?.preheader === undefined) {
+    delete rebased.settings.preheader;
+  }
+
+  if (nextTargetTranslation?.plainText === undefined) {
+    delete rebased.settings.plainText;
+  }
+
+  const nextTranslations: Record<string, TranslationVariant> = {};
+
+  if (document.translations !== undefined) {
+    for (const [localeKey, variant] of Object.entries(document.translations)) {
+      if (localeKey !== nextDefault) {
+        nextTranslations[localeKey] = structuredClone(variant);
+      }
+    }
+  }
+
+  nextTranslations[previousDefault] = previousVariant;
+  rebased.translations = nextTranslations;
+
+  return rebased;
+};
+
 /** Promotes a configured locale variant to become the campaign default locale. */
 export const setCampaignDefaultLocale = (
   draft: CampaignStudioDraft,
@@ -1009,9 +1190,19 @@ export const setCampaignDefaultLocale = (
     subject: draft.subject,
   };
 
+  const nextDocument =
+    draft.format === "visual"
+      ? rebaseVisualDocumentDefaultLocale(
+          draft.document,
+          draft.defaultLocale,
+          nextDefault
+        )
+      : draft.document;
+
   return {
     ...draft,
     defaultLocale: nextDefault,
+    document: nextDocument,
     html: target.html === "" ? draft.html : target.html,
     localeVariants: [
       previousAsVariant,

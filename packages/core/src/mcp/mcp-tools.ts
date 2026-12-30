@@ -1384,12 +1384,35 @@ const formatRecentRun = (run: {
   wakeAt: run.wakeAt === null ? null : DateTime.formatIso(run.wakeAt),
 });
 
+interface MutableCampaignUpdateCandidate {
+  abTest: AllCampaignDraftFields["abTest"];
+  defaultLocale?: AllCampaignDraftFields["defaultLocale"];
+  document: AllCampaignDraftFields["document"];
+  excludedListIds: AllCampaignDraftFields["excludedListIds"];
+  excludedSegmentIds: AllCampaignDraftFields["excludedSegmentIds"];
+  format: AllCampaignDraftFields["format"];
+  from: AllCampaignDraftFields["from"];
+  html: AllCampaignDraftFields["html"];
+  listIds: AllCampaignDraftFields["listIds"];
+  localeVariants?: AllCampaignDraftFields["localeVariants"];
+  markdown: AllCampaignDraftFields["markdown"];
+  preheader: AllCampaignDraftFields["preheader"];
+  providerConnectionId: AllCampaignDraftFields["providerConnectionId"];
+  replyTo?: AllCampaignDraftFields["replyTo"];
+  sampleFirst: AllCampaignDraftFields["sampleFirst"];
+  segmentIds: AllCampaignDraftFields["segmentIds"];
+  subject: AllCampaignDraftFields["subject"];
+  trackClicks: AllCampaignDraftFields["trackClicks"];
+  trackOpens: AllCampaignDraftFields["trackOpens"];
+  utmConfig: AllCampaignDraftFields["utmConfig"];
+  warmupRamp: AllCampaignDraftFields["warmupRamp"];
+}
+
 const buildCampaignUpdateCandidate = (
   candidateFields: AllCampaignDraftFields
 ) => {
-  const base = {
+  const candidate: MutableCampaignUpdateCandidate = {
     abTest: candidateFields.abTest,
-    defaultLocale: candidateFields.defaultLocale,
     document: candidateFields.document,
     excludedListIds: candidateFields.excludedListIds,
     excludedSegmentIds: candidateFields.excludedSegmentIds,
@@ -1409,14 +1432,19 @@ const buildCampaignUpdateCandidate = (
     warmupRamp: candidateFields.warmupRamp,
   };
 
-  if (candidateFields.replyTo === undefined) {
-    return base;
+  if (candidateFields.defaultLocale !== undefined) {
+    candidate.defaultLocale = candidateFields.defaultLocale;
   }
 
-  return {
-    ...base,
-    replyTo: candidateFields.replyTo,
-  };
+  if (candidateFields.localeVariants !== undefined) {
+    candidate.localeVariants = candidateFields.localeVariants;
+  }
+
+  if (candidateFields.replyTo !== undefined) {
+    candidate.replyTo = candidateFields.replyTo;
+  }
+
+  return candidate;
 };
 
 type AllTemplateUpdateFields = {

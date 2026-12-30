@@ -640,7 +640,39 @@ const encodeOneTemplateLocaleVariant = async ({
   };
 };
 
+const exportBaseVisualTemplateBody = async ({
+  activeLocale,
+  defaultLocale,
+  documentValue,
+  editorElement,
+}: {
+  readonly activeLocale: RecipientLocale;
+  readonly defaultLocale: RecipientLocale;
+  readonly documentValue: BlocksDocument;
+  readonly editorElement: MailquiltEditor;
+}) => {
+  if (activeLocale !== defaultLocale || Boolean(editorElement.getLocale?.())) {
+    const { renderEmail, renderText } = await import("@mailquilt/renderer");
+
+    const renderedHtml = await renderEmail(documentValue, {
+      mergeTagSyntax: "liquid",
+    });
+
+    const exportedText = renderText(documentValue, {
+      mergeTagSyntax: "liquid",
+    });
+
+    return { exportedText, renderedHtml };
+  }
+
+  const exportedText = editorElement.exportText();
+  const renderedHtml = await editorElement.exportHtml();
+
+  return { exportedText, renderedHtml };
+};
+
 const buildTemplatePayload = async ({
+  activeLocale,
   brandKit,
   defaultLocale,
   documentValue,
@@ -655,6 +687,7 @@ const buildTemplatePayload = async ({
   requiredVariables,
   subject,
 }: {
+  readonly activeLocale: RecipientLocale;
   readonly brandKit: Organization["brandKit"];
   readonly defaultLocale: RecipientLocale;
   readonly documentValue: BlocksDocument;
@@ -752,8 +785,12 @@ const buildTemplatePayload = async ({
       } satisfies BuildPayloadResult;
     }
 
-    const exportedText = editorElement.exportText();
-    const renderedHtml = await editorElement.exportHtml();
+    const { exportedText, renderedHtml } = await exportBaseVisualTemplateBody({
+      activeLocale,
+      defaultLocale,
+      documentValue,
+      editorElement,
+    });
 
     if (renderedHtml.trim() === "") {
       return {
@@ -2278,8 +2315,25 @@ const StudioTopBar = ({
   </div>
 );
 
-const exportVisualSnapshot = async (node: MailquiltEditor) => {
+const exportVisualSnapshot = async (
+  node: MailquiltEditor,
+  documentValue: BlocksDocument
+) => {
   try {
+    if (node.getLocale?.()) {
+      const { renderEmail, renderText } = await import("@mailquilt/renderer");
+
+      const html = await renderEmail(documentValue, {
+        mergeTagSyntax: "liquid",
+      });
+
+      const text = renderText(documentValue, {
+        mergeTagSyntax: "liquid",
+      });
+
+      return { html, text };
+    }
+
     const text = node.exportText();
     const html = await node.exportHtml();
 
@@ -2352,6 +2406,11 @@ const useTemplateBudgetBytes = ({
   const measureSeqRef = useRef(0);
   const mountedRef = useRef(true);
   const previousFormatRef = useRef(format);
+  const documentValueRef = useRef(documentValue);
+
+  useEffect(() => {
+    documentValueRef.current = documentValue;
+  }, [documentValue]);
 
   const cancelPendingMeasure = useCallback(() => {
     measureSeqRef.current += 1;
@@ -2396,7 +2455,10 @@ const useTemplateBudgetBytes = ({
         return;
       }
 
-      const snapshot = await exportVisualSnapshot(node);
+      const snapshot = await exportVisualSnapshot(
+        node,
+        documentValueRef.current
+      );
 
       if (
         snapshot !== null &&
@@ -3678,6 +3740,7 @@ const TemplateStudio = ({
       const submittedDraft = synced.draft;
 
       const built = await buildTemplatePayload({
+        activeLocale: effectiveActiveLocale,
         brandKit: organization.brandKit,
         defaultLocale,
         documentValue,
@@ -3772,6 +3835,7 @@ const TemplateStudio = ({
       const submittedDraft = synced.draft;
 
       const built = await buildTemplatePayload({
+        activeLocale: effectiveActiveLocale,
         brandKit: organization.brandKit,
         defaultLocale,
         documentValue,

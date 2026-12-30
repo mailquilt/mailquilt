@@ -242,6 +242,7 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
 const ORG_ID = "org_01h455vb4pex5vsknk084sn02q";
 const LIST_ID = "lst_01h455vb4pex5vsknk084sn02q";
 const CAMPAIGN_ID = "cmp_01h455vb4pex5vsknk084sn02q";
+const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
 const AUTOMATION_ID = "aut_01h455vb4pex5vsknk084sn02q";
 
 const makeVisualBody = (fillChar: string) => ({
@@ -347,15 +348,39 @@ describe("ApiBodySizeMiddleware contract parity", () => {
             200
           );
 
-          const overCampaignCap = JSON.stringify({
-            padding: "x".repeat(4 * 1024 * 1024 + 1024),
+          const overMultilingualCap = JSON.stringify({
+            padding: "x".repeat(8 * 1024 * 1024 + 1024),
           });
 
           assert.strictEqual(
             (yield* send(
               "POST",
               `/api/organizations/${ORG_ID}/campaigns`,
-              overCampaignCap
+              overMultilingualCap
+            )).status,
+            413
+          );
+          assert.strictEqual(
+            (yield* send(
+              "PUT",
+              `/api/organizations/${ORG_ID}/campaigns/${CAMPAIGN_ID}`,
+              overMultilingualCap
+            )).status,
+            413
+          );
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/templates`,
+              overMultilingualCap
+            )).status,
+            413
+          );
+          assert.strictEqual(
+            (yield* send(
+              "PUT",
+              `/api/organizations/${ORG_ID}/templates/${TEMPLATE_ID}`,
+              overMultilingualCap
             )).status,
             413
           );
@@ -468,6 +493,30 @@ describe("ApiBodySizeMiddleware contract parity", () => {
             (yield* send(
               "POST",
               `/api/organizations/${ORG_ID}/templates`,
+              overOneMib
+            )).status,
+            200
+          );
+          assert.strictEqual(
+            (yield* send(
+              "PUT",
+              `/api/organizations/${ORG_ID}/templates/${TEMPLATE_ID}`,
+              overOneMib
+            )).status,
+            200
+          );
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/templates/import`,
+              overOneMib
+            )).status,
+            413
+          );
+          assert.strictEqual(
+            (yield* send(
+              "POST",
+              `/api/organizations/${ORG_ID}/blocks`,
               overOneMib
             )).status,
             413

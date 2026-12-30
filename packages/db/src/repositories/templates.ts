@@ -22,6 +22,7 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { makeKnownLocaleJsonbArrayCodec } from "../helpers/jsonb-codec.ts";
 import { escapeLikePattern } from "../helpers/like-pattern.ts";
 import {
   newestFirstPage,
@@ -35,9 +36,15 @@ const decodeVersion = Schema.decodeUnknownEffect(TemplateVersion);
 const decodeVersionPage = Schema.decodeUnknownEffect(TemplateVersionPage);
 const decodeRequiredVariables = Schema.decodeUnknownEffect(TemplateVariables);
 
-const decodeStoredLocaleVariantsSync = Schema.decodeUnknownSync(
-  Schema.Array(TemplateLocaleVariant)
+const templateLocaleVariantsCodec = makeKnownLocaleJsonbArrayCodec(
+  TemplateLocaleVariant
 );
+
+export const encodeTemplateLocaleVariantsJson =
+  templateLocaleVariantsCodec.encode;
+
+export const decodeStoredTemplateLocaleVariantsSync =
+  templateLocaleVariantsCodec.decodeSync;
 
 const searchPredicate = (search: string | undefined) => {
   if (search === undefined) {
@@ -201,7 +208,7 @@ const toTemplate = (row: TemplateRow) => ({
   localeVariants:
     row.localeVariantsJson === null || row.localeVariantsJson === undefined
       ? []
-      : decodeStoredLocaleVariantsSync(row.localeVariantsJson),
+      : decodeStoredTemplateLocaleVariantsSync(row.localeVariantsJson),
   markdown: row.markdown,
   mjml: row.mjml,
   requiredVariables: row.requiredVariables,
@@ -228,7 +235,7 @@ const toVersion = (row: VersionRow) => ({
   localeVariants:
     row.localeVariantsJson === null || row.localeVariantsJson === undefined
       ? []
-      : decodeStoredLocaleVariantsSync(row.localeVariantsJson),
+      : decodeStoredTemplateLocaleVariantsSync(row.localeVariantsJson),
   markdown: row.markdown,
   mjml: row.mjml,
   text: row.text,

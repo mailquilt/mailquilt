@@ -3383,6 +3383,7 @@ export const CampaignStudio = ({
   const visualHtmlRef = useRef<string>(visualHtml);
   const visualHtmlBRef = useRef<string>(visualHtmlB);
   const activeAbVariantRef = useRef<"A" | "B">(activeAbVariant);
+  const activeLocaleRef = useRef<RecipientLocale>(activeLocale);
   const createdNeedsUrlSyncRef = useRef<boolean>(false);
   const mountedRef = useRef<boolean>(true);
   const exportSeqRef = useRef(0);
@@ -3405,6 +3406,11 @@ export const CampaignStudio = ({
   if (shouldResetActiveAbVariant(draft, activeAbVariant)) {
     setActiveAbVariant("A");
   }
+
+  const selectActiveLocale = useCallback((next: RecipientLocale) => {
+    activeLocaleRef.current = next;
+    setActiveLocale(next);
+  }, []);
 
   const updateDraft = useCallback(
     (updater: (current: CampaignStudioDraft) => CampaignStudioDraft) => {
@@ -3458,6 +3464,14 @@ export const CampaignStudio = ({
   useLayoutEffect(() => {
     activeAbVariantRef.current = effectiveActiveAbVariant;
   }, [effectiveActiveAbVariant]);
+
+  useLayoutEffect(() => {
+    const validLocale =
+      activeLocale === draft.defaultLocale ||
+      draft.localeVariants.some((variant) => variant.locale === activeLocale);
+
+    activeLocaleRef.current = validLocale ? activeLocale : draft.defaultLocale;
+  }, [activeLocale, draft.defaultLocale, draft.localeVariants]);
 
   useLayoutEffect(() => {
     savedCampaignRef.current = savedCampaign;
@@ -3565,6 +3579,41 @@ export const CampaignStudio = ({
     ]
   );
 
+  const renderBaseVisualFallback = useCallback(
+    async (
+      targetDoc: CampaignStudioDraft["document"],
+      seq: number,
+      targetVariant: "A" | "B"
+    ) => {
+      try {
+        const renderedBase = await renderInactiveVisualHtml(targetDoc);
+
+        if (renderedBase.trim() !== "") {
+          if (
+            seq === exportSeqRef.current &&
+            resolveEffectiveAbVariant(
+              draftRef.current,
+              activeAbVariantRef.current
+            ) === targetVariant &&
+            draftRef.current.document === targetDoc
+          ) {
+            setVisualHtml(renderedBase);
+            visualHtmlRef.current = renderedBase;
+          }
+
+          return renderedBase;
+        }
+      } catch {
+        // WARNING: fallback to cached base visualHtml if renderer is unavailable.
+      }
+
+      return visualHtmlRef.current.trim() === ""
+        ? "<p></p>"
+        : visualHtmlRef.current;
+    },
+    []
+  );
+
   const exportCurrentVisualHtml = useCallback(async () => {
     const targetVariant = resolveEffectiveAbVariant(
       draftRef.current,
@@ -3583,20 +3632,39 @@ export const CampaignStudio = ({
       return currentRef.current;
     }
 
-    if (editorRef.current !== null) {
-      const seq = exportSeqRef.current + 1;
-      exportSeqRef.current = seq;
+    const seq = exportSeqRef.current + 1;
+    exportSeqRef.current = seq;
 
+    const isNonDefaultLocale =
+      !isEditingB &&
+      (activeLocaleRef.current !== draftRef.current.defaultLocale ||
+        Boolean(editorRef.current?.getLocale?.()));
+
+    if (isNonDefaultLocale) {
+      return await renderBaseVisualFallback(
+        draftRef.current.document,
+        seq,
+        targetVariant
+      );
+    }
+
+    if (editorRef.current !== null) {
       try {
         const exported = await editorRef.current.exportHtml();
 
         if (exported.trim() !== "") {
+          const stillDefaultLocale =
+            isEditingB ||
+            (activeLocaleRef.current === draftRef.current.defaultLocale &&
+              !editorRef.current.getLocale?.());
+
           if (
             seq === exportSeqRef.current &&
             resolveEffectiveAbVariant(
               draftRef.current,
               activeAbVariantRef.current
-            ) === targetVariant
+            ) === targetVariant &&
+            stillDefaultLocale
           ) {
             if (isEditingB) {
               setVisualHtmlB(exported);
@@ -3614,12 +3682,8 @@ export const CampaignStudio = ({
       }
     }
 
-    if (currentRef.current.trim() !== "") {
-      return currentRef.current;
-    }
-
-    return "<p></p>";
-  }, []);
+    return currentRef.current.trim() === "" ? "<p></p>" : currentRef.current;
+  }, [renderBaseVisualFallback]);
 
   const handlePersistError = useCallback(
     (failure: Error) => {
@@ -3690,15 +3754,45 @@ export const CampaignStudio = ({
       activeAbVariantRef.current
     );
 
-    const exportedActiveHtml = await exportCurrentVisualHtml();
+    const isEditingB = exportedVariant === "B";
+
+    const isNonDefaultLocale =
+      !isEditingB &&
+      snapshotDraft.format === "visual" &&
+      (activeLocaleRef.current !== snapshotDraft.defaultLocale ||
+        Boolean(editorRef.current?.getLocale?.()));
+
+    let exportedActiveHtml: string;
+
+    if (isNonDefaultLocale) {
+      try {
+        exportedActiveHtml = await renderInactiveVisualHtml(
+          snapshotDraft.document
+        );
+
+        if (
+          mountedRef.current &&
+          exportedActiveHtml.trim() !== "" &&
+          draftRef.current.document === snapshotDraft.document
+        ) {
+          setVisualHtml(exportedActiveHtml);
+          visualHtmlRef.current = exportedActiveHtml;
+        }
+      } catch {
+        exportedActiveHtml =
+          visualHtmlRef.current.trim() === ""
+            ? "<p></p>"
+            : visualHtmlRef.current;
+      }
+    } else {
+      exportedActiveHtml = await exportCurrentVisualHtml();
+    }
 
     await inactiveRenderRef.current;
 
     if (!mountedRef.current) {
       return null;
     }
-
-    const isEditingB = exportedVariant === "B";
 
     const initialRenderedHtmlA = isEditingB
       ? visualHtmlRef.current
@@ -4811,9 +4905,9 @@ export const CampaignStudio = ({
         hasVariants={draft.localeVariants.length > 0}
         onAddLocale={(locale) => {
           updateDraft((current) => addCampaignLocaleVariant(current, locale));
-          setActiveLocale(locale);
+          selectActiveLocale(locale);
         }}
-        onSelectLocale={setActiveLocale}
+        onSelectLocale={selectActiveLocale}
       />
 
       <LockedRegionsBanner
@@ -4902,7 +4996,7 @@ export const CampaignStudio = ({
           void handleKeepMyDraft();
         }}
         onLocaleChange={(next) =>
-          setActiveLocale(
+          selectActiveLocale(
             resolveStudioNextLocale(next, draftRef.current.defaultLocale)
           )
         }
@@ -4952,7 +5046,7 @@ export const CampaignStudio = ({
           visualHtmlBRef.current = html;
           setVisualHtmlB(html);
         }}
-        onSelectLocale={setActiveLocale}
+        onSelectLocale={selectActiveLocale}
         organization={organization}
         pendingFormatSwitch={pendingFormatSwitch}
         publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
