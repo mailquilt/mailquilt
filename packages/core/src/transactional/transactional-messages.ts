@@ -437,6 +437,12 @@ const VOLUME_SOFT_BUFFER_FAILURE = new SendFailed({
   reason: "failed",
 });
 
+const ORG_HARD_QUOTA_FAILURE = new SendFailed({
+  detail:
+    "This organization's monthly hard send cap was reached. Ask the billing account owner to adjust the cap in Billing, or wait for the next billing period.",
+  reason: "failed",
+});
+
 const BILLING_READ_ONLY_FAILURE = new SendFailed({
   detail:
     "This billing account is read-only. Update billing to resume sending.",
@@ -593,10 +599,14 @@ const ensureSoftBufferOrFail = (
 ) =>
   requireSoftBufferVolumeAvailable.pipe(
     Effect.as(true),
-    Effect.catchTag("PlanVolumeLimitReached", () =>
+    Effect.catchTag("PlanVolumeLimitReached", (failure) =>
       claimAndFail(
         messageId,
-        VOLUME_SOFT_BUFFER_FAILURE,
+        failure.scope === "organization" &&
+          failure.limit !== null &&
+          failure.limit === failure.allowance
+          ? ORG_HARD_QUOTA_FAILURE
+          : VOLUME_SOFT_BUFFER_FAILURE,
         expectedScheduledFor
       ).pipe(Effect.as(false))
     )

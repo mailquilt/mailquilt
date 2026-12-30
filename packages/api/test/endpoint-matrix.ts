@@ -2752,6 +2752,13 @@ export const ENDPOINT_MATRIX = {
     call: (client, { organizationId }) =>
       client.billing.get({ params: { organizationId } }),
   },
+  "GET /api/organizations/:organizationId/billing/organizations-health": {
+    access: "session-only",
+    billingAccountOwnerOnly: true,
+    role: "owner",
+    call: (client, { organizationId }) =>
+      client.billing.organizationsHealth({ params: { organizationId } }),
+  },
   "POST /api/organizations/:organizationId/billing/checkout": {
     access: "session-only",
     billingAccountOwnerOnly: true,
@@ -2801,6 +2808,20 @@ export const ENDPOINT_MATRIX = {
         },
       }),
   },
+  "PUT /api/organizations/:organizationId/billing/organizations/:targetOrganizationId/quota":
+    {
+      access: "session-only",
+      billingAccountOwnerOnly: true,
+      role: "owner",
+      call: (client, { organizationId }) =>
+        client.billing.setOrganizationQuota({
+          params: { organizationId, targetOrganizationId: organizationId },
+          payload: {
+            monthlyHardSendQuota: 50_000,
+            monthlySoftSendQuota: 40_000,
+          },
+        }),
+    },
   "PUT /api/instance/billing-accounts/:billingAccountId/beta": {
     access: "session-only",
     call: (client) =>
@@ -2879,8 +2900,13 @@ export const billingMutationEndpointsInContract = () => {
   HttpApi.reflect(MailquiltApi, {
     onEndpoint: ({ endpoint }) => {
       if (
-        endpoint.method !== "GET" &&
-        endpoint.path.startsWith("/api/organizations/:organizationId/billing")
+        endpoint.path.startsWith(
+          "/api/organizations/:organizationId/billing"
+        ) &&
+        !(
+          endpoint.method === "GET" &&
+          endpoint.path === "/api/organizations/:organizationId/billing"
+        )
       ) {
         endpoints.push(`${endpoint.method} ${endpoint.path}`);
       }

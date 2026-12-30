@@ -425,6 +425,7 @@ export const makeBillingSharedQueries = (db: EffectPgDatabase) => {
       .select({
         alert80SentAt: billingUsagePeriods.alert80SentAt,
         alert100SentAt: billingUsagePeriods.alert100SentAt,
+        orgSoftQuotaAlertSentAt: billingUsagePeriods.orgSoftQuotaAlertSentAt,
         sentCount: billingUsagePeriods.sentCount,
       })
       .from(billingUsagePeriods)

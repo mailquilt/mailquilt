@@ -1,0 +1,180 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c715f47c-f94b-4282-b269-2c480338974d",
+  "prevIds": ["24dc9ffc-6bcd-4dc2-9c84-9b2696fbc2a0"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billing_usage_periods",
+        "org_soft_quota_alert_sent_at"
+      ],
+      "writes": [
+        "s|col|public.billing_usage_periods.org_soft_quota_alert_sent_at",
+        "n|col|public.billing_usage_periods.org_soft_quota_alert_sent_at",
+        "e|col|public.billing_usage_periods.org_soft_quota_alert_sent_at"
+      ],
+      "reads": ["n|tbl|public.billing_usage_periods", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "monthly_soft_send_quota"
+      ],
+      "writes": [
+        "s|col|public.organizations.monthly_soft_send_quota",
+        "n|col|public.organizations.monthly_soft_send_quota",
+        "e|col|public.organizations.monthly_soft_send_quota"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "monthly_hard_send_quota"
+      ],
+      "writes": [
+        "s|col|public.organizations.monthly_hard_send_quota",
+        "n|col|public.organizations.monthly_hard_send_quota",
+        "e|col|public.organizations.monthly_hard_send_quota"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_monthly_soft_send_quota_check",
+        "n|ck|public.organizations.organizations_monthly_soft_send_quota_check",
+        "e|ck|public.organizations.organizations_monthly_soft_send_quota_check",
+        "n|con|public.organizations.organizations_monthly_soft_send_quota_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.monthly_soft_send_quota"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_monthly_hard_send_quota_check",
+        "n|ck|public.organizations.organizations_monthly_hard_send_quota_check",
+        "e|ck|public.organizations.organizations_monthly_hard_send_quota_check",
+        "n|con|public.organizations.organizations_monthly_hard_send_quota_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.monthly_hard_send_quota"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_monthly_send_quota_order_check",
+        "n|ck|public.organizations.organizations_monthly_send_quota_order_check",
+        "e|ck|public.organizations.organizations_monthly_send_quota_order_check",
+        "n|con|public.organizations.organizations_monthly_send_quota_order_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.monthly_soft_send_quota",
+        "n|col|public.organizations.monthly_hard_send_quota"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_usage_periods",
+        "name": "org_soft_quota_alert_sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "monthly_soft_send_quota",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "monthly_hard_send_quota",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_monthly_soft_send_quota_check",
+        "value": "\"monthly_soft_send_quota\" is null or \"monthly_soft_send_quota\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_monthly_hard_send_quota_check",
+        "value": "\"monthly_hard_send_quota\" is null or \"monthly_hard_send_quota\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_monthly_send_quota_order_check",
+        "value": "\"monthly_soft_send_quota\" is null or \"monthly_hard_send_quota\" is null or \"monthly_soft_send_quota\" <= \"monthly_hard_send_quota\"",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

@@ -101,6 +101,42 @@ const MAX_EXTRA_VOLUME_BLOCKS = 100;
 
 const MAX_BETA_MONTHLY_LIMIT = 1_000_000_000;
 
+/** Maximum allowed per-Organization monthly soft or hard send quota. */
+export const MAX_ORGANIZATION_SEND_QUOTA = 1_000_000_000;
+
+/** Valid per-Organization monthly soft alert threshold or hard send cap. */
+export const OrganizationMonthlySendQuota = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1, {
+    message: "Monthly send quota must be at least 1.",
+  }),
+  Schema.isLessThanOrEqualTo(MAX_ORGANIZATION_SEND_QUOTA, {
+    message: `Monthly send quota must be at most ${MAX_ORGANIZATION_SEND_QUOTA.toLocaleString("en-US")}.`,
+  })
+);
+
+/** Request payload for updating an Organization's optional per-Organization monthly soft/hard send quotas. */
+export const SetOrganizationSendQuotaInput = Schema.Struct({
+  monthlyHardSendQuota: Schema.NullOr(OrganizationMonthlySendQuota),
+  monthlySoftSendQuota: Schema.NullOr(OrganizationMonthlySendQuota),
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      input.monthlySoftSendQuota === null ||
+      input.monthlyHardSendQuota === null ||
+      input.monthlySoftSendQuota <= input.monthlyHardSendQuota,
+    {
+      message:
+        "Soft alert threshold must be less than or equal to the hard send cap.",
+    }
+  )
+);
+
+/** Whether an Organization's current-period sent count has reached its optional monthly soft alert threshold. */
+export const hasReachedSoftSendQuota = (
+  sentCount: number,
+  monthlySoftSendQuota: number | null
+) => monthlySoftSendQuota !== null && sentCount >= monthlySoftSendQuota;
+
 /** Valid count of extra Organizations above a Plan's included Organization count. */
 export const ExtraOrganizations = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0, {

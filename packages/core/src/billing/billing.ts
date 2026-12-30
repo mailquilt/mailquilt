@@ -1,6 +1,7 @@
 import type {
   BillingAccount,
   BillingAccountId,
+  BillingAccountOrganizationsHealth,
   BillingInterval,
   BillingStatus,
   InstanceBillingAccount,
@@ -8,6 +9,7 @@ import type {
   Organization,
   OrganizationBillingUsage,
   OrganizationId,
+  OrganizationSendQuota,
   Plan,
   PlanVolumeLimitReached,
   PlanVolumeLimitScope,
@@ -45,6 +47,7 @@ import {
   sendBillingPaymentFailedEmail,
   sendBillingReadOnlyReminderEmail,
   sendBillingUsageAlertEmail,
+  sendOrganizationSoftQuotaAlertEmail,
   SystemMailer,
 } from "../instance/system-mailer.ts";
 import { SignupPageCache } from "../lists/signup-page-cache.ts";
@@ -91,17 +94,27 @@ export interface BillingAccountRecord {
 /** Send-volume gate mode: `campaign` enforces 100%, `soft_buffer` enforces 110%. */
 export type SendVolumeGateMode = "campaign" | "soft_buffer";
 
-/** Owner alert atomically claimed when a Billing Account or Agency Organization crosses 80% or 100%. */
+/** Owner alert atomically claimed when an Organization crosses its monthly soft send threshold. */
+export interface OrganizationSoftQuotaAlert {
+  readonly hardSendQuota: number | null;
+  readonly organizationName: string;
+  readonly ownerEmails: readonly string[];
+  readonly sentCount: number;
+  readonly softSendQuota: number;
+}
+
+/** Owner alert atomically claimed when a Billing Account or Organization crosses 80%, 100%, or its monthly soft send threshold. */
 export interface BillingUsageAlert {
   readonly allowance: number;
   readonly organizationName: string | null;
+  readonly orgSoftQuotaAlert?: OrganizationSoftQuotaAlert | null | undefined;
   readonly ownerEmails: readonly string[];
   readonly plan: Plan;
   readonly scope: PlanVolumeLimitScope;
   readonly sentCount: number;
   readonly softBufferLimit: number;
   readonly status: BillingStatus;
-  readonly threshold: UsageAlertThreshold;
+  readonly threshold: UsageAlertThreshold | "org_soft_quota";
 }
 
 /** Owner notification triggered atomically when a billing webhook transitions state. */
@@ -204,6 +217,31 @@ export class BillingAccounts extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /**
+     * Returns the multi-Organization deliverability health and monthly quota
+     * snapshot for `CurrentOrganization`'s Billing Account when `actingUserId`
+     * is the Billing Account owner, or `None` otherwise.
+     */
+    readonly organizationsHealthForCurrentBillingAccount: (
+      now: DateTime.Utc,
+      actingUserId: UserId
+    ) => Effect.Effect<
+      Option.Option<BillingAccountOrganizationsHealth>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Updates an Organization's optional monthly soft/hard send quotas under
+     * `billingAccountId`, returning `None` if `targetOrganizationId` does not
+     * belong to that Billing Account.
+     */
+    readonly setOrganizationSendQuota: (input: {
+      readonly billingAccountId: BillingAccountId;
+      readonly monthlyHardSendQuota: number | null;
+      readonly monthlySoftSendQuota: number | null;
+      readonly now: DateTime.Utc;
+      readonly targetOrganizationId: OrganizationId;
+    }) => Effect.Effect<Option.Option<OrganizationSendQuota>>;
     /** Returns `true` iff `CurrentOrganization`'s Billing Account is in `read_only`. */
     readonly isCurrentOrganizationReadOnly: Effect.Effect<
       boolean,
@@ -598,6 +636,24 @@ export const recordHostedAcceptedSends = (count: number) =>
 
     const alert = claimedAlert.value;
 
+    if (alert.threshold === "org_soft_quota") {
+      const soft = alert.orgSoftQuotaAlert;
+
+      if (soft !== null && soft !== undefined) {
+        for (const to of soft.ownerEmails) {
+          yield* sendOrganizationSoftQuotaAlertEmail({
+            hardSendQuota: soft.hardSendQuota,
+            organizationName: soft.organizationName,
+            sentCount: soft.sentCount,
+            softSendQuota: soft.softSendQuota,
+            to,
+          }).pipe(Effect.provideService(SystemMailer, mailer.value));
+        }
+      }
+
+      return;
+    }
+
     for (const to of alert.ownerEmails) {
       yield* sendBillingUsageAlertEmail({
         allowance: alert.allowance,
@@ -610,6 +666,23 @@ export const recordHostedAcceptedSends = (count: number) =>
         threshold: alert.threshold,
         to,
       }).pipe(Effect.provideService(SystemMailer, mailer.value));
+    }
+
+    if (
+      alert.orgSoftQuotaAlert !== null &&
+      alert.orgSoftQuotaAlert !== undefined
+    ) {
+      const soft = alert.orgSoftQuotaAlert;
+
+      for (const to of soft.ownerEmails) {
+        yield* sendOrganizationSoftQuotaAlertEmail({
+          hardSendQuota: soft.hardSendQuota,
+          organizationName: soft.organizationName,
+          sentCount: soft.sentCount,
+          softSendQuota: soft.softSendQuota,
+          to,
+        }).pipe(Effect.provideService(SystemMailer, mailer.value));
+      }
     }
   });
 
@@ -656,6 +729,87 @@ export const getOrganizationBilling = Effect.gen(
     });
   }
 );
+
+/**
+ * Returns the Billing-Account-wide multi-Organization deliverability health
+ * and monthly send-quota snapshot (hosted-only, strictly Billing Account owner).
+ */
+export const getBillingAccountOrganizationsHealth = Effect.gen(
+  function* readBillingAccountOrganizationsHealth() {
+    const { hosted } = yield* DeploymentMode;
+
+    if (!hosted) {
+      return yield* new BillingNotConfigured();
+    }
+
+    const billingAccounts = yield* BillingAccounts;
+    const user = yield* CurrentUser;
+    const now = yield* DateTime.now;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
+
+    if (Option.isNone(record)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    yield* requireBillingAccountOwner(record.value);
+
+    const health =
+      yield* billingAccounts.organizationsHealthForCurrentBillingAccount(
+        now,
+        user.id
+      );
+
+    if (Option.isNone(health)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    return health.value;
+  }
+);
+
+/**
+ * Updates an Organization's optional monthly soft alert threshold and hard send
+ * cap within the caller's hosted Billing Account (Billing Account owner only).
+ */
+export const setOrganizationSendQuota = (
+  targetOrganizationId: OrganizationId,
+  input: {
+    readonly monthlyHardSendQuota: number | null;
+    readonly monthlySoftSendQuota: number | null;
+  }
+) =>
+  Effect.gen(function* updateOrgSendQuota() {
+    const { hosted } = yield* DeploymentMode;
+
+    if (!hosted) {
+      return yield* new BillingNotConfigured();
+    }
+
+    const billingAccounts = yield* BillingAccounts;
+    const user = yield* CurrentUser;
+    const now = yield* DateTime.now;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
+
+    if (Option.isNone(record)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    yield* requireBillingAccountOwner(record.value);
+
+    const updated = yield* billingAccounts.setOrganizationSendQuota({
+      billingAccountId: record.value.account.id,
+      monthlyHardSendQuota: input.monthlyHardSendQuota,
+      monthlySoftSendQuota: input.monthlySoftSendQuota,
+      now,
+      targetOrganizationId,
+    });
+
+    if (Option.isNone(updated)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    return updated.value;
+  });
 
 /** Creates a hosted Plan checkout session for `CurrentOrganization`'s Billing Account. */
 export const createBillingCheckout = (input: {

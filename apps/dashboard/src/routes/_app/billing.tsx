@@ -3,21 +3,28 @@ import { Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { formatCount } from "../../audience/format.ts";
 import { NeedsOrganization } from "../../audience/needs-organization.tsx";
+import { useOrganizationBilling } from "../../billing/billing-api.ts";
+import { planDefinition } from "../../billing/billing-plans.ts";
 import { OrganizationBillingTab } from "../../billing/organization-billing-tab.tsx";
+import { OrganizationsHealthTab } from "../../billing/organizations-health-tab.tsx";
 import { useInstanceStatus } from "../../instance/instance-api.ts";
 import { LoadFailed } from "../../layout/empty-state.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
 import { PageHeader } from "../../layout/page-header.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { TableRegion } from "../../layout/table-region.tsx";
+import { UnderlineTabs } from "../../layout/tabs.tsx";
 import { useOrganizations } from "../../organizations/organizations.tsx";
 import { droppedIfInvalid } from "../../search-in-url.ts";
 
 const CheckoutStatusSchema = Schema.Literals(["success"]);
+const BillingTabSchema = Schema.Literals(["health", "plan"]);
 
 const BillingSearch = Schema.Struct({
   checkout: Schema.optionalKey(droppedIfInvalid(CheckoutStatusSchema)),
+  tab: Schema.optionalKey(droppedIfInvalid(BillingTabSchema)),
 });
 
 const decodeBillingSearch = Schema.decodeUnknownSync(BillingSearch);
@@ -42,10 +49,7 @@ const useCheckoutConfirmState = ({
   const shouldStart =
     checkoutSucceeded && activeOrgId !== null && state?.orgId !== activeOrgId;
 
-  const shouldClear =
-    state !== null &&
-    (activeOrgId !== state.orgId ||
-      (state.phase === "settled" && !checkoutSucceeded));
+  const shouldClear = state !== null && activeOrgId !== state.orgId;
 
   if (shouldStart) {
     setState({ orgId: activeOrgId, phase: "confirming" });
@@ -77,13 +81,196 @@ const useCheckoutConfirmState = ({
     state?.orgId === activeOrgId &&
     state.phase === "confirming";
 
+  const checkoutSettled =
+    activeOrgId !== null &&
+    state?.orgId === activeOrgId &&
+    state.phase === "settled";
+
   const markConfirmed = () => {
     if (activeOrgId !== null) {
       setState({ orgId: activeOrgId, phase: "settled" });
     }
   };
 
-  return { checkoutConfirming, markConfirmed };
+  const clearSettled = () => {
+    if (state?.phase === "settled") {
+      setState(null);
+    }
+  };
+
+  return { checkoutConfirming, checkoutSettled, clearSettled, markConfirmed };
+};
+
+const BillingOwnerTabsView = ({
+  active,
+  activeTab,
+  checkoutConfirming,
+  headerDescription,
+  onCheckoutConfirmed,
+  onSelectTab,
+  titleDetail,
+}: {
+  readonly active: NonNullable<ReturnType<typeof useOrganizations>["active"]>;
+  readonly activeTab: "health" | "plan";
+  readonly checkoutConfirming: boolean;
+  readonly headerDescription: string;
+  readonly onCheckoutConfirmed: () => void;
+  readonly onSelectTab: (tab: "health" | "plan") => void;
+  readonly titleDetail: string | undefined;
+}) => (
+  <PageFrame>
+    <PageHeader
+      description={headerDescription}
+      title="Billing"
+      titleDetail={titleDetail}
+    />
+    <UnderlineTabs
+      onValueChange={(next) => {
+        if (next === "health" || next === "plan") {
+          onSelectTab(next);
+        }
+      }}
+      tabs={[
+        { label: "Organizations health", value: "health" },
+        { label: "Plan & billing", value: "plan" },
+      ]}
+      value={activeTab}
+    />
+    {activeTab === "health" ? (
+      <OrganizationsHealthTab
+        key={`health-${active.id}`}
+        organizationId={active.id}
+      />
+    ) : (
+      <div className="mt-6 max-w-(--mq-form-width)">
+        <OrganizationBillingTab
+          checkoutConfirming={checkoutConfirming}
+          key={active.id}
+          onCheckoutConfirmed={onCheckoutConfirmed}
+          organization={active}
+        />
+      </div>
+    )}
+  </PageFrame>
+);
+
+const BillingInstanceLoadFailed = ({
+  onRetry,
+  retrying,
+}: {
+  readonly onRetry: () => void;
+  readonly retrying: boolean;
+}) => (
+  <PageFrame>
+    <div className="mq-capped">
+      <PageHeader
+        description="Plan, monthly send allowance, and invoices for the billing account linked to this organization."
+        title="Billing"
+      />
+      <div className="mt-6">
+        <TableRegion label="Billing">
+          <LoadFailed
+            onRetry={onRetry}
+            retrying={retrying}
+            title="Billing details didn’t load"
+          />
+        </TableRegion>
+      </div>
+    </div>
+  </PageFrame>
+);
+
+const billingHeaderProps = (
+  account:
+    | {
+        readonly isBillingAccountOwner: boolean;
+        readonly organizationCount: number;
+        readonly plan: Parameters<typeof planDefinition>[0];
+      }
+    | null
+    | undefined,
+  role: NonNullable<ReturnType<typeof useOrganizations>["active"]>["role"]
+) => {
+  const isOwner = role === "owner" && account?.isBillingAccountOwner === true;
+
+  return {
+    description: isOwner
+      ? `Plan, shared send pool, and organization health across your ${planDefinition(account.plan).name} billing account.`
+      : "Plan, monthly send allowance, and invoices for the billing account linked to this organization.",
+    isOwner,
+    titleDetail:
+      isOwner && account.organizationCount > 0
+        ? formatCount(account.organizationCount)
+        : undefined,
+  };
+};
+
+const BillingReadyView = ({
+  account,
+  active,
+  checkoutConfirming,
+  checkoutSettled,
+  checkoutSucceeded,
+  onCheckoutConfirmed,
+  onSelectTab,
+  requestedTab,
+}: {
+  readonly account:
+    | {
+        readonly isBillingAccountOwner: boolean;
+        readonly organizationCount: number;
+        readonly plan: Parameters<typeof planDefinition>[0];
+      }
+    | null
+    | undefined;
+  readonly active: NonNullable<ReturnType<typeof useOrganizations>["active"]>;
+  readonly checkoutConfirming: boolean;
+  readonly checkoutSettled: boolean;
+  readonly checkoutSucceeded: boolean;
+  readonly onCheckoutConfirmed: () => void;
+  readonly onSelectTab: (tab: "health" | "plan") => void;
+  readonly requestedTab: "health" | "plan" | undefined;
+}) => {
+  const header = billingHeaderProps(account, active.role);
+
+  if (header.isOwner && !checkoutConfirming) {
+    const activeTab =
+      checkoutSucceeded || checkoutSettled
+        ? "plan"
+        : (requestedTab ?? "health");
+
+    return (
+      <BillingOwnerTabsView
+        active={active}
+        activeTab={activeTab}
+        checkoutConfirming={checkoutConfirming}
+        headerDescription={header.description}
+        onCheckoutConfirmed={onCheckoutConfirmed}
+        onSelectTab={onSelectTab}
+        titleDetail={header.titleDetail}
+      />
+    );
+  }
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          description={header.description}
+          title="Billing"
+          titleDetail={header.titleDetail}
+        />
+        <div className="mt-6">
+          <OrganizationBillingTab
+            checkoutConfirming={checkoutConfirming}
+            key={active.id}
+            onCheckoutConfirmed={onCheckoutConfirmed}
+            organization={active}
+          />
+        </div>
+      </div>
+    </PageFrame>
+  );
 };
 
 const Billing = () => {
@@ -103,13 +290,30 @@ const Billing = () => {
 
   const checkoutSucceeded = hosted && search.checkout === "success";
 
-  const { checkoutConfirming, markConfirmed } = useCheckoutConfirmState({
-    activeOrgId: active?.id ?? null,
-    checkoutSucceeded,
-    navigate,
+  const { checkoutConfirming, checkoutSettled, clearSettled, markConfirmed } =
+    useCheckoutConfirmState({
+      activeOrgId: active?.id ?? null,
+      checkoutSucceeded,
+      navigate,
+    });
+
+  const deferRouteBillingQuery = checkoutConfirming || checkoutSucceeded;
+
+  const billing = useOrganizationBilling(active?.id, {
+    enabled: hosted && active !== null && !deferRouteBillingQuery,
   });
 
-  if (loadingFirstTime(instanceStatus) || selfHostedConfirmed) {
+  const waitingForBilling =
+    hosted &&
+    active !== null &&
+    !deferRouteBillingQuery &&
+    loadingFirstTime(billing);
+
+  if (
+    loadingFirstTime(instanceStatus) ||
+    selfHostedConfirmed ||
+    waitingForBilling
+  ) {
     return <PageAreaLoading label="Loading billing" />;
   }
 
@@ -124,45 +328,33 @@ const Billing = () => {
 
   if (failedWithoutRealData(instanceStatus)) {
     return (
-      <PageFrame>
-        <div className="mq-capped">
-          <PageHeader
-            description="Plan, monthly send allowance, and invoices for the billing account linked to this organization."
-            title="Billing"
-          />
-          <div className="mt-6">
-            <TableRegion label="Billing">
-              <LoadFailed
-                onRetry={() => {
-                  void instanceStatus.refetch();
-                }}
-                retrying={instanceStatus.isFetching}
-                title="Billing details didn’t load"
-              />
-            </TableRegion>
-          </div>
-        </div>
-      </PageFrame>
+      <BillingInstanceLoadFailed
+        onRetry={() => {
+          void instanceStatus.refetch();
+        }}
+        retrying={instanceStatus.isFetching}
+      />
     );
   }
 
   return (
-    <PageFrame>
-      <div className="mq-capped">
-        <PageHeader
-          description="Plan, monthly send allowance, and invoices for the billing account linked to this organization."
-          title="Billing"
-        />
-        <div className="mt-6">
-          <OrganizationBillingTab
-            checkoutConfirming={checkoutConfirming}
-            key={active.id}
-            onCheckoutConfirmed={markConfirmed}
-            organization={active}
-          />
-        </div>
-      </div>
-    </PageFrame>
+    <BillingReadyView
+      account={billing.data?.hosted ? billing.data.billingAccount : null}
+      active={active}
+      checkoutConfirming={checkoutConfirming}
+      checkoutSettled={checkoutSettled}
+      checkoutSucceeded={checkoutSucceeded}
+      onCheckoutConfirmed={markConfirmed}
+      onSelectTab={(next) => {
+        clearSettled();
+        void navigate({
+          replace: true,
+          search: next === "health" ? {} : { tab: "plan" },
+          to: "/billing",
+        });
+      }}
+      requestedTab={search.tab}
+    />
   );
 };
 

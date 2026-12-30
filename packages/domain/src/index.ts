@@ -1485,6 +1485,7 @@ export {
   billingReadOnlyReminderEmailSubject,
   billingUsageAlertEmailContent,
   billingUsageAlertEmailSubject,
+  organizationSoftQuotaAlertEmailContent,
   campaignAutoPausedEmailContent,
   campaignAutoPausedEmailSubject,
   EMAIL_LOGO_PATH,
@@ -1633,9 +1634,11 @@ export {
   ExtraBurstBlocks,
   ExtraOrganizations,
   ExtraVolumeBlocks,
+  hasReachedSoftSendQuota,
   hasReachedUsageThreshold,
   HIGH_VOLUME_VERIFICATION_THRESHOLD,
   includedOrganizationsForPlan,
+  MAX_ORGANIZATION_SEND_QUOTA,
   monthlySendLimitFor,
   organizationLimitFor,
   PAST_DUE_GRACE_DAYS,
@@ -1648,6 +1651,7 @@ export {
   requiresHighVolumeVerification,
   SetBillingAccountBetaInput,
   SetBillingAccountHighVolumeVerificationInput,
+  SetOrganizationSendQuotaInput,
   softBufferLimitFor,
   TRIAL_DURATION_DAYS,
   TRIAL_EXTENSION_DAYS,
@@ -1672,6 +1676,21 @@ export {
   OrganizationBilling,
   OrganizationBillingUsage,
 } from "./billing/billing-account.ts";
+
+export {
+  BillingAccountOrganizationsHealth,
+  OrganizationHealthDnsSummary,
+  OrganizationHealthIspAnomaly,
+  OrganizationHealthPausedCampaign,
+  OrganizationHealthProviderSummary,
+  OrganizationHealthRow,
+  OrganizationSendQuota,
+} from "./billing/organizations-health.ts";
+
+export type {
+  OrganizationHealthDnsIssueKind,
+  OrganizationHealthDnsStatus,
+} from "./billing/organizations-health.ts";
 
 export {
   BillingAccountNotFound,

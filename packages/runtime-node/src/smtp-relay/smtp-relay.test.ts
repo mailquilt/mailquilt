@@ -518,6 +518,8 @@ const makeRelayHarness = (options: HarnessOptions = {}) =>
       isOrganizationReadOnly: (orgId) =>
         Effect.succeed(billingReadOnlyOrgs.has(orgId)),
       listAll: () => Effect.succeed([]),
+      organizationsHealthForCurrentBillingAccount: () =>
+        Effect.succeed(Option.none()),
       planStatusForOrganization: () => Effect.succeed(Option.none()),
       purgeExpiredOrganizations: () => Effect.succeed([]),
       recordAcceptedSend: () => Effect.succeed(Option.none()),
@@ -525,6 +527,7 @@ const makeRelayHarness = (options: HarnessOptions = {}) =>
       requestHighVolumeVerification: () => Effect.succeed(false),
       setBeta: () => Effect.die(new Error("unused")),
       setHighVolumeVerified: () => Effect.die(new Error("unused")),
+      setOrganizationSendQuota: () => Effect.succeed(Option.none()),
       updateSubscriptionPlan: () => Effect.die(new Error("unused")),
     });
 

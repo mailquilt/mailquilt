@@ -1,19 +1,23 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
 
 import {
   billingHighVolumeVerificationEmailContent,
   billingHighVolumeVerificationEmailSubject,
+  organizationSoftQuotaAlertEmailContent,
+  organizationSoftQuotaAlertEmailSubject,
 } from "../instance/system-email.ts";
 import {
   billingUsagePeriodFor,
   excessOrganizationsAfterCheckout,
+  hasReachedSoftSendQuota,
   hasReachedUsageThreshold,
   includedOrganizationsForPlan,
   monthlySendLimitFor,
   organizationLimitFor,
   perOrganizationMonthlySendLimitFor,
   requiresHighVolumeVerification,
+  SetOrganizationSendQuotaInput,
   softBufferLimitFor,
 } from "./billing.ts";
 
@@ -290,5 +294,79 @@ describe("hosted billing volume allowances and usage periods", () => {
       "Your >10M/month verification status has changed"
     );
     assert.include(revoked.text, "re-verification");
+  });
+
+  it("validates SetOrganizationSendQuotaInput ordering and positive integer bounds", () => {
+    const decode = Schema.decodeUnknownSync(SetOrganizationSendQuotaInput);
+
+    assert.deepStrictEqual(
+      decode({ monthlyHardSendQuota: 50_000, monthlySoftSendQuota: 40_000 }),
+      { monthlyHardSendQuota: 50_000, monthlySoftSendQuota: 40_000 }
+    );
+    assert.deepStrictEqual(
+      decode({ monthlyHardSendQuota: 40_000, monthlySoftSendQuota: 40_000 }),
+      { monthlyHardSendQuota: 40_000, monthlySoftSendQuota: 40_000 }
+    );
+    assert.deepStrictEqual(
+      decode({ monthlyHardSendQuota: null, monthlySoftSendQuota: null }),
+      { monthlyHardSendQuota: null, monthlySoftSendQuota: null }
+    );
+    assert.deepStrictEqual(
+      decode({ monthlyHardSendQuota: null, monthlySoftSendQuota: 25_000 }),
+      { monthlyHardSendQuota: null, monthlySoftSendQuota: 25_000 }
+    );
+    assert.deepStrictEqual(
+      decode({ monthlyHardSendQuota: 25_000, monthlySoftSendQuota: null }),
+      { monthlyHardSendQuota: 25_000, monthlySoftSendQuota: null }
+    );
+
+    assert.throws(() =>
+      decode({ monthlyHardSendQuota: 45_000, monthlySoftSendQuota: 60_000 })
+    );
+    assert.throws(() =>
+      decode({ monthlyHardSendQuota: 0, monthlySoftSendQuota: null })
+    );
+    assert.throws(() =>
+      decode({ monthlyHardSendQuota: null, monthlySoftSendQuota: -10 })
+    );
+
+    assert.isFalse(hasReachedSoftSendQuota(10_000, null));
+    assert.isFalse(hasReachedSoftSendQuota(39_999, 40_000));
+    assert.isTrue(hasReachedSoftSendQuota(40_000, 40_000));
+    assert.isTrue(hasReachedSoftSendQuota(45_000, 40_000));
+  });
+
+  it("renders per-organization soft send quota alert email with and without a hard cap", () => {
+    const withHardCap = organizationSoftQuotaAlertEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      hardSendQuota: 45_000,
+      organizationName: "Harborlight Roasters",
+      sentCount: 36_250,
+      softSendQuota: 36_000,
+    });
+
+    assert.strictEqual(
+      withHardCap.subject,
+      organizationSoftQuotaAlertEmailSubject("Harborlight Roasters")
+    );
+    assert.include(withHardCap.text, "36,250");
+    assert.include(withHardCap.text, "36,000");
+    assert.include(withHardCap.text, "45,000");
+    assert.include(withHardCap.text, "without affecting sibling organizations");
+    assert.include(
+      withHardCap.html,
+      'href="https://app.mailquilt.example/billing"'
+    );
+
+    const withoutHardCap = organizationSoftQuotaAlertEmailContent({
+      hardSendQuota: null,
+      organizationName: "Cedarline <Financial>",
+      sentCount: 25_000,
+      softSendQuota: 25_000,
+    });
+
+    assert.include(withoutHardCap.html, "Cedarline &lt;Financial&gt;");
+    assert.include(withoutHardCap.text, "None (shared pool)");
   });
 });
