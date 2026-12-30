@@ -413,32 +413,85 @@ describe("marketing JSON-LD schema graph", () => {
     });
   });
 
-  it("emits WebPage and 3-level BreadcrumbList for public compare pages", () => {
+  it("emits WebPage, about entities and 3-level BreadcrumbList for public compare pages", () => {
     const schema = buildCompareJsonLd({
       competitorName: "Plunk",
+      competitorSourceUrl: "https://useplunk.com/pricing",
       description: "Mailquilt vs Plunk comparison.",
       ogImageUrl: "https://mailquilt.com/og/compare/plunk.png",
       route: "/compare/plunk",
       title: "Mailquilt vs Plunk",
     });
 
-    expect(schema["@graph"].map((node) => node["@type"])).toStrictEqual([
-      "WebSite",
-      "Organization",
-      "WebPage",
-      "BreadcrumbList",
-    ]);
+    const webPage = schema["@graph"].find(
+      (node) => node["@type"] === "WebPage"
+    );
+
+    const org = schema["@graph"].find(
+      (node) => node["@type"] === "Organization"
+    );
 
     const crumbs = schema["@graph"].find(
       (node) => node["@type"] === "BreadcrumbList"
     );
 
-    expect(crumbs).toMatchObject({
-      itemListElement: [
+    expect({
+      about: webPage?.about,
+      crumbs: crumbs?.itemListElement,
+      orgLogo: org?.logo,
+      types: schema["@graph"].map((node) => node["@type"]),
+    }).toMatchObject({
+      about: [
+        { "@id": "https://mailquilt.com#software" },
+        {
+          "@type": "SoftwareApplication",
+          name: "Plunk",
+          sameAs: "https://useplunk.com/pricing",
+        },
+      ],
+      crumbs: [
         { name: "Mailquilt", position: 1 },
         { name: "Compare", position: 2 },
         { name: "Plunk", position: 3 },
       ],
+      orgLogo: { "@type": "ImageObject" },
+      types: ["WebSite", "Organization", "WebPage", "BreadcrumbList"],
+    });
+  });
+
+  it("emits ItemList mainEntity for CollectionPage hubs when collectionItems are passed", () => {
+    const schema = buildMarketingJsonLd({
+      collectionItems: [
+        { name: "Mailquilt vs Mailchimp", url: "/compare/mailchimp" },
+        { name: "Mailquilt vs Plunk", url: "/compare/plunk" },
+      ],
+      description: "Compare Mailquilt against 14 email tools.",
+      ogImageUrl: "https://mailquilt.com/og/compare.png",
+      route: "/compare",
+      title: "Compare Mailquilt",
+    });
+
+    const page = schema["@graph"].find(
+      (node) => node["@type"] === "CollectionPage"
+    );
+
+    expect(page?.mainEntity).toMatchObject({
+      "@type": "ItemList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          name: "Mailquilt vs Mailchimp",
+          position: 1,
+          url: "https://mailquilt.com/compare/mailchimp",
+        },
+        {
+          "@type": "ListItem",
+          name: "Mailquilt vs Plunk",
+          position: 2,
+          url: "https://mailquilt.com/compare/plunk",
+        },
+      ],
+      numberOfItems: 2,
     });
   });
 });

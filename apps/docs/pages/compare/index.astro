@@ -11,6 +11,10 @@ const sections = COMPARE_CATEGORIES.map((category) => ({
 
 <MarketingLayout
   activePage="compare"
+  collectionItems={COMPARE_TOOLS.map((tool) => ({
+    name: tool.title,
+    url: `/compare/${tool.slug}`,
+  }))}
   description="Honest, dated comparisons of Mailquilt against Plunk, listmonk, Sendy, Notifuse, useSend, Mautic, Mailchimp, Klaviyo, Kit, Beehiiv, Resend, Brevo, Loops and MailerLite."
   headerVariant="light"
   idPrefix="cmp"

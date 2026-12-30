@@ -34,6 +34,7 @@ const ogImageUrl = `${siteBase}/og/compare/${tool.slug}.png`;
 const customJsonLd = buildCompareJsonLd(
   {
     competitorName: tool.name,
+    competitorSourceUrl: tool.sourceUrl,
     description: tool.description,
     ogImageUrl,
     route,

@@ -31,6 +31,12 @@ describe("compare data integrity", () => {
         issues.push(`${tool.slug}: invalid sourceUrl`);
       }
 
+      if (tool.ogTitle.length > 50) {
+        issues.push(
+          `${tool.slug}: ogTitle exceeds 50 chars (${tool.ogTitle.length})`
+        );
+      }
+
       if (
         tool.chooseMailquilt.length < 3 ||
         tool.chooseOther.length < 2 ||
