@@ -3,8 +3,11 @@
 > Isolated customer Organizations under simple flat Cloud pricing ($149/month for 5 Organizations and a 5M shared email pool + $15/month per additional Organization; 14-day free trial, no credit card required, up to 10,000 emails and 2 Organizations).
 
 - Canonical agencies page: https://mailquilt.com/agencies
+- Product pages: [Campaigns](https://mailquilt.com/campaigns), [Automations](https://mailquilt.com/automations), [Transactional API](https://mailquilt.com/transactional), [Deliverability](https://mailquilt.com/deliverability), [AI Agents](https://mailquilt.com/ai-agents), [Providers](https://mailquilt.com/providers), [Integrations](https://mailquilt.com/integrations), [Self-Host](https://mailquilt.com/self-host)
 - Pricing breakdown: https://mailquilt.com/pricing.md
 - Public roadmap: https://mailquilt.com/roadmap.md
+- Platform comparisons: https://mailquilt.com/compare
+- Machine-readable site index: https://mailquilt.com/llms.txt
 - Documentation: https://mailquilt.com/docs
 
 ## Multi-Organization Isolation

@@ -267,26 +267,88 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
       </div>
 
       <div class="art">
-        <div class="label tilt-left">
+        <div class="label tilt-left" data-code-tabs>
           <div class="lr">
             <div>
-              <div class="lk">CONFIG FILE</div>
-              <div class="lv">.cursor/mcp.json</div>
+              <div class="lk">ENDPOINT</div>
+              <div class="lv">/mcp</div>
             </div>
             <div>
               <div class="lk">AUTH</div>
               <div class="lv">OAuth 2.1</div>
             </div>
           </div>
-          <pre>{"{"}
+          <div aria-label="MCP client config" class="tabs" role="tablist">
+            <button
+              aria-controls="mcp-panel-cursor"
+              aria-selected="true"
+              class="on"
+              data-code-tab="cursor"
+              id="mcp-tab-cursor"
+              role="tab"
+              tabindex="0"
+              type="button"
+            >
+              Cursor
+            </button>
+            <button
+              aria-controls="mcp-panel-claude"
+              aria-selected="false"
+              data-code-tab="claude"
+              id="mcp-tab-claude"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              Claude
+            </button>
+            <button
+              aria-controls="mcp-panel-vscode"
+              aria-selected="false"
+              data-code-tab="vscode"
+              id="mcp-tab-vscode"
+              role="tab"
+              tabindex="-1"
+              type="button"
+            >
+              VS Code
+            </button>
+          </div>
+          <pre
+            aria-labelledby="mcp-tab-cursor"
+            data-code-panel="cursor"
+            id="mcp-panel-cursor"
+            role="tabpanel"
+          >{"{"}
   <span class="s">"mcpServers"</span>: {"{"}
     <span class="s">"mailquilt"</span>: {"{"}
-      <span class="s">"url"</span>: <span class="s">"https://fernhill.coffee/mcp"</span>,
+      <span class="s">"url"</span>: <span class="s">"https://mail.fernhill.coffee/mcp"</span>,
       <span class="s">"transport"</span>: <span class="s">"streamable-http"</span>,
-      <span class="s">"auth"</span>: {"{"}
-        <span class="s">"type"</span>: <span class="s">"oauth"</span>,
-        <span class="s">"scope"</span>: <span class="s">"mcp:read"</span>
-      {"}"}
+      <span class="s">"auth"</span>: {"{"} <span class="s">"type"</span>: <span class="s">"oauth"</span>, <span class="s">"scope"</span>: <span class="s">"mcp:read"</span> {"}"}
+    {"}"}
+  {"}"}
+{"}"}</pre>
+          <pre
+            aria-labelledby="mcp-tab-claude"
+            data-code-panel="claude"
+            hidden
+            id="mcp-panel-claude"
+            role="tabpanel"
+          ><span class="c"># Claude Connectors → Add custom connector</span>
+URL:   <span class="s">https://mail.fernhill.coffee/mcp</span>
+Auth:  <span class="s">OAuth 2.1 (discovered automatically)</span>
+Scope: <span class="s">mcp:read</span> (or <span class="s">mcp:write</span> for drafts)</pre>
+          <pre
+            aria-labelledby="mcp-tab-vscode"
+            data-code-panel="vscode"
+            hidden
+            id="mcp-panel-vscode"
+            role="tabpanel"
+          >{"{"}
+  <span class="s">"servers"</span>: {"{"}
+    <span class="s">"mailquilt"</span>: {"{"}
+      <span class="s">"type"</span>: <span class="s">"http"</span>,
+      <span class="s">"url"</span>: <span class="s">"https://mail.fernhill.coffee/mcp"</span>
     {"}"}
   {"}"}
 {"}"}</pre>

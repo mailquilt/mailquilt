@@ -3,6 +3,7 @@
 > Four phases, each ending with a clear exit bar. Security ships in the same phase as the feature it protects.
 
 - Canonical roadmap page: https://mailquilt.com/roadmap
+- Product pages: [Campaigns](https://mailquilt.com/campaigns), [Automations](https://mailquilt.com/automations), [Transactional API](https://mailquilt.com/transactional), [Deliverability](https://mailquilt.com/deliverability), [AI Agents](https://mailquilt.com/ai-agents), [Providers](https://mailquilt.com/providers), [Integrations](https://mailquilt.com/integrations), [Self-Host](https://mailquilt.com/self-host)
 - Pricing breakdown: https://mailquilt.com/pricing.md
 - Agencies overview: https://mailquilt.com/agencies.md
 - Machine-readable site index: https://mailquilt.com/llms.txt

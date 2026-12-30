@@ -8,6 +8,7 @@ interface CompareBracket {
   readonly altWins?: boolean;
   readonly lineLabel: string;
   readonly max: number;
+  readonly planLabel?: string;
   readonly priceDisplay: string;
   readonly sub: string;
 }
@@ -52,10 +53,10 @@ export const calculateMailquiltVolumeReceipt = (
     planCost = 49;
     planCap = "fits up to 1,000,000 emails";
   } else if (monthlyEmails > 1_000_000) {
-    const extraMillions = Math.ceil((monthlyEmails - 1_000_000) / 1_000_000);
-    const proWithBurst = 49 + extraMillions * 25;
+    if (monthlyEmails <= 5_000_000) {
+      const extraMillions = Math.ceil((monthlyEmails - 1_000_000) / 1_000_000);
+      const proWithBurst = 49 + extraMillions * 25;
 
-    if (proWithBurst < 249) {
       planName = `Mailquilt Pro + ${extraMillions}M`;
       planCost = proWithBurst;
       planCap = `fits up to ${1 + extraMillions}M emails`;
@@ -167,6 +168,7 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
         {
           lineLabel: "Professional plan",
           max: 150_000,
+          planLabel: "Brevo Professional",
           priceDisplay: "$499",
           sub: "Starts at 150,000 emails/mo",
         },
@@ -286,6 +288,7 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
           altWins: true,
           lineLabel: "Newsletter plan",
           max: 5000,
+          planLabel: "Kit’s Free Newsletter plan (no visual automations)",
           priceDisplay: "$0",
           sub: "Free up to 10k (no automations)",
         },
@@ -338,6 +341,7 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
           altWins: true,
           lineLabel: "Free plan",
           max: 2500,
+          planLabel: "Beehiiv’s Free plan",
           priceDisplay: "$0",
           sub: "Up to 2,500 subs, Beehiiv badge",
         },
@@ -430,7 +434,7 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
       minLabel: "5,000 contacts",
       mode: "subscribers",
       step: 5000,
-      toolName: "Resend Broadcasts",
+      toolName: "Resend Broadcasts Pro (transactional billed separately)",
       unit: "contacts",
     },
   ],
@@ -608,11 +612,13 @@ const evaluateOther = (
   }
 
   const altWins = Boolean(bracket.altWins);
+  const otherLabel = bracket.planLabel ?? spec.toolName;
+  const unitLabel = spec.unit ?? "subscribers";
 
   const note =
     spec.mode === "emails"
-      ? `At ${formattedVal} emails a month, Mailquilt plus Amazon SES is ${mqTotal} a month compared with ${bracket.priceDisplay} on ${spec.toolName}.`
-      : `At ${formattedVal} subscribers sending weekly (${monthlyEmails.toLocaleString("en-US")} emails), Mailquilt plus Amazon SES is ${mqTotal} a month compared with ${bracket.priceDisplay} on ${spec.toolName}.`;
+      ? `At ${formattedVal} emails a month, Mailquilt plus Amazon SES is ${mqTotal} a month compared with ${bracket.priceDisplay} on ${otherLabel}.`
+      : `At ${formattedVal} ${unitLabel} sending weekly (${monthlyEmails.toLocaleString("en-US")} emails), Mailquilt plus Amazon SES is ${mqTotal} a month compared with ${bracket.priceDisplay} on ${otherLabel}.`;
 
   return {
     altWins,
@@ -631,7 +637,8 @@ export const calculateCompareSliderState = (slug: string, rawValue: number) => {
     return null;
   }
 
-  const clamped = Math.min(spec.max, Math.max(spec.min, rawValue));
+  const safeValue = Number.isFinite(rawValue) ? rawValue : spec.defaultValue;
+  const clamped = Math.min(spec.max, Math.max(spec.min, safeValue));
   const monthlyEmails = spec.mode === "subscribers" ? clamped * 4 : clamped;
   const mq = calculateMailquiltVolumeReceipt(monthlyEmails);
   const other = evaluateOther(spec, clamped, monthlyEmails, mq.totalFormatted);

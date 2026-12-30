@@ -932,20 +932,15 @@ export interface RoadmapAlbumPage {
 
 export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
   {
-    issued: true,
+    issued: false,
     stamps: [
-      { badge: "ISSUED", color: "red", issued: true, name: "Writing studio" },
-      { badge: "ISSUED", color: "ink", issued: true, name: "Command palette" },
-      { badge: "ISSUED", color: "ochre", issued: true, name: "AI writing" },
-      {
-        badge: "ISSUED",
-        color: "blue",
-        issued: true,
-        name: "Campaign A/B tests",
-      },
-      { badge: "ISSUED", color: "paper", issued: true, name: "Stripe sync" },
+      { badge: "NEXT", issued: false, name: "Writing studio" },
+      { badge: "NEXT", issued: false, name: "Command palette" },
+      { badge: "NEXT", issued: false, name: "AI writing" },
+      { badge: "NEXT", issued: false, name: "Campaign A/B tests" },
+      { badge: "NEXT", issued: false, name: "Billing webhooks & Stripe sync" },
     ],
-    statusLabel: "ISSUED",
+    statusLabel: "NEXT",
     subtitle: "Writing studio",
     title: "v0.11",
   },

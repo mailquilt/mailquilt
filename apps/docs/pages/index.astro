@@ -192,7 +192,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 
         <Postmark
           className="hxb-pm"
-          day="29 DEC"
+          day="EU CLOUD"
           id="hero-pm"
           ring="SENT THROUGH YOUR OWN PROVIDER ✦ "
           variant="white"
@@ -228,7 +228,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         </div>
 
         <div class="stamps">
-          <div class="st c-red stamp-wrap">
+          <a class="st c-red stamp-wrap" href="/campaigns">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -251,9 +251,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-blue stamp-wrap">
+          <a class="st c-blue stamp-wrap" href="/automations">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -277,9 +277,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-ink stamp-wrap">
+          <a class="st c-ink stamp-wrap" href="/transactional">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -313,9 +313,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-ochre stamp-wrap">
+          <a class="st c-ochre stamp-wrap" href="/deliverability">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -338,9 +338,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-paper stamp-wrap">
+          <a class="st c-paper stamp-wrap" href="/ai-agents">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -364,9 +364,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-blue stamp-wrap">
+          <a class="st c-blue stamp-wrap" href="/campaigns">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -387,9 +387,12 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-red stamp-wrap">
+          <a
+            class="st c-red stamp-wrap"
+            href="/docs/guides/contacts-lists-and-signup-forms"
+          >
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -412,9 +415,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-ink stamp-wrap">
+          <a class="st c-ink stamp-wrap" href="/agencies">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -437,9 +440,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
-          <div class="st c-ochre stamp-wrap">
+          <a class="st c-ochre stamp-wrap" href="/integrations">
             <div class="stamp">
               <div class="stamp-in">
                 <div class="stamp-art">
@@ -453,36 +456,16 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                     stroke-width="5"
                     viewBox="0 0 100 80"
                   >
-                    <path d="M10 40h22M32 40c8 0 8-22 18-22h12M32 40c8 0 8 22 18 22h12" />
-                    <text
-                      fill="currentColor"
-                      font-family="Funnel Display"
-                      font-size="18"
-                      font-weight="700"
-                      stroke="none"
-                      x="74"
-                      y="25"
-                    >
-                      A
-                    </text>
-                    <text
-                      fill="currentColor"
-                      font-family="Funnel Display"
-                      font-size="18"
-                      font-weight="700"
-                      stroke="none"
-                      x="74"
-                      y="69"
-                    >
-                      B
-                    </text>
+                    <path d="M10 40h22M32 40c8 0 8-22 18-22h16M32 40c8 0 8 22 18 22h16" />
+                    <circle cx="76" cy="18" fill="currentColor" r="8" stroke="none" />
+                    <circle cx="76" cy="62" fill="currentColor" r="8" stroke="none" />
                   </svg>
-                  <span class="st-name">A/B tests</span>
-                  <span class="st-sub">Winner picked on human clicks</span>
+                  <span class="st-name">Webhooks &amp; events</span>
+                  <span class="st-sub">Stripe, Tally, Zapier &amp; n8n</span>
                 </div>
               </div>
             </div>
-          </div>
+          </a>
 
           <div class="slot-st">
             <span aria-hidden="true" class="hinge"></span>
@@ -525,7 +508,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
       <div class="rc-copy">
         <span class="kicker">Pricing</span>
         <h2 class="d2" style="margin-top:1.25rem">
-          Your bill, itemised. <span class="mute">Subscribers are free.</span>
+          Your bill, itemized. <span class="mute">Subscribers are free.</span>
         </h2>
         <p class="lede" style="margin-top:1.25rem">
           Mailquilt charges for the software and the volume it sends. Your
@@ -710,6 +693,21 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         </p>
       </div>
       <RouteMap />
+      <div class="preset-standards" style="margin-top:2rem">
+        <b>Six native carriers</b>
+        <span>Amazon SES</span>
+        <span>Lettermint (EU)</span>
+        <span>Postmark</span>
+        <span>Mailgun</span>
+        <span>SendGrid</span>
+        <span>Any SMTP</span>
+        <a class="inline-link" href="/providers">
+          Compare providers
+        </a>
+        <a class="inline-link" href="/compare">
+          Compare platforms
+        </a>
+      </div>
     </div>
   </section>
 
@@ -719,8 +717,8 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <span class="kicker">For developers</span>
         <h2 class="d2">Receipts and sign-in codes from the same templates.</h2>
         <p class="lede">
-          Send receipts, sign-in codes and alerts with the SDK, REST, the CLI
-          or the SMTP relay. They use the same templates and suppression list as
+          Send receipts, sign-in codes and alerts with the TypeScript SDK, REST
+          API or SMTP relay. They use the same templates and suppression list as
           your campaigns, and every message has a tracking ID you can look up.
         </p>
         <ul class="ticks">
@@ -737,10 +735,17 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           </li>
           <li>
             <span>
-              <b>Templates live in Git</b> with <code>mailquilt templates pull</code>.
+              <b>Templates live in Git</b> with{" "}
+              <code>mailquilt templates pull</code>, plus local webhook testing
+              in the CLI.
             </span>
           </li>
         </ul>
+        <p style="margin-top:1.5rem">
+          <a class="inline-link" href="/transactional">
+            See the transactional API &amp; SMTP relay
+          </a>
+        </p>
       </div>
 
       <div class="art">
@@ -882,9 +887,15 @@ USER=mailquilt              PASS=$MQ_API_KEY
         <span class="kicker">AI agents</span>
         <h2 class="d2">Your AI assistant drafts it. A teammate signs for it.</h2>
         <p class="lede">
-          Connect Claude, ChatGPT or Cursor to Mailquilt over MCP. Agents can
-          build segments, draft campaigns and read reports. Anything that sends
-          or deletes waits for a person to approve it.
+          Connect Claude, Cursor or VS Code to Mailquilt over MCP. Agents can
+          diagnose delivery issues, run preflight checks and draft campaigns or
+          templates. Starting a campaign or activating an automation waits for a
+          person to approve it.
+        </p>
+        <p style="margin-top:1.5rem">
+          <a class="inline-link" href="/ai-agents">
+            Explore AI agents &amp; MCP
+          </a>
         </p>
       </div>
 
@@ -979,7 +990,7 @@ USER=mailquilt              PASS=$MQ_API_KEY
         <h2 class="d2">Made for SaaS teams, agencies and EU companies.</h2>
       </div>
       <div class="cards">
-        <a class="card" href="/docs/guides/transactional-messages">
+        <a class="card" href="/transactional">
           <div class="msg">
             <b>One tool for launches, onboarding and password resets.</b>
             <p>
@@ -988,7 +999,7 @@ USER=mailquilt              PASS=$MQ_API_KEY
             </p>
             <span class="go">Mailquilt for SaaS</span>
           </div>
-          <div class="adr">
+          <div aria-hidden="true" class="adr">
             <div aria-hidden="true" class="mini stamp-wrap">
               <div class="stamp">
                 <div class="stamp-in">
@@ -1033,7 +1044,7 @@ USER=mailquilt              PASS=$MQ_API_KEY
             </p>
             <span class="go">Mailquilt for agencies</span>
           </div>
-          <div class="adr">
+          <div aria-hidden="true" class="adr">
             <div aria-hidden="true" class="mini stamp-wrap">
               <div class="stamp">
                 <div class="stamp-in">
@@ -1065,7 +1076,7 @@ USER=mailquilt              PASS=$MQ_API_KEY
             </p>
             <span class="go">Mailquilt in the EU</span>
           </div>
-          <div class="adr">
+          <div aria-hidden="true" class="adr">
             <div aria-hidden="true" class="mini stamp-wrap">
               <div class="stamp">
                 <div class="stamp-in">
@@ -1146,7 +1157,7 @@ USER=mailquilt              PASS=$MQ_API_KEY
           <div class="fwd-row">
             <span aria-hidden="true" class="box"></span>
             <span>
-              Time to collect after cancelling
+              Time to collect after canceling
               <small>Your workspace stays readable</small>
             </span>
             <span class="v">{PRICING.postCancelExportDays} DAYS</span>

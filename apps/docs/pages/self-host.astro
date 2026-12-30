@@ -52,12 +52,12 @@ import { GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
               <div class="lv">512 MB–1 GB RAM</div>
             </div>
           </div>
-          <pre><span class="c"># compose.yaml (single VPS)</span>
+          <pre><span class="c"># compose.yaml (single VPS; plus DATABASE_URL &amp; secrets)</span>
 <span class="k">services</span>:
   <span class="s">app</span>:
     image: ghcr.io/mailquilt/mailquilt
     environment:
-      APP_URL: https://fernhill.coffee
+      APP_URL: https://mail.fernhill.coffee
   <span class="s">postgres</span>:
     image: postgres:18</pre>
           <div class="barcode">

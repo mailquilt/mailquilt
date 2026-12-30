@@ -138,6 +138,13 @@ describe("compare data integrity", () => {
       sesCostFormatted: "$100.00",
       totalFormatted: "$149",
     });
+
+    expect(calculateMailquiltVolumeReceipt(6_000_000)).toMatchObject({
+      planCostFormatted: "$249.00",
+      planName: "Mailquilt Scale",
+      sesCostFormatted: "$600.00",
+      totalFormatted: "$849",
+    });
   });
 
   it("computes self-hosted and provider-excluded receipt modes", () => {
@@ -183,6 +190,21 @@ describe("compare data integrity", () => {
       mqTotal: "$29",
       otherPriceDisplay: "$199",
     });
+  });
+
+  it("handles NaN slider input, free-tier labels, and custom units", () => {
+    expect(calculateCompareSliderState("plunk", Number.NaN)).toMatchObject({
+      activeLabel: "400,000",
+      mqTotal: "$89",
+      value: 400_000,
+    });
+
+    const kitFree = calculateCompareSliderState("kit", 5000);
+    expect(kitFree?.note).toContain("Kit’s Free Newsletter plan");
+    expect(kitFree?.note).not.toContain("Kit Creator");
+
+    const klaviyo50k = calculateCompareSliderState("klaviyo", 50_000);
+    expect(klaviyo50k?.note).toContain("50,000 profiles");
   });
 
   it("throws when requesting an unknown slug", () => {

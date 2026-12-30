@@ -3,6 +3,7 @@
 > Simple flat Cloud pricing on your own Provider. Unlimited Contacts, zero feature gates, and zero markup on sending volume.
 
 - Canonical pricing page: https://mailquilt.com/pricing
+- Product pages: [Campaigns](https://mailquilt.com/campaigns), [Automations](https://mailquilt.com/automations), [Transactional API](https://mailquilt.com/transactional), [Deliverability](https://mailquilt.com/deliverability), [AI Agents](https://mailquilt.com/ai-agents), [Providers](https://mailquilt.com/providers), [Integrations](https://mailquilt.com/integrations), [Self-Host](https://mailquilt.com/self-host)
 - Agencies overview: https://mailquilt.com/agencies
 - Public roadmap: https://mailquilt.com/roadmap
 - Documentation: https://mailquilt.com/docs
@@ -53,5 +54,5 @@ Mailquilt **v0.10.0** is live. Hosted Cloud plans start with a **14-day free tri
 ## Data Retention & Portability Policy
 
 - **13 months raw event retention:** Per-Contact delivery, open, click, and bounce events are retained for 13 months on Cloud (configurable on self-hosted installs, including `forever`). Aggregate Campaign totals and Contact engagement summaries stay accessible while your plan is active.
-- **30 days read-only export after cancelling:** Cancelling leaves your Organization read-only for 30 days with full data export before permanent deletion.
+- **30 days read-only export after canceling:** Canceling leaves your Organization read-only for 30 days with full data export before permanent deletion.
 - **Self-hostable safety net & Phase 4 `ee/` licensing:** The entire AGPL-3.0 core runs on Docker and PostgreSQL with no license key required—ideal for high-volume or regulated teams who want to run inside their own AWS VPC. Optional commercial self-host `ee/` licenses (white-label, SSO SAML 2.0 / OIDC & SCIM, immutable SIEM-exportable audit log, granular RBAC, approval workflows) are planned in Phase 4 with offline signed keys and graceful degradation (zero phone-home; core sending never stops on expiry): **$599/yr Business** (up to 3 Orgs), **$1,499/yr Agency** (up to 15 Orgs + $75/yr per extra Org), **Enterprise VPC starting at $4,999/yr** (including internal AGPL waiver), and custom **Commercial OEM / SaaS redistribution licensing starting at $10,000/yr**.

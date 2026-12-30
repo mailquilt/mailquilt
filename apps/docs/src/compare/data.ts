@@ -908,7 +908,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
         text: "Mautic ships landing pages, anonymous web-visitor tracking, lead scoring and Salesforce/HubSpot/Zoho connectors today.",
       },
       {
-        lead: "You want SMS, web push and a broad PHP plugin ecosystem.",
+        lead: "You want SMS, web push and a broad PHP plugin library.",
         text: "Mautic has years of community plugins and agency consultants built around Symfony.",
       },
     ],
@@ -1394,7 +1394,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     indexRate: "$89 vs $679 at 100k list",
     letterboxLines: ["Every reader", "included"],
     migration: {
-      body: "Export your Kit subscribers and import them with Mailquilt’s dedicated Kit importer, preserving active, cancelled, bounced and complained states plus tags.",
+      body: "Export your Kit subscribers and import them with Mailquilt’s dedicated Kit importer, preserving active, canceled, bounced and complained states plus tags.",
       primaryHref: "/docs/migrating/kit",
       primaryLabel: "Kit migration guide",
       title: "Moving a newsletter from Kit?",
