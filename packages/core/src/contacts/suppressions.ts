@@ -3,6 +3,7 @@ import {
   formatSuppressionCsvRows,
 } from "@repo/domain";
 import type {
+  SendFailed,
   SuppressionCsvRow,
   SuppressionId,
   SuppressionNotFound,
@@ -13,6 +14,7 @@ import type {
 } from "@repo/domain";
 import { Context, Effect, Option, Stream } from "effect";
 
+import { scrubLogText } from "../observability/log-scrub.ts";
 import {
   bucketCount,
   captureTelemetry,
@@ -21,8 +23,12 @@ import {
   CurrentOrganization,
   currentOrganizationId,
 } from "../organizations/current-organization.ts";
+import { ProviderConnections } from "../providers/provider-connections.ts";
+import { SesProvider } from "../providers/ses/ses-provider.ts";
 
 const SUPPRESSION_EXPORT_BATCH_SIZE = 2000;
+
+const SES_SUPPRESSION_SYNC_CONCURRENCY = 5;
 
 /** Which page of Suppressions to list (ADR 0008). */
 export interface SuppressionFilter {
@@ -74,8 +80,123 @@ export class Suppressions extends Context.Service<
       SuppressionNotFound | SuppressionNotRemovable,
       CurrentOrganization
     >;
+    /**
+     * Removes a Suppression added by hand and returns the removed email
+     * address so callers can perform best-effort provider tenant suppression
+     * cleanup.
+     */
+    readonly removeReturningEmail?: (
+      id: SuppressionId
+    ) => Effect.Effect<
+      string,
+      SuppressionNotFound | SuppressionNotRemovable,
+      CurrentOrganization
+    >;
   }
 >()("@repo/core/Suppressions") {}
+
+const syncManualSuppressionsToSesTenants = (
+  action: "add" | "remove",
+  emails: readonly string[]
+) =>
+  Effect.gen(function* syncToSesTenants() {
+    if (emails.length === 0) {
+      return;
+    }
+
+    const connectionsOpt = yield* Effect.serviceOption(ProviderConnections);
+    const sesOpt = yield* Effect.serviceOption(SesProvider);
+
+    if (Option.isNone(connectionsOpt) || Option.isNone(sesOpt)) {
+      return;
+    }
+
+    const ses = sesOpt.value;
+    const putDestination = ses.putSuppressedDestination;
+    const deleteDestination = ses.deleteSuppressedDestination;
+
+    if (
+      (action === "add" && putDestination === undefined) ||
+      (action === "remove" && deleteDestination === undefined)
+    ) {
+      return;
+    }
+
+    const allConnections = yield* connectionsOpt.value.all;
+
+    const tenantSesConnections = allConnections.filter(
+      (connection) =>
+        connection.provider === "ses" && connection.ses.tenantName !== null
+    );
+
+    if (tenantSesConnections.length === 0) {
+      return;
+    }
+
+    const seenEmails = new Set<string>();
+    const uniqueEmails: string[] = [];
+
+    for (const email of emails) {
+      const trimmed = email.trim();
+
+      if (trimmed === "") {
+        continue;
+      }
+
+      const key = trimmed.toLowerCase();
+
+      if (!seenEmails.has(key)) {
+        seenEmails.add(key);
+        uniqueEmails.push(trimmed);
+      }
+    }
+
+    for (const connection of tenantSesConnections) {
+      const opened = yield* connectionsOpt.value
+        .withCredentials(connection.id)
+        .pipe(Effect.option);
+
+      if (
+        Option.isNone(opened) ||
+        opened.value.provider !== "ses" ||
+        opened.value.connection.ses.tenantName === null
+      ) {
+        continue;
+      }
+
+      const settings = {
+        account: opened.value.connection.ses,
+        credentials: opened.value.credentials,
+      };
+
+      yield* Effect.forEach(
+        uniqueEmails,
+        (emailAddress) => {
+          let call: Effect.Effect<void, SendFailed> = Effect.void;
+
+          if (action === "add" && putDestination !== undefined) {
+            call = putDestination(settings, { emailAddress, reason: "BOUNCE" });
+          } else if (action === "remove" && deleteDestination !== undefined) {
+            call = deleteDestination(settings, emailAddress);
+          }
+
+          return call.pipe(
+            Effect.catchTag("SendFailed", (error) =>
+              Effect.logWarning(
+                "Best-effort SES tenant suppression sync skipped",
+                {
+                  action,
+                  detail: scrubLogText(error.detail),
+                  providerConnectionId: connection.id,
+                }
+              )
+            )
+          );
+        },
+        { concurrency: SES_SUPPRESSION_SYNC_CONCURRENCY, discard: true }
+      );
+    }
+  });
 
 /** One page of the Organization's Suppressions, newest first. */
 export const listSuppressions = (filter: SuppressionFilter) =>
@@ -148,6 +269,8 @@ export const addSuppressions = (emails: readonly string[]) =>
     const result = yield* suppressions.add(emails);
 
     if (result.added > 0) {
+      yield* syncManualSuppressionsToSesTenants("add", emails);
+
       yield* captureTelemetry({
         event: "suppressions_added_manually",
         organizationId,
@@ -162,6 +285,14 @@ export const addSuppressions = (emails: readonly string[]) =>
 export const removeSuppression = (id: SuppressionId) =>
   Effect.gen(function* removeOrganizationSuppression() {
     const suppressions = yield* Suppressions;
+
+    if (suppressions.removeReturningEmail !== undefined) {
+      const removedEmail = yield* suppressions.removeReturningEmail(id);
+
+      yield* syncManualSuppressionsToSesTenants("remove", [removedEmail]);
+
+      return;
+    }
 
     return yield* suppressions.remove(id);
   });

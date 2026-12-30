@@ -3,7 +3,13 @@ import {
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
 } from "@repo/domain";
-import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
+import type {
+  OrganizationId,
+  ProviderConnectionId,
+  SesTenantName,
+  SesTenantStatus,
+  SesTenantStatusOrigin,
+} from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
@@ -26,10 +32,23 @@ import type { SnsUnreachable } from "./ses-errors.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
 
 /**
+ * An EventBridge `aws.ses` tenant sending-status notification delivered over
+ * SNS (`Sending Status Disabled`, `Sending Status Enabled`, or a payload
+ * carrying `SendingStatusAggregate`).
+ */
+export interface SesTenantStatusEvent {
+  readonly cause: string | null;
+  readonly origin: SesTenantStatusOrigin | null;
+  readonly status: SesTenantStatus;
+  readonly tenantName: typeof SesTenantName.Type;
+  readonly updatedAt: DateTime.Utc;
+}
+
+/**
  * An SNS message whose signature has been checked. `id` is SNS's
  * `MessageId` and `timestamp` when SNS first sent it, which every retry
- * repeats. A `Notification` carries SES's bounce or complaint, or `None`
- * for anything else, such as a delivery.
+ * repeats. A `Notification` carries SES's bounce or complaint, an EventBridge
+ * SES tenant status event, or `None` for anything else, such as a delivery.
  */
 export type SnsMessage =
   | {
@@ -49,6 +68,7 @@ export type SnsMessage =
       readonly timestamp: DateTime.Utc;
       readonly feedback: Option.Option<SesFeedback>;
       readonly feedbackItems?: readonly SesFeedback[];
+      readonly tenantStatusEvent?: Option.Option<SesTenantStatusEvent>;
     };
 
 /**
@@ -242,6 +262,60 @@ export const receiveSesNotification = (
     }
 
     if (hasActiveConnection && message.type === "Notification") {
+      const tenantEvent =
+        message.tenantStatusEvent !== undefined &&
+        Option.isSome(message.tenantStatusEvent)
+          ? message.tenantStatusEvent.value
+          : undefined;
+
+      if (tenantEvent !== undefined) {
+        const sesTenantStatus = {
+          cause: tenantEvent.cause,
+          message: {
+            expiresAt,
+            id: message.id,
+          },
+          origin: tenantEvent.origin,
+          providerConnectionId: target.providerConnectionId,
+          status: tenantEvent.status,
+          tenantName: tenantEvent.tenantName,
+          updatedAt: tenantEvent.updatedAt,
+        };
+
+        const jobPayload = new ProcessProviderFeedback({
+          items: [],
+          organizationId: target.organizationId,
+          providerConnectionId: target.providerConnectionId,
+          sesTenantStatus,
+        });
+
+        const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+          detail: `Accepted SES tenant status event (${tenantEvent.status}).`,
+          eventCount: 1,
+          httpStatus: 200,
+          provider: "ses",
+          providerConnectionId: target.providerConnectionId,
+          retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(
+            jobPayload
+          ),
+          status: "accepted",
+        }).pipe(inOrganizationOf(target));
+
+        yield* queue.enqueue([
+          Option.isSome(deliveryIdOpt)
+            ? new ProcessProviderFeedback({
+                items: [],
+                organizationId: target.organizationId,
+                providerConnectionId: target.providerConnectionId,
+                providerWebhookDeliveryId: deliveryIdOpt.value,
+                sesTenantStatus,
+              })
+            : jobPayload,
+        ]);
+
+        return;
+      }
+
       const entries =
         message.feedbackItems !== undefined && message.feedbackItems.length > 0
           ? message.feedbackItems
@@ -262,6 +336,7 @@ export const receiveSesNotification = (
         const jobPayload = new ProcessProviderFeedback({
           items,
           organizationId: target.organizationId,
+          providerConnectionId: target.providerConnectionId,
         });
 
         const deliveryIdOpt = yield* recordIncomingProviderWebhook({
@@ -281,6 +356,7 @@ export const receiveSesNotification = (
             ? new ProcessProviderFeedback({
                 items,
                 organizationId: target.organizationId,
+                providerConnectionId: target.providerConnectionId,
                 providerWebhookDeliveryId: deliveryIdOpt.value,
               })
             : jobPayload,

@@ -148,7 +148,8 @@ const toAutoPauseReason = (reason: string | null) => {
   if (
     reason === "complaint-rate" ||
     reason === "hard-bounce-rate" ||
-    reason === "sample-failed"
+    reason === "sample-failed" ||
+    reason === "ses-tenant-disabled"
   ) {
     return reason;
   }

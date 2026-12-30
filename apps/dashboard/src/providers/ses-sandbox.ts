@@ -32,18 +32,27 @@ export const isSesSandboxConnection = (
 
 type SesHealthSeverity = "danger" | "warn";
 
-/** Returns true when an Amazon SES connection is in `PROBATION`, `SHUTDOWN`, or has `sendingEnabled === false`. */
+/** Returns true when an Amazon SES connection is in `PROBATION`, `SHUTDOWN`, has `sendingEnabled === false`, or its configured tenant is `DISABLED`. */
 export const isSesHealthDegraded = (
   connection: ProviderConnection | undefined
 ): connection is SesConnection =>
   connection?.provider === "ses" &&
   (connection.ses.enforcementStatus === "PROBATION" ||
     connection.ses.enforcementStatus === "SHUTDOWN" ||
-    connection.ses.sendingEnabled === false);
+    connection.ses.sendingEnabled === false ||
+    connection.ses.tenantStatus === "DISABLED");
 
 /** Classifies a degraded SES connection into a short label, severity, and actionable description. */
 export const sesHealthSummary = (connection: SesConnection) => {
-  const { enforcementStatus, region, sendingEnabled } = connection.ses;
+  const {
+    enforcementStatus,
+    region,
+    sendingEnabled,
+    tenantName,
+    tenantStatus,
+    tenantStatusCause,
+    tenantStatusOrigin,
+  } = connection.ses;
 
   if (enforcementStatus === "SHUTDOWN") {
     return {
@@ -63,6 +72,27 @@ export const sesHealthSummary = (connection: SesConnection) => {
     };
   }
 
+  if (tenantStatus === "DISABLED") {
+    const tenantLabel = tenantName ?? "configured tenant";
+
+    const originPhrase =
+      tenantStatusOrigin === "CUSTOMER_MANAGED"
+        ? "Sending was paused via customer-managed tenant status"
+        : "AWS SES disabled sending for this tenant";
+
+    const causeSentence =
+      tenantStatusCause !== null && tenantStatusCause.trim() !== ""
+        ? ` Reason: ${tenantStatusCause.trim()}.`
+        : "";
+
+    return {
+      description: `${originPhrase} (${tenantLabel}) in ${region}.${causeSentence} Active campaigns using this connection are paused automatically until the tenant is reinstated in AWS SES.`,
+      rowLabel: "Tenant disabled",
+      severity: "danger" as const satisfies SesHealthSeverity,
+      title: `SES tenant ${tenantLabel} is disabled on ${connection.name}`,
+    };
+  }
+
   if (enforcementStatus === "PROBATION") {
     return {
       description: `AWS placed this SES account in ${region} on probation due to elevated bounce or complaint rates. Review recent campaigns, verify bounce routing, and fix the cause before AWS suspends sending.`,
@@ -70,6 +100,23 @@ export const sesHealthSummary = (connection: SesConnection) => {
       severity: "warn" as const satisfies SesHealthSeverity,
       title: `${connection.name} is on Amazon SES probation`,
     };
+  }
+
+  return null;
+};
+
+/** Returns a short status badge label and quilt tone for a healthy configured SES tenant (`ENABLED` or `REINSTATED`). */
+export const sesTenantHealthySummary = (connection: SesConnection) => {
+  if (connection.ses.tenantName === null) {
+    return null;
+  }
+
+  if (connection.ses.tenantStatus === "REINSTATED") {
+    return { label: "Tenant reinstated", tone: "ok" as const };
+  }
+
+  if (connection.ses.tenantStatus === "ENABLED") {
+    return { label: "Tenant enabled", tone: "ok" as const };
   }
 
   return null;

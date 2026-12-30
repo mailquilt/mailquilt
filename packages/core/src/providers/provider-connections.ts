@@ -30,6 +30,9 @@ import type {
   SesConnection,
   SesCredentials,
   SesEnforcementStatus,
+  SesTenantName,
+  SesTenantStatus,
+  SesTenantStatusOrigin,
   SmtpConnection,
   SmtpCredentials,
   SmtpServer,
@@ -73,6 +76,7 @@ import { Hex } from "effect/encoding";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { checkRecentSignIn } from "../account/recent-sign-in.ts";
+import type { AutoPausedCampaign } from "../delivery/delivery-feedback.ts";
 import { PublicUrl } from "../instance/instance-config.ts";
 import {
   captureTelemetry,
@@ -107,6 +111,7 @@ import { SesProvider } from "./ses/ses-provider.ts";
 import type {
   SesAccountHealthSnapshot,
   SesAccountInput,
+  SesTenantHealthSnapshot,
 } from "./ses/ses-provider.ts";
 import { SesSetupConfig } from "./ses/ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses/ses-setup-sessions.ts";
@@ -613,6 +618,33 @@ export class ProviderConnections extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Persists an SES tenant sending-status update (from EventBridge via SNS
+     * or periodic polling) when it matches the connection's configured
+     * `tenantName`, atomically decides whether owners should be alerted once
+     * for a `DISABLED` transition, and pauses active `sending` Campaigns using
+     * this connection when `status === "DISABLED"`.
+     */
+    readonly recordSesTenantStatus?: (
+      id: ProviderConnectionId,
+      input: {
+        readonly cause: string | null;
+        readonly origin: SesTenantStatusOrigin | null;
+        readonly status: SesTenantStatus;
+        readonly tenantName: typeof SesTenantName.Type;
+        readonly updatedAt: DateTime.Utc;
+      }
+    ) => Effect.Effect<
+      Option.Option<{
+        readonly connectionName: string;
+        readonly pausedCampaigns: readonly AutoPausedCampaign[];
+        readonly region: string;
+        readonly shouldAlert: boolean;
+        readonly tenantName: typeof SesTenantName.Type;
+      }>,
+      never,
+      CurrentOrganization
+    >;
+    /**
      * Stamps `ses_health_checked_at` without modifying existing enforcement,
      * sending-enabled, production-access, or alert-deduplication state so
      * unpollable SES connections (e.g. send-only IAM keys or unreadable
@@ -780,6 +812,10 @@ interface DetectedSesHealth {
   readonly healthCheckedAt: DateTime.Utc | null;
   readonly productionAccessEnabled: boolean | null;
   readonly sendingEnabled: boolean | null;
+  readonly tenantStatus: SesTenantStatus | null;
+  readonly tenantStatusCause: string | null;
+  readonly tenantStatusOrigin: SesTenantStatusOrigin | null;
+  readonly tenantStatusUpdatedAt: DateTime.Utc | null;
 }
 
 const EMPTY_DETECTED_SES_HEALTH: DetectedSesHealth = {
@@ -787,7 +823,53 @@ const EMPTY_DETECTED_SES_HEALTH: DetectedSesHealth = {
   healthCheckedAt: null,
   productionAccessEnabled: null,
   sendingEnabled: null,
+  tenantStatus: null,
+  tenantStatusCause: null,
+  tenantStatusOrigin: null,
+  tenantStatusUpdatedAt: null,
 };
+
+const detectSesTenantHealth = (
+  ses: typeof SesProvider.Service,
+  account: SesAccountInput,
+  credentials: typeof StoredSesCredentials.Type,
+  now: DateTime.Utc
+) =>
+  Effect.gen(function* readInitialTenantHealth() {
+    if (
+      account.tenantName === undefined ||
+      account.tenantName === null ||
+      account.tenantName === "" ||
+      ses.tenantHealth === undefined
+    ) {
+      return {
+        tenantStatus: null,
+        tenantStatusCause: null,
+        tenantStatusOrigin: null,
+        tenantStatusUpdatedAt: null,
+      };
+    }
+
+    const tenant = yield* ses
+      .tenantHealth({ account, credentials })
+      .pipe(Effect.orElseSucceed(() => Option.none<SesTenantHealthSnapshot>()));
+
+    if (Option.isNone(tenant)) {
+      return {
+        tenantStatus: null,
+        tenantStatusCause: null,
+        tenantStatusOrigin: null,
+        tenantStatusUpdatedAt: null,
+      };
+    }
+
+    return {
+      tenantStatus: tenant.value.status,
+      tenantStatusCause: tenant.value.cause,
+      tenantStatusOrigin: tenant.value.origin,
+      tenantStatusUpdatedAt: tenant.value.updatedAt ?? now,
+    };
+  });
 
 const detectSesAccountHealth = (
   account: SesAccountInput,
@@ -801,6 +883,13 @@ const detectSesAccountHealth = (
       return EMPTY_DETECTED_SES_HEALTH;
     }
 
+    const tenantFields = yield* detectSesTenantHealth(
+      ses.value,
+      account,
+      credentials,
+      now
+    );
+
     if (ses.value.accountHealth !== undefined) {
       const health = yield* ses.value
         .accountHealth({ account, credentials })
@@ -810,6 +899,7 @@ const detectSesAccountHealth = (
 
       if (Option.isSome(health)) {
         return {
+          ...tenantFields,
           enforcementStatus: health.value.enforcementStatus,
           healthCheckedAt: now,
           productionAccessEnabled: health.value.productionAccessEnabled,
@@ -817,11 +907,17 @@ const detectSesAccountHealth = (
         } satisfies DetectedSesHealth;
       }
 
-      return EMPTY_DETECTED_SES_HEALTH;
+      return {
+        ...EMPTY_DETECTED_SES_HEALTH,
+        ...tenantFields,
+      } satisfies DetectedSesHealth;
     }
 
     if (ses.value.productionAccessEnabled === undefined) {
-      return EMPTY_DETECTED_SES_HEALTH;
+      return {
+        ...EMPTY_DETECTED_SES_HEALTH,
+        ...tenantFields,
+      } satisfies DetectedSesHealth;
     }
 
     const result = yield* ses.value
@@ -830,9 +926,24 @@ const detectSesAccountHealth = (
 
     return {
       ...EMPTY_DETECTED_SES_HEALTH,
+      ...tenantFields,
       productionAccessEnabled: Option.getOrNull(result),
     } satisfies DetectedSesHealth;
   });
+
+const explicitSesHealth = (
+  ses: Extract<NewProviderConnection, { readonly provider: "ses" }>["ses"]
+) =>
+  ({
+    enforcementStatus: ses.enforcementStatus ?? null,
+    healthCheckedAt: ses.healthCheckedAt ?? null,
+    productionAccessEnabled: ses.productionAccessEnabled ?? null,
+    sendingEnabled: ses.sendingEnabled ?? null,
+    tenantStatus: ses.tenantStatus ?? null,
+    tenantStatusCause: ses.tenantStatusCause ?? null,
+    tenantStatusOrigin: ses.tenantStatusOrigin ?? null,
+    tenantStatusUpdatedAt: ses.tenantStatusUpdatedAt ?? null,
+  }) satisfies DetectedSesHealth;
 
 const resolveSesHealthForCreate = (
   connection: Extract<NewProviderConnection, { readonly provider: "ses" }>,
@@ -842,12 +953,7 @@ const resolveSesHealthForCreate = (
 ) =>
   Effect.gen(function* resolveCreateSesHealth() {
     if (connection.ses.productionAccessEnabled !== undefined) {
-      return {
-        enforcementStatus: connection.ses.enforcementStatus ?? null,
-        healthCheckedAt: connection.ses.healthCheckedAt ?? null,
-        productionAccessEnabled: connection.ses.productionAccessEnabled,
-        sendingEnabled: connection.ses.sendingEnabled ?? null,
-      } satisfies DetectedSesHealth;
+      return explicitSesHealth(connection.ses);
     }
 
     if (
@@ -1182,6 +1288,10 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                   detectedSesHealth.productionAccessEnabled,
                 sendingEnabled: detectedSesHealth.sendingEnabled,
                 snsConfirmedAt: null,
+                tenantStatus: detectedSesHealth.tenantStatus,
+                tenantStatusCause: detectedSesHealth.tenantStatusCause,
+                tenantStatusOrigin: detectedSesHealth.tenantStatusOrigin,
+                tenantStatusUpdatedAt: detectedSesHealth.tenantStatusUpdatedAt,
               },
             };
           } else {
@@ -1235,6 +1345,11 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                     detectedSesHealth.productionAccessEnabled,
                   sendingEnabled: detectedSesHealth.sendingEnabled,
                   snsConfirmedAt: session.snsConfirmedAt,
+                  tenantStatus: detectedSesHealth.tenantStatus,
+                  tenantStatusCause: detectedSesHealth.tenantStatusCause,
+                  tenantStatusOrigin: detectedSesHealth.tenantStatusOrigin,
+                  tenantStatusUpdatedAt:
+                    detectedSesHealth.tenantStatusUpdatedAt,
                 },
               };
             } else {
@@ -1261,6 +1376,11 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                     detectedSesHealth.productionAccessEnabled,
                   sendingEnabled: detectedSesHealth.sendingEnabled,
                   snsConfirmedAt: session.snsConfirmedAt,
+                  tenantStatus: detectedSesHealth.tenantStatus,
+                  tenantStatusCause: detectedSesHealth.tenantStatusCause,
+                  tenantStatusOrigin: detectedSesHealth.tenantStatusOrigin,
+                  tenantStatusUpdatedAt:
+                    detectedSesHealth.tenantStatusUpdatedAt,
                 },
               };
             }
@@ -1420,6 +1540,10 @@ export const updateProviderConnection = (
           healthCheckedAt: health.healthCheckedAt,
           productionAccessEnabled: health.productionAccessEnabled,
           sendingEnabled: health.sendingEnabled,
+          tenantStatus: health.tenantStatus,
+          tenantStatusCause: health.tenantStatusCause,
+          tenantStatusOrigin: health.tenantStatusOrigin,
+          tenantStatusUpdatedAt: health.tenantStatusUpdatedAt,
         },
       };
     }

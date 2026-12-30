@@ -1,0 +1,311 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "24dc9ffc-6bcd-4dc2-9c84-9b2696fbc2a0",
+  "prevIds": ["4bead7ed-0068-480d-b3a4-549cbf90b8a6"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_tenant_status"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_tenant_status",
+        "n|col|public.provider_connections.ses_tenant_status",
+        "e|col|public.provider_connections.ses_tenant_status"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_tenant_status_origin"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_tenant_status_origin",
+        "n|col|public.provider_connections.ses_tenant_status_origin",
+        "e|col|public.provider_connections.ses_tenant_status_origin"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_tenant_status_cause"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_tenant_status_cause",
+        "n|col|public.provider_connections.ses_tenant_status_cause",
+        "e|col|public.provider_connections.ses_tenant_status_cause"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_tenant_status_updated_at"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_tenant_status_updated_at",
+        "n|col|public.provider_connections.ses_tenant_status_updated_at",
+        "e|col|public.provider_connections.ses_tenant_status_updated_at"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_tenant_status_alerted_status"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_tenant_status_alerted_status",
+        "n|col|public.provider_connections.ses_tenant_status_alerted_status",
+        "e|col|public.provider_connections.ses_tenant_status_alerted_status"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_tenant_status_check",
+        "n|ck|public.provider_connections.provider_connections_ses_tenant_status_check",
+        "e|ck|public.provider_connections.provider_connections_ses_tenant_status_check",
+        "n|con|public.provider_connections.provider_connections_ses_tenant_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_tenant_status",
+        "n|col|public.provider_connections.provider"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_tenant_status_origin_check",
+        "n|ck|public.provider_connections.provider_connections_ses_tenant_status_origin_check",
+        "e|ck|public.provider_connections.provider_connections_ses_tenant_status_origin_check",
+        "n|con|public.provider_connections.provider_connections_ses_tenant_status_origin_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_tenant_status_origin",
+        "n|col|public.provider_connections.provider"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_tenant_status_alerted_check",
+        "n|ck|public.provider_connections.provider_connections_ses_tenant_status_alerted_check",
+        "e|ck|public.provider_connections.provider_connections_ses_tenant_status_alerted_check",
+        "n|con|public.provider_connections.provider_connections_ses_tenant_status_alerted_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_tenant_status_alerted_status",
+        "n|col|public.provider_connections.provider"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_tenant_provider_check",
+        "n|ck|public.provider_connections.provider_connections_ses_tenant_provider_check",
+        "e|ck|public.provider_connections.provider_connections_ses_tenant_provider_check",
+        "n|con|public.provider_connections.provider_connections_ses_tenant_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "n|col|public.provider_connections.ses_tenant_status_cause",
+        "n|col|public.provider_connections.ses_tenant_status_updated_at"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_pause_reason_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.pause_reason",
+        "e|col|public.campaigns.pause_reason"
+      ],
+      "sqlHash": "c8eef1c47d0a1218"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_pause_detail_pair_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.pause_reason",
+        "n|col|public.campaigns.pause_detail",
+        "e|col|public.campaigns.pause_reason",
+        "e|col|public.campaigns.pause_detail"
+      ],
+      "sqlHash": "2fc070a9f700a88b"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_tenant_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_tenant_status_origin",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_tenant_status_cause",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_tenant_status_updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_tenant_status_alerted_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_tenant_status_check",
+        "value": "\"ses_tenant_status\" is null or (\"provider\" = 'ses' and \"ses_tenant_status\" in ('ENABLED', 'REINSTATED', 'DISABLED'))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_tenant_status_origin_check",
+        "value": "\"ses_tenant_status_origin\" is null or (\"provider\" = 'ses' and \"ses_tenant_status_origin\" in ('CUSTOMER_MANAGED', 'AWS_SES'))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_tenant_status_alerted_check",
+        "value": "\"ses_tenant_status_alerted_status\" is null or (\"provider\" = 'ses' and \"ses_tenant_status_alerted_status\" in ('DISABLED'))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_tenant_provider_check",
+        "value": "\"provider\" = 'ses' or (\"ses_tenant_status_cause\" is null and \"ses_tenant_status_updated_at\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_pause_reason_check\"]",
+      "set": {
+        "value": "\"pause_reason\" is null or \"pause_reason\" in ('manual', 'complaint-rate', 'hard-bounce-rate', 'sample-failed', 'ses-tenant-disabled')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_pause_detail_pair_check\"]",
+      "set": {
+        "value": "coalesce(\"pause_reason\" in ('complaint-rate', 'hard-bounce-rate', 'sample-failed', 'ses-tenant-disabled'), false) = (\"pause_detail\" is not null) and (\"pause_detail\" is null or btrim(\"pause_detail\") <> '')"
+      }
+    }
+  ]
+}

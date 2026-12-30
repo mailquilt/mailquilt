@@ -75,6 +75,7 @@ const sesDefaultsFor = (connection?: SavedConnection) => {
       configurationSetName: "",
       region: "",
       roleArn: "",
+      tenantName: "",
     };
   }
 
@@ -86,6 +87,8 @@ const sesDefaultsFor = (connection?: SavedConnection) => {
         : "",
     region: connection.ses.region,
     roleArn: "roleArn" in connection.ses ? (connection.ses.roleArn ?? "") : "",
+    tenantName:
+      "tenantName" in connection.ses ? (connection.ses.tenantName ?? "") : "",
   };
 };
 
@@ -179,6 +182,7 @@ const ProviderDraftSchema = Schema.Struct({
   provider: ProviderSchema,
   region: Schema.String,
   security: SmtpSecuritySchema,
+  tenantName: Schema.optionalKey(Schema.String),
 });
 
 const decodeProviderDraft = Schema.decodeUnknownOption(
@@ -244,6 +248,7 @@ const withProviderDraft = (
     provider: hasConnection ? values.provider : draft.provider,
     region: draft.region,
     security: draft.security,
+    tenantName: draft.tenantName ?? values.tenantName,
   } satisfies typeof ConnectionFormValues.Encoded;
 };
 
@@ -302,6 +307,7 @@ const defaultsFor = (
     sendGridApiKey: "",
     sendGridApiKeyChoice: sendGridDefaults.sendGridApiKeyChoice,
     signIn: signInFor(server),
+    tenantName: sesDefaults.tenantName,
     username: "",
   };
 
@@ -313,12 +319,14 @@ interface SesRoleAccount {
   configurationSetName?: string;
   readonly region: string;
   readonly roleArn: string;
+  tenantName?: string | null;
 }
 
 interface SesAccessKeyAccount {
   readonly authMode: "access-key";
   configurationSetName?: string;
   readonly region: string;
+  tenantName?: string | null;
 }
 
 interface SesAccessKeyResult {
@@ -355,6 +363,7 @@ const sesResultFrom = (
 ) => {
   const configSet = value.configurationSetName.trim();
   const roleArn = value.roleArn.trim();
+  const tenantName = value.tenantName.trim();
 
   if (
     (setupSession?.authMode === "iam-role" || existingRoleMode) &&
@@ -368,6 +377,10 @@ const sesResultFrom = (
 
     if (configSet !== "") {
       ses.configurationSetName = configSet;
+    }
+
+    if (tenantName !== "") {
+      ses.tenantName = tenantName;
     }
 
     const result: SesRoleResult = {
@@ -390,6 +403,10 @@ const sesResultFrom = (
 
   if (configSet !== "") {
     ses.configurationSetName = configSet;
+  }
+
+  if (tenantName !== "") {
+    ses.tenantName = tenantName;
   }
 
   const account: SesAccessKeyResult = {
@@ -670,6 +687,7 @@ export const pickDraftFields = (
   provider: values.provider,
   region: values.region,
   security: values.security,
+  tenantName: values.tenantName,
 });
 
 const resolveDraftPersistence = ({

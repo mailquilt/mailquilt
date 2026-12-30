@@ -12,6 +12,7 @@ import {
   ProviderConnectionName,
   SenderNameInput,
   SesConfigurationSetName,
+  SesTenantName,
   SmtpHost,
   SmtpSecuritySchema,
 } from "@repo/domain";
@@ -91,6 +92,7 @@ export const ConnectionFormValues = Schema.Struct({
   sendGridApiKey: Schema.String,
   sendGridApiKeyChoice: AccessKeySchema,
   signIn: SignInSchema,
+  tenantName: Schema.String,
   username: Schema.String,
 });
 
@@ -342,6 +344,8 @@ export const CHECKS = {
 };
 
 export const isConfigurationSetName = Schema.is(SesConfigurationSetName);
+
+export const isSesTenantName = Schema.is(SesTenantName);
 
 export const isRoleArn = Schema.is(AwsRoleArn);
 

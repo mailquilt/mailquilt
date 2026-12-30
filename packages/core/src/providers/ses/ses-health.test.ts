@@ -53,6 +53,11 @@ const BASE_CONNECTION = {
     roleArn: null,
     sendingEnabled: true,
     snsConfirmedAt: null,
+    tenantName: null,
+    tenantStatus: null,
+    tenantStatusCause: null,
+    tenantStatusOrigin: null,
+    tenantStatusUpdatedAt: null,
   },
 };
 
@@ -211,6 +216,125 @@ describe(pollSesAccountHealth, () => {
         assert.strictEqual(unreadableDeps.touched.length, 1);
         assert.strictEqual(unreadableDeps.recorded.length, 0);
         assert.strictEqual(unreadableDeps.emails.length, 0);
+      })
+  );
+
+  it.effect(
+    "polls tenantHealth when tenantName is configured, alerts owners once on DISABLED, and keeps account health intact when tenantHealth returns None",
+    () =>
+      Effect.gen(function* pollsTenantHealth() {
+        const tenantConnection = {
+          ...BASE_CONNECTION,
+          ses: {
+            ...BASE_CONNECTION.ses,
+            tenantName: "client-acme",
+          },
+        };
+
+        const emails: { readonly subject: string; readonly text: string }[] =
+          [];
+
+        const tenantUpdates: string[] = [];
+        let tenantAlerted = false;
+
+        let currentTenantHealth: Option.Option<{
+          readonly cause: string | null;
+          readonly origin: "AWS_SES" | "CUSTOMER_MANAGED" | null;
+          readonly status: "ENABLED" | "REINSTATED" | "DISABLED";
+          readonly tenantName: string;
+          readonly updatedAt: DateTime.Utc | null;
+        }> = Option.some({
+          cause: "Elevated bounce rate",
+          origin: "AWS_SES",
+          status: "DISABLED",
+          tenantName: "client-acme",
+          updatedAt: DateTime.makeUnsafe("2026-12-30T10:00:00.000Z"),
+        });
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Organizations, {
+            isSuspended: Effect.succeed(false),
+            ownerEmails: Effect.succeed({
+              organizationName: "Acme",
+              ownerEmails: ["owner@acme.example"],
+            }),
+          }),
+          Layer.mock(BillingAccounts, {
+            isOrganizationReadOnly: () => Effect.succeed(false),
+          }),
+          Layer.succeed(PublicUrl, { origin: "https://app.acme.example" }),
+          Layer.mock(SystemMailer, {
+            send: (message) =>
+              Effect.sync(() => {
+                emails.push({ subject: message.subject, text: message.text });
+              }),
+          }),
+          Layer.mock(SesProvider, {
+            accountHealth: () =>
+              Effect.succeed(
+                Option.some({
+                  enforcementStatus: "HEALTHY" as const,
+                  productionAccessEnabled: true,
+                  sendingEnabled: true,
+                })
+              ),
+            tenantHealth: () => Effect.succeed(currentTenantHealth),
+          }),
+          Layer.mock(ProviderConnections, {
+            recordSesAccountHealth: () =>
+              Effect.succeed(
+                Option.some({
+                  connectionName: "Amazon SES",
+                  region: "us-east-1",
+                  shouldAlert: false,
+                })
+              ),
+            recordSesTenantStatus: (_id, input) =>
+              Effect.sync(() => {
+                tenantUpdates.push(input.status);
+
+                const shouldAlert =
+                  input.status === "DISABLED" && !tenantAlerted;
+
+                if (shouldAlert) {
+                  tenantAlerted = true;
+                }
+
+                return Option.some({
+                  connectionName: "Amazon SES",
+                  pausedCampaigns: [],
+                  region: "us-east-1",
+                  shouldAlert,
+                  tenantName: input.tenantName,
+                });
+              }),
+            withCredentials: () =>
+              Effect.succeed({
+                connection: tenantConnection,
+                credentials: BASE_CREDENTIALS,
+                provider: "ses" as const,
+              }),
+          })
+        );
+
+        yield* Effect.gen(function* runTwiceThenNone() {
+          yield* pollSesAccountHealth(CONNECTION_ID).pipe(
+            asQueuedFor(POLL_JOB)
+          );
+          yield* pollSesAccountHealth(CONNECTION_ID).pipe(
+            asQueuedFor(POLL_JOB)
+          );
+
+          currentTenantHealth = Option.none();
+          yield* pollSesAccountHealth(CONNECTION_ID).pipe(
+            asQueuedFor(POLL_JOB)
+          );
+        }).pipe(Effect.provide(layer));
+
+        assert.deepStrictEqual(tenantUpdates, ["DISABLED", "DISABLED"]);
+        assert.lengthOf(emails, 1);
+        assert.include(emails[0]?.subject ?? "", "client-acme");
+        assert.include(emails[0]?.text ?? "", "Elevated bounce rate");
       })
   );
 });

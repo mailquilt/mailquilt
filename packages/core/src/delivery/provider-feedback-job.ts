@@ -1,6 +1,7 @@
-import type { OutboundWebhookEvent } from "@repo/domain";
+import type { OutboundWebhookEvent, ProviderConnectionId } from "@repo/domain";
 import { Cause, Effect, Option } from "effect";
 
+import { scrubLogText } from "../observability/log-scrub.ts";
 import {
   enqueueOutboundWebhookEvent,
   markIncomingProviderWebhookFailed,
@@ -8,6 +9,10 @@ import {
   OutboundWebhooks,
 } from "../outbound-webhooks/outbound-webhooks.ts";
 import type { OutboundWebhookPayload } from "../outbound-webhooks/outbound-webhooks.ts";
+import { ProviderConnections } from "../providers/provider-connections.ts";
+import { notifyOwnersSesTenantDisabled } from "../providers/ses/ses-health.ts";
+import { SesProvider } from "../providers/ses/ses-provider.ts";
+import type { SesSuppressionReason } from "../providers/ses/ses-provider.ts";
 import { QUEUE_RETRIES } from "../queue/queue.ts";
 import {
   DeliveryFeedback,
@@ -203,12 +208,161 @@ const recordBatchItems = (
   );
 };
 
+const SES_SUPPRESSION_SYNC_CONCURRENCY = 5;
+
+const syncSesTenantSuppressionsForOutcomes = (
+  providerConnectionId: ProviderConnectionId | undefined,
+  outcomes: readonly AppliedDeliveryFeedbackOutcome[]
+) =>
+  Effect.gen(function* syncTenantSuppressions() {
+    if (providerConnectionId === undefined || outcomes.length === 0) {
+      return;
+    }
+
+    const toSync = new Map<
+      string,
+      { readonly emailAddress: string; readonly reason: SesSuppressionReason }
+    >();
+
+    for (const outcome of outcomes) {
+      if (
+        (outcome.kind !== "hard-bounce" && outcome.kind !== "complaint") ||
+        outcome.recipientEmail === null
+      ) {
+        continue;
+      }
+
+      const trimmed = outcome.recipientEmail.trim();
+
+      if (trimmed === "") {
+        continue;
+      }
+
+      const key = trimmed.toLowerCase();
+
+      const reason: SesSuppressionReason =
+        outcome.kind === "complaint" ? "COMPLAINT" : "BOUNCE";
+
+      const existing = toSync.get(key);
+
+      if (existing === undefined || reason === "COMPLAINT") {
+        toSync.set(key, { emailAddress: trimmed, reason });
+      }
+    }
+
+    if (toSync.size === 0) {
+      return;
+    }
+
+    const connectionsOpt = yield* Effect.serviceOption(ProviderConnections);
+    const sesOpt = yield* Effect.serviceOption(SesProvider);
+
+    if (
+      Option.isNone(connectionsOpt) ||
+      Option.isNone(sesOpt) ||
+      sesOpt.value.putSuppressedDestination === undefined
+    ) {
+      return;
+    }
+
+    const { putSuppressedDestination } = sesOpt.value;
+
+    const opened = yield* connectionsOpt.value
+      .withCredentials(providerConnectionId)
+      .pipe(Effect.option);
+
+    if (
+      Option.isNone(opened) ||
+      opened.value.provider !== "ses" ||
+      opened.value.connection.ses.tenantName === null
+    ) {
+      return;
+    }
+
+    const settings = {
+      account: opened.value.connection.ses,
+      credentials: opened.value.credentials,
+    };
+
+    yield* Effect.forEach(
+      [...toSync.values()],
+      (entry) =>
+        putSuppressedDestination(settings, entry).pipe(
+          Effect.catchTag("SendFailed", (error) =>
+            Effect.logWarning(
+              "Best-effort SES tenant suppression sync skipped",
+              {
+                detail: scrubLogText(error.detail),
+                providerConnectionId,
+                reason: entry.reason,
+              }
+            )
+          )
+        ),
+      { concurrency: SES_SUPPRESSION_SYNC_CONCURRENCY, discard: true }
+    );
+  });
+
+const processSesTenantStatus = (
+  feedback: DeliveryFeedback["Service"],
+  entry: NonNullable<ProcessProviderFeedback["sesTenantStatus"]>
+) =>
+  Effect.gen(function* handleSesTenantStatus() {
+    const fresh = yield* feedback.claimMessage(entry.message);
+
+    if (!fresh) {
+      return "Ignored duplicate SES tenant status event.";
+    }
+
+    const connectionsOpt = yield* Effect.serviceOption(ProviderConnections);
+
+    if (
+      Option.isNone(connectionsOpt) ||
+      connectionsOpt.value.recordSesTenantStatus === undefined
+    ) {
+      return "Ignored SES tenant status event (tenant persistence unavailable).";
+    }
+
+    const outcome = yield* connectionsOpt.value.recordSesTenantStatus(
+      entry.providerConnectionId,
+      {
+        cause: entry.cause,
+        origin: entry.origin,
+        status: entry.status,
+        tenantName: entry.tenantName,
+        updatedAt: entry.updatedAt,
+      }
+    );
+
+    if (Option.isNone(outcome)) {
+      return "Ignored SES tenant status event for non-matching or stale tenant.";
+    }
+
+    if (outcome.value.shouldAlert) {
+      yield* notifyOwnersSesTenantDisabled({
+        cause: entry.cause,
+        connectionName: outcome.value.connectionName,
+        origin: entry.origin,
+        region: outcome.value.region,
+        tenantName: outcome.value.tenantName,
+      });
+    }
+
+    for (const paused of outcome.value.pausedCampaigns) {
+      yield* notifyOwnersCampaignAutoPaused(paused);
+    }
+
+    return `Processed SES tenant status event (${entry.status}).`;
+  });
+
 /**
  * Processes one queued `ProcessProviderFeedback` job inside
  * `CurrentOrganization`: applies replay claims, records delivery feedback
  * idempotently with monotonic state transitions, handles provider-reported
- * unsubscribes, emits outbound webhooks strictly for newly matched/applied
- * transitions, and alerts Organization owners once if a Campaign auto-pauses.
+ * unsubscribes and SES EventBridge tenant status notifications, best-effort
+ * syncs bounce/complaint suppressions to configured SES tenants, emits
+ * outbound webhooks strictly for newly matched/applied transitions, and alerts
+ * Organization owners once if a Campaign auto-pauses.
  */
 export const processProviderFeedback = (
   message: ProcessProviderFeedback,
@@ -216,6 +370,22 @@ export const processProviderFeedback = (
 ) =>
   Effect.gen(function* handleProviderFeedback() {
     const feedback = yield* DeliveryFeedback;
+
+    if (message.sesTenantStatus !== undefined) {
+      const detail = yield* processSesTenantStatus(
+        feedback,
+        message.sesTenantStatus
+      );
+
+      if (message.providerWebhookDeliveryId !== undefined) {
+        yield* markIncomingProviderWebhookProcessed(
+          message.providerWebhookDeliveryId,
+          detail
+        );
+      }
+
+      return;
+    }
 
     const unsubscribeOutcome =
       message.unsubscribe === undefined
@@ -266,6 +436,11 @@ export const processProviderFeedback = (
         yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
       }
 
+      yield* syncSesTenantSuppressionsForOutcomes(
+        message.providerConnectionId,
+        outcomes
+      );
+
       if (message.providerWebhookDeliveryId !== undefined) {
         yield* markIncomingProviderWebhookProcessed(
           message.providerWebhookDeliveryId,
@@ -284,6 +459,11 @@ export const processProviderFeedback = (
     for (const paused of autoPausedCampaigns) {
       yield* notifyOwnersCampaignAutoPaused(paused);
     }
+
+    yield* syncSesTenantSuppressionsForOutcomes(
+      message.providerConnectionId,
+      outcomes
+    );
 
     if (message.providerWebhookDeliveryId !== undefined) {
       const count = message.items.length;

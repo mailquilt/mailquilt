@@ -779,6 +779,10 @@ export type {
   SesAccountHealthSnapshot,
   SesAccountInput,
   SesSettings,
+  SesSuppressedDestination,
+  SesSuppressedDestinationsPage,
+  SesSuppressionReason,
+  SesTenantHealthSnapshot,
 } from "./providers/ses/ses-provider.ts";
 
 export { SmtpProvider } from "./providers/smtp/smtp-provider.ts";
@@ -944,7 +948,10 @@ export {
   verifySesNotificationsToken,
 } from "./providers/ses/ses-notifications.ts";
 
-export type { SnsMessage } from "./providers/ses/ses-notifications.ts";
+export type {
+  SesTenantStatusEvent,
+  SnsMessage,
+} from "./providers/ses/ses-notifications.ts";
 
 export {
   receiveSmtpNotification,

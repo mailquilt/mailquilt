@@ -82,6 +82,11 @@ export const makeSesConnection = (
       readonly roleArn: string | null;
       readonly sendingEnabled: boolean | null;
       readonly snsConfirmedAt: string | null;
+      readonly tenantName: string | null;
+      readonly tenantStatus: "ENABLED" | "REINSTATED" | "DISABLED" | null;
+      readonly tenantStatusCause: string | null;
+      readonly tenantStatusOrigin: "CUSTOMER_MANAGED" | "AWS_SES" | null;
+      readonly tenantStatusUpdatedAt: string | null;
     }>;
   } = {}
 ) => ({
@@ -105,6 +110,11 @@ export const makeSesConnection = (
     roleArn: null,
     sendingEnabled: null,
     snsConfirmedAt: null,
+    tenantName: null,
+    tenantStatus: null,
+    tenantStatusCause: null,
+    tenantStatusOrigin: null,
+    tenantStatusUpdatedAt: null,
     ...overrides.ses,
   },
 });

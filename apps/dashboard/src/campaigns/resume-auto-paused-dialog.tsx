@@ -22,12 +22,29 @@ import { useResumeCampaign } from "./campaigns-api.ts";
 import { movedOn } from "./cancel-campaign-dialog.tsx";
 import { dnsProblemOf } from "./send-campaign-dialog.tsx";
 
+const sesTenantDisabledDialogCopy = (
+  pauseDetail: string | null,
+  remaining: number
+) => {
+  const detail = pauseDetail === null ? "" : ` (${pauseDetail})`;
+
+  return {
+    description: `This campaign paused because Amazon SES disabled sending for the provider connection’s tenant${detail}. Make sure the tenant is enabled or reinstated in AWS SES before resuming the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+    title: "Resume after SES tenant pause?",
+  };
+};
+
 const dialogCopyFor = (
   reason: AutoPauseReason,
   campaign: Campaign,
   report: CampaignReport | undefined
 ) => {
   const remaining = stillToSend(campaign);
+
+  if (reason === "ses-tenant-disabled") {
+    return sesTenantDisabledDialogCopy(campaign.pauseDetail, remaining);
+  }
+
   const hasReport = report !== undefined;
   const sent = report?.sent ?? campaign.recipients.sent;
   const bounceDenominator = bounceDenominatorOf(report, sent);

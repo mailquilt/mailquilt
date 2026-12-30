@@ -7,6 +7,7 @@ import {
 import { DateTime, Effect, Layer, Option } from "effect";
 
 import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
+import type { ProcessProviderFeedback } from "../../delivery/provider-feedback-message.ts";
 import { PublicUrl } from "../../instance/instance-config.ts";
 import { Queue } from "../../queue/queue.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -92,6 +93,69 @@ describe(receiveSesNotification, () => {
           `setup-session:${SETUP_SESSION_ID}`,
           `connection:${CONNECTION_ID}`,
         ]);
+      })
+  );
+
+  it.effect(
+    "enqueues ProcessProviderFeedback carrying sesTenantStatus when an EventBridge tenant status SNS notification arrives",
+    () =>
+      Effect.gen(function* enqueueTenantStatus() {
+        const now = DateTime.makeUnsafe("2026-12-30T10:00:00.000Z");
+        const enqueued: (typeof ProcessProviderFeedback.Type)[] = [];
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(PublicUrl, { origin: "https://app.acme.example" }),
+          Layer.mock(Queue, {
+            enqueue: (messages) =>
+              Effect.sync(() => {
+                for (const msg of messages) {
+                  if (msg._tag === "ProcessProviderFeedback") {
+                    enqueued.push(msg);
+                  }
+                }
+              }),
+          }),
+          Layer.mock(DeliveryFeedback, {}),
+          Layer.mock(SesNotifications, {
+            read: () =>
+              Effect.succeed({
+                feedback: Option.none(),
+                id: "sns-eb-1",
+                tenantStatusEvent: Option.some({
+                  cause: "Bounce rate exceeded limit",
+                  origin: "AWS_SES" as const,
+                  status: "DISABLED" as const,
+                  tenantName: "client-acme",
+                  updatedAt: now,
+                }),
+                timestamp: now,
+                type: "Notification" as const,
+              }),
+          }),
+          Layer.mock(ProviderConnections, {
+            existsSesConnection: () => Effect.succeed(true),
+          }),
+          Layer.mock(ProviderSetupSessions, {})
+        );
+
+        yield* receiveSesNotification(
+          { organizationId: ORG_ID, providerConnectionId: CONNECTION_ID },
+          JSON.stringify({ Type: "Notification" })
+        ).pipe(Effect.provide(layer));
+
+        assert.lengthOf(enqueued, 1);
+
+        const [job] = enqueued;
+
+        assert.strictEqual(job?._tag, "ProcessProviderFeedback");
+        assert.strictEqual(job?.providerConnectionId, CONNECTION_ID);
+        assert.strictEqual(job?.sesTenantStatus?.tenantName, "client-acme");
+        assert.strictEqual(job?.sesTenantStatus?.status, "DISABLED");
+        assert.strictEqual(job?.sesTenantStatus?.origin, "AWS_SES");
+        assert.strictEqual(
+          job?.sesTenantStatus?.cause,
+          "Bounce rate exceeded limit"
+        );
       })
   );
 });

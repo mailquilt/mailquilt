@@ -73,6 +73,11 @@ const SES_CONNECTION = {
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
     sendingEnabled: null,
     snsConfirmedAt: null,
+    tenantName: null,
+    tenantStatus: null,
+    tenantStatusCause: null,
+    tenantStatusOrigin: null,
+    tenantStatusUpdatedAt: null,
   },
 };
 

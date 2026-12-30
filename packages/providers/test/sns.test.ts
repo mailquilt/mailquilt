@@ -5,6 +5,7 @@ import { assert, describe, it as plainIt, layer, vi } from "@effect/vitest";
 import { OutboundBlocked, OutboundGuard, SesNotifications } from "@repo/core";
 import {
   Context,
+  DateTime,
   Deferred,
   Effect,
   Fiber,
@@ -781,4 +782,132 @@ describe("An X.509 certificate's public key", () => {
       )
     );
   });
+});
+
+describe("EventBridge SES tenant status notifications over SNS", () => {
+  layer(SnsHostLive)(
+    "parses aws.ses Sending Status Disabled and Enabled events",
+    (itWithLayer) => {
+      itWithLayer.effect(
+        "extracts tenant name, status, origin, cause, and lastUpdatedTimestamp from EventBridge SNS notifications",
+        () =>
+          Effect.gen(function* parseTenantDisabledEvent() {
+            const notifications = yield* SesNotifications;
+
+            const disabledEvent = JSON.stringify({
+              detail: {
+                data: {
+                  origin: "AWS_SES",
+                  record: {
+                    cause: "High bounce rate detected",
+                    lastUpdatedTimestamp: 1_767_100_000,
+                    status: "DISABLED",
+                  },
+                },
+                version: "1.0.0",
+              },
+              "detail-type": "Sending Status Disabled",
+              resources: [
+                "arn:aws:ses:us-east-1:123456789012:tenant/client-acme/tn-001",
+              ],
+              source: "aws.ses",
+            });
+
+            const disabledMsg = yield* notifications.read(
+              JSON.stringify(signer.sign(notification(disabledEvent)))
+            );
+
+            assert.strictEqual(disabledMsg.type, "Notification");
+
+            if (disabledMsg.type === "Notification") {
+              assert.isTrue(Option.isNone(disabledMsg.feedback));
+
+              const tenantEvent = disabledMsg.tenantStatusEvent;
+
+              assert.isDefined(tenantEvent);
+
+              if (tenantEvent !== undefined) {
+                assert.isTrue(Option.isSome(tenantEvent));
+
+                if (Option.isSome(tenantEvent)) {
+                  assert.strictEqual(
+                    tenantEvent.value.tenantName,
+                    "client-acme"
+                  );
+                  assert.strictEqual(tenantEvent.value.status, "DISABLED");
+                  assert.strictEqual(tenantEvent.value.origin, "AWS_SES");
+                  assert.strictEqual(
+                    tenantEvent.value.cause,
+                    "High bounce rate detected"
+                  );
+                  assert.deepStrictEqual(
+                    tenantEvent.value.updatedAt,
+                    DateTime.makeUnsafe(1_767_100_000 * 1000)
+                  );
+                }
+              }
+            }
+
+            const reinstatedEvent = JSON.stringify({
+              detail: {
+                SendingStatusAggregate: "REINSTATED",
+                data: {
+                  origin: "CUSTOMER_MANAGED",
+                  record: {
+                    lastUpdatedTimestamp: "2026-12-30T11:00:00.000Z",
+                    status: "REINSTATED",
+                  },
+                },
+              },
+              "detail-type": "Sending Status Enabled",
+              resources: [
+                "arn:aws:ses:eu-west-1:123456789012:tenant/client-acme/tn-001",
+              ],
+              source: "aws.ses",
+            });
+
+            const reinstatedMsg = yield* notifications.read(
+              JSON.stringify(signer.sign(notification(reinstatedEvent)))
+            );
+
+            assert.strictEqual(reinstatedMsg.type, "Notification");
+
+            if (
+              reinstatedMsg.type === "Notification" &&
+              reinstatedMsg.tenantStatusEvent !== undefined &&
+              Option.isSome(reinstatedMsg.tenantStatusEvent)
+            ) {
+              assert.strictEqual(
+                reinstatedMsg.tenantStatusEvent.value.status,
+                "REINSTATED"
+              );
+              assert.strictEqual(
+                reinstatedMsg.tenantStatusEvent.value.origin,
+                "CUSTOMER_MANAGED"
+              );
+              assert.isNull(reinstatedMsg.tenantStatusEvent.value.cause);
+            }
+
+            const nonSesEvent = JSON.stringify({
+              detail: { SendingStatusAggregate: "DISABLED" },
+              "detail-type": "Sending Status Disabled",
+              resources: [
+                "arn:aws:ses:us-east-1:123456789012:tenant/client-acme/tn-001",
+              ],
+              source: "aws.ec2",
+            });
+
+            const ignoredMsg = yield* notifications.read(
+              JSON.stringify(signer.sign(notification(nonSesEvent)))
+            );
+
+            assert.strictEqual(ignoredMsg.type, "Notification");
+
+            if (ignoredMsg.type === "Notification") {
+              assert.isUndefined(ignoredMsg.tenantStatusEvent);
+            }
+          })
+      );
+    }
+  );
 });

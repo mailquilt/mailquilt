@@ -344,7 +344,12 @@ export class FailedJobSummary extends Schema.Class<FailedJobSummary>(
   occurredAt: Schema.DateTimeUtc,
   pauseReason: Schema.optionalKey(
     Schema.NullOr(
-      Schema.Literals(["complaint-rate", "hard-bounce-rate", "sample-failed"])
+      Schema.Literals([
+        "complaint-rate",
+        "hard-bounce-rate",
+        "sample-failed",
+        "ses-tenant-disabled",
+      ])
     )
   ),
   retryable: Schema.Boolean,

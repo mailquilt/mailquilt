@@ -6,7 +6,14 @@ import {
   SesNotifications,
   SnsUnreachable,
 } from "@repo/core";
-import type { SesFeedback, SesFeedbackKind, SnsMessage } from "@repo/core";
+import type {
+  SesFeedback,
+  SesFeedbackKind,
+  SesTenantStatusEvent,
+  SnsMessage,
+} from "@repo/core";
+import { SesTenantName } from "@repo/domain";
+import type { SesTenantStatus, SesTenantStatusOrigin } from "@repo/domain";
 import {
   DateTime,
   Duration,
@@ -176,6 +183,218 @@ const extractSesRecipients = (
 };
 
 const EMPTY_FEEDBACK_ITEMS: readonly SesFeedback[] = [];
+
+const MAX_TENANT_CAUSE_LENGTH = 500;
+
+const EPOCH_MS_THRESHOLD = 1_000_000_000_000;
+
+const AWS_ACCOUNT_ID_PATTERN = /^\d{12}$/u;
+
+const isSesTenantName = Schema.is(SesTenantName);
+
+const EventBridgeTimestamp = Schema.Union([Schema.Number, Schema.String]);
+
+const EventBridgeSesDetail = Schema.Struct({
+  data: Schema.optionalKey(
+    Schema.Struct({
+      origin: Schema.optionalKey(Schema.String),
+      record: Schema.optionalKey(
+        Schema.Struct({
+          cause: Schema.optionalKey(Schema.String),
+          lastUpdatedTimestamp: Schema.optionalKey(EventBridgeTimestamp),
+          status: Schema.optionalKey(Schema.String),
+        })
+      ),
+      SendingStatusAggregate: Schema.optionalKey(Schema.String),
+    })
+  ),
+  SendingStatusAggregate: Schema.optionalKey(Schema.String),
+  tenantName: Schema.optionalKey(Schema.String),
+  TenantName: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+});
+
+const EventBridgeSesMessage = Schema.Struct({
+  detail: Schema.optionalKey(EventBridgeSesDetail),
+  "detail-type": Schema.optionalKey(Schema.String),
+  resources: Schema.optionalKey(Schema.Array(Schema.String)),
+  source: Schema.String,
+  time: Schema.optionalKey(Schema.String),
+});
+
+const decodeEventBridgeSesMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(EventBridgeSesMessage)
+);
+
+const extractTenantNameFromArn = (arn: string) => {
+  const parts = arn.split(":");
+
+  if (parts.length !== 6) {
+    return null;
+  }
+
+  const [prefix, partition, service, , account, resource] = parts;
+
+  if (
+    prefix !== "arn" ||
+    (partition !== "aws" && partition !== "aws-us-gov") ||
+    service !== "ses" ||
+    !AWS_ACCOUNT_ID_PATTERN.test(account ?? "") ||
+    resource === undefined ||
+    !resource.startsWith("tenant/")
+  ) {
+    return null;
+  }
+
+  const candidate = resource.split("/")[1] ?? "";
+
+  return isSesTenantName(candidate) ? candidate : null;
+};
+
+const parseEventBridgeStatus = (
+  detailType: string | undefined,
+  detail: typeof EventBridgeSesDetail.Type | undefined
+) => {
+  const explicit =
+    detail?.SendingStatusAggregate ??
+    detail?.data?.SendingStatusAggregate ??
+    detail?.data?.record?.status;
+
+  if (
+    explicit === "ENABLED" ||
+    explicit === "REINSTATED" ||
+    explicit === "DISABLED"
+  ) {
+    return explicit satisfies SesTenantStatus;
+  }
+
+  if (detailType === "Sending Status Disabled") {
+    return "DISABLED" as const satisfies SesTenantStatus;
+  }
+
+  if (detailType === "Sending Status Enabled") {
+    return "ENABLED" as const satisfies SesTenantStatus;
+  }
+
+  return null;
+};
+
+const parseEventBridgeOrigin = (raw: string | undefined) => {
+  if (raw === "CUSTOMER_MANAGED" || raw === "AWS_SES") {
+    return raw satisfies SesTenantStatusOrigin;
+  }
+
+  return null;
+};
+
+const parseEventBridgeCause = (raw: string | undefined) => {
+  if (raw === undefined) {
+    return null;
+  }
+
+  const cleaned = raw.replaceAll("\0", "").trim();
+
+  if (cleaned === "") {
+    return null;
+  }
+
+  return cleaned.slice(0, MAX_TENANT_CAUSE_LENGTH);
+};
+
+const isNumber = Schema.is(Schema.Number);
+
+const isString = Schema.is(Schema.String);
+
+const parseEventBridgeTimestamp = (
+  raw: number | string | undefined,
+  fallbackIso: string | undefined,
+  envelopeTimestamp: DateTime.Utc
+) => {
+  if (isNumber(raw) && Number.isFinite(raw) && raw > 0) {
+    const ms = raw < EPOCH_MS_THRESHOLD ? Math.round(raw * 1000) : raw;
+    const parsed = DateTime.make(ms);
+
+    if (Option.isSome(parsed)) {
+      return DateTime.toUtc(parsed.value);
+    }
+  } else if (isString(raw)) {
+    const parsed = DateTime.make(raw);
+
+    if (Option.isSome(parsed)) {
+      return DateTime.toUtc(parsed.value);
+    }
+  }
+
+  if (fallbackIso !== undefined) {
+    const parsed = DateTime.make(fallbackIso);
+
+    if (Option.isSome(parsed)) {
+      return DateTime.toUtc(parsed.value);
+    }
+  }
+
+  return envelopeTimestamp;
+};
+
+const extractEventBridgeTenantName = (
+  event: typeof EventBridgeSesMessage.Type
+) => {
+  for (const arn of event.resources ?? []) {
+    const extracted = extractTenantNameFromArn(arn);
+
+    if (extracted !== null) {
+      return extracted;
+    }
+  }
+
+  const fallbackTenant = event.detail?.tenantName ?? event.detail?.TenantName;
+
+  if (fallbackTenant !== undefined) {
+    const trimmed = fallbackTenant.trim();
+
+    if (isSesTenantName(trimmed)) {
+      return trimmed;
+    }
+  }
+
+  return null;
+};
+
+const tenantStatusEventOf = (
+  message: string,
+  envelopeTimestamp: DateTime.Utc
+) =>
+  decodeEventBridgeSesMessage(message).pipe(
+    Option.flatMap((event) => {
+      if (event.source !== "aws.ses") {
+        return Option.none<SesTenantStatusEvent>();
+      }
+
+      const status = parseEventBridgeStatus(event["detail-type"], event.detail);
+
+      if (status === null) {
+        return Option.none<SesTenantStatusEvent>();
+      }
+
+      const tenantName = extractEventBridgeTenantName(event);
+
+      if (tenantName === null) {
+        return Option.none<SesTenantStatusEvent>();
+      }
+
+      return Option.some({
+        cause: parseEventBridgeCause(event.detail?.data?.record?.cause),
+        origin: parseEventBridgeOrigin(event.detail?.data?.origin),
+        status,
+        tenantName,
+        updatedAt: parseEventBridgeTimestamp(
+          event.detail?.data?.record?.lastUpdatedTimestamp,
+          event.time,
+          envelopeTimestamp
+        ),
+      } satisfies SesTenantStatusEvent);
+    })
+  );
 
 const feedbackItemsOf = (message: string) =>
   decodeSesEvent(message).pipe(
@@ -435,6 +654,20 @@ const messageOf = (envelope: Envelope) =>
     };
 
     if (envelope.Type === "Notification") {
+      const tenantStatusEvent = tenantStatusEventOf(
+        envelope.Message,
+        base.timestamp
+      );
+
+      if (Option.isSome(tenantStatusEvent)) {
+        return {
+          ...base,
+          feedback: Option.none(),
+          tenantStatusEvent,
+          type: envelope.Type,
+        } satisfies SnsMessage;
+      }
+
       const feedbackItems = feedbackItemsOf(envelope.Message);
       const [firstFeedback] = feedbackItems;
 

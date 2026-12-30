@@ -2037,33 +2037,56 @@ const sampleFailedBannerCopy = ({
   };
 };
 
+const sesTenantDisabledBannerCopy = (
+  pauseDetail: string | null,
+  remaining: number
+) => ({
+  description: `${pauseDetail ?? "Amazon SES disabled sending for this provider connection’s tenant."} Organization owners were notified by email. Reinstate the tenant in AWS SES before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+  title: "Paused automatically: Amazon SES tenant sending disabled",
+});
+
+const complaintRateBannerCopy = (
+  campaign: Campaign,
+  report: CampaignReport | undefined,
+  remaining: number
+) => {
+  const remainingLabel = `${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}`;
+
+  if (report === undefined) {
+    return {
+      description: `${campaign.pauseDetail ?? "Spam complaints crossed the 0.08% auto-pause limit."} Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${remainingLabel}.`,
+      title: "Paused automatically: complaint rate exceeded 0.08% limit",
+    };
+  }
+
+  const rate = formatComplaintRate(report.complained, report.sent);
+
+  return {
+    description: `${formatCount(report.complained)} spam ${report.complained === 1 ? "complaint" : "complaints"} arrived across ${formatCount(report.sent)} sent emails. Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${remainingLabel}.`,
+    title: `Paused automatically: complaint rate reached ${rate} (limit: 0.08%)`,
+  };
+};
+
 const autoPauseBannerCopy = (
   reason: AutoPauseReason,
   campaign: Campaign,
   report: CampaignReport | undefined
 ) => {
   const remaining = stillToSend(campaign);
+
+  if (reason === "ses-tenant-disabled") {
+    return sesTenantDisabledBannerCopy(campaign.pauseDetail, remaining);
+  }
+
+  if (reason === "complaint-rate") {
+    return complaintRateBannerCopy(campaign, report, remaining);
+  }
+
   const hasReport = report !== undefined;
   const sent = report?.sent ?? campaign.recipients.sent;
   const bounceDenominator = bounceDenominatorOf(report, sent);
   const complained = report?.complained ?? 0;
   const hardBounced = report?.hardBounced ?? 0;
-
-  if (reason === "complaint-rate") {
-    if (!hasReport) {
-      return {
-        description: `${campaign.pauseDetail ?? "Spam complaints crossed the 0.08% auto-pause limit."} Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
-        title: "Paused automatically: complaint rate exceeded 0.08% limit",
-      };
-    }
-
-    const rate = formatComplaintRate(complained, sent);
-
-    return {
-      description: `${formatCount(complained)} spam ${complained === 1 ? "complaint" : "complaints"} arrived across ${formatCount(sent)} sent emails. Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
-      title: `Paused automatically: complaint rate reached ${rate} (limit: 0.08%)`,
-    };
-  }
 
   if (reason === "hard-bounce-rate") {
     if (!hasReport) {

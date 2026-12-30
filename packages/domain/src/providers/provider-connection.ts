@@ -286,6 +286,42 @@ export const SesConfigurationSetName = Schema.Trim.check(
   })
 );
 
+const MAX_TENANT_NAME_LENGTH = 64;
+
+const SES_TENANT_NAME = /^[a-zA-Z0-9_-]+$/u;
+
+/**
+ * An Amazon SES Tenant name (`^[a-zA-Z0-9_-]{1,64}$`), isolating sending
+ * reputation, per-tenant suppressions, and EventBridge status notifications
+ * for one Organization sharing an AWS SES account.
+ */
+export const SesTenantName = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter an SES tenant name." }),
+  Schema.isMaxLength(MAX_TENANT_NAME_LENGTH, {
+    message: `Use at most ${MAX_TENANT_NAME_LENGTH} characters.`,
+  }),
+  Schema.isPattern(SES_TENANT_NAME, {
+    message: "Use only letters, numbers, hyphens and underscores.",
+  })
+);
+
+/** AWS SES tenant aggregate sending status (`SendingStatusAggregate`). */
+export const SesTenantStatusSchema = Schema.Literals([
+  "ENABLED",
+  "REINSTATED",
+  "DISABLED",
+]);
+
+export type SesTenantStatus = typeof SesTenantStatusSchema.Type;
+
+/** Origin of an AWS SES tenant sending status change. */
+export const SesTenantStatusOriginSchema = Schema.Literals([
+  "CUSTOMER_MANAGED",
+  "AWS_SES",
+]);
+
+export type SesTenantStatusOrigin = typeof SesTenantStatusOriginSchema.Type;
+
 /** AWS SES account enforcement status from SESv2 `GetAccount`. */
 export const SesEnforcementStatusSchema = Schema.Literals([
   "HEALTHY",
@@ -319,6 +355,11 @@ export const SesAccount = Schema.Struct({
   roleArn: Schema.NullOr(AwsRoleArn),
   sendingEnabled: Schema.NullOr(Schema.Boolean),
   snsConfirmedAt: Schema.NullOr(Schema.DateTimeUtc),
+  tenantName: Schema.NullOr(SesTenantName),
+  tenantStatus: Schema.NullOr(SesTenantStatusSchema),
+  tenantStatusCause: Schema.NullOr(Schema.String),
+  tenantStatusOrigin: Schema.NullOr(SesTenantStatusOriginSchema),
+  tenantStatusUpdatedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
 
 /**

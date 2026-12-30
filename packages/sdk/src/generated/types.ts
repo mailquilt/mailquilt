@@ -883,7 +883,7 @@ export type CampaignEncoded = {
   readonly listIds: readonly (string)[];
   readonly markdown: string | null;
   readonly pauseDetail: string | null;
-  readonly pauseReason: "manual" | "complaint-rate" | "hard-bounce-rate" | "sample-failed" | null;
+  readonly pauseReason: "manual" | "complaint-rate" | "hard-bounce-rate" | "sample-failed" | "ses-tenant-disabled" | null;
   readonly preheader: string | null;
   readonly providerConnectionId: string | null;
   readonly publishedToArchive: boolean;
@@ -1098,7 +1098,7 @@ export type CampaignSummaryEncoded = {
   readonly id: string;
   readonly listIds: readonly (string)[];
   readonly pauseDetail: string | null;
-  readonly pauseReason: "manual" | "complaint-rate" | "hard-bounce-rate" | "sample-failed" | null;
+  readonly pauseReason: "manual" | "complaint-rate" | "hard-bounce-rate" | "sample-failed" | "ses-tenant-disabled" | null;
   readonly preheader: string | null;
   readonly providerConnectionId: string | null;
   readonly publishedToArchive: boolean;

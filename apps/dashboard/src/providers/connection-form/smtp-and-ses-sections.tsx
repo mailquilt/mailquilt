@@ -36,6 +36,7 @@ import {
   isConfigurationSetName,
   isRoleArn,
   isSes,
+  isSesTenantName,
   issue,
   nextAccountEmailsState,
   portIssue,
@@ -507,6 +508,40 @@ export const SesSections = ({
                 field={field}
                 label="Configuration set (optional)"
                 placeholder="mailquilt-feedback"
+                size="base"
+                spellCheck={false}
+              />
+            )}
+          </form.Field>
+        ) : null}
+        {named && (chooseProvider || isSes(connection)) ? (
+          <form.Field
+            name="tenantName"
+            validators={{
+              onSubmit: ({ value }) => {
+                const trimmed = value.trim();
+
+                if (trimmed === "") {
+                  return;
+                }
+
+                return isSesTenantName(trimmed)
+                  ? undefined
+                  : issue(
+                      "Use only letters, numbers, hyphens and underscores (up to 64 characters)."
+                    );
+              },
+            }}
+          >
+            {(field) => (
+              <FormField
+                autoCapitalize="none"
+                autoComplete="off"
+                className={FIELD}
+                description="Isolates sending reputation, per-tenant suppressions, and EventBridge status alerts to one AWS SES tenant."
+                field={field}
+                label="SES Tenant name (optional)"
+                placeholder="client-acme"
                 size="base"
                 spellCheck={false}
               />

@@ -5,7 +5,11 @@ import { Base64 } from "effect/encoding";
 import { CloudflareDnsApiToken } from "./cloudflare-dns.ts";
 import { MailgunAccount } from "./mailgun-connection.ts";
 import { PostmarkMessageStreamId } from "./postmark-connection.ts";
-import { SesCredentials, SmtpHost } from "./provider-connection.ts";
+import {
+  SesCredentials,
+  SesTenantName,
+  SmtpHost,
+} from "./provider-connection.ts";
 import {
   normalizeSendGridWebhookPublicKey,
   SendGridWebhookPublicKey,
@@ -18,6 +22,8 @@ const decodeCloudflareDnsToken = Schema.decodeUnknownOption(
 );
 
 const decodeSmtpHost = Schema.decodeUnknownOption(SmtpHost);
+
+const decodeSesTenantName = Schema.decodeUnknownOption(SesTenantName);
 
 describe("Provider Connection access keys", () => {
   it("accepts valid AWS and Cloudflare DNS credentials and trims surrounding spaces", () => {
@@ -235,5 +241,37 @@ describe("SendGrid ECDSA webhook verification key", () => {
     const wrongOidDer = new Uint8Array(spkiDer);
     wrongOidDer[22] = 0x08;
     assert.isTrue(Option.isNone(decodePublicKey(Base64.encode(wrongOidDer))));
+  });
+});
+
+describe("SES tenant name validation", () => {
+  it("accepts valid 1-64 character alphanumeric/hyphen/underscore names and trims spaces", () => {
+    assert.deepStrictEqual(
+      decodeSesTenantName("  client-acme_01  "),
+      Option.some("client-acme_01")
+    );
+    assert.deepStrictEqual(
+      decodeSesTenantName("a".repeat(64)),
+      Option.some("a".repeat(64))
+    );
+  });
+
+  it("rejects empty, overlong, header-injection, and invalid-character tenant names", () => {
+    for (const invalid of [
+      "",
+      "   ",
+      "a".repeat(65),
+      "client acme",
+      "client.acme",
+      "client/acme",
+      "client\r\nX-Injected: yes",
+      "client\nname",
+      "client@acme",
+    ]) {
+      assert.isTrue(
+        Option.isNone(decodeSesTenantName(invalid)),
+        `Expected ${JSON.stringify(invalid)} to be rejected`
+      );
+    }
   });
 });

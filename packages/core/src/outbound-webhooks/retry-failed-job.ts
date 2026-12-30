@@ -40,6 +40,48 @@ const decodeProviderDeliveryId = Schema.decodeUnknownEffect(
   ProviderWebhookDeliveryIdSchema
 );
 
+interface RetryProviderFeedbackInput {
+  additionalClaims?: NonNullable<ProcessProviderFeedback["additionalClaims"]>;
+  readonly items: ProcessProviderFeedback["items"];
+  readonly organizationId: ProcessProviderFeedback["organizationId"];
+  providerConnectionId?: NonNullable<
+    ProcessProviderFeedback["providerConnectionId"]
+  >;
+  readonly providerWebhookDeliveryId: ProviderWebhookDeliveryId;
+  sesTenantStatus?: NonNullable<ProcessProviderFeedback["sesTenantStatus"]>;
+  unsubscribe?: NonNullable<ProcessProviderFeedback["unsubscribe"]>;
+}
+
+const makeRetryProviderFeedback = (
+  job: ProcessProviderFeedback,
+  organizationId: ProcessProviderFeedback["organizationId"],
+  id: ProviderWebhookDeliveryId
+) => {
+  const payload: RetryProviderFeedbackInput = {
+    items: job.items,
+    organizationId,
+    providerWebhookDeliveryId: id,
+  };
+
+  if (job.additionalClaims !== undefined) {
+    payload.additionalClaims = job.additionalClaims;
+  }
+
+  if (job.providerConnectionId !== undefined) {
+    payload.providerConnectionId = job.providerConnectionId;
+  }
+
+  if (job.sesTenantStatus !== undefined) {
+    payload.sesTenantStatus = job.sesTenantStatus;
+  }
+
+  if (job.unsubscribe !== undefined) {
+    payload.unsubscribe = job.unsubscribe;
+  }
+
+  return new ProcessProviderFeedback(payload);
+};
+
 /**
  * Safely re-enqueues a failed incoming Provider Webhook delivery (`pwd_…`) by
  * decoding its previously verified `ProcessProviderFeedback` payload and
@@ -70,46 +112,9 @@ export const retryProviderWebhookDelivery = (id: ProviderWebhookDeliveryId) =>
             );
           }
 
-          const makeMessage = () => {
-            if (
-              job.additionalClaims !== undefined &&
-              job.unsubscribe !== undefined
-            ) {
-              return new ProcessProviderFeedback({
-                additionalClaims: job.additionalClaims,
-                items: job.items,
-                organizationId,
-                providerWebhookDeliveryId: id,
-                unsubscribe: job.unsubscribe,
-              });
-            }
-
-            if (job.additionalClaims !== undefined) {
-              return new ProcessProviderFeedback({
-                additionalClaims: job.additionalClaims,
-                items: job.items,
-                organizationId,
-                providerWebhookDeliveryId: id,
-              });
-            }
-
-            if (job.unsubscribe !== undefined) {
-              return new ProcessProviderFeedback({
-                items: job.items,
-                organizationId,
-                providerWebhookDeliveryId: id,
-                unsubscribe: job.unsubscribe,
-              });
-            }
-
-            return new ProcessProviderFeedback({
-              items: job.items,
-              organizationId,
-              providerWebhookDeliveryId: id,
-            });
-          };
-
-          return queue.enqueue([makeMessage()]);
+          return queue.enqueue([
+            makeRetryProviderFeedback(job, organizationId, id),
+          ]);
         })
       )
     );
