@@ -98,7 +98,7 @@ export type AutomationAddTagStep = {
   readonly id: StepId;
   readonly kind: "add_tag";
   readonly nextStepId: StepId | null;
-  readonly tagId: string;
+  readonly tagId: string | null;
 };
 
 /**
@@ -108,7 +108,7 @@ export type AutomationAddTagStep = {
 export type AutomationAddToListStep = {
   readonly id: StepId;
   readonly kind: "add_to_list";
-  readonly listId: string;
+  readonly listId: string | null;
   readonly nextStepId: StepId | null;
 };
 
@@ -288,7 +288,7 @@ export type AutomationReEntryPolicy = "once" | "when_not_active" | "always";
 export type AutomationRemoveFromListStep = {
   readonly id: StepId;
   readonly kind: "remove_from_list";
-  readonly listId: string;
+  readonly listId: string | null;
   readonly nextStepId: StepId | null;
 };
 
@@ -300,7 +300,7 @@ export type AutomationRemoveTagStep = {
   readonly id: StepId;
   readonly kind: "remove_tag";
   readonly nextStepId: StepId | null;
-  readonly tagId: string;
+  readonly tagId: string | null;
 };
 
 /**
@@ -390,7 +390,7 @@ export type AutomationSendFormat = "html" | "markdown";
 export type AutomationSendStep = {
   readonly document: Readonly<Record<string, never>> | null;
   readonly format?: AutomationSendFormat | undefined;
-  readonly fromEmail: string;
+  readonly fromEmail: string | null;
   readonly fromName: string | null | null;
   readonly html: string;
   readonly id: StepId;
@@ -422,7 +422,7 @@ export type AutomationSendStep = {
 export type AutomationSendStepDraft = {
   readonly document?: Readonly<Record<string, never>> | null | undefined;
   readonly format?: AutomationSendFormat | undefined;
-  readonly fromEmail: string;
+  readonly fromEmail: string | null;
   readonly fromName: string | null | null;
   readonly html?: string | undefined;
   readonly id: StepId;
@@ -583,7 +583,7 @@ export type AutomationTrigger = ListJoinedTrigger | TagAddedTrigger | TagRemoved
  * @public
  */
 export type AutomationUpdateFieldStep = {
-  readonly fieldKey: string;
+  readonly fieldKey: string | null;
   readonly id: StepId;
   readonly kind: "update_field";
   readonly nextStepId: StepId | null;
@@ -821,7 +821,7 @@ export type CampaignAbWinnerAlreadySelectedEncoded = {
  * @public
  */
 export type CampaignActivitySegmentPredicate = {
-  readonly campaignId: string;
+  readonly campaignId: string | null;
   readonly kind: "campaign_activity";
   readonly operator: "received" | "not_received" | "opened" | "not_opened" | "clicked" | "not_clicked";
 };
@@ -1980,7 +1980,7 @@ export type EventSegmentPredicate = {
  * @public
  */
 export type FieldChangedTrigger = {
-  readonly fieldKey: string;
+  readonly fieldKey: string | null;
   readonly kind: "field_changed";
   readonly reEntry: AutomationReEntryPolicy;
   readonly value: string | number | boolean | null;
@@ -1991,7 +1991,7 @@ export type FieldChangedTrigger = {
  * @public
  */
 export type FieldComparisonSegmentPredicate = {
-  readonly fieldKey: string;
+  readonly fieldKey: string | null;
   readonly kind: "field";
   readonly operator: "eq" | "neq" | "contains" | "gt" | "gte" | "lt" | "lte";
   readonly value: string | number | boolean;
@@ -2002,7 +2002,7 @@ export type FieldComparisonSegmentPredicate = {
  * @public
  */
 export type FieldPresenceSegmentPredicate = {
-  readonly fieldKey: string;
+  readonly fieldKey: string | null;
   readonly kind: "field";
   readonly operator: "is_set" | "is_empty";
 };
@@ -2018,7 +2018,7 @@ export type FieldSegmentPredicate = FieldPresenceSegmentPredicate | FieldCompari
  * @public
  */
 export type FieldValueBranchCondition = {
-  readonly fieldKey: string;
+  readonly fieldKey: string | null;
   readonly kind: "field_value";
   readonly operator: BranchComparisonOperator;
   readonly value: string | number | boolean | null;
@@ -2080,7 +2080,7 @@ export type GrowthDailyBucketEncoded = {
  */
 export type HasTagBranchCondition = {
   readonly kind: "has_tag";
-  readonly tagId: string;
+  readonly tagId: string | null;
 };
 
 /**
@@ -2286,7 +2286,7 @@ export type ListInUseSegment = {
  */
 export type ListJoinedTrigger = {
   readonly kind: "list_joined";
-  readonly listId: string;
+  readonly listId: string | null;
   readonly reEntry: AutomationReEntryPolicy;
 };
 
@@ -2304,8 +2304,18 @@ export type ListNotFoundEncoded = {
  */
 export type ListSubscriptionSegmentPredicate = {
   readonly kind: "list_subscription";
-  readonly listId: string;
+  readonly listId: string | null;
   readonly operator: "subscribed" | "pending" | "unsubscribed" | "not_in";
+};
+
+/**
+ * Locked Region Modification Not Allowed schema.
+ * @public
+ */
+export type LockedRegionModificationNotAllowedEncoded = {
+  readonly _tag: "LockedRegionModificationNotAllowed";
+  readonly detail: string;
+  readonly lockedRows: readonly (string)[];
 };
 
 /**
@@ -2864,7 +2874,7 @@ export type SyncedBlockUsageEncoded = {
 export type TagAddedTrigger = {
   readonly kind: "tag_added";
   readonly reEntry: AutomationReEntryPolicy;
-  readonly tagId: string;
+  readonly tagId: string | null;
 };
 
 /**
@@ -2918,7 +2928,7 @@ export type TagNotFoundEncoded = {
 export type TagRemovedTrigger = {
   readonly kind: "tag_removed";
   readonly reEntry: AutomationReEntryPolicy;
-  readonly tagId: string;
+  readonly tagId: string | null;
 };
 
 /**
@@ -2928,7 +2938,7 @@ export type TagRemovedTrigger = {
 export type TagSegmentPredicate = {
   readonly kind: "tag";
   readonly operator: "has" | "not_has";
-  readonly tagId: string;
+  readonly tagId: string | null;
 };
 
 /**
@@ -3467,6 +3477,7 @@ export type MailquiltErrorTag =
   | "InvalidTemplateContent"
   | "ListInUse"
   | "ListNotFound"
+  | "LockedRegionModificationNotAllowed"
   | "NoSubscribedContacts"
   | "OrganizationNotFound"
   | "OrganizationSuspended"

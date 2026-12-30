@@ -874,11 +874,15 @@ export const MailquiltEditorHost = ({
     );
   }
 
+  const canManageLocks = hasRole(organization.role, "admin");
+
   return (
     <>
       <mailquilt-editor
         ai={editorAi}
         brand={brandCheckOptions}
+        canLock={canManageLocks}
+        canUnlock={canManageLocks}
         checkLinks={checkLinks}
         checkRules={checkRules}
         chrome={chrome}

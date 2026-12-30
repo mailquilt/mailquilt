@@ -1817,3 +1817,30 @@ export const useDeleteSegment = (organizationId: OrganizationId) => {
     },
   });
 };
+
+/** Clones a Segment into another Organization and invalidates the destination cache. */
+export const useCloneSegment = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      segmentId,
+      targetOrganizationId,
+    }: {
+      readonly segmentId: SegmentId;
+      readonly targetOrganizationId: OrganizationId;
+    }) =>
+      callApi((client) =>
+        client.segments.clone({
+          params: { organizationId, segmentId },
+          payload: { targetOrganizationId },
+        })
+      ),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({
+        queryKey: segmentsKey(result.targetOrganizationId),
+      });
+      invalidateSidebarCounts(queryClient, result.targetOrganizationId);
+    },
+  });
+};

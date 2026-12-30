@@ -247,6 +247,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "providerConnections.createPostmarkBroadcastStream",
   "providerConnections.createSesDomainIdentity",
   "providerConnections.createSesSetupSession",
+  "automations.clone",
   "providerConnections.delete",
   "providerConnections.getSesSetupSession",
   "providerConnections.inspect",
@@ -274,6 +275,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "providerConnections.update",
   "providerConnections.verifySmtpBounceMailbox",
   "securityEvents.list",
+  "segments.clone",
   "sendingDomains.check",
   "sendingDomains.completeDomainConnect",
   "sendingDomains.create",
@@ -285,6 +287,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "sendingDomains.startDomainConnect",
   "sendingDomains.update",
   "templates.checkLinks",
+  "templates.clone",
 ];
 
 const EXPECTED_PUBLIC_OPERATIONS = [

@@ -11,6 +11,7 @@ import {
   CampaignNotFound,
   collectSegmentReferences,
   ContactFieldTypeSchema,
+  findUnresolvedSegmentReference,
   InvalidSegmentDefinition,
   isValidIsoDate,
   TagNotFound,
@@ -160,6 +161,10 @@ const compileFieldPredicate: PredicateCompiler<"field"> = (
   predicate,
   { contactAlias, fieldsByKey, organizationId }
 ) => {
+  if (predicate.fieldKey === null) {
+    return sql`false`;
+  }
+
   const field = fieldsByKey.get(predicate.fieldKey);
 
   if (field === undefined) {
@@ -217,6 +222,10 @@ const compileTagPredicate: PredicateCompiler<"tag"> = (
   predicate,
   { contactAlias, organizationId }
 ) => {
+  if (predicate.tagId === null) {
+    return sql`false`;
+  }
+
   const subquery = sql`(
     select 1 from contact_tags ct
     where ct.organization_id = ${organizationId}
@@ -232,6 +241,10 @@ const compileTagPredicate: PredicateCompiler<"tag"> = (
 const compileListSubscriptionPredicate: PredicateCompiler<
   "list_subscription"
 > = (predicate, { contactAlias, organizationId }) => {
+  if (predicate.listId === null) {
+    return sql`false`;
+  }
+
   if (predicate.operator === "not_in") {
     return sql`not exists (
       select 1 from subscriptions s
@@ -498,6 +511,10 @@ const compileCampaignActivityRowCondition = (
 const compileCampaignActivityPredicate: PredicateCompiler<
   "campaign_activity"
 > = (predicate, { contactAlias, organizationId }) => {
+  if (predicate.campaignId === null) {
+    return sql`false`;
+  }
+
   const rowCondition = compileCampaignActivityRowCondition(predicate.operator);
 
   const subquery = sql`(
@@ -576,6 +593,10 @@ const compilePositiveFieldContactIdSelect = (
   predicate: Extract<SegmentPredicate, { readonly kind: "field" }>,
   { fieldsByKey, organizationId }: SegmentCompileContext
 ) => {
+  if (predicate.fieldKey === null) {
+    return;
+  }
+
   const field = fieldsByKey.get(predicate.fieldKey);
 
   if (field === undefined) {
@@ -678,13 +699,18 @@ const compilePositiveContactIdSelect = (
 ) => {
   const { organizationId } = context;
 
-  if (predicate.kind === "tag" && predicate.operator === "has") {
+  if (
+    predicate.kind === "tag" &&
+    predicate.operator === "has" &&
+    predicate.tagId !== null
+  ) {
     return sql`select ct.contact_id from contact_tags ct where ct.organization_id = ${organizationId} and ct.tag_id = ${predicate.tagId}`;
   }
 
   if (
     predicate.kind === "campaign_activity" &&
-    predicate.operator !== "not_received"
+    predicate.operator !== "not_received" &&
+    predicate.campaignId !== null
   ) {
     const rowCondition = compileCampaignActivityRowCondition(
       predicate.operator
@@ -699,7 +725,8 @@ const compilePositiveContactIdSelect = (
 
   if (
     predicate.kind === "list_subscription" &&
-    predicate.operator !== "not_in"
+    predicate.operator !== "not_in" &&
+    predicate.listId !== null
   ) {
     return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.list_id = ${predicate.listId} and s.status = ${predicate.operator}`;
   }
@@ -907,12 +934,26 @@ export const validateSegmentReferences = (
   db: EffectPgDatabase,
   organizationId: OrganizationId,
   definition: SegmentDefinition,
-  options?: { readonly lock?: boolean }
+  options?: {
+    readonly allowUnresolved?: boolean | undefined;
+    readonly lock?: boolean | undefined;
+  }
 ) =>
   Effect.gen(function* verifySegmentReferences() {
+    if (options?.allowUnresolved !== true) {
+      const unresolved = findUnresolvedSegmentReference(definition);
+
+      if (unresolved !== null) {
+        return yield* new InvalidSegmentDefinition({ detail: unresolved });
+      }
+    }
+
     const references = collectSegmentReferences(definition);
 
-    yield* requireLists(db, organizationId, references.listIds, options);
+    const lockOption =
+      options?.lock === undefined ? undefined : { lock: options.lock };
+
+    yield* requireLists(db, organizationId, references.listIds, lockOption);
 
     if (references.tagIds.length > 0) {
       const baseTags = db
@@ -939,7 +980,7 @@ export const validateSegmentReferences = (
       db,
       organizationId,
       references.fieldKeys,
-      options
+      lockOption
     );
 
     if (references.campaignIds.length > 0) {
@@ -964,6 +1005,10 @@ export const validateSegmentReferences = (
     }
 
     for (const predicate of collectFieldPredicates(definition)) {
+      if (predicate.fieldKey === null) {
+        continue;
+      }
+
       const field = fieldsByKey.get(predicate.fieldKey);
 
       if (field === undefined) {

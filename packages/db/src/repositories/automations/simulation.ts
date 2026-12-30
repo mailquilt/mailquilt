@@ -113,27 +113,38 @@ const describeTrigger = (
   names: SimulationNames
 ) => {
   if (trigger.kind === "list_joined") {
-    const listName = names.lists.get(trigger.listId)?.name ?? trigger.listId;
+    const listName =
+      trigger.listId === null
+        ? "Unassigned list"
+        : (names.lists.get(trigger.listId)?.name ?? trigger.listId);
 
     return `Triggers when a contact joins list "${listName}".`;
   }
 
   if (trigger.kind === "tag_added") {
-    const tagName = names.tags.get(trigger.tagId) ?? trigger.tagId;
+    const tagName =
+      trigger.tagId === null
+        ? "Unassigned tag"
+        : (names.tags.get(trigger.tagId) ?? trigger.tagId);
 
     return `Triggers when tag "${tagName}" is added.`;
   }
 
   if (trigger.kind === "tag_removed") {
-    const tagName = names.tags.get(trigger.tagId) ?? trigger.tagId;
+    const tagName =
+      trigger.tagId === null
+        ? "Unassigned tag"
+        : (names.tags.get(trigger.tagId) ?? trigger.tagId);
 
     return `Triggers when tag "${tagName}" is removed.`;
   }
 
   if (trigger.kind === "field_changed") {
+    const fieldName = trigger.fieldKey ?? "unassigned field";
+
     return trigger.value === null
-      ? `Triggers when field "${trigger.fieldKey}" changes.`
-      : `Triggers when field "${trigger.fieldKey}" changes to "${String(trigger.value)}".`;
+      ? `Triggers when field "${fieldName}" changes.`
+      : `Triggers when field "${fieldName}" changes to "${String(trigger.value)}".`;
   }
 
   if (trigger.kind === "event_recorded") {
@@ -254,6 +265,29 @@ const describeWaitForEventCondition = (
     : `open on step "${condition.stepId}"`;
 };
 
+const evaluateHasTagBranch = (
+  tagId: string | null,
+  names: SimulationNames,
+  state: SimulationState
+) => {
+  if (tagId === null) {
+    return {
+      detail: "No tag is selected for this branch, so it evaluates to No.",
+      matched: false,
+    };
+  }
+
+  const matched = state.tagIds.has(tagId);
+  const tagName = names.tags.get(tagId) ?? tagId;
+
+  return {
+    detail: matched
+      ? `Contact has tag "${tagName}".`
+      : `Contact does not have tag "${tagName}".`,
+    matched,
+  };
+};
+
 const evaluateSimulationBranch = (
   condition: Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
   names: SimulationNames,
@@ -268,18 +302,18 @@ const evaluateSimulationBranch = (
   }
 
   if (condition.kind === "has_tag") {
-    const matched = state.tagIds.has(condition.tagId);
-    const tagName = names.tags.get(condition.tagId) ?? condition.tagId;
-
-    return {
-      detail: matched
-        ? `Contact has tag "${tagName}".`
-        : `Contact does not have tag "${tagName}".`,
-      matched,
-    };
+    return evaluateHasTagBranch(condition.tagId, names, state);
   }
 
   if (condition.kind === "field_value") {
+    if (condition.fieldKey === null) {
+      return {
+        detail:
+          "No custom field is selected for this branch, so it evaluates to No.",
+        matched: false,
+      };
+    }
+
     const actual = state.fields.get(condition.fieldKey) ?? null;
     const matched = compareScalar(actual, condition.operator, condition.value);
 
@@ -349,6 +383,14 @@ const evaluateSimulationConsent = (input: {
   }
 
   if (input.trigger.kind === "list_joined") {
+    if (input.trigger.listId === null) {
+      return {
+        blockedReason: null,
+        hasSendConsent: false,
+        sendConsentDetail: "Skipped because no trigger list is selected.",
+      };
+    }
+
     const subscribed = input.subscribedListIds.has(input.trigger.listId);
 
     const listName =
@@ -391,6 +433,16 @@ const simulateListActionStep = (
   names: SimulationNames,
   state: SimulationState
 ) => {
+  if (step.listId === null) {
+    return {
+      detail: "No list is selected for this step yet.",
+      kind: step.kind,
+      outcome: "skipped",
+      stepId: step.id,
+      title: step.kind === "add_to_list" ? "Add to list" : "Remove from list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
   const listInfo = names.lists.get(step.listId);
   const listName = listInfo?.name ?? step.listId;
   const currentStatus = state.subscriptionStatuses.get(step.listId);
@@ -627,6 +679,52 @@ const evaluateLiveSendConsent = (
   });
 };
 
+const simulateTagMutationStep = (
+  step: Extract<AutomationStep, { readonly kind: "add_tag" | "remove_tag" }>,
+  names: SimulationNames,
+  state: SimulationState
+) => {
+  const isAdd = step.kind === "add_tag";
+
+  if (step.tagId === null) {
+    return {
+      emitGoalExit: false,
+      entry: {
+        detail: "No tag is selected for this step yet.",
+        kind: step.kind,
+        outcome: "skipped" as const,
+        stepId: step.id,
+        title: isAdd ? "Add tag" : "Remove tag",
+      },
+      nextId: step.nextStepId,
+      stop: false,
+    };
+  }
+
+  const tagName = names.tags.get(step.tagId) ?? step.tagId;
+
+  if (isAdd) {
+    state.tagIds.add(step.tagId);
+  } else {
+    state.tagIds.delete(step.tagId);
+  }
+
+  return {
+    emitGoalExit: false,
+    entry: {
+      detail: isAdd
+        ? `Would add tag "${tagName}".`
+        : `Would remove tag "${tagName}".`,
+      kind: step.kind,
+      outcome: "would-apply" as const,
+      stepId: step.id,
+      title: isAdd ? "Add tag" : "Remove tag",
+    },
+    nextId: step.nextStepId,
+    stop: false,
+  };
+};
+
 const simulateSingleStep = (
   step: AutomationStep,
   input: {
@@ -670,7 +768,10 @@ const simulateSingleStep = (
     return {
       emitGoalExit: false,
       entry: {
-        detail: `"${emailPreview.subject}" from ${step.fromEmail}`,
+        detail:
+          step.fromEmail === null
+            ? `"${emailPreview.subject}" (no sender domain selected yet)`
+            : `"${emailPreview.subject}" from ${step.fromEmail}`,
         emailPreview,
         kind: "send" as const,
         outcome: "would-send" as const,
@@ -692,29 +793,7 @@ const simulateSingleStep = (
   }
 
   if (step.kind === "add_tag" || step.kind === "remove_tag") {
-    const tagName = input.names.tags.get(step.tagId) ?? step.tagId;
-    const isAdd = step.kind === "add_tag";
-
-    if (isAdd) {
-      input.state.tagIds.add(step.tagId);
-    } else {
-      input.state.tagIds.delete(step.tagId);
-    }
-
-    return {
-      emitGoalExit: false,
-      entry: {
-        detail: isAdd
-          ? `Would add tag "${tagName}".`
-          : `Would remove tag "${tagName}".`,
-        kind: step.kind,
-        outcome: "would-apply" as const,
-        stepId: step.id,
-        title: isAdd ? "Add tag" : "Remove tag",
-      },
-      nextId: step.nextStepId,
-      stop: false,
-    };
+    return simulateTagMutationStep(step, input.names, input.state);
   }
 
   if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
@@ -727,6 +806,21 @@ const simulateSingleStep = (
   }
 
   if (step.kind === "update_field") {
+    if (step.fieldKey === null) {
+      return {
+        emitGoalExit: false,
+        entry: {
+          detail: "No custom field is selected for this step yet.",
+          kind: "update_field" as const,
+          outcome: "skipped" as const,
+          stepId: step.id,
+          title: "Update field",
+        },
+        nextId: step.nextStepId,
+        stop: false,
+      };
+    }
+
     input.state.fields.set(step.fieldKey, step.value);
 
     return {

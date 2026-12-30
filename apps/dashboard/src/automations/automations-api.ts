@@ -599,3 +599,30 @@ export const useEventNames = (organizationId: OrganizationId, enabled = true) =>
       ),
     queryKey: ["organizations", organizationId, "events", "names"] as const,
   });
+
+/** Clones an Automation into another Organization and invalidates the destination cache. */
+export const useCloneAutomation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      automationId,
+      targetOrganizationId,
+    }: {
+      readonly automationId: AutomationId;
+      readonly targetOrganizationId: OrganizationId;
+    }) =>
+      callApi((client) =>
+        client.automations.clone({
+          params: { automationId, organizationId },
+          payload: { targetOrganizationId },
+        })
+      ),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({
+        queryKey: listKey(result.targetOrganizationId),
+      });
+      invalidateSidebarCounts(queryClient, result.targetOrganizationId);
+    },
+  });
+};

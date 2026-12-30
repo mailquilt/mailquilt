@@ -1,7 +1,9 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  asMemberOf,
   asWritableOrganizationMemberOf,
   checkEmailLinks,
+  cloneTemplateToOrganization,
   createCampaignFromTemplate,
   createTemplate,
   deleteTemplate,
@@ -144,5 +146,11 @@ export const TemplatesHandlers = HttpApiBuilder.group(
             scope: "campaigns:write",
           })
         )
+      )
+      .handle("clone", ({ params, payload }) =>
+        cloneTemplateToOrganization(
+          params.templateId,
+          payload.targetOrganizationId
+        ).pipe(asMemberOf(params.organizationId, "admin"), signedIn)
       )
 );

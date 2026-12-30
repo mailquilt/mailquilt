@@ -1904,6 +1904,24 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: ["campaigns:write"],
   },
+  "POST /api/organizations/:organizationId/templates/:templateId/clone": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId, templateId }) =>
+      client.templates.clone({
+        params: { organizationId, templateId },
+        payload: { targetOrganizationId: organizationId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/segments/:segmentId/clone": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.clone({
+        params: { organizationId, segmentId },
+        payload: { targetOrganizationId: organizationId },
+      }),
+  },
   "PUT /api/account/onboarding-emails": {
     access: "session-only",
     call: (client) =>
@@ -2445,6 +2463,15 @@ export const ENDPOINT_MATRIX = {
         }),
       scopes: ["automations:write"],
     },
+  "POST /api/organizations/:organizationId/automations/:automationId/clone": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.clone({
+        params: { automationId, organizationId },
+        payload: { targetOrganizationId: organizationId },
+      }),
+  },
   "GET /api/organizations/:organizationId/integrations/address-verification": {
     access: "session-only",
     role: "member",

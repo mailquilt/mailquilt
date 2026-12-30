@@ -198,21 +198,21 @@ const FieldValueScalarSchema = Schema.Union([
 export const AutomationTriggerSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("list_joined"),
-    listId: ListIdSchema,
+    listId: Schema.NullOr(ListIdSchema),
     reEntry: AutomationReEntryPolicySchema,
   }).annotate({ identifier: "ListJoinedTrigger" }),
   Schema.Struct({
     kind: Schema.Literal("tag_added"),
     reEntry: AutomationReEntryPolicySchema,
-    tagId: TagIdSchema,
+    tagId: Schema.NullOr(TagIdSchema),
   }).annotate({ identifier: "TagAddedTrigger" }),
   Schema.Struct({
     kind: Schema.Literal("tag_removed"),
     reEntry: AutomationReEntryPolicySchema,
-    tagId: TagIdSchema,
+    tagId: Schema.NullOr(TagIdSchema),
   }).annotate({ identifier: "TagRemovedTrigger" }),
   Schema.Struct({
-    fieldKey: ContactFieldKey,
+    fieldKey: Schema.NullOr(ContactFieldKey),
     kind: Schema.Literal("field_changed"),
     reEntry: AutomationReEntryPolicySchema,
     value: Schema.NullOr(FieldValueScalarSchema),
@@ -392,10 +392,10 @@ const BranchConditionSchema = Schema.Union([
   }).annotate({ identifier: "OpenedStepBranchCondition" }),
   Schema.Struct({
     kind: Schema.Literal("has_tag"),
-    tagId: TagIdSchema,
+    tagId: Schema.NullOr(TagIdSchema),
   }).annotate({ identifier: "HasTagBranchCondition" }),
   Schema.Struct({
-    fieldKey: ContactFieldKey,
+    fieldKey: Schema.NullOr(ContactFieldKey),
     kind: Schema.Literal("field_value"),
     operator: BranchComparisonOperatorSchema,
     value: Schema.NullOr(FieldValueScalarSchema),
@@ -439,7 +439,7 @@ export const AutomationSendStepMarkdown = Schema.String.check(
 );
 
 const sendStepBaseFields = {
-  fromEmail: MailAddress,
+  fromEmail: Schema.NullOr(MailAddress),
   fromName: Schema.NullOr(SenderNameInput),
   id: StepIdSchema,
   kind: Schema.Literal("send"),
@@ -585,18 +585,18 @@ const AutomationAddTagStepSchema = Schema.Struct({
   id: StepIdSchema,
   kind: Schema.Literal("add_tag"),
   nextStepId: Schema.NullOr(StepIdSchema),
-  tagId: TagIdSchema,
+  tagId: Schema.NullOr(TagIdSchema),
 }).annotate({ identifier: "AutomationAddTagStep" });
 
 const AutomationRemoveTagStepSchema = Schema.Struct({
   id: StepIdSchema,
   kind: Schema.Literal("remove_tag"),
   nextStepId: Schema.NullOr(StepIdSchema),
-  tagId: TagIdSchema,
+  tagId: Schema.NullOr(TagIdSchema),
 }).annotate({ identifier: "AutomationRemoveTagStep" });
 
 const AutomationUpdateFieldStepSchema = Schema.Struct({
-  fieldKey: ContactFieldKey,
+  fieldKey: Schema.NullOr(ContactFieldKey),
   id: StepIdSchema,
   kind: Schema.Literal("update_field"),
   nextStepId: Schema.NullOr(StepIdSchema),
@@ -624,14 +624,14 @@ const AutomationWaitForEventStepSchema = Schema.Struct({
 const AutomationAddToListStepSchema = Schema.Struct({
   id: StepIdSchema,
   kind: Schema.Literal("add_to_list"),
-  listId: ListIdSchema,
+  listId: Schema.NullOr(ListIdSchema),
   nextStepId: Schema.NullOr(StepIdSchema),
 }).annotate({ identifier: "AutomationAddToListStep" });
 
 const AutomationRemoveFromListStepSchema = Schema.Struct({
   id: StepIdSchema,
   kind: Schema.Literal("remove_from_list"),
-  listId: ListIdSchema,
+  listId: Schema.NullOr(ListIdSchema),
   nextStepId: Schema.NullOr(StepIdSchema),
 }).annotate({ identifier: "AutomationRemoveFromListStep" });
 
@@ -1238,57 +1238,199 @@ export const validateAutomationDefinition = (
   return { ok: true as const };
 };
 
+const collectTriggerReferences = (
+  trigger: AutomationTrigger,
+  refs: {
+    readonly fieldKeys: Set<string>;
+    readonly listIds: Set<string>;
+    readonly tagIds: Set<string>;
+  }
+) => {
+  if (trigger.kind === "list_joined") {
+    if (trigger.listId !== null) {
+      refs.listIds.add(trigger.listId);
+    }
+
+    return;
+  }
+
+  if (trigger.kind === "tag_added" || trigger.kind === "tag_removed") {
+    if (trigger.tagId !== null) {
+      refs.tagIds.add(trigger.tagId);
+    }
+
+    return;
+  }
+
+  if (trigger.kind === "field_changed" && trigger.fieldKey !== null) {
+    refs.fieldKeys.add(trigger.fieldKey);
+  }
+};
+
+const collectStepReferences = (
+  step: AutomationStep,
+  refs: {
+    readonly fieldKeys: Set<string>;
+    readonly listIds: Set<string>;
+    readonly providerConnectionIds: Set<string>;
+    readonly sendSteps: AutomationSendStep[];
+    readonly tagIds: Set<string>;
+  }
+) => {
+  if (step.kind === "send") {
+    refs.sendSteps.push(step);
+
+    if (step.providerConnectionId !== null) {
+      refs.providerConnectionIds.add(step.providerConnectionId);
+    }
+
+    return;
+  }
+
+  if (step.kind === "add_tag" || step.kind === "remove_tag") {
+    if (step.tagId !== null) {
+      refs.tagIds.add(step.tagId);
+    }
+
+    return;
+  }
+
+  if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
+    if (step.listId !== null) {
+      refs.listIds.add(step.listId);
+    }
+
+    return;
+  }
+
+  if (step.kind === "update_field") {
+    if (step.fieldKey !== null) {
+      refs.fieldKeys.add(step.fieldKey);
+    }
+
+    return;
+  }
+
+  if (step.kind === "branch") {
+    if (step.condition.kind === "has_tag" && step.condition.tagId !== null) {
+      refs.tagIds.add(step.condition.tagId);
+    } else if (
+      step.condition.kind === "field_value" &&
+      step.condition.fieldKey !== null
+    ) {
+      refs.fieldKeys.add(step.condition.fieldKey);
+    }
+  }
+};
+
 /** Resource IDs and field keys referenced by an Automation definition for existence checks. */
 export const collectAutomationReferences = (
   definition: AutomationDefinition
 ) => {
-  const listIds = new Set<string>();
-  const tagIds = new Set<string>();
-  const fieldKeys = new Set<string>();
-  const providerConnectionIds = new Set<string>();
   const sendSteps: AutomationSendStep[] = [];
 
-  if (definition.trigger.kind === "list_joined") {
-    listIds.add(definition.trigger.listId);
-  } else if (
-    definition.trigger.kind === "tag_added" ||
-    definition.trigger.kind === "tag_removed"
-  ) {
-    tagIds.add(definition.trigger.tagId);
-  } else if (definition.trigger.kind === "field_changed") {
-    fieldKeys.add(definition.trigger.fieldKey);
-  }
+  const refs = {
+    fieldKeys: new Set<string>(),
+    listIds: new Set<string>(),
+    providerConnectionIds: new Set<string>(),
+    sendSteps,
+    tagIds: new Set<string>(),
+  };
+
+  collectTriggerReferences(definition.trigger, refs);
 
   for (const step of definition.steps) {
-    if (step.kind === "send") {
-      sendSteps.push(step);
-
-      if (step.providerConnectionId !== null) {
-        providerConnectionIds.add(step.providerConnectionId);
-      }
-    } else if (step.kind === "add_tag" || step.kind === "remove_tag") {
-      tagIds.add(step.tagId);
-    } else if (
-      step.kind === "add_to_list" ||
-      step.kind === "remove_from_list"
-    ) {
-      listIds.add(step.listId);
-    } else if (step.kind === "update_field") {
-      fieldKeys.add(step.fieldKey);
-    } else if (step.kind === "branch") {
-      if (step.condition.kind === "has_tag") {
-        tagIds.add(step.condition.tagId);
-      } else if (step.condition.kind === "field_value") {
-        fieldKeys.add(step.condition.fieldKey);
-      }
-    }
+    collectStepReferences(step, refs);
   }
 
   return {
-    fieldKeys: [...fieldKeys],
-    listIds: [...listIds],
-    providerConnectionIds: [...providerConnectionIds],
-    sendSteps,
-    tagIds: [...tagIds],
+    fieldKeys: [...refs.fieldKeys],
+    listIds: [...refs.listIds],
+    providerConnectionIds: [...refs.providerConnectionIds],
+    sendSteps: refs.sendSteps,
+    tagIds: [...refs.tagIds],
   };
+};
+
+const findUnresolvedTriggerReference = (trigger: AutomationTrigger) => {
+  if (trigger.kind === "list_joined" && trigger.listId === null) {
+    return "Choose a trigger list before publishing this automation.";
+  }
+
+  if (
+    (trigger.kind === "tag_added" || trigger.kind === "tag_removed") &&
+    trigger.tagId === null
+  ) {
+    return "Choose a trigger tag before publishing this automation.";
+  }
+
+  if (trigger.kind === "field_changed" && trigger.fieldKey === null) {
+    return "Choose a trigger custom field before publishing this automation.";
+  }
+
+  return null;
+};
+
+const findUnresolvedStepReference = (step: AutomationStep) => {
+  if (step.kind === "send" && step.fromEmail === null) {
+    return `Choose a verified from address for send step "${step.id}" before publishing.`;
+  }
+
+  if (
+    (step.kind === "add_to_list" || step.kind === "remove_from_list") &&
+    step.listId === null
+  ) {
+    return `Choose a list for step "${step.id}" before publishing.`;
+  }
+
+  if (
+    (step.kind === "add_tag" || step.kind === "remove_tag") &&
+    step.tagId === null
+  ) {
+    return `Choose a tag for step "${step.id}" before publishing.`;
+  }
+
+  if (step.kind === "update_field" && step.fieldKey === null) {
+    return `Choose a custom field for step "${step.id}" before publishing.`;
+  }
+
+  if (step.kind === "branch") {
+    if (step.condition.kind === "has_tag" && step.condition.tagId === null) {
+      return `Choose a tag for branch step "${step.id}" before publishing.`;
+    }
+
+    if (
+      step.condition.kind === "field_value" &&
+      step.condition.fieldKey === null
+    ) {
+      return `Choose a custom field for branch step "${step.id}" before publishing.`;
+    }
+  }
+
+  return null;
+};
+
+/**
+ * Returns a human-readable reason when an Automation draft still contains an
+ * unresolved `null` trigger, list, tag, field, or sender reference (for
+ * example after cloning across Organizations), or `null` when ready to publish.
+ */
+export const findUnresolvedAutomationReference = (
+  definition: AutomationDefinition
+) => {
+  const triggerProblem = findUnresolvedTriggerReference(definition.trigger);
+
+  if (triggerProblem !== null) {
+    return triggerProblem;
+  }
+
+  for (const step of definition.steps) {
+    const stepProblem = findUnresolvedStepReference(step);
+
+    if (stepProblem !== null) {
+      return stepProblem;
+    }
+  }
+
+  return null;
 };

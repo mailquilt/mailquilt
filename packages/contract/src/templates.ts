@@ -1,6 +1,8 @@
 import {
   Campaign,
   CampaignFromTemplateDraft,
+  ClonedTemplateResult,
+  CloneToOrganizationRequest,
   ContactSearch,
   LinkCheckRequest,
   LinkCheckResponse,
@@ -22,14 +24,19 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   BillingAccountReadOnlyError,
+  CrossOrganizationCloneNotAllowedError,
+  InsufficientRoleError,
   InsufficientScopeError,
   InvalidTemplateContentError,
   ListNotFoundError,
+  LockedRegionModificationNotAllowedError,
   OrganizationNotFoundError,
+  OrganizationSuspendedError,
   ProviderConnectionNotFoundError,
   RateLimitedError,
   SegmentNotFoundError,
   SignInRequiredError,
+  StorageUnavailableError,
   TemplateNotFoundError,
   TemplateRevisionConflictError,
   TemplateVersionNotFoundError,
@@ -161,6 +168,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           TemplateNotFoundError,
           TemplateRevisionConflictError,
           InvalidTemplateContentError,
+          LockedRegionModificationNotAllowedError,
         ],
         params: templateParams,
         payload: TemplateUpdateDraft,
@@ -256,6 +264,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           TemplateNotFoundError,
           TemplateVersionNotFoundError,
           TemplateRevisionConflictError,
+          LockedRegionModificationNotAllowedError,
         ],
         params: templateVersionParams,
         payload: RollbackTemplateVersionRequest,
@@ -284,6 +293,28 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         params: templateParams,
         payload: CampaignFromTemplateDraft,
         success: Campaign.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "clone",
+      "/organizations/:organizationId/templates/:templateId/clone",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          CrossOrganizationCloneNotAllowedError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          StorageUnavailableError,
+        ],
+        params: templateParams,
+        payload: CloneToOrganizationRequest,
+        success: ClonedTemplateResult.pipe(HttpApiSchema.status(201)),
       }
     )
   ) {}

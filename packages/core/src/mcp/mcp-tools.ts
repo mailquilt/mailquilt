@@ -2617,15 +2617,21 @@ const evaluateAutomationSendStepPreflight = (
     const hasDefaultProvider = providers.some((p) => p.defaultForCampaigns);
 
     for (const step of sendSteps) {
-      const domain = extractEmailDomain(step.fromEmail);
+      if (step.fromEmail === null) {
+        blockers.push(
+          `Send step "${step.id}" has no sender address configured.`
+        );
+      } else {
+        const domain = extractEmailDomain(step.fromEmail);
 
-      if (!checkedDomains.has(domain)) {
-        checkedDomains.add(domain);
+        if (!checkedDomains.has(domain)) {
+          checkedDomains.add(domain);
 
-        const matchingDomain =
-          domains.find((d) => d.domain.toLowerCase() === domain) ?? null;
+          const matchingDomain =
+            domains.find((d) => d.domain.toLowerCase() === domain) ?? null;
 
-        evaluateDomainPreflight(domain, matchingDomain, blockers, warnings);
+          evaluateDomainPreflight(domain, matchingDomain, blockers, warnings);
+        }
       }
 
       const effectiveProviderId =

@@ -59,6 +59,7 @@ import {
 
 /** Member role and Organization guard state loaded together for request authorization. */
 export interface OrganizationMemberAccess {
+  readonly billingAccountId?: BillingAccountId | null | undefined;
   readonly role: Role;
   readonly suspended: boolean;
   readonly billingReadOnly?: boolean | undefined;

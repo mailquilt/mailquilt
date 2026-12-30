@@ -1282,3 +1282,9 @@ export {
 } from "./ai/ai-writing.ts";
 
 export type { AiWritingIntegrationWithCredentials } from "./ai/ai-writing.ts";
+
+export {
+  cloneAutomationToOrganization,
+  cloneSegmentToOrganization,
+  cloneTemplateToOrganization,
+} from "./organizations/cross-org-clone.ts";

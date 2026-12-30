@@ -18,7 +18,6 @@ import type {
   CampaignPreflightRequest,
   CampaignPreviewRequest,
   CampaignReport,
-  CampaignRevisionConflict,
   CampaignStatus,
   CampaignTestSendRequest,
   CampaignUpdateDraft,
@@ -54,8 +53,10 @@ import {
   CampaignNotDraft,
   CampaignNotSending,
   CampaignPreview,
+  CampaignRevisionConflict,
   CampaignSenderRequired,
   InvalidTemplateContent,
+  LockedRegionModificationNotAllowed,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   normalizePreheaderText,
@@ -74,6 +75,7 @@ import {
   TEST_EMAIL_LIMIT,
   TestEmailSent,
   TrackingDomainRequired,
+  validateLockedRegions,
   withFooterHtml,
   withFooterText,
   withPreheaderHtml,
@@ -122,6 +124,7 @@ import {
   whenTelemetryEnabled,
 } from "../observability/telemetry-port.ts";
 import type { TelemetryProvider } from "../observability/telemetry-port.ts";
+import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import {
   Organizations,
@@ -1314,6 +1317,53 @@ export const createCampaign = (draft: typeof CampaignDraft.Type) =>
     templateFormat: "none",
   });
 
+const enforceCampaignLockedRegions = (
+  existing: Campaign,
+  prepared: typeof CampaignDraft.Type
+) =>
+  Effect.gen(function* checkCampaignLocks() {
+    const mainCheck = validateLockedRegions(
+      existing.document,
+      prepared.document ?? null
+    );
+
+    if (!mainCheck.ok) {
+      return yield* new LockedRegionModificationNotAllowed({
+        detail: mainCheck.detail,
+        lockedRows: [...mainCheck.lockedRows],
+      });
+    }
+
+    if (existing.abTest?.axis !== "content") {
+      return;
+    }
+
+    const incomingVariants =
+      prepared.abTest?.axis === "content" ? prepared.abTest.variants : [];
+
+    for (const storedVariant of existing.abTest.variants) {
+      if (storedVariant.document === null) {
+        continue;
+      }
+
+      const incomingVariant = incomingVariants.find(
+        (candidate) => candidate.id === storedVariant.id
+      );
+
+      const variantCheck = validateLockedRegions(
+        storedVariant.document,
+        incomingVariant?.document ?? null
+      );
+
+      if (!variantCheck.ok) {
+        return yield* new LockedRegionModificationNotAllowed({
+          detail: variantCheck.detail,
+          lockedRows: [...variantCheck.lockedRows],
+        });
+      }
+    }
+  });
+
 /** Replaces a draft Campaign's content, optionally enforcing `expectedRevision`. */
 export const updateCampaign = (
   id: CampaignId,
@@ -1327,6 +1377,25 @@ export const updateCampaign = (
     const { expectedRevision, ...draftFields } = draft;
     const prepared = yield* prepareCampaignDraft(draftFields);
     const campaigns = yield* Campaigns;
+    const canBypass = yield* canBypassContentLocks;
+
+    if (!canBypass) {
+      const existing = yield* campaigns.get(id);
+
+      if (existing.status === "draft") {
+        if (
+          expectedRevision !== undefined &&
+          existing.revision !== expectedRevision
+        ) {
+          return yield* new CampaignRevisionConflict({
+            currentRevision: existing.revision,
+            expectedRevision,
+          });
+        }
+
+        yield* enforceCampaignLockedRegions(existing, prepared);
+      }
+    }
 
     return yield* campaigns.update(id, prepared, expectedRevision);
   });

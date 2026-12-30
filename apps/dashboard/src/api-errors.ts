@@ -21,6 +21,8 @@ const COMMON_API_ERROR_TAGS = [
   "BillingAccountReadOnly",
   "OrganizationLimitReached",
   "InsufficientRole",
+  "LockedRegionModificationNotAllowed",
+  "CrossOrganizationCloneNotAllowed",
   "RateLimited",
   "SignInRequired",
 ] as const;
@@ -148,13 +150,62 @@ const insufficientRoleMessage = (error: Error) => {
   return "Only an organization owner or admin can perform this action.";
 };
 
+const detailFromError = (error: Error, fallback: string) =>
+  Predicate.hasProperty(error, "detail") &&
+  Predicate.isString(error.detail) &&
+  error.detail.trim() !== ""
+    ? error.detail.trim()
+    : fallback;
+
+interface LockedRegionErrorDetail {
+  readonly detail: string;
+  readonly lockedRows: readonly string[];
+}
+
+/** Extracts locked-row details from a `403 LockedRegionModificationNotAllowed` error, or `null`. */
+export const readLockedRegionError = (error: Error | null | undefined) => {
+  if (
+    error === null ||
+    error === undefined ||
+    !Predicate.isTagged(error, "LockedRegionModificationNotAllowed")
+  ) {
+    return null;
+  }
+
+  const lockedRows =
+    Predicate.hasProperty(error, "lockedRows") &&
+    Array.isArray(error.lockedRows)
+      ? error.lockedRows.filter((item): item is string =>
+          Predicate.isString(item)
+        )
+      : [];
+
+  return {
+    detail: detailFromError(
+      error,
+      "Locked brand regions can only be edited by an organization admin."
+    ),
+    lockedRows,
+  } satisfies LockedRegionErrorDetail;
+};
+
 const DEFAULT_API_ERROR_MESSAGES: Record<
   CommonApiErrorTag,
   ApiErrorHandler<string>
 > = {
   BillingAccountReadOnly:
     "This organization is read-only. Go to Billing to pick or reactivate a plan.",
+  CrossOrganizationCloneNotAllowed: (error) =>
+    detailFromError(
+      error,
+      "This item cannot be cloned to the selected organization."
+    ),
   InsufficientRole: (error) => insufficientRoleMessage(error),
+  LockedRegionModificationNotAllowed: (error) =>
+    detailFromError(
+      error,
+      "Locked brand regions can only be edited by an organization admin."
+    ),
   OrganizationLimitReached: (error) => organizationLimitReachedMessage(error),
   OrganizationSuspended:
     "Sending for this organization is suspended. Contact your instance administrator before sending.",

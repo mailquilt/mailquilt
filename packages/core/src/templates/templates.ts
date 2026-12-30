@@ -11,7 +11,6 @@ import type {
   TemplateImportRequest,
   TemplateNotFound,
   TemplatePage,
-  TemplateRevisionConflict,
   TemplateUpdateDraft,
   TemplateVariableValue,
   TemplateVersion,
@@ -24,6 +23,7 @@ import {
   CampaignSubject,
   importTemplateSource,
   InvalidTemplateContent,
+  LockedRegionModificationNotAllowed,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
@@ -33,6 +33,8 @@ import {
   TemplateImportResult,
   TemplateName,
   templateContentBytes,
+  TemplateRevisionConflict,
+  validateLockedRegions,
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
@@ -40,6 +42,7 @@ import { CurrentUser } from "../account/current-user.ts";
 import { createCampaignWithOrigin } from "../campaigns/campaigns.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
+import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
@@ -396,6 +399,34 @@ export const updateTemplate = (
   Effect.gen(function* updateOrganizationTemplate() {
     const input = yield* normalizeTemplateDraft(draft);
     const templates = yield* Templates;
+    const canBypass = yield* canBypassContentLocks;
+
+    if (!canBypass) {
+      const existing = yield* templates.get(id);
+
+      if (
+        draft.expectedRevision !== undefined &&
+        existing.revision !== draft.expectedRevision
+      ) {
+        return yield* new TemplateRevisionConflict({
+          currentRevision: existing.revision,
+          expectedRevision: draft.expectedRevision,
+        });
+      }
+
+      const lockCheck = validateLockedRegions(
+        existing.document,
+        input.document
+      );
+
+      if (!lockCheck.ok) {
+        return yield* new LockedRegionModificationNotAllowed({
+          detail: lockCheck.detail,
+          lockedRows: [...lockCheck.lockedRows],
+        });
+      }
+    }
+
     const organizationId = yield* currentOrganizationId;
     const deployment = yield* Effect.serviceOption(DeploymentMode);
     const user = yield* Effect.serviceOption(CurrentUser);
@@ -473,6 +504,35 @@ export const rollbackTemplateVersion = (
 ) =>
   Effect.gen(function* rollbackOrganizationTemplateVersion() {
     const templates = yield* Templates;
+    const canBypass = yield* canBypassContentLocks;
+
+    if (!canBypass) {
+      const existing = yield* templates.get(templateId);
+
+      if (
+        request.expectedRevision !== undefined &&
+        existing.revision !== request.expectedRevision
+      ) {
+        return yield* new TemplateRevisionConflict({
+          currentRevision: existing.revision,
+          expectedRevision: request.expectedRevision,
+        });
+      }
+
+      const targetVersion = yield* templates.getVersion(templateId, versionId);
+
+      const lockCheck = validateLockedRegions(
+        existing.document,
+        targetVersion.document
+      );
+
+      if (!lockCheck.ok) {
+        return yield* new LockedRegionModificationNotAllowed({
+          detail: lockCheck.detail,
+          lockedRows: [...lockCheck.lockedRows],
+        });
+      }
+    }
 
     return yield* templates.rollback(templateId, versionId, {
       expectedRevision: request.expectedRevision,

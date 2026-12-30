@@ -32,6 +32,7 @@ import {
   ContactFieldNotFound,
   ContactFieldTypeSchema,
   EventPropertyFilterSchema,
+  findUnresolvedAutomationReference,
   ListNotFound,
   normalizeUtmConfig,
   PostalAddressRequired,
@@ -381,10 +382,24 @@ export const validatePublishDraftForOrg = (
       });
     }
 
+    const unresolved = findUnresolvedAutomationReference(draft);
+
+    if (unresolved !== null) {
+      return yield* new AutomationNotPublishable({
+        message: unresolved,
+      });
+    }
+
     const sendSteps = draft.steps.filter((step) => step.kind === "send");
     const checkedDomains = new Set(options.checkedFromDomains);
 
     for (const step of sendSteps) {
+      if (step.fromEmail === null) {
+        return yield* new AutomationNotPublishable({
+          message: `Choose a verified from address for send step "${step.id}" before publishing.`,
+        });
+      }
+
       const domain = step.fromEmail
         .slice(step.fromEmail.lastIndexOf("@") + 1)
         .toLowerCase();

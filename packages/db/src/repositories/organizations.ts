@@ -9,6 +9,7 @@ import {
   AddressCheckSettingsSchema,
   ArchiveSlugRequired,
   ArchiveSlugTaken,
+  BillingAccountIdSchema,
   BillingStatusSchema,
   BrandKitSchema,
   DEFAULT_RECIPIENT_LOCALE,
@@ -1254,8 +1255,14 @@ export const OrganizationsLive = Layer.effect(
             const role = yield* decodeRole(row.role).pipe(Effect.orDie);
             const suspended = row.suspendedAt !== null;
 
+            const billingAccountId =
+              row.billingId === null
+                ? null
+                : BillingAccountIdSchema.make(row.billingId);
+
             if (row.billingId === null || row.billingStatus === null) {
               return Option.some({
+                billingAccountId,
                 billingReadOnly: false,
                 role,
                 suspended,
@@ -1264,6 +1271,7 @@ export const OrganizationsLive = Layer.effect(
 
             if (row.billingStatus === "read_only") {
               return Option.some({
+                billingAccountId,
                 billingReadOnly: true,
                 role,
                 suspended,
@@ -1276,6 +1284,7 @@ export const OrganizationsLive = Layer.effect(
 
             if (status === "trialing" || status === "beta") {
               return Option.some({
+                billingAccountId,
                 billingReadOnly: false,
                 role,
                 suspended,
@@ -1293,6 +1302,7 @@ export const OrganizationsLive = Layer.effect(
             );
 
             return Option.some({
+              billingAccountId,
               billingReadOnly: Number(row.rankIndex) >= limit,
               role,
               suspended,
@@ -1301,6 +1311,7 @@ export const OrganizationsLive = Layer.effect(
 
           const [row] = yield* db
             .select({
+              billingAccountId: organizations.billingAccountId,
               role: members.role,
               suspendedAt: organizations.suspendedAt,
             })
@@ -1325,6 +1336,10 @@ export const OrganizationsLive = Layer.effect(
           const role = yield* decodeRole(row.role).pipe(Effect.orDie);
 
           return Option.some({
+            billingAccountId:
+              row.billingAccountId === null
+                ? null
+                : BillingAccountIdSchema.make(row.billingAccountId),
             role,
             suspended: row.suspendedAt !== null,
           });

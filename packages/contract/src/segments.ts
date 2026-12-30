@@ -1,4 +1,6 @@
 import {
+  ClonedSegmentResult,
+  CloneToOrganizationRequest,
   ContactIdSchema,
   Segment,
   SegmentContactPage,
@@ -12,10 +14,13 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   BillingAccountReadOnlyError,
   CampaignNotFoundError,
+  CrossOrganizationCloneNotAllowedError,
+  InsufficientRoleError,
   InsufficientScopeError,
   InvalidSegmentDefinitionError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationSuspendedError,
   RateLimitedError,
   SegmentInUseError,
   SegmentNotFoundError,
@@ -160,6 +165,31 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         params: segmentParams,
         query: SegmentContactsQuery,
         success: SegmentContactPage,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "clone",
+      "/organizations/:organizationId/segments/:segmentId/clone",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          CrossOrganizationCloneNotAllowedError,
+          RateLimitedError,
+          SegmentNotFoundError,
+          InvalidSegmentDefinitionError,
+          CampaignNotFoundError,
+          ListNotFoundError,
+          TagNotFoundError,
+        ],
+        params: segmentParams,
+        payload: CloneToOrganizationRequest,
+        success: ClonedSegmentResult.pipe(HttpApiSchema.status(201)),
       }
     )
   ) {}

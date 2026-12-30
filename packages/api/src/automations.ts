@@ -1,6 +1,8 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   archiveAutomation,
+  asMemberOf,
+  cloneAutomationToOrganization,
   createAutomation,
   deleteAutomation,
   getAutomation,
@@ -24,6 +26,7 @@ import {
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
+import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's Core Automations, for its members or scoped API keys (ADR 0007, ADR 0026). */
 export const AutomationsHandlers = HttpApiBuilder.group(
@@ -152,5 +155,11 @@ export const AutomationsHandlers = HttpApiBuilder.group(
             scope: "automations:read",
           })
         )
+      )
+      .handle("clone", ({ params, payload }) =>
+        cloneAutomationToOrganization(
+          params.automationId,
+          payload.targetOrganizationId
+        ).pipe(asMemberOf(params.organizationId, "admin"), signedIn)
       )
 );

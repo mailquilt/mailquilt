@@ -1,3 +1,4 @@
+import { hasRole } from "@repo/domain";
 import type { Role } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
@@ -29,5 +30,21 @@ export const currentConsentActor = Effect.serviceOption(CurrentMembership).pipe(
     Option.isSome(membership) && membership.value.actor === "api"
       ? ("api" as const)
       : ("member" as const)
+  )
+);
+
+/**
+ * Returns `true` only for signed-in `admin` or `owner` sessions, failing closed
+ * (`false`) for `member` sessions, API keys (`actor === "api"`), or callers
+ * without an active `CurrentMembership`.
+ */
+export const canBypassContentLocks = Effect.serviceOption(
+  CurrentMembership
+).pipe(
+  Effect.map(
+    (membership) =>
+      Option.isSome(membership) &&
+      membership.value.actor === "member" &&
+      hasRole(membership.value.role, "admin")
   )
 );
