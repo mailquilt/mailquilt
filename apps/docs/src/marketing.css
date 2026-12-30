@@ -353,7 +353,7 @@ pre[tabindex="0"]:focus-visible,
   color: #ffffff;
 }
 
-.hdr .wrap {
+.hdr > .wrap {
   display: flex;
   align-items: center;
   gap: 2.5rem;
@@ -437,7 +437,10 @@ pre[tabindex="0"]:focus-visible,
 
 /* mobile drawer */
 .mob-drawer {
-  position: relative;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
   z-index: 30;
   border-top: 1px solid var(--line);
   background: var(--bg);
@@ -2102,7 +2105,7 @@ a.st:focus-visible {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 2rem;
-  align-items: start;
+  align-items: stretch;
   padding-bottom: 6rem;
 }
 
@@ -2189,6 +2192,7 @@ a.st:focus-visible {
 
 .plan .btn {
   width: 100%;
+  margin-top: auto;
 }
 
 .rec-flag {
@@ -4096,7 +4100,7 @@ a.st:focus-visible {
 }
 
 @media (max-width: 56rem) {
-  .hdr .wrap {
+  .hdr > .wrap {
     gap: 1rem;
   }
 
@@ -4120,7 +4124,7 @@ a.st:focus-visible {
     font-size: 1rem;
   }
 
-  .hdr .wrap {
+  .hdr > .wrap {
     gap: 0.625rem;
   }
 
@@ -4258,6 +4262,10 @@ a.st:focus-visible {
 
   .ftr-grid > :first-child {
     grid-column: 1 / -1;
+  }
+
+  .ftr .about {
+    max-width: 34rem;
   }
 
   .ftr-base {
@@ -6201,7 +6209,7 @@ a.st:focus-visible {
     --pad: 1rem;
   }
 
-  .hdr .wrap {
+  .hdr > .wrap {
     gap: 0.375rem;
   }
 
