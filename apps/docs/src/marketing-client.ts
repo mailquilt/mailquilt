@@ -14,6 +14,14 @@ import {
 import type { ClipVerdict } from "./tools/clip-checker.ts";
 import { calculateEmailCostBreakdown } from "./tools/cost-calculator.ts";
 import type { CostProviderKey } from "./tools/cost-calculator.ts";
+import {
+  buildFailingDnsSample,
+  buildHealthyDnsSample,
+  inspectDomainDns,
+  normalizeDomainInput,
+  normalizeSelectorInput,
+} from "./tools/dns-checker.ts";
+import type { DnsDeliverabilityReport } from "./tools/dns-checker.ts";
 
 const setText = (root: ParentNode, selector: string, text: string) => {
   const el = root.querySelector<HTMLElement>(selector);
@@ -2400,6 +2408,778 @@ const initCostCalculator = (signal: AbortSignal) => {
   window.addEventListener("pageshow", render, { signal });
 };
 
+const DNS_VERDICT_CLASSES = ["is-empty", "is-safe", "is-warning", "is-clip"];
+
+const DNS_TAG_CLASS_MAP = {
+  fail: "is-fail",
+  muted: "is-muted",
+  pass: "is-pass",
+  warn: "is-warn",
+} as const;
+
+const DNS_VERDICT_CLASS_MAP = {
+  attention: "is-warning",
+  blocked: "is-clip",
+  ready: "is-safe",
+} as const;
+
+const buildDnsDefaultChecks = (tagText: string) => {
+  const items = [
+    {
+      detail:
+        "Checks for a single valid v=spf1 record, qualifier (~all or -all), and recursive include lookup count.",
+      name: "SPF",
+      subtitle: "TXT lookup & 10-lookup ceiling",
+    },
+    {
+      detail:
+        "Verifies v=DMARC1 policy (p=none, quarantine, or reject) required by Gmail, Yahoo, and Outlook bulk-sender rules.",
+      name: "DMARC",
+      subtitle: "_dmarc TXT policy",
+    },
+    {
+      detail:
+        "Probes common provider selectors or checks the exact selector you enter above.",
+      name: "DKIM",
+      subtitle: "Auto-detect + custom selector",
+    },
+    {
+      detail:
+        "Confirms active mail exchangers and reports optional BIMI brand-indicator status.",
+      name: "MX & BIMI",
+      subtitle: "Routing + optional logo",
+    },
+  ];
+
+  const fragment = document.createDocumentFragment();
+
+  for (const item of items) {
+    const li = document.createElement("li");
+
+    li.className = "dns-check-row";
+
+    const top = document.createElement("div");
+
+    top.className = "dns-check-top";
+
+    const name = document.createElement("span");
+
+    name.className = "dns-check-name";
+    name.textContent = `${item.name} `;
+
+    const small = document.createElement("small");
+
+    small.textContent = item.subtitle;
+    name.append(small);
+
+    const tag = document.createElement("span");
+
+    tag.className = "dns-tag is-muted";
+    tag.textContent = tagText;
+
+    top.append(name, tag);
+
+    const detail = document.createElement("div");
+
+    detail.className = "dns-check-detail";
+    detail.textContent = item.detail;
+
+    li.append(top, detail);
+    fragment.append(li);
+  }
+
+  return fragment;
+};
+
+const buildDnsDefaultRightPanel = () => {
+  const fragment = document.createDocumentFragment();
+  const heading = document.createElement("div");
+
+  heading.className = "clip-drivers-h dns-sub-heading";
+  heading.textContent = "HOW THIS CHECKER WORKS";
+
+  const cardOne = document.createElement("div");
+
+  cardOne.className = "dns-fix-card";
+
+  const topOne = document.createElement("div");
+
+  topOne.className = "dns-fix-top";
+
+  const titleOne = document.createElement("b");
+
+  titleOne.textContent = "100% client-side DNS-over-HTTPS";
+  topOne.append(titleOne);
+
+  const bodyOne = document.createElement("p");
+
+  bodyOne.textContent =
+    "Your browser queries Cloudflare 1.1.1.1 directly (with Google 8.8.8.8 fallback). No domain names are logged on Mailquilt servers and no email address is required.";
+  cardOne.append(topOne, bodyOne);
+
+  const cardTwo = document.createElement("div");
+
+  cardTwo.className = "dns-fix-card";
+
+  const topTwo = document.createElement("div");
+
+  topTwo.className = "dns-fix-top";
+
+  const titleTwo = document.createElement("b");
+
+  titleTwo.textContent = "Using Amazon SES or custom DKIM?";
+  topTwo.append(titleTwo);
+
+  const bodyTwo = document.createElement("p");
+
+  bodyTwo.textContent =
+    "Providers like Amazon SES generate unique random CNAME selectors per domain. Paste any selector into the optional field above to inspect its exact key record.";
+  cardTwo.append(topTwo, bodyTwo);
+
+  fragment.append(heading, cardOne, cardTwo);
+
+  return fragment;
+};
+
+const bindInlineCopyButton = (
+  button: HTMLButtonElement,
+  getValue: () => string,
+  idleLabel: string,
+  signal: AbortSignal,
+  announce?: (message: string) => void
+) => {
+  let resetTimer: number | undefined;
+
+  button.addEventListener(
+    "click",
+    async () => {
+      const value = getValue();
+
+      if (!value) {
+        return;
+      }
+
+      const ok = await copyTextToClipboard(value);
+
+      button.textContent = ok ? "Copied" : "Copy failed";
+      announce?.(ok ? "Copied to clipboard." : "Could not copy to clipboard.");
+
+      if (resetTimer !== undefined) {
+        window.clearTimeout(resetTimer);
+      }
+
+      resetTimer = window.setTimeout(() => {
+        button.textContent = idleLabel;
+        resetTimer = undefined;
+      }, 1800);
+    },
+    { signal }
+  );
+
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (resetTimer !== undefined) {
+        window.clearTimeout(resetTimer);
+      }
+    },
+    { once: true }
+  );
+};
+
+const buildDnsRuleList = (
+  rows: readonly {
+    readonly label: string;
+    readonly status?: "fail" | "neutral" | "pass" | "warn";
+    readonly value: string;
+  }[]
+) => {
+  const list = document.createElement("ul");
+
+  list.className = "dns-rule-list";
+
+  for (const row of rows) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+
+    label.textContent = row.label;
+
+    const val = document.createElement("b");
+
+    val.className = "num";
+
+    if (row.status && row.status !== "neutral") {
+      val.classList.add(`is-${row.status}`);
+    }
+
+    val.textContent = row.value;
+    li.append(label, val);
+    list.append(li);
+  }
+
+  return list;
+};
+
+const buildDnsReportRightPanel = (
+  report: DnsDeliverabilityReport,
+  signal: AbortSignal,
+  announce?: (message: string) => void
+) => {
+  const fragment = document.createDocumentFragment();
+  const sectionHeading = document.createElement("div");
+
+  sectionHeading.className = "clip-drivers-h dns-sub-heading";
+  sectionHeading.textContent = report.sectionHeading;
+  fragment.append(sectionHeading);
+
+  if (report.verdict === "ready") {
+    fragment.append(buildDnsRuleList(report.complianceRows));
+
+    const snapHeading = document.createElement("div");
+
+    snapHeading.className = "clip-drivers-h dns-sub-heading-gap";
+    snapHeading.textContent = "INSPECTED SNAPSHOT";
+    fragment.append(snapHeading, buildDnsRuleList(report.snapshotRows));
+  }
+
+  for (const card of report.fixCards) {
+    const cardEl = document.createElement("div");
+
+    cardEl.className = "dns-fix-card";
+
+    const top = document.createElement("div");
+
+    top.className = "dns-fix-top";
+
+    const title = document.createElement("b");
+
+    title.textContent = card.title;
+    top.append(title);
+
+    if (card.copyValue && card.copyLabel) {
+      const copyBtn = document.createElement("button");
+
+      copyBtn.className = "dns-copy-btn";
+      copyBtn.type = "button";
+      copyBtn.textContent = card.copyLabel;
+
+      if (card.copyAriaLabel) {
+        copyBtn.setAttribute("aria-label", card.copyAriaLabel);
+      }
+
+      const { copyValue } = card;
+      const idleLabel = card.copyLabel;
+
+      bindInlineCopyButton(
+        copyBtn,
+        () => copyValue,
+        idleLabel,
+        signal,
+        announce
+      );
+      top.append(copyBtn);
+    }
+
+    const desc = document.createElement("p");
+
+    desc.textContent = card.description;
+    cardEl.append(top, desc);
+
+    if (card.raw) {
+      const raw = document.createElement("div");
+
+      raw.className = "dns-raw";
+      raw.textContent = card.raw;
+      cardEl.append(raw);
+    }
+
+    fragment.append(cardEl);
+  }
+
+  if (report.verdict === "attention") {
+    const complianceHeading = document.createElement("div");
+
+    complianceHeading.className = "clip-drivers-h dns-sub-heading-gap";
+    complianceHeading.textContent = "BULK-SENDER COMPLIANCE";
+    fragment.append(complianceHeading, buildDnsRuleList(report.complianceRows));
+  }
+
+  return fragment;
+};
+
+const renderDnsChecks = (
+  container: HTMLElement,
+  report: DnsDeliverabilityReport
+) => {
+  container.textContent = "";
+
+  for (const check of report.checks) {
+    const li = document.createElement("li");
+
+    li.className = "dns-check-row";
+
+    const top = document.createElement("div");
+
+    top.className = "dns-check-top";
+
+    const name = document.createElement("span");
+
+    name.className = "dns-check-name";
+    name.textContent = `${check.name} `;
+
+    const small = document.createElement("small");
+
+    small.textContent = check.subtitle;
+    name.append(small);
+
+    const tag = document.createElement("span");
+
+    tag.className = `dns-tag ${DNS_TAG_CLASS_MAP[check.status]}`;
+    tag.textContent = check.badge;
+
+    top.append(name, tag);
+
+    const detail = document.createElement("div");
+
+    detail.className = "dns-check-detail";
+    detail.textContent = check.detail;
+
+    li.append(top, detail);
+
+    if (check.raw) {
+      const raw = document.createElement("div");
+
+      raw.className = "dns-raw";
+      raw.textContent = check.raw;
+      li.append(raw);
+    }
+
+    container.append(li);
+  }
+};
+
+const buildDnsShareUrl = (domain: string, selector: string | null) => {
+  const url = new URL(
+    "/tools/dns-deliverability-check",
+    window.location.origin
+  );
+
+  url.searchParams.set("domain", domain);
+
+  if (selector) {
+    url.searchParams.set("selector", selector);
+  }
+
+  return url.toString();
+};
+
+const setDnsInputInvalid = (
+  input: HTMLInputElement | null,
+  invalid: boolean
+) => {
+  if (!input) {
+    return;
+  }
+
+  input.classList.toggle("is-invalid", invalid);
+
+  if (invalid) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", "dns-error");
+  } else {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+  }
+};
+
+const initDnsChecker = (signal: AbortSignal) => {
+  const root = document.querySelector<HTMLElement>("[data-dns-checker]");
+
+  if (!root) {
+    return;
+  }
+
+  const form = root.querySelector<HTMLFormElement>("[data-dns-form]");
+  const domainInput = root.querySelector<HTMLInputElement>("[data-dns-domain]");
+
+  const selectorInput = root.querySelector<HTMLInputElement>(
+    "[data-dns-selector]"
+  );
+
+  const submitBtn = root.querySelector<HTMLButtonElement>("[data-dns-submit]");
+
+  const healthyBtn = root.querySelector<HTMLButtonElement>(
+    "[data-dns-sample-healthy]"
+  );
+
+  const failingBtn = root.querySelector<HTMLButtonElement>(
+    "[data-dns-sample-failing]"
+  );
+
+  const clearBtn = root.querySelector<HTMLButtonElement>("[data-dns-clear]");
+  const errorEl = root.querySelector<HTMLElement>("[data-dns-error]");
+  const statusEl = root.querySelector<HTMLElement>("[data-dns-status]");
+  const announceEl = root.querySelector<HTMLElement>("[data-dns-announce]");
+  const checksEl = root.querySelector<HTMLElement>("[data-dns-checks]");
+  const verdictEl = root.querySelector<HTMLElement>("[data-dns-verdict]");
+
+  const rightTitleEl = root.querySelector<HTMLElement>(
+    "[data-dns-right-title]"
+  );
+
+  const rightSubEl = root.querySelector<HTMLElement>("[data-dns-right-sub]");
+  const rightBodyEl = root.querySelector<HTMLElement>("[data-dns-right-body]");
+  const metaEl = root.querySelector<HTMLElement>("[data-dns-meta]");
+  const footNoteEl = root.querySelector<HTMLElement>("[data-dns-foot-note]");
+  const shareBtn = root.querySelector<HTMLButtonElement>("[data-dns-share]");
+
+  if (!(form && domainInput && checksEl && verdictEl && rightBodyEl)) {
+    return;
+  }
+
+  let activeRequestId = 0;
+  let isLookupBusy = false;
+  let shareState: { domain: string; selector: string | null } | null = null;
+  let cardCopyController: AbortController | null = null;
+  let lookupController: AbortController | null = null;
+
+  const cancelActiveLookup = () => {
+    activeRequestId += 1;
+    lookupController?.abort();
+    lookupController = null;
+  };
+
+  signal.addEventListener(
+    "abort",
+    () => {
+      cancelActiveLookup();
+      cardCopyController?.abort();
+      cardCopyController = null;
+    },
+    { once: true }
+  );
+
+  const announce = (message: string) => {
+    if (!announceEl) {
+      return;
+    }
+
+    announceEl.textContent = "";
+    announceEl.textContent = message;
+  };
+
+  const resetCardCopyController = () => {
+    cardCopyController?.abort();
+    cardCopyController = new AbortController();
+
+    return cardCopyController.signal;
+  };
+
+  const clearFeedback = () => {
+    setDnsInputInvalid(domainInput, false);
+    setDnsInputInvalid(selectorInput, false);
+
+    if (errorEl) {
+      errorEl.hidden = true;
+      errorEl.textContent = "";
+    }
+
+    if (statusEl) {
+      statusEl.hidden = true;
+      statusEl.textContent = "";
+    }
+  };
+
+  const showError = (
+    message: string,
+    targetInput: HTMLInputElement | null = domainInput
+  ) => {
+    setDnsInputInvalid(domainInput, targetInput === domainInput);
+    setDnsInputInvalid(selectorInput, targetInput === selectorInput);
+
+    if (statusEl) {
+      statusEl.hidden = true;
+      statusEl.textContent = "";
+    }
+
+    if (errorEl) {
+      errorEl.hidden = false;
+      errorEl.textContent = message;
+    }
+  };
+
+  const setBusy = (busy: boolean) => {
+    isLookupBusy = busy;
+
+    if (submitBtn) {
+      submitBtn.setAttribute("aria-busy", String(busy));
+      submitBtn.textContent = busy ? "Checking…" : "Check domain";
+    }
+  };
+
+  const renderIdle = (tagText: "CHECKING" | "READY") => {
+    resetCardCopyController();
+    checksEl.textContent = "";
+    checksEl.append(buildDnsDefaultChecks(tagText));
+
+    verdictEl.classList.remove(...DNS_VERDICT_CLASSES);
+    verdictEl.classList.add("is-empty");
+    verdictEl.textContent = tagText === "CHECKING" ? "CHECKING…" : "WAITING";
+
+    if (rightTitleEl) {
+      rightTitleEl.textContent = "COMPLIANCE & NOTES";
+    }
+
+    if (rightSubEl) {
+      rightSubEl.textContent =
+        tagText === "CHECKING" ? "QUERYING DOH" : "CLIENT-SIDE DOH";
+    }
+
+    rightBodyEl.textContent = "";
+    rightBodyEl.append(buildDnsDefaultRightPanel());
+
+    if (metaEl) {
+      metaEl.textContent =
+        tagText === "CHECKING"
+          ? "Querying Cloudflare 1.1.1.1 DoH…"
+          : "Cloudflare 1.1.1.1 DoH";
+    }
+
+    if (footNoteEl) {
+      footNoteEl.hidden = false;
+    }
+
+    if (shareBtn) {
+      shareBtn.hidden = true;
+    }
+
+    shareState = null;
+  };
+
+  const renderReport = (
+    report: DnsDeliverabilityReport,
+    selectorUsed: string | null
+  ) => {
+    const cardSignal = resetCardCopyController();
+
+    renderDnsChecks(checksEl, report);
+
+    verdictEl.classList.remove(...DNS_VERDICT_CLASSES);
+    verdictEl.classList.add(DNS_VERDICT_CLASS_MAP[report.verdict]);
+    verdictEl.textContent = report.verdictLabel;
+
+    if (rightTitleEl) {
+      rightTitleEl.textContent = report.rightHeading;
+    }
+
+    if (rightSubEl) {
+      rightSubEl.textContent = report.rightSubtitle;
+    }
+
+    rightBodyEl.textContent = "";
+    rightBodyEl.append(buildDnsReportRightPanel(report, cardSignal, announce));
+
+    if (metaEl) {
+      metaEl.textContent = `${report.resolver}, ${report.elapsedMs} ms`;
+    }
+
+    if (footNoteEl) {
+      footNoteEl.hidden = true;
+    }
+
+    shareState = { domain: report.domain, selector: selectorUsed };
+
+    if (shareBtn) {
+      shareBtn.hidden = false;
+      shareBtn.textContent = "Copy share link";
+    }
+  };
+
+  if (shareBtn) {
+    bindInlineCopyButton(
+      shareBtn,
+      () =>
+        shareState
+          ? buildDnsShareUrl(shareState.domain, shareState.selector)
+          : "",
+      "Copy share link",
+      signal,
+      announce
+    );
+  }
+
+  const runLiveLookup = async (rawDomain: string, rawSelector: string) => {
+    clearFeedback();
+
+    const domainCheck = normalizeDomainInput(rawDomain);
+
+    if (!domainCheck.ok) {
+      cancelActiveLookup();
+      setBusy(false);
+      showError(domainCheck.error, domainInput);
+      domainInput.focus();
+
+      return;
+    }
+
+    const selectorCheck = normalizeSelectorInput(rawSelector);
+
+    if (!selectorCheck.ok) {
+      cancelActiveLookup();
+      setBusy(false);
+      showError(selectorCheck.error, selectorInput);
+      selectorInput?.focus();
+
+      return;
+    }
+
+    cancelActiveLookup();
+    const requestId = activeRequestId;
+    const currentController = new AbortController();
+
+    lookupController = currentController;
+
+    domainInput.value = domainCheck.domain;
+
+    if (selectorInput) {
+      selectorInput.value = selectorCheck.selector ?? "";
+    }
+
+    setBusy(true);
+    renderIdle("CHECKING");
+
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.textContent =
+        selectorCheck.selector === null
+          ? "Querying Cloudflare 1.1.1.1 DNS-over-HTTPS for SPF, DMARC, MX, BIMI, and 10 common DKIM selectors…"
+          : `Querying Cloudflare 1.1.1.1 DNS-over-HTTPS for SPF, DMARC, MX, BIMI, and selector ${selectorCheck.selector}…`;
+    }
+
+    const outcome = await inspectDomainDns(
+      domainCheck.domain,
+      selectorCheck.selector,
+      { signal: currentController.signal }
+    );
+
+    if (
+      requestId !== activeRequestId ||
+      signal.aborted ||
+      currentController.signal.aborted
+    ) {
+      return;
+    }
+
+    lookupController = null;
+    setBusy(false);
+
+    if (statusEl) {
+      statusEl.hidden = true;
+      statusEl.textContent = "";
+    }
+
+    if (!outcome.ok) {
+      if (outcome.kind === "aborted") {
+        return;
+      }
+
+      renderIdle("READY");
+      showError(
+        outcome.message,
+        outcome.kind === "network" ? null : domainInput
+      );
+
+      return;
+    }
+
+    renderReport(outcome.report, selectorCheck.selector);
+  };
+
+  form.addEventListener(
+    "submit",
+    (event) => {
+      event.preventDefault();
+
+      if (isLookupBusy) {
+        return;
+      }
+
+      runLiveLookup(domainInput.value, selectorInput?.value ?? "");
+    },
+    { signal }
+  );
+
+  healthyBtn?.addEventListener(
+    "click",
+    () => {
+      cancelActiveLookup();
+      setBusy(false);
+      clearFeedback();
+      const sample = buildHealthyDnsSample();
+
+      domainInput.value = sample.report.domain;
+
+      if (selectorInput) {
+        selectorInput.value = sample.selector;
+      }
+
+      renderReport(sample.report, sample.selector);
+    },
+    { signal }
+  );
+
+  failingBtn?.addEventListener(
+    "click",
+    () => {
+      cancelActiveLookup();
+      setBusy(false);
+      clearFeedback();
+      const sample = buildFailingDnsSample();
+
+      domainInput.value = sample.report.domain;
+
+      if (selectorInput) {
+        selectorInput.value = sample.selector;
+      }
+
+      renderReport(sample.report, null);
+    },
+    { signal }
+  );
+
+  clearBtn?.addEventListener(
+    "click",
+    () => {
+      cancelActiveLookup();
+      setBusy(false);
+      clearFeedback();
+      domainInput.value = "";
+
+      if (selectorInput) {
+        selectorInput.value = "";
+      }
+
+      renderIdle("READY");
+      domainInput.focus();
+    },
+    { signal }
+  );
+
+  const params = new URLSearchParams(window.location.search);
+  const queryDomain = params.get("domain");
+  const querySelector = params.get("selector") ?? "";
+
+  if (queryDomain && queryDomain.trim().length > 0) {
+    domainInput.value = queryDomain;
+
+    if (selectorInput) {
+      selectorInput.value = querySelector;
+    }
+
+    runLiveLookup(queryDomain, querySelector);
+  }
+};
+
 /** Initialize all interactive widgets on the active marketing page. */
 export const initMarketingPage = () => {
   cleanupMarketingPage();
@@ -2413,6 +3193,7 @@ export const initMarketingPage = () => {
   initSecurityPacket(signal);
   initClipChecker(signal);
   initCostCalculator(signal);
+  initDnsChecker(signal);
   initPricingPage(signal);
   initAgencyMargin(signal);
   initBlogFilters(signal);

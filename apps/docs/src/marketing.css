@@ -6799,3 +6799,347 @@ a.st:focus-visible {
     gap: 0.5rem;
   }
 }
+
+/* ============ free tool: DNS deliverability checker ============ */
+.dns-form-card {
+  transform: none;
+  margin-bottom: 1.75rem;
+}
+
+.dns-form-body {
+  padding: 1.25rem;
+  background: #ffffff;
+}
+
+.dns-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 0.875rem;
+  align-items: end;
+}
+
+.dns-field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.dns-field label {
+  font: 600 0.8125rem / 1.2 var(--is);
+  color: #111113;
+}
+
+.dns-field label span {
+  font-weight: 400;
+  color: #5c5c66;
+}
+
+.dns-input {
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1.5px solid #c9c6be;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #111113;
+  font: 500 0.9375rem / 1.2 var(--mono);
+}
+
+.dns-input::placeholder {
+  color: #71717a;
+  font-family: var(--is);
+  font-weight: 400;
+}
+
+.dns-input:focus {
+  outline: 2px solid #1d3fbf;
+  outline-offset: 1px;
+  border-color: #1d3fbf;
+}
+
+.dns-input.is-invalid {
+  border-color: #b91c1c;
+}
+
+.dns-submit {
+  height: 2.75rem;
+  min-width: 9.75rem;
+  padding: 0 1.25rem;
+  border-radius: 6px;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.dns-submit[aria-busy="true"] {
+  opacity: 0.78;
+  cursor: progress;
+}
+
+.dns-error-banner {
+  margin-top: 0.875rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 6px;
+  background: #fef2f2;
+  box-shadow: inset 0 0 0 1.5px #fca5a5;
+  color: #991b1b;
+  font: 500 0.875rem / 1.4 var(--is);
+}
+
+.dns-status-line {
+  margin-top: 0.875rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 6px;
+  background: #f6f5f1;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 19, 0.14);
+  color: #27272a;
+  font: 500 0.8125rem / 1.4 var(--mono);
+}
+
+.dns-results-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 1.75rem;
+  align-items: stretch;
+}
+
+.dns-results-grid .proof {
+  transform: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.dns-results-grid .proof-foot {
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.dns-checks {
+  list-style: none;
+  flex: 1;
+}
+
+.dns-check-row {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px dashed rgba(17, 17, 19, 0.16);
+  display: grid;
+  gap: 0.45rem;
+}
+
+.dns-check-row:last-child {
+  border-bottom: 0;
+}
+
+.dns-check-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.dns-check-name {
+  font: 700 0.9375rem / 1.2 var(--sg);
+  color: #111113;
+}
+
+.dns-check-name small {
+  font: 500 0.75rem / 1 var(--mono);
+  color: #5c5c66;
+  margin-left: 0.4rem;
+}
+
+.dns-tag {
+  font: 700 0.6875rem / 1 var(--mono);
+  letter-spacing: 0.08em;
+  padding: 0.25rem 0.45rem;
+  border-radius: 3px;
+  border: 1.5px solid currentColor;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dns-tag.is-pass {
+  color: #1d3fbf;
+  background: #f0f4ff;
+}
+
+.dns-tag.is-warn {
+  color: #9a3412;
+  background: #fff7ed;
+}
+
+.dns-tag.is-fail {
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.dns-tag.is-muted {
+  color: #52525b;
+  background: #f4f4f5;
+}
+
+.dns-check-detail {
+  font: 400 0.875rem / 1.45 var(--is);
+  color: #3f3f46;
+}
+
+.dns-raw {
+  font: 500 0.75rem / 1.5 var(--mono);
+  color: #27272a;
+  background: #f6f5f1;
+  padding: 0.5rem 0.65rem;
+  border-radius: 4px;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.dns-fixes-wrap {
+  padding: 1rem 1.25rem;
+  flex: 1;
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.dns-sub-heading {
+  margin-bottom: 0;
+}
+
+.dns-sub-heading-gap {
+  margin-bottom: 0;
+  margin-top: 0.5rem;
+}
+
+.dns-fix-card {
+  padding: 0.875rem 1rem;
+  background: #fbfaf7;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 19, 0.14);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.dns-fix-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.dns-fix-top b {
+  font: 700 0.875rem / 1.25 var(--sg);
+  color: #111113;
+}
+
+.dns-copy-btn {
+  appearance: none;
+  background: #ffffff;
+  color: #111113;
+  border: 1.5px solid #c9c6be;
+  border-radius: 4px;
+  padding: 0.35rem 0.65rem;
+  font: 600 0.75rem / 1 var(--mono);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.dns-copy-btn:hover,
+.dns-copy-btn:focus-visible {
+  border-color: #111113;
+  background: #f6f5f1;
+}
+
+.dns-copy-btn:focus-visible {
+  outline: 2px solid #1d3fbf;
+  outline-offset: 2px;
+}
+
+.dns-fix-card p {
+  font: 400 0.8125rem / 1.45 var(--is);
+  color: #3f3f46;
+  margin: 0;
+}
+
+.dns-rule-list {
+  list-style: none;
+  display: grid;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+}
+
+.dns-rule-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding-bottom: 0.625rem;
+  border-bottom: 1px dashed rgba(17, 17, 19, 0.14);
+}
+
+.dns-rule-list li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.dns-rule-list b.is-pass {
+  color: #1d3fbf;
+}
+
+.dns-rule-list b.is-warn {
+  color: #9a3412;
+}
+
+.dns-rule-list b.is-fail {
+  color: #b91c1c;
+}
+
+.dns-meta-foot {
+  font: 500 0.75rem / 1.35 var(--mono);
+  color: #5c5c66;
+}
+
+.dns-verdict-mark {
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .dns-input {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 64rem) {
+  .dns-results-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 48rem) {
+  .dns-form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .dns-input {
+    font-size: 1rem;
+  }
+
+  .dns-submit {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 40rem) {
+  .dns-form-card .proof-h {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.625rem;
+  }
+
+  .dns-results-grid .proof-foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

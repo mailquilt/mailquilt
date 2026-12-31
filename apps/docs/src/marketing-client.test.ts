@@ -15,6 +15,31 @@ const setRangeInput = (
   }
 };
 
+const buildDnsTestDom = () => {
+  document.body.innerHTML = `
+    <section data-dns-checker>
+      <button data-dns-sample-healthy type="button">Healthy sample</button>
+      <button data-dns-sample-failing type="button">Failing sample</button>
+      <button data-dns-clear type="button">Clear</button>
+      <form data-dns-form novalidate>
+        <input data-dns-domain id="dns-domain" type="text" />
+        <input data-dns-selector id="dns-selector" type="text" />
+        <button data-dns-submit type="submit">Check domain</button>
+        <div data-dns-error hidden id="dns-error" role="alert"></div>
+        <div data-dns-status hidden role="status"></div>
+      </form>
+      <ul data-dns-checks></ul>
+      <span data-dns-verdict>WAITING</span>
+      <b data-dns-right-title></b>
+      <span data-dns-right-sub></span>
+      <div data-dns-right-body></div>
+      <span data-dns-meta></span>
+      <span data-dns-foot-note></span>
+      <button data-dns-share hidden type="button">Copy share link</button>
+    </section>
+  `;
+};
+
 describe("marketing DOM widgets", () => {
   afterEach(() => {
     cleanupMarketingPage();
@@ -968,5 +993,162 @@ describe("marketing DOM widgets", () => {
             "Could not copy link. Copy the address bar URL instead."
       ).toBeTruthy();
     });
+  });
+
+  it("loads healthy/failing samples, validates domains, guards XSS in TXT records, and auto-runs query params", async () => {
+    buildDnsTestDom();
+    initMarketingPage();
+
+    document
+      .querySelector<HTMLButtonElement>("[data-dns-sample-healthy]")
+      ?.click();
+
+    const healthyVerdict =
+      document.querySelector("[data-dns-verdict]")?.textContent;
+
+    document
+      .querySelector<HTMLButtonElement>("[data-dns-sample-failing]")
+      ?.click();
+
+    const failingVerdict =
+      document.querySelector("[data-dns-verdict]")?.textContent;
+
+    const domainInput =
+      document.querySelector<HTMLInputElement>("[data-dns-domain]");
+
+    if (domainInput) {
+      domainInput.value = "not a domain!!";
+    }
+
+    document
+      .querySelector<HTMLFormElement>("[data-dns-form]")
+      ?.dispatchEvent(new Event("submit", { cancelable: true }));
+
+    const invalidAttr = domainInput?.getAttribute("aria-invalid");
+
+    const alertText =
+      document.querySelector("[data-dns-error]")?.textContent ?? "";
+
+    expect({
+      alertText,
+      alertVisible:
+        !document.querySelector<HTMLElement>("[data-dns-error]")?.hidden,
+      failingVerdict,
+      healthyVerdict,
+      invalidAttr,
+    }).toStrictEqual({
+      alertText:
+        "Enter a valid domain hostname such as fernhillcoffee.com (no spaces, protocol, port, or path).",
+      alertVisible: true,
+      failingVerdict: "FIX REQUIRED",
+      healthyVerdict: "BULK READY",
+      invalidAttr: "true",
+    });
+
+    const originalFetch = globalThis.fetch;
+    const xssPayload = "<img src=x onerror=alert(1)>";
+
+    // oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency; stubbing fetch tests offline DoH XSS rendering safely.
+    const mockFetch: typeof globalThis.fetch = (input) => {
+      const parsed = new URL(String(input));
+      const qname = parsed.searchParams.get("name") ?? "";
+      const recordType = parsed.searchParams.get("type") ?? "";
+
+      if (qname === "xss.example" && recordType === "TXT") {
+        return Promise.resolve(
+          Response.json(
+            {
+              Answer: [
+                {
+                  data: `"v=spf1 ~all ${xssPayload}"`,
+                  name: qname,
+                  type: 16,
+                },
+              ],
+              Status: 0,
+            },
+            { status: 200 }
+          )
+        );
+      }
+
+      if (qname === "_dmarc.xss.example" && recordType === "TXT") {
+        return Promise.resolve(
+          Response.json(
+            {
+              Answer: [
+                {
+                  data: `"v=DMARC1; p=quarantine; rua=mailto:dmarc@xss.example"`,
+                  name: qname,
+                  type: 16,
+                },
+              ],
+              Status: 0,
+            },
+            { status: 200 }
+          )
+        );
+      }
+
+      if (qname === "xss.example" && recordType === "MX") {
+        return Promise.resolve(
+          Response.json(
+            {
+              Answer: [{ data: "10 mail.xss.example.", name: qname, type: 15 }],
+              Status: 0,
+            },
+            { status: 200 }
+          )
+        );
+      }
+
+      return Promise.resolve(
+        Response.json({ Answer: [], Status: 3 }, { status: 200 })
+      );
+    };
+
+    // oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency; stubbing fetch tests offline DoH XSS rendering safely.
+    vi.stubGlobal("fetch", mockFetch);
+    window.history.replaceState(
+      null,
+      "",
+      "/tools/dns-deliverability-check?domain=xss.example"
+    );
+
+    try {
+      cleanupMarketingPage();
+      buildDnsTestDom();
+      initMarketingPage();
+
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector("[data-dns-checks]")?.textContent
+        ).toContain(xssPayload);
+      });
+
+      const shareBtn =
+        document.querySelector<HTMLButtonElement>("[data-dns-share]");
+
+      const rightText =
+        document.querySelector("[data-dns-right-body]")?.textContent ?? "";
+
+      expect({
+        domainValue:
+          document.querySelector<HTMLInputElement>("[data-dns-domain]")?.value,
+        hasComplianceOnAttention: rightText.includes("BULK-SENDER COMPLIANCE"),
+        injectedImages: document.querySelectorAll("[data-dns-checker] img")
+          .length,
+        shareHidden: shareBtn?.hidden,
+      }).toStrictEqual({
+        domainValue: "xss.example",
+        hasComplianceOnAttention: true,
+        injectedImages: 0,
+        shareHidden: false,
+      });
+    } finally {
+      // oxlint-disable-next-line landmines-testing/no-test-doubles -- restores globalThis.fetch after the offline DoH XSS test.
+      vi.stubGlobal("fetch", originalFetch);
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

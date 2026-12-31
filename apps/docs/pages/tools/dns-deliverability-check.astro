@@ -1,0 +1,322 @@
+---
+import LetterboxCta from "../../src/components/letterbox-cta.astro";
+import MarketingLayout from "../../src/components/marketing-layout.astro";
+import { SITE_URL } from "../../src/facts.ts";
+import { buildToolWebAppJsonLd } from "../../src/schema.ts";
+
+const description =
+  "Inspect live SPF, DMARC, DKIM, MX and BIMI records from your browser over DNS-over-HTTPS against Gmail, Yahoo and Outlook bulk-sender rules.";
+
+const title = "DNS deliverability checker - Mailquilt";
+
+const customJsonLd = buildToolWebAppJsonLd({
+  dateModified: "2026-12-31",
+  description,
+  featureList: [
+    "Live SPF record inspection with recursive RFC 7208 10-lookup counting",
+    "DMARC policy verification against Gmail 550 5.7.26 and Outlook 550 5.7.515 bulk rules",
+    "Concurrent DKIM auto-detection across 10 common selectors plus custom selector lookup",
+    "Client-side DNS-over-HTTPS via Cloudflare 1.1.1.1 with Google 8.8.8.8 fallback",
+  ],
+  ogImageUrl: `${SITE_URL}/og/tools/dns-deliverability-check.png`,
+  route: "/tools/dns-deliverability-check",
+  title,
+});
+---
+
+<MarketingLayout
+  customJsonLd={customJsonLd}
+  dateModified="2026-12-31"
+  description={description}
+  headerVariant="light"
+  idPrefix="dns"
+  route="/tools/dns-deliverability-check"
+  title={title}
+>
+  <section class="wrap phead">
+    <div class="head" style="margin-bottom:0">
+      <div>
+        <span class="kicker">Free tool</span>
+        <h1 class="d2" style="margin-top:1rem">
+          DNS deliverability checker.{" "}
+          <span class="mute">Clear bulk rules first.</span>
+        </h1>
+      </div>
+      <p>
+        Enter any sending domain below to inspect live SPF, DMARC, DKIM, MX and
+        BIMI records against Gmail, Yahoo and Outlook bulk-sender rules. Queries
+        run straight from your browser over DNS-over-HTTPS with no sign-up and
+        no logging.
+      </p>
+    </div>
+  </section>
+
+  <section class="sec sec-alt" data-dns-checker>
+    <div class="wrap">
+      <div class="proof dns-form-card">
+        <div class="proof-h">
+          <b>DOMAIN INSPECTION</b>
+          <div class="clip-h-actions">
+            <button
+              class="clip-h-btn"
+              data-dns-sample-healthy
+              type="button"
+            >
+              Healthy sample
+            </button>
+            <button
+              class="clip-h-btn"
+              data-dns-sample-failing
+              type="button"
+            >
+              Failing sample
+            </button>
+            <button class="clip-h-btn" data-dns-clear type="button">
+              Clear
+            </button>
+          </div>
+        </div>
+        <form class="dns-form-body" data-dns-form novalidate>
+          <div class="dns-form-row">
+            <div class="dns-field">
+              <label for="dns-domain">Sending domain</label>
+              <input
+                autocapitalize="off"
+                autocomplete="off"
+                class="dns-input"
+                data-dns-domain
+                id="dns-domain"
+                placeholder="fernhillcoffee.com"
+                spellcheck="false"
+                type="text"
+              />
+            </div>
+            <div class="dns-field">
+              <label for="dns-selector">
+                DKIM selector <span>(optional)</span>
+              </label>
+              <input
+                autocapitalize="off"
+                autocomplete="off"
+                class="dns-input"
+                data-dns-selector
+                id="dns-selector"
+                placeholder="Auto-detect common selectors"
+                spellcheck="false"
+                type="text"
+              />
+            </div>
+            <button
+              class="btn btn-ink dns-submit"
+              data-dns-submit
+              type="submit"
+            >
+              Check domain
+            </button>
+          </div>
+          <div
+            class="dns-error-banner"
+            data-dns-error
+            hidden
+            id="dns-error"
+            role="alert"
+          ></div>
+          <div
+            aria-live="polite"
+            class="dns-status-line"
+            data-dns-status
+            hidden
+            role="status"
+          ></div>
+          <div
+            aria-live="polite"
+            class="sr-only"
+            data-dns-announce
+            role="status"
+          ></div>
+        </form>
+      </div>
+
+      <div class="dns-results-grid">
+        <div class="proof">
+          <div class="proof-h">
+            <b>AUTHENTICATION LEDGER</b>
+            <span>GMAIL &amp; OUTLOOK BULK RULES</span>
+          </div>
+          <ul class="dns-checks" data-dns-checks>
+            <li class="dns-check-row">
+              <div class="dns-check-top">
+                <span class="dns-check-name">
+                  SPF <small>TXT lookup &amp; 10-lookup ceiling</small>
+                </span>
+                <span class="dns-tag is-muted">READY</span>
+              </div>
+              <div class="dns-check-detail">
+                Checks for a single valid v=spf1 record, qualifier (~all or
+                -all), and recursive include lookup count.
+              </div>
+            </li>
+            <li class="dns-check-row">
+              <div class="dns-check-top">
+                <span class="dns-check-name">
+                  DMARC <small>_dmarc TXT policy</small>
+                </span>
+                <span class="dns-tag is-muted">READY</span>
+              </div>
+              <div class="dns-check-detail">
+                Verifies v=DMARC1 policy (p=none, quarantine, or reject)
+                required by Gmail, Yahoo, and Outlook bulk-sender rules.
+              </div>
+            </li>
+            <li class="dns-check-row">
+              <div class="dns-check-top">
+                <span class="dns-check-name">
+                  DKIM <small>Auto-detect + custom selector</small>
+                </span>
+                <span class="dns-tag is-muted">READY</span>
+              </div>
+              <div class="dns-check-detail">
+                Probes common provider selectors or checks the exact selector
+                you enter above.
+              </div>
+            </li>
+            <li class="dns-check-row">
+              <div class="dns-check-top">
+                <span class="dns-check-name">
+                  MX &amp; BIMI <small>Routing + optional logo</small>
+                </span>
+                <span class="dns-tag is-muted">READY</span>
+              </div>
+              <div class="dns-check-detail">
+                Confirms active mail exchangers and reports optional BIMI
+                brand-indicator status.
+              </div>
+            </li>
+          </ul>
+          <div class="proof-foot">
+            <span>BULK SENDER VERDICT</span>
+            <span
+              aria-live="polite"
+              class="rc-mark clip-mark dns-verdict-mark is-empty"
+              data-dns-verdict
+              role="status"
+            >
+              WAITING
+            </span>
+          </div>
+        </div>
+
+        <div class="proof">
+          <div class="proof-h">
+            <b data-dns-right-title>COMPLIANCE &amp; NOTES</b>
+            <span data-dns-right-sub>CLIENT-SIDE DOH</span>
+          </div>
+          <div class="dns-fixes-wrap" data-dns-right-body>
+            <div class="clip-drivers-h" style="margin-bottom:0">
+              HOW THIS CHECKER WORKS
+            </div>
+            <div class="dns-fix-card">
+              <div class="dns-fix-top">
+                <b>100% client-side DNS-over-HTTPS</b>
+              </div>
+              <p>
+                Your browser queries Cloudflare <code>1.1.1.1</code> directly
+                (with Google <code>8.8.8.8</code> fallback). No domain names are
+                logged on Mailquilt servers and no email address is required.
+              </p>
+            </div>
+            <div class="dns-fix-card">
+              <div class="dns-fix-top">
+                <b>Using Amazon SES or custom DKIM?</b>
+              </div>
+              <p>
+                Providers like Amazon SES generate unique random CNAME selectors
+                per domain. Paste any selector into the optional field above to
+                inspect its exact key record.
+              </p>
+            </div>
+          </div>
+          <div class="proof-foot">
+            <span class="dns-meta-foot" data-dns-meta>
+              Cloudflare 1.1.1.1 DoH
+            </span>
+            <span class="dns-meta-foot" data-dns-foot-note>
+              Browser DoH only
+            </span>
+            <button
+              class="dns-copy-btn"
+              data-dns-share
+              hidden
+              type="button"
+            >
+              Copy share link
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Bulk-sender rules</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Four records inboxes check.{" "}
+            <span class="mute">Before they trust a send.</span>
+          </h2>
+        </div>
+        <p>
+          Gmail, Yahoo and Outlook enforce strict authentication for domains
+          sending over 5,000 messages a day. Missing DMARC or broken SPF lookups
+          trigger 550 rejections even when your email content is clean.
+        </p>
+      </div>
+
+      <div class="print">
+        <div>
+          <h3>SPF 10-lookup ceiling</h3>
+          <p>
+            RFC 7208 caps SPF evaluation at 10 DNS lookups across all nested
+            include and redirect mechanisms. Crossing 10 returns PermError and
+            triggers Gmail 550 5.7.27 rejections.
+          </p>
+        </div>
+        <div>
+          <h3>DMARC policy &amp; alignment</h3>
+          <p>
+            Bulk senders over 5,000 messages a day need both SPF and DKIM, plus
+            a _dmarc TXT record (at least p=none) aligned with at least one of
+            them to avoid Gmail 550 5.7.26 and Outlook 550 5.7.515.
+          </p>
+        </div>
+        <div>
+          <h3>DKIM selector coverage</h3>
+          <p>
+            DKIM signs your message headers cryptographically under a named
+            selector. Common selectors auto-detect here; custom or random
+            selectors verify once pasted above.
+          </p>
+        </div>
+        <div>
+          <h3>Subdomain separation</h3>
+          <p>
+            Keep newsletters on a dedicated subdomain like news.example.com so
+            marketing complaints and bulk-sender shifts never touch password
+            resets or invoices.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="DKIM &"
+    envelopeLine2="DMARC live"
+    heading="Check records automatically before every campaign."
+    lede="Mailquilt blocks unauthenticated sends, supports 1-click Domain Connect DNS setup, and checks DKIM, DMARC, and SPF before every campaign."
+    secondaryHref="/deliverability"
+    secondaryLabel="Explore deliverability"
+  />
+</MarketingLayout>
