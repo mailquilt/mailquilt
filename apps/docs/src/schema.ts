@@ -102,6 +102,7 @@ const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
   ["/roadmap", "Roadmap"],
   ["/security", "Security"],
   ["/self-host", "Self-hosting"],
+  ["/tools/dns-deliverability-check", "DNS deliverability checker"],
   ["/tools/email-cost-calculator", "Email cost calculator"],
   ["/tools/gmail-clip-checker", "Gmail clip checker"],
   ["/transactional", "Transactional API"],
