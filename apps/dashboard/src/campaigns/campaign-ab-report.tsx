@@ -1,4 +1,5 @@
 import { Banner, Button, LayerCard } from "@cloudflare/kumo";
+import { PlanVolumeLimitReached } from "@repo/domain";
 import type {
   AbVariantId,
   Campaign,
@@ -11,6 +12,7 @@ import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { CardRadioGroup, Radio } from "../layout/radio.tsx";
@@ -275,6 +277,10 @@ const PickWinnerDialog = ({
               "This campaign is no longer actively sending, so a winner can’t be picked.",
             OrganizationSuspended:
               "This organization is suspended and cannot send email.",
+            PlanVolumeLimitReached: (failure) =>
+              failure instanceof PlanVolumeLimitReached
+                ? planVolumeLimitMessage(failure)
+                : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
           },
         });
 

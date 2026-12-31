@@ -3,6 +3,7 @@ import {
   formatComplaintRate,
   formatHardBounceRate,
   isAutoPauseReason,
+  PlanVolumeLimitReached,
 } from "@repo/domain";
 import type {
   AutoPauseReason,
@@ -14,6 +15,7 @@ import { useEffect, useId, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { domainOf } from "../domains/dns-records.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { stillToSend } from "./campaign-progress.tsx";
@@ -181,6 +183,10 @@ export const ResumeAutoPausedDialog = ({
             dnsProblemOf(failure, "It’s still paused.") ??
             "Mailquilt couldn’t reach its server. Check your connection, then try again. It’s still paused.",
           overrides: {
+            PlanVolumeLimitReached: (failure) =>
+              failure instanceof PlanVolumeLimitReached
+                ? planVolumeLimitMessage(failure)
+                : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
             RateLimited: (error) =>
               `${rateLimitedMessage(error)} It’s still paused.`,
             SendingDomainNotReady:

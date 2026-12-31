@@ -8,7 +8,10 @@ import {
   formatWarmupRampSchedule,
   isAutoPauseReason,
   isFeedbackCapableConnection,
+  isRtlLocale,
   minimumRecipientsForAbTest,
+  PlanVolumeLimitReached,
+  RECIPIENT_LOCALE_INFO,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   hasRole,
 } from "@repo/domain";
@@ -25,6 +28,7 @@ import type {
   Organization,
   OrganizationBilling,
   ProviderConnection,
+  RecipientLocale,
   Segment,
   SendingDomain,
 } from "@repo/domain";
@@ -45,6 +49,7 @@ import { loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { formatCount, sentenceEnd } from "../audience/format.ts";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   domainOf,
@@ -54,6 +59,7 @@ import {
 } from "../domains/dns-records.ts";
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { BdiLocaleName } from "../i18n/locale-ui.tsx";
 import {
   CalendarIcon,
   CopyIcon,
@@ -1113,18 +1119,58 @@ const resolveCampaignEmailVariants = (campaign: Campaign) => {
     return [
       {
         html: campaign.html,
-        id: "A",
+        id: "A" as const,
+        locale: campaign.defaultLocale,
         preheader: campaign.preheader,
         subject: campaign.subject,
       },
-    ] satisfies readonly EmailPreflightVariant[];
+    ];
   }
 
   return campaign.abTest.variants.map((variant) => ({
     html: variant.id === "A" ? campaign.html : (variant.html ?? campaign.html),
     id: variant.id,
+    locale: campaign.defaultLocale,
     preheader: variant.id === "A" ? campaign.preheader : variant.preheader,
     subject: variant.id === "A" ? campaign.subject : variant.subject,
+  }));
+};
+
+const resolveCampaignLocaleEntries = (campaign: Campaign) => [
+  {
+    html: campaign.html,
+    isDefault: true,
+    locale: campaign.defaultLocale,
+    preheader: campaign.preheader,
+    subject: campaign.subject,
+  },
+  ...campaign.localeVariants.map((variant) => ({
+    html: variant.html,
+    isDefault: false,
+    locale: variant.locale,
+    preheader: variant.preheader,
+    subject: variant.subject,
+  })),
+];
+
+const resolveCampaignPreflightVariants = (campaign: Campaign) => {
+  if (campaign.abTest !== null) {
+    return resolveCampaignEmailVariants(
+      campaign
+    ) satisfies readonly EmailPreflightVariant[];
+  }
+
+  if (campaign.localeVariants.length === 0) {
+    return;
+  }
+
+  return resolveCampaignLocaleEntries(campaign).map((entry) => ({
+    html: entry.html,
+    id: entry.locale,
+    label: `${RECIPIENT_LOCALE_INFO[entry.locale].englishName} (${entry.locale.toUpperCase()})`,
+    locale: entry.locale,
+    preheader: entry.preheader,
+    subject: entry.subject,
   })) satisfies readonly EmailPreflightVariant[];
 };
 
@@ -1156,24 +1202,154 @@ const aboutTheEmail = (campaign: Campaign) => {
     : "The email as it went out, in a preview that runs no scripts. Its footer shows your postal address as it is now.";
 };
 
-const CampaignEmailSection = ({
-  campaign,
-  organization,
+const CampaignEmailEnvelopeMeta = ({
+  preheader,
+  rtlDir,
+  subject,
+}: {
+  readonly preheader: string | null;
+  readonly rtlDir: "rtl" | undefined;
+  readonly subject: string;
+}) => (
+  <div className="flex flex-col gap-0.5 text-sm">
+    <p className="text-kumo-strong">
+      <span className="text-kumo-subtle">Subject: </span>
+      <bdi dir={rtlDir}>{subject}</bdi>
+    </p>
+    {preheader === null || preheader.trim() === "" ? null : (
+      <p className="text-kumo-subtle">
+        <span>Preview text: </span>
+        <bdi dir={rtlDir}>{preheader}</bdi>
+      </p>
+    )}
+  </div>
+);
+
+const CampaignEmailLocaleSwitcher = ({
+  activeEntry,
+  entries,
+  onSelectLocale,
+  rtlDir,
   unsent,
 }: {
-  readonly campaign: Campaign;
-  readonly organization: Organization;
+  readonly activeEntry: ReturnType<typeof resolveCampaignLocaleEntries>[number];
+  readonly entries: ReturnType<typeof resolveCampaignLocaleEntries>;
+  readonly onSelectLocale: (locale: RecipientLocale) => void;
+  readonly rtlDir: "rtl" | undefined;
   readonly unsent: boolean;
-}) => {
-  const variants = resolveCampaignEmailVariants(campaign);
-  const winnerVariantId = campaign.abState?.winnerVariantId ?? null;
-  const defaultVariantId = winnerVariantId ?? "A";
+}) => (
+  <div className="mb-4 flex flex-col gap-2.5">
+    <div className="flex flex-wrap items-center gap-2.5">
+      <div className="-m-px w-fit max-w-[calc(100%+2px)] self-start overflow-x-auto p-px">
+        <Tabs
+          className="w-fit self-start"
+          onValueChange={(value) => {
+            const match = entries.find((entry) => entry.locale === value);
 
-  const [picked, setPicked] = useState<{
+            if (match !== undefined) {
+              onSelectLocale(match.locale);
+            }
+          }}
+          tabs={entries.map((entry) => ({
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="font-mono text-xs uppercase">
+                  {entry.locale}
+                </span>
+                <BdiLocaleName locale={entry.locale} />
+              </span>
+            ),
+            value: entry.locale,
+          }))}
+          value={activeEntry.locale}
+        />
+      </div>
+      {activeEntry.isDefault ? <SquareChip>Default</SquareChip> : null}
+      {isRtlLocale(activeEntry.locale) ? (
+        <SquareChip tone="strong">RTL</SquareChip>
+      ) : null}
+    </div>
+    {unsent ? null : (
+      <CampaignEmailEnvelopeMeta
+        preheader={activeEntry.preheader}
+        rtlDir={rtlDir}
+        subject={activeEntry.subject}
+      />
+    )}
+  </div>
+);
+
+const CampaignEmailAbSwitcher = ({
+  activeVariant,
+  isWinningVariant,
+  onSelectVariant,
+  rtlDir,
+  unsent,
+  variants,
+}: {
+  readonly activeVariant: ReturnType<
+    typeof resolveCampaignEmailVariants
+  >[number];
+  readonly isWinningVariant: boolean;
+  readonly onSelectVariant: (variantId: AbVariantId) => void;
+  readonly rtlDir: "rtl" | undefined;
+  readonly unsent: boolean;
+  readonly variants: ReturnType<typeof resolveCampaignEmailVariants>;
+}) => (
+  <div className="mb-4 flex flex-col gap-2.5">
+    <div className="flex flex-wrap items-center gap-2.5">
+      <div className="-m-px w-fit max-w-[calc(100%+2px)] self-start overflow-x-auto p-px">
+        <Tabs
+          className="w-fit self-start"
+          onValueChange={(value) => {
+            const match = variants.find((variant) => variant.id === value);
+
+            if (match !== undefined) {
+              onSelectVariant(match.id);
+            }
+          }}
+          tabs={variants.map((variant) => ({
+            label: `Variant ${variant.id}`,
+            value: variant.id,
+          }))}
+          value={activeVariant.id}
+        />
+      </div>
+      {isWinningVariant ? <SquareChip>Winner</SquareChip> : null}
+    </div>
+    {unsent ? null : (
+      <CampaignEmailEnvelopeMeta
+        preheader={activeVariant.preheader}
+        rtlDir={rtlDir}
+        subject={activeVariant.subject}
+      />
+    )}
+  </div>
+);
+
+const resolveActiveCampaignEmailContent = ({
+  campaign,
+  localeEntries,
+  picked,
+  pickedLocale,
+  variants,
+  winnerVariantId,
+}: {
+  readonly campaign: Campaign;
+  readonly localeEntries: ReturnType<typeof resolveCampaignLocaleEntries>;
+  readonly picked: {
     readonly campaignId: Campaign["id"];
     readonly variantId: AbVariantId;
     readonly winnerVariantId: AbVariantId | null;
-  } | null>(null);
+  } | null;
+  readonly pickedLocale: {
+    readonly campaignId: Campaign["id"];
+    readonly locale: RecipientLocale;
+  } | null;
+  readonly variants: ReturnType<typeof resolveCampaignEmailVariants>;
+  readonly winnerVariantId: AbVariantId | null;
+}) => {
+  const defaultVariantId = winnerVariantId ?? "A";
 
   const candidateId =
     picked !== null &&
@@ -1185,55 +1361,116 @@ const CampaignEmailSection = ({
   const activeVariant =
     variants.find((variant) => variant.id === candidateId) ?? variants[0];
 
-  if (activeVariant === undefined) {
+  const candidateLocale =
+    pickedLocale !== null && pickedLocale.campaignId === campaign.id
+      ? pickedLocale.locale
+      : campaign.defaultLocale;
+
+  const activeLocaleEntry =
+    localeEntries.find((entry) => entry.locale === candidateLocale) ??
+    localeEntries[0];
+
+  if (activeVariant === undefined || activeLocaleEntry === undefined) {
     return null;
   }
 
   const hasMultipleVariants = campaign.abTest !== null && variants.length > 1;
-  const isWinningVariant = winnerVariantId === activeVariant.id;
+
+  const hasMultipleLocales =
+    campaign.abTest === null && campaign.localeVariants.length > 0;
+
+  const activeContent = hasMultipleLocales ? activeLocaleEntry : activeVariant;
+  const activeLocale = activeContent.locale;
+
+  return {
+    activeContent,
+    activeLocale,
+    activeLocaleEntry,
+    activeVariant,
+    hasMultipleLocales,
+    hasMultipleVariants,
+    rtlDir: isRtlLocale(activeLocale) ? ("rtl" as const) : undefined,
+  };
+};
+
+const CampaignEmailSection = ({
+  campaign,
+  organization,
+  unsent,
+}: {
+  readonly campaign: Campaign;
+  readonly organization: Organization;
+  readonly unsent: boolean;
+}) => {
+  const variants = resolveCampaignEmailVariants(campaign);
+  const localeEntries = resolveCampaignLocaleEntries(campaign);
+  const winnerVariantId = campaign.abState?.winnerVariantId ?? null;
+
+  const [picked, setPicked] = useState<{
+    readonly campaignId: Campaign["id"];
+    readonly variantId: AbVariantId;
+    readonly winnerVariantId: AbVariantId | null;
+  } | null>(null);
+
+  const [pickedLocale, setPickedLocale] = useState<{
+    readonly campaignId: Campaign["id"];
+    readonly locale: RecipientLocale;
+  } | null>(null);
+
+  const resolved = resolveActiveCampaignEmailContent({
+    campaign,
+    localeEntries,
+    picked,
+    pickedLocale,
+    variants,
+    winnerVariantId,
+  });
+
+  if (resolved === null) {
+    return null;
+  }
+
+  const {
+    activeContent,
+    activeLocale,
+    activeLocaleEntry,
+    activeVariant,
+    hasMultipleLocales,
+    hasMultipleVariants,
+    rtlDir,
+  } = resolved;
 
   return (
     <SettingsSection about={aboutTheEmail(campaign)} title="Email">
       {hasMultipleVariants ? (
-        <div className="mb-4 flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Tabs
-              className="w-fit self-start"
-              onValueChange={(value) => {
-                const match = variants.find((variant) => variant.id === value);
-
-                if (match !== undefined) {
-                  setPicked({
-                    campaignId: campaign.id,
-                    variantId: match.id,
-                    winnerVariantId,
-                  });
-                }
-              }}
-              tabs={variants.map((variant) => ({
-                label: `Variant ${variant.id}`,
-                value: variant.id,
-              }))}
-              value={activeVariant.id}
-            />
-            {isWinningVariant ? <SquareChip>Winner</SquareChip> : null}
-          </div>
-          {unsent ? null : (
-            <div className="flex flex-col gap-0.5 text-sm">
-              <p className="text-kumo-strong">
-                <span className="text-kumo-subtle">Subject: </span>
-                {activeVariant.subject}
-              </p>
-              {activeVariant.preheader === null ||
-              activeVariant.preheader.trim() === "" ? null : (
-                <p className="text-kumo-subtle">
-                  <span>Preview text: </span>
-                  {activeVariant.preheader}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+        <CampaignEmailAbSwitcher
+          activeVariant={activeVariant}
+          isWinningVariant={winnerVariantId === activeVariant.id}
+          onSelectVariant={(variantId) =>
+            setPicked({
+              campaignId: campaign.id,
+              variantId,
+              winnerVariantId,
+            })
+          }
+          rtlDir={rtlDir}
+          unsent={unsent}
+          variants={variants}
+        />
+      ) : null}
+      {hasMultipleLocales ? (
+        <CampaignEmailLocaleSwitcher
+          activeEntry={activeLocaleEntry}
+          entries={localeEntries}
+          onSelectLocale={(locale) =>
+            setPickedLocale({
+              campaignId: campaign.id,
+              locale,
+            })
+          }
+          rtlDir={rtlDir}
+          unsent={unsent}
+        />
       ) : null}
       {unsent ? (
         <CampaignPreviewFrame
@@ -1241,10 +1478,11 @@ const CampaignEmailSection = ({
           className="h-[38rem]"
           fit
           from={campaign.from}
-          html={activeVariant.html}
+          html={activeContent.html}
+          locale={activeLocale}
           organization={organization}
-          preheader={activeVariant.preheader}
-          subject={activeVariant.subject}
+          preheader={activeContent.preheader}
+          subject={activeContent.subject}
           useServerPreview
           variantId={hasMultipleVariants ? activeVariant.id : undefined}
         />
@@ -1252,7 +1490,12 @@ const CampaignEmailSection = ({
         <EmailPreview
           className="h-[38rem]"
           fit
-          html={appendPreviewFooter(activeVariant.html, organization)}
+          html={appendPreviewFooter(
+            activeContent.html,
+            organization,
+            activeLocale
+          )}
+          locale={activeLocale}
         />
       )}
     </SettingsSection>
@@ -1751,17 +1994,19 @@ const PageBanner = ({
       />
       <EmailPreflightCard
         html={campaign.html}
+        locale={campaign.defaultLocale}
         organization={organization}
         preheader={campaign.preheader}
         publicPagesOrigin={publicPagesOrigin}
         subject={campaign.subject}
         trackClicks={campaign.trackClicks}
         trackOpens={campaign.trackOpens}
-        variants={
-          campaign.abTest === null
-            ? undefined
-            : resolveCampaignEmailVariants(campaign)
+        variantKind={
+          campaign.abTest === null && campaign.localeVariants.length > 0
+            ? "locale"
+            : "ab"
         }
+        variants={resolveCampaignPreflightVariants(campaign)}
       />
     </div>
   );
@@ -2802,6 +3047,10 @@ const CampaignView = ({
           dnsProblemOf(failure, "It’s still paused.") ??
           "Mailquilt couldn’t reach its server. Check your connection, then try again.",
         overrides: {
+          PlanVolumeLimitReached: (failure) =>
+            failure instanceof PlanVolumeLimitReached
+              ? planVolumeLimitMessage(failure)
+              : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
           SendingDomainNotReady:
             campaign.from === null
               ? "The campaign’s sending domain hasn’t passed its DKIM and DMARC checks yet."

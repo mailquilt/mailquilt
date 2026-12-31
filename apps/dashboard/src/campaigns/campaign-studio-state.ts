@@ -534,7 +534,10 @@ const studioDraftSnapshot = (draft: CampaignStudioDraft) =>
       draft.abVariantBFormat === "visual"
         ? draft.abVariantBDocument
         : null,
-    abVariantBFormat: draft.abVariantBFormat,
+    abVariantBFormat:
+      draft.abEnabled && draft.abAxis === "content"
+        ? draft.abVariantBFormat
+        : null,
     abVariantBHtml:
       draft.abEnabled &&
       draft.abAxis === "content" &&
@@ -977,12 +980,44 @@ export const addCampaignLocaleVariant = (
   };
 };
 
+const stripVisualDocumentLocaleTranslation = (
+  document: BlocksDocument,
+  locale: RecipientLocale
+) => {
+  const existingTranslations = document.translations;
+
+  if (existingTranslations === undefined || !(locale in existingTranslations)) {
+    return document;
+  }
+
+  const next = structuredClone(document);
+
+  if (next.translations !== undefined) {
+    const remaining: Record<string, TranslationVariant> = {};
+
+    for (const [key, value] of Object.entries(next.translations)) {
+      if (key !== locale) {
+        remaining[key] = value;
+      }
+    }
+
+    if (Object.keys(remaining).length === 0) {
+      delete next.translations;
+    } else {
+      next.translations = remaining;
+    }
+  }
+
+  return next;
+};
+
 /** Removes a non-default locale variant from the campaign draft. */
 export const removeCampaignLocaleVariant = (
   draft: CampaignStudioDraft,
   locale: RecipientLocale
 ) => ({
   ...draft,
+  document: stripVisualDocumentLocaleTranslation(draft.document, locale),
   localeVariants: draft.localeVariants.filter(
     (variant) => variant.locale !== locale
   ),
@@ -1550,7 +1585,8 @@ const buildVariantBFormatFields = ({
   };
 };
 
-const firstStudioValidationError = (errors: StudioValidationErrors) => {
+/** Returns the first user-facing validation error string across top-level and locale variant fields. */
+export const firstStudioValidationError = (errors: StudioValidationErrors) => {
   const firstTopError = Object.entries(errors)
     .filter(([key]) => key !== "localeVariants")
     .map(([, value]) => (Predicate.isString(value) ? value : undefined))

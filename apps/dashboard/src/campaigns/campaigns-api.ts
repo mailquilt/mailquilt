@@ -1,4 +1,8 @@
-import { MAX_CAMPAIGN_LISTS, MAX_CAMPAIGN_SEGMENTS } from "@repo/domain";
+import {
+  MAX_CAMPAIGN_LISTS,
+  MAX_CAMPAIGN_SEGMENTS,
+  PlanVolumeLimitReached,
+} from "@repo/domain";
 import type {
   AbVariantId,
   Campaign,
@@ -32,6 +36,7 @@ import { useCallback, useEffect, useMemo } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import { invalidateCampaignProofing } from "../proofing/proofing-api.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
@@ -481,6 +486,9 @@ const useKeepCampaign = (organizationId: OrganizationId) => {
     queryClient.removeQueries({
       queryKey: [...key, "preview"],
     });
+    queryClient.removeQueries({
+      queryKey: [...key, "preflight"],
+    });
     void queryClient.invalidateQueries({
       queryKey: pagesKey(organizationId),
     });
@@ -683,6 +691,11 @@ const useMoveSending = (
       callApi((client) =>
         client.campaigns[move]({ params: { campaignId, organizationId } })
       ),
+    onError: (error) => {
+      if (error instanceof PlanVolumeLimitReached) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+    },
     onSuccess: async (campaign) => {
       await keep(campaign);
 
@@ -731,6 +744,11 @@ export const usePickCampaignAbWinner = (
           payload: { variantId },
         })
       ),
+    onError: (error) => {
+      if (error instanceof PlanVolumeLimitReached) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+    },
     onSuccess: async (campaign) => {
       await keep(campaign);
       invalidateCampaignReportAndIssues(
@@ -876,6 +894,7 @@ export const useCampaignPreflight = (
       "preflight",
       request,
     ],
+    staleTime: 0,
   });
 
 /** Sends a test copy of a Campaign (defaults to the signed-in member's email). */

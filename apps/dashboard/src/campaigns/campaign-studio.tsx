@@ -133,6 +133,7 @@ import {
   updateCampaignLocaleVariant,
   DEFAULT_CAMPAIGN_HTML,
   DEFAULT_CAMPAIGN_MARKDOWN,
+  firstStudioValidationError,
   formatAbHoldoutSummary,
   hasVisualDocumentContent,
   initialCampaignStudioDraft,
@@ -1052,6 +1053,7 @@ const StudioMoreMenu = ({
 );
 
 const StudioTopBar = ({
+  activeLocale,
   commentsButtonRef,
   commentsOpen,
   duplicating,
@@ -1083,6 +1085,7 @@ const StudioTopBar = ({
   trackClicks,
   trackOpens,
 }: {
+  readonly activeLocale: RecipientLocale;
   readonly commentsButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly commentsOpen: boolean;
   readonly duplicating: boolean;
@@ -1153,6 +1156,7 @@ const StudioTopBar = ({
       <div className="order-2 ml-auto flex shrink-0 items-center">
         <StudioEmailClipMeter
           html={effectiveHtml}
+          locale={activeLocale}
           organization={organization}
           preheader={preheader.trim() === "" ? null : preheader.trim()}
           publicPagesOrigin={publicPagesOrigin}
@@ -1895,16 +1899,223 @@ const hasDraftBodyContent = (
   return html.trim() !== "";
 };
 
+interface PickedTemplateInput {
+  readonly defaultLocale?: Template["defaultLocale"];
+  readonly document: Template["document"];
+  readonly format: Template["format"];
+  readonly html: string;
+  readonly localeVariants?: Template["localeVariants"];
+  readonly markdown: Template["markdown"];
+  readonly subject: string | null;
+}
+
+const resolvePickedVariantHtml = ({
+  activeLocale,
+  currentFormat,
+  fallbackHtml,
+  pickedVariant,
+  variant,
+}: {
+  readonly activeLocale: RecipientLocale | undefined;
+  readonly currentFormat: CampaignFormat;
+  readonly fallbackHtml: string;
+  readonly pickedVariant:
+    | NonNullable<Template["localeVariants"]>[number]
+    | undefined;
+  readonly variant: CampaignStudioDraft["localeVariants"][number];
+}) => {
+  if (pickedVariant !== undefined && pickedVariant.html.trim() !== "") {
+    return pickedVariant.html;
+  }
+
+  if (
+    activeLocale === variant.locale ||
+    variant.html.trim() === "" ||
+    currentFormat !== "html"
+  ) {
+    return fallbackHtml;
+  }
+
+  return variant.html;
+};
+
+const resolvePickedVariantMarkdown = ({
+  activeLocale,
+  currentFormat,
+  fallbackMarkdown,
+  pickedVariant,
+  variant,
+}: {
+  readonly activeLocale: RecipientLocale | undefined;
+  readonly currentFormat: CampaignFormat;
+  readonly fallbackMarkdown: string;
+  readonly pickedVariant:
+    | NonNullable<Template["localeVariants"]>[number]
+    | undefined;
+  readonly variant: CampaignStudioDraft["localeVariants"][number];
+}) => {
+  if (
+    pickedVariant?.markdown !== undefined &&
+    pickedVariant.markdown !== null &&
+    pickedVariant.markdown.trim() !== ""
+  ) {
+    return pickedVariant.markdown;
+  }
+
+  if (
+    activeLocale === variant.locale ||
+    variant.markdown.trim() === "" ||
+    currentFormat !== "markdown"
+  ) {
+    return fallbackMarkdown;
+  }
+
+  return variant.markdown;
+};
+
+const reconcileLocaleVariantsForPickedTemplate = ({
+  activeLocale,
+  current,
+  nextFormat,
+  picked,
+}: {
+  readonly activeLocale: RecipientLocale | undefined;
+  readonly current: CampaignStudioDraft;
+  readonly nextFormat: CampaignFormat;
+  readonly picked: PickedTemplateInput;
+}) => {
+  if (current.localeVariants.length === 0) {
+    if (
+      !current.abEnabled &&
+      picked.localeVariants !== undefined &&
+      picked.localeVariants.length > 0
+    ) {
+      return {
+        defaultLocale: picked.defaultLocale ?? current.defaultLocale,
+        localeVariants: picked.localeVariants.map((variant) => ({
+          html: variant.html,
+          locale: variant.locale,
+          markdown:
+            nextFormat === "markdown" && (variant.markdown ?? "").trim() === ""
+              ? DEFAULT_CAMPAIGN_MARKDOWN
+              : (variant.markdown ?? ""),
+          preheader: variant.preheader ?? "",
+          subject: variant.subject ?? "",
+        })),
+      };
+    }
+
+    return {
+      defaultLocale: current.defaultLocale,
+      localeVariants: current.localeVariants,
+    };
+  }
+
+  const pickedByLocale = new Map(
+    (picked.localeVariants ?? []).map((variant) => [variant.locale, variant])
+  );
+
+  const fallbackHtml =
+    picked.html.trim() === "" ? DEFAULT_CAMPAIGN_HTML : picked.html;
+
+  const fallbackMarkdown =
+    picked.markdown !== null && picked.markdown.trim() !== ""
+      ? picked.markdown
+      : DEFAULT_CAMPAIGN_MARKDOWN;
+
+  return {
+    defaultLocale: current.defaultLocale,
+    localeVariants: current.localeVariants.map((variant) => {
+      const pickedVariant = pickedByLocale.get(variant.locale);
+
+      const subject =
+        variant.subject.trim() === ""
+          ? (pickedVariant?.subject ?? "")
+          : variant.subject;
+
+      const preheader =
+        variant.preheader.trim() === ""
+          ? (pickedVariant?.preheader ?? "")
+          : variant.preheader;
+
+      if (nextFormat === "html") {
+        return {
+          ...variant,
+          html: resolvePickedVariantHtml({
+            activeLocale,
+            currentFormat: current.format,
+            fallbackHtml,
+            pickedVariant,
+            variant,
+          }),
+          preheader,
+          subject,
+        };
+      }
+
+      if (nextFormat === "markdown") {
+        return {
+          ...variant,
+          markdown: resolvePickedVariantMarkdown({
+            activeLocale,
+            currentFormat: current.format,
+            fallbackMarkdown,
+            pickedVariant,
+            variant,
+          }),
+          preheader,
+          subject,
+        };
+      }
+
+      return {
+        ...variant,
+        html: pickedVariant?.html ?? "",
+        preheader,
+        subject,
+      };
+    }),
+  };
+};
+
+const resolveLocaleHtmlForSwitch = ({
+  currentFormat,
+  defaultHtml,
+  organization,
+  renderedVisualHtml,
+  variant,
+}: {
+  readonly currentFormat: CampaignFormat;
+  readonly defaultHtml: string;
+  readonly organization: Organization;
+  readonly renderedVisualHtml: string | undefined;
+  readonly variant: CampaignStudioDraft["localeVariants"][number];
+}) => {
+  if (currentFormat === "visual") {
+    const candidate = renderedVisualHtml ?? variant.html;
+
+    return candidate.trim() === "" ? defaultHtml : candidate;
+  }
+
+  if (currentFormat === "markdown" && variant.markdown.trim() !== "") {
+    const rendered = renderMarkdownEmailHtml(variant.markdown, {
+      brandKit: organization.brandKit,
+      organizationName: organization.name,
+    });
+
+    if (rendered.trim() !== "") {
+      return rendered;
+    }
+  }
+
+  return variant.html.trim() === "" ? defaultHtml : variant.html;
+};
+
 const draftWithPickedTemplate = (
   current: CampaignStudioDraft,
-  picked: {
-    readonly document: Template["document"];
-    readonly format: Template["format"];
-    readonly html: string;
-    readonly markdown: Template["markdown"];
-    readonly subject: string | null;
-  },
-  editingVariantB = false
+  picked: PickedTemplateInput,
+  editingVariantB = false,
+  activeLocale?: RecipientLocale
 ) => {
   const existingSubject = editingVariantB
     ? current.abVariantBSubject
@@ -1917,62 +2128,104 @@ const draftWithPickedTemplate = (
     const loaded = loadVisualDocumentOrEmpty(picked.document, true);
 
     if (loaded.ok) {
+      if (editingVariantB) {
+        return {
+          draft: {
+            ...current,
+            abVariantBDocument: loaded.document,
+            abVariantBFormat: "visual" as const,
+            abVariantBHtml: picked.html,
+            abVariantBSubject: subject,
+          },
+          visualHtml: picked.html,
+        };
+      }
+
+      const locales = reconcileLocaleVariantsForPickedTemplate({
+        activeLocale,
+        current,
+        nextFormat: "visual",
+        picked,
+      });
+
       return {
-        draft: editingVariantB
-          ? {
-              ...current,
-              abVariantBDocument: loaded.document,
-              abVariantBFormat: "visual" as const,
-              abVariantBHtml: picked.html,
-              abVariantBSubject: subject,
-            }
-          : {
-              ...current,
-              document: loaded.document,
-              format: "visual" as const,
-              html: picked.html,
-              subject,
-            },
+        draft: {
+          ...current,
+          defaultLocale: locales.defaultLocale,
+          document: loaded.document,
+          format: "visual" as const,
+          html: picked.html,
+          localeVariants: locales.localeVariants,
+          subject,
+        },
         visualHtml: picked.html,
       };
     }
   }
 
   if (picked.format === "markdown" && picked.markdown !== null) {
+    if (editingVariantB) {
+      return {
+        draft: {
+          ...current,
+          abVariantBFormat: "markdown" as const,
+          abVariantBHtml: picked.html,
+          abVariantBMarkdown: picked.markdown,
+          abVariantBSubject: subject,
+        },
+        visualHtml: null,
+      };
+    }
+
+    const locales = reconcileLocaleVariantsForPickedTemplate({
+      activeLocale,
+      current,
+      nextFormat: "markdown",
+      picked,
+    });
+
     return {
-      draft: editingVariantB
-        ? {
-            ...current,
-            abVariantBFormat: "markdown" as const,
-            abVariantBHtml: picked.html,
-            abVariantBMarkdown: picked.markdown,
-            abVariantBSubject: subject,
-          }
-        : {
-            ...current,
-            format: "markdown" as const,
-            html: picked.html,
-            markdown: picked.markdown,
-            subject,
-          },
+      draft: {
+        ...current,
+        defaultLocale: locales.defaultLocale,
+        format: "markdown" as const,
+        html: picked.html,
+        localeVariants: locales.localeVariants,
+        markdown: picked.markdown,
+        subject,
+      },
       visualHtml: null,
     };
   }
 
+  if (editingVariantB) {
+    return {
+      draft: {
+        ...current,
+        abVariantBFormat: "html" as const,
+        abVariantBHtml: picked.html,
+        abVariantBSubject: subject,
+      },
+      visualHtml: null,
+    };
+  }
+
+  const locales = reconcileLocaleVariantsForPickedTemplate({
+    activeLocale,
+    current,
+    nextFormat: "html",
+    picked,
+  });
+
   return {
-    draft: editingVariantB
-      ? {
-          ...current,
-          abVariantBFormat: "html" as const,
-          abVariantBHtml: picked.html,
-          abVariantBSubject: subject,
-        }
-      : {
-          ...current,
-          format: "html" as const,
-          html: picked.html,
-          subject,
-        },
+    draft: {
+      ...current,
+      defaultLocale: locales.defaultLocale,
+      format: "html" as const,
+      html: picked.html,
+      localeVariants: locales.localeVariants,
+      subject,
+    },
     visualHtml: null,
   };
 };
@@ -2470,7 +2723,7 @@ const isTrackingDomainRequiredNow = ({
   createError instanceof TrackingDomainRequired ||
   updateError instanceof TrackingDomainRequired;
 
-const shouldReconcileCleanServerDraft = (
+const shouldAdvanceSyncedInitialCampaign = (
   initialCampaign: Campaign | null,
   {
     currentRevision,
@@ -2483,12 +2736,164 @@ const shouldReconcileCleanServerDraft = (
     readonly saveKind: SaveState["kind"];
     readonly syncedInitialCampaign: Campaign | null;
   }
-): initialCampaign is Campaign =>
-  initialCampaign !== null &&
-  initialCampaign !== syncedInitialCampaign &&
-  initialCampaign.revision >= currentRevision &&
-  !isDirty &&
-  saveKind !== "saving";
+) => {
+  if (
+    initialCampaign === null ||
+    initialCampaign === syncedInitialCampaign ||
+    isDirty ||
+    saveKind === "saving"
+  ) {
+    return "none" as const;
+  }
+
+  if (initialCampaign.revision > currentRevision) {
+    return "reconcile" as const;
+  }
+
+  if (initialCampaign.revision === currentRevision) {
+    return "sync" as const;
+  }
+
+  return "none" as const;
+};
+
+interface MutableCheckModeTestSendPayload {
+  html: string;
+  locale?: RecipientLocale;
+  subject?: string;
+  variantId?: "A" | "B";
+}
+
+const buildCheckModeTestSendPayload = ({
+  activeAbVariant,
+  activeLocale,
+  draft,
+  html,
+  subject,
+}: {
+  readonly activeAbVariant: "A" | "B";
+  readonly activeLocale: RecipientLocale;
+  readonly draft: CampaignStudioDraft;
+  readonly html: string;
+  readonly subject: string | undefined;
+}) => {
+  const payload: MutableCheckModeTestSendPayload = { html };
+  const trimmedSubject = subject?.trim();
+
+  if (trimmedSubject !== undefined && trimmedSubject !== "") {
+    payload.subject = trimmedSubject;
+  }
+
+  const effectiveVariant = resolveEffectiveAbVariant(draft, activeAbVariant);
+
+  if (draft.abEnabled && effectiveVariant === "B") {
+    payload.variantId = "B";
+  } else if (draft.localeVariants.length > 0) {
+    payload.locale = activeLocale;
+  }
+
+  return payload;
+};
+
+const syncInitialCampaignIfNeeded = ({
+  connections,
+  draft,
+  initialCampaign,
+  isDirty,
+  saveKind,
+  savedCampaign,
+  setDraft,
+  setInitialBuild,
+  setLastSavedDraft,
+  setSavedCampaign,
+  setSyncedInitialCampaign,
+  setVisualHtml,
+  setVisualHtmlB,
+  syncedInitialCampaign,
+}: {
+  readonly connections: readonly ProviderConnection[];
+  readonly draft: CampaignStudioDraft;
+  readonly initialCampaign: Campaign | null;
+  readonly isDirty: boolean;
+  readonly saveKind: SaveState["kind"];
+  readonly savedCampaign: Campaign | null;
+  readonly setDraft: (next: CampaignStudioDraft) => void;
+  readonly setInitialBuild: (
+    next: ReturnType<typeof initialCampaignStudioDraft>
+  ) => void;
+  readonly setLastSavedDraft: (next: CampaignStudioDraft) => void;
+  readonly setSavedCampaign: (next: Campaign) => void;
+  readonly setSyncedInitialCampaign: (next: Campaign) => void;
+  readonly setVisualHtml: (next: string) => void;
+  readonly setVisualHtmlB: (next: string) => void;
+  readonly syncedInitialCampaign: Campaign | null;
+}) => {
+  const action = shouldAdvanceSyncedInitialCampaign(initialCampaign, {
+    currentRevision: readCampaignRevision(savedCampaign),
+    isDirty,
+    saveKind,
+    syncedInitialCampaign,
+  });
+
+  if (initialCampaign === null || action === "none") {
+    return;
+  }
+
+  const rebuilt = initialCampaignStudioDraft({
+    campaign: initialCampaign,
+    connections,
+  });
+
+  if (action === "sync") {
+    const matchesCurrent = sameStudioDraft(rebuilt.draft, draft);
+
+    const matchesSaved =
+      !matchesCurrent &&
+      savedCampaign !== null &&
+      sameStudioDraft(
+        rebuilt.draft,
+        initialCampaignStudioDraft({ campaign: savedCampaign, connections })
+          .draft
+      );
+
+    if (matchesCurrent || matchesSaved) {
+      setSyncedInitialCampaign(initialCampaign);
+
+      return;
+    }
+  }
+
+  setInitialBuild(rebuilt);
+  setSyncedInitialCampaign(initialCampaign);
+  setSavedCampaign(initialCampaign);
+  setDraft(rebuilt.draft);
+  setLastSavedDraft(rebuilt.draft);
+  setVisualHtml(
+    initialVisualHtmlForFormat(initialCampaign.format, initialCampaign.html)
+  );
+  setVisualHtmlB(
+    initialVisualHtmlForFormat(
+      rebuilt.draft.abVariantBFormat,
+      rebuilt.draft.abVariantBHtml
+    )
+  );
+};
+
+const shouldSelectDefaultLocaleAfterTemplate = ({
+  activeLocale,
+  isEditingB,
+  nextDraft,
+  previousDraft,
+}: {
+  readonly activeLocale: RecipientLocale;
+  readonly isEditingB: boolean;
+  readonly nextDraft: CampaignStudioDraft;
+  readonly previousDraft: CampaignStudioDraft;
+}) =>
+  !isEditingB &&
+  nextDraft.defaultLocale !== previousDraft.defaultLocale &&
+  activeLocale !== nextDraft.defaultLocale &&
+  !nextDraft.localeVariants.some((variant) => variant.locale === activeLocale);
 
 const CorruptVisualFallback = ({
   onOpenAsHtml,
@@ -2915,14 +3320,9 @@ const CampaignStudioOverlays = ({
   readonly lists: readonly List[];
   readonly moreButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly onApplyFormatSwitch: (target: "html" | "markdown") => void;
-  readonly onApplyPickedTemplate: (picked: {
-    readonly document: Template["document"];
-    readonly format: Template["format"];
-    readonly html: string;
-    readonly markdown: Template["markdown"];
-    readonly name: string;
-    readonly subject: string | null;
-  }) => void;
+  readonly onApplyPickedTemplate: (
+    picked: PickedTemplateInput & { readonly name: string }
+  ) => void;
   readonly onChangeDraft: (
     updater: (current: CampaignStudioDraft) => CampaignStudioDraft
   ) => void;
@@ -3638,34 +4038,22 @@ export const CampaignStudio = ({
     savedCampaign,
   });
 
-  if (
-    shouldReconcileCleanServerDraft(initialCampaign, {
-      currentRevision: readCampaignRevision(savedCampaign),
-      isDirty,
-      saveKind: saveState.kind,
-      syncedInitialCampaign,
-    })
-  ) {
-    const rebuilt = initialCampaignStudioDraft({
-      campaign: initialCampaign,
-      connections,
-    });
-
-    setInitialBuild(rebuilt);
-    setSyncedInitialCampaign(initialCampaign);
-    setSavedCampaign(initialCampaign);
-    setDraft(rebuilt.draft);
-    setLastSavedDraft(rebuilt.draft);
-    setVisualHtml(
-      initialVisualHtmlForFormat(initialCampaign.format, initialCampaign.html)
-    );
-    setVisualHtmlB(
-      initialVisualHtmlForFormat(
-        rebuilt.draft.abVariantBFormat,
-        rebuilt.draft.abVariantBHtml
-      )
-    );
-  }
+  syncInitialCampaignIfNeeded({
+    connections,
+    draft,
+    initialCampaign,
+    isDirty,
+    saveKind: saveState.kind,
+    savedCampaign,
+    setDraft,
+    setInitialBuild,
+    setLastSavedDraft,
+    setSavedCampaign,
+    setSyncedInitialCampaign,
+    setVisualHtml,
+    setVisualHtmlB,
+    syncedInitialCampaign,
+  });
 
   const guard = useUnsavedChangesGuard(editorReady && isDirty);
 
@@ -3988,6 +4376,7 @@ export const CampaignStudio = ({
       revisionRef.current = saved.revision;
       lastSavedDraftRef.current = snapshotDraft;
       setSavedCampaign(saved);
+      setSyncedInitialCampaign(saved);
       setLastSavedDraft(snapshotDraft);
       setSaveState({ kind: "saved" });
       setRefused(null);
@@ -4181,13 +4570,26 @@ export const CampaignStudio = ({
     subjectInputRef.current?.focus();
   };
 
+  const focusDefaultSubject = (isEditingB: boolean) => {
+    if (!isEditingB && activeLocaleRef.current !== draft.defaultLocale) {
+      selectActiveLocale(draft.defaultLocale);
+      requestAnimationFrame(() => {
+        subjectInputRef.current?.focus();
+      });
+
+      return;
+    }
+
+    focusVariantSubject("A", isEditingB);
+  };
+
   const handleOpenReview = async () => {
     const isEditingB =
       resolveEffectiveAbVariant(draft, effectiveActiveAbVariant) === "B";
 
     if (draft.subject.trim() === "") {
       setShowSubjectError(true);
-      focusVariantSubject("A", isEditingB);
+      focusDefaultSubject(isEditingB);
 
       return;
     }
@@ -4214,7 +4616,7 @@ export const CampaignStudio = ({
 
       if (saved === null) {
         if (validationErrors.subject !== undefined) {
-          focusVariantSubject("A", isEditingB);
+          focusDefaultSubject(isEditingB);
         }
 
         return;
@@ -4342,18 +4744,38 @@ export const CampaignStudio = ({
             organization,
           });
 
+      const renderedVisualLocaleHtmls =
+        !isEditingB &&
+        draft.format === "visual" &&
+        draft.localeVariants.length > 0
+          ? await renderVisualLocaleHtmlMap(draft)
+          : undefined;
+
+      const defaultHtml =
+        exported.trim() === "" ? DEFAULT_CAMPAIGN_HTML : exported;
+
       updateDraft((current) =>
         isEditingB
           ? {
               ...current,
               abVariantBFormat: "html",
-              abVariantBHtml:
-                exported.trim() === "" ? DEFAULT_CAMPAIGN_HTML : exported,
+              abVariantBHtml: defaultHtml,
             }
           : {
               ...current,
               format: "html",
-              html: exported.trim() === "" ? DEFAULT_CAMPAIGN_HTML : exported,
+              html: defaultHtml,
+              localeVariants: current.localeVariants.map((variant) => ({
+                ...variant,
+                html: resolveLocaleHtmlForSwitch({
+                  currentFormat: current.format,
+                  defaultHtml,
+                  organization,
+                  renderedVisualHtml:
+                    renderedVisualLocaleHtmls?.[variant.locale],
+                  variant,
+                }),
+              })),
             }
       );
 
@@ -4374,6 +4796,13 @@ export const CampaignStudio = ({
           : {
               ...current,
               format: "markdown",
+              localeVariants: current.localeVariants.map((variant) => ({
+                ...variant,
+                markdown:
+                  variant.markdown.trim() === ""
+                    ? DEFAULT_CAMPAIGN_MARKDOWN
+                    : variant.markdown,
+              })),
               markdown:
                 current.markdown.trim() === ""
                   ? DEFAULT_CAMPAIGN_MARKDOWN
@@ -4426,21 +4855,21 @@ export const CampaignStudio = ({
     void applyFormatSwitch(next);
   };
 
-  const handleApplyPickedTemplate = (picked: {
-    readonly document: Template["document"];
-    readonly format: Template["format"];
-    readonly html: string;
-    readonly markdown: Template["markdown"];
-    readonly name: string;
-    readonly subject: string | null;
-  }) => {
+  const handleApplyPickedTemplate = (
+    picked: PickedTemplateInput & { readonly name: string }
+  ) => {
     const isEditingB =
       resolveEffectiveAbVariant(
         draftRef.current,
         activeAbVariantRef.current
       ) === "B";
 
-    const next = draftWithPickedTemplate(draftRef.current, picked, isEditingB);
+    const next = draftWithPickedTemplate(
+      draftRef.current,
+      picked,
+      isEditingB,
+      activeLocaleRef.current
+    );
 
     if (next.visualHtml !== null) {
       if (isEditingB) {
@@ -4450,6 +4879,17 @@ export const CampaignStudio = ({
         visualHtmlRef.current = next.visualHtml;
         setVisualHtml(next.visualHtml);
       }
+    }
+
+    if (
+      shouldSelectDefaultLocaleAfterTemplate({
+        activeLocale: activeLocaleRef.current,
+        isEditingB,
+        nextDraft: next.draft,
+        previousDraft: draftRef.current,
+      })
+    ) {
+      selectActiveLocale(next.draft.defaultLocale);
     }
 
     replaceDraft(next.draft);
@@ -4488,23 +4928,24 @@ export const CampaignStudio = ({
           throw new Error("Add a subject line before sending a test.");
         }
 
-        const fieldErrors = Object.values(
+        const firstError = firstStudioValidationError(
           validateStudioFields(draftRef.current)
         );
 
         throw new Error(
-          fieldErrors[0] ??
+          firstError ??
             "Save this draft before sending a test. Check any highlighted fields or your connection."
         );
       }
 
       try {
-        const trimmedSubject = email.subject?.trim();
-
-        const payload =
-          trimmedSubject !== undefined && trimmedSubject !== ""
-            ? { html: email.html, subject: trimmedSubject }
-            : { html: email.html };
+        const payload = buildCheckModeTestSendPayload({
+          activeAbVariant: activeAbVariantRef.current,
+          activeLocale: activeLocaleRef.current,
+          draft: draftRef.current,
+          html: email.html,
+          subject: email.subject,
+        });
 
         await callApi((client) =>
           client.campaigns.testSend({
@@ -5009,6 +5450,7 @@ export const CampaignStudio = ({
       </h1>
 
       <StudioTopBar
+        activeLocale={effectiveActiveLocale}
         commentsButtonRef={commentsButtonRef}
         commentsOpen={commentsOpen}
         duplicating={duplicateAction.isPending}

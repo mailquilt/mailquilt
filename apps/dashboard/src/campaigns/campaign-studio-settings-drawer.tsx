@@ -1512,8 +1512,8 @@ const DeliverySection = ({
         </div>
         <Switch
           aria-labelledby="studio-track-opens-label"
-          checked={!trackingBlocked && draft.trackOpens}
-          disabled={trackingBlocked}
+          checked={draft.trackOpens}
+          disabled={trackingBlocked && !draft.trackOpens}
           id="studio-track-opens"
           onCheckedChange={(checked) =>
             onChangeDraft((current) => ({ ...current, trackOpens: checked }))
@@ -1537,8 +1537,8 @@ const DeliverySection = ({
         </div>
         <Switch
           aria-labelledby="studio-track-clicks-label"
-          checked={!trackingBlocked && draft.trackClicks}
-          disabled={trackingBlocked}
+          checked={draft.trackClicks}
+          disabled={trackingBlocked && !draft.trackClicks}
           id="studio-track-clicks"
           onCheckedChange={(checked) =>
             onChangeDraft((current) => ({ ...current, trackClicks: checked }))
