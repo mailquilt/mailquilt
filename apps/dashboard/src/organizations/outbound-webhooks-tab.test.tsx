@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { OutboundWebhooksTab } from "./outbound-webhooks-tab.tsx";
 import {
@@ -841,5 +842,61 @@ describe(OutboundWebhooksTab, () => {
       sendTestHadAlert: false,
       toggleHadAlert: false,
     });
+  });
+
+  it("shows planVolumeLimitMessage and invalidates billing queries when retrying a failed job hits PlanVolumeLimitReached", async () => {
+    server.use(
+      organizationsHandler([ADMIN_ORG]),
+      http.get(WEBHOOKS_URL, () => HttpResponse.json([])),
+      http.get(FAILED_JOBS_URL, () =>
+        HttpResponse.json({
+          jobs: [
+            {
+              detail: "Monthly send cap reached.",
+              id: "trx_01h455vb4pex5vsknk084sn02r",
+              kind: "transactional_message",
+              nonRetryableReason: null,
+              occurredAt: NOW_ISO,
+              retryable: true,
+              status: "failed",
+              title: "Receipt email to ada@example.com",
+            },
+          ],
+        })
+      ),
+      http.post(RETRY_JOB_URL, () =>
+        HttpResponse.json(
+          {
+            _tag: "PlanVolumeLimitReached",
+            allowance: 1000,
+            limit: 1000,
+            plan: "agency",
+            scope: "organization",
+            sentCount: 1000,
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    const queryClient = createTestQueryClient();
+    const billingKey = ["organizations", ADMIN_ORG.id, "billing"] as const;
+    queryClient.setQueryData(billingKey, { cached: true });
+
+    renderWithOrganizations(
+      <OutboundWebhooksTab
+        initialView="failed-jobs"
+        organization={ADMIN_ORG}
+      />,
+      { queryClient }
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Replay" }));
+
+    await screen.findByText(
+      /This organization has reached its monthly hard send cap \(1,000 of 1,000 emails sent\)/u
+    );
+
+    expect(queryClient.getQueryState(billingKey)?.isInvalidated).toBeTruthy();
   });
 });

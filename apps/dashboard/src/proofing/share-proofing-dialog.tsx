@@ -11,6 +11,7 @@ import type {
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { matchApiError } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import { formatMoment } from "../campaigns/campaign-dates.ts";
@@ -22,6 +23,7 @@ import {
   isDesktopNow,
   isReachableFocusTarget,
 } from "../layout/dialog-helpers.ts";
+import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useCreateLiveReportLink,
@@ -233,27 +235,59 @@ const ShareLinkBody = ({
   error,
   helperText,
   linkLabel,
+  loadError,
+  loadFailed,
   loading,
   mode,
   onCopy,
+  onRetry,
   openLabel,
+  popupRef,
+  retrying,
   status,
 }: {
   readonly activeLink: PublicShareLinkSummary | null;
   readonly error: string | null;
   readonly helperText: string;
   readonly linkLabel: string;
+  readonly loadError: string | null;
+  readonly loadFailed: boolean;
   readonly loading: boolean;
   readonly mode: "live_report" | "proofing";
   readonly onCopy: () => void;
+  readonly onRetry: () => void;
   readonly openLabel: string;
+  readonly popupRef: React.RefObject<HTMLDivElement | null>;
+  readonly retrying: boolean;
   readonly status: ProofingStatus | null | undefined;
 }) => {
   let linkContent: React.ReactNode;
 
-  if (loading && status === undefined) {
+  if (loadFailed) {
     linkContent = (
-      <p className="text-sm text-kumo-subtle">Loading share settings…</p>
+      <LoadFailed
+        description={
+          loadError ??
+          "Mailquilt couldn’t reach its server. Check your connection, then try again."
+        }
+        onRetry={onRetry}
+        restoreFocusTo={popupRef}
+        retrying={retrying}
+        title={
+          mode === "live_report"
+            ? "Live report settings didn’t load"
+            : "Share settings didn’t load"
+        }
+      />
+    );
+  } else if (loading && status === undefined) {
+    linkContent = (
+      <div className="flex items-center gap-2 py-4 text-sm text-kumo-subtle">
+        <output aria-label="Loading share settings">
+          <PatchLoader immediate size="sm" />
+        </output>
+        <span>Loading share settings…</span>
+      </div>
     );
   } else if (activeLink === null) {
     linkContent = (
@@ -300,7 +334,10 @@ const ShareLinkBody = ({
         />
       )}
       {linkContent}
-      {mode === "proofing" && status !== null && status !== undefined ? (
+      {mode === "proofing" &&
+      !loadFailed &&
+      status !== null &&
+      status !== undefined ? (
         <VersionHistoryList versions={status.versions} />
       ) : null}
     </div>
@@ -310,6 +347,7 @@ const ShareLinkBody = ({
 const DesktopShareFooter = ({
   activeLink,
   busy,
+  canCreate,
   canManage,
   createLabel,
   creating,
@@ -318,6 +356,7 @@ const DesktopShareFooter = ({
 }: {
   readonly activeLink: PublicShareLinkSummary | null;
   readonly busy: boolean;
+  readonly canCreate: boolean;
   readonly canManage: boolean;
   readonly createLabel: string;
   readonly creating: boolean;
@@ -335,7 +374,7 @@ const DesktopShareFooter = ({
         Close
       </Dialog.Close>
     );
-  } else if (canManage) {
+  } else if (canCreate) {
     trailingAction = (
       <BusyButton
         busy={creating}
@@ -410,6 +449,8 @@ const ShareDialogSurface = ({
   finalFocus,
   helperText,
   linkLabel,
+  loadError,
+  loadFailed,
   loading,
   mode,
   onCopy,
@@ -417,8 +458,12 @@ const ShareDialogSurface = ({
   onExited,
   onOpenChange,
   onRequestRevoke,
+  onRetry,
   open,
   openLabel,
+  popupRef,
+  retrying,
+  shouldRestoreFocus,
   status,
   title,
 }: {
@@ -431,6 +476,8 @@ const ShareDialogSurface = ({
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly helperText: string;
   readonly linkLabel: string;
+  readonly loadError: string | null;
+  readonly loadFailed: boolean;
   readonly loading: boolean;
   readonly mode: "live_report" | "proofing";
   readonly onCopy: () => void;
@@ -438,8 +485,12 @@ const ShareDialogSurface = ({
   readonly onExited?: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onRequestRevoke: () => void;
+  readonly onRetry: () => void;
   readonly open: boolean;
   readonly openLabel: string;
+  readonly popupRef: React.RefObject<HTMLDivElement | null>;
+  readonly retrying: boolean;
+  readonly shouldRestoreFocus: () => boolean;
   readonly status: ProofingStatus | null | undefined;
   readonly title: string;
 }) => {
@@ -465,16 +516,29 @@ const ShareDialogSurface = ({
   const createLabel =
     mode === "live_report" ? "Create live report link" : "Create proofing link";
 
+  const canCreate =
+    canManage &&
+    !loading &&
+    !loadFailed &&
+    status !== null &&
+    status !== undefined &&
+    activeLink === null;
+
   const bodyContent = (
     <ShareLinkBody
       activeLink={activeLink}
       error={error}
       helperText={helperText}
       linkLabel={linkLabel}
+      loadError={loadError}
+      loadFailed={loadFailed}
       loading={loading}
       mode={mode}
       onCopy={onCopy}
+      onRetry={onRetry}
       openLabel={openLabel}
+      popupRef={popupRef}
+      retrying={retrying}
       status={status}
     />
   );
@@ -494,8 +558,11 @@ const ShareDialogSurface = ({
         onOpenChange={handleOpenChange}
         onOpenChangeComplete={(isOpen) => {
           if (!isOpen) {
-            const target = resolveFinalFocus(finalFocus.current);
-            target?.focus({ preventScroll: true });
+            if (shouldRestoreFocus()) {
+              const target = resolveFinalFocus(finalFocus.current);
+              target?.focus({ preventScroll: true });
+            }
+
             finishClosing();
           }
         }}
@@ -504,7 +571,11 @@ const ShareDialogSurface = ({
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-60 bg-(--mq-scrim) transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
           <div className="fixed inset-0 z-61 flex items-center justify-center p-4">
-            <Dialog.Popup className="w-full max-w-[540px] rounded-xl border border-kumo-hairline bg-kumo-elevated p-1.5 shadow-sheet transition duration-150 outline-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0">
+            <Dialog.Popup
+              className="w-full max-w-[540px] rounded-xl border border-kumo-hairline bg-kumo-elevated p-1.5 shadow-sheet transition duration-150 outline-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0"
+              finalFocus={false}
+              ref={popupRef}
+            >
               <div className="max-h-[min(78dvh,640px)] overflow-y-auto rounded-lg border border-kumo-fill bg-kumo-base px-5 py-5">
                 <Dialog.Title className="font-display text-display-sm font-semibold text-balance break-words text-kumo-strong">
                   {title}
@@ -517,6 +588,7 @@ const ShareDialogSurface = ({
               <DesktopShareFooter
                 activeLink={activeLink}
                 busy={busy}
+                canCreate={canCreate}
                 canManage={canManage}
                 createLabel={createLabel}
                 creating={creating}
@@ -548,7 +620,12 @@ const ShareDialogSurface = ({
         <Drawer.Viewport className="fixed inset-0 z-61 flex items-end">
           <Drawer.Popup
             className={`mq-sheet-popup flex max-h-[calc(100svh-3rem)] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col rounded-t-2xl bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`}
-            finalFocus={() => resolveFinalFocus(finalFocus.current)}
+            finalFocus={() =>
+              shouldRestoreFocus()
+                ? resolveFinalFocus(finalFocus.current)
+                : false
+            }
+            ref={popupRef}
           >
             {busy ? null : (
               <span
@@ -566,7 +643,7 @@ const ShareDialogSurface = ({
               <div className="mt-5 max-w-full min-w-0">{bodyContent}</div>
             </Drawer.Content>
             <div className="flex flex-col gap-2 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
-              {activeLink === null && canManage ? (
+              {canCreate ? (
                 <BusyButton
                   busy={creating}
                   busyLabel="Creating link…"
@@ -609,6 +686,35 @@ const ShareDialogSurface = ({
   );
 };
 
+const resolveShareStatusState = ({
+  mode,
+  statusQuery,
+  target,
+}: {
+  readonly mode: "live_report" | "proofing";
+  readonly statusQuery: ReturnType<typeof useProofingStatus>;
+  readonly target: ProofingTarget | null;
+}) => {
+  const status = statusQuery.data;
+
+  return {
+    activeLink:
+      mode === "live_report"
+        ? (status?.liveReportLink ?? null)
+        : (status?.proofingLink ?? null),
+    hasLoadError: target !== null && failedWithoutRealData(statusQuery),
+    isInitialLoading: target !== null && loadingFirstTime(statusQuery),
+    loadErrorDescription:
+      statusQuery.error === null
+        ? null
+        : shareErrorMessage(
+            statusQuery.error,
+            "Mailquilt couldn’t reach its server. Check your connection, then try again."
+          ),
+    status,
+  };
+};
+
 /**
  * Two-layer desktop / phone-sheet Share dialog for zero-seat Client Proofing
  * links (Draft Campaigns & Templates) and signed Live Campaign Report links,
@@ -646,6 +752,7 @@ export const ShareProofingDialog = ({
   const revokeReport = useRevokeLiveReportLink(organizationId, campaignId);
   const revokeDialog = useDialog();
   const revokeOpenRef = useRef(false);
+  const sharePopupRef = useRef<HTMLDivElement>(null);
   const revokeFormId = useId();
   const [actionError, setActionError] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
@@ -656,12 +763,13 @@ export const ShareProofingDialog = ({
     `${open}:${mode}`
   );
 
-  const status = statusQuery.data;
-
-  const activeLink =
-    mode === "live_report"
-      ? (status?.liveReportLink ?? null)
-      : (status?.proofingLink ?? null);
+  const {
+    activeLink,
+    hasLoadError,
+    isInitialLoading,
+    loadErrorDescription,
+    status,
+  } = resolveShareStatusState({ mode, statusQuery, target });
 
   const creating =
     mode === "live_report" ? createReport.isPending : createProofing.isPending;
@@ -789,7 +897,9 @@ export const ShareProofingDialog = ({
         finalFocus={finalFocus}
         helperText={helperText}
         linkLabel={linkLabel}
-        loading={statusQuery.isLoading}
+        loadError={loadErrorDescription}
+        loadFailed={hasLoadError}
+        loading={isInitialLoading}
         mode={mode}
         onCopy={handleCopy}
         onCreateLink={handleCreate}
@@ -810,8 +920,14 @@ export const ShareProofingDialog = ({
           revokeOpenRef.current = true;
           revokeDialog.setOpen(true);
         }}
+        onRetry={() => {
+          void statusQuery.refetch();
+        }}
         open={open && !revokeDialog.open}
         openLabel={openLabel}
+        popupRef={sharePopupRef}
+        retrying={statusQuery.isFetching}
+        shouldRestoreFocus={() => !revokeOpenRef.current}
         status={status}
         title={title}
       />
@@ -823,7 +939,7 @@ export const ShareProofingDialog = ({
         description={copy.revokeDescription}
         destructive
         dismissLabel="Keep active"
-        finalFocus={finalFocus}
+        finalFocus={open ? sharePopupRef : finalFocus}
         formId={revokeFormId}
         key={revokeDialog.key}
         onExited={revokeDialog.handleExited}
