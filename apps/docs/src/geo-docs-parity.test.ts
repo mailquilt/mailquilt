@@ -799,6 +799,7 @@ describe("GEO and machine-readable markdown parity", () => {
         "/blog/page/2",
         "/blog/deliverability",
         "/blog/engineering",
+        "/blog/guides",
         "/blog/product-updates",
       ]) {
         const loc = `<loc>${SITE_URL}${staticRoute}</loc>`;
@@ -841,12 +842,43 @@ describe("GEO and machine-readable markdown parity", () => {
       }
     }
 
+    const brokenBlogLinkIssues: string[] = [];
+
+    for (const slug of blogSlugs) {
+      const postHtmlPath = nodePath.resolve(
+        DIST_DIR,
+        "blog",
+        slug,
+        "index.html"
+      );
+
+      if (!existsSync(postHtmlPath)) {
+        continue;
+      }
+
+      const postHtml = readFileSync(postHtmlPath, "utf-8");
+
+      if (postHtml.includes('href="/docs/tools/')) {
+        brokenBlogLinkIssues.push(`${slug}: unstripped /docs/tools/ href`);
+      }
+
+      if (postHtml.includes('href="/compare/"')) {
+        brokenBlogLinkIssues.push(`${slug}: truncated /compare/ href`);
+      }
+
+      if (postHtml.includes('href="/blog/"')) {
+        brokenBlogLinkIssues.push(`${slug}: truncated /blog/ href`);
+      }
+    }
+
     expect({
+      brokenBlogLinkIssues,
       builtSeo: auditBuiltHtmlSeo(blogSlugs),
       missingHeaderTokens,
       missingRssLinks,
       missingSitemapUrls,
     }).toStrictEqual({
+      brokenBlogLinkIssues: [],
       builtSeo: {
         dateIssues: [],
         robotsIssues: [],

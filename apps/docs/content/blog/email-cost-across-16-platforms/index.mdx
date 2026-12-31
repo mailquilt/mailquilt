@@ -54,7 +54,7 @@ Four more tools from our 16-platform study don't map cleanly onto weekly SaaS su
 
 | Platform (checked Dec 30, 2026) | License and hosting model | 400k emails/mo self-hosted | Managed Cloud option | Key pricing caveat |
 | --- | --- | --- | --- | --- |
-| [Notifuse](/compare/notifuse) | BSL-1.1, BYO provider | $0 software (up to 3 workspaces), $290+/yr for 4+ | Starts at $16/mo (30-day active contacts, plus provider) | Bills by 30-day active contacts on Cloud; paid key required past 3 self-hosted workspaces |
+| [Notifuse](/compare/notifuse) | BSL-1.1, BYO provider | $40/mo SES (+ VPS; $0 software up to 3 workspaces, $290+/yr for 4+) | Starts at $16/mo (30-day active contacts, plus provider) | Bills by 30-day active contacts on Cloud; paid key required past 3 self-hosted workspaces |
 | [Sendy](/compare/sendy) | One-time PHP license, SES only | $40/mo SES (+ VPS, after $69 once) | None (DIY PHP + MySQL VPS) | $69 one-time license per domain; Amazon SES only |
 | [listmonk](/compare/listmonk) | AGPL-3.0, Go binary | $40/mo SES (+ VPS) | None (no official hosted cloud) | Lower RAM footprint on small VPS boxes; no visual drip automation builder |
 | [Mautic](/compare/mautic) | GPL-3.0, PHP + MySQL + cron | $40/mo SES (+ VPS) | Third-party hosts only | Broad CRM suite with higher PHP-FPM and cron tuning overhead |
@@ -231,14 +231,14 @@ Once monthly volume passes 100,000 emails or you manage five isolated client wor
 | 100,000 emails | Starter ($19, up to 100k) | $10 | **$29** | ≈ €100 | ≈ $206 / ≈ $118 | $40 to $100 |
 | 400,000 emails | Pro ($49, up to 1M) | $40 | **$89** | ≈ €400 | ≈ $806 / ≈ $448 | $160 to $400 |
 | 1,000,000 emails | Pro ($49, up to 1M) | $100 | **$149** | ≈ €1,000 | ≈ $2,006 / ≈ $1,108 | $400 to $1,000 |
-| 5,000,000 emails | Agency ($149, 5 orgs / 5M) | $500 | **$649** | Above 1M spec | Above 1M spec | Above 1M spec |
-| 10,000,000 emails | Scale ($249, 3 orgs / 10M) | $1,000 | **$1,249** | Above 1M spec | Above 1M spec | Above 1M spec |
+| 5,000,000 emails | Agency ($149, 5 orgs / 5M) | $500 | **$649** | Above 1M published tier | Above 1M published tier | Above 1M published tier |
+| 10,000,000 emails | Scale ($249, 3 orgs / 10M) | $1,000 | **$1,249** | Above 1M published tier | Above 1M published tier | Above 1M published tier |
 
-Notice that Mailquilt Self-Hosted removes the software line altogether ($0 under AGPL-3.0), leaving $10, $40, $100, $500, or $1,000 for AWS SES à-la-carte plus your own Docker and PostgreSQL 18 server.
+Mailquilt Self-Hosted removes the software line altogether ($0 under AGPL-3.0). At those volumes, AWS SES à-la-carte bills $10, $40, $100, $500, or $1,000 plus your own Docker and PostgreSQL 18 server.
 
 ### Five-client agency pool (5 isolated workspaces)
 
-Because Mailquilt Pro includes 2 workspaces and charges $15/mo for each extra workspace, `pickCheapestMailquiltPlan()` actually selects **Pro + 3 extra workspaces ($94/mo)** for a 5-client agency until total sends pass 1M emails/month. Above 5M emails/month or when you want all 5 workspaces bundled from day one, Agency ($149/mo) takes over. Compare that pooled bill against five separate client accounts:
+Because Mailquilt Pro includes 2 workspaces and charges $15/mo for each extra workspace, the cost calculator selects **Pro + 3 extra workspaces ($94/mo)** for a 5-client agency up to 1M emails/month, adding `+$25/mo` burst packs at 2M (`$119/mo`) and 3M (`$144/mo`). **Agency ($149/mo)** takes over above 3M through 5M emails/month — or from day one if you prefer the bundled 5-workspace, 5M pool (`$249/mo` with SES at 1M emails) — and sends above 5M add `+$25/mo` per `+1M` burst or `+$150/mo` per `+10M` block. Compare that pooled bill against five separate client accounts:
 
 | 5-client portfolio (weekly sends) | Total contacts / emails | Mailquilt cheapest plan + SES | 5 × Loops | 5 × Resend Broadcasts | 5 × Kit Creator | 5 × Mailchimp Std | 5 × Klaviyo Email |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -250,7 +250,7 @@ Because Mailquilt Pro includes 2 workspaces and charges $15/mo for each extra wo
 
 Every workspace on Mailquilt keeps separate contacts, sending domains, suppressions, provider connections, and AWS SES Tenant Isolation (`TenantName` / `X-SES-TENANT`) under one login. One client's bounce spike pauses that client without freezing the other four.
 
-## Three billing traps hiding in plain sight
+## Three billing traps in public pricing tables
 
 ### 1. Per-subscriber rent on cold contacts
 

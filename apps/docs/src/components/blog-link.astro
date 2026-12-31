@@ -5,19 +5,14 @@ import { Predicate } from "effect";
 type Props = HTMLAttributes<"a">;
 
 const NON_DOCS_ROOT_PREFIX_RE =
-  /^\/docs\/(?<rest>(?:blog|compare)(?:\/|$)|(?:pricing|agencies|campaigns|automations|transactional|ai-agents|roadmap|self-host)(?:$|[?#]))/u;
+  /^\/docs\/(?:(?:blog|compare|tools|authors)(?:\/|$|[?#])|(?:about|agencies|ai-agents|automations|campaigns|changelog|deliverability|integrations|pricing|providers|roadmap|security|self-host|transactional)(?:$|[?#]))/u;
 
 const { href, ...rest } = Astro.props;
 
-const normalizedHref = (() => {
-  if (!Predicate.isString(href)) {
-    return href;
-  }
-
-  const match = NON_DOCS_ROOT_PREFIX_RE.exec(href);
-
-  return match?.groups?.rest ? `/${match.groups.rest}` : href;
-})();
+const normalizedHref =
+  Predicate.isString(href) && NON_DOCS_ROOT_PREFIX_RE.test(href)
+    ? href.slice("/docs".length)
+    : href;
 ---
 
 <a href={normalizedHref} {...rest}><slot /></a>
