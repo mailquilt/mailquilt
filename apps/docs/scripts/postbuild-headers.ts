@@ -196,13 +196,24 @@ ${itemsXml}
 };
 
 const writeIndexNowKeyFile = () => {
-  const key = parseIndexNowKey(process.env.INDEXNOW_KEY);
+  const rawKey = process.env.INDEXNOW_KEY?.trim() ?? "";
+
+  if (!rawKey) {
+    return;
+  }
+
+  const key = parseIndexNowKey(rawKey);
 
   if (!key) {
+    process.stderr.write(
+      "INDEXNOW_KEY is invalid (expected 8–128 ASCII letters, digits, or hyphens); skipping IndexNow key file.\n"
+    );
+
     return;
   }
 
   writeFileSync(path.resolve(DIST_DIR, `${key}.txt`), `${key}\n`, "utf-8");
+  process.stdout.write("Wrote IndexNow verification key file.\n");
 };
 
 const run = () => {
