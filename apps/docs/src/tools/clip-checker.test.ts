@@ -141,23 +141,27 @@ describe("Gmail 102 KB clip checker analyzer", () => {
     });
   });
 
-  it("keeps healthy sample safe and clipped sample over 102 KB", () => {
+  it("keeps healthy sample near 42 KB and clipped sample near 128 KB", () => {
     const healthy = analyzeEmailHtml(buildHealthySampleHtml(), true);
     const clipped = analyzeEmailHtml(buildClippedSampleHtml(), true);
 
     expect({
+      clippedNear128Kb:
+        clipped.deliveredBytes >= 124 * 1024 &&
+        clipped.deliveredBytes <= 134 * 1024,
       clippedOver102Kb: clipped.deliveredBytes > GMAIL_CLIP_BYTES,
       clippedVerdict: clipped.verdict,
       hasClippedDrivers: clipped.drivers.length >= 3,
-      healthyKbRange:
-        healthy.deliveredBytes >= 20 * 1024 &&
-        healthy.deliveredBytes < GMAIL_WARN_BYTES,
+      healthyNear42Kb:
+        healthy.deliveredBytes >= 40 * 1024 &&
+        healthy.deliveredBytes <= 45 * 1024,
       healthyVerdict: healthy.verdict,
     }).toStrictEqual({
+      clippedNear128Kb: true,
       clippedOver102Kb: true,
       clippedVerdict: "clip",
       hasClippedDrivers: true,
-      healthyKbRange: true,
+      healthyNear42Kb: true,
       healthyVerdict: "safe",
     });
   });

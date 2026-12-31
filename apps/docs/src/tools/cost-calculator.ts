@@ -236,10 +236,7 @@ export const pickCheapestMailquiltPlan = (
       extraCapacityBlocks: 0,
       extraOrgs,
       extraOrgsMonthly,
-      name:
-        extraBurstBlocks > 0
-          ? `Mailquilt Pro (+${extraBurstBlocks}M burst)`
-          : "Mailquilt Pro",
+      name: "Mailquilt Pro",
       tier: "pro",
       totalMonthly: PRICING.proMonthly + extraOrgsMonthly + volumeAddOnMonthly,
       volumeAddOnMonthly,
@@ -305,7 +302,14 @@ export const pickCheapestMailquiltPlan = (
     volumeAddOnMonthly: scaleVolumeAddOn,
   });
 
-  const sorted = candidates.toSorted((a, b) => a.totalMonthly - b.totalMonthly);
+  const sorted = candidates.toSorted(
+    (a, b) =>
+      a.totalMonthly - b.totalMonthly ||
+      a.volumeAddOnMonthly +
+        a.extraOrgsMonthly -
+        (b.volumeAddOnMonthly + b.extraOrgsMonthly)
+  );
+
   const [cheapest] = sorted;
 
   if (!cheapest) {
@@ -378,8 +382,33 @@ const buildCompetitorRow = (
     } satisfies ComparisonRow;
   }
 
-  const outOfRange = metricValue > spec.max;
   const parsed = parseApproxDollars(state.otherPriceDisplay);
+
+  if (metricValue < spec.min) {
+    if (state.altWins && parsed === 0) {
+      return {
+        detail: state.otherSub,
+        highlight: "none",
+        href: `/compare/${entry.slug}`,
+        name: entry.name,
+        outOfRange: false,
+        priceDisplay: state.otherPriceDisplay,
+        sortMonthly: 0,
+      } satisfies ComparisonRow;
+    }
+
+    return {
+      detail: `Below ${spec.minLabel} comparison tier; see free or starter plan`,
+      highlight: "none",
+      href: `/compare/${entry.slug}`,
+      name: entry.name,
+      outOfRange: true,
+      priceDisplay: "Free / starter",
+      sortMonthly: 0,
+    } satisfies ComparisonRow;
+  }
+
+  const outOfRange = metricValue > spec.max;
 
   if (outOfRange) {
     return {

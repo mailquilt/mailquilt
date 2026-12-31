@@ -2101,7 +2101,6 @@ const initClipChecker = (signal: AbortSignal) => {
   textarea.addEventListener(
     "drop",
     async (event) => {
-      event.preventDefault();
       textarea.classList.remove("is-dragover");
 
       const file = event.dataTransfer?.files[0];
@@ -2110,7 +2109,17 @@ const initClipChecker = (signal: AbortSignal) => {
         return;
       }
 
-      const content = await file.text();
+      event.preventDefault();
+
+      if (file.size > 5 * 1024 * 1024) {
+        return;
+      }
+
+      const content = await file.text().catch(() => null);
+
+      if (content === null) {
+        return;
+      }
 
       textarea.value = content;
       render();

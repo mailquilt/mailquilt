@@ -254,7 +254,7 @@ const SAMPLE_FOOT = `  <tr>
 /** Generate a realistic ~42 KB newsletter sample that passes Gmail's 102 KB limit. */
 export const buildHealthySampleHtml = () => {
   const sections = repeatRow(
-    48,
+    84,
     (index) => `  <tr>
     <td style="padding:14px 32px;border-bottom:1px solid #efeee9;font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#27272a;">
       <strong style="color:#111113;font-size:15px;display:block;margin-bottom:4px;">Lot #${String(index + 101)} - Washed Seasonal Roast</strong>
@@ -270,13 +270,13 @@ export const buildHealthySampleHtml = () => {
 /** Generate a realistic ~128 KB bloated HTML campaign that exceeds Gmail's 102 KB clip ceiling. */
 export const buildClippedSampleHtml = () => {
   const extraStyles = repeatRow(
-    180,
+    140,
     (index) =>
       `  .mq-unused-rule-${index} { font-family: Arial, Helvetica, sans-serif; line-height: 1.5; margin: 0; padding: 0; color: #27272a; }`
   );
 
   const verboseMsoBlocks = repeatRow(
-    95,
+    74,
     (index) => `  <!--[if mso]>
   <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" style="width:600px;border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;">
     <tr>
@@ -289,7 +289,7 @@ export const buildClippedSampleHtml = () => {
   );
 
   const inlineRows = repeatRow(
-    80,
+    62,
     (index) => `  <tr>
     <td align="left" valign="top" style="padding:16px 28px 16px 28px;margin:0;border-bottom:1px solid #e4e4e7;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:400;line-height:22px;letter-spacing:0;color:#27272a;mso-line-height-rule:exactly;">
       <span style="display:block;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;line-height:24px;color:#111113;margin-bottom:4px;">Featured Roastery Release #${index + 1}</span>

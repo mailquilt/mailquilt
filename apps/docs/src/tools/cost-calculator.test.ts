@@ -104,19 +104,34 @@ describe("email cost calculator", () => {
     });
   });
 
-  it("shows honest concession note below 5,000 subscribers", () => {
+  it("shows honest concession note and below-tier competitor labels below 5,000 subscribers", () => {
     const result = calculateEmailCostBreakdown({
-      emailsPerSubPerMonth: 4,
+      emailsPerSubPerMonth: 1,
       provider: "ses",
       subscribers: 3000,
       workspaces: 1,
     });
 
+    const loops = result.comparisons.find((row) => row.name === "Loops");
+    const kit = result.comparisons.find((row) => row.name === "Kit");
+    const brevo = result.comparisons.find((row) => row.name === "Brevo");
+    const klaviyo = result.comparisons.find((row) => row.name === "Klaviyo");
+
     expect({
+      brevoPrice: brevo?.priceDisplay,
       cloudTotalFormatted: result.cloudTotalFormatted,
+      kitPrice: kit?.priceDisplay,
+      klaviyoPrice: klaviyo?.priceDisplay,
+      loopsOutOfRange: loops?.outOfRange,
+      loopsPrice: loops?.priceDisplay,
       smallListNote: result.smallListNote,
     }).toStrictEqual({
-      cloudTotalFormatted: "$20.20",
+      brevoPrice: "Free / starter",
+      cloudTotalFormatted: "$19.30",
+      kitPrice: "$0",
+      klaviyoPrice: "Free / starter",
+      loopsOutOfRange: true,
+      loopsPrice: "Free / starter",
       smallListNote: "Below 5k subs, free hosted plans or $0 self-hosting win.",
     });
   });
