@@ -10,6 +10,7 @@ import {
   getTrackingDomainConnect,
   listOrganizations,
   publishTrackingDomainToCloudflare,
+  requireBillingAccountWritable,
   startTrackingDomainConnect,
   updateAddressCheckSettings,
   updateBrandKit,
@@ -92,12 +93,32 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
           signedIn
         )
       )
-      .handle("updateArchiveSettings", ({ params, payload }) =>
-        updatePublicArchiveSettings(payload).pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
-          signedIn
-        )
-      )
+      .handle("updateArchiveSettings", ({ params, payload }) => {
+        if (payload.enabled) {
+          return updatePublicArchiveSettings(payload).pipe(
+            asWritableMemberOf(params.organizationId, "admin"),
+            signedIn
+          );
+        }
+
+        return Effect.gen(function* disablePublicArchive() {
+          const existing = yield* getOrganization;
+
+          const normalizedSlug =
+            payload.slug === null ? null : payload.slug.toLowerCase();
+
+          const mutatesMetadata =
+            normalizedSlug !== existing.publicArchiveSlug ||
+            payload.title !== existing.publicArchiveTitle ||
+            payload.description !== existing.publicArchiveDescription;
+
+          if (mutatesMetadata) {
+            yield* requireBillingAccountWritable;
+          }
+
+          return yield* updatePublicArchiveSettings(payload);
+        }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
+      })
       .handle("updateTrackingDomain", ({ params, payload }) =>
         updateTrackingDomain(payload.trackingDomain).pipe(
           asWritableMemberOf(params.organizationId, "admin"),

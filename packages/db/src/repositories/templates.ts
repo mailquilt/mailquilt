@@ -1,4 +1,8 @@
-import { currentOrganizationId, Templates } from "@repo/core";
+import {
+  currentOrganizationId,
+  optionalCurrentUserId,
+  Templates,
+} from "@repo/core";
 import type { TemplateForTransactionalSend } from "@repo/core";
 import {
   newTemplateId,
@@ -18,7 +22,7 @@ import {
   TemplateVersionPage,
 } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
@@ -34,6 +38,10 @@ import {
   templates,
   templateVersions,
 } from "../schema.ts";
+import {
+  computeTemplateProofingSnapshot,
+  syncDraftProofingInTx,
+} from "./proofing.ts";
 
 const decodeTemplate = Schema.decodeUnknownEffect(Template);
 const decodePage = Schema.decodeUnknownEffect(TemplatePage);
@@ -827,9 +835,26 @@ export const TemplatesLive = Layer.effect(
                   );
                 }
 
-                return yield* decodeTemplate(toTemplate(updated)).pipe(
-                  Effect.orDie
+                const rolledBack = yield* decodeTemplate(
+                  toTemplate(updated)
+                ).pipe(Effect.orDie);
+
+                const editedByUserId = Option.getOrNull(
+                  yield* optionalCurrentUserId
                 );
+
+                yield* syncDraftProofingInTx(tx, {
+                  editedByUserId,
+                  organizationId,
+                  reason: "rolled_back",
+                  snapshot: computeTemplateProofingSnapshot(rolledBack),
+                  targetId: rolledBack.id,
+                  targetKind: "template",
+                }).pipe(
+                  Effect.provideService(SecureRandom.SecureRandom, random)
+                );
+
+                return rolledBack;
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -904,9 +929,26 @@ export const TemplatesLive = Layer.effect(
                   return yield* new TemplateNotFound();
                 }
 
-                return yield* decodeTemplate(toTemplate(updated)).pipe(
-                  Effect.orDie
+                const template = yield* decodeTemplate(
+                  toTemplate(updated)
+                ).pipe(Effect.orDie);
+
+                const editedByUserId = Option.getOrNull(
+                  yield* optionalCurrentUserId
                 );
+
+                yield* syncDraftProofingInTx(tx, {
+                  editedByUserId,
+                  organizationId,
+                  reason: "edited",
+                  snapshot: computeTemplateProofingSnapshot(template),
+                  targetId: template.id,
+                  targetKind: "template",
+                }).pipe(
+                  Effect.provideService(SecureRandom.SecureRandom, random)
+                );
+
+                return template;
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));

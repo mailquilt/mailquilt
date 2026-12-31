@@ -12,6 +12,7 @@ import type {
   ProofingCommentItem,
   ProofingCommentNotFound,
   ProofingInvalidationReason,
+  ProofingNotAvailable,
   ProofingTargetKind,
   ProofingVersionId,
   ProofingVersionSummary,
@@ -133,7 +134,11 @@ export class Proofing extends Context.Service<
       readonly kind: ShareLinkKind;
       readonly targetId: string;
       readonly targetKind: ProofingTargetKind;
-    }) => Effect.Effect<StoredPublicShareLink, never, CurrentOrganization>;
+    }) => Effect.Effect<
+      StoredPublicShareLink,
+      ProofingNotAvailable,
+      CurrentOrganization
+    >;
     readonly revokeShareLink: (input: {
       readonly kind: ShareLinkKind;
       readonly revokedByUserId: UserId | null;
@@ -165,7 +170,7 @@ export class Proofing extends Context.Service<
       readonly targetId: string;
       readonly targetKind: ProofingTargetKind;
       readonly targetType: ProofingAnchorTargetType;
-      readonly versionId: ProofingVersionId;
+      readonly versionId?: ProofingVersionId | null | undefined;
     }) => Effect.Effect<
       ProofingCommentItem,
       ProofingCommentNotFound,
@@ -220,13 +225,18 @@ export const computeProofingContentSha256 = (input: {
   readonly abTest?: unknown;
   readonly defaultLocale?: string | null;
   readonly document?: unknown;
+  readonly from?: unknown;
   readonly html: string;
   readonly localeVariants?: unknown;
   readonly markdown?: string | null;
   readonly mjml?: string | null;
+  readonly name?: string | null;
   readonly preheader?: string | null;
+  readonly replyTo?: string | null;
+  readonly requiredVariables?: unknown;
   readonly subject: string;
   readonly text?: string | null;
+  readonly utmConfig?: unknown;
 }) =>
   createHash("sha256")
     .update(
@@ -234,13 +244,18 @@ export const computeProofingContentSha256 = (input: {
         abTest: input.abTest ?? null,
         defaultLocale: input.defaultLocale ?? null,
         document: input.document ?? null,
+        from: input.from ?? null,
         html: input.html,
         localeVariants: input.localeVariants ?? null,
         markdown: input.markdown ?? null,
         mjml: input.mjml ?? null,
+        name: input.name ?? null,
         preheader: input.preheader ?? null,
+        replyTo: input.replyTo ?? null,
+        requiredVariables: input.requiredVariables ?? null,
         subject: input.subject,
         text: input.text ?? null,
+        utmConfig: input.utmConfig ?? null,
       }),
       "utf-8"
     )
@@ -253,11 +268,14 @@ export const campaignProofingSnapshot = (
     | "abTest"
     | "defaultLocale"
     | "document"
+    | "from"
     | "html"
     | "localeVariants"
     | "markdown"
     | "preheader"
+    | "replyTo"
     | "subject"
+    | "utmConfig"
   >
 ) =>
   ({
@@ -266,16 +284,29 @@ export const campaignProofingSnapshot = (
       abTest: campaign.abTest,
       defaultLocale: campaign.defaultLocale,
       document: campaign.document,
+      from: campaign.from,
       html: campaign.html,
       localeVariants: campaign.localeVariants,
       markdown: campaign.markdown,
       preheader: campaign.preheader,
+      replyTo: campaign.replyTo,
       subject: campaign.subject,
+      utmConfig: campaign.utmConfig,
     }),
     html: campaign.html,
     preheader: campaign.preheader,
     subject: campaign.subject,
   }) satisfies ProofingDraftSnapshotInput;
+
+const normalizeRequiredVariables = (variables: Template["requiredVariables"]) =>
+  [...variables]
+    .map((variable) => ({
+      description: variable.description,
+      key: variable.key,
+      required: variable.required,
+      type: variable.type,
+    }))
+    .toSorted((a, b) => a.key.localeCompare(b.key));
 
 /** Builds the deterministic proofing snapshot payload from a Template. */
 export const templateProofingSnapshot = (
@@ -288,6 +319,7 @@ export const templateProofingSnapshot = (
     | "markdown"
     | "mjml"
     | "name"
+    | "requiredVariables"
     | "subject"
     | "text"
   >
@@ -301,7 +333,9 @@ export const templateProofingSnapshot = (
       localeVariants: template.localeVariants,
       markdown: template.markdown,
       mjml: template.mjml,
+      name: template.name,
       preheader: null,
+      requiredVariables: normalizeRequiredVariables(template.requiredVariables),
       subject: template.subject ?? template.name,
       text: template.text,
     }),

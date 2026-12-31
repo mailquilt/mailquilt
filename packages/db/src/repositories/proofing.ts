@@ -1,4 +1,6 @@
-import { currentOrganizationId, Proofing } from "@repo/core";
+import { createHash } from "node:crypto";
+
+import { currentOrganizationId, DeploymentMode, Proofing } from "@repo/core";
 import type {
   ProofingDraftSnapshotInput,
   PublicLiveReportLookupResult,
@@ -11,22 +13,30 @@ import type {
   VerifiedClientProofingToken,
 } from "@repo/core";
 import type {
+  Campaign,
   CampaignStatus,
   OrganizationId,
   ProofingAnchorTargetType,
   ProofingAuthorKind,
+  ProofingInvalidationReason,
   ProofingTargetKind,
   ProofingVersionId,
   PublicShareLinkId,
   ShareLinkKind,
+  Template,
   UserId,
 } from "@repo/domain";
 import {
+  BillingStatusSchema,
+  CampaignIdSchema,
+  extractProofingBlockAnchors,
   newProofingApprovalId,
   newProofingCommentId,
   newProofingVersionId,
   newPublicShareLinkId,
   OrganizationIdSchema,
+  organizationLimitFor,
+  PlanSchema,
   ProofingApprovalIdSchema,
   ProofingApprovalSummary,
   ProofingBlockAnchorsSchema,
@@ -34,23 +44,32 @@ import {
   ProofingCommentItem,
   ProofingCommentNotFound,
   ProofingInvalidationReasonSchema,
+  ProofingNotAvailable,
   ProofingTargetKindSchema,
   proofingVerificationIdOf,
   ProofingVersionIdSchema,
   ProofingVersionSummary,
   PublicShareLinkIdSchema,
   PublicShareLinkNotFound,
+  resolveRecipientLocale,
   ShareLinkKindSchema,
+  TemplateDocument,
+  TemplateLocaleVariant,
+  TemplateVariables,
   UserIdSchema,
 } from "@repo/domain";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
-import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import {
+  makeJsonbCodec,
+  makeKnownLocaleJsonbArrayCodec,
+} from "../helpers/jsonb-codec.ts";
+import {
+  billingAccounts,
   campaigns,
   organizations,
   proofingApprovals,
@@ -60,10 +79,16 @@ import {
   templates,
   users,
 } from "../schema.ts";
+import { makeCampaignLookups } from "./campaigns/shared.ts";
 
 const anchorsCodec = makeJsonbCodec(ProofingBlockAnchorsSchema);
 
+const templateLocaleVariantsCodec = makeKnownLocaleJsonbArrayCodec(
+  TemplateLocaleVariant
+);
+
 const decodeShareLinkId = Schema.decodeUnknownSync(PublicShareLinkIdSchema);
+const decodeCampaignId = Schema.decodeUnknownSync(CampaignIdSchema);
 const decodeOrgId = Schema.decodeUnknownSync(OrganizationIdSchema);
 const decodeVersionId = Schema.decodeUnknownSync(ProofingVersionIdSchema);
 const decodeCommentId = Schema.decodeUnknownSync(ProofingCommentIdSchema);
@@ -71,10 +96,177 @@ const decodeApprovalId = Schema.decodeUnknownSync(ProofingApprovalIdSchema);
 const decodeUserId = Schema.decodeUnknownSync(UserIdSchema);
 const decodeShareKind = Schema.decodeUnknownSync(ShareLinkKindSchema);
 const decodeTargetKind = Schema.decodeUnknownSync(ProofingTargetKindSchema);
+const decodeBillingStatus = Schema.decodeUnknownEffect(BillingStatusSchema);
+const decodeBillingPlan = Schema.decodeUnknownEffect(PlanSchema);
+const decodeRequiredVariables = Schema.decodeUnknownEffect(TemplateVariables);
+const decodeTemplateDocument = Schema.decodeUnknownEffect(TemplateDocument);
+const EMPTY_REQUIRED_VARIABLES: Template["requiredVariables"] = [];
 
 const decodeInvalidationReason = Schema.decodeUnknownSync(
   ProofingInvalidationReasonSchema
 );
+
+const computeProofingContentSha256 = (input: {
+  readonly abTest?: unknown;
+  readonly defaultLocale?: string | null;
+  readonly document?: unknown;
+  readonly from?: unknown;
+  readonly html: string;
+  readonly localeVariants?: unknown;
+  readonly markdown?: string | null;
+  readonly mjml?: string | null;
+  readonly name?: string | null;
+  readonly preheader?: string | null;
+  readonly replyTo?: string | null;
+  readonly requiredVariables?: unknown;
+  readonly subject: string;
+  readonly text?: string | null;
+  readonly utmConfig?: unknown;
+}) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify({
+        abTest: input.abTest ?? null,
+        defaultLocale: input.defaultLocale ?? null,
+        document: input.document ?? null,
+        from: input.from ?? null,
+        html: input.html,
+        localeVariants: input.localeVariants ?? null,
+        markdown: input.markdown ?? null,
+        mjml: input.mjml ?? null,
+        name: input.name ?? null,
+        preheader: input.preheader ?? null,
+        replyTo: input.replyTo ?? null,
+        requiredVariables: input.requiredVariables ?? null,
+        subject: input.subject,
+        text: input.text ?? null,
+        utmConfig: input.utmConfig ?? null,
+      }),
+      "utf-8"
+    )
+    .digest("hex");
+
+/** Builds the deterministic proofing snapshot payload from a live Campaign. */
+export const computeCampaignProofingSnapshot = (
+  campaign: Pick<
+    Campaign,
+    | "abTest"
+    | "defaultLocale"
+    | "document"
+    | "from"
+    | "html"
+    | "localeVariants"
+    | "markdown"
+    | "preheader"
+    | "replyTo"
+    | "subject"
+    | "utmConfig"
+  >
+) =>
+  ({
+    blockAnchors: extractProofingBlockAnchors(campaign.document),
+    contentSha256: computeProofingContentSha256({
+      abTest: campaign.abTest,
+      defaultLocale: campaign.defaultLocale,
+      document: campaign.document,
+      from: campaign.from,
+      html: campaign.html,
+      localeVariants: campaign.localeVariants,
+      markdown: campaign.markdown,
+      preheader: campaign.preheader,
+      replyTo: campaign.replyTo,
+      subject: campaign.subject,
+      utmConfig: campaign.utmConfig,
+    }),
+    html: campaign.html,
+    preheader: campaign.preheader,
+    subject: campaign.subject,
+  }) satisfies ProofingDraftSnapshotInput;
+
+const normalizeRequiredVariables = (variables: Template["requiredVariables"]) =>
+  [...variables]
+    .map((variable) => ({
+      description: variable.description,
+      key: variable.key,
+      required: variable.required,
+      type: variable.type,
+    }))
+    .toSorted((a, b) => a.key.localeCompare(b.key));
+
+/** Builds the deterministic proofing snapshot payload from a live Template. */
+export const computeTemplateProofingSnapshot = (
+  template: Pick<
+    Template,
+    | "defaultLocale"
+    | "document"
+    | "html"
+    | "localeVariants"
+    | "markdown"
+    | "mjml"
+    | "name"
+    | "requiredVariables"
+    | "subject"
+    | "text"
+  >
+) =>
+  ({
+    blockAnchors: extractProofingBlockAnchors(template.document),
+    contentSha256: computeProofingContentSha256({
+      defaultLocale: template.defaultLocale,
+      document: template.document,
+      html: template.html,
+      localeVariants: template.localeVariants,
+      markdown: template.markdown,
+      mjml: template.mjml,
+      name: template.name,
+      preheader: null,
+      requiredVariables: normalizeRequiredVariables(template.requiredVariables),
+      subject: template.subject ?? template.name,
+      text: template.text,
+    }),
+    html: template.html,
+    preheader: null,
+    subject: template.subject ?? template.name,
+  }) satisfies ProofingDraftSnapshotInput;
+
+const isBillingRowReadOnly = (row: {
+  readonly billingExtraOrganizations: number | null;
+  readonly billingId: string | null;
+  readonly billingPlan: string | null;
+  readonly billingStatus: string | null;
+  readonly rankIndex: number;
+}) =>
+  Effect.gen(function* evaluateBillingRowReadOnly() {
+    if (row.billingId === null || row.billingStatus === null) {
+      return false;
+    }
+
+    if (row.billingStatus === "read_only") {
+      return true;
+    }
+
+    const status = yield* decodeBillingStatus(row.billingStatus).pipe(
+      Effect.orDie
+    );
+
+    if (status === "trialing" || status === "beta") {
+      return false;
+    }
+
+    if (row.billingPlan === null) {
+      return false;
+    }
+
+    const plan = yield* decodeBillingPlan(row.billingPlan).pipe(Effect.orDie);
+
+    const limit = organizationLimitFor(
+      plan,
+      row.billingExtraOrganizations ?? 0,
+      status
+    );
+
+    return Number(row.rankIndex) >= limit;
+  });
 
 const normalizeTargetType = (value: string) => {
   if (value === "row") {
@@ -285,15 +477,58 @@ const loadTargetProofingCollections = (
     return { approvals, comments, versions };
   });
 
+const invalidateMismatchedApprovalsInTx = (
+  tx: EffectPgDatabase,
+  input: {
+    readonly contentSha256: string;
+    readonly invalidatedByUserId: UserId | null;
+    readonly organizationId: OrganizationId;
+    readonly reason: ProofingInvalidationReason;
+    readonly targetId: string;
+    readonly targetKind: ProofingTargetKind;
+  }
+) =>
+  Effect.gen(function* invalidateMismatchedApprovals() {
+    const now = DateTime.toDateUtc(yield* DateTime.now);
+
+    yield* tx
+      .update(proofingApprovals)
+      .set({
+        invalidatedAt: now,
+        invalidatedByUserId: input.invalidatedByUserId,
+        invalidatedReason: input.reason,
+      })
+      .where(
+        and(
+          eq(proofingApprovals.organizationId, input.organizationId),
+          eq(proofingApprovals.targetKind, input.targetKind),
+          eq(proofingApprovals.targetId, input.targetId),
+          isNull(proofingApprovals.invalidatedAt),
+          ne(proofingApprovals.contentSha256, input.contentSha256)
+        )
+      )
+      .pipe(Effect.orDie);
+  });
+
 const ensureVersionInTx = (
   tx: EffectPgDatabase,
   organizationId: OrganizationId,
   targetKind: ProofingTargetKind,
   targetId: string,
   snapshot: ProofingDraftSnapshotInput,
-  createdByUserId: UserId | null
+  createdByUserId: UserId | null,
+  invalidationReason: ProofingInvalidationReason = "edited"
 ) =>
   Effect.gen(function* ensureVersion() {
+    yield* invalidateMismatchedApprovalsInTx(tx, {
+      contentSha256: snapshot.contentSha256,
+      invalidatedByUserId: createdByUserId,
+      organizationId,
+      reason: invalidationReason,
+      targetId,
+      targetKind,
+    });
+
     const [latest] = yield* tx
       .select()
       .from(proofingVersions)
@@ -369,6 +604,85 @@ const ensureVersionInTx = (
     });
   });
 
+/**
+ * Invalidates stale active client approvals and appends a new proofing version
+ * inside the caller's draft-edit transaction while the parent row lock is held.
+ */
+export const syncDraftProofingInTx = (
+  tx: EffectPgDatabase,
+  input: {
+    readonly editedByUserId: UserId | null;
+    readonly organizationId: OrganizationId;
+    readonly reason: ProofingInvalidationReason;
+    readonly snapshot: ProofingDraftSnapshotInput;
+    readonly targetId: string;
+    readonly targetKind: ProofingTargetKind;
+  }
+) =>
+  Effect.gen(function* syncProofingTx() {
+    yield* invalidateMismatchedApprovalsInTx(tx, {
+      contentSha256: input.snapshot.contentSha256,
+      invalidatedByUserId: input.editedByUserId,
+      organizationId: input.organizationId,
+      reason: input.reason,
+      targetId: input.targetId,
+      targetKind: input.targetKind,
+    });
+
+    const [latestVersion] = yield* tx
+      .select({
+        contentSha256: proofingVersions.contentSha256,
+        id: proofingVersions.id,
+      })
+      .from(proofingVersions)
+      .where(
+        and(
+          eq(proofingVersions.organizationId, input.organizationId),
+          eq(proofingVersions.targetKind, input.targetKind),
+          eq(proofingVersions.targetId, input.targetId)
+        )
+      )
+      .orderBy(desc(proofingVersions.versionNumber))
+      .limit(1)
+      .pipe(Effect.orDie);
+
+    const [activeLink] = yield* tx
+      .select({ id: publicShareLinks.id })
+      .from(publicShareLinks)
+      .where(
+        and(
+          eq(publicShareLinks.organizationId, input.organizationId),
+          eq(publicShareLinks.kind, "proofing"),
+          eq(publicShareLinks.targetKind, input.targetKind),
+          eq(publicShareLinks.targetId, input.targetId),
+          isNull(publicShareLinks.revokedAt)
+        )
+      )
+      .limit(1)
+      .pipe(Effect.orDie);
+
+    if (latestVersion === undefined && activeLink === undefined) {
+      return;
+    }
+
+    if (
+      latestVersion !== undefined &&
+      latestVersion.contentSha256 === input.snapshot.contentSha256
+    ) {
+      return;
+    }
+
+    yield* ensureVersionInTx(
+      tx,
+      input.organizationId,
+      input.targetKind,
+      input.targetId,
+      input.snapshot,
+      input.editedByUserId,
+      input.reason
+    );
+  });
+
 const verifyShareLinkRowForPublic = (
   db: EffectPgDatabase,
   input: {
@@ -383,11 +697,21 @@ const verifyShareLinkRowForPublic = (
   Effect.gen(function* verifyLinkRow() {
     const [row] = yield* db
       .select({
+        billingExtraOrganizations: billingAccounts.extraOrganizations,
+        billingId: billingAccounts.id,
+        billingPlan: billingAccounts.plan,
+        billingStatus: billingAccounts.status,
         expiresAt: publicShareLinks.expiresAt,
         id: publicShareLinks.id,
         kind: publicShareLinks.kind,
         organizationName: organizations.name,
         organizationSuspendedAt: organizations.suspendedAt,
+        rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+          select count(*)::int
+          from organizations as sibling
+          where sibling.billing_account_id = ${organizations.billingAccountId}
+            and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+        ) end`,
         revokedAt: publicShareLinks.revokedAt,
         targetId: publicShareLinks.targetId,
         targetKind: publicShareLinks.targetKind,
@@ -397,6 +721,10 @@ const verifyShareLinkRowForPublic = (
       .innerJoin(
         organizations,
         eq(organizations.id, publicShareLinks.organizationId)
+      )
+      .leftJoin(
+        billingAccounts,
+        eq(billingAccounts.id, organizations.billingAccountId)
       )
       .where(
         and(
@@ -416,6 +744,13 @@ const verifyShareLinkRowForPublic = (
       row.organizationSuspendedAt !== null
     ) {
       return { status: "not_found" as const };
+    }
+
+    const deployment = yield* Effect.serviceOption(DeploymentMode);
+    const hosted = Option.isSome(deployment) && deployment.value.hosted;
+
+    if (hosted && (yield* isBillingRowReadOnly(row))) {
+      return { status: "gone" as const };
     }
 
     const now = yield* DateTime.now;
@@ -460,6 +795,7 @@ type LockedProofingTarget =
   | {
       readonly campaignStatus: CampaignStatus | null;
       readonly found: true;
+      readonly snapshot: ProofingDraftSnapshotInput;
     };
 
 // WARNING: always acquire the parent `campaigns`/`templates` FOR UPDATE lock first in per-target proofing writes to serialize edits, version inserts, share-link upserts, and client approvals while matching `updateCampaign`/`updateTemplate`/`delete` lock order (preventing AB-BA deadlocks and 23505 races).
@@ -488,14 +824,35 @@ const lockProofingTargetForUpdate = (
         return { found: false } satisfies LockedProofingTarget;
       }
 
+      const liveCampaign = yield* makeCampaignLookups(tx)
+        .one(organizationId, decodeCampaignId(targetId))
+        .pipe(Effect.option);
+
+      if (Option.isNone(liveCampaign)) {
+        return { found: false } satisfies LockedProofingTarget;
+      }
+
       return {
         campaignStatus: isCampaignStatus(row.status) ? row.status : null,
         found: true,
+        snapshot: computeCampaignProofingSnapshot(liveCampaign.value),
       } satisfies LockedProofingTarget;
     }
 
     const [row] = yield* tx
-      .select({ id: templates.id })
+      .select({
+        defaultLocale: templates.defaultLocale,
+        document: templates.document,
+        html: templates.html,
+        id: templates.id,
+        localeVariantsJson: templates.localeVariantsJson,
+        markdown: templates.markdown,
+        mjml: templates.mjml,
+        name: templates.name,
+        requiredVariables: templates.requiredVariables,
+        subject: templates.subject,
+        text: templates.text,
+      })
       .from(templates)
       .where(
         and(
@@ -511,9 +868,37 @@ const lockProofingTargetForUpdate = (
       return { found: false } satisfies LockedProofingTarget;
     }
 
+    const requiredVariables = yield* decodeRequiredVariables(
+      row.requiredVariables
+    ).pipe(Effect.orElseSucceed(() => EMPTY_REQUIRED_VARIABLES));
+
+    const document =
+      row.document === null
+        ? null
+        : yield* decodeTemplateDocument(row.document).pipe(
+            Effect.orElseSucceed(() => null)
+          );
+
+    const localeVariants =
+      row.localeVariantsJson === null || row.localeVariantsJson === undefined
+        ? []
+        : templateLocaleVariantsCodec.decodeSync(row.localeVariantsJson);
+
     return {
       campaignStatus: null,
       found: true,
+      snapshot: computeTemplateProofingSnapshot({
+        defaultLocale: resolveRecipientLocale(row.defaultLocale),
+        document,
+        html: row.html,
+        localeVariants,
+        markdown: row.markdown,
+        mjml: row.mjml,
+        name: row.name,
+        requiredVariables,
+        subject: row.subject,
+        text: row.text,
+      }),
     } satisfies LockedProofingTarget;
   });
 
@@ -704,6 +1089,40 @@ export const ProofingLive = Layer.effect(
                   );
                 }
 
+                if (
+                  input.targetKind === "campaign" &&
+                  input.kind === "proofing" &&
+                  lockedTarget.campaignStatus !== "draft"
+                ) {
+                  return yield* new ProofingNotAvailable({
+                    detail:
+                      "Client proofing links can only be created for draft campaigns.",
+                  });
+                }
+
+                if (
+                  input.targetKind === "campaign" &&
+                  input.kind === "live_report" &&
+                  (lockedTarget.campaignStatus === "draft" ||
+                    lockedTarget.campaignStatus === "scheduled")
+                ) {
+                  return yield* new ProofingNotAvailable({
+                    detail:
+                      "Live report links become available once a campaign starts sending.",
+                  });
+                }
+
+                if (input.kind === "proofing") {
+                  yield* ensureVersionInTx(
+                    tx,
+                    organizationId,
+                    input.targetKind,
+                    input.targetId,
+                    lockedTarget.snapshot,
+                    input.createdByUserId
+                  );
+                }
+
                 const [existing] = yield* tx
                   .select()
                   .from(publicShareLinks)
@@ -786,13 +1205,39 @@ export const ProofingLive = Layer.effect(
           return yield* db
             .transaction((tx) =>
               Effect.gen(function* insertTeamCommentTx() {
-                let effectiveVersionId = input.versionId;
+                const lockedTarget = yield* lockProofingTargetForUpdate(
+                  tx,
+                  organizationId,
+                  input.targetKind,
+                  input.targetId
+                );
+
+                if (!lockedTarget.found) {
+                  return yield* Effect.die(
+                    new Error("Proofing target no longer exists")
+                  );
+                }
+
+                let effectiveVersionId: ProofingVersionId;
+                let effectiveVersionNumber: number | null = null;
                 let effectiveTargetType = input.targetType;
                 let effectiveBlockId = input.blockId;
                 let effectiveBlockLabel = input.blockLabel;
                 let effectiveParentId = input.parentCommentId;
 
-                if (input.parentCommentId !== null) {
+                if (input.parentCommentId === null) {
+                  const ensured = yield* ensureVersionInTx(
+                    tx,
+                    organizationId,
+                    input.targetKind,
+                    input.targetId,
+                    lockedTarget.snapshot,
+                    input.authorUserId
+                  );
+
+                  effectiveVersionId = ensured.id;
+                  effectiveVersionNumber = ensured.versionNumber;
+                } else {
                   const [parent] = yield* tx
                     .select()
                     .from(proofingComments)
@@ -823,17 +1268,21 @@ export const ProofingLive = Layer.effect(
                   effectiveBlockLabel = parent.blockLabel;
                 }
 
-                const [versionRow] = yield* tx
-                  .select({ versionNumber: proofingVersions.versionNumber })
-                  .from(proofingVersions)
-                  .where(
-                    and(
-                      eq(proofingVersions.organizationId, organizationId),
-                      eq(proofingVersions.id, effectiveVersionId)
+                if (effectiveVersionNumber === null) {
+                  const [versionRow] = yield* tx
+                    .select({ versionNumber: proofingVersions.versionNumber })
+                    .from(proofingVersions)
+                    .where(
+                      and(
+                        eq(proofingVersions.organizationId, organizationId),
+                        eq(proofingVersions.id, effectiveVersionId)
+                      )
                     )
-                  )
-                  .limit(1)
-                  .pipe(Effect.orDie);
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  effectiveVersionNumber = versionRow?.versionNumber ?? 1;
+                }
 
                 const displayName =
                   (yield* lookupUserDisplayName(tx, input.authorUserId)) ??
@@ -870,7 +1319,7 @@ export const ProofingLive = Layer.effect(
                 }
 
                 const versionMap = new Map<string, number>([
-                  [effectiveVersionId, versionRow?.versionNumber ?? 1],
+                  [effectiveVersionId, effectiveVersionNumber],
                 ]);
 
                 return buildCommentItem(inserted, versionMap);
@@ -966,7 +1415,7 @@ export const ProofingLive = Layer.effect(
                   organizationId,
                   input.targetKind,
                   input.targetId,
-                  input,
+                  lockedTarget.snapshot,
                   input.createdByUserId
                 );
               })
@@ -1210,7 +1659,6 @@ export const ProofingLive = Layer.effect(
       recordDraftEdit: (input) =>
         Effect.gen(function* recordEdit() {
           const organizationId = yield* currentOrganizationId;
-          const now = DateTime.toDateUtc(yield* DateTime.now);
 
           yield* db
             .transaction((tx) =>
@@ -1233,74 +1681,14 @@ export const ProofingLive = Layer.effect(
                   return;
                 }
 
-                const [latestVersion] = yield* tx
-                  .select({
-                    contentSha256: proofingVersions.contentSha256,
-                    id: proofingVersions.id,
-                  })
-                  .from(proofingVersions)
-                  .where(
-                    and(
-                      eq(proofingVersions.organizationId, organizationId),
-                      eq(proofingVersions.targetKind, input.targetKind),
-                      eq(proofingVersions.targetId, input.targetId)
-                    )
-                  )
-                  .orderBy(desc(proofingVersions.versionNumber))
-                  .limit(1)
-                  .pipe(Effect.orDie);
-
-                const [activeLink] = yield* tx
-                  .select({ id: publicShareLinks.id })
-                  .from(publicShareLinks)
-                  .where(
-                    and(
-                      eq(publicShareLinks.organizationId, organizationId),
-                      eq(publicShareLinks.kind, "proofing"),
-                      eq(publicShareLinks.targetKind, input.targetKind),
-                      eq(publicShareLinks.targetId, input.targetId),
-                      isNull(publicShareLinks.revokedAt)
-                    )
-                  )
-                  .limit(1)
-                  .pipe(Effect.orDie);
-
-                if (latestVersion === undefined && activeLink === undefined) {
-                  return;
-                }
-
-                if (
-                  latestVersion !== undefined &&
-                  latestVersion.contentSha256 === input.contentSha256
-                ) {
-                  return;
-                }
-
-                yield* tx
-                  .update(proofingApprovals)
-                  .set({
-                    invalidatedAt: now,
-                    invalidatedByUserId: input.editedByUserId,
-                    invalidatedReason: input.reason,
-                  })
-                  .where(
-                    and(
-                      eq(proofingApprovals.organizationId, organizationId),
-                      eq(proofingApprovals.targetKind, input.targetKind),
-                      eq(proofingApprovals.targetId, input.targetId),
-                      isNull(proofingApprovals.invalidatedAt)
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                yield* ensureVersionInTx(
-                  tx,
+                yield* syncDraftProofingInTx(tx, {
+                  editedByUserId: input.editedByUserId,
                   organizationId,
-                  input.targetKind,
-                  input.targetId,
-                  input,
-                  input.editedByUserId
-                );
+                  reason: input.reason,
+                  snapshot: lockedTarget.snapshot,
+                  targetId: input.targetId,
+                  targetKind: input.targetKind,
+                });
               })
             )
             .pipe(

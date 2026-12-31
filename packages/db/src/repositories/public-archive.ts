@@ -1,22 +1,66 @@
-import { PublicArchive } from "@repo/core";
+import { DeploymentMode, PublicArchive } from "@repo/core";
 import type {
   PublicArchiveIndexData,
   PublicArchiveIssueData,
   PublicArchiveOrganization,
 } from "@repo/core";
 import {
+  BillingStatusSchema,
   CampaignIdSchema,
   OrganizationIdSchema,
+  organizationLimitFor,
+  PlanSchema,
   resolveRecipientLocale,
 } from "@repo/domain";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "../database.ts";
-import { campaigns, lists, organizations } from "../schema.ts";
+import { billingAccounts, campaigns, lists, organizations } from "../schema.ts";
 
 const decodeOrganizationId = Schema.decodeUnknownSync(OrganizationIdSchema);
 const decodeCampaignId = Schema.decodeUnknownSync(CampaignIdSchema);
+const decodeBillingStatus = Schema.decodeUnknownEffect(BillingStatusSchema);
+const decodeBillingPlan = Schema.decodeUnknownEffect(PlanSchema);
+
+const isBillingRowReadOnly = (row: {
+  readonly billingExtraOrganizations: number | null;
+  readonly billingId: string | null;
+  readonly billingPlan: string | null;
+  readonly billingStatus: string | null;
+  readonly rankIndex: number;
+}) =>
+  Effect.gen(function* evaluateArchiveBillingReadOnly() {
+    if (row.billingId === null || row.billingStatus === null) {
+      return false;
+    }
+
+    if (row.billingStatus === "read_only") {
+      return true;
+    }
+
+    const status = yield* decodeBillingStatus(row.billingStatus).pipe(
+      Effect.orDie
+    );
+
+    if (status === "trialing" || status === "beta") {
+      return false;
+    }
+
+    if (row.billingPlan === null) {
+      return false;
+    }
+
+    const plan = yield* decodeBillingPlan(row.billingPlan).pipe(Effect.orDie);
+
+    const limit = organizationLimitFor(
+      plan,
+      row.billingExtraOrganizations ?? 0,
+      status
+    );
+
+    return Number(row.rankIndex) >= limit;
+  });
 
 /**
  * Postgres implementation of `PublicArchive`. Returns `Option.none()` for any
@@ -57,14 +101,28 @@ export const PublicArchiveLive = Layer.effect(
 
           const [orgRow] = yield* db
             .select({
+              billingExtraOrganizations: billingAccounts.extraOrganizations,
+              billingId: billingAccounts.id,
+              billingPlan: billingAccounts.plan,
+              billingStatus: billingAccounts.status,
               description: organizations.publicArchiveDescription,
               id: organizations.id,
               name: organizations.name,
+              rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+                select count(*)::int
+                from organizations as sibling
+                where sibling.billing_account_id = ${organizations.billingAccountId}
+                  and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+              ) end`,
               recipientLocale: organizations.recipientLocale,
               slug: organizations.publicArchiveSlug,
               title: organizations.publicArchiveTitle,
             })
             .from(organizations)
+            .leftJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
             .where(
               and(
                 sql`lower(${organizations.publicArchiveSlug}) = ${normalizedSlug}`,
@@ -76,6 +134,13 @@ export const PublicArchiveLive = Layer.effect(
             .pipe(Effect.orDie);
 
           if (orgRow === undefined || orgRow.slug === null) {
+            return Option.none<PublicArchiveIndexData>();
+          }
+
+          const deployment = yield* Effect.serviceOption(DeploymentMode);
+          const hosted = Option.isSome(deployment) && deployment.value.hosted;
+
+          if (hosted && (yield* isBillingRowReadOnly(orgRow))) {
             return Option.none<PublicArchiveIndexData>();
           }
 
@@ -152,6 +217,10 @@ export const PublicArchiveLive = Layer.effect(
 
           const [row] = yield* db
             .select({
+              billingExtraOrganizations: billingAccounts.extraOrganizations,
+              billingId: billingAccounts.id,
+              billingPlan: billingAccounts.plan,
+              billingStatus: billingAccounts.status,
               campaignHtml: campaigns.html,
               campaignId: campaigns.id,
               campaignPreheader: campaigns.preheader,
@@ -165,11 +234,21 @@ export const PublicArchiveLive = Layer.effect(
               orgRecipientLocale: organizations.recipientLocale,
               orgSlug: organizations.publicArchiveSlug,
               orgTitle: organizations.publicArchiveTitle,
+              rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+                select count(*)::int
+                from organizations as sibling
+                where sibling.billing_account_id = ${organizations.billingAccountId}
+                  and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+              ) end`,
             })
             .from(organizations)
             .innerJoin(
               campaigns,
               eq(campaigns.organizationId, organizations.id)
+            )
+            .leftJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
             )
             .where(
               and(
@@ -189,6 +268,13 @@ export const PublicArchiveLive = Layer.effect(
             row.orgSlug === null ||
             row.campaignSlug === null
           ) {
+            return Option.none<PublicArchiveIssueData>();
+          }
+
+          const deployment = yield* Effect.serviceOption(DeploymentMode);
+          const hosted = Option.isSome(deployment) && deployment.value.hosted;
+
+          if (hosted && (yield* isBillingRowReadOnly(row))) {
             return Option.none<PublicArchiveIssueData>();
           }
 
