@@ -20,24 +20,31 @@ export const COMMON_DKIM_SELECTORS = [
 const SPF_MAX_LOOKUPS = 10;
 
 const MAX_SPF_RECURSIVE_LOOKUPS = 15;
+const MAX_DMARC_LABELS = 7;
 const MAX_DOMAIN_LENGTH = 253;
 const MAX_LABEL_LENGTH = 63;
+const DEFAULT_DOH_TIMEOUT_MS = 4500;
 
 const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const SELECTOR_LABEL_RE = /^[a-z0-9_-]{1,63}$/u;
 const SPF_PREFIX_RE = /^v=spf1(?:\s|$)/iu;
-const DMARC_PREFIX_RE = /^v=dmarc1(?:\s|;|$)/iu;
+const DMARC_PREFIX_RE = /^v=DMARC1(?:\s*;|\s*$)/u;
 const BIMI_PREFIX_RE = /^v=bimi1(?:\s|;|$)/iu;
-const DKIM_TAG_RE = /v=dkim1|p=/iu;
+const DKIM_VERSION_PREFIX_RE = /^v=DKIM1(?:\s*;|\s*$)/u;
+const BASE64_KEY_RE = /^[A-Za-z0-9+/]+={0,2}$/u;
+const WHITESPACE_RE = /\s+/gu;
+const DIGITS_ONLY_RE = /^\d+$/u;
 const MX_RECORD_RE = /^(?<priority>\d{1,5})\s+(?<exchange>\S+)$/u;
 
 const DNS_RECORD_TYPE_TXT = 16;
 const DNS_RECORD_TYPE_CNAME = 5;
 const DNS_RECORD_TYPE_MX = 15;
+const DNS_STATUS_NOERROR = 0;
 const DNS_STATUS_NXDOMAIN = 3;
 
 const CLOUDFLARE_DOH_URL = "https://cloudflare-dns.com/dns-query";
 const GOOGLE_DOH_URL = "https://dns.google/resolve";
+const EMPTY_TXT_RECORDS: readonly string[] = [];
 
 type CheckStatus = "fail" | "muted" | "pass" | "warn";
 
@@ -92,6 +99,7 @@ interface DnsSnapshotRow {
 }
 
 interface DnsFixCard {
+  readonly copyAriaLabel?: string;
   readonly copyLabel?: string;
   readonly copyValue?: string;
   readonly description: string;
@@ -361,8 +369,8 @@ export const parseTxtData = (raw: string) => {
   return parts.join("");
 };
 
-const parseTagMap = (record: string) => {
-  const tags = new Map<string, string>();
+const parseTagPairs = (record: string) => {
+  const pairs: (readonly [string, string])[] = [];
 
   for (const segment of record.split(";")) {
     const eqIndex = segment.indexOf("=");
@@ -374,12 +382,36 @@ const parseTagMap = (record: string) => {
     const key = segment.slice(0, eqIndex).trim().toLowerCase();
     const value = segment.slice(eqIndex + 1).trim();
 
-    if (key && !tags.has(key)) {
-      tags.set(key, value);
+    if (key) {
+      pairs.push([key, value]);
     }
   }
 
-  return tags;
+  return pairs;
+};
+
+const parseTagMap = (record: string) => new Map(parseTagPairs(record));
+
+// WARNING: RFC 6376 and RFC 7489 treat repeated tags in DKIM/DMARC records as invalid.
+const repeatsATag = (record: string) => {
+  const pairs = parseTagPairs(record);
+
+  return pairs.length !== new Map(pairs).size;
+};
+
+/**
+ * Return the `_dmarc.<name>` hostnames walked for a domain under DMARCbis / RFC 7489,
+ * starting at the domain itself and stepping up parent labels short of the TLD.
+ */
+export const dmarcNamesFor = (domain: string) => {
+  const labels = domain.split(".");
+  const longest = Math.min(labels.length - 1, MAX_DMARC_LABELS);
+
+  const parents = Array.from({ length: Math.max(longest - 1, 0) }, (_, index) =>
+    labels.slice(-(longest - index)).join(".")
+  );
+
+  return [domain, ...parents].map((name) => `_dmarc.${name}`);
 };
 
 const extractSpfDirectives = (record: string) => {
@@ -414,6 +446,7 @@ const extractSpfDirectives = (record: string) => {
 };
 
 const countLocalSpfMechanisms = (record: string) => {
+  const { allQualifier } = extractSpfDirectives(record);
   const tokens = record.trim().split(/\s+/u).slice(1);
   const includes: string[] = [];
   let redirect: string | null = null;
@@ -424,11 +457,14 @@ const countLocalSpfMechanisms = (record: string) => {
     const lower = raw.toLowerCase();
 
     if (lower.startsWith("redirect=")) {
-      const target = raw.slice("redirect=".length).trim();
+      // WARNING: RFC 7208 §6.1 ignores redirect= when an all mechanism is present in the same record.
+      if (allQualifier === null) {
+        const target = raw.slice("redirect=".length).trim();
 
-      if (target) {
-        redirect = stripSingleTrailingDot(target.toLowerCase());
-        localCount += 1;
+        if (target) {
+          redirect = stripSingleTrailingDot(target.toLowerCase());
+          localCount += 1;
+        }
       }
 
       continue;
@@ -473,11 +509,15 @@ const countLocalSpfMechanisms = (record: string) => {
   return { includes, localCount, redirect };
 };
 
-/**
- * Evaluate apex TXT records for SPF syntax, duplicate records, qualifier safety,
- * and RFC 7208's 10-lookup ceiling.
- */
-export const evaluateSpf = (
+type SpfReason =
+  | "duplicate"
+  | "missing"
+  | "missing-all"
+  | "over-limit"
+  | "plus-all"
+  | "question-all";
+
+const evaluateSpfInternal = (
   txtRecords: readonly string[],
   lookupCount: number
 ) => {
@@ -485,26 +525,32 @@ export const evaluateSpf = (
 
   if (spfRecords.length === 0) {
     return {
-      badge: "FAIL",
-      detail:
-        "No v=spf1 TXT record found. Publish an SPF record authorizing your sending provider before sending bulk campaigns.",
-      id: "spf",
-      name: "SPF",
-      status: "fail",
-      subtitle: "TXT, missing",
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "FAIL",
+        detail:
+          "No v=spf1 TXT record found. Publish an SPF record authorizing your sending provider before sending bulk campaigns.",
+        id: "spf",
+        name: "SPF",
+        status: "fail",
+        subtitle: "TXT, missing",
+      } satisfies DnsCheckItem,
+      reason: "missing" as const satisfies SpfReason,
+    };
   }
 
   if (spfRecords.length > 1) {
     return {
-      badge: "FAIL",
-      detail: `Found ${spfRecords.length} v=spf1 records. RFC 7208 permits only one SPF record per hostname; duplicates cause SPF PermError.`,
-      id: "spf",
-      name: "SPF",
-      raw: spfRecords.join("\n"),
-      status: "fail",
-      subtitle: `TXT, ${spfRecords.length} records`,
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "FAIL",
+        detail: `Found ${spfRecords.length} v=spf1 records. RFC 7208 permits only one SPF record per hostname; duplicates cause SPF PermError.`,
+        id: "spf",
+        name: "SPF",
+        raw: spfRecords.join("\n"),
+        status: "fail",
+        subtitle: `TXT, ${spfRecords.length} records`,
+      } satisfies DnsCheckItem,
+      reason: "duplicate" as const satisfies SpfReason,
+    };
   }
 
   const [record = ""] = spfRecords;
@@ -512,67 +558,82 @@ export const evaluateSpf = (
 
   if (lookupCount > SPF_MAX_LOOKUPS) {
     return {
-      badge: "FAIL",
-      detail: `Recursive includes resolve to ${lookupCount} DNS lookups, exceeding RFC 7208's 10-lookup ceiling and triggering SPF PermError (Gmail 550 5.7.27).`,
-      id: "spf",
-      name: "SPF",
-      raw: record,
-      status: "fail",
-      subtitle,
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "FAIL",
+        detail: `Recursive includes resolve to ${lookupCount} DNS lookups, exceeding RFC 7208's 10-lookup ceiling and triggering SPF PermError (Gmail 550 5.7.27).`,
+        id: "spf",
+        name: "SPF",
+        raw: record,
+        status: "fail",
+        subtitle,
+      } satisfies DnsCheckItem,
+      reason: "over-limit" as const satisfies SpfReason,
+    };
   }
 
   const { allQualifier, hasRedirect } = extractSpfDirectives(record);
 
   if (allQualifier === "+all") {
     return {
-      badge: "FAIL",
-      detail:
-        "Record uses +all, which allows any IP address on the internet to pass SPF for this domain. Replace +all with ~all or -all.",
-      id: "spf",
-      name: "SPF",
-      raw: record,
-      status: "fail",
-      subtitle,
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "FAIL",
+        detail:
+          "Record uses +all, which allows any IP address on the internet to pass SPF for this domain. Replace +all with ~all or -all.",
+        id: "spf",
+        name: "SPF",
+        raw: record,
+        status: "fail",
+        subtitle,
+      } satisfies DnsCheckItem,
+      reason: "plus-all" as const satisfies SpfReason,
+    };
   }
 
   if (allQualifier === "?all") {
     return {
-      badge: "WARN",
-      detail:
-        "Record ends with neutral qualifier (?all), offering no spoofing protection. Switch to ~all (softfail) or -all (hardfail).",
-      id: "spf",
-      name: "SPF",
-      raw: record,
-      status: "warn",
-      subtitle,
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "WARN",
+        detail:
+          "Record ends with neutral qualifier (?all), offering no spoofing protection. Switch to ~all (softfail) or -all (hardfail).",
+        id: "spf",
+        name: "SPF",
+        raw: record,
+        status: "warn",
+        subtitle,
+      } satisfies DnsCheckItem,
+      reason: "question-all" as const satisfies SpfReason,
+    };
   }
 
   if (allQualifier === null) {
     if (hasRedirect) {
       return {
-        badge: "PASS",
-        detail: `Single valid SPF record delegating evaluation via redirect= within RFC 7208's ${SPF_MAX_LOOKUPS}-lookup limit.`,
-        id: "spf",
-        name: "SPF",
-        raw: record,
-        status: "pass",
-        subtitle,
-      } satisfies DnsCheckItem;
+        check: {
+          badge: "PASS",
+          detail: `Single valid SPF record delegating evaluation via redirect= within RFC 7208's ${SPF_MAX_LOOKUPS}-lookup limit.`,
+          id: "spf",
+          name: "SPF",
+          raw: record,
+          status: "pass",
+          subtitle,
+        } satisfies DnsCheckItem,
+        reason: null,
+      };
     }
 
     return {
-      badge: "WARN",
-      detail:
-        "Record omits a trailing ~all or -all mechanism. Add ~all so receivers know how to treat unlisted senders.",
-      id: "spf",
-      name: "SPF",
-      raw: record,
-      status: "warn",
-      subtitle,
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "WARN",
+        detail:
+          "Record omits a trailing ~all or -all mechanism. Add ~all so receivers know how to treat unlisted senders.",
+        id: "spf",
+        name: "SPF",
+        raw: record,
+        status: "warn",
+        subtitle,
+      } satisfies DnsCheckItem,
+      reason: "missing-all" as const satisfies SpfReason,
+    };
   }
 
   const qualifierPhrase =
@@ -586,15 +647,27 @@ export const evaluateSpf = (
       : "within RFC 7208's 10-lookup limit";
 
   return {
-    badge: "PASS",
-    detail: `Single valid SPF record with ${qualifierPhrase} ${limitPhrase}.`,
-    id: "spf",
-    name: "SPF",
-    raw: record,
-    status: "pass",
-    subtitle,
-  } satisfies DnsCheckItem;
+    check: {
+      badge: "PASS",
+      detail: `Single valid SPF record with ${qualifierPhrase} ${limitPhrase}.`,
+      id: "spf",
+      name: "SPF",
+      raw: record,
+      status: "pass",
+      subtitle,
+    } satisfies DnsCheckItem,
+    reason: null,
+  };
 };
+
+/**
+ * Evaluate apex TXT records for SPF syntax, duplicate records, qualifier safety,
+ * and RFC 7208's 10-lookup ceiling.
+ */
+export const evaluateSpf = (
+  txtRecords: readonly string[],
+  lookupCount: number
+) => evaluateSpfInternal(txtRecords, lookupCount).check;
 
 const isDmarcPolicy = (value: string): value is DmarcPolicy =>
   value === "none" || value === "quarantine" || value === "reject";
@@ -604,64 +677,31 @@ interface DmarcEvaluation {
   readonly pct: string | null;
   readonly policy: DmarcPolicy | null;
   readonly rua: string | null;
+  readonly zeroPct: boolean;
 }
 
-/**
- * Evaluate `_dmarc.<domain>` TXT records against Gmail, Yahoo, and Outlook bulk-sender rules.
- */
-export const evaluateDmarc = (
-  domain: string,
-  txtRecords: readonly string[]
+const evaluateDmarcTags = (
+  record: string,
+  queriedName: string,
+  subtitle: string,
+  inherited: boolean
 ) => {
-  const subtitle = `_dmarc.${domain}`;
-  const dmarcRecords = filterMatchingRecords(txtRecords, DMARC_PREFIX_RE);
-
-  if (dmarcRecords.length === 0) {
-    return {
-      check: {
-        badge: "FAIL",
-        detail:
-          "No DMARC TXT record found. Required by Gmail (550 5.7.26) and Outlook.com (550 5.7.515) for domains sending over 5,000 emails/day.",
-        id: "dmarc",
-        name: "DMARC",
-        status: "fail",
-        subtitle,
-      },
-      pct: null,
-      policy: null,
-      rua: null,
-    } satisfies DmarcEvaluation;
-  }
-
-  if (dmarcRecords.length > 1) {
-    return {
-      check: {
-        badge: "FAIL",
-        detail: `Found ${dmarcRecords.length} v=DMARC1 records on ${subtitle}. Publish only one DMARC record per domain.`,
-        id: "dmarc",
-        name: "DMARC",
-        raw: dmarcRecords.join("\n"),
-        status: "fail",
-        subtitle,
-      },
-      pct: null,
-      policy: null,
-      rua: null,
-    } satisfies DmarcEvaluation;
-  }
-
-  const [record = ""] = dmarcRecords;
   const tags = parseTagMap(record);
-  const rawPolicy = (tags.get("p") ?? "").toLowerCase();
+  const rawDomainPolicy = (tags.get("p") ?? "").toLowerCase();
+  const hasSpTag = tags.has("sp");
+  const rawSubdomainPolicy = (tags.get("sp") ?? "").toLowerCase();
   const pct = tags.get("pct") ?? "100";
   const rua = tags.get("rua") ?? null;
 
-  if (!isDmarcPolicy(rawPolicy)) {
+  if (
+    !isDmarcPolicy(rawDomainPolicy) ||
+    (hasSpTag && !isDmarcPolicy(rawSubdomainPolicy))
+  ) {
     return {
       check: {
         badge: "FAIL",
         detail:
-          "DMARC record is missing a valid p= policy (must be none, quarantine, or reject).",
+          "DMARC record is missing a valid p= (or sp=) policy (must be none, quarantine, or reject).",
         id: "dmarc",
         name: "DMARC",
         raw: record,
@@ -671,10 +711,41 @@ export const evaluateDmarc = (
       pct,
       policy: null,
       rua,
+      zeroPct: false,
     } satisfies DmarcEvaluation;
   }
 
-  if (rawPolicy === "none") {
+  const effectivePolicy =
+    inherited && hasSpTag && isDmarcPolicy(rawSubdomainPolicy)
+      ? rawSubdomainPolicy
+      : rawDomainPolicy;
+
+  const inheritedNote = inherited
+    ? ` Inherited from ${queriedName}${hasSpTag ? ` via sp=${effectivePolicy}` : ""}.`
+    : "";
+
+  const pctValue = DIGITS_ONLY_RE.test(pct) ? Number(pct) : null;
+  const zeroPct = effectivePolicy !== "none" && pctValue === 0;
+
+  if (zeroPct) {
+    return {
+      check: {
+        badge: "PCT=0",
+        detail: `Policy p=${effectivePolicy} sets pct=0, so enforcement applies to 0% of mail (effectively monitoring).${inheritedNote} Raise pct toward 100 once alignment is confirmed.`,
+        id: "dmarc",
+        name: "DMARC",
+        raw: record,
+        status: "warn",
+        subtitle,
+      },
+      pct,
+      policy: effectivePolicy,
+      rua,
+      zeroPct: true,
+    } satisfies DmarcEvaluation;
+  }
+
+  if (effectivePolicy === "none") {
     const ruaNote = rua
       ? "Aggregate reporting (rua=) is configured."
       : "Add a rua= mailto address so you can review alignment reports.";
@@ -682,7 +753,7 @@ export const evaluateDmarc = (
     return {
       check: {
         badge: "PASS",
-        detail: `Monitoring policy (p=none) clears bulk-sender baselines. ${ruaNote} Plan to tighten toward p=quarantine or p=reject once aligned.`,
+        detail: `Monitoring policy (p=none) clears bulk-sender baselines.${inheritedNote} ${ruaNote} Plan to tighten toward p=quarantine or p=reject once aligned.`,
         id: "dmarc",
         name: "DMARC",
         raw: record,
@@ -690,8 +761,9 @@ export const evaluateDmarc = (
         subtitle,
       },
       pct,
-      policy: rawPolicy,
+      policy: effectivePolicy,
       rua,
+      zeroPct: false,
     } satisfies DmarcEvaluation;
   }
 
@@ -702,7 +774,7 @@ export const evaluateDmarc = (
   return {
     check: {
       badge: "PASS",
-      detail: `Enforced policy (p=${rawPolicy}) ${ruaSentence} Meets Gmail, Yahoo, and Outlook bulk rules.`,
+      detail: `Enforced policy (p=${effectivePolicy}) ${ruaSentence}${inheritedNote} Meets Gmail, Yahoo, and Outlook bulk rules.`,
       id: "dmarc",
       name: "DMARC",
       raw: record,
@@ -710,25 +782,106 @@ export const evaluateDmarc = (
       subtitle,
     },
     pct,
-    policy: rawPolicy,
+    policy: effectivePolicy,
     rua,
+    zeroPct: false,
   } satisfies DmarcEvaluation;
 };
 
+/**
+ * Evaluate `_dmarc.<domain>` (or inherited parent `_dmarc.<parent>`) TXT records
+ * against Gmail, Yahoo, and Outlook bulk-sender rules.
+ */
+export const evaluateDmarc = (
+  domain: string,
+  txtRecords: readonly string[],
+  options?: {
+    readonly inherited?: boolean | undefined;
+    readonly queriedName?: string | undefined;
+  }
+) => {
+  const inherited = options?.inherited ?? false;
+  const queriedName = options?.queriedName ?? `_dmarc.${domain}`;
+  const subtitle = inherited ? `${queriedName} (inherited)` : queriedName;
+  const dmarcRecords = filterMatchingRecords(txtRecords, DMARC_PREFIX_RE);
+
+  if (dmarcRecords.length === 0) {
+    return {
+      check: {
+        badge: "FAIL",
+        detail:
+          "No DMARC TXT record found on this domain or parent tree. Required by Gmail (550 5.7.26) and Outlook.com (550 5.7.515) for domains sending over 5,000 emails/day.",
+        id: "dmarc",
+        name: "DMARC",
+        status: "fail",
+        subtitle,
+      },
+      pct: null,
+      policy: null,
+      rua: null,
+      zeroPct: false,
+    } satisfies DmarcEvaluation;
+  }
+
+  if (dmarcRecords.length > 1) {
+    return {
+      check: {
+        badge: "FAIL",
+        detail: `Found ${dmarcRecords.length} v=DMARC1 records on ${queriedName}. Publish only one DMARC record per hostname.`,
+        id: "dmarc",
+        name: "DMARC",
+        raw: dmarcRecords.join("\n"),
+        status: "fail",
+        subtitle,
+      },
+      pct: null,
+      policy: null,
+      rua: null,
+      zeroPct: false,
+    } satisfies DmarcEvaluation;
+  }
+
+  const [record = ""] = dmarcRecords;
+
+  if (repeatsATag(record)) {
+    return {
+      check: {
+        badge: "FAIL",
+        detail: `DMARC record on ${queriedName} repeats a tag, making it invalid under RFC 7489.`,
+        id: "dmarc",
+        name: "DMARC",
+        raw: record,
+        status: "fail",
+        subtitle,
+      },
+      pct: null,
+      policy: null,
+      rua: null,
+      zeroPct: false,
+    } satisfies DmarcEvaluation;
+  }
+
+  return evaluateDmarcTags(record, queriedName, subtitle, inherited);
+};
+
+const isDkimRecordSyntax = (record: string) => {
+  if (repeatsATag(record)) {
+    return false;
+  }
+
+  const tags = parseTagMap(record);
+  const hasPublicKeyTag = tags.has("p");
+  const validVersion = !tags.has("v") || DKIM_VERSION_PREFIX_RE.test(record);
+
+  return hasPublicKeyTag && validVersion;
+};
+
 const evaluateSingleDkimMatch = (match: DkimProbeResult) => {
-  const tags = parseTagMap(match.record);
-  const publicKey = tags.get("p");
-  const keyType = (tags.get("k") ?? "rsa").toUpperCase();
-
-  const routeNote = match.viaCname
-    ? "CNAME to TXT active"
-    : "TXT record active";
-
-  if (publicKey === undefined) {
+  if (repeatsATag(match.record)) {
     return {
       check: {
         badge: "INVALID",
-        detail: `Record answered on selector ${match.selector}, but no p= public key tag was found.`,
+        detail: `Selector ${match.selector} repeats a DKIM tag, which receivers discard under RFC 6376.`,
         id: "dkim",
         name: "DKIM",
         raw: match.record,
@@ -740,7 +893,37 @@ const evaluateSingleDkimMatch = (match: DkimProbeResult) => {
     };
   }
 
-  if (publicKey.trim().length === 0) {
+  const tags = parseTagMap(match.record);
+
+  const validVersion =
+    !tags.has("v") || DKIM_VERSION_PREFIX_RE.test(match.record);
+
+  const publicKey = tags.get("p");
+  const keyType = (tags.get("k") ?? "rsa").toUpperCase();
+
+  const routeNote = match.viaCname
+    ? "CNAME to TXT active"
+    : "TXT record active";
+
+  if (!validVersion || publicKey === undefined) {
+    return {
+      check: {
+        badge: "INVALID",
+        detail: `Record answered on selector ${match.selector}, but is not a valid DKIM public key record.`,
+        id: "dkim",
+        name: "DKIM",
+        raw: match.record,
+        status: "fail",
+        subtitle: `${match.selector}._domainkey`,
+      } satisfies DnsCheckItem,
+      kind: "invalid" as const,
+      selector: match.selector,
+    };
+  }
+
+  const compactKey = publicKey.replaceAll(WHITESPACE_RE, "");
+
+  if (compactKey.length === 0) {
     return {
       check: {
         badge: "REVOKED",
@@ -752,6 +935,22 @@ const evaluateSingleDkimMatch = (match: DkimProbeResult) => {
         subtitle: `${match.selector}._domainkey`,
       } satisfies DnsCheckItem,
       kind: "revoked" as const,
+      selector: match.selector,
+    };
+  }
+
+  if (!BASE64_KEY_RE.test(compactKey)) {
+    return {
+      check: {
+        badge: "INVALID",
+        detail: `Selector ${match.selector} publishes a p= value that is not valid base64 key material.`,
+        id: "dkim",
+        name: "DKIM",
+        raw: match.record,
+        status: "fail",
+        subtitle: `${match.selector}._domainkey`,
+      } satisfies DnsCheckItem,
+      kind: "invalid" as const,
       selector: match.selector,
     };
   }
@@ -870,10 +1069,9 @@ export const evaluateDkim = (
   } satisfies DkimEvaluation;
 };
 
-/**
- * Evaluate and sort MX records ascending by priority, rendering one host per line.
- */
-export const evaluateMx = (records: readonly MxRecord[]) => {
+type MxReason = "missing" | "null-mx";
+
+const evaluateMxInternal = (records: readonly MxRecord[]) => {
   if (records.length === 0) {
     return {
       check: {
@@ -886,6 +1084,7 @@ export const evaluateMx = (records: readonly MxRecord[]) => {
         subtitle: "0 mail servers",
       } satisfies DnsCheckItem,
       count: 0,
+      reason: "missing" as const satisfies MxReason,
     };
   }
 
@@ -909,6 +1108,7 @@ export const evaluateMx = (records: readonly MxRecord[]) => {
         subtitle: "Null MX (0 .)",
       } satisfies DnsCheckItem,
       count: 0,
+      reason: "null-mx" as const satisfies MxReason,
     };
   }
 
@@ -947,13 +1147,25 @@ export const evaluateMx = (records: readonly MxRecord[]) => {
       subtitle: `${sorted.length} ${serverWord}`,
     } satisfies DnsCheckItem,
     count: sorted.length,
+    reason: null,
   };
 };
 
 /**
- * Evaluate optional `default._bimi.<domain>` TXT records without blocking bulk clearance.
+ * Evaluate and sort MX records ascending by priority, rendering one host per line.
  */
-export const evaluateBimi = (
+export const evaluateMx = (records: readonly MxRecord[]) => {
+  const result = evaluateMxInternal(records);
+
+  return {
+    check: result.check,
+    count: result.count,
+  };
+};
+
+type BimiReason = "bad-url" | "weak-dmarc";
+
+const evaluateBimiInternal = (
   txtRecords: readonly string[],
   dmarcPolicy: DmarcPolicy | null
 ) => {
@@ -966,13 +1178,16 @@ export const evaluateBimi = (
         : "No BIMI record published. Optional brand-logo standard; never required for inbox placement.";
 
     return {
-      badge: "OPTIONAL",
-      detail,
-      id: "bimi",
-      name: "BIMI",
-      status: "muted",
-      subtitle: "default._bimi",
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "OPTIONAL",
+        detail,
+        id: "bimi",
+        name: "BIMI",
+        status: "muted",
+        subtitle: "default._bimi",
+      } satisfies DnsCheckItem,
+      reason: null,
+    };
   }
 
   const [record = ""] = bimiRecords;
@@ -981,41 +1196,58 @@ export const evaluateBimi = (
 
   if (!logoUrl.toLowerCase().startsWith("https://")) {
     return {
-      badge: "WARN",
-      detail:
-        "BIMI record found, but its l= logo URL must use https:// pointing to an SVG Tiny PS asset.",
-      id: "bimi",
-      name: "BIMI",
-      raw: record,
-      status: "warn",
-      subtitle: "default._bimi",
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "WARN",
+        detail:
+          "BIMI record found, but its l= logo URL must use https:// pointing to an SVG Tiny PS asset.",
+        id: "bimi",
+        name: "BIMI",
+        raw: record,
+        status: "warn",
+        subtitle: "default._bimi",
+      } satisfies DnsCheckItem,
+      reason: "bad-url" as const satisfies BimiReason,
+    };
   }
 
   if (dmarcPolicy === null || dmarcPolicy === "none") {
     return {
-      badge: "WARN",
-      detail:
-        "BIMI record is present, but supporting inboxes require DMARC at p=quarantine or p=reject before displaying brand logos.",
-      id: "bimi",
-      name: "BIMI",
-      raw: record,
-      status: "warn",
-      subtitle: "default._bimi",
-    } satisfies DnsCheckItem;
+      check: {
+        badge: "WARN",
+        detail:
+          "BIMI record is present, but supporting inboxes require DMARC at p=quarantine or p=reject before displaying brand logos.",
+        id: "bimi",
+        name: "BIMI",
+        raw: record,
+        status: "warn",
+        subtitle: "default._bimi",
+      } satisfies DnsCheckItem,
+      reason: "weak-dmarc" as const satisfies BimiReason,
+    };
   }
 
   return {
-    badge: "PASS",
-    detail:
-      "Valid BIMI logo URL published alongside an enforced DMARC policy. Supporting inboxes may also require a VMC certificate.",
-    id: "bimi",
-    name: "BIMI",
-    raw: record,
-    status: "pass",
-    subtitle: "default._bimi",
-  } satisfies DnsCheckItem;
+    check: {
+      badge: "PASS",
+      detail:
+        "Valid BIMI logo URL published alongside an enforced DMARC policy. Supporting inboxes may also require a VMC certificate.",
+      id: "bimi",
+      name: "BIMI",
+      raw: record,
+      status: "pass",
+      subtitle: "default._bimi",
+    } satisfies DnsCheckItem,
+    reason: null,
+  };
 };
+
+/**
+ * Evaluate optional `default._bimi.<domain>` TXT records without blocking bulk clearance.
+ */
+export const evaluateBimi = (
+  txtRecords: readonly string[],
+  dmarcPolicy: DmarcPolicy | null
+) => evaluateBimiInternal(txtRecords, dmarcPolicy).check;
 
 const resolveVerdict = (checks: readonly DnsCheckItem[]) => {
   const blockers = checks.filter((check) => check.status === "fail").length;
@@ -1093,12 +1325,79 @@ const buildComplianceRows = (
     },
   ] satisfies readonly DnsComplianceRow[];
 
+const buildSpfFixCard = (
+  reason: SpfReason,
+  domain: string,
+  stepNumber: number
+) => {
+  const cleanSpf = "v=spf1 include:amazonses.com ~all";
+
+  if (reason === "missing") {
+    return {
+      copyAriaLabel: `Copy starter SPF TXT record for ${domain}`,
+      copyLabel: "Copy TXT",
+      copyValue: cleanSpf,
+      description: `Publish a single v=spf1 TXT record on ${domain} authorizing your sending provider (replace include:amazonses.com with your relay's include):`,
+      raw: cleanSpf,
+      title: `${stepNumber}. Publish an SPF record`,
+    } satisfies DnsFixCard;
+  }
+
+  if (reason === "duplicate") {
+    return {
+      copyAriaLabel: `Copy single-record SPF template for ${domain}`,
+      copyLabel: "Copy TXT",
+      copyValue: cleanSpf,
+      description: `Merge every v=spf1 TXT record on ${domain} into one combined record. Multiple SPF records trigger RFC 7208 PermError:`,
+      raw: cleanSpf,
+      title: `${stepNumber}. Merge duplicate SPF records into one`,
+    } satisfies DnsFixCard;
+  }
+
+  if (reason === "plus-all") {
+    return {
+      copyAriaLabel: `Copy hardened SPF TXT record for ${domain}`,
+      copyLabel: "Copy TXT",
+      copyValue: cleanSpf,
+      description: `Replace +all on ${domain} with ~all (softfail) or -all (hardfail) so unauthorized servers cannot pass SPF:`,
+      raw: cleanSpf,
+      title: `${stepNumber}. Replace +all with ~all or -all`,
+    } satisfies DnsFixCard;
+  }
+
+  if (reason === "question-all") {
+    return {
+      description: `Switch the trailing ?all qualifier on ${domain} to ~all (softfail) or -all (hardfail) so receivers treat unlisted senders as unauthorized.`,
+      title: `${stepNumber}. Tighten SPF from ?all to ~all or -all`,
+    } satisfies DnsFixCard;
+  }
+
+  if (reason === "missing-all") {
+    return {
+      description: `Add a trailing ~all (softfail) or -all (hardfail) mechanism to your SPF TXT record on ${domain}.`,
+      title: `${stepNumber}. Add a trailing ~all or -all to SPF`,
+    } satisfies DnsFixCard;
+  }
+
+  return {
+    copyAriaLabel: `Copy minimal subdomain SPF TXT record for ${domain}`,
+    copyLabel: "Copy TXT",
+    copyValue: cleanSpf,
+    description: `Remove unused ESP includes, or move marketing campaigns to a clean subdomain like news.${domain} with a minimal SPF record:`,
+    raw: cleanSpf,
+    title: `${stepNumber}. Trim SPF under 10 lookups`,
+  } satisfies DnsFixCard;
+};
+
 const buildFixCards = (input: {
+  bimiReason: BimiReason | null;
   dkim: DnsCheckItem;
   dmarc: DnsCheckItem;
   dmarcPolicy: DmarcPolicy | null;
+  dmarcZeroPct: boolean;
   domain: string;
-  spf: DnsCheckItem;
+  mxReason: MxReason | null;
+  spfReason: SpfReason | null;
   verdict: DnsVerdict;
 }) => {
   const cards: DnsFixCard[] = [];
@@ -1107,24 +1406,30 @@ const buildFixCards = (input: {
     const starterDmarc = `v=DMARC1; p=none; rua=mailto:dmarc@${input.domain}`;
 
     cards.push({
+      copyAriaLabel: `Copy starter DMARC TXT record for ${input.domain}`,
       copyLabel: "Copy TXT",
       copyValue: starterDmarc,
       description: `Add a TXT record on _dmarc.${input.domain}. Start with p=none to collect reports without blocking mail, then move to p=quarantine.`,
       raw: starterDmarc,
       title: `${cards.length + 1}. Publish a starter DMARC record`,
     });
-  }
-
-  if (input.spf.status === "fail") {
-    const cleanSpf = "v=spf1 include:amazonses.com ~all";
+  } else if (input.dmarcZeroPct && input.dmarcPolicy !== null) {
+    const raisedDmarc = `v=DMARC1; p=${input.dmarcPolicy}; pct=100; rua=mailto:dmarc@${input.domain}`;
 
     cards.push({
+      copyAriaLabel: `Copy DMARC pct=100 TXT record for ${input.domain}`,
       copyLabel: "Copy TXT",
-      copyValue: cleanSpf,
-      description: `Remove unused ESP includes, or move marketing campaigns to a clean subdomain like news.${input.domain} with a minimal SPF record:`,
-      raw: cleanSpf,
-      title: `${cards.length + 1}. Trim SPF under 10 lookups`,
+      copyValue: raisedDmarc,
+      description: `Raise pct=0 toward pct=100 on _dmarc.${input.domain} once aggregate reports confirm aligned traffic across every sending service:`,
+      raw: raisedDmarc,
+      title: `${cards.length + 1}. Raise DMARC pct above 0%`,
     });
+  }
+
+  if (input.spfReason !== null) {
+    cards.push(
+      buildSpfFixCard(input.spfReason, input.domain, cards.length + 1)
+    );
   }
 
   if (input.dkim.status === "fail" || input.dkim.status === "warn") {
@@ -1135,10 +1440,42 @@ const buildFixCards = (input: {
     });
   }
 
+  if (input.mxReason === "missing") {
+    cards.push({
+      description: `Publish MX records on ${input.domain} if it receives replies or bounce feedback. For a send-only subdomain, publish a Null MX record (0 .) or set Reply-To to a domain with active MX hosts.`,
+      title: `${cards.length + 1}. Add MX records or confirm send-only setup`,
+    });
+  } else if (input.mxReason === "null-mx") {
+    cards.push({
+      description:
+        "Null MX (0 .) tells receivers this hostname never accepts inbound mail. That is fine for a send-only subdomain as long as campaigns set a monitored Reply-To address on a domain with MX.",
+      title: `${cards.length + 1}. Confirm Reply-To for Null MX domain`,
+    });
+  }
+
+  if (input.bimiReason === "bad-url") {
+    cards.push({
+      description: `Update the l= tag on default._bimi.${input.domain} to an https:// URL serving a valid SVG Tiny PS logo file.`,
+      title: `${cards.length + 1}. Fix BIMI logo URL`,
+    });
+  } else if (input.bimiReason === "weak-dmarc") {
+    const quarantineDmarc = `v=DMARC1; p=quarantine; pct=100; rua=mailto:dmarc@${input.domain}`;
+
+    cards.push({
+      copyAriaLabel: `Copy p=quarantine DMARC TXT record for ${input.domain}`,
+      copyLabel: "Copy TXT",
+      copyValue: quarantineDmarc,
+      description: `Inboxes ignore BIMI records until DMARC is enforced at p=quarantine or p=reject. Tighten _dmarc.${input.domain} once alignment reports are clean:`,
+      raw: quarantineDmarc,
+      title: `${cards.length + 1}. Enforce DMARC to activate BIMI`,
+    });
+  }
+
   if (cards.length === 0 && input.dmarcPolicy === "none") {
     const quarantineDmarc = `v=DMARC1; p=quarantine; pct=100; rua=mailto:dmarc@${input.domain}`;
 
     cards.push({
+      copyAriaLabel: `Copy p=quarantine DMARC TXT record for ${input.domain}`,
       copyLabel: "Copy TXT",
       copyValue: quarantineDmarc,
       description:
@@ -1170,6 +1507,8 @@ export const buildDnsDeliverabilityReport = (input: {
   readonly bimiTxtRecords: readonly string[];
   readonly customSelector: string | null;
   readonly dkimMatches: readonly DkimProbeResult[];
+  readonly dmarcInherited?: boolean;
+  readonly dmarcQueriedName?: string;
   readonly dmarcTxtRecords: readonly string[];
   readonly domain: string;
   readonly elapsedMs: number;
@@ -1178,18 +1517,30 @@ export const buildDnsDeliverabilityReport = (input: {
   readonly spfLookupCount: number;
   readonly spfTxtRecords: readonly string[];
 }) => {
-  const spf = evaluateSpf(input.spfTxtRecords, input.spfLookupCount);
-  const dmarcResult = evaluateDmarc(input.domain, input.dmarcTxtRecords);
+  const spfResult = evaluateSpfInternal(
+    input.spfTxtRecords,
+    input.spfLookupCount
+  );
+
+  const dmarcResult = evaluateDmarc(input.domain, input.dmarcTxtRecords, {
+    inherited: input.dmarcInherited,
+    queriedName: input.dmarcQueriedName,
+  });
+
   const dkimResult = evaluateDkim(input.dkimMatches, input.customSelector);
-  const mxResult = evaluateMx(input.mxRecords);
-  const bimi = evaluateBimi(input.bimiTxtRecords, dmarcResult.policy);
+  const mxResult = evaluateMxInternal(input.mxRecords);
+
+  const bimiResult = evaluateBimiInternal(
+    input.bimiTxtRecords,
+    dmarcResult.policy
+  );
 
   const checks: readonly DnsCheckItem[] = [
-    spf,
+    spfResult.check,
     dmarcResult.check,
     dkimResult.check,
     mxResult.check,
-    bimi,
+    bimiResult.check,
   ];
 
   const { blockers, verdict, verdictLabel, warnings } = resolveVerdict(checks);
@@ -1218,7 +1569,7 @@ export const buildDnsDeliverabilityReport = (input: {
   return {
     checks,
     complianceRows: buildComplianceRows(
-      spf,
+      spfResult.check,
       dmarcResult.check,
       dkimResult.check,
       input.spfLookupCount
@@ -1228,11 +1579,14 @@ export const buildDnsDeliverabilityReport = (input: {
     domain: input.domain,
     elapsedMs: Math.max(0, Math.round(input.elapsedMs)),
     fixCards: buildFixCards({
+      bimiReason: bimiResult.reason,
       dkim: dkimResult.check,
       dmarc: dmarcResult.check,
       dmarcPolicy: dmarcResult.policy,
+      dmarcZeroPct: dmarcResult.zeroPct,
       domain: input.domain,
-      spf,
+      mxReason: mxResult.reason,
+      spfReason: spfResult.reason,
       verdict,
     }),
     lookupCount: input.spfLookupCount,
@@ -1263,7 +1617,8 @@ export const buildHealthyDnsSample = () => ({
     customSelector: "s1",
     dkimMatches: [
       {
-        record: "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...",
+        record:
+          "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
         selector: "s1",
         viaCname: true,
       },
@@ -1341,20 +1696,60 @@ const parseDohAnswers = (rawAnswers: JsonValue | undefined) => {
   return answers;
 };
 
+const createTimedSignal = (timeoutMs: number, parentSignal?: AbortSignal) => {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onParentAbort = () => {
+    controller.abort(parentSignal?.reason);
+  };
+
+  if (parentSignal?.aborted) {
+    controller.abort(parentSignal.reason);
+  } else {
+    parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+  }
+
+  const timerId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  return {
+    cleanup: () => {
+      globalThis.clearTimeout(timerId);
+      parentSignal?.removeEventListener("abort", onParentAbort);
+    },
+    didTimeOut: () => timedOut,
+    signal: controller.signal,
+  };
+};
+
 const fetchSingleDoh = async (
   baseUrl: string,
   resolver: ResolverLabel,
   qname: string,
   recordType: "MX" | "TXT",
-  fetchImpl: typeof globalThis.fetch
+  fetchImpl: typeof globalThis.fetch,
+  timeoutMs: number,
+  parentSignal?: AbortSignal
 ) => {
+  if (parentSignal?.aborted) {
+    return {
+      message: "DNS lookup cancelled.",
+      ok: false as const,
+    } satisfies DohQueryFailure;
+  }
+
   const url = `${baseUrl}?name=${encodeURIComponent(qname)}&type=${recordType}`;
+  const timed = createTimedSignal(timeoutMs, parentSignal);
 
   try {
     const response = await fetchImpl(url, {
       headers: {
         Accept: "application/dns-json",
       },
+      signal: timed.signal,
     });
 
     if (!response.ok) {
@@ -1374,8 +1769,16 @@ const fetchSingleDoh = async (
       } satisfies DohQueryFailure;
     }
 
-    const answers = parseDohAnswers(parsed.value.Answer);
     const status = isNumberValue(parsed.value.Status) ? parsed.value.Status : 0;
+
+    if (status !== DNS_STATUS_NOERROR && status !== DNS_STATUS_NXDOMAIN) {
+      return {
+        message: `${resolver} returned DNS error status ${status}.`,
+        ok: false as const,
+      } satisfies DohQueryFailure;
+    }
+
+    const answers = parseDohAnswers(parsed.value.Answer);
 
     return {
       answers,
@@ -1384,6 +1787,20 @@ const fetchSingleDoh = async (
       status,
     } satisfies DohQueryResult;
   } catch (error) {
+    if (parentSignal?.aborted) {
+      return {
+        message: "DNS lookup cancelled.",
+        ok: false as const,
+      } satisfies DohQueryFailure;
+    }
+
+    if (timed.didTimeOut()) {
+      return {
+        message: `${resolver} timed out after ${timeoutMs} ms.`,
+        ok: false as const,
+      } satisfies DohQueryFailure;
+    }
+
     const reason =
       error instanceof Error ? error.message : "Network request failed.";
 
@@ -1391,23 +1808,36 @@ const fetchSingleDoh = async (
       message: `${resolver} failed: ${reason}`,
       ok: false as const,
     } satisfies DohQueryFailure;
+  } finally {
+    timed.cleanup();
   }
 };
 
 const queryDohWithFallback = async (
   qname: string,
   recordType: "MX" | "TXT",
-  fetchImpl: typeof globalThis.fetch
+  fetchImpl: typeof globalThis.fetch,
+  timeoutMs: number,
+  signal?: AbortSignal
 ) => {
+  if (signal?.aborted) {
+    return {
+      message: "DNS lookup cancelled.",
+      ok: false as const,
+    } satisfies DohQueryFailure;
+  }
+
   const primary = await fetchSingleDoh(
     CLOUDFLARE_DOH_URL,
     "Cloudflare 1.1.1.1 DoH",
     qname,
     recordType,
-    fetchImpl
+    fetchImpl,
+    timeoutMs,
+    signal
   );
 
-  if (primary.ok) {
+  if (primary.ok || signal?.aborted) {
     return primary;
   }
 
@@ -1416,7 +1846,9 @@ const queryDohWithFallback = async (
     "Google 8.8.8.8 DoH",
     qname,
     recordType,
-    fetchImpl
+    fetchImpl,
+    timeoutMs,
+    signal
   );
 
   if (fallback.ok) {
@@ -1467,11 +1899,13 @@ const extractMxRecords = (answers: readonly DohAnswer[]) => {
 const resolveSpfLookupCount = async (
   rootDomain: string,
   rootTxtRecords: readonly string[],
-  fetchImpl: typeof globalThis.fetch
+  fetchImpl: typeof globalThis.fetch,
+  timeoutMs: number,
+  signal?: AbortSignal
 ) => {
   const [rootSpf] = filterMatchingRecords(rootTxtRecords, SPF_PREFIX_RE);
 
-  if (!rootSpf) {
+  if (!rootSpf || signal?.aborted) {
     return 0;
   }
 
@@ -1480,6 +1914,11 @@ const resolveSpfLookupCount = async (
 
   const rootParsed = countLocalSpfMechanisms(rootSpf);
   let total = rootParsed.localCount;
+
+  if (total > SPF_MAX_LOOKUPS) {
+    return total;
+  }
+
   const frontier: string[] = [...rootParsed.includes];
 
   if (rootParsed.redirect !== null) {
@@ -1487,6 +1926,10 @@ const resolveSpfLookupCount = async (
   }
 
   const processBatch = async (targets: readonly string[]) => {
+    if (signal?.aborted || total > SPF_MAX_LOOKUPS) {
+      return;
+    }
+
     const uniqueBatch: string[] = [];
 
     for (const target of targets) {
@@ -1508,9 +1951,13 @@ const resolveSpfLookupCount = async (
 
     const responses = await Promise.all(
       uniqueBatch.map((target) =>
-        queryDohWithFallback(target, "TXT", fetchImpl)
+        queryDohWithFallback(target, "TXT", fetchImpl, timeoutMs, signal)
       )
     );
+
+    if (signal?.aborted) {
+      return;
+    }
 
     const nextTargets: string[] = [];
 
@@ -1538,7 +1985,7 @@ const resolveSpfLookupCount = async (
       }
     }
 
-    if (nextTargets.length > 0) {
+    if (nextTargets.length > 0 && total <= SPF_MAX_LOOKUPS) {
       await processBatch(nextTargets);
     }
   };
@@ -1548,13 +1995,72 @@ const resolveSpfLookupCount = async (
   return total;
 };
 
+const resolveDmarcWithTreeWalk = async (
+  domain: string,
+  fetchImpl: typeof globalThis.fetch,
+  timeoutMs: number,
+  signal?: AbortSignal
+) => {
+  const names = dmarcNamesFor(domain);
+  const [ownName = `_dmarc.${domain}`] = names;
+
+  if (signal?.aborted) {
+    return {
+      inherited: false,
+      queriedName: ownName,
+      txtRecords: EMPTY_TXT_RECORDS,
+    };
+  }
+
+  const responses = await Promise.all(
+    names.map((name) =>
+      queryDohWithFallback(name, "TXT", fetchImpl, timeoutMs, signal)
+    )
+  );
+
+  for (const [index, response] of responses.entries()) {
+    const name = names[index] ?? ownName;
+
+    if (!response.ok) {
+      continue;
+    }
+
+    const txtRecords = extractTxtStrings(response.answers);
+    const matches = filterMatchingRecords(txtRecords, DMARC_PREFIX_RE);
+
+    if (matches.length > 0) {
+      return {
+        inherited: index > 0,
+        queriedName: name,
+        txtRecords,
+      };
+    }
+  }
+
+  return {
+    inherited: false,
+    queriedName: ownName,
+    txtRecords: EMPTY_TXT_RECORDS,
+  };
+};
+
 const probeDkimSelector = async (
   domain: string,
   selector: string,
-  fetchImpl: typeof globalThis.fetch
+  requireDkimSyntax: boolean,
+  fetchImpl: typeof globalThis.fetch,
+  timeoutMs: number,
+  signal?: AbortSignal
 ) => {
   const qname = `${selector}._domainkey.${domain}`;
-  const response = await queryDohWithFallback(qname, "TXT", fetchImpl);
+
+  const response = await queryDohWithFallback(
+    qname,
+    "TXT",
+    fetchImpl,
+    timeoutMs,
+    signal
+  );
 
   if (!response.ok) {
     return null;
@@ -1566,8 +2072,13 @@ const probeDkimSelector = async (
 
   const txtRecords = extractTxtStrings(response.answers);
 
-  const dkimRecord =
-    txtRecords.find((record) => DKIM_TAG_RE.test(record)) ?? txtRecords[0];
+  const validSyntaxRecord = txtRecords.find((record) =>
+    isDkimRecordSyntax(record)
+  );
+
+  const dkimRecord = requireDkimSyntax
+    ? validSyntaxRecord
+    : (validSyntaxRecord ?? txtRecords[0]);
 
   if (!dkimRecord) {
     return null;
@@ -1595,6 +2106,44 @@ const pickResolver = (
   return "Cloudflare 1.1.1.1 DoH" satisfies ResolverLabel;
 };
 
+const ABORTED_LOOKUP_RESULT = {
+  kind: "aborted" as const,
+  message: "DNS lookup cancelled.",
+  ok: false as const,
+};
+
+const checkApexLookupOutcome = (
+  domain: string,
+  apexTxt: DohQueryFailure | DohQueryResult,
+  apexMx: DohQueryFailure | DohQueryResult
+) => {
+  if (!(apexTxt.ok || apexMx.ok)) {
+    return {
+      kind: "network" as const,
+      message: apexTxt.message,
+      ok: false as const,
+    };
+  }
+
+  const resolver = pickResolver(apexTxt, apexMx);
+
+  const isApexNxDomain =
+    apexTxt.ok &&
+    apexTxt.status === DNS_STATUS_NXDOMAIN &&
+    apexMx.ok &&
+    apexMx.status === DNS_STATUS_NXDOMAIN;
+
+  if (isApexNxDomain) {
+    return {
+      kind: "nxdomain" as const,
+      message: `DNS lookup returned NXDOMAIN for ${domain} via ${resolver}. Check the spelling and try again.`,
+      ok: false as const,
+    };
+  }
+
+  return { ok: true as const, resolver };
+};
+
 /**
  * Inspect live DNS records for a domain directly from the browser via DoH
  * (Cloudflare 1.1.1.1 primary with Google 8.8.8.8 fallback).
@@ -1605,54 +2154,61 @@ export const inspectDomainDns = async (
   options?: {
     readonly fetchImpl?: typeof globalThis.fetch;
     readonly nowImpl?: () => number;
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
   }
 ) => {
   const fetchImpl = options?.fetchImpl ?? globalThis.fetch;
   const nowImpl = options?.nowImpl ?? (() => performance.now());
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_DOH_TIMEOUT_MS;
+  const { signal } = options ?? {};
   const startedAt = nowImpl();
+
+  if (signal?.aborted) {
+    return ABORTED_LOOKUP_RESULT;
+  }
 
   const selectorsToProbe =
     customSelector === null ? COMMON_DKIM_SELECTORS : [customSelector];
 
-  const [apexTxt, apexMx, dmarcTxt, bimiTxt, ...dkimProbes] = await Promise.all(
-    [
-      queryDohWithFallback(domain, "TXT", fetchImpl),
-      queryDohWithFallback(domain, "MX", fetchImpl),
-      queryDohWithFallback(`_dmarc.${domain}`, "TXT", fetchImpl),
-      queryDohWithFallback(`default._bimi.${domain}`, "TXT", fetchImpl),
-      ...selectorsToProbe.map((selector) =>
-        probeDkimSelector(domain, selector, fetchImpl)
-      ),
-    ]
-  );
+  const requireDkimSyntax = customSelector === null;
 
-  if (!(apexTxt.ok || apexMx.ok)) {
-    return {
-      kind: "network" as const,
-      message: apexTxt.message,
-      ok: false as const,
-    };
+  const [apexTxt, apexMx, dmarcLookup, bimiTxt, ...dkimProbes] =
+    await Promise.all([
+      queryDohWithFallback(domain, "TXT", fetchImpl, timeoutMs, signal),
+      queryDohWithFallback(domain, "MX", fetchImpl, timeoutMs, signal),
+      resolveDmarcWithTreeWalk(domain, fetchImpl, timeoutMs, signal),
+      queryDohWithFallback(
+        `default._bimi.${domain}`,
+        "TXT",
+        fetchImpl,
+        timeoutMs,
+        signal
+      ),
+      ...selectorsToProbe.map((selector) =>
+        probeDkimSelector(
+          domain,
+          selector,
+          requireDkimSyntax,
+          fetchImpl,
+          timeoutMs,
+          signal
+        )
+      ),
+    ]);
+
+  if (signal?.aborted) {
+    return ABORTED_LOOKUP_RESULT;
   }
 
-  const isApexNxDomain =
-    (apexTxt.ok ? apexTxt.status === DNS_STATUS_NXDOMAIN : false) &&
-    (apexMx.ok ? apexMx.status === DNS_STATUS_NXDOMAIN : false);
+  const apexCheck = checkApexLookupOutcome(domain, apexTxt, apexMx);
 
-  if (isApexNxDomain) {
-    return {
-      kind: "nxdomain" as const,
-      message: `DNS lookup returned NXDOMAIN for ${domain} across Cloudflare 1.1.1.1 and Google 8.8.8.8 DoH. Check the spelling and try again.`,
-      ok: false as const,
-    };
+  if (!apexCheck.ok) {
+    return apexCheck;
   }
 
   const spfTxtRecords = apexTxt.ok ? extractTxtStrings(apexTxt.answers) : [];
   const mxRecords = apexMx.ok ? extractMxRecords(apexMx.answers) : [];
-
-  const dmarcTxtRecords = dmarcTxt.ok
-    ? extractTxtStrings(dmarcTxt.answers)
-    : [];
-
   const bimiTxtRecords = bimiTxt.ok ? extractTxtStrings(bimiTxt.answers) : [];
 
   const dkimMatches = dkimProbes.filter(
@@ -1662,10 +2218,14 @@ export const inspectDomainDns = async (
   const spfLookupCount = await resolveSpfLookupCount(
     domain,
     spfTxtRecords,
-    fetchImpl
+    fetchImpl,
+    timeoutMs,
+    signal
   );
 
-  const elapsedMs = nowImpl() - startedAt;
+  if (signal?.aborted) {
+    return ABORTED_LOOKUP_RESULT;
+  }
 
   return {
     ok: true as const,
@@ -1673,11 +2233,13 @@ export const inspectDomainDns = async (
       bimiTxtRecords,
       customSelector,
       dkimMatches,
-      dmarcTxtRecords,
+      dmarcInherited: dmarcLookup.inherited,
+      dmarcQueriedName: dmarcLookup.queriedName,
+      dmarcTxtRecords: dmarcLookup.txtRecords,
       domain,
-      elapsedMs,
+      elapsedMs: nowImpl() - startedAt,
       mxRecords,
-      resolver: pickResolver(apexTxt, apexMx),
+      resolver: apexCheck.resolver,
       spfLookupCount,
       spfTxtRecords,
     }),

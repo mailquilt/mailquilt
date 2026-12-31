@@ -2545,7 +2545,8 @@ const bindInlineCopyButton = (
   button: HTMLButtonElement,
   getValue: () => string,
   idleLabel: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  announce?: (message: string) => void
 ) => {
   let resetTimer: number | undefined;
 
@@ -2561,6 +2562,7 @@ const bindInlineCopyButton = (
       const ok = await copyTextToClipboard(value);
 
       button.textContent = ok ? "Copied" : "Copy failed";
+      announce?.(ok ? "Copied to clipboard." : "Could not copy to clipboard.");
 
       if (resetTimer !== undefined) {
         window.clearTimeout(resetTimer);
@@ -2620,7 +2622,8 @@ const buildDnsRuleList = (
 
 const buildDnsReportRightPanel = (
   report: DnsDeliverabilityReport,
-  signal: AbortSignal
+  signal: AbortSignal,
+  announce?: (message: string) => void
 ) => {
   const fragment = document.createDocumentFragment();
   const sectionHeading = document.createElement("div");
@@ -2660,10 +2663,20 @@ const buildDnsReportRightPanel = (
       copyBtn.type = "button";
       copyBtn.textContent = card.copyLabel;
 
+      if (card.copyAriaLabel) {
+        copyBtn.setAttribute("aria-label", card.copyAriaLabel);
+      }
+
       const { copyValue } = card;
       const idleLabel = card.copyLabel;
 
-      bindInlineCopyButton(copyBtn, () => copyValue, idleLabel, signal);
+      bindInlineCopyButton(
+        copyBtn,
+        () => copyValue,
+        idleLabel,
+        signal,
+        announce
+      );
       top.append(copyBtn);
     }
 
@@ -2681,6 +2694,14 @@ const buildDnsReportRightPanel = (
     }
 
     fragment.append(cardEl);
+  }
+
+  if (report.verdict === "attention") {
+    const complianceHeading = document.createElement("div");
+
+    complianceHeading.className = "clip-drivers-h dns-sub-heading-gap";
+    complianceHeading.textContent = "BULK-SENDER COMPLIANCE";
+    fragment.append(complianceHeading, buildDnsRuleList(report.complianceRows));
   }
 
   return fragment;
@@ -2798,6 +2819,7 @@ const initDnsChecker = (signal: AbortSignal) => {
   const clearBtn = root.querySelector<HTMLButtonElement>("[data-dns-clear]");
   const errorEl = root.querySelector<HTMLElement>("[data-dns-error]");
   const statusEl = root.querySelector<HTMLElement>("[data-dns-status]");
+  const announceEl = root.querySelector<HTMLElement>("[data-dns-announce]");
   const checksEl = root.querySelector<HTMLElement>("[data-dns-checks]");
   const verdictEl = root.querySelector<HTMLElement>("[data-dns-verdict]");
 
@@ -2816,17 +2838,35 @@ const initDnsChecker = (signal: AbortSignal) => {
   }
 
   let activeRequestId = 0;
+  let isLookupBusy = false;
   let shareState: { domain: string; selector: string | null } | null = null;
   let cardCopyController: AbortController | null = null;
+  let lookupController: AbortController | null = null;
+
+  const cancelActiveLookup = () => {
+    activeRequestId += 1;
+    lookupController?.abort();
+    lookupController = null;
+  };
 
   signal.addEventListener(
     "abort",
     () => {
+      cancelActiveLookup();
       cardCopyController?.abort();
       cardCopyController = null;
     },
     { once: true }
   );
+
+  const announce = (message: string) => {
+    if (!announceEl) {
+      return;
+    }
+
+    announceEl.textContent = "";
+    announceEl.textContent = message;
+  };
 
   const resetCardCopyController = () => {
     cardCopyController?.abort();
@@ -2869,9 +2909,10 @@ const initDnsChecker = (signal: AbortSignal) => {
   };
 
   const setBusy = (busy: boolean) => {
+    isLookupBusy = busy;
+
     if (submitBtn) {
       submitBtn.setAttribute("aria-busy", String(busy));
-      submitBtn.disabled = busy;
       submitBtn.textContent = busy ? "Checking…" : "Check domain";
     }
   };
@@ -2936,7 +2977,7 @@ const initDnsChecker = (signal: AbortSignal) => {
     }
 
     rightBodyEl.textContent = "";
-    rightBodyEl.append(buildDnsReportRightPanel(report, cardSignal));
+    rightBodyEl.append(buildDnsReportRightPanel(report, cardSignal, announce));
 
     if (metaEl) {
       metaEl.textContent = `${report.resolver}, ${report.elapsedMs} ms`;
@@ -2962,7 +3003,8 @@ const initDnsChecker = (signal: AbortSignal) => {
           ? buildDnsShareUrl(shareState.domain, shareState.selector)
           : "",
       "Copy share link",
-      signal
+      signal,
+      announce
     );
   }
 
@@ -2972,6 +3014,8 @@ const initDnsChecker = (signal: AbortSignal) => {
     const domainCheck = normalizeDomainInput(rawDomain);
 
     if (!domainCheck.ok) {
+      cancelActiveLookup();
+      setBusy(false);
       showError(domainCheck.error, domainInput);
       domainInput.focus();
 
@@ -2981,14 +3025,19 @@ const initDnsChecker = (signal: AbortSignal) => {
     const selectorCheck = normalizeSelectorInput(rawSelector);
 
     if (!selectorCheck.ok) {
+      cancelActiveLookup();
+      setBusy(false);
       showError(selectorCheck.error, selectorInput);
       selectorInput?.focus();
 
       return;
     }
 
-    activeRequestId += 1;
+    cancelActiveLookup();
     const requestId = activeRequestId;
+    const currentController = new AbortController();
+
+    lookupController = currentController;
 
     domainInput.value = domainCheck.domain;
 
@@ -3009,13 +3058,19 @@ const initDnsChecker = (signal: AbortSignal) => {
 
     const outcome = await inspectDomainDns(
       domainCheck.domain,
-      selectorCheck.selector
+      selectorCheck.selector,
+      { signal: currentController.signal }
     );
 
-    if (requestId !== activeRequestId || signal.aborted) {
+    if (
+      requestId !== activeRequestId ||
+      signal.aborted ||
+      currentController.signal.aborted
+    ) {
       return;
     }
 
+    lookupController = null;
     setBusy(false);
 
     if (statusEl) {
@@ -3024,8 +3079,15 @@ const initDnsChecker = (signal: AbortSignal) => {
     }
 
     if (!outcome.ok) {
+      if (outcome.kind === "aborted") {
+        return;
+      }
+
       renderIdle("READY");
-      showError(outcome.message, domainInput);
+      showError(
+        outcome.message,
+        outcome.kind === "network" ? null : domainInput
+      );
 
       return;
     }
@@ -3037,6 +3099,11 @@ const initDnsChecker = (signal: AbortSignal) => {
     "submit",
     (event) => {
       event.preventDefault();
+
+      if (isLookupBusy) {
+        return;
+      }
+
       runLiveLookup(domainInput.value, selectorInput?.value ?? "");
     },
     { signal }
@@ -3045,7 +3112,7 @@ const initDnsChecker = (signal: AbortSignal) => {
   healthyBtn?.addEventListener(
     "click",
     () => {
-      activeRequestId += 1;
+      cancelActiveLookup();
       setBusy(false);
       clearFeedback();
       const sample = buildHealthyDnsSample();
@@ -3064,7 +3131,7 @@ const initDnsChecker = (signal: AbortSignal) => {
   failingBtn?.addEventListener(
     "click",
     () => {
-      activeRequestId += 1;
+      cancelActiveLookup();
       setBusy(false);
       clearFeedback();
       const sample = buildFailingDnsSample();
@@ -3083,7 +3150,7 @@ const initDnsChecker = (signal: AbortSignal) => {
   clearBtn?.addEventListener(
     "click",
     () => {
-      activeRequestId += 1;
+      cancelActiveLookup();
       setBusy(false);
       clearFeedback();
       domainInput.value = "";

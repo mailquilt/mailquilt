@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   COMMON_DKIM_SELECTORS,
   buildDnsDeliverabilityReport,
   buildFailingDnsSample,
   buildHealthyDnsSample,
+  dmarcNamesFor,
   evaluateBimi,
   evaluateDkim,
   evaluateDmarc,
@@ -50,6 +51,161 @@ const fallbackFetch: typeof globalThis.fetch = (input) => {
 // oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency and inspectDomainDns accepts an injectable fetchImpl to test NXDOMAIN handling offline.
 const nxFetch: typeof globalThis.fetch = () =>
   Promise.resolve(makeJsonResponse({ Answer: [], Status: 3 }));
+
+const EMPTY_STRINGS: readonly string[] = [];
+
+const makeAbortablePendingResponse = (signal: AbortSignal | undefined) => {
+  const { promise, reject } = Promise.withResolvers<Response>();
+
+  signal?.addEventListener(
+    "abort",
+    () => {
+      reject(new Error("aborted"));
+    },
+    { once: true }
+  );
+
+  return promise;
+};
+
+// oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency; injectable fetchImpl tests subdomain DMARC tree walk offline.
+const subdomainFetch: typeof globalThis.fetch = (input) => {
+  const parsed = new URL(String(input));
+  const qname = parsed.searchParams.get("name") ?? "";
+  const recordType = parsed.searchParams.get("type") ?? "";
+
+  if (qname === "news.example.com" && recordType === "TXT") {
+    return Promise.resolve(
+      makeJsonResponse({
+        Answer: [
+          {
+            data: '"v=spf1 include:amazonses.com ~all"',
+            name: qname,
+            type: 16,
+          },
+        ],
+        Status: 0,
+      })
+    );
+  }
+
+  if (qname === "news.example.com" && recordType === "MX") {
+    return Promise.resolve(
+      makeJsonResponse({
+        Answer: [{ data: "10 mail.example.com.", name: qname, type: 15 }],
+        Status: 0,
+      })
+    );
+  }
+
+  if (qname === "_dmarc.example.com" && recordType === "TXT") {
+    return Promise.resolve(
+      makeJsonResponse({
+        Answer: [
+          {
+            data: '"v=DMARC1; p=none; sp=reject; pct=100; rua=mailto:dmarc@example.com"',
+            name: qname,
+            type: 16,
+          },
+        ],
+        Status: 0,
+      })
+    );
+  }
+
+  if (qname === "s1._domainkey.news.example.com" && recordType === "TXT") {
+    return Promise.resolve(
+      makeJsonResponse({
+        Answer: [
+          {
+            data: '"v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0"',
+            name: qname,
+            type: 16,
+          },
+        ],
+        Status: 0,
+      })
+    );
+  }
+
+  return Promise.resolve(makeJsonResponse({ Answer: [], Status: 3 }));
+};
+
+// oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency; injectable fetchImpl tests SERVFAIL fallback offline.
+const servfailFetch: typeof globalThis.fetch = (input) => {
+  const url = String(input);
+
+  if (url.startsWith("https://cloudflare-dns.com/")) {
+    return Promise.resolve(makeJsonResponse({ Answer: [], Status: 2 }));
+  }
+
+  return Promise.resolve(
+    makeJsonResponse({
+      Answer: [{ data: '"v=spf1 ~all"', name: "servfail.example", type: 16 }],
+      Status: 0,
+    })
+  );
+};
+
+// oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency; injectable fetchImpl tests per-request timeout fallback offline.
+const hangingCfFetch: typeof globalThis.fetch = (input, init) => {
+  const url = String(input);
+
+  if (url.startsWith("https://cloudflare-dns.com/")) {
+    return makeAbortablePendingResponse(init?.signal ?? undefined);
+  }
+
+  return Promise.resolve(
+    makeJsonResponse({
+      Answer: [{ data: '"v=spf1 ~all"', name: "timeout.example", type: 16 }],
+      Status: 0,
+    })
+  );
+};
+
+// oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency; injectable fetchImpl tests wildcard TXT filtering offline.
+const wildcardFetch: typeof globalThis.fetch = (input) => {
+  const parsed = new URL(String(input));
+  const qname = parsed.searchParams.get("name") ?? "";
+  const recordType = parsed.searchParams.get("type") ?? "";
+
+  if (qname === "wild.example" && recordType === "TXT") {
+    return Promise.resolve(
+      makeJsonResponse({
+        Answer: [
+          { data: '"v=spf1 ~all"', name: qname, type: 16 },
+          { data: '"app=site-verification-token"', name: qname, type: 16 },
+        ],
+        Status: 0,
+      })
+    );
+  }
+
+  if (qname === "_dmarc.wild.example" && recordType === "TXT") {
+    return Promise.resolve(
+      makeJsonResponse({
+        Answer: [{ data: '"v=DMARC1; p=reject"', name: qname, type: 16 }],
+        Status: 0,
+      })
+    );
+  }
+
+  if (qname === "wild.example" && recordType === "MX") {
+    return Promise.resolve(
+      makeJsonResponse({
+        Answer: [{ data: "10 mail.wild.example.", name: qname, type: 15 }],
+        Status: 0,
+      })
+    );
+  }
+
+  return Promise.resolve(
+    makeJsonResponse({
+      Answer: [{ data: '"app=wildcard-verification"', name: qname, type: 16 }],
+      Status: 0,
+    })
+  );
+};
 
 describe("DNS deliverability checker", () => {
   it("normalizes valid domains and rejects malformed hostnames", () => {
@@ -485,6 +641,9 @@ describe("DNS deliverability checker", () => {
       cfVerdict: cfResult.ok ? cfResult.report.verdict : "",
       googleResolver: googleResult.ok ? googleResult.report.resolver : "",
       nxKind: nxResult.ok ? "" : nxResult.kind,
+      nxMessageHasResolver: nxResult.ok
+        ? false
+        : nxResult.message.includes("via Cloudflare 1.1.1.1 DoH"),
       usedCloudflareFirst: calledUrls[0]?.startsWith(
         "https://cloudflare-dns.com/"
       ),
@@ -494,7 +653,212 @@ describe("DNS deliverability checker", () => {
       cfVerdict: "ready",
       googleResolver: "Google 8.8.8.8 DoH",
       nxKind: "nxdomain",
+      nxMessageHasResolver: true,
       usedCloudflareFirst: true,
+    });
+  });
+
+  it("walks parent DMARC records for sending subdomains, honors sp=, and flags pct=0", async () => {
+    const names = dmarcNamesFor("news.example.com");
+
+    const subResult = await inspectDomainDns("news.example.com", "s1", {
+      fetchImpl: subdomainFetch,
+      nowImpl: () => 25,
+    });
+
+    const zeroPct = evaluateDmarc("example.com", [
+      "v=DMARC1; p=reject; pct=0; rua=mailto:dmarc@example.com",
+    ]);
+
+    const dmarcCheck = subResult.ok
+      ? subResult.report.checks.find((item) => item.id === "dmarc")
+      : undefined;
+
+    expect({
+      dmarcPolicy: subResult.ok ? subResult.report.dmarcPolicy : null,
+      dmarcStatus: dmarcCheck?.status,
+      dmarcSubtitle: dmarcCheck?.subtitle,
+      names,
+      verdict: subResult.ok ? subResult.report.verdict : null,
+      zeroPctBadge: zeroPct.check.badge,
+      zeroPctStatus: zeroPct.check.status,
+    }).toStrictEqual({
+      dmarcPolicy: "reject",
+      dmarcStatus: "pass",
+      dmarcSubtitle: "_dmarc.example.com (inherited)",
+      names: ["_dmarc.news.example.com", "_dmarc.example.com"],
+      verdict: "ready",
+      zeroPctBadge: "PCT=0",
+      zeroPctStatus: "warn",
+    });
+  });
+
+  it("matches SPF remediation cards to each failure reason and populates fix cards on NEEDS CHECK warnings", () => {
+    const baseInput = {
+      bimiTxtRecords: EMPTY_STRINGS,
+      customSelector: "s1",
+      dkimMatches: [
+        {
+          record: "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0",
+          selector: "s1",
+          viaCname: false,
+        },
+      ],
+      dmarcTxtRecords: ["v=DMARC1; p=reject; rua=mailto:dmarc@example.com"],
+      domain: "example.com",
+      elapsedMs: 30,
+      mxRecords: [{ exchange: "mail.example.com", priority: 10 }],
+      resolver: "Cloudflare 1.1.1.1 DoH" as const,
+      spfLookupCount: 1,
+      spfTxtRecords: ["v=spf1 include:amazonses.com ~all"],
+    };
+
+    const missingSpf = buildDnsDeliverabilityReport({
+      ...baseInput,
+      spfLookupCount: 0,
+      spfTxtRecords: [],
+    });
+
+    const duplicateSpf = buildDnsDeliverabilityReport({
+      ...baseInput,
+      spfTxtRecords: [
+        "v=spf1 include:a.example ~all",
+        "v=spf1 include:b.example ~all",
+      ],
+    });
+
+    const plusAllSpf = buildDnsDeliverabilityReport({
+      ...baseInput,
+      spfLookupCount: 0,
+      spfTxtRecords: ["v=spf1 +all"],
+    });
+
+    const nullMxWarn = buildDnsDeliverabilityReport({
+      ...baseInput,
+      mxRecords: [{ exchange: ".", priority: 0 }],
+    });
+
+    const questionAllWarn = buildDnsDeliverabilityReport({
+      ...baseInput,
+      spfTxtRecords: ["v=spf1 include:amazonses.com ?all"],
+    });
+
+    const bimiWarn = buildDnsDeliverabilityReport({
+      ...baseInput,
+      bimiTxtRecords: ["v=BIMI1; l=http://insecure.example/logo.svg;"],
+    });
+
+    expect({
+      bimiWarnTitle: bimiWarn.fixCards[0]?.title,
+      bimiWarnVerdict: bimiWarn.verdict,
+      duplicateTitle: duplicateSpf.fixCards[0]?.title,
+      missingTitle: missingSpf.fixCards[0]?.title,
+      nullMxTitle: nullMxWarn.fixCards[0]?.title,
+      nullMxVerdict: nullMxWarn.verdict,
+      plusAllTitle: plusAllSpf.fixCards[0]?.title,
+      questionAllTitle: questionAllWarn.fixCards[0]?.title,
+      questionAllVerdict: questionAllWarn.verdict,
+    }).toStrictEqual({
+      bimiWarnTitle: "1. Fix BIMI logo URL",
+      bimiWarnVerdict: "attention",
+      duplicateTitle: "1. Merge duplicate SPF records into one",
+      missingTitle: "1. Publish an SPF record",
+      nullMxTitle: "1. Confirm Reply-To for Null MX domain",
+      nullMxVerdict: "attention",
+      plusAllTitle: "1. Replace +all with ~all or -all",
+      questionAllTitle: "1. Tighten SPF from ?all to ~all or -all",
+      questionAllVerdict: "attention",
+    });
+  });
+
+  it("falls back to Google DoH on SERVFAIL and timeout, and honors AbortSignal cancellation", async () => {
+    const servfailResult = await inspectDomainDns("servfail.example", "s1", {
+      fetchImpl: servfailFetch,
+      nowImpl: () => 20,
+    });
+
+    vi.useFakeTimers();
+
+    try {
+      const timeoutPromise = inspectDomainDns("timeout.example", "s1", {
+        fetchImpl: hangingCfFetch,
+        nowImpl: () => 30,
+        timeoutMs: 500,
+      });
+
+      await vi.advanceTimersByTimeAsync(600);
+      const timeoutResult = await timeoutPromise;
+
+      const controller = new AbortController();
+      let googleCalled = false;
+
+      // oxlint-disable-next-line landmines-testing/no-test-doubles -- apps/docs has no msw dependency; injectable fetchImpl tests caller AbortSignal cancellation offline.
+      const abortFetch: typeof globalThis.fetch = (input, init) => {
+        if (String(input).startsWith("https://dns.google/")) {
+          googleCalled = true;
+        }
+
+        return makeAbortablePendingResponse(init?.signal ?? undefined);
+      };
+
+      const abortPromise = inspectDomainDns("cancel.example", "s1", {
+        fetchImpl: abortFetch,
+        signal: controller.signal,
+        timeoutMs: 5000,
+      });
+
+      controller.abort();
+      const abortResult = await abortPromise;
+
+      expect({
+        abortKind: abortResult.ok ? "" : abortResult.kind,
+        googleCalledOnAbort: googleCalled,
+        servfailResolver: servfailResult.ok
+          ? servfailResult.report.resolver
+          : "",
+        timeoutResolver: timeoutResult.ok ? timeoutResult.report.resolver : "",
+      }).toStrictEqual({
+        abortKind: "aborted",
+        googleCalledOnAbort: false,
+        servfailResolver: "Google 8.8.8.8 DoH",
+        timeoutResolver: "Google 8.8.8.8 DoH",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores wildcard non-DKIM TXT records during auto-detect and rejects invalid base64 keys", async () => {
+    const wildResult = await inspectDomainDns("wild.example", null, {
+      fetchImpl: wildcardFetch,
+      nowImpl: () => 15,
+    });
+
+    const badBase64 = evaluateDkim(
+      [
+        {
+          record: "v=DKIM1; k=rsa; p=not!valid@base64",
+          selector: "s1",
+          viaCname: false,
+        },
+      ],
+      "s1"
+    );
+
+    const dkimCheck = wildResult.ok
+      ? wildResult.report.checks.find((item) => item.id === "dkim")
+      : undefined;
+
+    expect({
+      badBase64Badge: badBase64.check.badge,
+      badBase64Status: badBase64.check.status,
+      wildDkimBadge: dkimCheck?.badge,
+      wildDkimStatus: dkimCheck?.status,
+    }).toStrictEqual({
+      badBase64Badge: "INVALID",
+      badBase64Status: "fail",
+      wildDkimBadge: "NOT FOUND",
+      wildDkimStatus: "warn",
     });
   });
 });

@@ -1128,14 +1128,19 @@ describe("marketing DOM widgets", () => {
       const shareBtn =
         document.querySelector<HTMLButtonElement>("[data-dns-share]");
 
+      const rightText =
+        document.querySelector("[data-dns-right-body]")?.textContent ?? "";
+
       expect({
         domainValue:
           document.querySelector<HTMLInputElement>("[data-dns-domain]")?.value,
+        hasComplianceOnAttention: rightText.includes("BULK-SENDER COMPLIANCE"),
         injectedImages: document.querySelectorAll("[data-dns-checker] img")
           .length,
         shareHidden: shareBtn?.hidden,
       }).toStrictEqual({
         domainValue: "xss.example",
+        hasComplianceOnAttention: true,
         injectedImages: 0,
         shareHidden: false,
       });

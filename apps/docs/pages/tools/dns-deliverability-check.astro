@@ -128,6 +128,12 @@ const customJsonLd = buildToolWebAppJsonLd({
             hidden
             role="status"
           ></div>
+          <div
+            aria-live="polite"
+            class="sr-only"
+            data-dns-announce
+            role="status"
+          ></div>
         </form>
       </div>
 
@@ -309,7 +315,7 @@ const customJsonLd = buildToolWebAppJsonLd({
     envelopeLine1="DKIM &"
     envelopeLine2="DMARC live"
     heading="Check records automatically before every campaign."
-    lede="Mailquilt blocks unauthenticated sends, supports 1-click Domain Connect DNS setup, and watches DMARC and SPF continuously."
+    lede="Mailquilt blocks unauthenticated sends, supports 1-click Domain Connect DNS setup, and checks DKIM, DMARC, and SPF before every campaign."
     secondaryHref="/deliverability"
     secondaryLabel="Explore deliverability"
   />
