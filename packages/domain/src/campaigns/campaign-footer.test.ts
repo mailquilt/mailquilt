@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   postalAddressLine,
+  withDocumentLocaleHtml,
   withFooterHtml,
   withFooterText,
 } from "./campaign-footer.ts";
@@ -79,5 +80,36 @@ describe("a Campaign email's footer", () => {
       rawtext.startsWith("<style>/* </body> */</style><p>hi</p><p ")
     );
     assert.match(rawtext, /Acme<\/p>$/u);
+  });
+
+  it("rewrites existing non-matching lang and dir attributes on <html> for LTR and RTL target variants", () => {
+    assert.strictEqual(
+      withDocumentLocaleHtml(
+        '<html lang="ar" dir="rtl"><body><p>Hello</p></body></html>',
+        "en"
+      ),
+      '<html lang="en" dir="ltr"><body><p>Hello</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(
+        '<html lang="ar" dir="rtl"><body><p>Hallo</p></body></html>',
+        "de"
+      ),
+      '<html lang="de" dir="ltr"><body><p>Hallo</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(
+        '<html lang="ar" dir="rtl"><body><p>שלום</p></body></html>',
+        "he"
+      ),
+      '<html lang="he" dir="rtl"><body><p>שלום</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(
+        '<html dir="rtl"><body><p>Hello</p></body></html>',
+        "en"
+      ),
+      '<html dir="ltr"><body><p>Hello</p></body></html>'
+    );
   });
 });

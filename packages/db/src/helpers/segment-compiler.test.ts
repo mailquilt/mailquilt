@@ -1,12 +1,20 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  ListIdSchema,
+  OrganizationIdSchema,
+} from "@repo/domain";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
-import { compileSegmentDefinition } from "./segment-compiler.ts";
+import {
+  campaignRecipientsSql,
+  compileSegmentDefinition,
+} from "./segment-compiler.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
+const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const dialect = new PgDialect();
 
 const baseContext = {
@@ -261,8 +269,32 @@ describe("compileSegmentDefinition date validation", () => {
       )
     );
 
+    assert.include(equals.sql, "c.locale is not null");
     assert.include(equals.sql, "lower(c.locale) = lower($1)");
     assert.deepStrictEqual(equals.params, ["de"]);
+
+    const excludedLocaleCampaign = dialect.sqlToQuery(
+      campaignRecipientsSql({
+        applyExclusions: true,
+        excludedListIds: [],
+        excludedSegments: [
+          {
+            match: "all",
+            rules: [{ kind: "locale", operator: "equals", value: "fr" }],
+          },
+        ],
+        fieldsByKey: baseContext.fieldsByKey,
+        listIds: [LIST_ID],
+        organizationId: ORG_ID,
+        targetSegments: [],
+      })
+    );
+
+    assert.include(
+      excludedLocaleCampaign.sql,
+      "not coalesce(((c.locale is not null and lower(c.locale) = lower($3))), false)"
+    );
+    assert.include(excludedLocaleCampaign.params, "fr");
 
     const isOneOf = dialect.sqlToQuery(
       compileSegmentDefinition(

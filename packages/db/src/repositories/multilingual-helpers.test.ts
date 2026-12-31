@@ -6,6 +6,7 @@ import {
 } from "@repo/domain";
 import { Effect } from "effect";
 
+import { resolveQueuedRecipientLocale } from "./campaigns/dispatch-methods.ts";
 import {
   decodeLocaleVariantContentJson,
   decodeLocaleVariantsSummaryJson,
@@ -288,4 +289,31 @@ describe("multilingual DB repository helpers", () => {
         );
       })
   );
+
+  it("preserves explicit single-locale Campaign defaultLocale 'en' without falling back to org locale", () => {
+    assert.strictEqual(
+      resolveQueuedRecipientLocale([], "en", null, "de"),
+      "en"
+    );
+    assert.strictEqual(
+      resolveQueuedRecipientLocale([], "en", null, null),
+      "en"
+    );
+    assert.strictEqual(
+      resolveQueuedRecipientLocale([], "de", null, null),
+      "de"
+    );
+    assert.strictEqual(
+      resolveQueuedRecipientLocale(["de", "ar"], "en", "de", "ar"),
+      "de"
+    );
+    assert.strictEqual(
+      resolveQueuedRecipientLocale(["de", "ar"], "en", null, "de-AT"),
+      "de"
+    );
+    assert.strictEqual(
+      resolveQueuedRecipientLocale(["de", "ar"], "en", null, "ja"),
+      "en"
+    );
+  });
 });

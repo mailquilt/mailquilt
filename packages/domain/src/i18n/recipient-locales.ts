@@ -236,10 +236,30 @@ const buildCanonicalLocaleLookup = () => {
 
 const CANONICAL_LOCALE_LOOKUP = buildCanonicalLocaleLookup();
 
+const BCP47_LOCALE_TAG =
+  /^(?<language>[a-z]{2,3})(?:-(?<script>[a-z]{4}))?(?:-(?<region>[a-z]{2}|[0-9]{3}))?$/u;
+
+const resolveChineseFallbackLocale = (
+  script: string | undefined,
+  region: string | undefined
+) => {
+  if (script === "hans" || region === "sg") {
+    return "zh-CN" as const;
+  }
+
+  if (script === "hant" || region === "hk" || region === "mo") {
+    return "zh-TW" as const;
+  }
+
+  return null;
+};
+
 /**
  * Normalizes a BCP-47 string (case-insensitive, accepting `_` or `-`
- * separators) to a canonical `RecipientLocale` in the 50-locale catalog, or
- * returns `null` when unsupported or blank.
+ * separators) to a canonical `RecipientLocale` in the 50-locale catalog,
+ * falling back from standard regional or script subtags (for example
+ * `en-US` -> `en`, `de-AT` -> `de`, `zh-Hans-CN` -> `zh-CN`) to the matching
+ * catalog locale, or returning `null` when unsupported or malformed.
  */
 export const normalizeRecipientLocale = (value: string | null | undefined) => {
   if (value === null || value === undefined) {
@@ -253,8 +273,36 @@ export const normalizeRecipientLocale = (value: string | null | undefined) => {
   }
 
   const normalized = trimmed.replaceAll("_", "-").toLowerCase();
+  const exact = CANONICAL_LOCALE_LOOKUP.get(normalized);
 
-  return CANONICAL_LOCALE_LOOKUP.get(normalized) ?? null;
+  if (exact !== undefined) {
+    return exact;
+  }
+
+  const match = BCP47_LOCALE_TAG.exec(normalized);
+  const language = match?.groups?.language;
+
+  if (language === undefined) {
+    return null;
+  }
+
+  const { region, script } = match?.groups ?? {};
+
+  if (region !== undefined) {
+    const languageAndRegion = CANONICAL_LOCALE_LOOKUP.get(
+      `${language}-${region}`
+    );
+
+    if (languageAndRegion !== undefined) {
+      return languageAndRegion;
+    }
+  }
+
+  if (language === "zh") {
+    return resolveChineseFallbackLocale(script, region);
+  }
+
+  return CANONICAL_LOCALE_LOOKUP.get(language) ?? null;
 };
 
 /** Resolves a stored or unknown locale string to a supported `RecipientLocale`, defaulting to `"en"`. */

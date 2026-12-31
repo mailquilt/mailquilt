@@ -12,8 +12,9 @@ import { describe, expect, it } from "vitest";
 
 import { runCli } from "../src/cli.ts";
 import { EXIT_CODES, LOCKFILE_NAME } from "../src/constants.ts";
-import { isJsonObject, parseJsonText } from "../src/json.ts";
+import { isJsonArray, isJsonObject, parseJsonText } from "../src/json.ts";
 import type { TemplateRecord } from "../src/types.ts";
+import type { FakeTemplateRecord } from "./helpers.ts";
 import { createFakeMailquiltApi, createTestIo } from "./helpers.ts";
 
 const ORG_A = "org_01h455vb4pex5vsknk084sn02q";
@@ -344,6 +345,363 @@ describe("mailquilt templates safety guards", () => {
         error: "PaginationError",
         listExit: EXIT_CODES.ERROR,
         ok: false,
+      });
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  it("refuses to push an existing template whose template.json lacks defaultLocale metadata unless --force is passed", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-legacy-locale-"));
+
+    try {
+      const api = createFakeMailquiltApi({
+        apiKey: API_KEY,
+        orgId: ORG_A,
+        templates: [
+          {
+            ...HTML_TEMPLATE_A,
+            defaultLocale: "fr",
+            localeVariants: [
+              {
+                html: "<p>Hallo</p>",
+                locale: "de",
+                markdown: null,
+                mjml: null,
+                preheader: null,
+                subject: "Hallo",
+                text: "Hallo",
+              },
+            ],
+          },
+        ],
+      });
+
+      const legacyDir = path.join(tempDir, "emails", "welcome-email");
+
+      mkdirSync(legacyDir, { recursive: true });
+      writeFileSync(
+        path.join(legacyDir, "template.json"),
+        JSON.stringify({
+          format: "html",
+          id: HTML_TEMPLATE_A.id,
+          name: "Welcome Email",
+          revision: 2,
+          subject: "Welcome",
+        }),
+        "utf-8"
+      );
+      writeFileSync(
+        path.join(legacyDir, "body.html"),
+        "<h1>Edited locally</h1>",
+        "utf-8"
+      );
+
+      const pushIo = createTestIo({
+        cwd: tempDir,
+        env: envFor(ORG_A),
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      const pushExit = await runCli(
+        ["templates", "push", "--dir", "emails"],
+        pushIo.io
+      );
+
+      expect({
+        mentionsDefaultLocale: pushIo.getStderr().includes("defaultLocale"),
+        mentionsPullCommand: pushIo
+          .getStderr()
+          .includes(`mailquilt templates pull --id ${HTML_TEMPLATE_A.id}`),
+        pushExit,
+        remoteDefaultLocalePreserved: api.getTemplate(HTML_TEMPLATE_A.id)
+          ?.defaultLocale,
+        remoteRequestsSent: api.getRequests().length,
+        remoteVariantsPreserved:
+          api.getTemplate(HTML_TEMPLATE_A.id)?.localeVariants?.length ?? 0,
+      }).toStrictEqual({
+        mentionsDefaultLocale: true,
+        mentionsPullCommand: true,
+        pushExit: EXIT_CODES.USAGE,
+        remoteDefaultLocalePreserved: "fr",
+        remoteRequestsSent: 0,
+        remoteVariantsPreserved: 1,
+      });
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  it("preserves defaultLocale and localeVariants across pull and body edits", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-i18n-"));
+
+    try {
+      const multilingualTemplate: FakeTemplateRecord = {
+        createdAt: "2026-12-26T10:00:00.000Z",
+        defaultLocale: "fr",
+        document: null,
+        format: "html",
+        hasUnpublishedChanges: false,
+        html: "<p>Bonjour le monde</p>",
+        id: "tpl_01h455vb4pex5vsknk084sn088",
+        localeVariants: [
+          {
+            html: "<p>Hallo Welt</p>",
+            locale: "de",
+            markdown: null,
+            mjml: null,
+            preheader: "Vorschau",
+            subject: "Willkommen",
+            text: "Hallo Welt",
+          },
+          {
+            html: "<p>مرحبا بالعالم</p>",
+            locale: "ar",
+            markdown: null,
+            mjml: null,
+            preheader: null,
+            subject: "أهلا بك",
+            text: "مرحبا بالعالم",
+          },
+        ],
+        mjml: null,
+        name: "Global Welcome",
+        publishedVersionId: null,
+        publishedVersionNumber: null,
+        requiredVariables: [],
+        revision: 2,
+        subject: "Bienvenue",
+        text: "Bonjour le monde",
+        updatedAt: "2026-12-26T10:00:00.000Z",
+      };
+
+      const api = createFakeMailquiltApi({
+        apiKey: API_KEY,
+        orgId: ORG_A,
+        templates: [multilingualTemplate],
+      });
+
+      const pullIo = createTestIo({
+        cwd: tempDir,
+        env: envFor(ORG_A),
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      const pullExit = await runCli(
+        ["templates", "pull", "--dir", "emails", "--json"],
+        pullIo.io
+      );
+
+      const tplDir = path.join(tempDir, "emails", "global-welcome");
+      const metaPath = path.join(tplDir, "template.json");
+      const pulledMeta = parseJsonText(readFileSync(metaPath, "utf-8"));
+      const reqsBeforeNoop = api.getRequests().length;
+
+      const repeatNoopIo = createTestIo({
+        cwd: tempDir,
+        env: envFor(ORG_A),
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      await runCli(
+        ["templates", "push", "--dir", "emails", "--json"],
+        repeatNoopIo.io
+      );
+
+      const noopMadeNoRequests = api.getRequests().length === reqsBeforeNoop;
+
+      writeFileSync(
+        path.join(tplDir, "body.html"),
+        "<p>Bonjour tout le monde</p>",
+        "utf-8"
+      );
+
+      const pushBodyIo = createTestIo({
+        cwd: tempDir,
+        env: envFor(ORG_A),
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      const pushBodyExit = await runCli(
+        ["templates", "push", "--dir", "emails", "--json"],
+        pushBodyIo.io
+      );
+
+      const savedAfterBodyEdit = api.getTemplate(multilingualTemplate.id);
+
+      const pulledMetaObj =
+        pulledMeta.ok && isJsonObject(pulledMeta.value)
+          ? pulledMeta.value
+          : null;
+
+      const pulledVariantLocales =
+        pulledMetaObj !== null && isJsonArray(pulledMetaObj.localeVariants)
+          ? pulledMetaObj.localeVariants.map((item) =>
+              isJsonObject(item) ? item.locale : null
+            )
+          : null;
+
+      expect({
+        noopMadeNoRequests,
+        pulledDefaultLocale: pulledMetaObj?.defaultLocale ?? null,
+        pulledVariantLocales,
+        pullExit,
+        pushBodyExit,
+        savedDefaultLocale: savedAfterBodyEdit?.defaultLocale,
+        savedHtml: savedAfterBodyEdit?.html,
+        savedVariantCount: savedAfterBodyEdit?.localeVariants?.length ?? 0,
+      }).toStrictEqual({
+        noopMadeNoRequests: true,
+        pulledDefaultLocale: "fr",
+        pulledVariantLocales: ["ar", "de"],
+        pullExit: EXIT_CODES.OK,
+        pushBodyExit: EXIT_CODES.OK,
+        savedDefaultLocale: "fr",
+        savedHtml: "<p>Bonjour tout le monde</p>",
+        savedVariantCount: 2,
+      });
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
+  it("detects locale drift in lockfile hashing and pushes defaultLocale and localeVariants edits", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-i18n-drift-"));
+
+    try {
+      const multilingualTemplate: FakeTemplateRecord = {
+        createdAt: "2026-12-26T10:00:00.000Z",
+        defaultLocale: "fr",
+        document: null,
+        format: "html",
+        hasUnpublishedChanges: false,
+        html: "<p>Bonjour</p>",
+        id: "tpl_01h455vb4pex5vsknk084sn089",
+        localeVariants: [
+          {
+            html: "<p>Hallo</p>",
+            locale: "de",
+            markdown: null,
+            mjml: null,
+            preheader: "Vorschau",
+            subject: "Willkommen",
+            text: "Hallo",
+          },
+        ],
+        mjml: null,
+        name: "Locale Drift",
+        publishedVersionId: null,
+        publishedVersionNumber: null,
+        requiredVariables: [],
+        revision: 1,
+        subject: "Bienvenue",
+        text: "Bonjour",
+        updatedAt: "2026-12-26T10:00:00.000Z",
+      };
+
+      const api = createFakeMailquiltApi({
+        apiKey: API_KEY,
+        orgId: ORG_A,
+        templates: [multilingualTemplate],
+      });
+
+      const pullIo = createTestIo({
+        cwd: tempDir,
+        env: envFor(ORG_A),
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      await runCli(["templates", "pull", "--dir", "emails"], pullIo.io);
+
+      const metaPath = path.join(
+        tempDir,
+        "emails",
+        "locale-drift",
+        "template.json"
+      );
+
+      const parsedMeta = parseJsonText(readFileSync(metaPath, "utf-8"));
+
+      const existingMeta =
+        parsedMeta.ok && isJsonObject(parsedMeta.value) ? parsedMeta.value : {};
+
+      writeFileSync(
+        metaPath,
+        JSON.stringify(
+          {
+            ...existingMeta,
+            defaultLocale: "es",
+            localeVariants: [
+              {
+                html: "<p>Hallo aktualisiert</p>",
+                locale: "de",
+                markdown: null,
+                mjml: null,
+                preheader: "Neu",
+                subject: "Aktualisiert",
+                text: "Hallo aktualisiert",
+              },
+            ],
+          },
+          null,
+          2
+        ),
+        "utf-8"
+      );
+
+      const dryDriftIo = createTestIo({
+        cwd: tempDir,
+        env: envFor(ORG_A),
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      await runCli(
+        ["templates", "push", "--dir", "emails", "--dry-run", "--json"],
+        dryDriftIo.io
+      );
+
+      const dryDriftParsed = parseJsonText(dryDriftIo.getStdout());
+
+      const dryPlan =
+        dryDriftParsed.ok &&
+        isJsonObject(dryDriftParsed.value) &&
+        isJsonArray(dryDriftParsed.value.plan)
+          ? dryDriftParsed.value.plan[0]
+          : null;
+
+      const pushLocaleIo = createTestIo({
+        cwd: tempDir,
+        env: envFor(ORG_A),
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      const pushLocaleExit = await runCli(
+        ["templates", "push", "--dir", "emails", "--json"],
+        pushLocaleIo.io
+      );
+
+      const saved = api.getTemplate(multilingualTemplate.id);
+
+      expect({
+        dryDriftAction: isJsonObject(dryPlan) ? dryPlan.action : null,
+        pushLocaleExit,
+        savedDefaultLocale: saved?.defaultLocale,
+        savedVariantLocales:
+          saved?.localeVariants?.map((item) => item.locale) ?? [],
+        savedVariantSubject: saved?.localeVariants?.[0]?.subject ?? null,
+      }).toStrictEqual({
+        dryDriftAction: "update",
+        pushLocaleExit: EXIT_CODES.OK,
+        savedDefaultLocale: "es",
+        savedVariantLocales: ["de"],
+        savedVariantSubject: "Aktualisiert",
       });
     } finally {
       rmSync(tempDir, { force: true, recursive: true });

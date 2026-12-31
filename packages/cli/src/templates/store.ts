@@ -33,10 +33,38 @@ import type {
   TemplateVariableType,
 } from "../types.ts";
 
+/** One localized variant persisted alongside a local CLI template. */
+export interface LocalTemplateLocaleVariant {
+  readonly html: string | null;
+  readonly locale: string;
+  readonly markdown: string | null;
+  readonly mjml: string | null;
+  readonly preheader: string | null;
+  readonly subject: string | null;
+  readonly text: string | null;
+}
+
+interface RemoteTemplateLocaleVariant {
+  readonly html?: string | null | undefined;
+  readonly locale: string;
+  readonly markdown?: string | null | undefined;
+  readonly mjml?: string | null | undefined;
+  readonly preheader?: string | null | undefined;
+  readonly subject?: string | null | undefined;
+  readonly text?: string | null | undefined;
+}
+
+type RemoteTemplateRecord = TemplateRecord & {
+  readonly defaultLocale?: string | undefined;
+  readonly localeVariants?: readonly RemoteTemplateLocaleVariant[] | undefined;
+};
+
 interface LocalTemplateMetadata {
+  readonly defaultLocale?: string | undefined;
   readonly format: TemplateFormat;
   readonly hasUnpublishedChanges?: boolean;
   readonly id?: string | null;
+  readonly localeVariants?: readonly LocalTemplateLocaleVariant[];
   readonly name: string;
   readonly publishedVersionId?: string | null;
   readonly publishedVersionNumber?: number | null;
@@ -110,6 +138,18 @@ const normalizeVariablesForHash = (
     type: item.type,
   }));
 
+const DEFAULT_TEMPLATE_LOCALE = "en";
+
+const normalizeDefaultLocale = (locale: string | null | undefined) => {
+  if (locale === undefined || locale === null) {
+    return DEFAULT_TEMPLATE_LOCALE;
+  }
+
+  const trimmed = locale.trim();
+
+  return trimmed.length > 0 ? trimmed : DEFAULT_TEMPLATE_LOCALE;
+};
+
 const normalizeOptionalSubject = (subject: string | null | undefined) => {
   if (subject === undefined || subject === null) {
     return null;
@@ -118,10 +158,49 @@ const normalizeOptionalSubject = (subject: string | null | undefined) => {
   return subject.trim().length > 0 ? subject : null;
 };
 
+const normalizeLocaleVariant = (
+  format: TemplateFormat,
+  variant: RemoteTemplateLocaleVariant
+) =>
+  ({
+    html: variant.html ?? null,
+    locale: variant.locale.trim(),
+    markdown: format === "markdown" ? (variant.markdown ?? null) : null,
+    mjml: format === "mjml" ? (variant.mjml ?? null) : null,
+    preheader: normalizeOptionalSubject(variant.preheader),
+    subject: normalizeOptionalSubject(variant.subject),
+    text:
+      variant.text !== undefined &&
+      variant.text !== null &&
+      variant.text.length > 0
+        ? variant.text
+        : null,
+  }) satisfies LocalTemplateLocaleVariant;
+
+const normalizeLocaleVariantsForStorage = (
+  format: TemplateFormat,
+  variants: readonly RemoteTemplateLocaleVariant[] | undefined
+) =>
+  (variants ?? [])
+    .map((variant) => normalizeLocaleVariant(format, variant))
+    .toSorted((left, right) => {
+      if (left.locale < right.locale) {
+        return -1;
+      }
+
+      if (left.locale > right.locale) {
+        return 1;
+      }
+
+      return 0;
+    });
+
 const computeTemplateSha256 = (input: {
+  readonly defaultLocale: string;
   readonly document: JsonObject | null;
   readonly format: TemplateFormat;
   readonly html: string | null;
+  readonly localeVariants: readonly LocalTemplateLocaleVariant[];
   readonly markdown: string | null;
   readonly mjml: string | null;
   readonly name: string;
@@ -130,9 +209,14 @@ const computeTemplateSha256 = (input: {
   readonly text: string | null;
 }) => {
   const canonical = canonicalizeJsonValue({
+    defaultLocale: normalizeDefaultLocale(input.defaultLocale),
     document: input.document,
     format: input.format,
     html: input.html,
+    localeVariants: normalizeLocaleVariantsForStorage(
+      input.format,
+      input.localeVariants
+    ),
     markdown: input.markdown,
     mjml: input.mjml,
     name: input.name.trim(),
@@ -480,7 +564,7 @@ export const writeLockfile = (rootDir: string, lockfile: TemplatesLockfile) => {
 export const writeTemplateToDir = (
   rootDir: string,
   dirName: string,
-  template: TemplateRecord
+  template: RemoteTemplateRecord
 ) => {
   assertNotSymlink(rootDir);
   mkdirSync(rootDir, { recursive: true });
@@ -494,10 +578,21 @@ export const writeTemplateToDir = (
 
   const normalizedSubject = normalizeOptionalSubject(template.subject);
 
+  const normalizedDefaultLocale = normalizeDefaultLocale(
+    template.defaultLocale
+  );
+
+  const normalizedLocaleVariants = normalizeLocaleVariantsForStorage(
+    template.format,
+    template.localeVariants
+  );
+
   const metadata: LocalTemplateMetadata = {
+    defaultLocale: normalizedDefaultLocale,
     format: template.format,
     hasUnpublishedChanges: template.hasUnpublishedChanges,
     id: template.id,
+    localeVariants: normalizedLocaleVariants,
     name: template.name,
     publishedVersionId: template.publishedVersionId,
     publishedVersionNumber: template.publishedVersionNumber,
@@ -558,9 +653,11 @@ export const writeTemplateToDir = (
   }
 
   const sha256 = computeTemplateSha256({
+    defaultLocale: normalizedDefaultLocale,
     document: template.format === "visual" ? template.document : null,
     format: template.format,
     html: template.html,
+    localeVariants: normalizedLocaleVariants,
     markdown: writtenMarkdown,
     mjml: template.format === "mjml" ? template.mjml : null,
     name: template.name,
@@ -681,6 +778,211 @@ const parseRequiredVariables = (
   return { ok: true as const, variables };
 };
 
+const parseOptionalNullableString = (
+  value: JsonValue | undefined,
+  fieldName: string,
+  locale: string,
+  filePath: string
+) => {
+  if (value === undefined || value === null) {
+    return { ok: true as const, value: null };
+  }
+
+  if (!isJsonString(value)) {
+    return {
+      error: `${filePath}: locale variant "${locale}" field "${fieldName}" must be a string or null.`,
+      ok: false as const,
+    };
+  }
+
+  return { ok: true as const, value };
+};
+
+const parseOneLocaleVariant = (
+  entry: JsonValue,
+  format: TemplateFormat,
+  filePath: string
+) => {
+  if (!isJsonObject(entry) || !isJsonString(entry.locale)) {
+    return {
+      error: `${filePath}: each localeVariants entry must have a string "locale".`,
+      ok: false as const,
+    };
+  }
+
+  const locale = entry.locale.trim();
+
+  if (locale.length === 0) {
+    return {
+      error: `${filePath}: each localeVariants entry must have a non-empty "locale".`,
+      ok: false as const,
+    };
+  }
+
+  const html = parseOptionalNullableString(
+    entry.html,
+    "html",
+    locale,
+    filePath
+  );
+
+  if (!html.ok) {
+    return html;
+  }
+
+  const markdown = parseOptionalNullableString(
+    entry.markdown,
+    "markdown",
+    locale,
+    filePath
+  );
+
+  if (!markdown.ok) {
+    return markdown;
+  }
+
+  const mjml = parseOptionalNullableString(
+    entry.mjml,
+    "mjml",
+    locale,
+    filePath
+  );
+
+  if (!mjml.ok) {
+    return mjml;
+  }
+
+  const preheader = parseOptionalNullableString(
+    entry.preheader,
+    "preheader",
+    locale,
+    filePath
+  );
+
+  if (!preheader.ok) {
+    return preheader;
+  }
+
+  const subject = parseOptionalNullableString(
+    entry.subject,
+    "subject",
+    locale,
+    filePath
+  );
+
+  if (!subject.ok) {
+    return subject;
+  }
+
+  const text = parseOptionalNullableString(
+    entry.text,
+    "text",
+    locale,
+    filePath
+  );
+
+  if (!text.ok) {
+    return text;
+  }
+
+  if (format !== "markdown" && html.value === null) {
+    return {
+      error: `${filePath}: locale variant "${locale}" requires string "html".`,
+      ok: false as const,
+    };
+  }
+
+  if (format === "markdown" && markdown.value === null) {
+    return {
+      error: `${filePath}: locale variant "${locale}" requires string "markdown".`,
+      ok: false as const,
+    };
+  }
+
+  if (format === "mjml" && mjml.value === null) {
+    return {
+      error: `${filePath}: locale variant "${locale}" requires string "mjml".`,
+      ok: false as const,
+    };
+  }
+
+  return {
+    ok: true as const,
+    variant: normalizeLocaleVariant(format, {
+      html: html.value,
+      locale,
+      markdown: markdown.value,
+      mjml: mjml.value,
+      preheader: preheader.value,
+      subject: subject.value,
+      text: text.value,
+    }),
+  };
+};
+
+const parseLocaleVariants = (
+  raw: JsonValue | undefined,
+  format: TemplateFormat,
+  filePath: string
+) => {
+  if (raw === undefined) {
+    const empty: readonly LocalTemplateLocaleVariant[] = [];
+
+    return { ok: true as const, variants: empty };
+  }
+
+  if (!isJsonArray(raw)) {
+    return {
+      error: `${filePath}: "localeVariants" must be an array.`,
+      ok: false as const,
+    };
+  }
+
+  const seenLocales = new Set<string>();
+  const variants: LocalTemplateLocaleVariant[] = [];
+
+  for (const entry of raw) {
+    const parsed = parseOneLocaleVariant(entry, format, filePath);
+
+    if (!parsed.ok) {
+      return parsed;
+    }
+
+    if (seenLocales.has(parsed.variant.locale)) {
+      return {
+        error: `${filePath}: duplicate locale "${parsed.variant.locale}" in "localeVariants".`,
+        ok: false as const,
+      };
+    }
+
+    seenLocales.add(parsed.variant.locale);
+    variants.push(parsed.variant);
+  }
+
+  return {
+    ok: true as const,
+    variants: normalizeLocaleVariantsForStorage(format, variants),
+  };
+};
+
+const parseDefaultLocaleField = (
+  raw: JsonValue | undefined,
+  metaPath: string
+) => {
+  if (raw === undefined) {
+    return { defaultLocale: undefined, ok: true as const };
+  }
+
+  if (!isJsonString(raw) || raw.trim().length === 0) {
+    return {
+      error: `${metaPath}: "defaultLocale" must be a non-empty string.`,
+      ok: false as const,
+    };
+  }
+
+  return { defaultLocale: raw.trim(), ok: true as const };
+};
+
 const parseLocalMetadata = (rawMeta: JsonObject, metaPath: string) => {
   const name = isJsonString(rawMeta.name) ? rawMeta.name.trim() : "";
 
@@ -696,6 +998,40 @@ const parseLocalMetadata = (rawMeta: JsonObject, metaPath: string) => {
   if (format === null) {
     return {
       error: `${metaPath}: "format" must be one of "html", "markdown", "mjml", or "visual".`,
+      ok: false as const,
+    };
+  }
+
+  const parsedDefaultLocale = parseDefaultLocaleField(
+    rawMeta.defaultLocale,
+    metaPath
+  );
+
+  if (!parsedDefaultLocale.ok) {
+    return parsedDefaultLocale;
+  }
+
+  const { defaultLocale } = parsedDefaultLocale;
+
+  const parsedLocaleVariants = parseLocaleVariants(
+    rawMeta.localeVariants,
+    format,
+    metaPath
+  );
+
+  if (!parsedLocaleVariants.ok) {
+    return parsedLocaleVariants;
+  }
+
+  const effectiveDefaultLocale = defaultLocale ?? DEFAULT_TEMPLATE_LOCALE;
+
+  if (
+    parsedLocaleVariants.variants.some(
+      (variant) => variant.locale === effectiveDefaultLocale
+    )
+  ) {
+    return {
+      error: `${metaPath}: "localeVariants" must not duplicate defaultLocale "${effectiveDefaultLocale}".`,
       ok: false as const,
     };
   }
@@ -729,11 +1065,13 @@ const parseLocalMetadata = (rawMeta: JsonObject, metaPath: string) => {
 
   return {
     metadata: {
+      defaultLocale,
       format,
       hasUnpublishedChanges: isJsonBoolean(rawMeta.hasUnpublishedChanges)
         ? rawMeta.hasUnpublishedChanges
         : false,
       id,
+      localeVariants: parsedLocaleVariants.variants,
       name,
       publishedVersionId: isJsonString(rawMeta.publishedVersionId)
         ? rawMeta.publishedVersionId
@@ -881,9 +1219,11 @@ const readOneLocalTemplate = (rootDir: string, dirName: string) => {
   }
 
   const sha256 = computeTemplateSha256({
+    defaultLocale: normalizeDefaultLocale(metaResult.metadata.defaultLocale),
     document: bodies.document,
     format: metaResult.metadata.format,
     html: bodies.html,
+    localeVariants: metaResult.metadata.localeVariants ?? [],
     markdown: bodies.markdown,
     mjml: bodies.mjml,
     name: metaResult.metadata.name,
