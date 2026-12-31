@@ -1,0 +1,120 @@
+---
+title: Switching from Keila
+description: Move from Keila Cloud or self-hosted Keila while staying AGPL-3.0 on Docker and PostgreSQL (or switching to EU-hosted Mailquilt Cloud), unpacking JSON data fields, and adopting Automations v2 and deliverability guardrails.
+---
+
+Keila and Mailquilt share the same foundation: AGPL-3.0 open-source code, PostgreSQL storage, EU Cloud hosting, and bring-your-own sending providers. Keila Cloud doubles roughly every tier above 5,000 emails (€32/mo at 15k, €64/mo at 50k, €128/mo at 100k, €256/mo at 250k as checked on December 31, 2026) and ships signup welcome emails without visual multi-step automations yet. Mailquilt keeps AGPL-3.0 self-hosting free on Docker and PostgreSQL 18, prices EU-hosted Cloud flat by volume ($19/mo for 100k, $49/mo for 1M, $249/mo for 10M plus provider), and adds visual **Automations v2**, dynamic **Segments v2**, a full **Transactional API**, and automated deliverability brakes (**2.0% / 0.08% Auto-pause**).
+
+<Callout type="note" title="No dedicated Keila importer yet">
+  Mailquilt ships dedicated file-export importers for Mailchimp, Klaviyo,
+  Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk (plus standard CSV). There
+  is no dedicated Keila CSV parser today. Use the safety-first workflow below to
+  preserve unsubscribes, suppressions, and JSON custom fields.
+</Callout>
+
+## Step 1: Choose AGPL-3.0 self-hosting or Mailquilt Cloud
+
+- **Stay self-hosted (`$0` AGPL-3.0):** Replace Elixir/Phoenix + PostgreSQL with Mailquilt's two-container Docker + PostgreSQL 18 stack (no Redis required) using the [Docker guide](/self-hosting/docker). No license key and no send caps.
+- **Move to EU-hosted Mailquilt Cloud:** Flat monthly tiers with unlimited Contacts and teammates, 14-day cardless trial (10,000 emails, 2 Organizations), signed DPA, and zero third-party ad or analytics scripts.
+
+## Step 2: Connect your existing sending provider
+
+Keep your existing **Amazon SES**, **Postmark**, **Mailgun**, **SendGrid**, or **SMTP** sender and verified domain reputation by connecting it under **Deliverability → Providers**:
+
+- [Amazon SES](/providers/amazon-ses): 1-click CloudFormation setup, hourly health polling, SNS feedback, and `$0.10 / 1,000` à-la-carte (`$0.16 / 1,000` Essentials, billed directly by AWS).
+- [Lettermint (EU)](/providers/lettermint): EU-sovereign alternative if you previously used Keila's managed sending and want EU-native delivery with separate Broadcast and Transactional routes.
+- [Postmark](/providers/postmark), [Mailgun](/providers/mailgun), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp).
+
+Import your domain under **Deliverability → Domains** ([Sending Domain DNS Setup](/deliverability/sending-domains)). Mailquilt checks DKIM and DMARC live before every Campaign send and checks SPF for bulk senders (`> 5,000/day`).
+
+## Step 3: Export Keila contacts and unpack JSON `data`
+
+Export your Keila contacts as UTF-8 CSV (including `email`, `first_name`, `last_name`, `data`, and subscription status such as `subscribed`, `unsubscribed`, `unreachable`, or `double_opt_in`).
+
+Keila stores custom properties inside a JSON `data` column (for example `{"plan":"pro","company":"Acme","seats":5}`). Before uploading with `sourcePlatform=csv`:
+
+1. **Flatten JSON `data` into CSV columns:** Expand the keys you want to keep into top-level columns (`plan`, `company`, `seats`) using a short script or spreadsheet import so each maps directly to a typed Mailquilt custom field (`text`, `number`, `date` in `YYYY-MM-DD`, or `boolean`).
+2. **Separate rows by status:** Split your export into:
+   - **`keila-suppressed.csv`** (`unreachable`, hard-bounced, or complained rows formatted as `email,status` with `status=bounced` or `status=complained`).
+   - **`keila-unsubscribed.csv`** (unsubscribed rows).
+   - **`keila-active.csv`** (active subscribed rows with flattened custom fields).
+
+Leave unconfirmed `double_opt_in` rows out of `keila-active.csv` so you never email contacts who did not finish confirming.
+
+<Callout type="tip" title="Alternative for JSON unpacking without flattening">
+  Mailquilt's dedicated listmonk importer (`sourcePlatform=listmonk`)
+  auto-detects and unpacks a JSON column only when it is named `attributes` (not
+  `data`). If you prefer not to flatten JSON keys into columns, rename Keila's
+  `data` column to `attributes`, map Keila's status to `enabled`,
+  `unsubscribed`, or `blocklisted`, and upload via `sourcePlatform=listmonk`
+  after creating matching custom fields under **Audience → Contacts → Custom
+  fields**. Still import `keila-suppressed.csv` (bounced and complained
+  addresses) separately with `sourcePlatform=kit`, because
+  `sourcePlatform=listmonk` cannot record non-removable `hard-bounce` or
+  `complaint` Suppressions.
+</Callout>
+
+## Step 4: Import in safety-first order
+
+<Steps>
+  <Step title="Create custom fields and target Lists">
+    Under **Audience → Contacts → Custom fields**, create typed fields for
+    `first_name`, `last_name`, and each flattened `data` property. Under
+    **Audience → Lists**, create your target List(s) with **double opt-in turned
+    off** during historical migration.
+  </Step>
+
+<Step title="Import bounced and complained addresses first">
+  Upload `keila-suppressed.csv` (`email,status` with `status=bounced` or
+  `status=complained`) under **Audience → Contacts → Import CSV** with
+  `sourcePlatform=kit`. Mailquilt records **non-removable** `hard-bounce` and
+  `complaint` Suppressions that block both Campaigns and Transactional Messages.
+  (Adding addresses directly under **Audience → Suppressions** creates removable
+  `manual` Suppressions that block marketing sends only.)
+</Step>
+
+  <Step title="Import unsubscribed contacts safely">
+    Never upload `keila-unsubscribed.csv` with `sourcePlatform=csv` (which
+    subscribes every row) or `POST /api/organizations/:organizationId/contacts`
+    (which cannot set Opt-outs). Choose one safe path:
+
+    - **Marketing block only (no Contact record needed):** Upload those
+      addresses under **Audience → Suppressions** (CSV up to 10 MB) to block
+      Campaigns and Automations while allowing Transactional Messages.
+    - **Preserve Contact records with `opted_out_at` set:** Upload an
+      `email,status` CSV with `status=blocklisted` via `sourcePlatform=listmonk`,
+      or upload `status=unsubscribed` via `sourcePlatform=kit` with **Also mark
+      unsubscribed rows as organization-wide opt-out** enabled
+      (`optOutUnsubscribed: true` via the HTTP API).
+
+  </Step>
+
+  <Step title="Import active contacts">
+    Upload `keila-active.csv` with `sourcePlatform=csv`, map `email`,
+    `first_name`, `last_name`, and your custom fields, choose your target
+    List(s), and start the import.
+  </Step>
+</Steps>
+
+## Step 5: Adopt Automations v2, Segments v2, Transactional API, and guardrails
+
+| Keila feature | Mailquilt equivalent (`v0.12.0`) | What you gain |
+| --- | --- | --- |
+| **Signup welcome emails** | [**Automations v2**](/guides/automations) | Immutable versioned acyclic DAG (up to 50 Steps) with `list_joined`, `tag_added`, `field_changed`, `event_recorded`, `wait`, `wait_for_event`, `branch`, `ab_split`, Exit-on-Event `goal`, and dry-run simulation. |
+| **Contact segments** | [**Segments v2**](/guides/segments-and-tags) | Live SQL-evaluated two-level `all`/`any` rule tree (up to 25 predicates) across fields, Tags, Lists, Campaign activity, Contact dates, and Events. |
+| **Transactional API** | [**Transactional Messages API**](/guides/transactional-messages) | Sync validation, 24-hour `Idempotency-Key`, `sandbox: true`, `bodyRetentionDays: 0` redaction, batch sends, [`@mailquilt/sdk`](/guides/sdk), and [Drop-in SMTP Relay](/guides/smtp-relay). |
+| **Block / Markdown / MJML editors** | **Templates** | Visual, Markdown, MJML, and raw HTML editors with Brand Kit guardrails, Draft/Published versioning, and a **102 KiB** post-tracking Gmail clip meter. |
+| **Deliverability controls** | **Automated guardrails** | Live DKIM/DMARC send gate, **Sample-first sending** (5% sample checked after 30 minutes), **Auto-pause** after 100 sends when hard bounces reach **2.0%** or complaints reach **0.08%**, and Verified Human CTR (bot-click filtering). |
+| **Multi-user projects** | **Organizations & RBAC** | Multi-member roles (owner, admin, member), optional 2FA, isolated client Organizations, zero-seat client proofing, and signed live report links. |
+
+## Step 6: Verify before retiring Keila
+
+1. Confirm imported bounces and complaints appear as non-removable entries under **Audience → Suppressions**.
+2. Send your first migrated [Campaign](/guides/campaigns-and-reports) with **Sample-first sending** enabled (on a feedback-capable Provider Connection) to check bounce (`< 2.0%`) and complaint (`< 0.08%`) rates before releasing to the full List.
+3. Verify your signup forms now post to Mailquilt [Signup Forms v2](/guides/contacts-lists-and-signup-forms) (with self-hosted ALTCHA available per List) and your backend calls Mailquilt's Transactional API or SMTP relay.
+
+## Next steps
+
+- Compare pricing and tradeoffs on [Mailquilt vs Keila](https://mailquilt.com/compare/keila).
+- [Self-host with Docker](/self-hosting/docker): two containers (app + PostgreSQL 18), zero license keys.
+- [Core Automations](/guides/automations): build multi-step onboarding and re-engagement flows with dry-run simulation.

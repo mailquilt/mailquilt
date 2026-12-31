@@ -1,0 +1,153 @@
+---
+title: Switching from Resend
+description: Migrate transactional email, React Email/HTML/MJML templates, Audiences, and Broadcasts from Resend to Mailquilt on one flat volume bill using your own sending provider.
+---
+
+Resend bills transactional sends by volume and Marketing Broadcasts separately by stored contacts ($80/mo at 10k contacts, $250/mo at 50k, $450/mo at 100k as checked on December 30, 2026). Mailquilt combines Transactional Messages, Campaigns, and visual Automations under one flat monthly send-volume tier ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M, or $0 self-hosted under AGPL-3.0) plus wholesale rates from your own sending provider, with unlimited Contacts and zero per-contact fees.
+
+<Callout type="note" title="No dedicated Resend importer yet">
+  Mailquilt ships dedicated file-export importers for Mailchimp, Klaviyo,
+  Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk (plus standard CSV). There
+  is no dedicated Resend CSV parser today. Use the safety-first CSV and
+  Suppression workflow below so unsubscribed and suppressed addresses stay
+  blocked after cutover.
+</Callout>
+
+## What maps from Resend to Mailquilt (`v0.12.0`)
+
+| Resend concept | Mailquilt equivalent (`v0.12.0`) | Notes |
+| --- | --- | --- |
+| Transactional API (`resend.emails.send`) | **Transactional Messages API** (`POST /api/organizations/:organizationId/transactional/send`) or **`@mailquilt/sdk`** | Synchronous validation, 24-hour `Idempotency-Key` deduplication, `sandbox: true` dry runs, and `bodyRetentionDays: 0` immediate redact-on-delivery. |
+| SMTP relay (`smtp.resend.com`) | **Drop-in SMTP relay** (`STARTTLS`, TLS 1.2+) | Authenticated with an `mq_…` API key carrying `transactional:send`; feeds the exact same Suppression, DNS, and logging pipeline as the REST API. |
+| React Email / HTML templates | **Templates** (Visual, Markdown, MJML, or raw HTML) | Pre-render React Email to HTML/plain text (or rebuild in Visual/MJML/HTML), up to **256 KiB** rendered HTML with Draft/Published versioning and Liquid merge tags. |
+| Audiences & Segments | **Lists** (`lst_…`) & dynamic **Segments** (`seg_…`) | Lists store consent (`pending`, `subscribed`, `unsubscribed`); Segments evaluate live SQL rules (up to 25 predicates) across fields, Tags, Lists, Campaign activity, and Events. |
+| Contacts & `unsubscribed` flag | **Contacts** (`cnt_…`), **Opt-outs**, & **Suppressions** | Unsubscribed contacts become List unsubscribes or Organization-wide Opt-outs; bounced/complained addresses become non-removable Suppressions. |
+| Broadcasts | **Campaigns** | One-time email sends with live DKIM/DMARC gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, and a **102 KiB** post-tracking Gmail clip meter. |
+| API-triggered sequences | **Core Automations** (`aut_…`) | Acyclic multi-step flows (up to 50 Steps) with `event_recorded`, `wait_for_event`, `branch`, `ab_split`, and Exit-on-Event `goal`. |
+| Verified sending domain | **Sending Domain** + **Provider Connection** | Keep the same root or subdomain (such as `mail.example.com`) with DKIM, DMARC, and SPF on Amazon SES, EU-hosted Lettermint, Postmark, Mailgun, SendGrid, or SMTP. |
+
+## Step 1: Connect your sending provider and verify domains
+
+Mailquilt never sends from shared IP pools. Before moving traffic off Resend, connect a Provider account under **Deliverability → Providers**:
+
+- [**Amazon SES**](/providers/amazon-ses): 1-click CloudFormation setup, hourly account health polling, SNS bounce/complaint feedback, and `$0.10 / 1,000` à-la-carte pricing (`$0.16 / 1,000` on SES Essentials, billed directly by AWS).
+- [**Lettermint (EU)**](/providers/lettermint): EU-sovereign provider with isolated Broadcast and Transactional routes, native batch sending, and HMAC-SHA256 webhooks.
+- [**Postmark, Mailgun, SendGrid, or SMTP**](/providers): native API connections with webhook bounce/complaint sync.
+
+<Callout type="tip" title="Run Resend SMTP only as a temporary bridge">
+  Mailquilt flags `smtp.resend.com` with a **Transactional only** chip. If you
+  keep Resend SMTP connected while switching apps over, mark it as your
+  **Transactional default** only and route marketing Campaigns through Amazon
+  SES, Lettermint, Postmark, Mailgun, or SendGrid.
+</Callout>
+
+1. Add your [Sending Domain](/deliverability/sending-domains) under **Deliverability → Domains** and publish the DKIM, DMARC (`p=none` minimum to start, `p=quarantine` recommended after alignment), and SPF records from your chosen Provider. If you use separate domains or subdomains for product mail (for example `auth.example.com`) and newsletters (for example `news.example.com`), register both so bulk unsubscribes never affect receipts or OTPs.
+2. On Mailquilt Cloud, add a custom [Tracking Domain](/deliverability/tracking-domains) for click tracking.
+3. Send a test email from **Deliverability → Providers** and confirm **Bounces and complaints** webhooks report verified feedback.
+
+## Step 2: Export Resend Audiences and import safely
+
+Export each Resend Audience as CSV (containing `email`, `first_name`, `last_name`, and `unsubscribed`), plus any bounce/complaint suppression export from your Resend dashboard or webhook logs.
+
+1. **Create custom fields and target Lists:** Under **Audience → Contacts → Custom fields**, define `first_name`, `last_name`, and any extra fields you store. Under **Audience → Lists**, create your target List(s) with **double opt-in turned off** during historical import.
+2. **Import bounced and complained addresses first:** Build a UTF-8 CSV with columns `email,status` (`status=bounced` for hard bounces and `status=complained` for spam complaints) and upload it under **Audience → Contacts → Import CSV** with `sourcePlatform=kit`. Mailquilt records **non-removable** `hard-bounce` and `complaint` Suppressions that block both Campaigns and Transactional Messages. (Uploading directly under **Audience → Suppressions** creates removable `manual` Suppressions that block marketing mail only.)
+3. **Import unsubscribed contacts safely:** Never upload `unsubscribed=true` rows with `sourcePlatform=csv` (which subscribes every row) or `POST /api/organizations/:organizationId/contacts` (which cannot set Opt-outs). Split unsubscribed rows into a separate file and pick one safe path:
+   - **Marketing block only (no Contact record needed):** Upload the emails under **Audience → Suppressions** (CSV up to 10 MB) to create removable `manual` Suppressions that block Campaigns and Automations while allowing Transactional Messages.
+   - **Keep Contact records with `opted_out_at` set:** Save an `email,status` CSV with `status=blocklisted` and import via `sourcePlatform=listmonk`, or save `status=unsubscribed` and import via `sourcePlatform=kit` with **Also mark unsubscribed rows as organization-wide opt-out** turned on (`optOutUnsubscribed: true` in the HTTP API).
+4. **Import active subscribers:** Upload the remaining `unsubscribed=false` rows with `sourcePlatform=csv`, map `email`, `first_name`, `last_name`, and custom fields, select the target List(s), and start the import.
+
+## Step 3: Move React Email, HTML, and MJML templates
+
+Mailquilt stores Templates under **Send → Templates** with up to **256 KiB** rendered HTML, Draft/Published versioning, rollback, and automatic plain-text generation.
+
+- **If you author in React Email:** Render your TSX components to HTML in your build script (using `@react-email/render`) with Liquid placeholders such as `{{ first_name | default: "there" }}` and `{{ order_number }}`, then upload them as **HTML** Templates via the dashboard or API (`POST /api/organizations/:organizationId/templates`).
+- **If you want editable marketing templates:** Rebuild recurring newsletters or product announcements in Mailquilt's **Visual**, **Markdown**, or **MJML** editors so teammates can edit copy without redeploying code.
+- **Keep sensitive data out of `subject`:** When sending OTPs, password resets, or PHI with `bodyRetentionDays: 0`, Mailquilt redacts `html`, `text`, and `attachments` on terminal delivery, while `subject` stays in delivery metadata.
+
+## Step 4: Switch transactional sends (SDK, REST API, or SMTP)
+
+Create an Organization API key under **Settings → API keys** carrying `transactional:send` (and `transactional:read` to inspect delivery status). Mailquilt validates every request synchronously, enforces bounce and complaint Suppressions (`422 RecipientSuppressed`), verifies DKIM/DMARC via a 15-minute cache, deduplicates `Idempotency-Key` for 24 hours, and returns `202 Accepted`.
+
+<Tabs>
+  <Tab title="TypeScript SDK (@mailquilt/sdk)">
+    Install `@mailquilt/sdk` (MIT, zero runtime dependencies) and replace `resend.emails.send(...)` calls:
+
+    ```ts
+    import { createMailquiltClient } from "@mailquilt/sdk";
+
+    const mailquilt = createMailquiltClient({
+      apiKey: process.env.MAILQUILT_API_KEY,
+      baseUrl: process.env.MAILQUILT_URL ?? "https://mail.example.com",
+      organizationId: process.env.MAILQUILT_ORG_ID,
+    });
+
+    const accepted = await mailquilt.transactional.send(
+      {
+        body: {
+          bodyRetentionDays: 0,
+          fromEmail: "receipts@example.com",
+          sandbox: false,
+          templateId: "tpl_01h455vb4pex5vsknk084sn02q",
+          to: "ada@example.com",
+          variables: { order_number: "1001" },
+        },
+      },
+      { idempotencyKey: "order-1001" }
+    );
+    ```
+
+    See the [TypeScript SDK guide](/guides/sdk) for `sendBatch`, binary uploads, error matching (`hasErrorTag`), and `verifyWebhookSignature`.
+
+  </Tab>
+
+  <Tab title="REST API (/transactional/send)">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: order-1001" \
+      -d '{
+        "to": "ada@example.com",
+        "fromEmail": "receipts@example.com",
+        "templateId": "tpl_...",
+        "bodyRetentionDays": 0,
+        "variables": {
+          "order_number": "1001"
+        }
+      }'
+    ```
+
+    Pass `"sandbox": true` during staging tests to validate templates, `requiredVariables`, headers, and Suppressions without calling a Provider or requiring DNS verification.
+
+  </Tab>
+
+  <Tab title="STARTTLS SMTP relay">
+    For frameworks or services that send over SMTP, point your client at Mailquilt's built-in [Drop-in SMTP Relay](/guides/smtp-relay) (self-hosted instances enable it with `SMTP_RELAY_PORT`, `SMTP_RELAY_TLS_CERT_FILE`, and `SMTP_RELAY_TLS_KEY_FILE`):
+
+    - **Encryption:** `STARTTLS` (TLS 1.2+, `SMTP_RELAY_REQUIRE_TLS=true`)
+    - **Username:** any non-empty string (for example `mailquilt`)
+    - **Password:** your `mq_…` API key (`transactional:send`)
+    - **From address:** verified Sending Domain in that Organization
+
+  </Tab>
+</Tabs>
+
+## Step 5: Unify Broadcasts, Automations, and Suppressions
+
+Once transactional sends are flowing through Mailquilt, move your Resend Broadcasts and API-triggered onboarding drips into the same Organization:
+
+1. Build one-time broadcasts under **Send → Campaigns** targeting your Lists and dynamic [Segments](/guides/segments-and-tags). Both Campaigns and Transactional Messages count against the same flat monthly email allowance, with 80% and 100% usage alerts and zero surprise overage charges without owner confirmation (plus a 10% soft buffer so Transactional Messages, active Automations, and double opt-in confirmations finish cleanly).
+2. Move onboarding sequences into [Core Automations](/guides/automations) triggered by `event_recorded`, `list_joined`, or `tag_added` instead of custom cron jobs.
+3. Monitor one shared **Audience → Suppressions** list so a hard bounce or complaint on a newsletter immediately protects your transactional sender reputation too.
+
+## Step 6: Post-cutover checks
+
+1. Run your first migrated Campaign with **Sample-first sending** enabled (on a feedback-capable Provider Connection) to check bounce (`< 2.0%`) and complaint (`< 0.08%`) rates after 30 minutes before dispatching to the full List.
+2. Verify `trx_…` statuses under **Send → Transactional** and confirm `bodyRetentionDays: 0` messages show redacted bodies after terminal delivery.
+3. Revoke your old Resend API keys and retire duplicate audience sync scripts once all traffic moves over.
+
+## Next steps
+
+- Compare pricing and tradeoffs on [Mailquilt vs Resend](https://mailquilt.com/compare/resend).
+- [Transactional Messages API](/guides/transactional-messages): scheduling, replay, attachments, CID images, and `send-batch`.
+- [TypeScript SDK](/guides/sdk): typed client, retries gated on idempotency keys, and webhook signature verification.
