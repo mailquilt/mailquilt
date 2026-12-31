@@ -13,6 +13,7 @@ import {
   buildCompareJsonLd,
   buildMarketingJsonLd,
   buildProfilePageJsonLd,
+  buildToolWebAppJsonLd,
   toIsoUtcTimestamp,
 } from "./schema.ts";
 
@@ -641,5 +642,23 @@ describe("marketing JSON-LD schema graph", () => {
         { name: "Page 2", position: 3 },
       ],
     });
+  });
+
+  it("emits WebApplication JSON-LD for free tools", () => {
+    const toolSchema = buildToolWebAppJsonLd({
+      description: "Check Gmail 102 KB clipping locally in your browser.",
+      featureList: ["Exact UTF-8 byte sizing", "Click-tracking overhead check"],
+      ogImageUrl: "https://mailquilt.com/og/tools/gmail-clip-checker.png",
+      route: "/tools/gmail-clip-checker",
+      title: "Gmail 102 KB clip checker - Mailquilt",
+    });
+
+    expect(toolSchema["@graph"].map((node) => node["@type"])).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "WebPage",
+      "WebApplication",
+      "BreadcrumbList",
+    ]);
   });
 });

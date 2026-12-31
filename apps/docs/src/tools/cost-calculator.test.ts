@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  COST_PROVIDERS,
+  FREQUENCY_OPTIONS,
+  SUBSCRIBERS_SLIDER,
+  WORKSPACE_OPTIONS,
   calculateEmailCostBreakdown,
   pickCheapestMailquiltPlan,
 } from "./cost-calculator.ts";
@@ -180,6 +184,20 @@ describe("email cost calculator", () => {
       klaviyoPrice: "≈ $1,380+",
       loopsOutOfRange: true,
       loopsPrice: "$399+",
+    });
+  });
+
+  it("exposes aligned slider, provider, cadence, and workspace options", () => {
+    expect({
+      defaultSubs: SUBSCRIBERS_SLIDER.defaultValue,
+      frequencies: FREQUENCY_OPTIONS,
+      providerCount: COST_PROVIDERS.length,
+      workspaces: WORKSPACE_OPTIONS,
+    }).toStrictEqual({
+      defaultSubs: 50_000,
+      frequencies: [1, 2, 4, 8, 12],
+      providerCount: 6,
+      workspaces: [1, 3, 5, 10, 20],
     });
   });
 });

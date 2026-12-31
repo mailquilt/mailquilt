@@ -8,7 +8,7 @@ import {
   estimateTypicalPlatformMonthly,
 } from "../facts.ts";
 
-export const COST_PROVIDER_KEYS = [
+const COST_PROVIDER_KEYS = [
   "ses",
   "lettermint",
   "postmark",
@@ -19,7 +19,7 @@ export const COST_PROVIDER_KEYS = [
 
 export type CostProviderKey = (typeof COST_PROVIDER_KEYS)[number];
 
-export interface CostProviderMeta {
+interface CostProviderMeta {
   readonly billedBy: string;
   readonly id: CostProviderKey;
   readonly name: string;
@@ -82,7 +82,7 @@ export const SUBSCRIBERS_SLIDER = {
 export const FREQUENCY_OPTIONS = [1, 2, 4, 8, 12] as const;
 export const WORKSPACE_OPTIONS = [1, 3, 5, 10, 20] as const;
 
-export interface PlanSelection {
+interface PlanSelection {
   readonly baseMonthly: number;
   readonly capacityLabel: string;
   readonly extraBurstBlocks: number;
@@ -95,7 +95,7 @@ export interface PlanSelection {
   readonly volumeAddOnMonthly: number;
 }
 
-export interface ComparisonRow {
+interface ComparisonRow {
   readonly detail: string;
   readonly highlight: "cloud" | "none" | "selfhost";
   readonly href: string;
@@ -103,25 +103,6 @@ export interface ComparisonRow {
   readonly outOfRange: boolean;
   readonly priceDisplay: string;
   readonly sortMonthly: number | null;
-}
-
-export interface EmailCostBreakdown {
-  readonly annualSavingsVsTypical: number;
-  readonly cloudTotal: number | null;
-  readonly cloudTotalFormatted: string;
-  readonly comparisons: readonly ComparisonRow[];
-  readonly emailsPerSubPerMonth: number;
-  readonly monthlyEmails: number;
-  readonly plan: PlanSelection;
-  readonly provider: CostProviderMeta;
-  readonly providerCost: number | null;
-  readonly providerCostFormatted: string;
-  readonly providerSub: string;
-  readonly selfHostedTotalFormatted: string;
-  readonly smallListNote: string | null;
-  readonly subscribers: number;
-  readonly typicalBenchmarkMonthly: number;
-  readonly workspaces: number;
 }
 
 const formatUsd = (amount: number) =>

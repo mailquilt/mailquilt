@@ -11,13 +11,13 @@ export const TRACKING_PIXEL_AND_FOOTER_BYTES = 640;
 
 export type ClipVerdict = "clip" | "empty" | "safe" | "warning";
 
-export type ClipDriverId =
+type ClipDriverId =
   | "embedded-assets"
   | "inline-style"
   | "mso-comments"
   | "style-blocks";
 
-export interface ClipDriver {
+interface ClipDriver {
   readonly bytes: number;
   readonly count: number;
   readonly hint: string;
@@ -25,7 +25,7 @@ export interface ClipDriver {
   readonly label: string;
 }
 
-export interface ClipAnalysis {
+interface ClipAnalysis {
   readonly base64Count: number;
   readonly charCount: number;
   readonly deliveredBytes: number;
