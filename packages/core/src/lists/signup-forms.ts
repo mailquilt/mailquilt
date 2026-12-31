@@ -50,6 +50,7 @@ import {
   CurrentOrganization,
   currentOrganizationId,
 } from "../organizations/current-organization.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../queue/queue.ts";
 import {
   ALTCHA_CHALLENGE_RATE_LIMIT,
@@ -175,12 +176,28 @@ export interface SignupSubmissionResult {
   readonly slug: string;
 }
 
+/** Post-commit Contact creation and custom-field write activity from a signup submission. */
+interface SignupContactActivity {
+  readonly contactId: ContactId;
+  readonly created: boolean;
+  readonly email: string;
+  readonly listIds: readonly ListId[];
+  readonly organizationId: OrganizationId;
+  readonly writtenFields: readonly {
+    readonly key: string;
+    readonly value: TypedContactFieldValue;
+  }[];
+}
+
 /** Validated custom field values & additional list selections passed to `SignupForms.subscribe`. */
 export interface SignupSubscribeExtras {
   readonly customFields?:
     | Readonly<Record<string, TypedContactFieldValue>>
     | undefined;
   readonly locale?: RecipientLocale | undefined;
+  readonly onContactActivity?:
+    | ((activity: SignupContactActivity) => Effect.Effect<void>)
+    | undefined;
   readonly selectedAdditionalListIds?: readonly ListId[] | undefined;
 }
 
@@ -644,6 +661,30 @@ const filterSelectedAdditionalListIds = (
   return selected;
 };
 
+const emitSignupContactActivity = (activity: SignupContactActivity) =>
+  Effect.gen(function* emitActivityForSignup() {
+    if (activity.created) {
+      yield* enqueueOutboundWebhookEvent("contact.created", {
+        contactId: activity.contactId,
+        email: activity.email,
+        listIds: activity.listIds,
+      });
+    }
+
+    for (const field of activity.writtenFields) {
+      yield* emitAutomationTrigger({
+        contactId: activity.contactId,
+        fieldKey: field.key,
+        kind: "field_changed",
+        value: field.value.value,
+      });
+    }
+  }).pipe(
+    Effect.provideService(CurrentOrganization, {
+      id: activity.organizationId,
+    })
+  );
+
 /**
  * Handles a public signup form submission: enforces the 10/minute/IP rate
  * limit, verifies the slug is published, validates the email address, checks
@@ -745,6 +786,7 @@ export const submitSignupForm = (
     );
 
     const subscribedTargets: PendingSignupSubscription[] = [];
+    let contactActivity: SignupContactActivity | null = null;
 
     const normalizedLocale =
       input.locale === undefined
@@ -783,12 +825,20 @@ export const submitSignupForm = (
       {
         customFields,
         locale: normalizedLocale,
+        onContactActivity: (activity) =>
+          Effect.sync(() => {
+            contactActivity = activity;
+          }),
         selectedAdditionalListIds,
       }
     );
 
     if (Option.isNone(result)) {
       return yield* new SignupFormNotFound();
+    }
+
+    if (contactActivity !== null) {
+      yield* emitSignupContactActivity(contactActivity);
     }
 
     for (const target of subscribedTargets) {

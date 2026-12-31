@@ -155,6 +155,7 @@ export type ListStepOutcome =
   | {
       readonly _tag: "applied";
       readonly changed: boolean;
+      readonly contactEmail?: string | undefined;
       readonly pendingConfirmation?: boolean;
     }
   | { readonly _tag: "skipped"; readonly detail: string };

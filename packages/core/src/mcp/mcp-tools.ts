@@ -406,6 +406,9 @@ const errorToolResult = (
     isError: true,
   }) satisfies McpToolCallResult;
 
+const hasExplicitArg = (obj: Schema.JsonObject, key: string) =>
+  Object.hasOwn(obj, key) && obj[key] !== undefined;
+
 const optionalString = (obj: Schema.JsonObject, key: string) => {
   const val = obj[key];
 
@@ -419,13 +422,27 @@ const optionalBoolean = (obj: Schema.JsonObject, key: string) => {
 };
 
 const optionalStringArray = (obj: Schema.JsonObject, key: string) => {
-  const val = obj[key];
-
-  if (!Array.isArray(val)) {
+  if (!hasExplicitArg(obj, key)) {
     return;
   }
 
-  return val.filter((item): item is string => Predicate.isString(item));
+  const val = obj[key];
+
+  if (!Array.isArray(val)) {
+    return null;
+  }
+
+  const out: string[] = [];
+
+  for (const item of val) {
+    if (!Predicate.isString(item)) {
+      return null;
+    }
+
+    out.push(item);
+  }
+
+  return out;
 };
 
 const extractEmailDomain = (email: string) => {
@@ -441,10 +458,14 @@ const decodeId = <A>(
 
 const parseIdList = <A>(
   schema: Schema.Codec<A, string, never, never>,
-  values: readonly string[] | undefined
+  values: readonly string[] | null | undefined
 ) => {
   if (values === undefined) {
     return;
+  }
+
+  if (values === null) {
+    return null;
   }
 
   const out: A[] = [];
@@ -1423,9 +1444,6 @@ const decodeTemplateUpdateDraft =
   Schema.decodeUnknownEffect(TemplateUpdateDraft);
 
 const decodeCampaignDraft = Schema.decodeUnknownEffect(CampaignDraft);
-
-const hasExplicitArg = (obj: Schema.JsonObject, key: string) =>
-  Object.hasOwn(obj, key) && obj[key] !== undefined;
 
 const optionalRawString = (obj: Schema.JsonObject, key: string) => {
   const val = obj[key];
@@ -2568,6 +2586,41 @@ const runDraftCampaignOrTemplate = (
     : draftCampaignResource(caller, args);
 };
 
+const parseCampaignScheduleApprovalArgs = (args: Schema.JsonObject) => {
+  const hasSendAtArg = hasExplicitArg(args, "sendAt");
+  const hasTimeZoneArg = hasExplicitArg(args, "timeZone");
+  const rawSendAt = optionalString(args, "sendAt");
+  const explicitTimeZone = optionalString(args, "timeZone");
+
+  if (hasSendAtArg && rawSendAt === undefined) {
+    return {
+      error: "sendAt must be a valid ISO-8601 UTC timestamp.",
+      ok: false,
+    } as const;
+  }
+
+  if (!hasSendAtArg && hasTimeZoneArg) {
+    return {
+      error: "timeZone requires sendAt to schedule a campaign.",
+      ok: false,
+    } as const;
+  }
+
+  if (hasTimeZoneArg && explicitTimeZone === undefined) {
+    return {
+      error:
+        "timeZone must be a valid IANA time zone (for example UTC or America/New_York).",
+      ok: false,
+    } as const;
+  }
+
+  return {
+    ok: true,
+    rawSendAt,
+    rawTimeZone: explicitTimeZone ?? "UTC",
+  } as const;
+};
+
 const runRequestCampaignStartApproval = (
   caller: AuthenticatedMcpCaller,
   args: Schema.JsonObject
@@ -2640,8 +2693,13 @@ const runRequestCampaignStartApproval = (
       );
     }
 
-    const rawSendAt = optionalString(args, "sendAt");
-    const rawTimeZone = optionalString(args, "timeZone") ?? "UTC";
+    const parsedSchedule = parseCampaignScheduleApprovalArgs(args);
+
+    if (!parsedSchedule.ok) {
+      return errorToolResult("invalid_arguments", parsedSchedule.error);
+    }
+
+    const { rawSendAt, rawTimeZone } = parsedSchedule;
     const now = yield* DateTime.now;
     let payload: McpApprovalPayload;
     let actionType: "campaign_start" | "campaign_schedule";

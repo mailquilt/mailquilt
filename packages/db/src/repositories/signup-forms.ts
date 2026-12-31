@@ -270,6 +270,11 @@ const insertMissingSubmittedContactFields = (
   fieldByKey: ReadonlyMap<string, { readonly id: string }>
 ) =>
   Effect.gen(function* saveMissingSubmittedFields() {
+    const writtenFields: {
+      readonly key: string;
+      readonly value: TypedContactFieldValue;
+    }[] = [];
+
     for (const [fieldKey, typedValue] of Object.entries(submittedFields)) {
       const definition = fieldByKey.get(fieldKey);
 
@@ -284,14 +289,21 @@ const insertMissingSubmittedContactFields = (
         typedValue
       );
 
-      yield* db
+      const [inserted] = yield* db
         .insert(contactFieldValues)
         .values(valueRow)
         .onConflictDoNothing({
           target: [contactFieldValues.contactId, contactFieldValues.fieldId],
         })
+        .returning({ fieldId: contactFieldValues.fieldId })
         .pipe(Effect.orDie);
+
+      if (inserted !== undefined) {
+        writtenFields.push({ key: fieldKey, value: typedValue });
+      }
     }
+
+    return writtenFields;
   });
 
 const buildSignupArtifactPayload = (params: {
@@ -510,6 +522,7 @@ const subscribeTargetsWithArtifact = (input: {
     );
 
     const artifactIdByListId = new Map<string, string>();
+    const insertedListIds: ListId[] = [];
     let insertedAny = false;
 
     for (const target of input.targetLists) {
@@ -537,6 +550,7 @@ const subscribeTargetsWithArtifact = (input: {
       }
 
       insertedAny = true;
+      insertedListIds.push(target.id);
 
       let artifactId = artifactIdByListId.get(target.id);
 
@@ -581,7 +595,65 @@ const subscribeTargetsWithArtifact = (input: {
       }
     }
 
-    return insertedAny;
+    return { insertedAny, insertedListIds };
+  });
+
+const recordSignupFieldsAndNotify = (input: {
+  readonly contactId: string;
+  readonly db: EffectPgDatabase;
+  readonly email: string;
+  readonly extras:
+    | {
+        readonly customFields?:
+          | Readonly<Record<string, TypedContactFieldValue>>
+          | undefined;
+        readonly onContactActivity?:
+          | ((activity: {
+              readonly contactId: ContactId;
+              readonly created: boolean;
+              readonly email: string;
+              readonly listIds: readonly ListId[];
+              readonly organizationId: OrganizationId;
+              readonly writtenFields: readonly {
+                readonly key: string;
+                readonly value: TypedContactFieldValue;
+              }[];
+            }) => Effect.Effect<void>)
+          | undefined;
+      }
+    | undefined;
+  readonly fieldByKey: ReadonlyMap<string, { readonly id: string }>;
+  readonly insertedAny: boolean;
+  readonly insertedListIds: readonly ListId[];
+  readonly isNewContact: boolean;
+  readonly organizationId: OrganizationId;
+}) =>
+  Effect.gen(function* saveFieldsAndEmitActivity() {
+    const writtenFields =
+      (input.isNewContact || input.insertedAny) &&
+      input.extras?.customFields !== undefined
+        ? yield* insertMissingSubmittedContactFields(
+            input.db,
+            input.organizationId,
+            input.contactId,
+            input.extras.customFields,
+            input.fieldByKey
+          )
+        : [];
+
+    if (
+      (input.isNewContact || writtenFields.length > 0) &&
+      input.extras?.onContactActivity !== undefined
+    ) {
+      yield* input.extras.onContactActivity({
+        contactId: ContactIdSchema.make(input.contactId),
+        created: input.isNewContact,
+        email: input.email,
+        listIds: input.insertedListIds,
+        organizationId: input.organizationId,
+        writtenFields,
+      });
+    }
   });
 
 const enqueueActiveAddressVerifier = (
@@ -888,6 +960,7 @@ export const SignupFormsLive = Layer.effect(
 
               const [contact] = yield* db
                 .select({
+                  email: contacts.email,
                   id: contacts.id,
                   locale: contacts.locale,
                   optedOutAt: contacts.optedOutAt,
@@ -994,31 +1067,31 @@ export const SignupFormsLive = Layer.effect(
                 })),
               ];
 
-              const insertedAny = yield* subscribeTargetsWithArtifact({
-                artifactPayloadByListId,
+              const { insertedAny, insertedListIds } =
+                yield* subscribeTargetsWithArtifact({
+                  artifactPayloadByListId,
+                  contactId: contact.id,
+                  db,
+                  defaultArtifactPayload: artifactPayload,
+                  onPending,
+                  onSubscribed,
+                  organizationId,
+                  random,
+                  resolvedProof,
+                  targetLists,
+                });
+
+              yield* recordSignupFieldsAndNotify({
                 contactId: contact.id,
                 db,
-                defaultArtifactPayload: artifactPayload,
-                onPending,
-                onSubscribed,
+                email: contact.email,
+                extras,
+                fieldByKey: resolved.fieldByKey,
+                insertedAny,
+                insertedListIds,
+                isNewContact,
                 organizationId,
-                random,
-                resolvedProof,
-                targetLists,
               });
-
-              if (
-                (isNewContact || insertedAny) &&
-                extras?.customFields !== undefined
-              ) {
-                yield* insertMissingSubmittedContactFields(
-                  db,
-                  organizationId,
-                  contact.id,
-                  extras.customFields,
-                  resolved.fieldByKey
-                );
-              }
 
               if (insertedAny && onVerifyAddress !== undefined) {
                 yield* enqueueActiveAddressVerifier(

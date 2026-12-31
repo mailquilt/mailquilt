@@ -1505,6 +1505,7 @@ export const makeV2StepMethods = (deps: {
               return {
                 _tag: "applied",
                 changed,
+                contactEmail: foundContact?.email,
                 pendingConfirmation,
               } satisfies ListStepOutcome;
             })
