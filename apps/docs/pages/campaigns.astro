@@ -222,14 +222,22 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
       </div>
       <figure class="report-fig">
         <div class="report-fig-frame">
-          <img
-            alt="Mailquilt campaign report for Spring Single-Origin Harvest showing verified human clicks and per-inbox delivery"
-            decoding="async"
-            height="900"
-            loading="lazy"
-            src="/images/blog/campaign-report.png"
-            width="1440"
-          />
+          <picture>
+            <source
+              height="1570"
+              media="(max-width: 40rem)"
+              srcset="/images/blog/campaign-report-mobile.png"
+              width="780"
+            />
+            <img
+              alt="Mailquilt campaign report for Spring Single-Origin Harvest showing verified human clicks and per-inbox delivery"
+              decoding="async"
+              height="900"
+              loading="lazy"
+              src="/images/blog/campaign-report.png"
+              width="1440"
+            />
+          </picture>
         </div>
         <figcaption>LIVE REPORT, SPRING SINGLE-ORIGIN HARVEST</figcaption>
       </figure>
