@@ -88,11 +88,19 @@ describe(publicLiveReportPage, () => {
         "Aggregate metrics only. No subscriber personal data is included."
       )
     );
-    assert.isTrue(html.includes("example.com"));
-    assert.isTrue(html.includes("/survey"));
+
+    const linkUrlMatch =
+      /<span class="link-url">(?<host>[^<]+)<span class="link-url-path">(?<path>[^<]+)<\/span><\/span>/u.exec(
+        html
+      );
+
+    assert.isNotNull(linkUrlMatch);
+    assert.strictEqual(linkUrlMatch?.groups?.host, "example.com");
+    assert.strictEqual(linkUrlMatch?.groups?.path, "/survey");
+    assert.strictEqual(html.match(/class="links-row"/gu)?.length, 1);
     assert.isTrue(html.includes("6 human total, 3 bot clicks filtered"));
-    assert.isFalse(html.includes("alice@example.com"));
-    assert.isFalse(html.includes("bob@example.com"));
+    assert.isFalse(html.includes("alice@"));
+    assert.isFalse(html.includes("bob@"));
     assert.isFalse(html.includes("secret"));
     assert.isFalse(html.includes("name=Alice"));
     assert.isFalse(html.includes("#section-1"));

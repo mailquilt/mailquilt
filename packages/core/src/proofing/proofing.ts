@@ -737,14 +737,11 @@ export const postPublicProofingComment = (
     }
 
     const proofing = yield* Proofing;
-    const lookup = yield* proofing.lookupPublicProofing(verified.value);
-
-    if (lookup.status !== "ok") {
-      return lookup;
-    }
 
     if (yield* isOrganizationIdBillingReadOnly(verified.value.organizationId)) {
-      return { status: "gone" as const };
+      const lookup = yield* proofing.lookupPublicProofing(verified.value);
+
+      return lookup.status === "ok" ? { status: "gone" as const } : lookup;
     }
 
     const anchor = normalizeTargetAnchor(input);
@@ -777,14 +774,11 @@ export const approvePublicProofingVersion = (
     }
 
     const proofing = yield* Proofing;
-    const lookup = yield* proofing.lookupPublicProofing(verified.value);
-
-    if (lookup.status !== "ok") {
-      return lookup;
-    }
 
     if (yield* isOrganizationIdBillingReadOnly(verified.value.organizationId)) {
-      return { status: "gone" as const };
+      const lookup = yield* proofing.lookupPublicProofing(verified.value);
+
+      return lookup.status === "ok" ? { status: "gone" as const } : lookup;
     }
 
     return yield* proofing.recordPublicClientApproval({
