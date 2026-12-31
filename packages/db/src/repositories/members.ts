@@ -10,7 +10,7 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 
 import { Database } from "../database.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
-import { members, users } from "../schema.ts";
+import { billingAccounts, members, organizations, users } from "../schema.ts";
 
 const decodeMember = Schema.decodeUnknownEffect(Member);
 
@@ -39,6 +39,21 @@ export const MembersLive = Layer.effect(
   Members,
   Effect.gen(function* membersRepository() {
     const db = yield* Database;
+
+    const billingAccountOwnerUserId = (organizationId: string) =>
+      db
+        .select({ ownerUserId: billingAccounts.ownerUserId })
+        .from(organizations)
+        .innerJoin(
+          billingAccounts,
+          eq(billingAccounts.id, organizations.billingAccountId)
+        )
+        .where(eq(organizations.id, organizationId))
+        .limit(1)
+        .pipe(
+          Effect.map(([row]) => row?.ownerUserId ?? null),
+          Effect.orDie
+        );
 
     const countOwners = (organizationId: string) =>
       db
@@ -97,6 +112,7 @@ export const MembersLive = Layer.effect(
                     email: users.email,
                     id: members.id,
                     role: members.role,
+                    userId: members.userId,
                   })
                   .from(members)
                   .innerJoin(users, eq(users.id, members.userId))
@@ -112,9 +128,14 @@ export const MembersLive = Layer.effect(
                   return yield* new MemberNotFound();
                 }
 
+                const billingOwnerId =
+                  yield* billingAccountOwnerUserId(organizationId);
+
                 if (
-                  target.role === "owner" &&
-                  (yield* countOwners(organizationId)) <= 1
+                  (billingOwnerId !== null &&
+                    target.userId === billingOwnerId) ||
+                  (target.role === "owner" &&
+                    (yield* countOwners(organizationId)) <= 1)
                 ) {
                   return yield* new LastOwnerRequired();
                 }
@@ -152,7 +173,11 @@ export const MembersLive = Layer.effect(
                 );
 
                 const [target] = yield* db
-                  .select({ id: members.id, role: members.role })
+                  .select({
+                    id: members.id,
+                    role: members.role,
+                    userId: members.userId,
+                  })
                   .from(members)
                   .where(
                     and(
@@ -166,12 +191,18 @@ export const MembersLive = Layer.effect(
                   return yield* new MemberNotFound();
                 }
 
-                if (
-                  target.role === "owner" &&
-                  role !== "owner" &&
-                  (yield* countOwners(organizationId)) <= 1
-                ) {
-                  return yield* new LastOwnerRequired();
+                if (role !== "owner") {
+                  const billingOwnerId =
+                    yield* billingAccountOwnerUserId(organizationId);
+
+                  if (
+                    (billingOwnerId !== null &&
+                      target.userId === billingOwnerId) ||
+                    (target.role === "owner" &&
+                      (yield* countOwners(organizationId)) <= 1)
+                  ) {
+                    return yield* new LastOwnerRequired();
+                  }
                 }
 
                 const previousRole = yield* decodeRole(target.role).pipe(

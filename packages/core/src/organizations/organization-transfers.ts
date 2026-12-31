@@ -116,9 +116,12 @@ export class OrganizationTransfers extends Context.Service<
     >;
     /**
      * Atomically transfers the Organization's `billing_account_id`, clears
-     * agency per-Organization send quotas, updates owner/initiator memberships,
-     * marks the transfer accepted, and writes the `organization_transfer_completed`
-     * security event in one Postgres transaction.
+     * agency per-Organization send quotas, makes the target Billing Account
+     * owner the sole Organization owner (demoting other pre-transfer owners
+     * and applying `initiatorStaysAsAdmin`), revokes all pending invitations,
+     * marks the transfer accepted, and writes the
+     * `organization_transfer_completed` security event in one Postgres
+     * transaction.
      */
     readonly accept: (input: {
       readonly ipAddress: string | null;
