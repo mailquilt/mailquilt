@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import type { OrganizationHealthRow, OrganizationId, Plan } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useId, useRef, useState } from "react";
@@ -128,19 +128,12 @@ export const SetOrgQuotaDialog = ({
     },
   });
 
-  const handleClearFields = () => {
-    setServerError(null);
-    form.setFieldValue("softQuota", "");
-    form.setFieldValue("hardQuota", "");
-    softInputRef.current?.focus();
-  };
-
   return (
     <ActionDialog
       actionLabel="Save quota"
       busy={mutation.isPending}
       busyLabel="Saving quota…"
-      description="Visible only to the billing account owner. Hard caps stop sends for one organization without affecting sibling organizations."
+      description="Hard caps stop sends for one organization without affecting sibling organizations."
       dismissLabel="Cancel"
       finalFocus={finalFocus}
       formId={formId}
@@ -160,49 +153,32 @@ export const SetOrgQuotaDialog = ({
           void form.handleSubmit();
         }}
       >
-        <div className="flex flex-col gap-4 border-y border-kumo-hairline py-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-3">
+        <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3.5 py-3">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+            <div className="flex min-w-0 items-center gap-2.5">
               <OrganizationPatch
-                className="mt-0.5 size-8 shrink-0"
+                className="size-6 shrink-0"
                 organizationId={organization.organizationId}
               />
-              <div className="min-w-0">
-                <p className="text-base font-semibold break-words text-kumo-strong">
-                  {organization.organizationName}
-                </p>
-                <p
-                  className={`mt-0.5 inline-flex items-center gap-1.5 text-sm ${STATUS_TEXT_CLASS[badge.severity]}`}
-                >
-                  <QuiltStatusBlock tone={badge.tone} />
-                  <span>{badge.label}</span>
-                </p>
-              </div>
+              <p className="min-w-0 text-base font-semibold break-words text-kumo-strong">
+                {organization.organizationName}
+              </p>
             </div>
-            <span className="shrink-0 text-xs text-kumo-subtle">
-              {poolLabel}
-            </span>
+            {badge.severity === "healthy" ? null : (
+              <p
+                className={`inline-flex items-start gap-1.5 text-sm ${STATUS_TEXT_CLASS[badge.severity]}`}
+              >
+                <QuiltStatusBlock className="mt-1" tone={badge.tone} />
+                <span>{badge.label}</span>
+              </p>
+            )}
           </div>
 
-          <dl className="grid grid-cols-2 divide-x divide-kumo-hairline border-t border-kumo-hairline pt-3">
-            <div className="pr-3">
-              <dt className="text-xs text-kumo-subtle">Sent this month</dt>
-              <dd className="mt-0.5 text-lg font-semibold text-kumo-strong tabular-nums">
-                {formatCount(organization.monthlySentCount)}
-              </dd>
-            </div>
-            <div className="pl-3">
-              <dt className="text-xs text-kumo-subtle">
-                Shared pool remaining
-              </dt>
-              <dd className="mt-0.5 text-lg font-semibold text-kumo-strong tabular-nums">
-                {formatCount(poolRemaining)}{" "}
-                <span className="text-xs font-normal text-kumo-subtle">
-                  of {formatCount(combinedAllowance)}
-                </span>
-              </dd>
-            </div>
-          </dl>
+          <p className="text-xs text-kumo-subtle tabular-nums">
+            {formatCount(organization.monthlySentCount)} sent this month (
+            {formatCount(poolRemaining)} of {formatCount(combinedAllowance)}{" "}
+            left in {poolLabel})
+          </p>
         </div>
 
         <form.Field name="softQuota">
@@ -227,7 +203,7 @@ export const SetOrgQuotaDialog = ({
             <FormField
               autoComplete="off"
               className="w-full"
-              description={`Stops new campaign and transactional sends for ${organization.organizationName} once reached.`}
+              description="Stops campaign and transactional sends for this organization once reached. Leave blank to draw from the shared pool."
               disabled={mutation.isPending}
               field={field}
               inputMode="numeric"
@@ -237,23 +213,6 @@ export const SetOrgQuotaDialog = ({
             />
           )}
         </form.Field>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-kumo-hairline pt-4 max-sm:flex-col max-sm:items-stretch">
-          <p className="min-w-0 flex-1 text-xs text-pretty text-kumo-subtle">
-            Clear both fields and click Save quota to remove per-organization
-            limits and draw from the shared pool.
-          </p>
-          <Button
-            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
-            disabled={mutation.isPending}
-            onClick={handleClearFields}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Clear fields
-          </Button>
-        </div>
 
         {serverError === null ? null : (
           <Banner

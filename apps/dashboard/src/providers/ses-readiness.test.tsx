@@ -132,6 +132,44 @@ describe("SES health, bounce preflight, and readiness helpers", () => {
       { degraded: true, rowLabel: "Account shutdown", severity: "danger" },
       { degraded: true, rowLabel: "Sending disabled", severity: "danger" },
     ]);
+
+    const disabledTenantWithPeriod = decodeSes(
+      makeSesConnection({
+        name: "SES Tenant Period",
+        ses: {
+          enforcementStatus: "HEALTHY",
+          sendingEnabled: true,
+          tenantName: "client-gamma",
+          tenantStatus: "DISABLED",
+          tenantStatusCause: "Bounce rate exceeded limit.",
+          tenantStatusOrigin: "AWS_SES",
+        },
+      })
+    );
+
+    const disabledTenantNoPeriod = decodeSes(
+      makeSesConnection({
+        name: "SES Tenant Bare",
+        ses: {
+          enforcementStatus: "HEALTHY",
+          sendingEnabled: true,
+          tenantName: "client-delta",
+          tenantStatus: "DISABLED",
+          tenantStatusCause: "Complaint threshold exceeded",
+          tenantStatusOrigin: "AWS_SES",
+        },
+      })
+    );
+
+    expect({
+      noPeriod: sesHealthSummary(disabledTenantNoPeriod)?.description,
+      withPeriod: sesHealthSummary(disabledTenantWithPeriod)?.description,
+    }).toStrictEqual({
+      noPeriod:
+        "AWS SES disabled sending for this tenant (client-delta) in eu-west-1. Reason: Complaint threshold exceeded. Active campaigns using this connection are paused automatically until the tenant is reinstated in AWS SES.",
+      withPeriod:
+        "AWS SES disabled sending for this tenant (client-gamma) in eu-west-1. Reason: Bounce rate exceeded limit. Active campaigns using this connection are paused automatically until the tenant is reinstated in AWS SES.",
+    });
   });
 
   it("evaluates all 4 SES production-access readiness checks and formats the 5-part AWS brief", () => {
@@ -303,6 +341,78 @@ describe("SES health alerts and bounce-loop preflight UI", () => {
     expect(document.body.textContent).toContain("Account shutdown");
   });
 
+  it("consolidates 2 or more degraded SES connections into one alert banner with AWS console region links", async () => {
+    const shutdownConn = makeSesConnection({
+      id: "pcn_01h455vb4pex5vsknk084sn02s",
+      name: "SES Production",
+      ses: {
+        enforcementStatus: "SHUTDOWN",
+        productionAccessEnabled: true,
+        region: "us-east-1",
+        sendingEnabled: false,
+      },
+    });
+
+    const disabledTenantConn = makeSesConnection({
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      id: "pcn_01h455vb4pex5vsknk084sn02t",
+      name: "SES Client Beta",
+      ses: {
+        enforcementStatus: "HEALTHY",
+        productionAccessEnabled: true,
+        region: "eu-west-1",
+        sendingEnabled: true,
+        tenantName: "client-beta",
+        tenantStatus: "DISABLED",
+        tenantStatusCause: "Bounce rate exceeded limit.",
+        tenantStatusOrigin: "AWS_SES",
+      },
+    });
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(CONNECTIONS_API, () =>
+        HttpResponse.json([shutdownConn, disabledTenantConn])
+      )
+    );
+
+    renderWithOrganizations(
+      <ProvidersPage
+        organization={organization}
+        testEmailTo="ada@example.com"
+      />
+    );
+
+    const alerts = await screen.findAllByRole("alert");
+    const [alert] = alerts;
+    const text = alert?.textContent ?? "";
+
+    expect({
+      alertCount: alerts.length,
+      hasBeta: text.includes("SES Client Beta"),
+      hasCause: text.includes("Bounce rate exceeded limit."),
+      hasDoublePeriod: text.includes(".."),
+      hasEuWestLink:
+        screen.queryByRole("link", { name: /AWS console \(eu-west-1\)/u }) !==
+        null,
+      hasHeading: text.includes("2 Amazon SES connections need attention"),
+      hasProduction: text.includes("SES Production"),
+      hasUsEastLink:
+        screen.queryByRole("link", { name: /AWS console \(us-east-1\)/u }) !==
+        null,
+    }).toStrictEqual({
+      alertCount: 1,
+      hasBeta: true,
+      hasCause: true,
+      hasDoublePeriod: false,
+      hasEuWestLink: true,
+      hasHeading: true,
+      hasProduction: true,
+      hasUsEastLink: true,
+    });
+  });
+
   it("runs the guided bounce-loop preflight and renders readiness audit on BouncesPage", async () => {
     const sesConn = makeSesConnection({
       name: "SES Sandbox",
@@ -365,6 +475,7 @@ describe("SES health alerts and bounce-loop preflight UI", () => {
     expect(document.body.textContent).toContain(
       "Production-access readiness audit"
     );
+    expect(document.body.textContent).toContain("Pricing note:");
     expect(document.body.textContent).toContain("$0.16/1k");
 
     fireEvent.click(
@@ -597,11 +708,7 @@ describe("SES health alerts and bounce-loop preflight UI", () => {
 
     await screen.findByText(/Bounce-loop preflight verified on/u);
 
-    expect(
-      screen.queryByText(
-        "Watch AWS’s $0.16/1k Essentials pricing default and 96-hour review window"
-      )
-    ).toBeNull();
+    expect(screen.queryByText("Pricing note:")).toBeNull();
     expect(
       screen.getByText("Preview 5-part AWS brief (for another region)")
     ).toBeDefined();

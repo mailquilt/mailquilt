@@ -168,56 +168,139 @@ export const SesHealthAlertBanner = ({
     return null;
   }
 
-  return (
-    <div className="flex flex-col gap-3">
-      {summaries.map(({ connection, summary }) => {
-        const isDanger = summary.severity === "danger";
+  if (summaries.length === 1) {
+    const [only] = summaries;
 
-        const containerClasses = isDanger
-          ? "border-(--mq-danger-border) bg-(--mq-danger-bg) text-(--mq-danger-text)"
-          : "border-(--mq-warning-border) bg-(--mq-warning-bg) text-(--mq-warning-text)";
+    if (only === undefined) {
+      return null;
+    }
 
-        const Icon = isDanger ? WarningCircleIcon : WarningIcon;
+    const { connection, summary } = only;
+    const isDanger = summary.severity === "danger";
 
-        return (
-          <section
-            aria-label={summary.title}
-            className={`rounded-xl border p-4 sm:px-5 sm:py-4 ${containerClasses}`}
-            key={connection.id}
-            role="alert"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 max-sm:flex-col max-sm:items-stretch">
-              <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <h2 className="text-base font-semibold">{summary.title}</h2>
-                  <p className="text-sm leading-5 text-pretty">
-                    {summary.description}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-                <LinkButton
-                  className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
-                  href={sesAccountConsoleUrl(connection.ses.region)}
-                  rel="noopener noreferrer"
-                  size="base"
-                  target="_blank"
-                  variant="secondary"
-                >
-                  Open AWS console
-                  <ArrowSquareOutIcon
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0"
-                  />
-                  <span className="sr-only"> (opens in a new tab)</span>
-                </LinkButton>
-              </div>
+    const containerClasses = isDanger
+      ? "border-(--mq-danger-border) bg-(--mq-danger-bg) text-(--mq-danger-text)"
+      : "border-(--mq-warning-border) bg-(--mq-warning-bg) text-(--mq-warning-text)";
+
+    const Icon = isDanger ? WarningCircleIcon : WarningIcon;
+
+    return (
+      <section
+        aria-label={summary.title}
+        className={`rounded-xl border p-4 sm:px-5 sm:py-4 ${containerClasses}`}
+        role="alert"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 max-sm:flex-col max-sm:items-stretch">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2 className="text-base font-semibold">{summary.title}</h2>
+              <p className="text-sm leading-5 text-pretty">
+                {summary.description}
+              </p>
             </div>
-          </section>
-        );
-      })}
-    </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+            <LinkButton
+              className="min-h-9 max-sm:min-h-11 max-sm:w-full max-sm:justify-center"
+              href={sesAccountConsoleUrl(connection.ses.region)}
+              rel="noopener noreferrer"
+              size="base"
+              target="_blank"
+              variant="secondary"
+            >
+              Open AWS console
+              <ArrowSquareOutIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </LinkButton>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const hasDanger = summaries.some(
+    ({ summary }) => summary.severity === "danger"
+  );
+
+  const hasWarn = summaries.some(({ summary }) => summary.severity === "warn");
+
+  const containerClasses = hasDanger
+    ? "border-(--mq-danger-border) bg-(--mq-danger-bg) text-(--mq-danger-text)"
+    : "border-(--mq-warning-border) bg-(--mq-warning-bg) text-(--mq-warning-text)";
+
+  const dividerClasses = hasDanger
+    ? "divide-(--mq-danger-border) border-(--mq-danger-border)"
+    : "divide-(--mq-warning-border) border-(--mq-warning-border)";
+
+  const Icon = hasDanger ? WarningCircleIcon : WarningIcon;
+  const heading = `${summaries.length} Amazon SES connections need attention`;
+
+  let overview =
+    "Active campaigns on disabled or shut down connections pause automatically until sending is restored in AWS SES.";
+
+  if (!hasDanger) {
+    overview =
+      "Review recent campaigns, verify bounce routing, and resolve the cause before AWS suspends sending.";
+  } else if (hasWarn) {
+    overview =
+      "Resolve the enforcement and tenant notices below in AWS SES. Disabled or shut down connections pause active campaigns automatically.";
+  }
+
+  return (
+    <section
+      aria-label={heading}
+      className={`rounded-xl border p-4 sm:px-5 sm:py-4 ${containerClasses}`}
+      role="alert"
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="text-base font-semibold">{heading}</h2>
+          <p className="text-sm leading-5 text-pretty">{overview}</p>
+        </div>
+      </div>
+      <ul className={`mt-3 divide-y border-t ${dividerClasses}`}>
+        {summaries.map(({ connection, summary }) => (
+          <li
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 last:pb-0 max-sm:flex-col max-sm:items-stretch"
+            key={connection.id}
+          >
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <QuiltStatusBlock tone={summary.severity} />
+                <span className="text-sm font-semibold">{connection.name}</span>
+                <span className="text-xs font-medium">{summary.rowLabel}</span>
+              </div>
+              <p className="text-sm leading-5 text-pretty">
+                {summary.description}
+              </p>
+            </div>
+            <LinkButton
+              className="min-h-9 shrink-0 max-sm:min-h-11 max-sm:w-full max-sm:justify-center"
+              href={sesAccountConsoleUrl(connection.ses.region)}
+              rel="noopener noreferrer"
+              size="base"
+              target="_blank"
+              variant="secondary"
+            >
+              AWS console ({connection.ses.region})
+              <ArrowSquareOutIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span className="sr-only">
+                {" "}
+                for {connection.name} (opens in a new tab)
+              </span>
+            </LinkButton>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 };
 
@@ -604,103 +687,108 @@ export const SesProductionReadinessCard = ({
           </span>
         ) : null}
       </LayerCard.Secondary>
-      <LayerCard.Primary className="flex flex-col gap-5">
-        <ul className="divide-y divide-kumo-hairline">
-          {checks.map((item) => (
-            <li
-              className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0"
-              key={item.id}
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                <span className="flex h-lh items-center">
-                  <QuiltStatusBlock
-                    pulse={item.status === "loading"}
-                    tone={READINESS_STATUS_TONE[item.status]}
-                  />
-                </span>
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-sm font-medium text-kumo-strong">
-                    {item.label}
-                  </p>
-                  <p className="text-sm text-pretty text-kumo-subtle">
-                    {item.detail}
-                  </p>
+      <LayerCard.Primary className="gap-0 p-0">
+        <div className="flex flex-col gap-5 p-4">
+          <ul className="divide-y divide-kumo-hairline">
+            {checks.map((item) => (
+              <li
+                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0"
+                key={item.id}
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                  <span className="flex h-lh items-center">
+                    <QuiltStatusBlock
+                      pulse={item.status === "loading"}
+                      tone={READINESS_STATUS_TONE[item.status]}
+                    />
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-sm font-medium text-kumo-strong">
+                      {item.label}
+                    </p>
+                    <p className="text-sm text-pretty text-kumo-subtle">
+                      {item.detail}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              {(() => {
-                if (item.id === "domain" && item.status === "error") {
-                  return (
-                    <BusyButton
-                      busy={domains.isFetching}
-                      busyLabel="Trying again…"
-                      className="h-8 shrink-0 max-sm:h-10 max-sm:text-base"
-                      onClick={() => {
-                        void domains.refetch();
-                      }}
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                    >
-                      Try again
-                    </BusyButton>
-                  );
-                }
+                {(() => {
+                  if (item.id === "domain" && item.status === "error") {
+                    return (
+                      <BusyButton
+                        busy={domains.isFetching}
+                        busyLabel="Trying again…"
+                        className="h-8 shrink-0 max-sm:h-10 max-sm:text-base"
+                        onClick={() => {
+                          void domains.refetch();
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="secondary"
+                      >
+                        Try again
+                      </BusyButton>
+                    );
+                  }
 
-                if (item.action !== undefined) {
-                  return <ReadinessActionLink action={item.action} />;
-                }
+                  if (item.action !== undefined) {
+                    return <ReadinessActionLink action={item.action} />;
+                  }
 
-                return null;
-              })()}
-            </li>
-          ))}
-        </ul>
+                  return null;
+                })()}
+              </li>
+            ))}
+          </ul>
 
-        {isProduction ? (
-          <details className="border-t border-kumo-hairline pt-4">
-            <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
-              Preview 5-part AWS brief (for another region)
-            </summary>
-            <div className="mt-3 flex min-w-0 flex-col gap-3">
-              <p className="text-sm text-pretty text-kumo-subtle">
-                Production access is already active in {connection.ses.region}.
-                If you request access in another AWS region, switch AWS’s
-                $0.16/1k Essentials default to À-la-carte ($0.10/1k) if you do
-                not need VDM, and allow up to 96 hours for review.
-              </p>
-              {briefActions}
-              <pre className="max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
-                {template}
-              </pre>
-            </div>
-          </details>
-        ) : (
-          <>
-            <div className="rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-3 text-sm leading-5 text-(--mq-warning-text)">
-              <p className="font-medium">
-                Watch AWS’s $0.16/1k Essentials pricing default and 96-hour
-                review window
-              </p>
-              <p className="mt-1 text-pretty">
-                AWS defaults new SES production requests to SES Essentials
-                ($0.16 per 1,000 emails). Choose À-la-carte ($0.10 per 1,000
-                emails) if you do not need AWS Virtual Deliverability Manager,
-                and plan for up to 96 hours for AWS Trust &amp; Safety to
-                approve your request.
-              </p>
-            </div>
-
-            {briefActions}
-
-            <details>
-              <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
-                Preview 5-part AWS brief
+          {isProduction ? (
+            <details className="border-t border-kumo-hairline pt-4">
+              <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+                Preview 5-part AWS brief (for another region)
               </summary>
-              <pre className="mt-3 max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
-                {template}
-              </pre>
+              <div className="mt-3 flex min-w-0 flex-col gap-3">
+                <p className="text-sm text-pretty text-kumo-subtle">
+                  Production access is already active in {connection.ses.region}
+                  . If you request access in another AWS region, switch AWS’s
+                  $0.16/1k Essentials default to À-la-carte ($0.10/1k) if you do
+                  not need VDM, and allow up to 96 hours for review.
+                </p>
+                {briefActions}
+                <pre className="max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+                  {template}
+                </pre>
+              </div>
             </details>
-          </>
+          ) : (
+            <>
+              {briefActions}
+
+              <details>
+                <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+                  Preview 5-part AWS brief
+                </summary>
+                <pre className="mt-3 max-w-full min-w-0 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+                  {template}
+                </pre>
+              </details>
+            </>
+          )}
+        </div>
+        {isProduction ? null : (
+          <div className="flex items-start gap-2.5 border-t border-kumo-hairline bg-kumo-elevated px-4.5 py-3 text-sm leading-5 text-kumo-subtle">
+            <WarningIcon
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-(--mq-warning-text)"
+            />
+            <p className="min-w-0 text-pretty">
+              <strong className="font-medium text-kumo-strong">
+                Pricing note:
+              </strong>{" "}
+              AWS defaults new SES production requests to SES Essentials
+              ($0.16/1k emails). Choose À-la-carte ($0.10/1k emails) if you do
+              not need AWS Virtual Deliverability Manager, and plan for up to 96
+              hours for AWS Trust &amp; Safety to approve your request.
+            </p>
+          </div>
         )}
       </LayerCard.Primary>
     </LayerCard>

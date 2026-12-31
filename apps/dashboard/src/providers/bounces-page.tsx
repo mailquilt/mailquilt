@@ -39,7 +39,12 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
-import { SquareChip, StepBlock, StepSeam } from "../brand/quilt-block.tsx";
+import {
+  QuiltStatusBlock,
+  SquareChip,
+  StepBlock,
+  StepSeam,
+} from "../brand/quilt-block.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
   ArrowSquareOutIcon,
@@ -659,10 +664,15 @@ const Steps = ({
           <h2 className="sr-only" id="bounces-sns-confirmed">
             SNS subscription confirmed
           </h2>
-          <DoneLine>
-            SNS bounce and complaint routing confirmed on{" "}
-            {formatDay(snsConfirmedAt)}
-          </DoneLine>
+          <p className="flex items-start gap-2.5 text-sm font-medium text-kumo-strong">
+            <span className="flex h-lh shrink-0 items-center">
+              <QuiltStatusBlock tone="ok" />
+            </span>
+            <span className="min-w-0">
+              SNS bounce and complaint routing confirmed on{" "}
+              {formatDay(snsConfirmedAt)}
+            </span>
+          </p>
           <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
             {hasConfigurationSet ? (
               <>

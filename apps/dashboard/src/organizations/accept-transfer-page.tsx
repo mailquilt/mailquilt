@@ -30,7 +30,6 @@ import { AuthHeading, AuthLayout } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SlotArt } from "../layout/empty-state.tsx";
 import { PageLoadFailed, PageLoading } from "../layout/page-states.tsx";
-import { Redirect } from "../layout/redirect.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { OrganizationPatch } from "./organization-patch.tsx";
 import {
@@ -244,13 +243,14 @@ const TransferExpiredView = ({
 };
 
 const MissingTransferTokenView = ({
-  signedIn,
+  sessionData,
 }: {
-  readonly signedIn: boolean;
+  readonly sessionData:
+    | { readonly user: { readonly email: string } }
+    | null
+    | undefined;
 }) => {
-  if (signedIn) {
-    return <Redirect replace to="/" />;
-  }
+  const signedInEmail = sessionData?.user.email;
 
   return (
     <AuthLayout>
@@ -261,6 +261,14 @@ const MissingTransferTokenView = ({
         <AuthHeading description="This transfer link is missing its token. Ask the current organization owner to send a new transfer request.">
           Transfer link not found
         </AuthHeading>
+        {signedInEmail === undefined ? null : (
+          <p className="mb-4 text-sm text-kumo-subtle">
+            Signed in as{" "}
+            <span className="font-medium wrap-anywhere text-kumo-strong">
+              {signedInEmail}
+            </span>
+          </p>
+        )}
         <LinkButton
           className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           href="/"
@@ -568,7 +576,7 @@ export const AcceptTransferPage = ({
   }
 
   if (!effectiveToken) {
-    return <MissingTransferTokenView signedIn={isSignedIn} />;
+    return <MissingTransferTokenView sessionData={session.data} />;
   }
 
   if (!isSignedIn || session.data === null) {

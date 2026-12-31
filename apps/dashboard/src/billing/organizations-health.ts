@@ -332,11 +332,11 @@ interface DnsStatusCell {
   readonly urgent: boolean;
 }
 
-/** Formats the DNS status indicator for the DNS & provider column. */
+/** Formats the DNS status indicator for the Health & DNS column. */
 export const formatDnsStatusCell = (dns: OrganizationHealthDnsSummary) => {
   if (dns.status === "unconfigured") {
     return {
-      label: "No domains",
+      label: "No domains yet",
       tone: "slot",
       urgent: false,
     } satisfies DnsStatusCell;
@@ -365,7 +365,7 @@ export const formatDnsStatusCell = (dns: OrganizationHealthDnsSummary) => {
   } satisfies DnsStatusCell;
 };
 
-/** Formats the provider / SES tenant sub-row in the DNS & provider column. */
+/** Formats the provider / SES tenant sub-row in the Health & DNS column. */
 export const formatProviderStatusCell = (
   provider: OrganizationHealthProviderSummary
 ) => {
@@ -397,7 +397,11 @@ export const formatProviderStatusCell = (
     };
   }
 
-  return { chip: false, label: "No provider", tone: "default" as const };
+  return {
+    chip: false,
+    label: "No provider connected",
+    tone: "default" as const,
+  };
 };
 
 /** Computes progress bar and caption copy for an Organization's monthly quota cell. */
