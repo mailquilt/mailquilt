@@ -302,9 +302,11 @@ const InviteSignUpSection = ({
 };
 
 const MissingInvitationToken = ({
+  hosted,
   loadingSession,
   signedIn,
 }: {
+  readonly hosted: boolean;
   readonly loadingSession: boolean;
   readonly signedIn: boolean;
 }) => {
@@ -317,7 +319,7 @@ const MissingInvitationToken = ({
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout hosted={hosted}>
       <AuthHeading description="This invitation link is missing its token. Ask an organization owner to send a new invitation.">
         Invitation not found
       </AuthHeading>
@@ -332,8 +334,8 @@ const MissingInvitationToken = ({
   );
 };
 
-const InvitationExpired = () => (
-  <AuthLayout>
+const InvitationExpired = ({ hosted }: { readonly hosted: boolean }) => (
+  <AuthLayout hosted={hosted}>
     <AuthHeading description="This invitation link has expired, was already accepted, or has been revoked. Ask an organization owner for a new one.">
       Invitation expired
     </AuthHeading>
@@ -513,9 +515,12 @@ export const AcceptInvitationPage = ({
     },
   });
 
+  const isHosted = instanceStatus.data?.hosted === true;
+
   if (!effectiveToken) {
     return (
       <MissingInvitationToken
+        hosted={isHosted}
         loadingSession={session.isLoadingFirstTime}
         signedIn={session.data !== null}
       />
@@ -544,7 +549,7 @@ export const AcceptInvitationPage = ({
 
   if (failedWithoutRealData(preview) || preview.data === undefined) {
     if (isApiErrorTag(preview.error, "InvitationNotFound")) {
-      return <InvitationExpired />;
+      return <InvitationExpired hosted={isHosted} />;
     }
 
     return (
@@ -668,7 +673,7 @@ export const AcceptInvitationPage = ({
   );
 
   return (
-    <AuthLayout>
+    <AuthLayout hosted={isHosted}>
       <AuthHeading description={headingDescription}>
         Join {invitation.organizationName}
       </AuthHeading>

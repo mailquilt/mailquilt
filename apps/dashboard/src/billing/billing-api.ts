@@ -1,5 +1,7 @@
 import type {
   BillingAccountOrganizationsHealth,
+  BillingFeedbackContext,
+  BillingFeedbackReason,
   BillingInterval,
   OrganizationBilling,
   OrganizationId,
@@ -243,6 +245,22 @@ export const useBillingOrganizationsHealth = (
         : billingOrganizationsHealthQueryKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus,
     staleTime: options?.staleTime,
+  });
+
+/** Submits voluntary hosted trial-expiry or pre-cancellation feedback. */
+export const useSubmitBillingFeedback = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: (payload: {
+      readonly context: BillingFeedbackContext;
+      readonly note?: string | null;
+      readonly reasonCode: BillingFeedbackReason;
+    }) =>
+      callApi((client) =>
+        client.billing.submitFeedback({
+          params: { organizationId },
+          payload,
+        })
+      ),
   });
 
 /** Updates an Organization's optional monthly soft alert threshold and hard send cap. */

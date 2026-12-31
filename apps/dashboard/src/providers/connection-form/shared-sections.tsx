@@ -6,7 +6,6 @@ import { useEffect, useId, useRef } from "react";
 import { isApiErrorTag } from "../../api-errors.ts";
 import { LabeledSelect } from "../../audience/labeled-select.tsx";
 import { RecentSignInErrorBanner } from "../../auth/recent-sign-in-notice.tsx";
-import { SquareChip } from "../../brand/quilt-block.tsx";
 import { useFieldError } from "../../forms/field-error.tsx";
 import { CardRadioGroup, Radio } from "../../layout/radio.tsx";
 import { SettingsSection } from "../../layout/settings-section.tsx";
@@ -256,7 +255,7 @@ export const FailureBanner = ({
   return isApiErrorTag(error, "RecentSignInRequired") ? (
     <RecentSignInErrorBanner message={message} />
   ) : (
-    <Banner role="alert" title={message} variant="error" />
+    <Banner className="w-full" role="alert" title={message} variant="error" />
   );
 };
 
@@ -324,16 +323,18 @@ export const ProviderPickerControl = ({
               description={option.description}
               key={option.value}
               label={
-                option.recommended ? (
+                option.quietCue === null ? (
+                  <span className="font-medium text-kumo-strong">
+                    {option.label}
+                  </span>
+                ) : (
                   <span className="flex w-full flex-wrap items-center justify-between gap-2">
                     <span className="font-medium text-kumo-strong">
                       {option.label}
                     </span>
-                    <SquareChip>Recommended</SquareChip>
-                  </span>
-                ) : (
-                  <span className="font-medium text-kumo-strong">
-                    {option.label}
+                    <span className="text-xs font-medium text-kumo-subtle">
+                      {option.quietCue}
+                    </span>
                   </span>
                 )
               }

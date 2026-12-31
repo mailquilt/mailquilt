@@ -800,4 +800,143 @@ describe(GlobalBillingBanner, () => {
       screen.getByRole("link", { name: "Update payment" }).getAttribute("href")
     ).toBe("/billing");
   });
+
+  it("lets owners submit trial-expired feedback and preserves selection on error", async () => {
+    const received: unknown[] = [];
+    let failNext = true;
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            deleteAfter: "2027-01-20T00:00:00.000Z",
+            firstSendAt: null,
+            hasProviderSubscription: false,
+            readOnlySince: "2026-12-21T00:00:00.000Z",
+            status: "read_only",
+            trialEndsAt: "2026-12-21T00:00:00.000Z",
+            trialExtendedAt: null,
+          })
+        )
+      ),
+      http.post(`${BILLING_URL}/feedback`, async ({ request }) => {
+        received.push(await request.json());
+
+        if (failNext) {
+          failNext = false;
+
+          return HttpResponse.json(
+            { _tag: "RateLimited", retryAfterSeconds: 60 },
+            { status: 429 }
+          );
+        }
+
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    renderBannerAt("/campaigns");
+
+    const trigger = await screen.findByRole("button", {
+      name: "share why you didn’t upgrade",
+    });
+
+    fireEvent.click(trigger);
+
+    await expect(
+      screen.findByRole("heading", { name: "What held you back?" })
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Pricing didn’t fit my send volume" })
+    );
+    fireEvent.change(screen.getByLabelText("Anything specific? (optional)"), {
+      target: { value: "Too steep for monthly newsletter" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+
+    await expect(
+      screen.findByText(/Your selection is still here/u)
+    ).resolves.toBeDefined();
+    expect(
+      screen
+        .getByRole("radio", { name: "Pricing didn’t fit my send volume" })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+
+    await expect(
+      screen.findByText("Thanks for the feedback")
+    ).resolves.toBeDefined();
+    expect(received).toStrictEqual([
+      {
+        context: "trial_expired",
+        note: "Too steep for monthly newsletter",
+        reasonCode: "pricing",
+      },
+      {
+        context: "trial_expired",
+        note: "Too steep for monthly newsletter",
+        reasonCode: "pricing",
+      },
+    ]);
+  });
+
+  it("shows trial-expired feedback trigger when ineligible for owners and hides it for non-owners", async () => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            deleteAfter: "2027-01-20T00:00:00.000Z",
+            firstSendAt: "2026-12-10T00:00:00.000Z",
+            hasProviderSubscription: false,
+            readOnlySince: "2026-12-21T00:00:00.000Z",
+            status: "read_only",
+            trialEndsAt: "2026-12-21T00:00:00.000Z",
+            trialExtendedAt: "2026-12-14T00:00:00.000Z",
+          })
+        )
+      )
+    );
+
+    renderBannerAt("/campaigns");
+    await expect(
+      screen.findByRole("button", { name: "share why you didn’t upgrade" })
+    ).resolves.toBeDefined();
+
+    cleanup();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            deleteAfter: "2027-01-20T00:00:00.000Z",
+            firstSendAt: "2026-12-10T00:00:00.000Z",
+            hasProviderSubscription: false,
+            isBillingAccountOwner: false,
+            ownerUserId: null,
+            readOnlySince: "2026-12-21T00:00:00.000Z",
+            status: "read_only",
+            trialEndsAt: "2026-12-21T00:00:00.000Z",
+            trialExtendedAt: "2026-12-14T00:00:00.000Z",
+          })
+        )
+      )
+    );
+
+    renderBannerAt("/campaigns");
+    await expect(
+      screen.findByText(/Ask the billing account owner to choose a plan/u)
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "share why you didn’t upgrade" })
+    ).toBeNull();
+  });
 });

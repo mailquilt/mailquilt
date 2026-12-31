@@ -1,0 +1,30 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "be90e830-8e77-428d-991b-e2bba9f86656",
+  "prevIds": ["eeb16c00-2cc6-4864-9980-fa641515e3d9"],
+  "footprints": [
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billing_accounts",
+        "acquisition_attribution"
+      ],
+      "writes": [
+        "s|col|public.billing_accounts.acquisition_attribution",
+        "n|col|public.billing_accounts.acquisition_attribution",
+        "e|col|public.billing_accounts.acquisition_attribution"
+      ],
+      "reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"billing_accounts\",\"acquisition_attribution\"]"
+    }
+  ]
+}

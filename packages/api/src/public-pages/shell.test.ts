@@ -163,8 +163,9 @@ describe("public pages", () => {
 
       const privacyB = await privacyBRes.text();
 
-      assert.notInclude(privacyA, "PostHog US Cloud");
-      assert.include(privacyB, "PostHog US Cloud");
+      assert.notInclude(privacyA, "PostHog");
+      assert.include(privacyB, "PostHog");
+      assert.include(privacyB, "POSTHOG_HOST");
 
       const etag = abuseA1Res.headers.get("etag");
 

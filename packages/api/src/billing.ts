@@ -1,6 +1,7 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
+  BILLING_FEEDBACK_RATE_LIMIT,
   createBillingCheckout,
   createBillingPortal,
   extendOrganizationTrial,
@@ -8,10 +9,13 @@ import {
   getOrganizationBilling,
   requestHighVolumeVerification,
   setOrganizationSendQuota,
+  submitBillingFeedback,
   updateBillingPlan,
 } from "@repo/core";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -68,6 +72,20 @@ export const BillingHandlers = HttpApiBuilder.group(
       )
       .handle("setOrganizationQuota", ({ params, payload }) =>
         setOrganizationSendQuota(params.targetOrganizationId, payload).pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("submitFeedback", ({ params, payload }) =>
+        submitBillingFeedback(payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: BILLING_FEEDBACK_RATE_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )

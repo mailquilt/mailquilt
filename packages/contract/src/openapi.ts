@@ -282,6 +282,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "billing.organizationsHealth",
   "billing.requestHighVolumeVerification",
   "billing.setOrganizationQuota",
+  "billing.submitFeedback",
   "billing.updatePlan",
   "campaigns.testSend",
   "contactImports.liveLists",
@@ -568,6 +569,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets or clears an Organization's optional monthly soft alert threshold and hard send cap within the caller's hosted Billing Account (Billing Account owner only).",
       summary: "Set Organization monthly send quota",
+    },
+  ],
+  [
+    "billing.submitFeedback",
+    {
+      description:
+        "Records voluntary trial-expiry or pre-cancellation feedback from a hosted Billing Account owner (allowed while read-only after trial expiry).",
+      summary: "Submit billing feedback",
     },
   ],
   [

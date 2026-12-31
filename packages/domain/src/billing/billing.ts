@@ -1,5 +1,7 @@
 import { DateTime, Duration, Schema } from "effect";
 
+import { noNulCharacters } from "../shared/no-nul-characters.ts";
+
 /** Non-negative integer count used across billing usage and limits. */
 export const NonNegativeInt = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0)
@@ -381,6 +383,43 @@ export const UpdateBillingPlanInput = Schema.Struct({
 export const SetBillingAccountBetaInput = Schema.Struct({
   betaMonthlyLimit: Schema.NullOr(BetaMonthlyLimit),
   enabled: Schema.Boolean,
+});
+
+/** Context where a hosted owner submitted voluntary billing feedback. */
+export const BillingFeedbackContextSchema = Schema.Literals([
+  "trial_expired",
+  "pre_cancel",
+]);
+
+export type BillingFeedbackContext = typeof BillingFeedbackContextSchema.Type;
+
+/** Structured reason selected when submitting hosted billing feedback. */
+export const BillingFeedbackReasonSchema = Schema.Literals([
+  "provider_dns_friction",
+  "pricing",
+  "missing_feature",
+  "just_evaluating",
+  "switched_tool",
+  "volume_paused",
+]);
+
+export type BillingFeedbackReason = typeof BillingFeedbackReasonSchema.Type;
+
+const MAX_BILLING_FEEDBACK_NOTE_LENGTH = 500;
+
+/** Optional trimmed feedback note attached to hosted billing feedback. */
+export const BillingFeedbackNoteSchema = Schema.Trim.check(
+  Schema.isMaxLength(MAX_BILLING_FEEDBACK_NOTE_LENGTH, {
+    message: `Keep feedback notes to ${MAX_BILLING_FEEDBACK_NOTE_LENGTH} characters or fewer.`,
+  }),
+  noNulCharacters
+);
+
+/** Request payload for submitting voluntary hosted trial-expiry or pre-cancel feedback. */
+export const SubmitBillingFeedbackPayload = Schema.Struct({
+  context: BillingFeedbackContextSchema,
+  note: Schema.optionalKey(Schema.NullOr(BillingFeedbackNoteSchema)),
+  reasonCode: BillingFeedbackReasonSchema,
 });
 
 /** Request payload for an instance admin toggling `high_volume_verified_at` (>10M/mo gate). */

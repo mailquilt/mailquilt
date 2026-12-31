@@ -1048,4 +1048,117 @@ describe("telemetry", () => {
         assert.isTrue(Exit.isFailure(badHostExit));
       })
   );
+
+  it.effect(
+    "drops hosted-only attribution and feedback events when hosted is false and omits undefined optional properties when hosted is true",
+    () =>
+      Effect.gen(function* checkHostedOnlyEventGuards() {
+        const selfHostedRequests: DecodedBatchPayload[] = [];
+        const hostedRequests: DecodedBatchPayload[] = [];
+
+        const makeLayer = (hosted: boolean, sink: DecodedBatchPayload[]) =>
+          makeTelemetryLayer({
+            apiKey: TEST_API_KEY,
+            currentVersion: "1.0.0",
+            disabled: false,
+            host: DEFAULT_POSTHOG_HOST,
+            hosted,
+          }).pipe(
+            Layer.provide(
+              makeStubInstance(
+                Option.some({
+                  telemetryEnabled: true,
+                  telemetryId: TEST_TELEMETRY_ID,
+                })
+              )
+            ),
+            Layer.provide(
+              fakeHttpClient((request) => {
+                sink.push(readRequestJson(request));
+
+                return Effect.succeed(
+                  fakeHttpResponse(request, 200, '{"status":1}')
+                );
+              })
+            )
+          );
+
+        yield* Effect.gen(function* emitSelfHosted() {
+          const telemetry = yield* Telemetry;
+
+          yield* telemetry.capture({
+            billingAccountId: TEST_BILLING_ACCOUNT_ID,
+            event: "billing_account_attributed",
+            organizationId: TEST_ORG_ID,
+            properties: { channel: "organic_search", utm_source: undefined },
+            userId: TEST_USER_ID,
+          });
+          yield* telemetry.capture({
+            billingAccountId: TEST_BILLING_ACCOUNT_ID,
+            event: "billing_feedback_submitted",
+            organizationId: TEST_ORG_ID,
+            properties: {
+              context: "trial_expired",
+              note: undefined,
+              reason_code: "pricing",
+            },
+            userId: TEST_USER_ID,
+          });
+          yield* telemetry.flush;
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(makeLayer(false, selfHostedRequests))
+        );
+
+        assert.strictEqual(selfHostedRequests.length, 0);
+
+        yield* Effect.gen(function* emitHosted() {
+          const telemetry = yield* Telemetry;
+
+          yield* telemetry.capture({
+            billingAccountId: TEST_BILLING_ACCOUNT_ID,
+            dedupKey: `billing-attributed:${TEST_BILLING_ACCOUNT_ID}`,
+            event: "billing_account_attributed",
+            organizationId: TEST_ORG_ID,
+            properties: {
+              channel: "ai_search",
+              landing_path: "/pricing",
+              utm_campaign: undefined,
+            },
+            userId: TEST_USER_ID,
+          });
+          yield* telemetry.capture({
+            billingAccountId: TEST_BILLING_ACCOUNT_ID,
+            event: "billing_feedback_submitted",
+            organizationId: TEST_ORG_ID,
+            properties: {
+              context: "pre_cancel",
+              note: undefined,
+              reason_code: "volume_paused",
+            },
+            userId: TEST_USER_ID,
+          });
+          yield* telemetry.flush;
+        }).pipe(Effect.scoped, Effect.provide(makeLayer(true, hostedRequests)));
+
+        assert.strictEqual(hostedRequests.length, 1);
+        const batch = hostedRequests[0]?.batch ?? [];
+
+        assert.strictEqual(batch.length, 2);
+        const [attrEvent, feedbackEvent] = batch;
+
+        assert.strictEqual(attrEvent?.event, "billing_account_attributed");
+        assert.strictEqual(attrEvent?.properties.channel, "ai_search");
+        assert.strictEqual(attrEvent?.properties.landing_path, "/pricing");
+        assert.isFalse("utm_campaign" in (attrEvent?.properties ?? {}));
+
+        assert.strictEqual(feedbackEvent?.event, "billing_feedback_submitted");
+        assert.strictEqual(feedbackEvent?.properties.context, "pre_cancel");
+        assert.strictEqual(
+          feedbackEvent?.properties.reason_code,
+          "volume_paused"
+        );
+        assert.isFalse("note" in (feedbackEvent?.properties ?? {}));
+      })
+  );
 });

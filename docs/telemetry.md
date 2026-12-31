@@ -28,21 +28,21 @@ Telemetry is also automatically disabled when:
 - No email addresses (neither accounts nor Contacts)
 - No names, Organization names, List names, Template names, or Campaign subjects
 - No email HTML, MJML, plain text, images, or custom field values
-- No domains, `APP_URL`, hostnames, or DNS records
+- No customer sending domains, `APP_URL`, tracking hostnames, or DNS records (hosted `MAILQUILT_HOSTED=true` signups may send the marketing `referrer_host` domain on `billing_account_attributed`, never on self-hosted installs)
 - No Provider credentials, API keys, signed tokens, or raw Provider error replies
-- No IP addresses or GeoIP lookups (`$geoip_disable: true`, and PostHog US Cloud is configured to discard client IP data)
+- No IP addresses or GeoIP lookups (`$geoip_disable: true`, and PostHog is configured to discard client IP data)
 - No per-recipient email sends, opens, clicks, or bounces
 
 ## Where data goes
 
-- **Destination:** PostHog US Cloud (`https://us.i.posthog.com/batch/`)
+- **Destination:** Configurable via `POSTHOG_HOST` — defaults to PostHog US Cloud (`https://us.i.posthog.com/batch/`) for self-hosted installs, and PostHog EU Cloud (`https://eu.i.posthog.com/batch/`) or the configured `POSTHOG_HOST` on hosted Mailquilt Cloud.
 - **Self-hosted identifier:** A random UUIDv4 (`telemetry_id`) generated once on the `instance` row during first-run setup. It is not linked to your domain, email, or any account.
-- **Hosted (`MAILQUILT_HOSTED=true`):** Routed to a separate PostHog project configured via `POSTHOG_API_KEY`, keyed by opaque Organization ID (`org_…`) for organization events (falling back to `telemetry_id` for instance-level events) with no email addresses or PII. Strictly when `MAILQUILT_HOSTED=true`, events may also include opaque non-PII `user_id` and/or `billing_account_id` (`bac_…`) properties so PostHog HogQL queries can join the hosted onboarding and billing funnel without `$alias` or person profiles (`$process_person_profile: false`). Neither property is ever sent on self-hosted installs.
+- **Hosted (`MAILQUILT_HOSTED=true`):** Routed to a separate PostHog project configured via `POSTHOG_API_KEY` (and `POSTHOG_HOST`), keyed by opaque Organization ID (`org_…`) for organization events (falling back to `telemetry_id` for instance-level events) with zero Contact data or account email addresses. Strictly when `MAILQUILT_HOSTED=true`, events may also include opaque `user_id` and/or `billing_account_id` (`bac_…`) properties so PostHog HogQL queries can join the hosted onboarding and billing funnel without `$alias` or person profiles (`$process_person_profile: false`), first-touch marketing attribution on `billing_account_attributed`, and voluntary trial/cancellation feedback (`reason_code` and optional owner-entered `note`) on `billing_feedback_submitted`. None of these properties or events are ever sent on self-hosted installs.
 - **Air-gapped / firewalled installs:** Requests time out after 5 seconds, failed batches are dropped silently without retrying, and telemetry can never slow down or fail a request or background job.
 
 ## Exact payload format
 
-Every batch sent to `POST https://us.i.posthog.com/batch/` uses this structure:
+Every batch sent to `POST ${POSTHOG_HOST}/batch/` uses this structure:
 
 ```json
 {
@@ -88,6 +88,6 @@ Numeric totals are grouped into coarse buckets (`0`, `1`, `2-5`, `6-20`, `21-100
 - **Audience:** `list_created`, `signup_form_toggled`, `contact_field_created`, `contact_import_completed`, `contacts_exported`, `suppressions_added_manually`, `test_contact_added` (emitted on both self-hosted and hosted installs when a Contact is created via the setup test-contact shortcut)
 - **Content & Campaigns:** `template_created`, `template_updated`, `image_uploaded`, `campaign_created`, `campaign_test_sent`, `campaign_scheduled`, `campaign_schedule_missed`, `campaign_started`, `campaign_interrupted`, `campaign_completed`
 - **Transactional & Automations:** `transactional_message_sent` (activation milestone deduplicated per Organization via `first-transactional:${organizationId}`, never emitted per recipient send), `automation_activated` (`via`: `"publish"` or `"resume"`, emitted only on transition into `active`)
-- **Hosted billing & onboarding (`MAILQUILT_HOSTED=true` only):** `billing_checkout_started`, `billing_trial_converted` (deduplicated per Billing Account), `billing_trial_expired` (deduplicated per Billing Account), `billing_trial_extended` (one-time 7-day trial extension, deduplicated per Billing Account), `onboarding_email_sent` (`email_kind` for hosted onboarding lifecycle emails), `onboarding_email_unsubscribed` (`source`: `"one_click_link"` from `POST /onboarding-unsubscribe` or `"account_settings"` from Account Settings)
+- **Hosted billing & onboarding (`MAILQUILT_HOSTED=true` only):** `billing_account_attributed` (`channel`, optional `landing_path`, `referrer_host`, `utm_source`, `utm_medium`, `utm_campaign`, `self_reported_source`; deduplicated per Billing Account on first organization creation), `billing_feedback_submitted` (`context`: `"trial_expired"` or `"pre_cancel"`, `reason_code`, optional owner-entered `note` up to 500 characters), `billing_checkout_started`, `billing_trial_converted` (deduplicated per Billing Account), `billing_trial_expired` (deduplicated per Billing Account), `billing_trial_extended` (one-time 7-day trial extension, deduplicated per Billing Account), `onboarding_email_sent` (`email_kind` for hosted onboarding lifecycle emails), `onboarding_email_unsubscribed` (`source`: `"one_click_link"` from `POST /onboarding-unsubscribe` or `"account_settings"` from Account Settings)
 
 Read/list requests, health checks, routine sign-ins, public recipient pages (aside from hosted `POST /onboarding-unsubscribe` count events), and per-recipient delivery events are never sent.

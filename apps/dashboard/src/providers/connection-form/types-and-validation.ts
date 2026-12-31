@@ -628,7 +628,7 @@ export const PROVIDERS = [
     description:
       "$0.10 per 1,000 emails ($0.16 on SES Essentials). 1-click AWS setup with automatic bounce and complaint tracking.",
     label: "Amazon SES",
-    recommended: true,
+    quietCue: "Lowest cost at scale",
     systemMailerDescription:
       "Low-cost sending using an IAM access key and verified sender in your SES Region.",
     value: "ses",
@@ -637,7 +637,7 @@ export const PROVIDERS = [
     description:
       "Fast 2-minute setup with native Broadcast streams and automatic bounce webhooks.",
     label: "Postmark",
-    recommended: false,
+    quietCue: null,
     systemMailerDescription:
       "Fast setup with a Server API token and transactional Message Stream.",
     value: "postmark",
@@ -646,7 +646,7 @@ export const PROVIDERS = [
     description:
       "EU-sovereign (Netherlands, ISO 27001). Isolated Broadcast and Transactional routes with signed webhooks.",
     label: "Lettermint (EU)",
-    recommended: false,
+    quietCue: "Quick EU setup",
     systemMailerDescription:
       "EU-sovereign sending through a Lettermint transactional route.",
     value: "lettermint",
@@ -655,7 +655,7 @@ export const PROVIDERS = [
     description:
       "Native API connection with sending domain discovery and signed webhooks.",
     label: "Mailgun",
-    recommended: false,
+    quietCue: null,
     systemMailerDescription:
       "Send through a verified Mailgun domain in the US or EU region.",
     value: "mailgun",
@@ -664,7 +664,7 @@ export const PROVIDERS = [
     description:
       "API key scope discovery and automatic bounce and complaint webhooks.",
     label: "SendGrid",
-    recommended: false,
+    quietCue: null,
     systemMailerDescription:
       "Send through a verified sender or authenticated domain with an API key.",
     value: "sendgrid",
@@ -673,7 +673,7 @@ export const PROVIDERS = [
     description:
       "One-click presets for Resend, Cloudflare Email, Brevo, Microsoft 365, or any custom relay.",
     label: "SMTP server",
-    recommended: false,
+    quietCue: null,
     systemMailerDescription:
       "Any provider’s SMTP settings, such as Resend, Cloudflare Email, or your own relay.",
     value: "smtp",

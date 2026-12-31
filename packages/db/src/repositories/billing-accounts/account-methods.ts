@@ -35,7 +35,6 @@ import {
   UserIdSchema,
 } from "@repo/domain";
 import type {
-  AcquisitionAttribution,
   AgencyOrganizationUsage,
   BillingAccount,
   BillingAccountId,
@@ -44,7 +43,7 @@ import type {
   OrganizationId,
   UserId,
 } from "@repo/domain";
-import { and, asc, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Clock, DateTime, Effect, Option, pipe } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -564,8 +563,7 @@ export const makeBillingAccountMethods = (deps: {
         ownerUserId: UserId,
         name: string,
         now: DateTime.Utc,
-        onboardingGoal: OnboardingGoal | null = null,
-        acquisitionAttribution: AcquisitionAttribution | null = null
+        onboardingGoal: OnboardingGoal | null = null
       ) =>
         db
           .transaction(() =>
@@ -599,25 +597,6 @@ export const makeBillingAccountMethods = (deps: {
                   plan,
                   status,
                 });
-              }
-
-              if (
-                acquisitionAttribution !== null &&
-                account.acquisitionAttribution === null
-              ) {
-                yield* db
-                  .update(billingAccounts)
-                  .set({
-                    acquisitionAttribution,
-                    updatedAt: DateTime.toDateUtc(now),
-                  })
-                  .where(
-                    and(
-                      eq(billingAccounts.id, account.id),
-                      isNull(billingAccounts.acquisitionAttribution)
-                    )
-                  )
-                  .pipe(Effect.orDie);
               }
 
               const id = yield* withRandom(newOrganizationId);

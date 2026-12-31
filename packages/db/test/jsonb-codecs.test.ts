@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-  AcquisitionAttributionSchema,
   AddressCheckSettingsSchema,
   AddressVerificationSettingsSchema,
   BrandKitSchema,
@@ -1039,19 +1038,6 @@ const JSONB_COLUMN_REGISTRY = {
           },
         ]
       )
-    ),
-  },
-  "billing_accounts.acquisition_attribution": {
-    roundTrip: Effect.asVoid(
-      roundTripSchema(Schema.NullOr(AcquisitionAttributionSchema), {
-        channel: "ai_search",
-        landingPath: "/compare/klaviyo",
-        referrerHost: "chatgpt.com",
-        selfReportedSource: "ChatGPT",
-        utmCampaign: null,
-        utmMedium: null,
-        utmSource: "chatgpt.com",
-      })
     ),
   },
   "transactional_messages.custom_headers": {

@@ -1666,6 +1666,7 @@ export type {
 } from "./delivery/nhi-classifier.ts";
 
 export {
+  BillingFeedbackReasonSchema,
   BillingIntervalSchema,
   BillingStatusSchema,
   billingUsagePeriodFor,
@@ -1693,12 +1694,15 @@ export {
   SetBillingAccountHighVolumeVerificationInput,
   SetOrganizationSendQuotaInput,
   softBufferLimitFor,
+  SubmitBillingFeedbackPayload,
   TRIAL_DURATION_DAYS,
   TRIAL_EXTENSION_DAYS,
   UpdateBillingPlanInput,
 } from "./billing/billing.ts";
 
 export type {
+  BillingFeedbackContext,
+  BillingFeedbackReason,
   BillingInterval,
   BillingProviderKind,
   BillingStatus,

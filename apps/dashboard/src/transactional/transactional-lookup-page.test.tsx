@@ -264,50 +264,89 @@ describe("Transactional page", () => {
     vi.useRealTimers();
   });
 
-  it("renders Developer Quickstart with prerequisite-aware blocked test send and no duplicate provider banner", async () => {
+  it("renders sandbox dry-run test form when no provider is connected, validates To email inline, submits sandbox payload, and shows sandbox cURL", async () => {
+    const sentPayloads: (typeof SendTransactionalMessageInput.Type)[] = [];
+    let listCalls = 0;
+
     mockSupportEndpoints({ domains: [], providers: [], templates: [] });
     server.use(
-      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
-        HttpResponse.json(emptyPage())
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () => {
+        listCalls += 1;
+
+        return HttpResponse.json(
+          listCalls === 1
+            ? emptyPage()
+            : {
+                messages: [
+                  makeMessage({
+                    id: MSG_1,
+                    templateId: null,
+                    to: "ada@example.com",
+                  }),
+                ],
+                next: null,
+                previous: null,
+                start: 0,
+                total: 1,
+              }
+        );
+      }),
+      http.post(
+        `*/api/organizations/${ORG.id}/transactional/send`,
+        async ({ request }) => {
+          const decoded = Schema.decodeUnknownSync(
+            SendTransactionalMessageInput
+          )(await request.json());
+
+          sentPayloads.push(decoded);
+
+          return HttpResponse.json(
+            { id: MSG_1, sandbox: true, scheduledFor: null, status: "sandbox" },
+            { status: 202 }
+          );
+        }
       )
     );
 
     renderWithOrganizations(<StatefulTransactionalPage />);
+    await screen.findByRole("heading", { name: "Send a sandbox test" });
+    const code = screen.getByText(/\/transactional\/send/u).textContent ?? "";
 
-    await expect(
-      screen.findByRole("heading", {
-        name: "Send via HTTP API",
-      })
-    ).resolves.toBeDefined();
+    expect(
+      [
+        screen.queryByText("No provider or DNS needed yet") !== null,
+        screen
+          .getByRole("link", { name: "Connect a provider" })
+          .getAttribute("href") === "/providers/new",
+        screen.queryByText("No default transactional provider set") === null,
+        screen.queryByRole("button", { name: "API quickstart" }) === null,
+        code.includes(`/api/organizations/${ORG.id}/transactional/send`),
+        code.includes('"sandbox": true'),
+        !code.includes("fromEmail"),
+      ].every(Boolean)
+    ).toBeTruthy();
 
-    await expect(
-      screen.findByRole("link", { name: "Connect a provider" })
-    ).resolves.toBeDefined();
+    const toInput = screen.getByLabelText("To email");
+    fireEvent.change(toInput, { target: { value: "not-an-email" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send sandbox test" }));
+    const toAlert = await screen.findByText("Enter a valid email address.");
+    const toErrLocal = Boolean(toInput.parentElement?.contains(toAlert));
 
-    const codeBlock = screen.getByText(/\/transactional\/send/u);
+    fireEvent.change(toInput, { target: { value: "ada@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send sandbox test" }));
+    await screen.findByText("Sandbox accepted");
 
-    expect({
-      duplicateBannerShown:
-        screen.queryByText("No default transactional provider set") !== null,
-      hasDomainLink:
-        screen.queryByRole("link", { name: "Verify a sending domain" }) !==
-        null,
-      hasEndpoint: codeBlock.textContent?.includes(
-        `/api/organizations/${ORG.id}/transactional/send`
-      ),
-      hasFallbackFrom: codeBlock.textContent?.includes("orders@yourdomain.com"),
-      hasTemplateHint: Boolean(screen.getByText(/Using a template\?/u)),
-      headerQuickstartButton: screen.queryByRole("button", {
-        name: "API quickstart",
-      }),
-    }).toStrictEqual({
-      duplicateBannerShown: false,
-      hasDomainLink: true,
-      hasEndpoint: true,
-      hasFallbackFrom: true,
-      hasTemplateHint: true,
-      headerQuickstartButton: null,
-    });
+    expect(
+      [
+        toErrLocal,
+        sentPayloads.length === 1,
+        sentPayloads[0]?.sandbox === true,
+        sentPayloads[0]?.fromEmail === undefined,
+        sentPayloads[0]?.providerConnectionId === undefined,
+        sentPayloads[0]?.to === "ada@example.com",
+        screen.queryByText("Sandbox mode (sandbox@mailquilt.invalid)") !== null,
+      ].every(Boolean)
+    ).toBeTruthy();
   });
 
   it("blocks in-browser test send when provider exists but sending domain is not added", async () => {

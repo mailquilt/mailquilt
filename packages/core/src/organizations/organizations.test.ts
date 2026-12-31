@@ -1,5 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Organization, OrganizationIdSchema, UserIdSchema } from "@repo/domain";
+import {
+  BillingAccount,
+  BillingAccountIdSchema,
+  Organization,
+  OrganizationBillingUsage,
+  OrganizationIdSchema,
+  UserIdSchema,
+} from "@repo/domain";
 import type { AcquisitionAttribution } from "@repo/domain";
 import {
   DateTime,
@@ -17,6 +24,8 @@ import { BillingAccounts } from "../billing/billing.ts";
 import { StorageError, Storage } from "../images/storage.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
+import { Telemetry } from "../observability/telemetry-port.ts";
+import type { TelemetryCaptureInput } from "../observability/telemetry-port.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import {
   createOrganization,
@@ -267,12 +276,67 @@ describe("createOrganization acquisition attribution", () => {
     transactionalBodyRetentionDays: 30,
   });
 
+  const BILLING_ACCOUNT_ID = BillingAccountIdSchema.make(
+    "bac_01h455vb4pex5vsknk084sn02q"
+  );
+
+  const makeBillingAccountRecord = (now: DateTime.Utc) => ({
+    account: new BillingAccount({
+      betaMonthlyLimit: null,
+      billingInterval: "monthly",
+      createdAt: now,
+      deleteAfter: null,
+      extraBurstBlocks: 0,
+      extraOrganizations: 0,
+      extraVolumeBlocks: 0,
+      firstSendAt: null,
+      graceEndsAt: null,
+      hasProviderCustomer: false,
+      hasProviderSubscription: false,
+      highVolumeVerificationRequestedAt: null,
+      highVolumeVerifiedAt: null,
+      id: BILLING_ACCOUNT_ID,
+      isBillingAccountOwner: true,
+      monthlySendLimit: 10_000,
+      organizationCount: 1,
+      organizationLimit: 2,
+      organizationReadOnly: false,
+      ownerUserId: USER_ID,
+      perOrganizationMonthlySendLimit: null,
+      plan: "pro",
+      provider: "creem",
+      readOnlySince: null,
+      status: "trialing",
+      trialEndsAt: now,
+      trialExtendedAt: null,
+      updatedAt: now,
+    }),
+    ownerEmail: "owner@example.com",
+    providerCustomerId: null,
+    providerSubscriptionId: null,
+    usage: new OrganizationBillingUsage({
+      alert80SentAt: null,
+      alert100SentAt: null,
+      combinedAllowance: 10_000,
+      combinedSentCount: 0,
+      combinedSoftBufferLimit: 11_000,
+      highVolumeVerificationRequestedAt: null,
+      monthlyAllowance: 10_000,
+      organizationBreakdown: null,
+      periodEnd: now,
+      periodStart: now,
+      sentCount: 0,
+      softBufferLimit: 11_000,
+    }),
+  });
+
   it.effect(
-    "forwards acquisitionAttribution to BillingAccounts.createHostedOrganization in hosted mode",
+    "emits billing_account_attributed with non-null fields only on the first hosted organization",
     () =>
-      Effect.gen(function* testHostedAttributionForwarding() {
+      Effect.gen(function* testHostedAttributionTelemetry() {
         const now = yield* DateTime.now;
-        let receivedAttribution: AcquisitionAttribution | null | undefined;
+        const captured: TelemetryCaptureInput[] = [];
+        let listCount = 1;
 
         const ports = Layer.mergeAll(
           Layer.succeed(CurrentUser, {
@@ -282,29 +346,66 @@ describe("createOrganization acquisition attribution", () => {
             signedInAt: now,
           }),
           Layer.succeed(DeploymentMode, { hosted: true }),
-          Layer.mock(Organizations, {}),
+          Layer.mock(Organizations, {
+            listFor: () =>
+              Effect.succeed(
+                Array.from({ length: listCount }, () => CREATED_ORG)
+              ),
+          }),
           Layer.mock(BillingAccounts, {
-            createHostedOrganization: (
-              _owner,
-              _name,
-              _now,
-              _goal,
-              acquisitionAttribution
-            ) =>
+            createHostedOrganization: () => Effect.succeed(CREATED_ORG),
+            forCurrentOrganization: () =>
+              Effect.succeed(Option.some(makeBillingAccountRecord(now))),
+          }),
+          Layer.succeed(Telemetry, {
+            capture: (input) =>
               Effect.sync(() => {
-                receivedAttribution = acquisitionAttribution;
-
-                return CREATED_ORG;
+                captured.push(input);
               }),
+            disabledByEnvironment: false,
+            enabled: true,
+            flush: Effect.void,
+            notifyInstanceState: () => Effect.void,
           })
         );
 
         yield* createOrganization("Acme", null, {
           ...ATTRIBUTION,
           channel: "direct",
+          utmCampaign: null,
+          utmMedium: null,
         }).pipe(Effect.provide(ports));
 
-        assert.deepStrictEqual(receivedAttribution, ATTRIBUTION);
+        const firstAttr = captured.find(
+          (entry) => entry.event === "billing_account_attributed"
+        );
+
+        assert.isDefined(firstAttr);
+        assert.strictEqual(
+          firstAttr?.dedupKey,
+          `billing-attributed:${BILLING_ACCOUNT_ID}`
+        );
+        assert.strictEqual(firstAttr?.billingAccountId, BILLING_ACCOUNT_ID);
+        assert.strictEqual(firstAttr?.organizationId, ORG_ID);
+        assert.strictEqual(firstAttr?.userId, USER_ID);
+        assert.deepStrictEqual(firstAttr?.properties, {
+          channel: "ai_search",
+          landing_path: "/compare/klaviyo",
+          referrer_host: "chatgpt.com",
+          self_reported_source: "ChatGPT",
+          utm_source: "chatgpt.com",
+        });
+
+        captured.length = 0;
+        listCount = 2;
+
+        yield* createOrganization("Acme 2", null, ATTRIBUTION).pipe(
+          Effect.provide(ports)
+        );
+
+        assert.isUndefined(
+          captured.find((entry) => entry.event === "billing_account_attributed")
+        );
       })
   );
 
@@ -312,6 +413,7 @@ describe("createOrganization acquisition attribution", () => {
     Effect.gen(function* testSelfHostedIgnoresAttribution() {
       const now = yield* DateTime.now;
       let calledSelfHostedCreate = false;
+      const captured: TelemetryCaptureInput[] = [];
 
       const ports = Layer.mergeAll(
         Layer.succeed(CurrentUser, {
@@ -328,8 +430,19 @@ describe("createOrganization acquisition attribution", () => {
 
               return CREATED_ORG;
             }),
+          listFor: () => Effect.succeed([CREATED_ORG]),
         }),
-        Layer.mock(BillingAccounts, {})
+        Layer.mock(BillingAccounts, {}),
+        Layer.succeed(Telemetry, {
+          capture: (input) =>
+            Effect.sync(() => {
+              captured.push(input);
+            }),
+          disabledByEnvironment: false,
+          enabled: true,
+          flush: Effect.void,
+          notifyInstanceState: () => Effect.void,
+        })
       );
 
       yield* createOrganization("Acme", null, ATTRIBUTION).pipe(
@@ -337,6 +450,9 @@ describe("createOrganization acquisition attribution", () => {
       );
 
       assert.strictEqual(calledSelfHostedCreate, true);
+      assert.isUndefined(
+        captured.find((entry) => entry.event === "billing_account_attributed")
+      );
     })
   );
 });

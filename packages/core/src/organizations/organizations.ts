@@ -52,6 +52,7 @@ import {
   captureTelemetry,
   whenTelemetryEnabled,
 } from "../observability/telemetry-port.ts";
+import type { TelemetryEvent } from "../observability/telemetry-port.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { CurrentMembership } from "./current-membership.ts";
 import {
@@ -318,6 +319,51 @@ export const requireOrganizationNotSuspended = Effect.gen(
   }
 );
 
+type AttributionTelemetryProperties = Extract<
+  TelemetryEvent,
+  { readonly event: "billing_account_attributed" }
+>["properties"];
+
+const attributionTelemetryProperties = (
+  attribution: AcquisitionAttribution
+) => {
+  let properties: AttributionTelemetryProperties = {
+    channel: attribution.channel,
+  };
+
+  if (attribution.landingPath !== null && attribution.landingPath !== "") {
+    properties = { ...properties, landing_path: attribution.landingPath };
+  }
+
+  if (attribution.referrerHost !== null && attribution.referrerHost !== "") {
+    properties = { ...properties, referrer_host: attribution.referrerHost };
+  }
+
+  if (attribution.utmSource !== null && attribution.utmSource !== "") {
+    properties = { ...properties, utm_source: attribution.utmSource };
+  }
+
+  if (attribution.utmMedium !== null && attribution.utmMedium !== "") {
+    properties = { ...properties, utm_medium: attribution.utmMedium };
+  }
+
+  if (attribution.utmCampaign !== null && attribution.utmCampaign !== "") {
+    properties = { ...properties, utm_campaign: attribution.utmCampaign };
+  }
+
+  if (
+    attribution.selfReportedSource !== null &&
+    attribution.selfReportedSource !== ""
+  ) {
+    properties = {
+      ...properties,
+      self_reported_source: attribution.selfReportedSource,
+    };
+  }
+
+  return properties;
+};
+
 /** Creates an Organization owned by the signed-in person. */
 export const createOrganization = (
   name: string,
@@ -344,8 +390,7 @@ export const createOrganization = (
             user.id,
             name,
             now,
-            normalizedGoal,
-            normalizedAttribution
+            normalizedGoal
           );
         })
       : yield* organizations.create(user.id, name, normalizedGoal);
@@ -386,6 +431,22 @@ export const createOrganization = (
             organizationId: created.id,
             properties: { goal: normalizedGoal },
             userId: hosted ? user.id : undefined,
+          });
+        }
+
+        if (
+          hosted &&
+          normalizedAttribution !== null &&
+          owned.length <= 1 &&
+          billingAccountId !== undefined
+        ) {
+          yield* captureTelemetry({
+            billingAccountId,
+            dedupKey: `billing-attributed:${billingAccountId}`,
+            event: "billing_account_attributed",
+            organizationId: created.id,
+            properties: attributionTelemetryProperties(normalizedAttribution),
+            userId: user.id,
           });
         }
       })

@@ -7,9 +7,10 @@ import {
   OrganizationIdSchema,
   OrganizationSendQuota,
   SetOrganizationSendQuotaInput,
+  SubmitBillingFeedbackPayload,
   UpdateBillingPlanInput,
 } from "@repo/domain";
-import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   BillingNotConfiguredError,
@@ -132,6 +133,24 @@ export class BillingApi extends HttpApiGroup.make("billing")
         ],
         params: organizationParams,
         success: OrganizationBilling,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "submitFeedback",
+      "/organizations/:organizationId/billing/feedback",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: SubmitBillingFeedbackPayload,
+        success: HttpApiSchema.NoContent,
       }
     )
   )

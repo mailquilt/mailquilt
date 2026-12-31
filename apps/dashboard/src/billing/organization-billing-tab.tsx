@@ -56,6 +56,7 @@ import {
   ChangePlanDialog,
 } from "./billing-dialogs.tsx";
 import { billingActionErrorMessage } from "./billing-errors.ts";
+import { BillingFeedbackDialog } from "./billing-feedback-dialog.tsx";
 import {
   billingTotalBreakdown,
   canExtendTrial,
@@ -1693,6 +1694,7 @@ const ActivePlanDetailsSection = ({
   isOwner,
   isPastDue,
   onChangePlan,
+  onRequestCancel,
   onSwitchToAnnual,
   organizationName,
 }: {
@@ -1703,6 +1705,7 @@ const ActivePlanDetailsSection = ({
   readonly isOwner: boolean;
   readonly isPastDue: boolean;
   readonly onChangePlan: (trigger: HTMLButtonElement) => void;
+  readonly onRequestCancel: (trigger: HTMLButtonElement) => void;
   readonly onSwitchToAnnual: (trigger: HTMLButtonElement) => void;
   readonly organizationName: string;
 }) => {
@@ -1769,11 +1772,25 @@ const ActivePlanDetailsSection = ({
           ) : null}
         </dl>
         <p className="text-base leading-6 text-pretty text-kumo-subtle">
-          Cancel anytime in the Creem billing portal. After cancellation,{" "}
-          {cancellationScope} a 30-day read-only window where sending stops and
-          reports and exports stay open, then {isSharedAccount ? "are" : "is"}{" "}
-          permanently deleted (with billing account owner reminders on days 1,
-          23, and 29).
+          Cancel anytime in the Creem billing portal
+          {isOwner && account.hasProviderCustomer && billingConfigured ? (
+            <>
+              {" "}
+              (
+              <button
+                className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                onClick={(event) => onRequestCancel(event.currentTarget)}
+                type="button"
+              >
+                Cancel subscription
+              </button>
+              )
+            </>
+          ) : null}
+          . After cancellation, {cancellationScope} a 30-day read-only window
+          where sending stops and reports and exports stay open, then{" "}
+          {isSharedAccount ? "are" : "is"} permanently deleted (with billing
+          account owner reminders on days 1, 23, and 29).
         </p>
         {isOwner ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -1990,6 +2007,7 @@ const ActiveOrPastDueBillingView = ({
   const extraOrgsDialog = useDialog();
   const burstBlocksDialog = useDialog();
   const volumeBlocksDialog = useDialog();
+  const cancelFeedbackDialog = useDialog();
   const requestVerification = useRequestHighVolumeVerification(organization.id);
   const toasts = useConfirmationToast();
 
@@ -2004,6 +2022,7 @@ const ActiveOrPastDueBillingView = ({
   const extraOrgsTriggerRef = useRef<HTMLButtonElement>(null);
   const burstBlocksTriggerRef = useRef<HTMLElement | null>(null);
   const volumeBlocksTriggerRef = useRef<HTMLElement | null>(null);
+  const cancelTriggerRef = useRef<HTMLButtonElement>(null);
   const volumeStatusRef = useRef<HTMLDivElement>(null);
   const topBannerRef = useRef<HTMLDivElement>(null);
   const verificationSourceRef = useRef<"addons" | "banner" | null>(null);
@@ -2188,6 +2207,10 @@ const ActiveOrPastDueBillingView = ({
             setChangePlanDefaultInterval(account.billingInterval);
             changePlanDialog.setOpen(true);
           }}
+          onRequestCancel={(trigger) => {
+            cancelTriggerRef.current = trigger;
+            cancelFeedbackDialog.setOpen(true);
+          }}
           onSwitchToAnnual={(trigger) => {
             changePlanTriggerRef.current = trigger;
             setChangePlanDefaultPlan(undefined);
@@ -2291,6 +2314,19 @@ const ActiveOrPastDueBillingView = ({
         organizationId={organization.id}
         usage={usage}
       />
+
+      {isOwner && account.hasProviderCustomer && billingConfigured ? (
+        <BillingFeedbackDialog
+          context="pre_cancel"
+          finalFocus={cancelTriggerRef}
+          key={cancelFeedbackDialog.key}
+          onExited={cancelFeedbackDialog.handleExited}
+          onOpenChange={cancelFeedbackDialog.handleOpenChange}
+          onProceed={() => onOpenPortal("payment")}
+          open={cancelFeedbackDialog.open}
+          organizationId={organization.id}
+        />
+      ) : null}
     </div>
   );
 };

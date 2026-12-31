@@ -133,7 +133,7 @@ export const renderPrivacyPage = (options?: {
             h(
               "p",
               null,
-              "This hosted Mailquilt service collects anonymous, server-side product usage metrics (such as provider types and coarse feature counts) via PostHog US Cloud without storing IP addresses, browser cookies, email addresses, or message content. Public recipient pages are never tracked."
+              "This hosted Mailquilt service sends server-side product telemetry, first-touch acquisition attribution, and voluntary trial-expiry or pre-cancellation feedback submitted by Billing Account owners via PostHog (PostHog EU Cloud or configured POSTHOG_HOST) without storing IP addresses, browser cookies, Contact data, or message content. Public recipient pages are never tracked."
             )
           )
         : null,
@@ -481,12 +481,12 @@ export const renderSubprocessorsPage = (footer?: PublicPageFooter) =>
               h(
                 "td",
                 null,
-                "Anonymous, non-PII server-side product telemetry (PostHog US Cloud, $geoip_disable: true, IP discarding enabled)"
+                "Server-side product telemetry, hosted first-touch acquisition attribution, and voluntary hosted trial-expiry/cancellation feedback (PostHog EU Cloud or configured POSTHOG_HOST, $geoip_disable: true, IP discarding enabled)"
               ),
               h(
                 "td",
                 null,
-                "Coarse enum, boolean, and bucketed feature counts only. Zero Contact data, zero email addresses, zero IP addresses, and no browser or public-page tracking."
+                "Coarse enum, boolean, and bucketed feature counts; hosted first-touch UTM/referrer/channel attribution; and optional owner-submitted trial/cancellation reason codes and short notes. Zero Contact data, zero IP addresses, and no browser or public-page tracking."
               )
             )
           )
