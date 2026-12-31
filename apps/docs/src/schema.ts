@@ -102,6 +102,8 @@ const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
   ["/roadmap", "Roadmap"],
   ["/security", "Security"],
   ["/self-host", "Self-hosting"],
+  ["/tools/email-cost-calculator", "Email cost calculator"],
+  ["/tools/gmail-clip-checker", "Gmail clip checker"],
   ["/transactional", "Transactional API"],
 ]);
 
@@ -503,6 +505,101 @@ export const buildCompareJsonLd = (
           item: pageUrl,
           name: input.competitorName,
           position: 3,
+        },
+      ],
+    },
+  ];
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": graph,
+  };
+};
+
+/**
+ * Build schema.org JSON-LD `@graph` with `WebApplication` structured data
+ * for free, ungated interactive utilities under `/tools/*`.
+ */
+export const buildToolWebAppJsonLd = (
+  input: {
+    dateModified?: string;
+    description: string;
+    featureList: readonly string[];
+    ogImageUrl: string;
+    route: string;
+    title: string;
+  },
+  siteUrl: string = SITE_URL
+) => {
+  const cleanBase = siteUrl.replace(/\/$/u, "");
+  const rootUrl = `${cleanBase}/`;
+  const pageUrl = resolveAbsoluteUrl(cleanBase, input.route);
+  const organizationId = `${cleanBase}#organization`;
+  const websiteId = `${cleanBase}#website`;
+  const appId = `${pageUrl}#webapp`;
+  const leafLabel = ROUTE_BREADCRUMB_LABELS.get(input.route) ?? input.title;
+
+  const webPageNode: JsonLdNode = {
+    "@id": `${pageUrl}#webpage`,
+    "@type": "WebPage",
+    description: input.description,
+    image: input.ogImageUrl,
+    inLanguage: "en",
+    isPartOf: { "@id": websiteId },
+    mainEntity: { "@id": appId },
+    name: input.title,
+    publisher: { "@id": organizationId },
+    url: pageUrl,
+  };
+
+  if (input.dateModified) {
+    webPageNode.dateModified = toIsoUtcTimestamp(input.dateModified);
+  }
+
+  const graph: JsonLdNode[] = [
+    {
+      "@id": websiteId,
+      "@type": "WebSite",
+      inLanguage: "en",
+      name: "Mailquilt",
+      publisher: { "@id": organizationId },
+      url: cleanBase,
+    },
+    buildOrganizationNode(cleanBase, organizationId),
+    webPageNode,
+    {
+      "@id": appId,
+      "@type": "WebApplication",
+      applicationCategory: "UtilitiesApplication",
+      browserRequirements: "Requires JavaScript in a modern web browser.",
+      description: input.description,
+      featureList: [...input.featureList],
+      isAccessibleForFree: true,
+      name: leafLabel,
+      offers: {
+        "@type": "Offer",
+        availability: "https://schema.org/InStock",
+        price: "0",
+        priceCurrency: "USD",
+      },
+      operatingSystem: "Any",
+      publisher: { "@id": organizationId },
+      url: pageUrl,
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          item: rootUrl,
+          name: "Mailquilt",
+          position: 1,
+        },
+        {
+          "@type": "ListItem",
+          item: pageUrl,
+          name: leafLabel,
+          position: 2,
         },
       ],
     },

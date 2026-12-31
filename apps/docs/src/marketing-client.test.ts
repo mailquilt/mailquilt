@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { cleanupMarketingPage, initMarketingPage } from "./marketing-client.ts";
 
@@ -748,5 +748,225 @@ describe("marketing DOM widgets", () => {
 
       window.history.replaceState(null, "", "/");
     }
+  });
+
+  it("switches workspace preview tabs via click and arrow/Home/End keys", () => {
+    document.body.innerHTML = `
+      <section data-workspace-tabs>
+        <div role="tablist">
+          <button aria-selected="true" data-ws-tab="report" role="tab" tabindex="0" type="button">Report</button>
+          <button aria-selected="false" data-ws-tab="auto" role="tab" tabindex="-1" type="button">Auto</button>
+          <button aria-selected="false" data-ws-tab="tx" role="tab" tabindex="-1" type="button">TX</button>
+        </div>
+        <div data-ws-panel="report" role="tabpanel"></div>
+        <div data-ws-panel="auto" hidden role="tabpanel"></div>
+        <div data-ws-panel="tx" hidden role="tabpanel"></div>
+      </section>
+    `;
+
+    initMarketingPage();
+
+    const reportTab = document.querySelector<HTMLButtonElement>(
+      '[data-ws-tab="report"]'
+    );
+
+    const autoTab = document.querySelector<HTMLButtonElement>(
+      '[data-ws-tab="auto"]'
+    );
+
+    const txTab =
+      document.querySelector<HTMLButtonElement>('[data-ws-tab="tx"]');
+
+    reportTab?.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" })
+    );
+
+    expect({
+      activeIsAuto: document.activeElement === autoTab,
+      autoHidden: document.querySelector<HTMLElement>('[data-ws-panel="auto"]')
+        ?.hidden,
+      reportHidden: document.querySelector<HTMLElement>(
+        '[data-ws-panel="report"]'
+      )?.hidden,
+    }).toStrictEqual({
+      activeIsAuto: true,
+      autoHidden: false,
+      reportHidden: true,
+    });
+
+    autoTab?.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, key: "End" })
+    );
+
+    expect({
+      activeIsTx: document.activeElement === txTab,
+      txSelected: txTab?.getAttribute("aria-selected"),
+    }).toStrictEqual({
+      activeIsTx: true,
+      txSelected: "true",
+    });
+
+    reportTab?.click();
+
+    expect(
+      document.querySelector<HTMLElement>('[data-ws-panel="report"]')?.hidden
+    ).toBeFalsy();
+  });
+
+  it("loads samples, toggles tracking overhead, and updates verdict on clip checker", () => {
+    document.body.innerHTML = `
+      <section data-clip-checker>
+        <button data-clip-sample-healthy type="button">42 KB</button>
+        <button data-clip-sample-clipped type="button">128 KB</button>
+        <button data-clip-clear type="button">Clear</button>
+        <textarea data-clip-input></textarea>
+        <input checked data-clip-tracking type="checkbox" />
+        <span data-clip-telemetry></span>
+        <b data-clip-delivered></b>
+        <span data-clip-bar-fill></span>
+        <span data-clip-pct></span>
+        <span data-clip-raw></span>
+        <span data-clip-delta></span>
+        <span data-clip-headroom></span>
+        <ul data-clip-drivers></ul>
+        <span data-clip-mark></span>
+      </section>
+    `;
+
+    initMarketingPage();
+
+    document
+      .querySelector<HTMLButtonElement>("[data-clip-sample-healthy]")
+      ?.click();
+
+    const healthyMark = document.querySelector("[data-clip-mark]")?.textContent;
+
+    document
+      .querySelector<HTMLButtonElement>("[data-clip-sample-clipped]")
+      ?.click();
+
+    const clippedMark = document.querySelector("[data-clip-mark]")?.textContent;
+
+    const driversCount = document.querySelectorAll(
+      "[data-clip-drivers] li"
+    ).length;
+
+    document.querySelector<HTMLButtonElement>("[data-clip-clear]")?.click();
+
+    expect({
+      clearedMark: document.querySelector("[data-clip-mark]")?.textContent,
+      clippedMark,
+      driversCountPositive: driversCount >= 3,
+      healthyMark,
+    }).toStrictEqual({
+      clearedMark: "WAITING",
+      clippedMark: "WILL CLIP",
+      driversCountPositive: true,
+      healthyMark: "SAFE TO SEND",
+    });
+  });
+
+  it("updates cost calculator receipt, workspace add-ons, small-list note, and tariff sheet live", () => {
+    document.body.innerHTML = `
+      <div data-cost-calc>
+        <div data-slider-box="cc-subscribers">
+          <b data-cc-subs-val></b>
+          <input data-cc-subscribers max="250000" min="1000" step="1000" type="range" value="50000" />
+        </div>
+        <p data-cc-volume-label></p>
+        <button data-cc-freq="4" type="button">4</button>
+        <button data-cc-orgs="1" type="button">1</button>
+        <button data-cc-orgs="5" type="button">5</button>
+        <button data-cc-prov="ses" type="button">SES</button>
+        <button data-cc-prov="postmark" type="button">Postmark</button>
+        <div data-cc-live></div>
+        <span data-cc-plan-name></span>
+        <span data-cc-plan-price></span>
+        <span data-cc-plan-cap></span>
+        <div data-cc-extra-org-row hidden>
+          <span data-cc-extra-org-label></span>
+          <span data-cc-extra-org-price></span>
+        </div>
+        <div data-cc-addon-row hidden>
+          <span data-cc-addon-price></span>
+        </div>
+        <span data-cc-prov-name></span>
+        <span data-cc-prov-price></span>
+        <span data-cc-prov-sub></span>
+        <span data-cc-subs-row></span>
+        <span data-cc-total></span>
+        <span data-cc-selfhost-total></span>
+        <span data-cc-benchmark></span>
+        <p data-cc-small-note hidden></p>
+        <span data-cc-tariff-sub></span>
+        <div data-cc-tariff-rows></div>
+      </div>
+    `;
+
+    initMarketingPage();
+
+    const defaultTotal = document.querySelector("[data-cc-total]")?.textContent;
+
+    const initialTariffCount = document.querySelectorAll(
+      "[data-cc-tariff-rows] .fwd-row"
+    ).length;
+
+    document.querySelector<HTMLButtonElement>('[data-cc-orgs="5"]')?.click();
+
+    const fiveOrgTotal = document.querySelector("[data-cc-total]")?.textContent;
+
+    const extraOrgHidden = document.querySelector<HTMLElement>(
+      "[data-cc-extra-org-row]"
+    )?.hidden;
+
+    setRangeInput("[data-cc-subscribers]", "3000", "input");
+
+    const smallNote = document.querySelector<HTMLElement>(
+      "[data-cc-small-note]"
+    );
+
+    document
+      .querySelector<HTMLButtonElement>('[data-cc-prov="postmark"]')
+      ?.click();
+
+    expect({
+      defaultTotal,
+      extraOrgHidden,
+      fiveOrgTotal,
+      initialTariffCount,
+      postmarkTotal: document.querySelector("[data-cc-total]")?.textContent,
+      smallNoteHidden: smallNote?.hidden,
+    }).toStrictEqual({
+      defaultTotal: "$69.00",
+      extraOrgHidden: false,
+      fiveOrgTotal: "$114.00",
+      initialTariffCount: 7,
+      postmarkTotal: "$94.00 + relay",
+      smallNoteHidden: false,
+    });
+  });
+
+  it("updates live status region when security packet copy button is clicked", async () => {
+    document.body.innerHTML = `
+      <section data-security-packet>
+        <button data-packet-print type="button">Print</button>
+        <button data-copy-url="https://mailquilt.com/security#cfo-dpo-packet" data-packet-copy type="button">Copy</button>
+        <div data-packet-status role="status"></div>
+      </section>
+    `;
+
+    initMarketingPage();
+    document.querySelector<HTMLButtonElement>("[data-packet-copy]")?.click();
+
+    await vi.waitFor(() => {
+      const statusText =
+        document.querySelector("[data-packet-status]")?.textContent ?? "";
+
+      expect(
+        statusText === "Summary link copied." ||
+          statusText ===
+            "Could not copy link. Copy the address bar URL instead."
+      ).toBeTruthy();
+    });
   });
 });

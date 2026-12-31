@@ -81,6 +81,123 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
     </div>
   </section>
 
+  <section class="sec sec-print-packet" data-security-packet id="cfo-dpo-packet" style="padding-top:0">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Shareable 1-page packet</span>
+          <h2 class="d2" style="margin-top:1rem">
+            CFO &amp; DPO summary.{" "}
+            <span class="mute">Ready to forward.</span>
+          </h2>
+        </div>
+        <div>
+          <p>
+            Forward this single-page declaration to finance, legal or security
+            during procurement. Every control and price matches shipped v0.12.0
+            and our public DPA.
+          </p>
+          <div class="packet-actions">
+            <button class="btn btn-ink" data-packet-print type="button">
+              Print 1-page PDF
+            </button>
+            <button
+              class="btn btn-ghost"
+              data-copy-url="https://mailquilt.com/security#cfo-dpo-packet"
+              data-packet-copy
+              type="button"
+            >
+              Copy summary link
+            </button>
+          </div>
+          <div aria-live="polite" class="packet-status" data-packet-status role="status"></div>
+        </div>
+      </div>
+
+      <div class="customs customs-plain">
+        <div class="customs-h">
+          <b>PROCUREMENT &amp; SECURITY DECLARATION</b>
+          <span>FORM MQ-SEC, V0.12.0</span>
+        </div>
+        <div class="customs-grid customs-two">
+          <div class="customs-col">
+            <h3>FINANCE &amp; BILLING (CFO)</h3>
+            <ul>
+              <li>
+                <b>Flat volume pricing, ${PRICING.starterMonthly} to ${PRICING.scaleMonthly}/mo</b>
+                <span>
+                  Unlimited subscribers and teammates on every Cloud plan. Your
+                  sending provider bills delivery directly at its own rates with
+                  0% markup.
+                </span>
+              </li>
+              <li>
+                <b>No automatic overage charges</b>
+                <span>
+                  Email alerts fire at 80% and 100% of monthly volume. A 10%
+                  soft buffer finishes transactional emails and active journeys
+                  while new campaigns pause at 100%.
+                </span>
+              </li>
+              <li>
+                <b>Global VAT and invoicing</b>
+                <span>
+                  Creem acts as merchant of record for Mailquilt Cloud and
+                  handles VAT, sales tax and invoices worldwide.
+                </span>
+              </li>
+              <li>
+                <b>{PRICING.postCancelExportDays}-day post-cancel export</b>
+                <span>
+                  Cancel anytime. Your workspace stays read-only for{" "}
+                  {PRICING.postCancelExportDays} days so teams can export
+                  contacts, consent logs and templates before deletion.
+                </span>
+              </li>
+            </ul>
+          </div>
+          <div class="customs-col">
+            <h3>SECURITY &amp; PRIVACY (CISO / DPO)</h3>
+            <ul>
+              <li>
+                <b>Hosted in the EU with a signed DPA</b>
+                <span>
+                  Public signup, unsubscribe and archive pages run cookieless
+                  with zero third-party ad or analytics scripts. Full EU object
+                  storage cutover is planned for v1.0.0.
+                </span>
+              </li>
+              <li>
+                <b>Row-bound AES-256-GCM encryption</b>
+                <span>
+                  Provider credentials and webhook secrets are encrypted with
+                  row-bound AAD. API keys and OAuth tokens are stored as SHA-256
+                  digests only.
+                </span>
+              </li>
+              <li>
+                <b>0-day transactional body redaction</b>
+                <span>
+                  Configure 0 to 365-day retention per workspace or message.
+                  Setting 0 days wipes HTML, plain text and attachments right
+                  after delivery while keeping status metadata.
+                </span>
+              </li>
+              <li>
+                <b>Audit status (no unverified claims)</b>
+                <span>
+                  Controls are verified against the OWASP ASVS Level 2 checklist
+                  in the open-source repo. Formal SOC 2 and ISO 27001 audits are
+                  planned for Phase 4 and are not claimed today.
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec sec-alt">
     <div class="wrap">
       <div class="head">

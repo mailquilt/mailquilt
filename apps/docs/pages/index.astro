@@ -524,6 +524,145 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
     </div>
   </section>
 
+  <section class="sec sec-alt" data-workspace-tabs id="inside">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Inside the app</span>
+          <h2 class="d2" style="margin-top:1rem">
+            One workspace.{" "}
+            <span class="mute">Campaigns, journeys and API logs.</span>
+          </h2>
+        </div>
+        <p>
+          Every screen below runs in shipped v0.12.0. Switch tabs to inspect
+          live campaign reports, visual automations and transactional message
+          logs.
+        </p>
+      </div>
+
+      <div aria-label="Workspace previews" class="cats ws-tabs" role="tablist">
+        <button
+          aria-controls="ws-panel-report"
+          aria-selected="true"
+          class="on"
+          data-ws-tab="report"
+          id="ws-tab-report"
+          role="tab"
+          tabindex="0"
+          type="button"
+        >
+          Campaign report
+        </button>
+        <button
+          aria-controls="ws-panel-auto"
+          aria-selected="false"
+          data-ws-tab="auto"
+          id="ws-tab-auto"
+          role="tab"
+          tabindex="-1"
+          type="button"
+        >
+          Visual automations
+        </button>
+        <button
+          aria-controls="ws-panel-tx"
+          aria-selected="false"
+          data-ws-tab="tx"
+          id="ws-tab-tx"
+          role="tab"
+          tabindex="-1"
+          type="button"
+        >
+          Transactional inspector
+        </button>
+      </div>
+
+      <div
+        aria-labelledby="ws-tab-report"
+        class="ws-panel"
+        data-ws-panel="report"
+        id="ws-panel-report"
+        role="tabpanel"
+        tabindex="0"
+      >
+        <img
+          alt="Mailquilt campaign report dashboard showing delivery by mailbox provider and verified human clicks"
+          decoding="async"
+          height="900"
+          loading="lazy"
+          src="/images/blog/campaign-report.png"
+          width="1440"
+        />
+        <div class="ws-cap">
+          <span>
+            Delivery split by Gmail, Outlook, Yahoo and Apple, with security
+            scanner clicks stripped from link rankings.
+          </span>
+          <a class="inline-link" href="/campaigns">
+            Explore campaigns &amp; reports
+          </a>
+        </div>
+      </div>
+
+      <div
+        aria-labelledby="ws-tab-auto"
+        class="ws-panel"
+        data-ws-panel="auto"
+        hidden
+        id="ws-panel-auto"
+        role="tabpanel"
+        tabindex="0"
+      >
+        <img
+          alt="Mailquilt visual automation builder showing event triggers, wait steps, and conditional branches"
+          decoding="async"
+          height="900"
+          loading="lazy"
+          src="/images/blog/automation-flow.png"
+          width="1440"
+        />
+        <div class="ws-cap">
+          <span>
+            Branch on verified clicks, Stripe events or custom fields, and exit
+            readers the moment they convert.
+          </span>
+          <a class="inline-link" href="/automations">
+            Explore visual automations
+          </a>
+        </div>
+      </div>
+
+      <div
+        aria-labelledby="ws-tab-tx"
+        class="ws-panel"
+        data-ws-panel="tx"
+        hidden
+        id="ws-panel-tx"
+        role="tabpanel"
+        tabindex="0"
+      >
+        <img
+          alt="Mailquilt transactional email inspector showing delivery timeline, headers, and message status"
+          decoding="async"
+          height="900"
+          loading="lazy"
+          src="/images/blog/transactional-inspector.png"
+          width="1440"
+        />
+        <div class="ws-cap">
+          <span>
+            Trace every receipt, sign-in code and webhook delivery with
+            configurable 0-day body redaction.
+          </span>
+          <a class="inline-link" href="/transactional">
+            Explore transactional API
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec sec-ink" data-home-bill id="bill">
     <div class="wrap rc-grid">
       <div class="rc-copy">
@@ -1197,6 +1336,89 @@ USER=mailquilt              PASS=$MQ_API_KEY
             </span>
             <span class="v">{PRICING.postCancelExportDays} DAYS</span>
           </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Honest fit</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Built for growing lists.{" "}
+            <span class="mute">Clear about tradeoffs.</span>
+          </h2>
+        </div>
+        <p>
+          Switching email tools takes real work. Here is where Mailquilt fits
+          well today, and where another platform is the better choice right now.
+        </p>
+      </div>
+      <div class="verdict-split">
+        <div class="vcol vcol-mq">
+          <h3>Choose Mailquilt if</h3>
+          <ul class="ticks">
+            <li>
+              <span>
+                <b>Your list keeps outgrowing contact tiers.</b> Pay flat for
+                send volume from ${PRICING.starterMonthly} a month, with
+                unlimited subscribers and teammates.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You run both marketing and product email.</b> Share one
+                template library, Brand Kit and suppression list across
+                campaigns, journeys and transactional sends.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You manage multiple client accounts.</b> Keep each client in
+                an isolated workspace with separate domains, suppressions and
+                AWS SES tenants from ${PRICING.agencyMonthly} a month.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You want EU hosting or an open-source exit.</b> Run on
+                EU-hosted Mailquilt Cloud with a signed DPA, or self-host the
+                AGPL-3.0 core on Docker and PostgreSQL 18.
+              </span>
+            </li>
+          </ul>
+        </div>
+        <div class="vcol vcol-alt">
+          <h3>Skip Mailquilt for now if</h3>
+          <ul class="ticks">
+            <li>
+              <span>
+                <b>You have under 5,000 subscribers and need a free Cloud plan.</b>{" "}
+                Self-hosting is free, but Mailquilt Cloud has no free tier.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You need native Shopify or WooCommerce cart recovery today.</b>{" "}
+                Store plugins and revenue attribution are planned for v1.2.0.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You want built-in visual popups and landing pages today.</b>{" "}
+                Visual forms, popups and landing pages are planned for v1.1.0.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You never want to connect a sending provider.</b> Mailquilt
+                sends through your own provider account today; an optional
+                built-in sender is planned later.
+              </span>
+            </li>
+          </ul>
         </div>
       </div>
     </div>

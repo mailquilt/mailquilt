@@ -1,0 +1,320 @@
+---
+import LetterboxCta from "../../src/components/letterbox-cta.astro";
+import MarketingLayout from "../../src/components/marketing-layout.astro";
+import { SITE_URL } from "../../src/facts.ts";
+import { buildToolWebAppJsonLd } from "../../src/schema.ts";
+import {
+  COST_PROVIDERS,
+  FREQUENCY_OPTIONS,
+  SUBSCRIBERS_SLIDER,
+  WORKSPACE_OPTIONS,
+  calculateEmailCostBreakdown,
+} from "../../src/tools/cost-calculator.ts";
+
+const initial = calculateEmailCostBreakdown({
+  emailsPerSubPerMonth: 4,
+  provider: "ses",
+  subscribers: SUBSCRIBERS_SLIDER.defaultValue,
+  workspaces: 1,
+});
+
+const initialPct =
+  (SUBSCRIBERS_SLIDER.defaultValue - SUBSCRIBERS_SLIDER.min) /
+  (SUBSCRIBERS_SLIDER.max - SUBSCRIBERS_SLIDER.min);
+
+const formatMoney2 = (amount: number) =>
+  `$${amount.toLocaleString("en-US", {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 2,
+  })}`;
+
+const description =
+  "Estimate your monthly email marketing and transactional bill across Mailquilt Cloud, self-hosting, Amazon SES, Loops, Kit, Mailchimp, Brevo, and Klaviyo.";
+
+const title = "Email cost calculator - Mailquilt";
+
+const customJsonLd = buildToolWebAppJsonLd({
+  dateModified: "2026-12-31",
+  description,
+  featureList: [
+    "Flat volume pricing calculator across Starter, Pro, Agency, and Scale tiers",
+    "Workspace-aware multi-org plan selection",
+    "Amazon SES wholesale rate estimator at $0.10 per 1,000 emails",
+    "Live tariff sheet comparing Mailquilt against Loops, Kit, Mailchimp, Brevo, and Klaviyo",
+  ],
+  ogImageUrl: `${SITE_URL}/og/tools/email-cost-calculator.png`,
+  route: "/tools/email-cost-calculator",
+  title,
+});
+---
+
+<MarketingLayout
+  customJsonLd={customJsonLd}
+  dateModified="2026-12-31"
+  description={description}
+  headerVariant="light"
+  idPrefix="cost"
+  route="/tools/email-cost-calculator"
+  title={title}
+>
+  <section class="wrap phead">
+    <div class="head" style="margin-bottom:0">
+      <div>
+        <span class="kicker">Free tool</span>
+        <h1 class="d2" style="margin-top:1rem">
+          Email cost calculator.{" "}
+          <span class="mute">Model volume, workspaces and relays.</span>
+        </h1>
+      </div>
+      <p>
+        Slide your subscriber count, send cadence and client workspaces to see
+        the cheapest fitting Mailquilt plan plus your direct sending provider
+        cost, side by side with published 2026 rates from five per-contact and
+        volume platforms. No sign-up required.
+      </p>
+    </div>
+  </section>
+
+  <div data-cost-calc>
+    <section class="sec sec-alt">
+      <div class="wrap">
+        <div class="builder cost-builder">
+        <div class="ctrl">
+          <div
+            class="fld"
+            data-slider-box="cc-subscribers"
+            style={`--pct:${initialPct}`}
+          >
+            <label for="cc-subscribers-slider">
+              <span>Subscribers</span>
+              <b aria-hidden="true" class="num" data-cc-subs-val>
+                {initial.subscribers.toLocaleString("en-US")}
+              </b>
+            </label>
+            <div class="slider-shell">
+              <input
+                aria-valuetext={`${initial.subscribers.toLocaleString("en-US")} subscribers`}
+                class="slider-range"
+                data-cc-subscribers
+                id="cc-subscribers-slider"
+                max={SUBSCRIBERS_SLIDER.max}
+                min={SUBSCRIBERS_SLIDER.min}
+                step={SUBSCRIBERS_SLIDER.step}
+                type="range"
+                value={SUBSCRIBERS_SLIDER.defaultValue}
+              />
+              <div aria-hidden="true" class="trk2">
+                <i></i>
+                <b></b>
+              </div>
+            </div>
+            <p class="fld-note num" data-cc-volume-label>
+              {initial.monthlyEmails.toLocaleString("en-US")} emails/mo
+            </p>
+          </div>
+
+          <div class="fld">
+            <div class="fld-label" id="cc-freq-label">
+              Emails per subscriber, per month
+            </div>
+            <div aria-labelledby="cc-freq-label" class="seg" role="group">
+              {FREQUENCY_OPTIONS.map((freq) => (
+                <button
+                  aria-pressed={freq === 4 ? "true" : "false"}
+                  class={freq === 4 ? "on" : undefined}
+                  data-cc-freq={String(freq)}
+                  type="button"
+                >
+                  {freq}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="fld">
+            <div class="fld-label" id="cc-orgs-label">
+              Client or brand workspaces
+            </div>
+            <div aria-labelledby="cc-orgs-label" class="seg" role="group">
+              {WORKSPACE_OPTIONS.map((count) => (
+                <button
+                  aria-pressed={count === 1 ? "true" : "false"}
+                  class={count === 1 ? "on" : undefined}
+                  data-cc-orgs={String(count)}
+                  type="button"
+                >
+                  {count}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="fld">
+            <div class="fld-label" id="cc-prov-label">
+              Sending provider
+            </div>
+            <div aria-labelledby="cc-prov-label" class="provs" role="group">
+              {COST_PROVIDERS.map((provider) => (
+                <button
+                  aria-pressed={provider.id === "ses" ? "true" : "false"}
+                  class:list={["prov", provider.id === "ses" && "on"]}
+                  data-cc-prov={provider.id}
+                  type="button"
+                >
+                  {provider.name}
+                  <small>{provider.shortNote}</small>
+                </button>
+              ))}
+            </div>
+            <p class="fld-note">
+              Amazon SES à-la-carte is $0.10 per 1,000 emails (SES Essentials is
+              $0.16 per 1,000). Other providers bill you directly on their own
+              plans.
+            </p>
+          </div>
+        </div>
+
+        <div class="out">
+          <div aria-atomic="true" aria-live="polite" class="sr-only" data-cc-live></div>
+          <div class="rc-shadow">
+            <div class="receipt">
+              <div class="hd">
+                <img alt="Mailquilt" height="22" src="/mailquilt-logo.svg" width="95" />
+                <span>Estimated monthly receipt</span>
+              </div>
+              <div class="row">
+                <span data-cc-plan-name>{initial.plan.name}</span>
+                <span class="num" data-cc-plan-price>
+                  {formatMoney2(initial.plan.baseMonthly)}
+                </span>
+              </div>
+              <div class="sub" data-cc-plan-cap>
+                {initial.plan.capacityLabel}, 1 workspace
+              </div>
+              <div class="row" data-cc-extra-org-row hidden>
+                <span data-cc-extra-org-label>Extra workspaces ×0</span>
+                <span class="num" data-cc-extra-org-price>$0.00</span>
+              </div>
+              <div class="row" data-cc-addon-row hidden>
+                <span>Extra send capacity</span>
+                <span class="num" data-cc-addon-price>$0.00</span>
+              </div>
+              <div class="row">
+                <span data-cc-prov-name>{initial.provider.name}</span>
+                <span class="num" data-cc-prov-price>
+                  {initial.providerCostFormatted}
+                </span>
+              </div>
+              <div class="sub" data-cc-prov-sub>
+                {initial.providerSub}
+              </div>
+              <div class="row">
+                <span data-cc-subs-row>
+                  Subscribers ×{initial.subscribers.toLocaleString("en-US")}
+                </span>
+                <span class="num">$0.00</span>
+              </div>
+              <div class="rule"></div>
+              <div class="tot">
+                <span>TOTAL</span>
+                <span class="num" data-cc-total>
+                  {initial.cloudTotalFormatted}
+                </span>
+              </div>
+              <div class="rule"></div>
+              <div class="row" style="color:#55555c">
+                <span>Self-hosted core + relay</span>
+                <span class="num" data-cc-selfhost-total>
+                  {initial.selfHostedTotalFormatted}
+                </span>
+              </div>
+              <div class="row" style="color:#55555c">
+                <span>Typical benchmark (published tier average)</span>
+                <span class="num">
+                  <s data-cc-benchmark>
+                    ≈ {formatMoney2(initial.typicalBenchmarkMonthly)}
+                  </s>
+                </span>
+              </div>
+              <p class="cc-small-note" data-cc-small-note hidden></p>
+              <div aria-hidden="true" class="bar"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="wrap">
+        <div class="head" style="margin-bottom:2rem">
+        <div>
+          <span class="kicker">Published 2026 rates</span>
+          <h2 class="d2" style="margin-top:1rem">
+            What the same send costs elsewhere.{" "}
+            <span class="mute">Updated live with your sliders.</span>
+          </h2>
+        </div>
+        <p>
+          Every competitor price below pulls from the same dated rates used on
+          our{" "}
+          <a class="inline-link" href="/compare">
+            comparison pages
+          </a>{" "}
+          (checked December 2026). Click any platform to inspect features and
+          tradeoffs side by side.
+        </p>
+      </div>
+
+      <div class="fwd cc-tariff-sheet">
+        <div class="fwd-h">
+          <b>LIVE MULTI-PLATFORM TARIFF SHEET</b>
+          <span data-cc-tariff-sub>
+            {initial.subscribers.toLocaleString("en-US")} SUBS,{" "}
+            {initial.monthlyEmails.toLocaleString("en-US")} EMAILS/MO
+          </span>
+        </div>
+        <div data-cc-tariff-rows>
+          {initial.comparisons.map((row) => {
+            const rowClass =
+              row.highlight === "cloud"
+                ? "fwd-row is-mq"
+                : row.highlight === "selfhost"
+                  ? "fwd-row is-mq-sh"
+                  : "fwd-row";
+
+            const isMq = row.highlight !== "none";
+
+            return (
+              <div class={rowClass}>
+                <span
+                  aria-hidden="true"
+                  class={isMq ? "box box-mq" : "box box-alt"}
+                ></span>
+                <span>
+                  <a class="cc-row-link" href={row.href}>
+                    {row.name}
+                  </a>
+                  <small>{row.detail}</small>
+                </span>
+                <span class={isMq ? "v num" : "v v-alt num"}>
+                  {row.priceDisplay}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      </div>
+    </section>
+  </div>
+
+  <LetterboxCta
+    envelopeLine1="Same list"
+    envelopeLine2="lower bill"
+    heading="Stop paying rent on your own subscriber list."
+    lede="Compare full features, delivery safeguards and migration guides before moving a single contact."
+    secondaryHref="/compare"
+    secondaryLabel="Compare all platforms"
+  />
+</MarketingLayout>

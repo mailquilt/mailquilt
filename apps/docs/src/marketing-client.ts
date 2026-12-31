@@ -4,6 +4,16 @@ import {
   calculateSingleOrgBill,
   estimateTypicalPlatformMonthly,
 } from "./facts.ts";
+import {
+  GMAIL_CLIP_BYTES,
+  analyzeEmailHtml,
+  buildClippedSampleHtml,
+  buildHealthySampleHtml,
+  formatKb,
+} from "./tools/clip-checker.ts";
+import type { ClipVerdict } from "./tools/clip-checker.ts";
+import { calculateEmailCostBreakdown } from "./tools/cost-calculator.ts";
+import type { CostProviderKey } from "./tools/cost-calculator.ts";
 
 const setText = (root: ParentNode, selector: string, text: string) => {
   const el = root.querySelector<HTMLElement>(selector);
@@ -1759,6 +1769,628 @@ const initNotFoundRoute = () => {
   }
 };
 
+const initWorkspaceTabs = (signal: AbortSignal) => {
+  const roots = [
+    ...document.querySelectorAll<HTMLElement>("[data-workspace-tabs]"),
+  ];
+
+  for (const root of roots) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-ws-tab]")];
+
+    const panels = [...root.querySelectorAll<HTMLElement>("[data-ws-panel]")];
+
+    const activate = (key: string) => {
+      for (const tab of tabs) {
+        const active = tab.dataset.wsTab === key;
+
+        tab.classList.toggle("on", active);
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+      }
+
+      for (const panel of panels) {
+        panel.hidden = panel.dataset.wsPanel !== key;
+      }
+    };
+
+    for (const tab of tabs) {
+      tab.addEventListener(
+        "click",
+        () => {
+          const key = tab.dataset.wsTab;
+
+          if (key) {
+            activate(key);
+          }
+        },
+        { signal }
+      );
+
+      tab.addEventListener(
+        "keydown",
+        (event) => {
+          let next: HTMLButtonElement | undefined;
+
+          if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            const idx = tabs.indexOf(tab);
+            const dir = event.key === "ArrowRight" ? 1 : -1;
+
+            next = tabs[(idx + dir + tabs.length) % tabs.length];
+          } else if (event.key === "Home") {
+            const [firstTab] = tabs;
+
+            next = firstTab;
+          } else if (event.key === "End") {
+            next = tabs.at(-1);
+          } else {
+            return;
+          }
+
+          event.preventDefault();
+
+          if (next?.dataset.wsTab) {
+            activate(next.dataset.wsTab);
+            next.focus();
+          }
+        },
+        { signal }
+      );
+    }
+  }
+};
+
+const initSecurityPacket = (signal: AbortSignal) => {
+  const root = document.querySelector<HTMLElement>("[data-security-packet]");
+
+  if (!root) {
+    return;
+  }
+
+  const printBtn = root.querySelector<HTMLButtonElement>("[data-packet-print]");
+  const copyBtn = root.querySelector<HTMLButtonElement>("[data-packet-copy]");
+  const statusEl = root.querySelector<HTMLElement>("[data-packet-status]");
+  let resetTimer: number | undefined;
+
+  printBtn?.addEventListener(
+    "click",
+    () => {
+      window.print();
+    },
+    { signal }
+  );
+
+  copyBtn?.addEventListener(
+    "click",
+    async () => {
+      const targetUrl =
+        copyBtn.dataset.copyUrl ??
+        "https://mailquilt.com/security#cfo-dpo-packet";
+
+      const ok = await copyTextToClipboard(targetUrl);
+
+      if (statusEl) {
+        statusEl.textContent = ok
+          ? "Summary link copied."
+          : "Could not copy link. Copy the address bar URL instead.";
+      }
+
+      if (resetTimer !== undefined) {
+        window.clearTimeout(resetTimer);
+      }
+
+      resetTimer = window.setTimeout(() => {
+        if (statusEl) {
+          statusEl.textContent = "";
+        }
+
+        resetTimer = undefined;
+      }, 2800);
+    },
+    { signal }
+  );
+
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (resetTimer !== undefined) {
+        window.clearTimeout(resetTimer);
+      }
+    },
+    { once: true }
+  );
+};
+
+const CLIP_VERDICT_LABELS: Record<ClipVerdict, string> = {
+  clip: "WILL CLIP",
+  empty: "WAITING",
+  safe: "SAFE TO SEND",
+  warning: "NEAR LIMIT",
+};
+
+const formatDriverSummary = (count: number, unit: string) =>
+  `${count} ${count === 1 ? unit : `${unit}s`}`;
+
+const initClipChecker = (signal: AbortSignal) => {
+  const root = document.querySelector<HTMLElement>("[data-clip-checker]");
+
+  if (!root) {
+    return;
+  }
+
+  const textarea = root.querySelector<HTMLTextAreaElement>("[data-clip-input]");
+
+  const trackingToggle = root.querySelector<HTMLInputElement>(
+    "[data-clip-tracking]"
+  );
+
+  const healthyBtn = root.querySelector<HTMLButtonElement>(
+    "[data-clip-sample-healthy]"
+  );
+
+  const clippedBtn = root.querySelector<HTMLButtonElement>(
+    "[data-clip-sample-clipped]"
+  );
+
+  const clearBtn = root.querySelector<HTMLButtonElement>("[data-clip-clear]");
+  const barFill = root.querySelector<HTMLElement>("[data-clip-bar-fill]");
+  const markEl = root.querySelector<HTMLElement>("[data-clip-mark]");
+  const driversEl = root.querySelector<HTMLElement>("[data-clip-drivers]");
+  const headroomRow = root.querySelector<HTMLElement>("[data-clip-headroom]");
+  const stateClasses = ["is-empty", "is-safe", "is-warning", "is-clip"];
+
+  if (!textarea) {
+    return;
+  }
+
+  const renderDrivers = (
+    drivers: ReturnType<typeof analyzeEmailHtml>["drivers"],
+    isEmpty: boolean
+  ) => {
+    if (!driversEl) {
+      return;
+    }
+
+    driversEl.textContent = "";
+
+    if (isEmpty) {
+      const li = document.createElement("li");
+
+      li.className = "clip-driver-empty";
+      li.textContent =
+        "Paste HTML or load a sample to see which blocks add the most weight.";
+      driversEl.append(li);
+
+      return;
+    }
+
+    if (drivers.length === 0) {
+      const li = document.createElement("li");
+
+      li.className = "clip-driver-empty";
+      li.textContent =
+        "No large style blocks, MSO comments, or inline assets detected.";
+      driversEl.append(li);
+
+      return;
+    }
+
+    for (const driver of drivers) {
+      const li = document.createElement("li");
+      const nameWrap = document.createElement("span");
+      const title = document.createElement("span");
+      const hint = document.createElement("small");
+      const value = document.createElement("span");
+
+      title.textContent = driver.label;
+      hint.textContent = `${formatDriverSummary(driver.count, "block")}. ${driver.hint}`;
+      nameWrap.append(title, hint);
+
+      value.className = "num clip-driver-kb";
+      value.textContent = formatKb(driver.bytes);
+
+      li.append(nameWrap, value);
+      driversEl.append(li);
+    }
+  };
+
+  const render = () => {
+    const includeTracking = Boolean(trackingToggle?.checked);
+    const result = analyzeEmailHtml(textarea.value, includeTracking);
+    const stateClass = `is-${result.verdict}`;
+    const barPct = Math.min(100, Math.max(0, result.percentOfLimit));
+
+    setText(
+      root,
+      "[data-clip-delivered]",
+      `${formatKb(result.deliveredBytes)} / ${formatKb(GMAIL_CLIP_BYTES)}`
+    );
+    setText(root, "[data-clip-raw]", formatKb(result.rawBytes));
+    setText(
+      root,
+      "[data-clip-delta]",
+      includeTracking && result.rawBytes > 0
+        ? `+${formatKb(result.trackingDeltaBytes)}`
+        : "0.0 KB"
+    );
+
+    if (headroomRow) {
+      headroomRow.textContent =
+        result.headroomBytes >= 0
+          ? `${formatKb(result.headroomBytes)} left`
+          : `${formatKb(Math.abs(result.headroomBytes))} over limit`;
+      headroomRow.classList.toggle("is-over", result.headroomBytes < 0);
+    }
+
+    setText(
+      root,
+      "[data-clip-telemetry]",
+      `${result.charCount.toLocaleString("en-US")} chars, ${result.linkCount} ${result.linkCount === 1 ? "link" : "links"}, ${result.base64Count} base64`
+    );
+
+    if (barFill) {
+      barFill.style.width = `${barPct.toFixed(1)}%`;
+      barFill.classList.remove(...stateClasses);
+      barFill.classList.add(stateClass);
+    }
+
+    if (markEl) {
+      markEl.textContent = CLIP_VERDICT_LABELS[result.verdict];
+      markEl.classList.remove(...stateClasses);
+      markEl.classList.add(stateClass);
+    }
+
+    setText(
+      root,
+      "[data-clip-pct]",
+      `${result.percentOfLimit.toFixed(1)}% of Gmail limit`
+    );
+
+    renderDrivers(result.drivers, result.verdict === "empty");
+  };
+
+  textarea.addEventListener("input", render, { signal });
+  trackingToggle?.addEventListener("change", render, { signal });
+
+  healthyBtn?.addEventListener(
+    "click",
+    () => {
+      textarea.value = buildHealthySampleHtml();
+      render();
+      textarea.focus();
+    },
+    { signal }
+  );
+
+  clippedBtn?.addEventListener(
+    "click",
+    () => {
+      textarea.value = buildClippedSampleHtml();
+      render();
+      textarea.focus();
+    },
+    { signal }
+  );
+
+  clearBtn?.addEventListener(
+    "click",
+    () => {
+      textarea.value = "";
+      render();
+      textarea.focus();
+    },
+    { signal }
+  );
+
+  textarea.addEventListener(
+    "dragover",
+    (event) => {
+      event.preventDefault();
+      textarea.classList.add("is-dragover");
+    },
+    { signal }
+  );
+
+  textarea.addEventListener(
+    "dragleave",
+    () => {
+      textarea.classList.remove("is-dragover");
+    },
+    { signal }
+  );
+
+  textarea.addEventListener(
+    "drop",
+    async (event) => {
+      event.preventDefault();
+      textarea.classList.remove("is-dragover");
+
+      const file = event.dataTransfer?.files[0];
+
+      if (!file) {
+        return;
+      }
+
+      const content = await file.text();
+
+      textarea.value = content;
+      render();
+    },
+    { signal }
+  );
+
+  render();
+};
+
+const COST_PROVIDER_MAP = new Map<string, CostProviderKey>([
+  ["ses", "ses"],
+  ["lettermint", "lettermint"],
+  ["postmark", "postmark"],
+  ["mailgun", "mailgun"],
+  ["sendgrid", "sendgrid"],
+  ["smtp", "smtp"],
+]);
+
+interface CostCalcState {
+  freq: number;
+  orgs: number;
+  provider: CostProviderKey;
+}
+
+const formatMoney2 = (amount: number) =>
+  `$${amount.toLocaleString("en-US", {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 2,
+  })}`;
+
+const initCostCalculator = (signal: AbortSignal) => {
+  const root = document.querySelector<HTMLElement>("[data-cost-calc]");
+
+  if (!root) {
+    return;
+  }
+
+  const slider = root.querySelector<HTMLInputElement>("[data-cc-subscribers]");
+
+  const freqButtons = [
+    ...root.querySelectorAll<HTMLButtonElement>("[data-cc-freq]"),
+  ];
+
+  const orgButtons = [
+    ...root.querySelectorAll<HTMLButtonElement>("[data-cc-orgs]"),
+  ];
+
+  const provButtons = [
+    ...root.querySelectorAll<HTMLButtonElement>("[data-cc-prov]"),
+  ];
+
+  const tariffList = root.querySelector<HTMLElement>("[data-cc-tariff-rows]");
+
+  const state: CostCalcState = {
+    freq: 4,
+    orgs: 1,
+    provider: "ses",
+  };
+
+  const renderTariffRows = (
+    rows: ReturnType<typeof calculateEmailCostBreakdown>["comparisons"]
+  ) => {
+    if (!tariffList) {
+      return;
+    }
+
+    tariffList.textContent = "";
+
+    for (const row of rows) {
+      const div = document.createElement("div");
+
+      div.className = "fwd-row";
+
+      if (row.highlight !== "none") {
+        div.classList.add(row.highlight === "cloud" ? "is-mq" : "is-mq-sh");
+      }
+
+      const box = document.createElement("span");
+
+      box.setAttribute("aria-hidden", "true");
+      box.className = row.highlight === "none" ? "box box-alt" : "box box-mq";
+
+      const labelWrap = document.createElement("span");
+      const link = document.createElement("a");
+
+      link.className = "cc-row-link";
+      link.href = row.href;
+      link.textContent = row.name;
+
+      const sub = document.createElement("small");
+
+      sub.textContent = row.detail;
+      labelWrap.append(link, sub);
+
+      const price = document.createElement("span");
+
+      price.className = row.highlight === "none" ? "v v-alt num" : "v num";
+      price.textContent = row.priceDisplay;
+
+      div.append(box, labelWrap, price);
+      tariffList.append(div);
+    }
+  };
+
+  const render = () => {
+    const subscribers = Math.max(1000, Number(slider?.value) || 50_000);
+
+    if (slider) {
+      slider.setAttribute(
+        "aria-valuetext",
+        `${subscribers.toLocaleString("en-US")} subscribers`
+      );
+      syncSliderPct(slider);
+    }
+
+    const result = calculateEmailCostBreakdown({
+      emailsPerSubPerMonth: state.freq,
+      provider: state.provider,
+      subscribers,
+      workspaces: state.orgs,
+    });
+
+    setText(root, "[data-cc-subs-val]", subscribers.toLocaleString("en-US"));
+    setText(
+      root,
+      "[data-cc-volume-label]",
+      `${result.monthlyEmails.toLocaleString("en-US")} emails/mo`
+    );
+    setText(root, "[data-cc-plan-name]", result.plan.name);
+    setText(
+      root,
+      "[data-cc-plan-price]",
+      formatMoney2(result.plan.baseMonthly)
+    );
+    setText(
+      root,
+      "[data-cc-plan-cap]",
+      `${result.plan.capacityLabel}, ${state.orgs} ${state.orgs === 1 ? "workspace" : "workspaces"}`
+    );
+
+    const extraOrgRow = root.querySelector<HTMLElement>(
+      "[data-cc-extra-org-row]"
+    );
+
+    if (extraOrgRow) {
+      extraOrgRow.hidden = result.plan.extraOrgs === 0;
+    }
+
+    setText(
+      root,
+      "[data-cc-extra-org-label]",
+      `Extra workspaces ×${result.plan.extraOrgs}`
+    );
+    setText(
+      root,
+      "[data-cc-extra-org-price]",
+      formatMoney2(result.plan.extraOrgsMonthly)
+    );
+
+    const volumeAddOnRow = root.querySelector<HTMLElement>(
+      "[data-cc-addon-row]"
+    );
+
+    if (volumeAddOnRow) {
+      volumeAddOnRow.hidden = result.plan.volumeAddOnMonthly === 0;
+    }
+
+    setText(
+      root,
+      "[data-cc-addon-price]",
+      formatMoney2(result.plan.volumeAddOnMonthly)
+    );
+    setText(root, "[data-cc-prov-name]", result.provider.name);
+    setText(root, "[data-cc-prov-price]", result.providerCostFormatted);
+    setText(root, "[data-cc-prov-sub]", result.providerSub);
+    setText(
+      root,
+      "[data-cc-subs-row]",
+      `Subscribers ×${subscribers.toLocaleString("en-US")}`
+    );
+    setText(root, "[data-cc-total]", result.cloudTotalFormatted);
+    setText(
+      root,
+      "[data-cc-benchmark]",
+      `≈ ${formatMoney2(result.typicalBenchmarkMonthly)}`
+    );
+    setText(root, "[data-cc-selfhost-total]", result.selfHostedTotalFormatted);
+
+    const noteEl = root.querySelector<HTMLElement>("[data-cc-small-note]");
+
+    if (noteEl) {
+      noteEl.hidden = result.smallListNote === null;
+      noteEl.textContent = result.smallListNote ?? "";
+    }
+
+    setText(
+      root,
+      "[data-cc-live]",
+      `${subscribers.toLocaleString("en-US")} subscribers, ${result.monthlyEmails.toLocaleString("en-US")} emails a month across ${state.orgs} ${state.orgs === 1 ? "workspace" : "workspaces"}: ${result.cloudTotalFormatted} on Mailquilt Cloud.`
+    );
+
+    setText(
+      root,
+      "[data-cc-tariff-sub]",
+      `${subscribers.toLocaleString("en-US")} SUBS, ${result.monthlyEmails.toLocaleString("en-US")} EMAILS/MO`
+    );
+
+    renderTariffRows(result.comparisons);
+  };
+
+  slider?.addEventListener("input", render, { signal });
+  slider?.addEventListener("change", render, { signal });
+
+  for (const button of freqButtons) {
+    button.addEventListener(
+      "click",
+      () => {
+        state.freq = Number(button.dataset.ccFreq) || 4;
+
+        for (const candidate of freqButtons) {
+          const active = candidate === button;
+
+          candidate.classList.toggle("on", active);
+          candidate.setAttribute("aria-pressed", String(active));
+        }
+
+        render();
+      },
+      { signal }
+    );
+  }
+
+  for (const button of orgButtons) {
+    button.addEventListener(
+      "click",
+      () => {
+        state.orgs = Number(button.dataset.ccOrgs) || 1;
+
+        for (const candidate of orgButtons) {
+          const active = candidate === button;
+
+          candidate.classList.toggle("on", active);
+          candidate.setAttribute("aria-pressed", String(active));
+        }
+
+        render();
+      },
+      { signal }
+    );
+  }
+
+  for (const button of provButtons) {
+    button.addEventListener(
+      "click",
+      () => {
+        const rawKey = button.dataset.ccProv ?? "ses";
+        const resolvedProvider = COST_PROVIDER_MAP.get(rawKey);
+
+        if (resolvedProvider) {
+          state.provider = resolvedProvider;
+        }
+
+        for (const candidate of provButtons) {
+          const active = candidate === button;
+
+          candidate.classList.toggle("on", active);
+          candidate.setAttribute("aria-pressed", String(active));
+        }
+
+        render();
+      },
+      { signal }
+    );
+  }
+
+  render();
+  window.addEventListener("pageshow", render, { signal });
+};
+
 /** Initialize all interactive widgets on the active marketing page. */
 export const initMarketingPage = () => {
   cleanupMarketingPage();
@@ -1768,6 +2400,10 @@ export const initMarketingPage = () => {
   initMobileDrawer(signal);
   initHomeBill(signal);
   initCodeTabs(signal);
+  initWorkspaceTabs(signal);
+  initSecurityPacket(signal);
+  initClipChecker(signal);
+  initCostCalculator(signal);
   initPricingPage(signal);
   initAgencyMargin(signal);
   initBlogFilters(signal);

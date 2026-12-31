@@ -1,0 +1,231 @@
+---
+import LetterboxCta from "../../src/components/letterbox-cta.astro";
+import MarketingLayout from "../../src/components/marketing-layout.astro";
+import { SITE_URL } from "../../src/facts.ts";
+import { buildToolWebAppJsonLd } from "../../src/schema.ts";
+
+const description =
+  "Check exact UTF-8 byte weight against Gmail's 102 KB clip limit, estimate click-tracking overhead, and spot bloated CSS or MSO blocks in your browser.";
+
+const title = "Gmail 102 KB clip checker - Mailquilt";
+
+const customJsonLd = buildToolWebAppJsonLd({
+  dateModified: "2026-12-31",
+  description,
+  featureList: [
+    "Exact UTF-8 byte calculation against Gmail's 102 KB clip limit",
+    "Click-tracking URL rewrite and footer overhead estimator",
+    "Breakdown of inline styles, style blocks, MSO conditionals, and base64 assets",
+    "Client-side analysis with zero server uploads and no sign-up required",
+  ],
+  ogImageUrl: `${SITE_URL}/og/tools/gmail-clip-checker.png`,
+  route: "/tools/gmail-clip-checker",
+  title,
+});
+---
+
+<MarketingLayout
+  customJsonLd={customJsonLd}
+  dateModified="2026-12-31"
+  description={description}
+  headerVariant="light"
+  idPrefix="clip"
+  route="/tools/gmail-clip-checker"
+  title={title}
+>
+  <section class="wrap phead">
+    <div class="head" style="margin-bottom:0">
+      <div>
+        <span class="kicker">Free tool</span>
+        <h1 class="d2" style="margin-top:1rem">
+          Gmail 102 KB clip checker.{" "}
+          <span class="mute">Weigh it before you send.</span>
+        </h1>
+      </div>
+      <p>
+        Paste your email HTML or drop an <code>.html</code> file below to check
+        exact UTF-8 byte size, estimate click-tracking rewrite overhead, and see
+        which blocks push you toward Gmail’s clipping line. Everything runs in
+        your browser with no uploads and no email gate.
+      </p>
+    </div>
+  </section>
+
+  <section class="sec sec-alt" data-clip-checker>
+    <div class="wrap">
+      <div class="clip-grid">
+        <div class="proof">
+          <div class="proof-h">
+            <b>EMAIL HTML SOURCE</b>
+            <div class="clip-h-actions">
+              <button
+                class="clip-h-btn"
+                data-clip-sample-healthy
+                type="button"
+              >
+                42 KB sample
+              </button>
+              <button
+                class="clip-h-btn"
+                data-clip-sample-clipped
+                type="button"
+              >
+                128 KB sample
+              </button>
+              <button class="clip-h-btn" data-clip-clear type="button">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <label class="sr-only" for="clip-html-input">
+            Email HTML source
+          </label>
+          <textarea
+            autocapitalize="off"
+            autocomplete="off"
+            class="clip-textarea"
+            data-clip-input
+            id="clip-html-input"
+            placeholder="Paste your compiled email HTML here, or drag and drop an .html file."
+            spellcheck="false"
+            wrap="off"
+          ></textarea>
+
+          <div class="proof-foot clip-foot-stack">
+            <label class="clip-check-label" for="clip-tracking-toggle">
+              <input checked data-clip-tracking id="clip-tracking-toggle" type="checkbox" />
+              Estimate click-tracking &amp; footer bytes
+            </label>
+            <span class="clip-telemetry num" data-clip-telemetry>
+              0 chars, 0 links, 0 base64
+            </span>
+          </div>
+        </div>
+
+        <div class="proof">
+          <div class="proof-h">
+            <b>DELIVERED WEIGHT CHECK</b>
+            <span>GMAIL 102 KB CEILING</span>
+          </div>
+
+          <div class="proof-meter">
+            <div class="proof-meter-top">
+              <span>Estimated delivered size</span>
+              <b class="num" data-clip-delivered>0.0 KB / 102.0 KB</b>
+            </div>
+            <div aria-hidden="true" class="clip-bar">
+              <span class="clip-bar-fill is-empty" data-clip-bar-fill></span>
+              <span class="clip-bar-tick"></span>
+            </div>
+            <div class="proof-meter-sub">
+              <span>0 KB</span>
+              <span data-clip-pct>0.0% of Gmail limit</span>
+              <span>90 KB warn, 102 KB clip</span>
+            </div>
+          </div>
+
+          <ul class="proof-list">
+            <li>
+              <span>Raw UTF-8 HTML</span>
+              <span class="num" data-clip-raw>0.0 KB</span>
+            </li>
+            <li>
+              <span>Click-tracking &amp; footer estimate</span>
+              <span class="num" data-clip-delta>0.0 KB</span>
+            </li>
+            <li>
+              <span>Headroom to Gmail clip line</span>
+              <span class="num" data-clip-headroom>102.0 KB left</span>
+            </li>
+          </ul>
+
+          <div class="clip-drivers-wrap">
+            <div class="clip-drivers-h">TOP SIZE DRIVERS</div>
+            <ul class="clip-drivers" data-clip-drivers>
+              <li class="clip-driver-empty">
+                Paste HTML or load a sample to see which blocks add the most
+                weight.
+              </li>
+            </ul>
+          </div>
+
+          <div class="proof-foot">
+            <span>VERDICT</span>
+            <span
+              aria-live="polite"
+              class="rc-mark clip-mark is-empty"
+              data-clip-mark
+              role="status"
+            >
+              WAITING
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Why Gmail clips</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Four things that bloat HTML.{" "}
+            <span class="mute">And how to trim them.</span>
+          </h2>
+        </div>
+        <p>
+          Gmail truncates any message whose HTML payload crosses 102 KB
+          (104,448 bytes), hiding the rest behind a "Message clipped" link along
+          with your unsubscribe footer and open pixel.
+        </p>
+      </div>
+
+      <div class="print">
+        <div>
+          <h3>Repeated inline styles</h3>
+          <p>
+            Every table cell carrying full font, padding and reset attributes
+            adds 150 to 300 bytes. Strip redundant defaults and shorten class
+            rules once your layout passes rendering tests.
+          </p>
+        </div>
+        <div>
+          <h3>Unused &lt;style&gt; blocks</h3>
+          <p>
+            Framework boilerplates often ship dozens of media queries and dark
+            mode rules your campaign never uses. Remove dead selectors before
+            exporting HTML.
+          </p>
+        </div>
+        <div>
+          <h3>Outlook MSO conditionals</h3>
+          <p>
+            Nested ghost tables and VML fallback buttons duplicate markup for
+            every CTA. Keep VML strictly for primary buttons and drop repeated
+            spacer wrappers.
+          </p>
+        </div>
+        <div>
+          <h3>Embedded data URIs &amp; SVG</h3>
+          <p>
+            Base64 images expand file size by roughly 33% right inside the HTML.
+            Host photos and logos over HTTPS so Gmail counts only the short
+            image URL.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Checked"
+    envelopeLine2="under 90 KB"
+    heading="Weigh every campaign before you send."
+    lede="Mailquilt measures post-tracking HTML size live in the campaign studio and flags messages crossing 90 KB before they reach Gmail."
+    secondaryHref="/campaigns"
+    secondaryLabel="Explore campaigns"
+  />
+</MarketingLayout>
