@@ -1,0 +1,306 @@
+---
+title: "What 100k to 5M Emails Cost Across 16 Tools"
+description: "Monthly cost breakdown of 16 email platforms at 10k to 250k contacts and 100k to 5M emails, using dated public pricing and wholesale SES math."
+date: "2026-12-31"
+category: "Guides"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 9
+stampCode: "COST"
+stampColor: "ochre"
+airmail: true
+envelopeTo: "SaaS teams, newsletters, and agencies"
+envelopeHeading: "16-platform email cost ledger (100k to 5M)"
+ogImage: "/images/blog/og-email-cost-across-16-platforms.png"
+---
+
+At 50,000 subscribers emailed once a week (200,000 emails a month), public email platform bills span from **$20 to ≈ $720 a month** in USD: Mailquilt Self-Hosted plus Amazon SES à-la-carte runs $20, Mailquilt Cloud Pro plus SES runs $69, Loops runs $249, Mailchimp Standard runs ≈ $450, and Klaviyo runs ≈ $720. At 100,000 subscribers (400,000 emails), that gap widens to **$40 to ≈ $1,380 a month**. Every dollar and euro below comes verbatim from Mailquilt's open-source pricing dataset, checked against public vendor pages on December 30 and 31, 2026.
+
+## Weekly newsletter and SaaS lists (10k to 250k contacts)
+
+Assuming four sends a month per subscriber (weekly newsletters or product digests), volume-priced platforms stay flat while contact-priced tools step up at every list bracket. Currencies are marked as billed (USD `$` or EUR `€`); tools using EUR stay in euros rather than guessing an exchange rate. Rows marked "Above published tier" stop publishing self-serve brackets before that volume.
+
+### Contact-billed and volume-billed Cloud platforms
+
+All 12 platforms with published monthly Cloud pricing brackets or formulas appear below alongside Mailquilt Cloud and Mailquilt Self-Hosted. Amazon SES rates reflect AWS à-la-carte pricing ($0.10 per 1,000 emails, billed directly by AWS); see the SES Essentials trap below if you leave the default checked.
+
+| Platform (plan, checked date) | Billing basis | 10k contacts (40k emails) | 25k contacts (100k emails) | 50k contacts (200k emails) | 100k contacts (400k emails) | 250k contacts (1M emails) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Mailquilt Self-Hosted** (AGPL-3.0 + SES) | Send volume (USD) | $4 (+ server) | $10 (+ server) | $20 (+ server) | $40 (+ server) | $100 (+ server) |
+| **Mailquilt Cloud** (flat tier + SES) | Send volume (USD) | $23 (Starter $19 + $4) | $29 (Starter $19 + $10) | $69 (Pro $49 + $20) | $89 (Pro $49 + $40) | $149 (Pro $49 + $100) |
+| [Loops](/compare/loops) (Dec 30, 2026) | Subscribed contacts (USD) | $99 | $199 | $249 | $399 | Above published tier |
+| [Resend](/compare/resend) (Broadcasts Pro, Dec 30, 2026) | Contacts, tx extra (USD) | $80 | $180 | $250 | $450 | Above published tier |
+| [Beehiiv](/compare/beehiiv) (Lite monthly, Dec 30, 2026) | Subscribers (USD) | $139 | $199 | $299 | $469 | Above published tier |
+| [MailerLite](/compare/mailerlite) (Comfort, Dec 30, 2026) | Subscribers, 10x cap (USD) | $89 | $179 | $319 | Above published tier | Above published tier |
+| [Kit](/compare/kit) (Creator monthly, Dec 30, 2026) | Subscribers (USD) | $139 | $199 | $379 (55k tier) | $679 | Above published tier |
+| [Mailchimp](/compare/mailchimp) (Standard, Dec 30, 2026) | Contacts, Mandrill extra (USD) | ≈ $135 | ≈ $310 | ≈ $450 | ≈ $800 | Above published tier |
+| [Klaviyo](/compare/klaviyo) (Email only, Dec 30, 2026) | Active profiles (USD) | ≈ $150 | ≈ $400 | ≈ $720 | ≈ $1,380 | Above published tier |
+| [Brevo](/compare/brevo) (Standard/Pro, Dec 30, 2026) | Send volume (USD) | ≈ $89 | ≈ $139 | Above published tier (150k max) | Above published tier | Above published tier |
+| [useSend](/compare/usesend) (Cloud, Dec 30, 2026) | Tx or mktg volume (USD) | $16 to $40 | $40 to $100 | $80 to $200 | $160 to $400 | $400 to $1,000 |
+| [Mailcoach](/compare/mailcoach) (Cloud, Dec 31, 2026) | Volume, $9.99 base (USD) | ≈ $86 ($52 own + SES) | ≈ $206 ($118 own + SES) | ≈ $406 ($228 own + SES) | ≈ $806 ($448 own + SES) | ≈ $2,006 ($1,108 own + SES) |
+| [Plunk](/compare/plunk) (Cloud, Dec 30, 2026) | €0.001/email, €0 base (EUR) | ≈ €40 | ≈ €100 | ≈ €200 | ≈ €400 | ≈ €1,000 |
+| [Keila](/compare/keila) (Cloud, Dec 31, 2026) | Send volume, tax incl. (EUR) | €64 (50k tier) | €128 (100k tier) | €256 (250k tier) | Above published tier | Above published tier |
+
+A few bracket caveats matter if you compare line by line:
+
+- **Annual discounts:** Kit monthly tiers drop on annual billing ($116/mo at 10k, $166/mo at 25k, $566/mo at 100k). Beehiiv Lite drops to $119/mo (10k), $169/mo (25k), $249/mo (50k), and $399/mo (100k) yearly. Mailquilt Cloud gives two months free annually (Starter $190/yr, Pro $490/yr, Agency $1,490/yr, Scale $2,490/yr).
+- **Plan floors and ceilings:** Brevo's lower Starter plan runs ≈ $32 at 20k and ≈ $82 at 100k with a Brevo badge, while Standard removes branding and Professional starts at $499 for 150,000 emails/mo. MailerLite's Power plan sits above Comfort ($129 at 10k, $239 at 25k, $389 at 50k).
+- **Mixed transactional rates:** useSend charges roughly $0.40 per 1,000 transactional emails or $1.00 per 1,000 marketing emails on Cloud. Mailcoach Cloud bills $9.99 base (2,000 emails included) plus $0.002 per extra email managed, or $0.001 per extra email when you attach your own provider (plus AWS SES at $0.10/1k).
+
+### Self-hosted and license-gated platforms (remaining 4 of 16)
+
+Four more tools from our 16-platform study don't map cleanly onto weekly SaaS subscriber brackets:
+
+| Platform (checked Dec 30, 2026) | License and hosting model | 400k emails/mo self-hosted | Managed Cloud option | Key pricing caveat |
+| --- | --- | --- | --- | --- |
+| [Notifuse](/compare/notifuse) | BSL-1.1, BYO provider | $40/mo SES (+ VPS; $0 software up to 3 workspaces, $290+/yr for 4+) | Starts at $16/mo (30-day active contacts, plus provider) | Bills by 30-day active contacts on Cloud; paid key required past 3 self-hosted workspaces |
+| [Sendy](/compare/sendy) | One-time PHP license, SES only | $40/mo SES (+ VPS, after $69 once) | None (DIY PHP + MySQL VPS) | $69 one-time license per domain; Amazon SES only |
+| [listmonk](/compare/listmonk) | AGPL-3.0, Go binary | $40/mo SES (+ VPS) | None (no official hosted cloud) | Lower RAM footprint on small VPS boxes; no visual drip automation builder |
+| [Mautic](/compare/mautic) | GPL-3.0, PHP + MySQL + cron | $40/mo SES (+ VPS) | Third-party hosts only | Broad CRM suite with higher PHP-FPM and cron tuning overhead |
+
+<figure class="exhibit">
+  <div class="exhibit-card">
+    <div class="exhibit-head">
+      <b>Form MQ-16P · Monthly bill at 50,000 subscribers (200k emails)</b>
+      <span>USD published plans · Dec 30–31, 2026</span>
+    </div>
+    <div class="exhibit-body exhibit-spec-bars">
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Klaviyo
+          <small>50k active profiles</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:100%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          ≈ $720
+          <small>SMS extra</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Mailchimp
+          <small>Standard, 50k tier</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:62.5%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          ≈ $450
+          <small>Mandrill extra</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Mailcoach
+          <small>200k managed Cloud</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:56.4%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          ≈ $406
+          <small>$228 own + SES</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Kit
+          <small>Creator, 55k tier</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:52.6%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          $379
+          <small>monthly billing</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          MailerLite
+          <small>Comfort, 50k subs</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:44.3%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          $319
+          <small>Power is $389</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Beehiiv
+          <small>Lite, 50k subs</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:41.5%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          $299
+          <small>$249/mo yearly</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Resend
+          <small>Broadcasts Pro, 50k</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:34.7%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          $250
+          <small>tx billed extra</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Loops
+          <small>50k contacts</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-muted" style="width:34.6%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          $249
+          <small>unlimited sends</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Mailquilt Cloud
+          <small>Pro $49 + SES $20</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-red" style="width:9.6%"></span>
+        </div>
+        <div class="exhibit-spec-val exhibit-spec-val-red">
+          $69
+          <small>EU hosted</small>
+        </div>
+      </div>
+
+      <div class="exhibit-spec-row">
+        <div class="exhibit-spec-label">
+          Self-Hosted
+          <small>AGPL-3.0 + SES $20</small>
+        </div>
+        <div class="exhibit-track">
+          <span class="exhibit-fill exhibit-fill-blue" style="width:2.8%"></span>
+        </div>
+        <div class="exhibit-spec-val">
+          $20
+          <small>+ your server</small>
+        </div>
+      </div>
+    </div>
+    <div class="exhibit-foot">
+      <span>{"EUR plans excluded from USD axis: Plunk ≈ €200, Keila €256. Brevo stops at 150k."}</span>
+      <span class="exhibit-seal">36× SPREAD</span>
+    </div>
+
+  </div>
+  <figcaption>
+    Monthly USD totals for 50,000 subscribers receiving four sends per month
+    (200,000 emails). Mailquilt uses Amazon SES à-la-carte ($0.10 per 1,000);
+    useSend ($80 to $200 depending on mix) and EUR-billed tools are noted
+    outside the single-currency bars.
+  </figcaption>
+</figure>
+
+## High volume and multi-client agencies (100k to 5M emails)
+
+Once monthly volume passes 100,000 emails or you manage five isolated client workspaces, pricing architecture dominates feature checklists. Flat volume tiers bundle sending capacity into a single pool; per-contact plans force five separate client subscriptions that each step up independently.
+
+### Single workspace: 100k to 10M monthly emails
+
+| Monthly volume | Mailquilt Cloud plan | Amazon SES à-la-carte ($0.10/1k) | Mailquilt Cloud + SES total | Plunk Cloud (EUR) | Mailcoach Cloud (managed / own + SES) | useSend Cloud (tx / mktg) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100,000 emails | Starter ($19, up to 100k) | $10 | **$29** | ≈ €100 | ≈ $206 / ≈ $118 | $40 to $100 |
+| 400,000 emails | Pro ($49, up to 1M) | $40 | **$89** | ≈ €400 | ≈ $806 / ≈ $448 | $160 to $400 |
+| 1,000,000 emails | Pro ($49, up to 1M) | $100 | **$149** | ≈ €1,000 | ≈ $2,006 / ≈ $1,108 | $400 to $1,000 |
+| 5,000,000 emails | Agency ($149, 5 orgs / 5M) | $500 | **$649** | Above 1M published tier | Above 1M published tier | Above 1M published tier |
+| 10,000,000 emails | Scale ($249, 3 orgs / 10M) | $1,000 | **$1,249** | Above 1M published tier | Above 1M published tier | Above 1M published tier |
+
+Mailquilt Self-Hosted removes the software line altogether ($0 under AGPL-3.0). At those volumes, AWS SES à-la-carte bills $10, $40, $100, $500, or $1,000 plus your own Docker and PostgreSQL 18 server.
+
+### Five-client agency pool (5 isolated workspaces)
+
+Because Mailquilt Pro includes 2 workspaces and charges $15/mo for each extra workspace, the cost calculator selects **Pro + 3 extra workspaces ($94/mo)** for a 5-client agency up to 1M emails/month, adding `+$25/mo` burst packs at 2M (`$119/mo`) and 3M (`$144/mo`). **Agency ($149/mo)** takes over above 3M through 5M emails/month — or from day one if you prefer the bundled 5-workspace, 5M pool (`$249/mo` with SES at 1M emails) — and sends above 5M add `+$25/mo` per `+1M` burst or `+$150/mo` per `+10M` block. Compare that pooled bill against five separate client accounts:
+
+| 5-client portfolio (weekly sends) | Total contacts / emails | Mailquilt cheapest plan + SES | 5 × Loops | 5 × Resend Broadcasts | 5 × Kit Creator | 5 × Mailchimp Std | 5 × Klaviyo Email |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 5 × 10k subscribers | 50k / 200k | **$114** (Pro $94 + $20) | $495 | $400 | $695 | ≈ $675 | ≈ $750 |
+| 5 × 25k subscribers | 125k / 500k | **$144** (Pro $94 + $50) | $995 | $900 | $995 | ≈ $1,550 | ≈ $2,000 |
+| 5 × 50k subscribers | 250k / 1M | **$194** (Pro $94 + $100) | $1,245 | $1,250 | $1,895 | ≈ $2,250 | ≈ $3,600 |
+| 5 × 100k subscribers | 500k / 2M | **$319** (Pro $119 + $200) | $1,995 | $2,250 | $3,395 | ≈ $4,000 | ≈ $6,900 |
+| 5 × 250k subscribers | 1.25M / 5M | **$649** (Agency $149 + $500) | Above published tier | Above published tier | Above published tier | Above published tier | Above published tier |
+
+Every workspace on Mailquilt keeps separate contacts, sending domains, suppressions, provider connections, and AWS SES Tenant Isolation (`TenantName` / `X-SES-TENANT`) under one login. One client's bounce spike pauses that client without freezing the other four.
+
+## Three billing traps in public pricing tables
+
+### 1. Per-subscriber rent on cold contacts
+
+Contact-billed platforms charge the same monthly bracket whether a subscriber opened last week or stopped reading nine months ago. Keeping 50,000 quiet signups in an archive raises your recurring bill even when you send zero extra emails. Teams routinely purge historical records before a renewal date to dodge a tier jump.
+
+Separating software from postage removes that incentive. In Mailquilt, storing 100,000 or 500,000 unsubscribed or dormant rows costs $0. Only actual sends hit your monthly quota and your sending provider's invoice.
+
+### 2. Split marketing and transactional bills
+
+Headline pricing tables rarely combine newsletters with password resets, receipts, and webhook notifications. Three common splits show up in our comparison data:
+
+- **Mailchimp + Mandrill:** Standard covers campaigns and automations, while transactional email requires Mandrill as a separate add-on starting at $20 per 25,000-email block (Standard tier or higher).
+- **MailerLite + MailerSend:** MailerLite Comfort ($319/mo at 50k subscribers) handles newsletters and landing pages, while transactional API sending moves to a separate product and invoice called MailerSend.
+- **Resend Broadcasts + Transactional:** Resend's Broadcasts Pro tiers ($250/mo at 50k contacts, $450/mo at 100k) cover marketing sends only. Transactional API usage bills on a separate plan.
+
+Running two stacks adds cost and drifts suppression lists. A contact who clicks unsubscribe or hard-bounces on a newsletter can keep getting lifecycle messages from the transactional side unless you sync state both ways yourself.
+
+### 3. AWS SES Essentials ($0.16/1k) vs à-la-carte ($0.10/1k)
+
+When you request Amazon SES production access for a new AWS account, AWS defaults the pricing selector to **SES Essentials at $0.16 per 1,000 emails**. That adds Virtual Deliverability Manager automatically and raises your sending bill by **60%** compared with **à-la-carte SES at $0.10 per 1,000 emails**.
+
+At low volume the extra cost looks tiny, then grows linearly:
+
+| Monthly emails | SES à-la-carte ($0.10/1k) | SES Essentials default ($0.16/1k) | Extra AWS markup (+60%) |
+| --- | --- | --- | --- |
+| 100,000 | $10 | $16 | +$6/mo |
+| 400,000 | $40 | $64 | +$24/mo |
+| 1,000,000 | $100 | $160 | +$60/mo |
+| 5,000,000 | $500 | $800 | +$300/mo |
+| 10,000,000 | $1,000 | $1,600 | +$600/mo |
+
+Mailquilt includes its own per-ISP deliverability reports, live DKIM/DMARC gates, 2.0% hard-bounce / 0.08% complaint auto-pause, and hourly SES account health polling. If you don't specifically need AWS Virtual Deliverability Manager, switch to à-la-carte during the SES production-access step before sending at scale.
+
+## When Mailquilt is not the cheapest or best fit
+
+Flat volume pricing loses in four real situations today:
+
+- **Lists under 5,000 subscribers:** Mailquilt Cloud has no hosted free tier (its smallest plan is Starter at $19/mo plus sending). Kit offers $0 up to 10,000 subscribers (excluding visual automations), Beehiiv offers $0 up to 2,500 subscribers with branding, and Loops, Resend, MailerLite, Plunk, and Brevo each run free starter tiers. If you want $0 with full features at low volume, self-host Mailquilt under AGPL-3.0 on your own Docker and PostgreSQL 18 box.
+- **Newsletter ad networks and referrals:** Beehiiv bundles a hosted publication website, sponsorship network, and referral program. Mailquilt focuses on email delivery and automation rather than running an ad marketplace.
+- **Native Shopify or WooCommerce cart recovery today:** Stores that need product catalogs, dynamic coupon pools, and revenue attribution wired directly to Shopify or WooCommerce today should stay on Klaviyo or a commerce specialist. Native WooCommerce and Shopify integrations are planned for Mailquilt `v1.2.0`, not shipped yet.
+- **Zero-DNS transactional-only APIs:** If you never plan to send marketing campaigns or visual automations and want zero provider setup at 5k to 25k emails a month, managed wrappers like Plunk (€5 at 5k) or useSend ($10 at 25k transactional) cost less than Mailquilt Starter plus SES ($19.50 to $21.50).
+
+## Methodology and interactive calculator
+
+Every figure in this article comes from three version-controlled files in the Mailquilt repository rather than spreadsheet estimates:
+
+- **Compare calculations:** [`apps/docs/src/compare/calculator.ts`](https://github.com/mailquilt/mailquilt/blob/main/apps/docs/src/compare/calculator.ts) computes every bracket and formula across the 12 continuous or bracketed tools.
+- **Dated vendor records:** [`apps/docs/src/compare/data.ts`](https://github.com/mailquilt/mailquilt/blob/main/apps/docs/src/compare/data.ts) stores each platform's `checkedDate` (`2026-12-30` or `2026-12-31`), official pricing `sourceUrl`, currency notes, and caveats.
+- **Multi-workspace optimizer:** [`apps/docs/src/tools/cost-calculator.ts`](https://github.com/mailquilt/mailquilt/blob/main/apps/docs/src/tools/cost-calculator.ts) picks the cheapest Mailquilt Cloud plan (Starter, Pro, Agency, or Scale) for any combination of sends and workspaces.
+
+All 16 platform comparisons assume monthly billing (annual discounts are called out explicitly in the caveats) and four sends per subscriber per month unless a vendor sells pure volume tiers. Mailquilt totals show Amazon SES à-la-carte at $0.10 per 1,000 emails, billed directly by AWS, with 0% Mailquilt sending markup. Self-hosted totals omit VPS hosting costs (a small Docker + PostgreSQL 18 server is separate).
+
+Run your own subscriber count, send frequency, and workspace count in the live [Email Cost Calculator](/tools/email-cost-calculator), or read every vendor's feature matrix and "when to choose the other tool" breakdown across all [16 side-by-side comparison pages](/compare). Spot a price tier that moved since December 31, 2026? Open a factual pull request against [`calculator.ts`](https://github.com/mailquilt/mailquilt/blob/main/apps/docs/src/compare/calculator.ts) or [`data.ts`](https://github.com/mailquilt/mailquilt/blob/main/apps/docs/src/compare/data.ts) on GitHub and we'll update the ledger.
