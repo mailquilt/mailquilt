@@ -1,0 +1,124 @@
+---
+title: Switching from Mautic
+description: Move off self-hosted PHP, MySQL, and cron-heavy Mautic to Mailquilt's two-container Docker and PostgreSQL 18 stack or EU-hosted Cloud while preserving Do Not Contact records, tags, custom fields, and segments.
+---
+
+Mautic is a mature GPL-3.0 marketing suite built on PHP 8.2+ (Symfony), MySQL or MariaDB, and recurring cron workers, with no official first-party cloud (as checked on December 30, 2026). Mailquilt focuses squarely on email delivery on a two-container Docker and PostgreSQL 18 stack (no Redis required) at $0 under AGPL-3.0, or on EU-hosted Mailquilt Cloud ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M plus your sending provider) with live SQL Segments, a built-in Transactional API, and automated deliverability brakes.
+
+<Callout type="note" title="No dedicated Mautic importer yet">
+  Mailquilt ships dedicated file-export importers for Mailchimp, Klaviyo,
+  Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk (plus standard CSV). There
+  is no dedicated Mautic CSV parser today. Use the safety-first workflow below
+  so Do Not Contact (`DNC`) bounced and unsubscribed records stay blocked after
+  switching.
+</Callout>
+
+## What Mailquilt does and does not replace today
+
+Check scope fit before leaving Mautic:
+
+- **Shipped today (`v0.12.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, live SQL Segments v2 (zero cron rebuilds), hosted and embeddable Signup Forms v2 (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated client Organizations.
+- **On the roadmap (not in `v0.12.0`):** Visual landing pages, popups, slide-ins, and native HubSpot, Attio, and PostHog connectors are planned for **`v1.1.0`**. BYO-SMS Automation webhook steps (Twilio, Vonage, Sinch) are planned for **`v1.2.0`**, and B2B Account Objects are planned for **`v1.3.0`**.
+- **Not built in `v0.12.0`:** CRM lead scoring, anonymous web-visitor tracking, web push, and Salesforce or Zoho connectors. Stay on Mautic if your team relies on those workflows today.
+
+## Step 1: Choose two-container self-hosting or EU-hosted Cloud
+
+- **Self-hosted (`$0` AGPL-3.0):** Replace PHP-FPM, Composer updates, MySQL tuning, and segment cron jobs with Mailquilt's two containers (app + PostgreSQL 18, no Redis) via the [Docker self-hosting guide](/self-hosting/docker). No license key and no send caps.
+- **EU-hosted Mailquilt Cloud:** Flat monthly send-volume tiers with unlimited Contacts and teammates, 14-day cardless trial (10,000 emails, 2 Organizations), signed DPA, and zero third-party ad or analytics scripts.
+
+## Step 2: Keep your existing sending provider and domain reputation
+
+Connect the same **Amazon SES**, **Mailgun**, **Postmark**, **SendGrid**, or **SMTP** account Mautic already uses under **Deliverability → Providers** (or switch to EU-sovereign Lettermint):
+
+- [Amazon SES provider guide](/providers/amazon-ses): 1-click CloudFormation setup, hourly health polling, SNS bounce/complaint webhooks, and `$0.10 / 1,000` à-la-carte (`$0.16 / 1,000` Essentials, billed directly by AWS).
+- [Mailgun](/providers/mailgun), [Postmark](/providers/postmark), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp) for native API or relay delivery.
+- [Lettermint (EU) provider guide](/providers/lettermint): EU-sovereign delivery with isolated Broadcast and Transactional routes.
+
+Add your verified domain under **Deliverability → Domains** ([Sending Domain DNS setup](/deliverability/sending-domains)). Mailquilt checks DKIM and DMARC live before every Campaign send and checks SPF for bulk senders (`> 5,000/day`). On Mailquilt Cloud, also configure a custom [Tracking Domain](/deliverability/tracking-domains).
+
+## Step 3: Export Mautic contacts, DNC records, tags, and segments
+
+From Mautic's **Contacts** view (or database export if your list exceeds UI export timeouts), export UTF-8 CSV files up to 10 MiB and 100,000 data rows per upload:
+
+1. **Bounced and complained Do Not Contact (`DNC`) rows** (`email,status` CSV):
+   - Map Mautic DNC `bounced` rows to `status=bounced`.
+   - Map Mautic spam complaints (from your provider webhook logs or DNC reason) to `status=complained`.
+2. **Unsubscribed Do Not Contact (`DNC`) rows**: every email marked DNC `unsubscribed` or `manual`.
+3. **Active contacts**: contacts without a DNC flag, including `email`, `firstname`, `lastname`, comma-separated `tags`, and any custom fields you plan to keep.
+
+For Mautic **Segments**, record each segment's filter rules rather than only its current member snapshot, so you can rebuild them as live SQL Segments in Mailquilt.
+
+## Step 4: Import in safety-first order
+
+<Steps>
+  <Step title="Create custom fields and target Lists">
+    Under **Audience → Contacts → Custom fields**, define snake_case typed
+    fields (`text`, `number`, `date` in `YYYY-MM-DD`, or `boolean`) for
+    `first_name`, `last_name`, and any custom Mautic fields. Field keys must
+    match `^[a-z][a-z0-9_]{0,63}$`. Under **Audience → Lists**, create your
+    target List(s) with **double opt-in turned off** during historical
+    migration.
+  </Step>
+
+<Step title="Import bounced and complained DNC records first">
+  Upload your bounced and complained `email,status` CSV (`status=bounced` or
+  `status=complained`) under **Audience → Contacts → Import CSV** with
+  `sourcePlatform=kit`. Mailquilt writes **non-removable** `hard-bounce` and
+  `complaint` Suppressions that block both Campaigns and Transactional Messages.
+  (Uploading directly under **Audience → Suppressions** writes removable
+  `manual` Suppressions that block marketing sends only.)
+</Step>
+
+  <Step title="Import unsubscribed DNC records safely">
+    Never upload unsubscribed DNC rows with `sourcePlatform=csv` (which marks
+    every row `subscribed`) or `POST /api/organizations/:organizationId/contacts`
+    (which cannot set Opt-outs). Pick one safe path:
+
+    - **Marketing block only (no Contact record needed):** Upload those email
+      addresses under **Audience → Suppressions** (CSV up to 10 MB) to block
+      Campaigns and Automations while allowing Transactional Messages.
+    - **Preserve Contact records with `opted_out_at` set:** Upload an
+      `email,status` CSV with `status=blocklisted` via `sourcePlatform=listmonk`,
+      or upload `status=unsubscribed` via `sourcePlatform=kit` with **Also mark
+      unsubscribed rows as organization-wide opt-out** enabled
+      (`optOutUnsubscribed: true` via the HTTP API).
+
+  </Step>
+
+  <Step title="Import active contacts and tags">
+    If your active CSV contains a comma-separated `tags` column, keep
+    `status=subscribed` (or `active`) and upload under **Audience → Contacts →
+    Import CSV** with `sourcePlatform=kit` so the dashboard detects the `tags`
+    column (or pass `mapping.tagsColumn` via `POST
+    /api/organizations/:organizationId/contact-imports/:importId/start`).
+    Reserve `sourcePlatform=csv` for active exports without a `tags` column.
+    Map `email` and custom fields, select your target List(s), and start the
+    import.
+  </Step>
+</Steps>
+
+## Step 5: Map Mautic Campaigns, Segments, and emails
+
+| Mautic feature | Mailquilt equivalent (`v0.12.0`) | Migration note |
+| --- | --- | --- |
+| **Cron-rebuilt Segments** | [**Segments v2**](/guides/segments-and-tags) | Live SQL rule trees (up to 25 predicates across fields, Tags, Lists, Campaign activity, Contact dates, and Events). Zero cron jobs required. |
+| **Mautic Campaigns** | [**Automations v2**](/guides/automations) | Immutable versioned acyclic DAG (up to 50 Steps) with `list_joined`, `tag_added`, `field_changed`, `event_recorded`, `wait`, `wait_for_event`, `branch`, `ab_split`, Exit-on-Event `goal`, and dry-run simulator. |
+| **Campaign email actions** | Automation `send` step | Supports Visual, Markdown, and HTML content only (MJML is supported in Templates and Campaigns under **Send → Templates**). |
+| **Segment emails** | **Campaigns** | One-time sends with live DKIM/DMARC gate, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, and a **102 KiB** Gmail clip meter. |
+| **Tags & custom fields** | **Tags** & **Custom Fields** | Up to 500 Tags per Organization (50 per Contact) with no consent meaning; up to 100 typed Custom Fields. |
+| **Transactional emails** | [**Transactional Messages API**](/guides/transactional-messages) | Dedicated `send-transactional` priority queue, `Idempotency-Key`, `sandbox: true`, `bodyRetentionDays: 0`, `@mailquilt/sdk`, and [Drop-in SMTP Relay](/guides/smtp-relay). |
+| **Separate client installs** | **Isolated Organizations** | Run multiple isolated client Organizations under one login with separate Contacts, Domains, Suppressions, Provider Connections, zero-seat client proofing, and signed live report links. |
+
+## Step 6: Verify before retiring Mautic
+
+1. Open **Audience → Suppressions** and confirm imported DNC bounces and complaints appear as non-removable Suppressions.
+2. Check **Download skipped rows CSV** if `skippedCount` is non-zero after import.
+3. Run your first migrated [Campaign](/guides/campaigns-and-reports) with **Sample-first sending** enabled (on a feedback-capable Provider Connection) to verify bounce (`< 2.0%`) and complaint (`< 0.08%`) rates after 30 minutes before releasing the full send.
+4. Keep Mautic in read-only archival mode until all signup forms and API webhooks point to Mailquilt [Signup Forms v2](/guides/contacts-lists-and-signup-forms) and [Events API](/guides/events-and-incoming-webhooks).
+
+## Next steps
+
+- Compare stack and tradeoffs on [Mailquilt vs Mautic](https://mailquilt.com/compare/mautic).
+- [Docker self-hosting guide](/self-hosting/docker): run Mailquilt and PostgreSQL 18 under AGPL-3.0.
+- [Core Automations guide](/guides/automations): rebuild Mautic Campaigns with Exit Goals and dry-run simulation.
+- [Segments and Tags guide](/guides/segments-and-tags): build live PostgreSQL segments without cron workers.

@@ -1,0 +1,239 @@
+---
+title: Switching from Plunk
+description: Move from Plunk Cloud or self-hosted Plunk while keeping your existing Amazon SES account and verified sending domain, exporting contacts and suppressions safely, mapping /v1/track and /v1/send calls, and rebuilding Plunk Actions as Automations v2.
+---
+
+Plunk runs on Amazon SES only (AGPL-3.0) with 1,000 free emails a month (including a Plunk footer badge) and €0.001 per email with a €0 base fee (as checked on December 30, 2026). On Mailquilt, you keep your own Amazon SES account (or add Lettermint (EU), Postmark, Mailgun, SendGrid, or SMTP), pay flat monthly send-volume tiers on EU-hosted Mailquilt Cloud ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M, or $0 self-hosted under AGPL-3.0), and get automated deliverability brakes, unlimited Contacts, and isolated agency Organizations.
+
+Plunk Cloud is cheaper below 20,000 emails a month (about €5 at 5,000 emails vs $19.50 on Mailquilt Starter plus Amazon SES) and requires zero AWS setup. Past 25,000 emails a month, Mailquilt pulls ahead: at 100,000 emails it is $29 vs about €100; at 400,000 emails it is $89 vs about €400; at 1,000,000 emails it is $149 vs about €1,000.
+
+<Callout type="note" title="No dedicated Plunk importer yet">
+  Mailquilt ships dedicated file-export importers for Mailchimp, Klaviyo,
+  Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk (plus standard CSV). There
+  is no dedicated Plunk CSV parser today. Use the safety-first CSV and
+  Suppression steps below so unsubscribed, bounced, and complained addresses
+  stay blocked after cutover.
+</Callout>
+
+## What maps from Plunk to Mailquilt (`v0.12.0`)
+
+| Plunk concept | Mailquilt equivalent (`v0.12.0`) | Notes |
+| --- | --- | --- |
+| Contacts & `data` properties | **Contacts** (`cnt_…`) & typed **Custom Fields** (`text`, `number`, `date`, `boolean`) | Up to 100 custom fields per Organization with lowercase snake_case keys (`^[a-z][a-z0-9_]{0,63}$`). |
+| `subscribed: false` / suppressed | **Opt-out** (`opted_out_at`) / **Suppression** | Import bounces and complaints first as non-removable Suppressions before active Contacts. |
+| `POST /v1/track` | **`POST /track`**, **`POST /events`**, or **`POST /identify`** | Event names normalize to `^[a-z0-9._-]{1,64}$`; 24-hour deduplication via `messageId` or `idempotencyKey`. |
+| `POST /v1/send` | **`POST /transactional/send`** or **`@mailquilt/sdk`** | Sync validation, 24-hour `Idempotency-Key`, `sandbox: true`, `bodyRetentionDays: 0`, and optional SMTP relay. |
+| Plunk Actions | **Core Automations** (`aut_…`) | Immutable versioned acyclic DAG (up to 50 Steps) with `event_recorded`, `wait_for_event`, `goal`, `branch`, `ab_split`, and dry-run simulator. |
+| Campaigns | **Campaigns** | Live DKIM/DMARC send gate, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, and a **102 KiB** Gmail clip meter. |
+| Amazon SES connection | **Provider Connection** + **Sending Domain** | Reuse your existing SES account and verified domain, or connect Lettermint (EU), Postmark, Mailgun, SendGrid, or SMTP. |
+| Inbound replies / generic action webhooks | Planned in Phase 3 (`v1.3.0`) | Not shipped in `v0.12.0`. Keep Plunk or an inbound router if you depend on `exit_on_reply` or generic webhook Action steps today. |
+
+## Step 1: Connect your Amazon SES account (or add another provider)
+
+If you already self-host Plunk on Amazon SES, connect the same AWS account and Region under **Deliverability → Providers**:
+
+- [Amazon SES provider guide](/providers/amazon-ses): 1-click CloudFormation setup, hourly `EnforcementStatus` polling, SNS bounce/complaint webhooks, and `$0.10 / 1,000` à-la-carte pricing (`$0.16 / 1,000` on SES Essentials, billed directly by AWS).
+- [Lettermint (EU) provider guide](/providers/lettermint): EU-sovereign delivery with isolated Broadcast and Transactional routes.
+- [Postmark](/providers/postmark), [Mailgun](/providers/mailgun), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp) if you want to diversify beyond AWS.
+
+Click **Check credentials and discover domains** on your SES connection to import existing verified domain identities, Easy DKIM selectors, and custom `MAIL FROM` return paths under **Deliverability → Domains** ([Sending Domain DNS setup](/deliverability/sending-domains)). On Mailquilt Cloud, also add a custom [Tracking Domain](/deliverability/tracking-domains).
+
+Run **Run bounce-loop test** on **Bounces and complaints** to confirm SNS feedback reaches Mailquilt before importing or sending.
+
+## Step 2: Export Plunk contacts and SES suppressions
+
+Export your Plunk contacts as UTF-8 CSV (including `email`, `subscribed`, `data`, and any `tags` column). If you self-host on Amazon SES, also export your SES account suppression list:
+
+```bash
+aws sesv2 list-suppressed-destinations --region <region>
+```
+
+Prepare up to three UTF-8 CSV files (each up to 10 MiB and 100,000 data rows):
+
+1. **`plunk-suppressed.csv`**: `email,status` mapping `BOUNCE` to `status=bounced` and `COMPLAINT` to `status=complained`.
+2. **`plunk-unsubscribed.csv`**: every contact where `subscribed` is `false`.
+3. **`plunk-active.csv`**: active subscribed rows with Plunk JSON `data` properties flattened into top-level snake_case CSV columns (for example `first_name`, `plan`, `seats`, `trial_started_at`).
+
+## Step 3: Import into Mailquilt in safety-first order
+
+<Steps>
+  <Step title="Create custom fields and target Lists">
+    Under **Audience → Contacts → Custom fields**, define typed fields (`text`,
+    `number`, `date` in `YYYY-MM-DD`, or `boolean`) for each flattened `data`
+    column. Under **Audience → Lists**, create your target List(s) with **double
+    opt-in turned off** during historical migration.
+  </Step>
+
+<Step title="Import bounced and complained addresses first">
+  Upload `plunk-suppressed.csv` (`email,status` with `status=bounced` or
+  `status=complained`) under **Audience → Contacts → Import CSV** with
+  `sourcePlatform=kit`. Mailquilt writes **non-removable** `hard-bounce` and
+  `complaint` Suppressions that block both Campaigns and Transactional Messages.
+  (Uploading directly under **Audience → Suppressions** creates removable
+  `manual` Suppressions that block marketing sends only.)
+</Step>
+
+  <Step title="Import unsubscribed contacts safely">
+    Never upload `plunk-unsubscribed.csv` with `sourcePlatform=csv` (which marks
+    every row `subscribed`) or `POST /api/organizations/:organizationId/contacts`
+    (which cannot set Opt-outs). Pick one safe path:
+
+    - **Marketing block only (no Contact record needed):** Upload those email
+      addresses under **Audience → Suppressions** (CSV up to 10 MB) to block
+      Campaigns and Automations while allowing Transactional Messages.
+    - **Preserve Contact records with `opted_out_at` set:** Save an
+      `email,status` CSV with `status=blocklisted` and upload via
+      `sourcePlatform=listmonk`, or save `status=unsubscribed` and upload via
+      `sourcePlatform=kit` with **Also mark unsubscribed rows as
+      organization-wide opt-out** enabled (`optOutUnsubscribed: true` via the
+      HTTP API).
+
+  </Step>
+
+  <Step title="Import active contacts and optional tags">
+    If `plunk-active.csv` includes a comma-separated `tags` column, keep
+    `status=subscribed` (or `active`) and upload under **Audience → Contacts →
+    Import CSV** with `sourcePlatform=kit` so the dashboard detects the `tags`
+    column (or pass `mapping.tagsColumn` via `POST
+    /api/organizations/:organizationId/contact-imports/:importId/start`).
+    Reserve `sourcePlatform=csv` for active exports without a `tags` column.
+    Map `email` and your custom fields, pick the target List(s), and start the
+    import.
+  </Step>
+</Steps>
+
+## Step 4: Replace `/v1/track` and `/v1/send` calls
+
+Create a scoped API key under **Settings → API keys** carrying `contacts:write`, `events:write`, and `transactional:send` (add `lists:write` whenever calling `POST /identify` with `listIds`).
+
+### Watch event normalization on `/track`
+
+Mailquilt event names must match `^[a-z0-9._-]{1,64}$`. The Segment-compatible `/track` endpoint lowercases event names and replaces spaces or punctuation with underscores (`"Trial Started"` becomes `trial_started`), but it does not split camelCase (`"trialStarted"` becomes `trialstarted`). Convert camelCase Plunk event names explicitly if your Automation Triggers expect `snake_case`. The `/events` endpoint requires already-normalized names.
+
+<Tabs>
+  <Tab title="Track events (/track)">
+    Replace Plunk `POST /v1/track` event calls with `POST /track` (or `POST /events` with `name` and `idempotencyKey`):
+
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../track \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "ada@example.com",
+        "event": "trial_started",
+        "messageId": "trial_started:usr_42",
+        "properties": {
+          "plan": "pro",
+          "seats": 5
+        }
+      }'
+    ```
+
+    Up to **32** flat primitive properties (`string | number | boolean | null`, max **4 KiB** JSON). Unknown emails auto-create a Contact with zero List Subscriptions so `event_recorded` Automations can run while honoring Opt-outs and Suppressions.
+
+  </Tab>
+
+  <Tab title="Profile traits (/identify)">
+    Use `POST /identify` to upsert Contact traits (add `lists:write` to your API key when passing `listIds`):
+
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../identify \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "ada@example.com",
+        "messageId": "identify:usr_42:v1",
+        "traits": {
+          "first_name": "Ada",
+          "plan": "pro",
+          "seats": 5
+        }
+      }'
+    ```
+
+  </Tab>
+
+  <Tab title="Send transactional (/transactional/send)">
+    Replace Plunk `POST /v1/send` with `POST /transactional/send`:
+
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: order-1001" \
+      -d '{
+        "to": "ada@example.com",
+        "fromEmail": "receipts@example.com",
+        "templateId": "tpl_...",
+        "bodyRetentionDays": 0,
+        "variables": {
+          "order_number": "1001"
+        }
+      }'
+    ```
+
+    Pass `"sandbox": true` in staging to validate templates, variables, and Suppressions without calling a Provider. Set `bodyRetentionDays: 0` on OTPs or sensitive receipts to redact `html`, `text`, and `attachments` on terminal delivery (keep sensitive values out of `subject`, which stays in delivery logs).
+
+  </Tab>
+
+  <Tab title="TypeScript SDK (@mailquilt/sdk)">
+    Install `@mailquilt/sdk` (MIT, zero runtime dependencies):
+
+    ```ts
+    import { createMailquiltClient } from "@mailquilt/sdk";
+
+    const mailquilt = createMailquiltClient({
+      apiKey: process.env.MAILQUILT_API_KEY,
+      baseUrl: process.env.MAILQUILT_URL ?? "https://mail.example.com",
+      organizationId: process.env.MAILQUILT_ORG_ID,
+    });
+
+    await mailquilt.transactional.send(
+      {
+        body: {
+          bodyRetentionDays: 0,
+          fromEmail: "receipts@example.com",
+          sandbox: false,
+          templateId: "tpl_01h455vb4pex5vsknk084sn02q",
+          to: "ada@example.com",
+          variables: { order_number: "1001" },
+        },
+      },
+      { idempotencyKey: "order-1001" }
+    );
+    ```
+
+    See the [TypeScript SDK guide](/guides/sdk) for `mailquilt.events.track`, `mailquilt.contacts.identify`, retries, and webhook signature checks.
+
+  </Tab>
+</Tabs>
+
+## Step 5: Rebuild Plunk Actions as Automations v2
+
+Mailquilt [Core Automations](/guides/automations) (`Send → Automations`) run as immutable versioned acyclic DAGs (up to 50 Steps) backed by PostgreSQL and `pg-boss`:
+
+| Plunk Action piece | Mailquilt Automations v2 construct |
+| --- | --- |
+| Event trigger | Trigger: `event_recorded` (`reEntry`: `once`, `when_not_active`, or `always`) |
+| Contact property / list trigger | Trigger: `list_joined`, `tag_added`, or `field_changed` |
+| Time delay | Step: `wait` (`duration` up to 365 days, or `until` UTC timestamp) |
+| Wait for event or click | Step: `wait_for_event` (`event_recorded`, verified-human `clicked_step`, or `opened_step`, with timeout branch) |
+| Exit when goal occurs | Top-level **`goal`** (up to 5 `event_recorded` conditions with optional `propertyFilter`) |
+| Conditional filter | Step: `branch` (`event_property`, `field_value`, `has_tag`, `clicked_step`, or `opened_step`) |
+| Random split test | Step: `ab_split` (`percentageA` 1 to 99, cryptographic split) |
+| Send email action | Step: `send` (Visual/Markdown/HTML only, Liquid `{{ event.* }}` merge tags, live consent checks, RFC 8058 `List-Unsubscribe` headers) |
+
+Use **Simulate** (`POST .../automations/:automationId/simulate`) to dry-run a Contact with sample `eventProperties` before publishing. Note that Automation `send` steps support Visual, Markdown, and HTML content (MJML is supported in Templates and Campaigns under **Send → Templates**).
+
+## Step 6: Post-cutover checks
+
+1. Confirm imported bounces and complaints appear as non-removable entries under **Audience → Suppressions**.
+2. Send your first migrated [Campaign](/guides/campaigns-and-reports) with **Sample-first sending** enabled (on a feedback-capable Provider Connection) to verify bounce (`< 2.0%`) and complaint (`< 0.08%`) rates after 30 minutes before releasing the full send.
+3. Confirm `trx_…` records appear under **Send → Transactional** and revoke old Plunk API keys once all traffic has moved.
+
+## Next steps
+
+- Compare pricing and tradeoffs on [Mailquilt vs Plunk](https://mailquilt.com/compare/plunk).
+- [Connect Amazon SES](/providers/amazon-ses): 1-click CloudFormation setup, health polling, and bounce-loop test.
+- [Core Automations guide](/guides/automations): all Triggers, Step kinds, Exit Goals, and dry-run simulation.
+- [Transactional Messages API](/guides/transactional-messages): scheduling, replay, attachments, CID images, and `send-batch`.

@@ -225,8 +225,8 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     letterboxLines: ["Any relay,", "flat price"],
     migration: {
       body: "Keep your verified domain and sending reputation. Connect the same AWS account in Mailquilt, then import your subscribers and suppressions by CSV or the REST API.",
-      primaryHref: "/docs/providers/amazon-ses",
-      primaryLabel: "Amazon SES setup guide",
+      primaryHref: "/docs/migrating/plunk",
+      primaryLabel: "Plunk migration guide",
       title: "Already sending with Amazon SES on Plunk?",
     },
     name: "Plunk",
@@ -671,8 +671,8 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     letterboxLines: ["Unlimited", "workspaces"],
     migration: {
       body: "Keep your existing Amazon SES, Mailgun, Postmark or SendGrid credentials and move contacts and suppressions over with CSV or the REST API.",
-      primaryHref: "/docs/providers",
-      primaryLabel: "Connect your provider",
+      primaryHref: "/docs/migrating/notifuse",
+      primaryLabel: "Notifuse migration guide",
       title: "Switching from Notifuse?",
     },
     name: "Notifuse",
@@ -815,8 +815,8 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     letterboxLines: ["API plus", "journeys"],
     migration: {
       body: "Use Mailquilt’s Transactional Messages API, TypeScript SDK or drop-in SMTP relay on the same Amazon SES account you already verify.",
-      primaryHref: "/docs/guides/transactional-messages",
-      primaryLabel: "Transactional API guide",
+      primaryHref: "/docs/migrating/usesend",
+      primaryLabel: "useSend migration guide",
       title: "Moving transactional email over?",
     },
     name: "useSend",
@@ -966,8 +966,8 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     letterboxLines: ["No cron", "upkeep"],
     migration: {
       body: "Deploy Mailquilt in one Docker Compose command or start on Mailquilt Cloud, then import your Mautic contacts and suppressions via CSV.",
-      primaryHref: "/docs/self-hosting/docker",
-      primaryLabel: "Docker Compose guide",
+      primaryHref: "/docs/migrating/mautic",
+      primaryLabel: "Mautic migration guide",
       title: "Ready for a lighter self-hosted stack?",
     },
     name: "Mautic",

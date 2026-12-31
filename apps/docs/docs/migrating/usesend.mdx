@@ -1,0 +1,183 @@
+---
+title: Switching from useSend
+description: Keep your verified Amazon SES account and reputation while moving from useSend to Mailquilt for transactional email, Campaigns, Automations v2, live Segments, and deliverability guardrails on one billing meter.
+---
+
+useSend is an AGPL-3.0 transactional email API built on Amazon SES with broadcasts and four official SDKs (TypeScript, Python, Go, and PHP). useSend Cloud starts at $10/mo for 25,000 transactional emails with managed SES, then bills per 1,000 (~$0.40 transactional, ~$1.00 marketing as checked on December 30, 2026). Mailquilt is also AGPL-3.0 and lets you keep the same verified AWS SES account (or connect Lettermint (EU), Postmark, Mailgun, SendGrid, or SMTP) while combining Transactional Messages, Campaigns, visual Automations v2, live Segments v2, and automated deliverability brakes on one flat billing meter ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M, or $0 self-hosted).
+
+At 25,000 transactional emails a month on Cloud, useSend's $10 entry plan beats Mailquilt Starter ($19 plus $2.50 SES) and requires zero AWS setup. At higher or mixed volume, flat tiers cost less: at 100,000 emails Mailquilt Starter plus SES is $29 vs roughly $40 to $100 on useSend Cloud; at 400,000 emails it is $89 vs roughly $160 to $400; at 1,000,000 emails it is $149 vs roughly $400 to $1,000.
+
+<Callout type="note" title="No dedicated useSend importer yet">
+  Mailquilt ships dedicated file-export importers for Mailchimp, Klaviyo,
+  Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk (plus standard CSV). There
+  is no dedicated useSend CSV parser today. Use the safety-first workflow below
+  to import contacts and AWS SES suppressions cleanly.
+</Callout>
+
+## SDK and feature fit check
+
+- **Official SDKs:** useSend maintains official TypeScript, Python, Go, and PHP SDKs. Mailquilt `v0.12.0` ships a zero-dependency TypeScript SDK (`@mailquilt/sdk`), the standalone `mailquilt` CLI, a remote OAuth MCP server (`/mcp`), a drop-in `STARTTLS` SMTP relay, and a 290-operation OpenAPI 3.1 spec (no official Python, Go, or PHP SDKs today).
+- **Sending providers:** useSend runs on Amazon SES only. Mailquilt supports Amazon SES, Lettermint (EU), Mailgun, Postmark, SendGrid, and SMTP.
+- **Full email stack:** Moving to Mailquilt adds visual Automations v2 (up to 50 Steps with `wait_for_event`, `ab_split`, Exit Goals, and dry-run simulation), live SQL Segments v2, DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated agency Organizations.
+
+## Step 1: Connect your existing Amazon SES account
+
+Connect the exact AWS account and Region useSend already uses under **Deliverability → Providers** ([Amazon SES provider guide](/providers/amazon-ses)):
+
+1. Run the **1-click AWS CloudFormation** stack to provision a least-privilege IAM User (self-hosted) or `ExternalId`-guarded IAM Role (hosted Cloud), SNS topic, signed HTTPS webhook (`/api/webhooks/ses?token=…`), and SES Configuration Set.
+2. Click **Check credentials and discover domains** to import your existing verified SES domains, Easy DKIM selectors, and custom `MAIL FROM` return paths under **Deliverability → Domains** ([Sending Domain DNS setup](/deliverability/sending-domains)).
+3. Open **Bounces and complaints** and click **Run bounce-loop test** to confirm SNS feedback reaches Mailquilt end to end.
+
+Keep your existing AWS SES à-la-carte rate (`$0.10 / 1,000` emails; newer accounts default to SES Essentials at `$0.16 / 1,000`, billed directly by AWS). You can also add [Lettermint (EU)](/providers/lettermint), [Postmark](/providers/postmark), [Mailgun](/providers/mailgun), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp) as separate Provider Connections anytime.
+
+## Step 2: Export contacts and AWS SES account suppressions
+
+1. **Export your AWS SES suppression list:**
+
+```bash
+aws sesv2 list-suppressed-destinations --region <region>
+```
+
+Save an `email,status` UTF-8 CSV mapping `BOUNCE` to `status=bounced` and `COMPLAINT` to `status=complained`.
+
+2. **Export your useSend contacts** as UTF-8 CSV (up to 10 MiB and 100,000 data rows per file), splitting unsubscribed contacts into `usesend-unsubscribed.csv` and active contacts into `usesend-active.csv` (include custom fields and any comma-separated `tags` column).
+
+## Step 3: Import in safety-first order
+
+<Steps>
+  <Step title="Create custom fields and target Lists">
+    Under **Audience → Contacts → Custom fields**, define snake_case typed
+    fields (`text`, `number`, `date` in `YYYY-MM-DD`, or `boolean`). Under
+    **Audience → Lists**, create your target List(s) with **double opt-in turned
+    off** during historical migration.
+  </Step>
+
+<Step title="Import AWS SES suppressions first">
+  Upload your SES `email,status` CSV (`status=bounced` or `status=complained`)
+  under **Audience → Contacts → Import CSV** with `sourcePlatform=kit`.
+  Mailquilt records **non-removable** `hard-bounce` and `complaint` Suppressions
+  that block both Campaigns and Transactional Messages. (Uploading directly
+  under **Audience → Suppressions** writes removable `manual` Suppressions that
+  block marketing sends only.)
+</Step>
+
+  <Step title="Import unsubscribed contacts safely">
+    Never upload `usesend-unsubscribed.csv` with `sourcePlatform=csv` (which
+    marks every row `subscribed`) or `POST
+    /api/organizations/:organizationId/contacts` (which cannot set Opt-outs).
+    Choose one safe path:
+
+    - **Marketing block only (no Contact record needed):** Upload those email
+      addresses under **Audience → Suppressions** (CSV up to 10 MB) to block
+      Campaigns and Automations while allowing Transactional Messages.
+    - **Preserve Contact records with `opted_out_at` set:** Upload an
+      `email,status` CSV with `status=blocklisted` via `sourcePlatform=listmonk`,
+      or upload `status=unsubscribed` via `sourcePlatform=kit` with **Also mark
+      unsubscribed rows as organization-wide opt-out** enabled
+      (`optOutUnsubscribed: true` via the HTTP API).
+
+  </Step>
+
+  <Step title="Import active contacts and optional tags">
+    If `usesend-active.csv` includes a comma-separated `tags` column, keep
+    `status=subscribed` (or `active`) and upload under **Audience → Contacts →
+    Import CSV** with `sourcePlatform=kit` so the dashboard detects the `tags`
+    column (or pass `mapping.tagsColumn` via `POST
+    /api/organizations/:organizationId/contact-imports/:importId/start`).
+    Reserve `sourcePlatform=csv` for active exports without a `tags` column.
+    Map `email` and custom fields, select the target List(s), and start the
+    import.
+  </Step>
+</Steps>
+
+## Step 4: Replace transactional sends (API, SDK, or SMTP relay)
+
+Create a scoped API key under **Settings → API keys** carrying `transactional:send` (add `transactional:read` to inspect delivery status, `events:write` and `contacts:write` for product events, and `lists:write` whenever calling `POST /identify` with `listIds`).
+
+<Tabs>
+  <Tab title="REST API (/transactional/send)">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: order-1001" \
+      -d '{
+        "to": "ada@example.com",
+        "fromEmail": "receipts@example.com",
+        "templateId": "tpl_...",
+        "bodyRetentionDays": 0,
+        "variables": {
+          "order_number": "1001"
+        }
+      }'
+    ```
+
+    Mailquilt validates synchronously, enforces bounce and complaint Suppressions (`422 RecipientSuppressed`), verifies DKIM/DMARC via a 15-minute cache, deduplicates `Idempotency-Key` for 24 hours, and returns `202 Accepted`. Pass `"sandbox": true` during staging tests to skip Provider delivery.
+
+  </Tab>
+
+  <Tab title="TypeScript SDK (@mailquilt/sdk)">
+    Install `@mailquilt/sdk` (MIT, zero runtime dependencies):
+
+    ```ts
+    import { createMailquiltClient } from "@mailquilt/sdk";
+
+    const mailquilt = createMailquiltClient({
+      apiKey: process.env.MAILQUILT_API_KEY,
+      baseUrl: process.env.MAILQUILT_URL ?? "https://mail.example.com",
+      organizationId: process.env.MAILQUILT_ORG_ID,
+    });
+
+    const accepted = await mailquilt.transactional.send(
+      {
+        body: {
+          bodyRetentionDays: 0,
+          fromEmail: "receipts@example.com",
+          sandbox: false,
+          templateId: "tpl_01h455vb4pex5vsknk084sn02q",
+          to: "ada@example.com",
+          variables: { order_number: "1001" },
+        },
+      },
+      { idempotencyKey: "order-1001" }
+    );
+    ```
+
+    See the [TypeScript SDK guide](/guides/sdk) for `sendBatch`, error matching (`hasErrorTag`), and webhook signature verification.
+
+  </Tab>
+
+  <Tab title="STARTTLS SMTP relay">
+    For Python, Go, PHP, or legacy services, point your SMTP client at Mailquilt's built-in [Drop-in SMTP Relay](/guides/smtp-relay) (enabled on self-hosted installs with `SMTP_RELAY_PORT`, `SMTP_RELAY_TLS_CERT_FILE`, and `SMTP_RELAY_TLS_KEY_FILE`):
+
+    - **Encryption:** `STARTTLS` (TLS 1.2+, `SMTP_RELAY_REQUIRE_TLS=true`)
+    - **Username:** any non-empty string (for example `mailquilt`)
+    - **Password:** your `mq_…` API key (`transactional:send`)
+    - **From address:** verified Sending Domain in that Organization
+
+  </Tab>
+</Tabs>
+
+When using `bodyRetentionDays: 0` for OTPs or sensitive receipts, Mailquilt redacts `html`, `text`, and `attachments` on terminal delivery; keep sensitive values out of `subject`, which stays in delivery metadata.
+
+## Step 5: Add Campaigns and Automations on one billing meter
+
+Once transactional sends run through Mailquilt, move broadcasts and onboarding sequences into the same Organization:
+
+1. **Campaigns:** Build one-time broadcasts under **Send → Campaigns** using Visual, Markdown, MJML, or HTML Templates with a **102 KiB** post-tracking Gmail clip meter and Brand Kit guardrails.
+2. **Automations v2:** Build event-driven flows under **Send → Automations** (`send` steps support Visual, Markdown, and HTML content; MJML is supported in Templates and Campaigns). If sending events through the Segment-compatible `/track` endpoint, note that it lowercases names and replaces spaces or punctuation with `_`, without splitting camelCase (`"trialStarted"` becomes `trialstarted`).
+3. **One billing meter:** Both Campaigns and Transactional Messages draw from the same flat monthly email allowance, with 80% and 100% usage alerts, zero automatic overage billing without owner confirmation, and a 10% soft buffer so Transactional Messages, active Automations, and double opt-in confirmations finish cleanly.
+
+## Step 6: Verify before retiring useSend
+
+1. Confirm imported SES suppressions appear as non-removable entries under **Audience → Suppressions**.
+2. Check `trx_…` delivery records under **Send → Transactional** and verify `bodyRetentionDays: 0` messages show redacted bodies after terminal delivery.
+3. Run your first migrated [Campaign](/guides/campaigns-and-reports) with **Sample-first sending** enabled (on a feedback-capable Provider Connection) to verify bounce (`< 2.0%`) and complaint (`< 0.08%`) rates after 30 minutes before releasing the full send.
+4. Revoke old useSend API keys once all applications send through Mailquilt.
+
+## Next steps
+
+- Compare pricing and tradeoffs on [Mailquilt vs useSend](https://mailquilt.com/compare/usesend).
+- [Connect Amazon SES](/providers/amazon-ses): 1-click CloudFormation setup, health polling, and bounce-loop test.
+- [Transactional Messages API](/guides/transactional-messages): scheduling, replay, attachments, CID images, and `send-batch`.
+- [Drop-in SMTP Relay guide](/guides/smtp-relay): configure `STARTTLS` relay for Python, Go, PHP, and framework mailers.

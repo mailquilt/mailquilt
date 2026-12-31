@@ -1,11 +1,11 @@
 ---
 title: Migrating to Mailquilt
-description: Switch from Mailchimp, Klaviyo, Beehiiv, Brevo, Dittofeed, AWS Pinpoint, Resend, Loops, MailerLite, Mailcoach, Keila, Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, custom fields, Opt-outs, and Suppressions.
+description: Switch from Mailchimp, Klaviyo, Beehiiv, Brevo, Dittofeed, AWS Pinpoint, Resend, Loops, MailerLite, Mailcoach, Keila, Plunk, Mautic, Notifuse, useSend, Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, custom fields, Opt-outs, and Suppressions.
 sidebar:
   label: Overview
 ---
 
-Mailquilt includes dedicated file-export importers for **Mailchimp**, **Klaviyo**, **Beehiiv**, **Brevo**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import CSV** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`), alongside **7 step-by-step migration guides** for **Dittofeed Cloud**, **AWS Pinpoint**, **Resend**, **Loops**, **MailerLite**, **Mailcoach**, and **Keila**.
+Mailquilt includes dedicated file-export importers for **Mailchimp**, **Klaviyo**, **Beehiiv**, **Brevo**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import CSV** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`), alongside **11 step-by-step migration guides** for **Dittofeed Cloud**, **AWS Pinpoint**, **Resend**, **Loops**, **MailerLite**, **Mailcoach**, **Keila**, **Plunk**, **Mautic**, **Notifuse**, and **useSend**.
 
 Unlike generic CSV uploads, platform importers preserve your audience’s consent and deliverability history—so unsubscribed Contacts, Opt-outs, hard bounces, and spam complaints are never accidentally re-emailed after you switch.
 
@@ -61,6 +61,22 @@ Unlike generic CSV uploads, platform importers preserve your audience’s consen
   <Card title="Switch from Keila" href="/migrating/keila" icon="database">
     Stay AGPL-3.0 on Docker + PostgreSQL (or switch to Cloud), flatten JSON
     `data` properties, and add Automations v2 and Auto-pause guardrails.
+  </Card>
+  <Card title="Switch from Plunk" href="/migrating/plunk" icon="send">
+    Keep your Amazon SES account and domain, map `/v1/track` and `/v1/send`,
+    move Plunk Actions to Automations v2, and switch to flat volume tiers.
+  </Card>
+  <Card title="Switch from Mautic" href="/migrating/mautic" icon="database">
+    Move off PHP, MySQL, and cron jobs to Docker and PostgreSQL 18 (or EU-hosted
+    Cloud) while preserving Do Not Contact records, tags, and live Segments.
+  </Card>
+  <Card title="Switch from Notifuse" href="/migrating/notifuse" icon="shield">
+    Move from BSL-1.1 active-contact pricing to permanent AGPL-3.0 with
+    unlimited self-hosted Organizations or flat Cloud volume tiers.
+  </Card>
+  <Card title="Switch from useSend" href="/migrating/usesend" icon="code">
+    Keep your verified AWS SES domain and reputation while adding Campaigns,
+    Automations v2, live Segments, and deliverability brakes on one bill.
   </Card>
   <Card title="Switch from Kit" href="/migrating/kit" icon="tag">
     Import a Kit subscriber CSV preserving active, cancelled, bounced, and
