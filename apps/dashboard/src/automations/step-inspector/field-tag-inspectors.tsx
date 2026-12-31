@@ -43,6 +43,12 @@ export const TagStepInspectorBody = ({
   );
 
   const selectedTag = lookup.tags.find((item) => item.id === step.tagId);
+  const tagUnresolved = !readOnly && selectedTag === undefined;
+
+  const tagErrorMessage =
+    step.kind === "add_tag"
+      ? "Choose a tag to apply before publishing this automation."
+      : "Choose a tag to remove before publishing this automation.";
 
   return (
     <div className="flex flex-col gap-4">
@@ -73,6 +79,8 @@ export const TagStepInspectorBody = ({
           <InspectorSearchableField
             disabled={readOnly}
             emptyMessage="No tags match."
+            errorMessage={tagUnresolved ? tagErrorMessage : undefined}
+            invalid={tagUnresolved}
             itemPlural="tags"
             itemSingular="tag"
             label="Tag"
@@ -123,6 +131,7 @@ export const UpdateFieldStepInspectorBody = ({
   readonly syncRevision?: number;
 }) => {
   const opGroupName = useId();
+  const fieldErrorId = useId();
   const valueId = useId();
   const valueLabelId = useId();
   const valueErrorId = useId();
@@ -171,6 +180,10 @@ export const UpdateFieldStepInspectorBody = ({
   );
 
   const selectedField = lookup.fields.find((f) => f.key === step.fieldKey);
+
+  const fieldUnresolved =
+    !readOnly && lookup.fields.length > 0 && selectedField === undefined;
+
   const isClearMode = step.value === null;
 
   const renderValueControl = () => {
@@ -254,28 +267,42 @@ export const UpdateFieldStepInspectorBody = ({
           No custom fields yet. Create a custom field under Contacts first.
         </p>
       ) : (
-        <LabeledSelect
-          className={SELECT_CLASS}
-          disabled={readOnly}
-          items={fieldItems}
-          label="Contact field"
-          onValueChange={(value) => {
-            const found = lookup.fields.find((item) => item.key === value);
+        <div className="flex flex-col gap-1.5">
+          <LabeledSelect
+            aria-describedby={fieldUnresolved ? fieldErrorId : undefined}
+            aria-invalid={fieldUnresolved || undefined}
+            className={`${SELECT_CLASS} ${fieldUnresolved ? "!ring-kumo-danger" : ""}`}
+            disabled={readOnly}
+            items={fieldItems}
+            label="Contact field"
+            onValueChange={(value) => {
+              const found = lookup.fields.find((item) => item.key === value);
 
-            if (found !== undefined) {
-              setValError(undefined);
-              setRawValue("");
-              commitStep({ ...step, fieldKey: found.key, value: null });
-            }
-          }}
-          value={step.fieldKey}
-        >
-          {lookup.fields.map((item) => (
-            <LabeledSelect.Option key={item.id} value={item.key}>
-              {item.name}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
+              if (found !== undefined) {
+                setValError(undefined);
+                setRawValue("");
+                commitStep({ ...step, fieldKey: found.key, value: null });
+              }
+            }}
+            placeholder="Choose a contact field"
+            value={step.fieldKey}
+          >
+            {lookup.fields.map((item) => (
+              <LabeledSelect.Option key={item.id} value={item.key}>
+                {item.name}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+          {fieldUnresolved ? (
+            <p
+              className="text-xs text-kumo-danger"
+              id={fieldErrorId}
+              role="alert"
+            >
+              Choose a contact field before publishing this automation.
+            </p>
+          ) : null}
+        </div>
       )}
 
       <fieldset className="flex flex-col gap-1.5">

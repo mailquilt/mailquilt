@@ -79,6 +79,66 @@ const decodeEventName = Schema.decodeUnknownOption(EventName);
 const isTriggerKind = (value: string): value is TriggerKind =>
   TRIGGER_KINDS.some((kind) => kind === value);
 
+const TriggerFieldSelect = ({
+  fieldItems,
+  fieldKey,
+  lookup,
+  onSelectField,
+  readOnly,
+}: {
+  readonly fieldItems: Record<string, string>;
+  readonly fieldKey: string | null;
+  readonly lookup: AutomationLookup;
+  readonly onSelectField: (fieldKey: string) => void;
+  readonly readOnly: boolean;
+}) => {
+  const fieldErrorId = useId();
+
+  if (lookup.fields.length === 0) {
+    return (
+      <p className="text-sm text-kumo-subtle">
+        No custom fields yet. Create a custom field under Contacts first.
+      </p>
+    );
+  }
+
+  const fieldUnresolved =
+    !readOnly && !lookup.fields.some((item) => item.key === fieldKey);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <LabeledSelect
+        aria-describedby={fieldUnresolved ? fieldErrorId : undefined}
+        aria-invalid={fieldUnresolved || undefined}
+        className={`${SELECT_CLASS} ${fieldUnresolved ? "!ring-kumo-danger" : ""}`}
+        disabled={readOnly}
+        items={fieldItems}
+        label="Contact field"
+        onValueChange={(value) => {
+          const found = lookup.fields.find((item) => item.key === value);
+
+          if (found !== undefined) {
+            onSelectField(found.key);
+          }
+        }}
+        placeholder="Choose a contact field"
+        value={fieldKey}
+      >
+        {lookup.fields.map((item) => (
+          <LabeledSelect.Option key={item.id} value={item.key}>
+            {item.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+      {fieldUnresolved ? (
+        <p className="text-xs text-kumo-danger" id={fieldErrorId} role="alert">
+          Choose a contact field before publishing this automation.
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
 const FieldChangedTriggerControls = ({
   fieldItems,
   fieldValError,
@@ -139,38 +199,21 @@ const FieldChangedTriggerControls = ({
 
   return (
     <>
-      {lookup.fields.length === 0 ? (
-        <p className="text-sm text-kumo-subtle">
-          No custom fields yet. Create a custom field under Contacts first.
-        </p>
-      ) : (
-        <LabeledSelect
-          className={SELECT_CLASS}
-          disabled={readOnly}
-          items={fieldItems}
-          label="Contact field"
-          onValueChange={(value) => {
-            const found = lookup.fields.find((item) => item.key === value);
-
-            if (found !== undefined) {
-              onFieldValError(undefined);
-              setRawValue("");
-              commitFieldTrigger({
-                ...trigger,
-                fieldKey: found.key,
-                value: null,
-              });
-            }
-          }}
-          value={trigger.fieldKey}
-        >
-          {lookup.fields.map((item) => (
-            <LabeledSelect.Option key={item.id} value={item.key}>
-              {item.name}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
-      )}
+      <TriggerFieldSelect
+        fieldItems={fieldItems}
+        fieldKey={trigger.fieldKey}
+        lookup={lookup}
+        onSelectField={(nextKey) => {
+          onFieldValError(undefined);
+          setRawValue("");
+          commitFieldTrigger({
+            ...trigger,
+            fieldKey: nextKey,
+            value: null,
+          });
+        }}
+        readOnly={readOnly}
+      />
 
       {selectedField?.type === "boolean" ? (
         <LabeledSelect
@@ -504,6 +547,9 @@ const TriggerTargetControls = ({
   );
 
   if (trigger.kind === "list_joined") {
+    const listUnresolved =
+      !readOnly && !lookup.lists.some((item) => item.id === trigger.listId);
+
     return (
       <div className="flex flex-col gap-1.5">
         {lookup.lists.length === 0 ? (
@@ -514,6 +560,12 @@ const TriggerTargetControls = ({
           <InspectorSearchableField
             disabled={readOnly}
             emptyMessage="No lists match."
+            errorMessage={
+              listUnresolved
+                ? "Choose a list before publishing this automation."
+                : undefined
+            }
+            invalid={listUnresolved}
             itemPlural="lists"
             itemSingular="list"
             label="List"
@@ -546,10 +598,19 @@ const TriggerTargetControls = ({
       );
     }
 
+    const tagUnresolved =
+      !readOnly && !lookup.tags.some((item) => item.id === trigger.tagId);
+
     return (
       <InspectorSearchableField
         disabled={readOnly}
         emptyMessage="No tags match."
+        errorMessage={
+          tagUnresolved
+            ? "Choose a tag before publishing this automation."
+            : undefined
+        }
+        invalid={tagUnresolved}
         itemPlural="tags"
         itemSingular="tag"
         label="Tag"

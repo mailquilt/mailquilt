@@ -182,6 +182,7 @@ const BranchFieldValueConditionControl = ({
   const fieldValId = useId();
   const fieldValLabelId = useId();
   const fieldValErrorId = useId();
+  const fieldKeyErrorId = useId();
 
   const [syncedRevision, setSyncedRevision] = useState(syncRevision);
 
@@ -320,39 +321,55 @@ const BranchFieldValueConditionControl = ({
     );
   };
 
+  const fieldUnresolved = !readOnly && selectedField === undefined;
+
   return (
     <>
-      <LabeledSelect
-        className={SELECT_CLASS}
-        disabled={readOnly}
-        items={fieldItems}
-        label="Contact field"
-        onValueChange={(value) => {
-          const found = lookup.fields.find((item) => item.key === value);
+      <div className="flex flex-col gap-1.5">
+        <LabeledSelect
+          aria-describedby={fieldUnresolved ? fieldKeyErrorId : undefined}
+          aria-invalid={fieldUnresolved || undefined}
+          className={`${SELECT_CLASS} ${fieldUnresolved ? "!ring-kumo-danger" : ""}`}
+          disabled={readOnly}
+          items={fieldItems}
+          label="Contact field"
+          onValueChange={(value) => {
+            const found = lookup.fields.find((item) => item.key === value);
 
-          if (found !== undefined) {
-            setFieldValError(undefined);
+            if (found !== undefined) {
+              setFieldValError(undefined);
 
-            const nextVal = operatorNeedsValue(condition.operator)
-              ? starterFieldValue(found)
-              : null;
+              const nextVal = operatorNeedsValue(condition.operator)
+                ? starterFieldValue(found)
+                : null;
 
-            setFieldValText(nextVal === null ? "" : String(nextVal));
-            commitCondition({
-              ...condition,
-              fieldKey: found.key,
-              value: nextVal,
-            });
-          }
-        }}
-        value={condition.fieldKey}
-      >
-        {lookup.fields.map((item) => (
-          <LabeledSelect.Option key={item.id} value={item.key}>
-            {item.name}
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect>
+              setFieldValText(nextVal === null ? "" : String(nextVal));
+              commitCondition({
+                ...condition,
+                fieldKey: found.key,
+                value: nextVal,
+              });
+            }
+          }}
+          placeholder="Choose a contact field"
+          value={condition.fieldKey}
+        >
+          {lookup.fields.map((item) => (
+            <LabeledSelect.Option key={item.id} value={item.key}>
+              {item.name}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+        {fieldUnresolved ? (
+          <p
+            className="text-xs text-kumo-danger"
+            id={fieldKeyErrorId}
+            role="alert"
+          >
+            Choose a contact field before publishing this automation.
+          </p>
+        ) : null}
+      </div>
 
       <LabeledSelect
         className={SELECT_CLASS}
@@ -729,6 +746,68 @@ const MissingSendTrackingBanner = ({
   );
 };
 
+const BranchHasTagConditionControl = ({
+  condition,
+  lookup,
+  onChange,
+  readOnly,
+  step,
+  tagOptions,
+}: {
+  readonly condition: Extract<
+    Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
+    { readonly kind: "has_tag" }
+  >;
+  readonly lookup: AutomationLookup;
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly readOnly: boolean;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly tagOptions: readonly SearchablePickerOption[];
+}) => {
+  if (lookup.tags.length === 0) {
+    return (
+      <p className="text-sm text-kumo-subtle">
+        No tags yet. Create a tag under Contacts first.
+      </p>
+    );
+  }
+
+  const tagUnresolved =
+    !readOnly && !lookup.tags.some((item) => item.id === condition.tagId);
+
+  return (
+    <InspectorSearchableField
+      disabled={readOnly}
+      emptyMessage="No tags match."
+      errorMessage={
+        tagUnresolved
+          ? "Choose a tag before publishing this automation."
+          : undefined
+      }
+      invalid={tagUnresolved}
+      itemPlural="tags"
+      itemSingular="tag"
+      label="Tag"
+      onSelect={(value) => {
+        const found = lookup.tags.find((item) => item.id === value);
+
+        if (found !== undefined) {
+          onChange({
+            ...step,
+            condition: { kind: "has_tag", tagId: found.id },
+          });
+        }
+      }}
+      options={tagOptions}
+      placeholder="Choose a tag"
+      searchPlaceholder="Filter tags…"
+      value={condition.tagId ?? ""}
+    />
+  );
+};
+
 const BranchConditionFields = ({
   earlierSends,
   eventNames,
@@ -932,35 +1011,14 @@ const BranchConditionFields = ({
   }
 
   if (condition.kind === "has_tag") {
-    if (lookup.tags.length === 0) {
-      return (
-        <p className="text-sm text-kumo-subtle">
-          No tags yet. Create a tag under Contacts first.
-        </p>
-      );
-    }
-
     return (
-      <InspectorSearchableField
-        disabled={readOnly}
-        emptyMessage="No tags match."
-        itemPlural="tags"
-        itemSingular="tag"
-        label="Tag"
-        onSelect={(value) => {
-          const found = lookup.tags.find((item) => item.id === value);
-
-          if (found !== undefined) {
-            onChange({
-              ...step,
-              condition: { kind: "has_tag", tagId: found.id },
-            });
-          }
-        }}
-        options={tagOptions}
-        placeholder="Choose a tag"
-        searchPlaceholder="Filter tags…"
-        value={condition.tagId ?? ""}
+      <BranchHasTagConditionControl
+        condition={condition}
+        lookup={lookup}
+        onChange={onChange}
+        readOnly={readOnly}
+        step={step}
+        tagOptions={tagOptions}
       />
     );
   }

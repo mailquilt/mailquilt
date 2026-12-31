@@ -41,10 +41,10 @@ import { QuiltStatusBlock, SquareChip } from "../../brand/quilt-block.tsx";
 import {
   ALL_RECIPIENT_LOCALE_OPTIONS,
   BdiLocaleFullLabel,
-  formatLocalePlainLabel,
   parseRecipientLocaleOption,
 } from "../../i18n/locale-ui.tsx";
 import {
+  CaretUpDownIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
   PlusIcon,
@@ -1080,6 +1080,14 @@ const CustomFieldsTabPanel = ({
   );
 };
 
+const PREFERRED_LANGUAGE_FAILURE_OVERRIDES = {
+  ContactNotFound:
+    "This contact no longer exists. Reload the page, then try again.",
+  InsufficientScope:
+    "You don’t have permission to update contacts in this organization.",
+  OrganizationNotFound: "This organization is no longer available.",
+};
+
 const PreferredLanguageSection = ({
   contact,
   organization,
@@ -1089,8 +1097,14 @@ const PreferredLanguageSection = ({
 }) => {
   const headingId = useId();
   const pickerId = useId();
+  const valueId = useId();
   const update = useUpdateContact(organization.id);
   const toasts = useConfirmationToast();
+
+  const problemToast = useProblemToast(
+    `contact-locale-${contact.id}`,
+    `${contact.id}-${contact.locale ?? "unset"}`
+  );
 
   const [selectedLocale, setSelectedLocale] = useState<RecipientLocale | null>(
     contact.locale
@@ -1104,17 +1118,30 @@ const PreferredLanguageSection = ({
     setSelectedLocale(contact.locale);
   }
 
-  const isDirty = selectedLocale !== contact.locale;
   const fallbackInfo = RECIPIENT_LOCALE_INFO[organization.recipientLocale];
 
-  const handleSave = () => {
-    if (update.isPending || !isDirty) {
+  const saveLocale = (nextLocale: RecipientLocale | null) => {
+    if (update.isPending || nextLocale === contact.locale) {
       return;
     }
 
+    const previousLocale = selectedLocale;
+    problemToast.clear();
+    setSelectedLocale(nextLocale);
+
     update.mutate(
-      { contactId: contact.id, locale: selectedLocale },
+      { contactId: contact.id, locale: nextLocale },
       {
+        onError: (error) => {
+          setSelectedLocale(previousLocale);
+          problemToast.show({
+            title: matchApiError(error, {
+              fallback:
+                "Mailquilt couldn’t save the preferred language. Try again.",
+              overrides: PREFERRED_LANGUAGE_FAILURE_OVERRIDES,
+            }),
+          });
+        },
         onSuccess: (updated) => {
           setSelectedLocale(updated.locale);
           setLastSyncedContactLocale(updated.locale);
@@ -1130,8 +1157,11 @@ const PreferredLanguageSection = ({
   };
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-3 border-t border-kumo-hairline pt-6 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+    >
+      <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2
             className="font-display text-display-xs font-semibold text-kumo-strong"
@@ -1143,106 +1173,71 @@ const PreferredLanguageSection = ({
             <SquareChip tone="strong">RTL</SquareChip>
           ) : null}
         </div>
-        {selectedLocale === null ? (
-          <span className="text-xs text-kumo-subtle">
-            Unset · receives campaign default
-          </span>
-        ) : (
-          <span className="text-xs text-kumo-subtle">
-            <BdiLocaleFullLabel locale={selectedLocale} />
-          </span>
-        )}
+        <p className="mt-0.5 text-sm text-kumo-subtle">
+          Picks a matching language variant on multilingual sends. Falls back to{" "}
+          {fallbackInfo.englishName} when unset.
+        </p>
       </div>
 
-      {update.isError ? (
-        <Banner
-          role="alert"
-          title={matchApiError(update.error, {
-            fallback:
-              "Mailquilt couldn’t save the preferred language. Try again.",
-          })}
-          variant="error"
-        />
-      ) : null}
-
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="min-w-0 flex-1">
+      <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:shrink-0">
+        <div className="min-w-0 flex-1 sm:min-w-[220px]">
           <SearchablePicker
             clearOption={{
               detail: `Fallback to ${fallbackInfo.englishName}`,
               label: "Unset (use campaign default)",
             }}
+            disabled={update.isPending}
             emptyMessage="No matching language"
-            id={pickerId}
             label="Preferred language"
             mode="single"
-            onClear={() => {
-              setSelectedLocale(null);
-
-              if (update.isError) {
-                update.reset();
-              }
-            }}
+            onClear={() => saveLocale(null)}
             onSelect={(id) => {
               const parsed = parseRecipientLocaleOption(id);
 
               if (parsed !== undefined) {
-                setSelectedLocale(parsed);
-
-                if (update.isError) {
-                  update.reset();
-                }
+                saveLocale(parsed);
               }
             }}
             options={ALL_RECIPIENT_LOCALE_OPTIONS}
             searchPlaceholder="Search 50 languages…"
-            triggerDataEmpty={selectedLocale === null}
-            triggerValue={
-              selectedLocale === null
-                ? "Unset (use campaign default)"
-                : formatLocalePlainLabel(selectedLocale)
+            trigger={
+              <button
+                aria-labelledby={`${headingId} ${valueId}`}
+                className="mq-picker-button inline-flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                data-empty={selectedLocale === null ? "" : undefined}
+                disabled={update.isPending}
+                id={pickerId}
+                type="button"
+              >
+                <span className="min-w-0 truncate" id={valueId}>
+                  {selectedLocale === null ? (
+                    "Unset (use campaign default)"
+                  ) : (
+                    <BdiLocaleFullLabel locale={selectedLocale} />
+                  )}
+                </span>
+                <CaretUpDownIcon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-kumo-subtle"
+                />
+              </button>
             }
             value={selectedLocale ?? undefined}
           />
         </div>
 
-        <div className="flex items-center gap-2 max-sm:w-full">
-          {selectedLocale === null ? null : (
-            <Button
-              className="justify-center max-sm:h-11 max-sm:flex-1"
-              onClick={() => {
-                setSelectedLocale(null);
-
-                if (update.isError) {
-                  update.reset();
-                }
-              }}
-              type="button"
-              variant="secondary"
-            >
-              Clear
-            </Button>
-          )}
-
-          <BusyButton
-            busy={update.isPending}
-            busyLabel="Saving…"
-            className="justify-center max-sm:h-11 max-sm:flex-1"
-            disabled={!isDirty}
-            onClick={handleSave}
+        {selectedLocale === null ? null : (
+          <Button
+            className="shrink-0 justify-center max-sm:h-11 max-sm:text-lg pointer-coarse:h-11"
+            disabled={update.isPending}
+            onClick={() => saveLocale(null)}
             type="button"
-            variant="primary"
+            variant="secondary"
           >
-            Save changes
-          </BusyButton>
-        </div>
+            Clear
+          </Button>
+        )}
       </div>
-
-      <p className="text-sm text-kumo-subtle">
-        Used to pick a matching language variant on multilingual campaigns and
-        templates. Falls back to the campaign default (
-        {fallbackInfo.englishName}) when unset or unavailable.
-      </p>
     </section>
   );
 };

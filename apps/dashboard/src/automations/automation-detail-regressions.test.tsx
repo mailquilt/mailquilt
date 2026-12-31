@@ -627,18 +627,22 @@ describe("AutomationDetailPage regressions", () => {
 
     const inspector = await screen.findByLabelText("Send email step inspector");
 
+    const fromAddressInput = within(inspector).getByLabelText("From address");
+
+    const senderAlert = within(inspector).getByText(
+      "Enter a verified sender address before publishing."
+    );
+
     expect({
+      alertRole: senderAlert.getAttribute("role"),
       errorShown: Boolean(
         within(inspector).queryByText("Enter a valid email address.")
       ),
-      helperShown: Boolean(
-        within(inspector).getByText(
-          "Enter a verified sender address before publishing."
-        )
-      ),
+      fromAddressInvalid: fromAddressInput.getAttribute("aria-invalid"),
     }).toStrictEqual({
+      alertRole: "alert",
       errorShown: false,
-      helperShown: true,
+      fromAddressInvalid: "true",
     });
 
     fireEvent.click(within(inspector).getByRole("button", { name: "Done" }));

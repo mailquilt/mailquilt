@@ -1119,6 +1119,12 @@ export const ListStepInspectorBody = ({
   );
 
   const selectedList = lookup.lists.find((item) => item.id === step.listId);
+  const listUnresolved = !readOnly && selectedList === undefined;
+
+  const listErrorMessage =
+    step.kind === "add_to_list"
+      ? "Choose a destination list before publishing this automation."
+      : "Choose a list to remove contacts from before publishing this automation.";
 
   return (
     <div className="flex flex-col gap-4">
@@ -1151,6 +1157,8 @@ export const ListStepInspectorBody = ({
           <InspectorSearchableField
             disabled={readOnly}
             emptyMessage="No lists match."
+            errorMessage={listUnresolved ? listErrorMessage : undefined}
+            invalid={listUnresolved}
             itemPlural="lists"
             itemSingular="list"
             label="List"
@@ -1283,7 +1291,7 @@ export const AbSplitStepInspectorBody = ({
         <div className="flex flex-wrap gap-2">
           {AB_PRESETS.map((preset) => (
             <Button
-              className="max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+              className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               key={preset}
               onClick={() => applyPct(preset)}
               size="sm"
