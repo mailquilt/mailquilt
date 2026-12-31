@@ -32,7 +32,7 @@ import {
   resolveRecipientLocale,
   TrackingDomainCheck,
 } from "@repo/domain";
-import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lte, ne, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -43,6 +43,7 @@ import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
   billingAccounts,
+  invitations,
   members,
   organizationOwnershipTransfers,
   organizations,
@@ -187,19 +188,19 @@ const lockBillingAccountPair = (
         ? [sourceBillingAccountId, targetBillingAccountId]
         : [targetBillingAccountId, sourceBillingAccountId];
 
-    // WARNING: always lock billing_accounts in ascending ID order before locking organizations or organization_ownership_transfers (verified deadlock-free against createHostedOrganization, cancel, and reverse transfers).
+    // WARNING: always lock billing_accounts FOR NO KEY UPDATE in ascending ID order before locking organizations or organization_ownership_transfers so billing mutations serialize without conflicting with FK FOR KEY SHARE locks from concurrent create.
     const [firstRow] = yield* db
       .select()
       .from(billingAccounts)
       .where(eq(billingAccounts.id, firstId))
-      .for("update")
+      .for("no key update")
       .pipe(Effect.orDie);
 
     const [secondRow] = yield* db
       .select()
       .from(billingAccounts)
       .where(eq(billingAccounts.id, secondId))
-      .for("update")
+      .for("no key update")
       .pipe(Effect.orDie);
 
     const sourceAccount =
@@ -393,6 +394,18 @@ const applyTransferredMemberships = (
           : db.delete(members).where(initiatorMatch)
       ).pipe(Effect.orDie);
     }
+
+    yield* db
+      .update(members)
+      .set({ role: "admin" })
+      .where(
+        and(
+          eq(members.organizationId, input.organizationId),
+          eq(members.role, "owner"),
+          ne(members.userId, input.targetUserId)
+        )
+      )
+      .pipe(Effect.orDie);
   });
 
 /** Hosted Organization ownership transfers in Postgres. */
@@ -836,7 +849,17 @@ export const OrganizationTransfersLive = Layer.effect(
                       organizationOwnershipTransfers.targetBillingAccountId,
                   })
                   .from(organizationOwnershipTransfers)
-                  .where(eq(organizationOwnershipTransfers.id, transferId))
+                  .where(
+                    and(
+                      eq(organizationOwnershipTransfers.id, transferId),
+                      eq(organizationOwnershipTransfers.status, "pending"),
+                      gt(organizationOwnershipTransfers.expiresAt, now),
+                      eq(
+                        organizationOwnershipTransfers.targetOwnerUserId,
+                        targetUserId
+                      )
+                    )
+                  )
                   .limit(1)
                   .pipe(Effect.orDie);
 
@@ -921,6 +944,18 @@ export const OrganizationTransfersLive = Layer.effect(
                   },
                   withRandom(newMemberId)
                 );
+
+                yield* db
+                  .update(invitations)
+                  .set({ revokedAt: now })
+                  .where(
+                    and(
+                      eq(invitations.organizationId, org.id),
+                      isNull(invitations.acceptedAt),
+                      isNull(invitations.revokedAt)
+                    )
+                  )
+                  .pipe(Effect.orDie);
 
                 yield* db
                   .update(organizationOwnershipTransfers)
