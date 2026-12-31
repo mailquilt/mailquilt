@@ -3101,6 +3101,7 @@ a.st:focus-visible {
 
 .cats button.on,
 .cats button[aria-pressed="true"],
+.cats button[aria-selected="true"],
 .cats a.on,
 .cats a[aria-current="page"] {
   background: var(--text);
@@ -4758,7 +4759,8 @@ a.st:focus-visible {
   border-top: 2px dashed var(--line);
 }
 
-.vcol h2 {
+.vcol h2,
+.vcol h3 {
   font: 600 clamp(1.375rem, 2vw, 1.75rem) / 1.12 var(--sg);
   letter-spacing: -0.03em;
   color: var(--text);
@@ -6322,5 +6324,458 @@ a.st:focus-visible {
   .faq-l details::details-content,
   .faq-l summary::after {
     transition: opacity 120ms ease;
+  }
+}
+
+/* ============ workspace preview tabs & campaign figure ============ */
+.ws-tabs {
+  margin-top: 0;
+  margin-bottom: 1.5rem;
+}
+
+.ws-panel {
+  background: #ffffff;
+  color: #111113;
+  border: 2px solid var(--customs-border);
+  outline: 2px solid var(--customs-outline);
+  border-radius: 0.625rem;
+  box-shadow: 0 30px 56px -34px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.ws-panel img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ws-cap {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.375rem;
+  border-top: 1.5px solid rgba(17, 17, 19, 0.14);
+  background: #fbfaf7;
+  font-size: 0.9375rem;
+  color: #3f3f46;
+}
+
+.ws-cap-mono {
+  font: 600 0.75rem / 1.3 var(--mono);
+  letter-spacing: 0.04em;
+  color: #5c5c66;
+}
+
+.report-fig {
+  margin: 0;
+}
+
+.report-fig-frame {
+  background: #ffffff;
+  border: 2px solid var(--customs-border);
+  outline: 2px solid var(--customs-outline);
+  border-radius: 0.625rem;
+  box-shadow: 0 30px 56px -34px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.report-fig-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.report-fig figcaption {
+  margin-top: 0.875rem;
+  font: 600 0.75rem / 1.35 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--grey);
+}
+
+/* ============ security CFO & DPO packet ============ */
+.packet-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1.5rem;
+}
+
+.packet-status {
+  margin-top: 0.625rem;
+  min-height: 1.25rem;
+  font: 600 0.8125rem / 1.3 var(--mono);
+  color: #1d3fbf;
+}
+
+@media (max-width: 40rem) {
+  .packet-actions {
+    flex-direction: column;
+  }
+
+  .packet-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media print {
+  .hdr,
+  .ftr,
+  .final,
+  .mob-drawer,
+  .mq-skip-link,
+  .svg-defs,
+  .packet-actions,
+  .packet-status {
+    display: none !important;
+  }
+
+  .mq-page-root:has(.sec-print-packet) main > section:not(.sec-print-packet) {
+    display: none !important;
+  }
+
+  .mq-page-root:has(.sec-print-packet) .sec-print-packet {
+    padding-block: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .mq-page-root:has(.sec-print-packet) .customs {
+    border: 2px solid #111113 !important;
+    outline: none !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .mq-page-root:has(.sec-print-packet) .customs-two {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .mq-page-root:has(.sec-print-packet) .head {
+    margin-bottom: 1.25rem !important;
+  }
+}
+
+/* ============ free tool: Gmail clip checker ============ */
+.clip-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 2rem;
+  align-items: stretch;
+}
+
+.clip-grid .proof {
+  transform: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.clip-h-actions {
+  display: flex;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.clip-h-btn {
+  appearance: none;
+  background: #2b2b32;
+  color: #f4f4f5;
+  border: 1px solid #484852;
+  border-radius: 4px;
+  padding: 0.35rem 0.6rem;
+  font: 600 0.72rem / 1 var(--mono);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.clip-h-btn:hover,
+.clip-h-btn:focus-visible {
+  background: #3b3b44;
+  color: #ffffff;
+}
+
+.clip-h-btn:focus-visible {
+  outline: 2px solid #e9b83b;
+  outline-offset: 2px;
+}
+
+.clip-textarea {
+  width: 100%;
+  flex: 1;
+  min-height: 22rem;
+  padding: 1rem 1.25rem;
+  border: 0;
+  background: #ffffff;
+  color: #111113;
+  font: 400 0.875rem / 1.55 var(--mono);
+  resize: vertical;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.clip-textarea:focus {
+  outline: 2px solid #1d3fbf;
+  outline-offset: -2px;
+}
+
+.clip-textarea.is-dragover {
+  background: #f3f6ff;
+  outline: 2px dashed #1d3fbf;
+  outline-offset: -4px;
+}
+
+.clip-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 600 0.8125rem / 1.3 var(--is);
+  color: #111113;
+  cursor: pointer;
+}
+
+.clip-check-label input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #111113;
+  cursor: pointer;
+}
+
+.clip-telemetry {
+  font: 500 0.75rem / 1.3 var(--mono);
+  color: #5c5c66;
+}
+
+.clip-bar {
+  height: 0.75rem;
+  border-radius: 3px;
+  background: #e6e5e0;
+  position: relative;
+  overflow: hidden;
+}
+
+.clip-bar-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  background: #1d3fbf;
+  transition: width 160ms ease;
+}
+
+.clip-bar-fill.is-empty {
+  background: #a1a1aa;
+}
+
+.clip-bar-fill.is-safe {
+  background: #1d3fbf;
+}
+
+.clip-bar-fill.is-warning {
+  background: #b45309;
+}
+
+.clip-bar-fill.is-clip {
+  background: #d4380f;
+}
+
+.clip-bar-tick {
+  position: absolute;
+  left: 88.2%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #b45309;
+}
+
+.clip-drivers-wrap {
+  padding: 1rem 1.25rem;
+  flex: 1;
+}
+
+.clip-drivers-h {
+  font: 700 0.6875rem / 1 var(--sg);
+  letter-spacing: 0.12em;
+  color: #5c5c66;
+  margin-bottom: 0.75rem;
+}
+
+.clip-drivers {
+  list-style: none;
+  display: grid;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.clip-drivers li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px dashed rgba(17, 17, 19, 0.16);
+}
+
+.clip-drivers li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.clip-drivers small {
+  display: block;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: #5c5c66;
+  margin-top: 0.2rem;
+}
+
+.clip-driver-kb {
+  font: 700 0.8125rem / 1.2 var(--mono);
+  color: #111113;
+  white-space: nowrap;
+}
+
+.clip-driver-empty {
+  color: #5c5c66;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.proof-list .is-over {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.rc-mark.clip-mark {
+  margin: 0;
+  transform: rotate(-3deg);
+}
+
+.rc-mark.clip-mark.is-empty {
+  color: #5c5c66;
+  border-color: #71717a;
+}
+
+.rc-mark.clip-mark.is-safe {
+  color: #1d3fbf;
+  border-color: #1d3fbf;
+}
+
+.rc-mark.clip-mark.is-warning {
+  color: #9a3412;
+  border-color: #b45309;
+}
+
+.rc-mark.clip-mark.is-clip {
+  color: #b91c1c;
+  border-color: #d4380f;
+}
+
+/* ============ free tool: email cost calculator ============ */
+.sec-alt .seg,
+.sec-alt .prov {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1.5px #c9c6be;
+}
+
+.sec-alt .prov.on,
+.sec-alt .prov[aria-pressed="true"] {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.sec-alt .trk2 {
+  background: #d9d6ce;
+}
+
+.cost-builder .out {
+  grid-column: 8 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cost-builder .out .rc-shadow {
+  width: 100%;
+  max-width: 26rem;
+}
+
+.cc-small-note {
+  margin-top: 0.875rem;
+  padding: 0.625rem 0.75rem;
+  background: #f6f5f1;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 19, 0.14);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: #27272a;
+}
+
+.cc-row-link {
+  color: #111113;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(17, 17, 19, 0.25);
+  text-underline-offset: 0.2em;
+}
+
+.cc-row-link:hover,
+.cc-row-link:focus-visible {
+  text-decoration-color: #d4380f;
+}
+
+.fwd-row.is-mq {
+  background: #fbfaf7;
+}
+
+.fwd-row.is-mq-sh {
+  background: #f6f8ff;
+}
+
+.fwd-row.is-mq .v,
+.fwd-row.is-mq-sh .v {
+  color: #111113;
+  font-weight: 700;
+}
+
+.cc-tariff-sheet {
+  max-width: none;
+  transform: none;
+}
+
+@media (pointer: coarse) {
+  .clip-textarea {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 64rem) {
+  .clip-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 48rem) {
+  .clip-textarea {
+    font-size: 1rem;
+    min-height: 16rem;
+  }
+
+  .cost-builder {
+    display: block;
+  }
+
+  .cost-builder .out {
+    display: block;
+    margin-top: 2.5rem;
+  }
+
+  .cost-builder .out .rc-shadow {
+    max-width: none;
+  }
+
+  .proof-foot.clip-foot-stack {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
   }
 }
