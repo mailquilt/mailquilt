@@ -1,6 +1,6 @@
 ---
-title: "Campaign Studio, A/B Tests & Stripe Sync (v0.11)"
-description: "A calm writing-first campaign sheet with autosave, Command Palette, Verified-Human-Click A/B testing, and 1-click Stripe billing sync."
+title: "Writing-First Studio, A/B Tests & Stripe (v0.11)"
+description: "A writing-first campaign sheet with autosave, Command Palette, Verified-Human-Click A/B testing, living Brand Kit checks, and 1-click Stripe sync."
 date: "2026-12-30"
 category: "Product updates"
 author: "Vishal Lohar"
@@ -41,7 +41,7 @@ Drafts autosave on a `1,200 ms` debounce. Lists, Segments, Provider routing, cli
 
 Weekly newsletters drift in two ways: off-brand hex colors slip into copied templates, and outdated footers linger in half-finished drafts.
 
-Building on the Brand Kit and Saved Blocks introduced in [v0.10](/blog/v0-10-mcp-server-cli-lettermint-transactional), v0.11 wires your Organization Brand Kit directly to the editor's **Check** mode. Define approved colors, an email-safe font stack (`system-sans`, `serif`, `georgia`, `helvetica`, or `monospace`), logo URL, up to `6` social links, and an HTML size budget (`60`, `80`, `90`, or `102 KB`). Switching from **Edit** to **Check** audits the draft before you open the send dialog.
+Building on the Brand Kit and Saved Blocks introduced in [our v0.10 release](/blog/v0-10-mcp-server-cli-lettermint-transactional), v0.11 wires your Organization Brand Kit directly to the editor's **Check** mode. Define approved colors, an email-safe font stack (`system-sans`, `serif`, `georgia`, `helvetica`, or `monospace`), logo URL, up to `6` social links, and an HTML size budget (`60`, `80`, `90`, or `102 KB`). Switching from **Edit** to **Check** audits the draft before you open the send dialog.
 
 Reusable headers, announcements, and footers save as synced visual blocks (up to `100` per Organization, `64 KiB` each). Editing a synced block updates every draft referencing it after confirmation, so a postal address or promo change happens once.
 
@@ -58,7 +58,7 @@ Test `subject_preheader` or full `content` across two variants (`A` and `B`, wit
 ORDER BY hashtextextended(contact_id || ':' || campaign_id, 0), contact_id
 ```
 
-That single `ORDER BY` makes partitioning reproducible across both inline (`<= 20,000` recipients) and chunked async `preparing` (`> 20,000`) snapshots, placing test rows in contiguous `ab_phase = 'test'` batches and remaining contacts in `ab_phase = 'holdout'` with `ab_variant_id = NULL`.
+That single `ORDER BY` makes partitioning reproducible across both inline (`<= 20,000` recipients) and chunked async `preparing` (`> 20,000`) snapshots. Test rows land in contiguous `ab_phase = 'test'` batches, and remaining contacts stay in `ab_phase = 'holdout'` with `ab_variant_id = NULL`.
 
 Leaving `ab_variant_id` empty on holdout rows keeps winner selection **O(1)**: locking the winner writes `campaigns.ab_winner_variant_id` instead of updating hundreds of thousands of `campaign_recipients` rows. Holdout workers read that value at send time behind a `NoHoldoutWithoutWinner` database guard.
 

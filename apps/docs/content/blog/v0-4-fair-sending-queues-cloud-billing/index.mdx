@@ -1,5 +1,5 @@
 ---
-title: "Fair Priority Queues & Flat Cloud Billing (v0.4)"
+title: "Fair pg-boss Queues & Flat Cloud Billing (v0.4)"
 description: "How four priority pg-boss queues keep password resets ahead of bulk sends, plus flat billing accounts with a 10% soft buffer and 30-day export window."
 date: "2026-12-20"
 category: "Engineering"
@@ -109,7 +109,7 @@ On a 200,000-contact send, the queue holds 4 pending rows instead of 2,000. Smal
         <g transform="translate(274 282) rotate(-1.5)">
           <rect x="0" y="0" width="332" height="54" rx="8" fill="#ffffff" stroke="#d4380f" stroke-width="2.5" />
           <text x="16" y="23" font-family="Funnel Display, sans-serif" font-size="14.5" font-weight="700" fill="#b82e0a">Refills 1 batch as each finishes</text>
-          <text x="16" y="42" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#44444c">4 queued rows for 200k sends — Tenant B never waits</text>
+          <text x="16" y="42" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#44444c">4 queued rows for 200k sends; Tenant B never waits</text>
           <path d="M 186 0 L 186 -26" stroke="#d4380f" stroke-dasharray="4 4" stroke-width="2.5" />
         </g>
       </svg>
@@ -132,7 +132,7 @@ On a 200,000-contact send, the queue holds 4 pending rows instead of 2,000. Smal
 
 `CampaignDispatchLaneResolver` routes `active` and `past_due` hosted Scale plans onto `send-campaign-scale` and leaves self-hosted installs on `send-campaign`. Pausing stops in-flight batches before their next email and halts refills; resuming scans remaining queued or claimed batches and refills the lane window; cancelling stops refills and leaves remaining recipients unsent.
 
-We also cached immutable list-only target IDs inside `CampaignsLive.claim` for active sending campaigns, removing two redundant database round-trips per recipient while keeping live SQL reloads for segment-targeted sends.
+We also cached immutable list-only target IDs inside `CampaignsLive.claim` for active sending campaigns. That removes two redundant database round-trips per recipient while keeping live SQL reloads for segment-targeted sends.
 
 ## Billing attaches to a Billing Account so agencies pool capacity cleanly
 
@@ -176,11 +176,11 @@ At v0.4.0 launch, plans started at Pro `$39/mo` (1M), Agency `$99/mo` (5 orgs), 
 
 ## Self-hosted installs bypass billing completely
 
-`organizations.billing_account_id` is nullable, and `MAILQUILT_HOSTED=false` short-circuits billing before touching Postgres: no `billing_accounts` queries, no license keys, no organization limits. `GET .../billing` returns `hosted: false`, billing mutations return `503 BillingNotConfigured`, and `POST /api/webhooks/creem` returns `404`. Start on [self-host](/self-host) for the AGPL-3.0 core with unlimited sends.
+`organizations.billing_account_id` is nullable, and `MAILQUILT_HOSTED=false` short-circuits billing before touching Postgres. It skips `billing_accounts` queries and leaves organizations unlimited without license keys. `GET .../billing` returns `hosted: false`, billing mutations return `503 BillingNotConfigured`, and `POST /api/webhooks/creem` returns `404`. Read the [self-hosting overview](/self-host) for the AGPL-3.0 core with unlimited sends.
 
 ## GDPR legal docs and upload fix
 
-v0.4.0 published cookieless legal pages on `PUBLIC_PAGES_URL` and mirrored them here: the [Data Processing Agreement](/docs/legal/dpa) and the [Subprocessors list](/docs/legal/subprocessors) (which lists every EU compute, edge, billing, and anonymous telemetry subprocessor; self-hosted ALTCHA later joined as the zero-cookie form option in [v0.9](/blog/v0-9-bot-click-filtering-auto-pause-locales)). Your sending provider and BYO verifier stay your own subprocessors.
+v0.4.0 published cookieless legal pages on `PUBLIC_PAGES_URL` and mirrored them here: the [Data Processing Agreement](/docs/legal/dpa) and the [Subprocessors list](/docs/legal/subprocessors) (which lists every EU compute, edge, billing, and anonymous telemetry subprocessor; self-hosted ALTCHA later joined as the zero-cookie form option in [our v0.9 self-hosted ALTCHA release](/blog/v0-9-bot-click-filtering-auto-pause-locales)). Your sending provider and BYO verifier stay your own subprocessors.
 
 We also materialized bounded upload bodies to `Uint8Array` (without `duplex`) in the dashboard HTTP client after Chromium over HTTP/1.1, Safari, and Firefox hit `ERR_ALPN_NEGOTIATION_FAILED` on streamed CSV/ZIP and image uploads.
 

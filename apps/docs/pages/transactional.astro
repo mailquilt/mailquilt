@@ -29,11 +29,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           <span class="mute">through your own relay.</span>
         </h1>
         <p class="lede">
-          Stop maintaining a second email service for product alerts while
-          suppressions drift. Send password resets, invoices, and alerts over a
-          typed HTTP API (291 OpenAPI operations), zero-dependency TypeScript
-          SDK, or STARTTLS SMTP relay on the same templates and sending domains
-          as your campaigns, backed by a separate high-priority queue.
+          Stop maintaining a second ESP for receipts and sign-in codes. Send
+          over a typed HTTP API (291 operations), TypeScript SDK, or SMTP relay
+          on the same templates and suppression list.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -158,10 +156,9 @@ pass: <span class="s">$MQ_API_KEY</span></pre>
         <span class="kicker">Clean boundaries</span>
         <h2 class="d2">A marketing opt-out never blocks a receipt.</h2>
         <p class="lede">
-          Transactional sends never create a marketing contact, never check
-          newsletter opt-outs and never append an unsubscribe footer. They still
-          block bounce and complaint suppressions, and verify DKIM and DMARC
-          before queueing.
+          Transactional sends bypass newsletter opt-outs and marketing footers
+          without creating a marketing contact. They still enforce bounce and
+          complaint suppressions and verify DKIM and DMARC before queueing.
         </p>
         <ul class="ticks">
           <li>

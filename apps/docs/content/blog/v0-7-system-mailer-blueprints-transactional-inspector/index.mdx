@@ -1,12 +1,12 @@
 ---
-title: "Starter Blueprints, Dry Runs & Inspector (v0.7)"
-description: "Five-provider system email parity through one seam, starter templates and automation blueprints, an automation dry-run simulator, and hosted 14-day trials."
+title: "Blueprints, Dry-Run Simulator & Trials (v0.7)"
+description: "Five-provider System Mailer parity behind one sendThrough seam, starter blueprints, an automation dry-run simulator, and 14-day hosted trials."
 date: "2026-12-23"
 category: "Product updates"
 author: "Vishal Lohar"
 authorRole: "Founder of Mailquilt"
 authorInitials: "VL"
-readMinutes: 6
+readMinutes: 4
 stampCode: "V0.7"
 stampColor: "ochre"
 airmail: false
@@ -19,9 +19,9 @@ Getting a new workspace from sign-up to a verified first send still took too man
 
 ## Five-provider System Mailer through one `sendThrough` seam
 
-Every Mailquilt instance sends its own account emails: email verification, magic links, password resets, organization invitations, and billing alerts. Previously, that System Mailer supported only SMTP and Amazon SES, which meant an operator using Mailgun, Postmark, or SendGrid for campaigns still needed a second relay credential just for login links.
+Every Mailquilt instance sends its own account emails: email verification, magic links, password resets, organization invitations, and billing alerts. Previously, that System Mailer supported only SMTP and Amazon SES, which meant an operator using Mailgun, Postmark, or SendGrid for campaigns still needed a second relay credential for login links.
 
-`v0.7.0` adds Mailgun, Postmark, and SendGrid to the System Mailer, matching all five providers available for workspace sending at this release. Following [ADR 0015](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md), `instance:system_mailer` settings and row-bound encrypted credentials stay separate from organization `provider_connections` and webhook metadata. Adapter dispatch still runs through one function, `sendThrough(connection, email)` in `packages/core/src/providers/provider.ts`.
+`v0.7.0` adds Mailgun, Postmark, and SendGrid to the System Mailer so all five workspace providers available at this release work for instance mail too. Following [ADR 0015](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md), `instance:system_mailer` settings and row-bound encrypted credentials stay separate from organization `provider_connections` and webhook metadata. Adapter dispatch still runs through one function, `sendThrough(connection, email)` in `packages/core/src/providers/provider.ts`.
 
 Putting every adapter behind `sendThrough` enforces parity at compile time. Adding a provider adds its port to `sendThrough`'s requirements, so any runtime or API test suite missing that adapter fails the build. The function signature reflects that separation:
 

@@ -1,6 +1,6 @@
 ---
-title: "Visual Automations & Transactional API (v0.3)"
-description: "Acyclic immutable visual automations on PostgreSQL, a 202-Accepted Transactional Messages API with 24h idempotency, incoming webhooks, and contact events."
+title: "Acyclic Automations & Transactional API (v0.3)"
+description: "Immutable DAG automations on PostgreSQL, a 202-Accepted Transactional API with 24h idempotency, HMAC incoming webhooks, and partitioned events."
 date: "2026-12-19"
 category: "Product updates"
 author: "Vishal Lohar"
@@ -50,7 +50,7 @@ The v0.3.0 builder shipped with seven triggers (joined list, tag added or remove
 
 Because `automation_versions` stays immutable and additive, later releases layered the [v0.7 dry-run simulator](/blog/v0-7-system-mailer-blueprints-transactional-inspector) and [v0.9 Automations v2](/blog/v0-9-bot-click-filtering-auto-pause-locales) (`event.*` merge tags, `wait_for_event`, Exit-on-Event goals, list steps, and `ab_split`, visible above) onto the same runtime.
 
-One consent nuance is deliberate. List-triggered automations require the contact to stay `subscribed` to that trigger list, and unsubscribing removes them from that list. Non-list automations require at least one subscribed list, except `event`-triggered automations: a new SaaS user auto-created by `POST /events` can receive onboarding mail with zero newsletter subscriptions, as long as their subscriptions are not all `unsubscribed` or `pending`. Unsubscribing from a non-list automation records an opt-out.
+One consent nuance is deliberate. List-triggered automations require the contact to stay `subscribed` to that trigger list, and unsubscribing removes them from that list. Non-list automations require at least one subscribed list, except `event`-triggered automations: a new SaaS user auto-created by `POST /events` can receive onboarding mail with zero newsletter subscriptions, as long as their subscriptions aren't all `unsubscribed` or `pending`. Unsubscribing from a non-list automation records an opt-out.
 
 ## Transactional Messages return 202 Accepted on a priority queue
 
@@ -98,7 +98,7 @@ Later releases brought full [v0.10 transactional parity](/blog/v0-10-mcp-server-
 
 ## Incoming webhooks with HMAC presets and 5-payload Capture mode
 
-Connecting form tools or scheduling apps usually means writing a glue microservice just to verify signatures and map nested JSON into contact fields. v0.3.0 added organization-scoped Incoming Webhooks (`whk_…`) directly inside Mailquilt.
+Connecting form tools or scheduling apps usually means writing a glue microservice to verify signatures and map nested JSON into contact fields. v0.3.0 added organization-scoped Incoming Webhooks (`whk_…`) directly inside Mailquilt.
 
 Each webhook supports HMAC-SHA256 verification presets for **Typeform**, **Tally**, **Cal.com**, **Calendly**, and **Custom** providers, plus a shared-secret header fallback, replay protection, and secret rotation. When you're wiring a new integration, flip on 24-hour Capture mode (`whs_…`) to save up to 5 real sample payloads, then click through the visual JSON-path mapper to upsert contacts, assign lists or tags, populate typed custom fields, or emit events with zero glue code.
 

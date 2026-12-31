@@ -51,10 +51,8 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         </h1>
         <p class="lede">
           Mailquilt puts campaigns, visual automations, and transactional email
-          in one EU-hosted workspace for SaaS teams, newsletters, and agencies.
-          Every plan is priced flat by send volume on your own provider (Amazon
-          SES, Lettermint, Postmark, Mailgun, SendGrid, or SMTP), with unlimited
-          subscribers and zero sending markup.
+          in one EU-hosted workspace. Pay flat by send volume on your own
+          provider, with unlimited subscribers and zero sending markup.
         </p>
         <div class="actions">
           <a
@@ -743,8 +741,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           </a>
         </div>
         <p style="margin-top:1.25rem;font-size:.875rem;color:rgba(255,255,255,.72)">
-          Typical per-contact estimate is interpolated from published 2026 tiers;
-          inspect dated vendor pricing on our{" "}
+          Shows Amazon SES à-la-carte ($0.10/1k; SES Essentials is $0.16/1k).
+          Typical estimate is interpolated from published 2026 tiers; inspect
+          dated pricing on our{" "}
           <a class="inline-link" href="/compare" style="color:#fff">
             platform comparisons
           </a>
@@ -775,7 +774,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
               </span>
             </div>
             <div class="sub" data-hb-ses-sub>
-              400,000 × $0.10/1k à-la-carte, paid to AWS (Essentials $0.16/1k)
+              400,000 × $0.10/1k, paid to AWS
             </div>
             <div class="row">
               <span data-hb-subs-row>Subscribers ×100,000</span>
@@ -1282,10 +1281,8 @@ USER=mailquilt              PASS=$MQ_API_KEY
           <div class="msg">
             <b>Hosted in the EU, with a signed DPA.</b>
             <p>
-              Application servers and subscriber databases run in the EU, backed
-              by a public DPA and subprocessor list (full EU asset storage
-              cutover ships in v1.0.0). Or self-host the open-source core in
-              your own cloud.
+              App servers and subscriber databases run in the EU, backed by a
+              signed DPA. Or self-host in your own cloud.
             </p>
             <span class="go">Security &amp; EU hosting</span>
           </div>

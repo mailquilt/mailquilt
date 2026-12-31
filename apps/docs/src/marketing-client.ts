@@ -185,7 +185,7 @@ const initHomeBill = (signal: AbortSignal) => {
     setText(
       section,
       "[data-hb-ses-sub]",
-      `${emails.toLocaleString("en-US")} × $0.10/1k à-la-carte, paid to AWS (Essentials $0.16/1k)`
+      `${emails.toLocaleString("en-US")} × $0.10/1k, paid to AWS`
     );
     setText(
       section,

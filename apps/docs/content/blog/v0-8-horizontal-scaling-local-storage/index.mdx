@@ -1,6 +1,6 @@
 ---
 title: "Split API/Worker Scaling & Disk Uploads (v0.8)"
-description: "Scaling beyond one container with split runtime modes, optional Redis, PgBouncer, async campaign prep, local disk uploads, and concurrent boot indexes."
+description: "Scale one Mailquilt image into split api/worker replicas with optional Valkey, PgBouncer, async campaign prep, and local disk image uploads."
 date: "2026-12-24"
 updated: "2026-12-25"
 category: "Engineering"
@@ -181,13 +181,13 @@ If your integration switches exhaustively on `Campaign.status`, handle `"prepari
 
 ## Operational metrics and bounded PostgreSQL growth
 
-Set `METRICS_SECRET` to enable the Bearer-protected Prometheus endpoint at `GET /api/internal/metrics` (unset leaves it disabled), alongside OTLP operational metrics export. We also added `scripts/bench/run.ts`, query and bundle gates in `scripts/check-budgets.ts` and `packages/api/test/query-budgets.test.ts`, and a nightly `.github/workflows/perf-guard.yml` job. Keep `/api/internal/*` blocked at your reverse proxy per our [self-hosting guide](/docs/self-hosting).
+Set `METRICS_SECRET` to enable the Bearer-protected Prometheus endpoint at `GET /api/internal/metrics` (unset leaves it disabled), alongside OTLP operational metrics export. We also added `scripts/bench/run.ts`, query and bundle gates in `scripts/check-budgets.ts` and `packages/api/test/query-budgets.test.ts`, and a nightly `.github/workflows/perf-guard.yml` job. Keep `/api/internal/*` blocked at your reverse proxy per our [self-hosting docs](/docs/self-hosting).
 
-Migration `20261224093231_retention_columns_partition_indexes_and_storage_tuning` pairs with bounded background jobs that prune terminal `campaign_recipients`, link clicks, automation run history, and contact import skipped rows. `v0.8.0` also shipped a 20-PR hot-path performance overhaul — IP-pinned SMTP connection pooling, SES send-rate caching with STS `AssumeRole` deduplication, batch-leased `send_slots`, micro-batched tracking, and batched webhook feedback — covered in full with benchmark charts in our [performance budgets deep dive](/blog/performance-budgets-and-hot-path-speedups).
+Migration `20261224093231_retention_columns_partition_indexes_and_storage_tuning` pairs with bounded background jobs that prune terminal `campaign_recipients`, link clicks, automation run history, and contact import skipped rows. `v0.8.0` also shipped a 20-PR hot-path performance overhaul (IP-pinned SMTP connection pooling, SES send-rate caching with STS `AssumeRole` deduplication, batch-leased `send_slots`, micro-batched tracking, and batched webhook feedback), covered in full with benchmark charts in our [performance budgets deep dive](/blog/performance-budgets-and-hot-path-speedups).
 
 ## Local disk uploads and zero-downtime indexes in v0.8.1
 
-Requiring S3, R2, or MinIO just to upload a newsletter logo adds friction to single-VPS installs, storing blobs in PostgreSQL bloats backups and WAL, and writing to an unmounted container path wipes images on recreate.
+Requiring S3, R2, or MinIO to upload a newsletter logo adds friction to single-VPS installs, storing blobs in PostgreSQL bloats backups and WAL, and writing to an unmounted container path wipes images on recreate.
 
 [ADR 0031](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md) stores images in a named `storage` volume at `/var/lib/mailquilt/storage` (or explicit `STORAGE_LOCAL_DIR`) when `MAILQUILT_HOSTED=false` and `MAILQUILT_RUNTIME_MODE=all`:
 
@@ -210,4 +210,4 @@ The command skips objects already in S3, ignores symlinks and dotfiles, leaves l
 
 `v0.8.1` also carried 40 pull requests of hardening. On the database side, we converted the remaining `v0.8.0` index migrations to `CREATE INDEX CONCURRENTLY`, scoped `lock_timeout` clearing strictly to `CONCURRENTLY` DDL, removed the live-table `SET UNLOGGED` rewrite from `rate_limits`, and fixed partition and AB-BA lock ordering. Graceful shutdown drain budgets moved up to `stop_grace_period: 90s` across all three Compose files. On the security side, API keys calling `GET .../campaigns/:campaignId/issues` or `GET .../automations/:automationId/runs` now need `contacts:read` alongside their existing scopes, and accounts with 2FA enabled can no longer pass `POST /api/account/step-up` with password-only confirmation.
 
-If you're starting on a single VPS today, deploy the default single-container stack from the [self-hosting guide](/self-host). When send volume grows past one node, add `api`/`worker`, PgBouncer, Valkey, and `S3_*` using the same container image and database. For how deliverability guardrails interact with multi-replica queues, see [deliverability](/deliverability).
+If you're starting on a single VPS today, deploy the default single-container stack from the [self-hosting overview](/self-host). When send volume grows past one node, add `api`/`worker`, PgBouncer, Valkey, and `S3_*` using the same container image and database. For how deliverability guardrails interact with multi-replica queues, see [deliverability](/deliverability).
