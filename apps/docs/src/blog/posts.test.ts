@@ -360,6 +360,7 @@ describe("code-first blog loader helpers", () => {
 
     expect(allIssues).toStrictEqual([]);
     expect(orderedSlugs).toStrictEqual([
+      "email-cost-across-16-platforms",
       "v0-11-campaign-studio-ab-testing-stripe",
       "performance-budgets-and-hot-path-speedups",
       "v0-10-mcp-server-cli-lettermint-transactional",
