@@ -31,7 +31,7 @@ const formatMoney2 = (amount: number) =>
 const description =
   "Estimate your monthly email marketing and transactional bill across Mailquilt Cloud, self-hosting, Amazon SES, Loops, Kit, Mailchimp, Brevo, and Klaviyo.";
 
-const title = "Email cost calculator - Mailquilt";
+const title = "Email marketing cost calculator (SES vs ESPs) - Mailquilt";
 
 const customJsonLd = buildToolWebAppJsonLd({
   dateModified: "2026-12-31",
@@ -67,7 +67,7 @@ const customJsonLd = buildToolWebAppJsonLd({
         </h1>
       </div>
       <p>
-        Slide your subscriber count, send cadence and client workspaces to see
+        Slide your subscriber count, send cadence, and client workspaces to see
         the cheapest fitting Mailquilt plan plus your direct sending provider
         cost, side by side with published 2026 rates from five per-contact and
         volume platforms. No sign-up required.
@@ -305,6 +305,87 @@ const customJsonLd = buildToolWebAppJsonLd({
           })}
         </div>
       </div>
+      </div>
+    </section>
+
+    <section class="sec sec-alt">
+      <div class="wrap">
+        <div class="head">
+          <div>
+            <span class="kicker">How the math works</span>
+            <h2 class="d2" style="margin-top:1rem">
+              Four things behind your email bill.
+            </h2>
+          </div>
+          <p>
+            Every figure above comes from Mailquilt’s version-controlled pricing
+            dataset, verified against public vendor pages in December 2026. For
+            the full 16-tool breakdown from 40k to 10M emails, read our{" "}
+            <a class="inline-link" href="/blog/email-cost-across-16-platforms">
+              16-platform email cost study
+            </a>
+            .
+          </p>
+        </div>
+
+        <div class="print">
+          <div>
+            <h3>How the typical benchmark is calculated</h3>
+            <p>
+              The typical per-contact estimate interpolates published monthly
+              brackets from 5,000 ($75) to 500,000 ($2,100) subscribers. Check
+              individual vendors in the{" "}
+              <a class="inline-link" href="/compare">
+                16 side-by-side comparisons
+              </a>
+              .
+            </p>
+          </div>
+          <div>
+            <h3>Amazon SES à-la-carte vs. Essentials</h3>
+            <p>
+              Mailquilt models Amazon SES à-la-carte at $0.10 per 1,000 emails,
+              billed directly by AWS. Leaving AWS’s default SES Essentials box
+              checked raises sending costs 60% to $0.16 per 1,000. See all six{" "}
+              <a class="inline-link" href="/providers">
+                supported sending providers
+              </a>
+              .
+            </p>
+          </div>
+          <div>
+            <h3>When free tiers or self-hosting win</h3>
+            <p>
+              Under roughly 5,000 subscribers, hosted free tiers elsewhere beat
+              Mailquilt Starter ($19/mo). If you want $0 software with full
+              features at low volume,{" "}
+              <a class="inline-link" href="/self-host">
+                self-host the AGPL-3.0 core
+              </a>{" "}
+              on Docker and PostgreSQL 18.
+            </p>
+          </div>
+          <div>
+            <h3>Multi-client agency pooling</h3>
+            <p>
+              Adding client workspaces combines monthly sends into one pool
+              instead of buying separate per-contact subscriptions per brand.
+              Check{" "}
+              <a class="inline-link" href="/agencies">
+                Mailquilt for agencies
+              </a>{" "}
+              or test deliverability with our free{" "}
+              <a class="inline-link" href="/tools/gmail-clip-checker">
+                Gmail 102 KB clip checker
+              </a>{" "}
+              and{" "}
+              <a class="inline-link" href="/tools/dns-deliverability-check">
+                DNS deliverability checker
+              </a>
+              .
+            </p>
+          </div>
+        </div>
       </div>
     </section>
   </div>

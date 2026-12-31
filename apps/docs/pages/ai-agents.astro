@@ -13,12 +13,12 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 ---
 
 <MarketingLayout
-  description="Connect Claude, Cursor or VS Code over Streamable HTTP MCP with OAuth 2.1. Agents default to read-only and need human sign-off before sending."
+  description="Connect Claude, Cursor, or VS Code to your Mailquilt email workspace over OAuth 2.1 MCP. Agents default to read-only and need human approval to send."
   headerVariant="light"
   idPrefix="mcp"
   includeSoftwareSchema
   route="/ai-agents"
-  title="AI agents and remote OAuth MCP server - Mailquilt"
+  title="Email MCP server for AI agents with OAuth 2.1 - Mailquilt"
 >
   <section class="wrap phead">
     <div class="phead-grid">
@@ -29,10 +29,10 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           <span class="mute">Never let them hit send.</span>
         </h1>
         <p class="lede">
-          Connect Claude, Cursor or VS Code directly to your Mailquilt workspace
-          over Streamable HTTP MCP with OAuth 2.1. Agents default to read-only,
-          can author drafts and run preflight checks, and must hand every live
-          send to a human for sign-off.
+          Connect Claude, Cursor, or VS Code directly to your Mailquilt email
+          workspace over Streamable HTTP MCP with OAuth 2.1. Agents default to
+          read-only, draft campaigns, and run preflight checks, while every live
+          send waits for a human sign-off.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a

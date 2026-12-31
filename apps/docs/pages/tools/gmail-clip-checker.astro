@@ -7,7 +7,7 @@ import { buildToolWebAppJsonLd } from "../../src/schema.ts";
 const description =
   "Check exact UTF-8 byte weight against Gmail's 102 KB clip limit, estimate click-tracking overhead, and spot bloated CSS or MSO blocks in your browser.";
 
-const title = "Gmail 102 KB clip checker - Mailquilt";
+const title = "Free Gmail 102 KB email clip checker - Mailquilt";
 
 const customJsonLd = buildToolWebAppJsonLd({
   dateModified: "2026-12-31",
@@ -95,7 +95,7 @@ const customJsonLd = buildToolWebAppJsonLd({
           <div class="proof-foot clip-foot-stack">
             <label class="clip-check-label" for="clip-tracking-toggle">
               <input checked data-clip-tracking id="clip-tracking-toggle" type="checkbox" />
-              Estimate click-tracking &amp; footer bytes
+              Estimate click-tracking &amp; footer (+112 B/link + 640 B)
             </label>
             <span class="clip-telemetry num" data-clip-telemetry>
               0 chars, 0 links, 0 base64
@@ -178,8 +178,21 @@ const customJsonLd = buildToolWebAppJsonLd({
         </div>
         <p>
           Gmail truncates any message whose HTML payload crosses 102 KB
-          (104,448 bytes), hiding the rest behind a "Message clipped" link along
-          with your unsubscribe footer and open pixel.
+          (104,448 bytes) behind a “[Message clipped] View entire message” link.
+          That cutoff hides your unsubscribe footer and open pixel. Pair HTML
+          hygiene with live{" "}
+          <a class="inline-link" href="/deliverability">
+            deliverability checks
+          </a>
+          , our{" "}
+          <a class="inline-link" href="/tools/dns-deliverability-check">
+            DNS deliverability checker
+          </a>
+          , and the{" "}
+          <a class="inline-link" href="/tools/email-cost-calculator">
+            email cost calculator
+          </a>
+          .
         </p>
       </div>
 

@@ -3,6 +3,7 @@ import type { AstroComponentFactory } from "astro/runtime/server/index.js";
 import data from "blume:data";
 
 import {
+  blogCategoryHref,
   formatPostmarkDate,
   parseBlogFrontmatter,
   selectRelatedBlogPosts,
@@ -15,7 +16,7 @@ import type {
   BlogPostHeading,
   RawBlogFrontmatter,
 } from "../blog/posts.ts";
-import { FOUNDER_PROFILE, SITE_URL } from "../facts.ts";
+import { FOUNDER_PROFILE, SITE_URL, parseHttpsUrl } from "../facts.ts";
 import { buildBlogPostingJsonLd, toIsoUtcTimestamp } from "../schema.ts";
 import BlogLink from "./blog-link.astro";
 import MarketingLayout from "./marketing-layout.astro";
@@ -80,6 +81,15 @@ const updatedPm =
 
 const tocHeadings = headings.filter((heading) => heading.depth === 2);
 const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+const categoryHref = blogCategoryHref(frontmatter.category);
 const ogImagePath = frontmatter.ogImage ?? "/og/blog.png";
 
 const resolveAssetUrl = (assetPath: string, base: string) =>
@@ -138,7 +148,10 @@ const blogJsonLd = buildBlogPostingJsonLd(
     <header class="letter-head">
       <div>
         <span class="kicker">
-          {frontmatter.category}, <time datetime={frontmatter.date}>{pm.human}</time>
+          <a class="inline-link" href={categoryHref}>
+            {frontmatter.category}
+          </a>
+          , <time datetime={frontmatter.date}>{pm.human}</time>
           {updatedPm && frontmatter.updated && (
             <>
               {" (updated "}
@@ -235,6 +248,24 @@ const blogJsonLd = buildBlogPostingJsonLd(
             <a href="/blog/rss.xml">RSS feed</a> or browse every shipped release
             in the <a href="/changelog">changelog</a>.
           </p>
+          <div class="actions" style="margin-top:1.5rem">
+            <a
+              class="btn btn-ink btn-sm"
+              href={trialHref}
+              rel={isExternalTrial ? "noopener noreferrer" : undefined}
+              target={isExternalTrial ? "_blank" : undefined}
+            >
+              Start 14-day free trial
+            </a>
+            {isExternalTrial && (
+              <a class="btn btn-ghost btn-sm" href="/pricing">
+                Compare pricing
+              </a>
+            )}
+            <a class="btn btn-ghost btn-sm" href="/self-host">
+              Self-host on Docker
+            </a>
+          </div>
         </footer>
       </article>
     </div>

@@ -13,12 +13,12 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 ---
 
 <MarketingLayout
-  description="Ingest signed webhooks from Stripe, Paddle, Polar, Cal.com, Tally and Clerk with Capture mode, or push events to Zapier, Make, n8n and Activepieces."
+  description="Trigger email automations from signed Stripe, Paddle, Polar, Cal.com, Tally, and Clerk webhooks, or push events to Zapier, Make, n8n, and Activepieces."
   headerVariant="light"
   idPrefix="int"
   includeSoftwareSchema
   route="/integrations"
-  title="Integrations & webhooks: Stripe, Zapier & n8n - Mailquilt"
+  title="Stripe, Zapier & n8n email webhook integrations - Mailquilt"
 >
   <section class="wrap phead">
     <div class="phead-grid">
@@ -29,10 +29,10 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           <span class="mute">No glue service in between.</span>
         </h1>
         <p class="lede">
-          Receive signed webhooks straight into Mailquilt with visual JSON-path
-          mapping, push signed events out to Zapier, Make, n8n and Activepieces,
-          or send Segment-compatible <code>/identify</code> and{" "}
-          <code>/track</code> calls.
+          Trigger email automations and contact updates straight from signed
+          webhooks with visual JSON-path mapping, push signed delivery events to
+          Zapier, Make, n8n, and Activepieces, or send Segment-compatible{" "}
+          <code>/identify</code> and <code>/track</code> calls.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -100,7 +100,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           </h2>
         </div>
         <p>
-          Every incoming webhook verifies every signature before touching the
+          Every incoming webhook verifies signatures before touching the
           payload, supports up to 50 routing rules and 4 fallback email paths,
           and never re-subscribes opted-out contacts.
         </p>

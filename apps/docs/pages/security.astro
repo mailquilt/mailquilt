@@ -10,7 +10,7 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
   headerVariant="light"
   idPrefix="sec"
   route="/security"
-  title="Security and tenant isolation - Mailquilt"
+  title="Security, encryption & tenant isolation - Mailquilt"
 >
   <section class="wrap phead">
     <div class="phead-grid">
@@ -162,9 +162,11 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
               <li>
                 <b>Hosted in the EU with a signed DPA</b>
                 <span>
-                  Public signup, unsubscribe and archive pages run cookieless
-                  with zero third-party ad or analytics scripts. Full EU object
-                  storage cutover is planned for v1.0.0.
+                  Public signup, unsubscribe, and archive pages run cookieless
+                  with zero third-party ad or analytics scripts. Traffic runs
+                  over TLS with encrypted automated backups; outbound mail
+                  leaves through your chosen sending provider region, and full
+                  EU object storage cutover ships in v1.0.0.
                 </span>
               </li>
               <li>
@@ -329,9 +331,9 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
             <tr>
               <td>Supply chain</td>
               <td data-label="Implementation">
-                Cosign-signed container images from GitHub Actions, full-history
-                secret scanning, dependency audits and CodeQL checks on every
-                pull request.
+                Cosign-signed container images and signed SPDX SBOM attestations
+                from GitHub Actions, full-history secret scanning, dependency
+                audits, and CodeQL checks on every pull request.
               </td>
             </tr>
           </tbody>
@@ -358,11 +360,29 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
         <div>
           <h3>Private contact</h3>
           <p>
-            Email{" "}
+            Report privately through{" "}
+            <a
+              class="inline-link"
+              href={`${GITHUB_REPO_URL}/security/advisories/new`}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              GitHub private vulnerability reporting
+            </a>{" "}
+            or email{" "}
             <a class="inline-link" href={`mailto:${CONTACT_EMAIL}`}>
               {CONTACT_EMAIL}
             </a>{" "}
-            with reproduction steps, affected endpoints and impact. Do not test
+            with reproduction steps, affected endpoints, and impact (see{" "}
+            <a
+              class="inline-link"
+              href={`${GITHUB_REPO_URL}/blob/main/SECURITY.md`}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              our security policy on GitHub
+            </a>
+            ). Do not test
             against other customers’ accounts or workspaces.
           </p>
         </div>
@@ -389,8 +409,11 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
     envelopeLine1="Inspect"
     envelopeLine2="the code"
     heading="Verify the security model directly in the repository."
-    lede="Every encryption helper, outbound guard and cross-organization test is open under AGPL-3.0."
-    secondaryHref="/about"
-    secondaryLabel="About Mailquilt"
+    lede="Every encryption helper, outbound guard, and cross-organization test is open under AGPL-3.0."
+    primaryExternal
+    primaryHref={`${GITHUB_REPO_URL}/blob/main/docs/security.md`}
+    primaryLabel="Inspect security docs on GitHub"
+    secondaryHref="/docs/legal/dpa"
+    secondaryLabel="Read privacy & DPA"
   />
 </MarketingLayout>

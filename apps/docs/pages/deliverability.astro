@@ -27,13 +27,14 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
       <div>
         <span class="kicker">Deliverability</span>
         <h1 class="d1" style="margin-top:1.25rem">
-          Checked at the counter.{" "}
-          <span class="mute">Held at the first sign of trouble.</span>
+          Authenticated before send.{" "}
+          <span class="mute">Auto-paused at 2% bounces.</span>
         </h1>
         <p class="lede">
-          Mailquilt won’t open a send until your domain is authenticated, sends
-          a sample first when you ask it to, and pauses on its own before a bad
-          list damages your name with Gmail or Outlook.
+          Protect your domain reputation on your own sending provider without
+          hiring a deliverability engineer. Mailquilt blocks sends until DKIM
+          and DMARC pass, sends a 5% sample first when enabled, and auto-pauses
+          before a bad list triggers Gmail or Outlook rejections.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -45,7 +46,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             Start 14-day free trial
           </a>
           <a class="btn btn-ghost" href="/docs/deliverability">
-            Read the guide
+            Deliverability guide
           </a>
         </div>
       </div>
@@ -79,10 +80,10 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
   <section class="sec sec-alt">
     <div class="wrap">
       <div class="head">
-        <h2 class="d2">The route every email takes.</h2>
+        <h2 class="d2">DNS gate, sample window, circuit-breaker.</h2>
         <p>
-          Campaigns, journeys and product email share one set of checks and one
-          set of brakes.
+          Campaigns, automations, and transactional messages run through the
+          same pre-send authentication gate and live webhook feedback loop.
         </p>
       </div>
       <RouteMap />

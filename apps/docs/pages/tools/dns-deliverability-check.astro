@@ -7,7 +7,7 @@ import { buildToolWebAppJsonLd } from "../../src/schema.ts";
 const description =
   "Inspect live SPF, DMARC, DKIM, MX and BIMI records from your browser over DNS-over-HTTPS against Gmail, Yahoo and Outlook bulk-sender rules.";
 
-const title = "DNS deliverability checker - Mailquilt";
+const title = "Free SPF, DKIM & DMARC deliverability checker - Mailquilt";
 
 const customJsonLd = buildToolWebAppJsonLd({
   dateModified: "2026-12-31",
@@ -268,9 +268,23 @@ const customJsonLd = buildToolWebAppJsonLd({
           </h2>
         </div>
         <p>
-          Gmail, Yahoo and Outlook enforce strict authentication for domains
-          sending over 5,000 messages a day. Missing DMARC or broken SPF lookups
-          trigger 550 rejections even when your email content is clean.
+          Gmail and Outlook enforce strict authentication for bulk senders over
+          5,000 messages a day, and Yahoo enforces matching SPF, DKIM, and DMARC
+          bulk-sender requirements without a published numeric threshold.
+          Missing DMARC or broken SPF lookups trigger 550 rejections even when
+          your copy is clean. See how{" "}
+          <a class="inline-link" href="/deliverability">
+            Mailquilt enforces pre-send gates
+          </a>
+          , compare{" "}
+          <a class="inline-link" href="/providers">
+            sending providers
+          </a>
+          , or inspect HTML weight with the{" "}
+          <a class="inline-link" href="/tools/gmail-clip-checker">
+            Gmail 102 KB clip checker
+          </a>
+          .
         </p>
       </div>
 

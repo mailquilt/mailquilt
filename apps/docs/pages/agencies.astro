@@ -53,9 +53,10 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           Every client in a separate workspace. <span class="mute">One login.</span>
         </h1>
         <p class="lede">
-          Mailquilt gives each client a separate workspace with its own
-          contacts, domains, suppressions and provider account under one login.
-          A bounce problem at one client never reaches another.
+          Stop paying separate per-contact subscriptions and risking cross-client
+          bounce fallout. Run campaigns, visual automations, and transactional
+          email for every client in isolated workspaces with separate domains,
+          suppressions, and provider accounts under one EU-hosted login.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -398,9 +399,16 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           </div>
         </div>
 
-        <p class="ag-note" data-ag-note>
-          Compared with roughly $2,100 a month across 10 separate per-contact
-          SaaS plans (assuming 25,000 subscribers each).
+        <p class="ag-note">
+          <span data-ag-note>
+            Compared with roughly $2,100 a month across 10 separate per-contact
+            SaaS plans (assuming 25,000 subscribers each).
+          </span>{" "}
+          Inspect dated vendor tiers on our{" "}
+          <a class="inline-link" href="/compare" style="color:#fff">
+            platform comparisons
+          </a>
+          .
         </p>
 
         <div aria-atomic="true" aria-live="polite" class="sr-only" data-ag-live></div>
@@ -587,6 +595,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
   <LetterboxCta
     envelopeLine1="Client no. 6"
     heading="Bring your first client over."
-    lede="Import their list, connect their provider and verify their domain, all inside a new workspace."
+    lede="Import their list, connect their provider, and verify their domain inside an isolated workspace."
+    note="14-day free trial with 2 workspaces and 10,000 emails. No credit card required."
+    secondaryHref="/pricing"
+    secondaryLabel="See all plans"
   />
 </MarketingLayout>

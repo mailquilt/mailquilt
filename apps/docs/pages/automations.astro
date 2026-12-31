@@ -18,21 +18,21 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
   idPrefix="aut"
   includeSoftwareSchema
   route="/automations"
-  title="Visual email automations and journeys - Mailquilt"
+  title="Event-triggered visual email automations - Mailquilt"
 >
   <section class="wrap phead">
     <div class="phead-grid">
       <div>
         <span class="kicker">Automations</span>
         <h1 class="d1" style="margin-top:1.25rem">
-          Journeys that stop{" "}
-          <span class="mute">when the reader converts.</span>
+          Visual email automations{" "}
+          <span class="mute">that stop when readers convert.</span>
         </h1>
         <p class="lede">
-          Mailquilt triggers multi-step email automations from signups, tags,
-          verified human link clicks or app events. Wait for a click or custom
-          event, split paths for A/B tests, and exit active runs the moment a
-          goal is met. Included on every plan.
+          Trigger multi-step journeys from signups, tags, verified human clicks,
+          Stripe events, or API calls inside Mailquilt’s flat-price email
+          workspace. Wait for custom events, split paths for A/B tests, and exit
+          active runs the moment a goal is met, on every plan.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -44,7 +44,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             Start 14-day free trial
           </a>
           <a class="btn btn-ghost" href="/docs/guides/automations">
-            Read the guide
+            Automations guide
           </a>
         </div>
       </div>
@@ -214,7 +214,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             />
           </picture>
         </div>
-        <figcaption>LIVE AUTOMATION, CHECKOUT RECOVERY (V1)</figcaption>
+        <figcaption>LIVE AUTOMATION, STRIPE / EVENTS API CHECKOUT RECOVERY</figcaption>
       </figure>
     </div>
   </section>
@@ -339,7 +339,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <div>
           <span class="kicker">Flat pricing</span>
           <h2 class="d2" style="margin-top:1rem">
-            No extra tier just to send a welcome series.
+            Every trigger and step included from Starter up.
           </h2>
         </div>
         <p style="color:#c9c9cf">

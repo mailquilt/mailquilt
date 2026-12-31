@@ -290,8 +290,8 @@ export const sortBlogPosts = <
   );
 
 /**
- * Pick up to `limit` related letters for a post: adjacent releases first
- * (newer/older neighbors), then same-category letters, then newest fallback.
+ * Pick up to `limit` related letters for a post: same-category letters first,
+ * then adjacent chronological neighbors, then newest fallback.
  */
 export const selectRelatedBlogPosts = <
   T extends {
@@ -317,20 +317,20 @@ export const selectRelatedBlogPosts = <
     picked.push(candidate);
   };
 
-  if (index > 0) {
-    add(orderedPosts[index - 1]);
-  }
-
-  if (index !== -1 && index + 1 < orderedPosts.length) {
-    add(orderedPosts[index + 1]);
-  }
-
   if (current) {
     for (const candidate of orderedPosts) {
       if (candidate.frontmatter.category === current.frontmatter.category) {
         add(candidate);
       }
     }
+  }
+
+  if (index > 0) {
+    add(orderedPosts[index - 1]);
+  }
+
+  if (index !== -1 && index + 1 < orderedPosts.length) {
+    add(orderedPosts[index + 1]);
   }
 
   for (const candidate of orderedPosts) {
