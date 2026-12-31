@@ -18,20 +18,21 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
   idPrefix="cmp"
   includeSoftwareSchema
   route="/campaigns"
-  title="Email campaigns, editor and reports - Mailquilt"
+  title="Email campaigns, visual editor & A/B testing - Mailquilt"
 >
   <section class="wrap phead">
     <div class="phead-grid">
       <div>
         <span class="kicker">Campaigns</span>
         <h1 class="d1" style="margin-top:1.25rem">
-          Write once.{" "}
-          <span class="mute">Check every detail before it leaves.</span>
+          Draft fast.{" "}
+          <span class="mute">Catch clip and DNS issues before send.</span>
         </h1>
         <p class="lede">
-          Draft in a visual block editor, plain Markdown, MJML or raw HTML.
-          Mailquilt applies your brand kit, measures Gmail’s 102 KB clip limit
-          as you type, and holds the send if a domain check or sample fails.
+          Draft campaigns in a visual block editor, plain Markdown, MJML, or raw
+          HTML inside Mailquilt’s flat-price, own-provider email workspace. Your
+          Brand Kit stays synced, Gmail’s 102 KB clip meter updates as you type,
+          and preflight holds the send if DNS or a sample check fails.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -43,7 +44,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             Start 14-day free trial
           </a>
           <a class="btn btn-ghost" href="/docs/guides/campaigns-and-reports">
-            Read the guide
+            Campaigns guide
           </a>
         </div>
       </div>
@@ -110,7 +111,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
     <div class="wrap split">
       <div class="copy">
         <span class="kicker">Four editors, one Brand Kit</span>
-        <h2 class="d2">Pick the format that fits the note.</h2>
+        <h2 class="d2">Pick the format that fits the send.</h2>
         <p class="lede">
           Write quick founder notes in Markdown, build weekly newsletters with
           visual blocks, or compile responsive MJML right in the browser. Set
@@ -377,8 +378,8 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
   </section>
 
   <LetterboxCta
-    envelopeLine1="Checked"
-    envelopeLine2="at 61 KB"
+    envelopeLine1="Under 102 KB"
+    envelopeLine2="Preflight passed"
     heading="Send your next campaign through your own provider."
     lede="14-day free trial with 10,000 emails and 2 workspaces. No credit card required."
     secondaryHref="/docs/guides/campaigns-and-reports"

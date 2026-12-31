@@ -1,4 +1,5 @@
 ---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
 import MarketingLayout from "../src/components/marketing-layout.astro";
 import {
   CONTACTS_SLIDER,
@@ -62,9 +63,10 @@ const providerChoices = [
         </div>
         <div>
           <p class="lede">
-            Every Mailquilt plan includes every feature, unlimited subscribers
-            and unlimited teammates. Your sending provider bills you separately,
-            at its own rates.
+            Mailquilt puts campaigns, visual automations, and transactional
+            email in one EU-hosted workspace with every feature, unlimited
+            subscribers, and unlimited teammates on every plan. Your sending
+            provider bills you directly at its own rates with zero markup.
           </p>
           <div style="margin-top:1.5rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
             <div aria-label="Billing period" class="toggle" data-billing-toggle role="group">
@@ -273,11 +275,16 @@ const providerChoices = [
     <div class="wrap">
       <div class="head">
         <h2 class="d2">
-          What will you pay? <span class="mute">Build your receipt.</span>
+          Estimate your monthly bill. <span class="mute">Build your receipt.</span>
         </h2>
         <p>
           The Mailquilt line is what we charge. The provider line is paid to
-          them directly and never appears on our invoice.
+          them directly and never appears on our invoice. Compare against dated
+          vendor tiers across{" "}
+          <a class="inline-link" href="/compare">
+            all 16 platform comparisons
+          </a>
+          .
         </p>
       </div>
 
@@ -506,7 +513,7 @@ const providerChoices = [
           </div>
           <div class="customs-col">
             <h3>
-              <a href="/agencies">TEAMS</a>
+              <a href="/security">TEAMS &amp; SECURITY</a>
             </h3>
             <ul>
               <li>Unlimited teammates</li>
@@ -545,15 +552,15 @@ const providerChoices = [
           <h3>The trial</h3>
           <p>
             {PRICING.trialDaysAtLaunch} days, no card, up to 10,000 emails and
-            2 workspaces. Not sent anything yet? Extend it once by 7 days.
+            2 workspaces. Extend it once by 7 days before your first send.
           </p>
         </div>
         <div>
           <h3>Near your limit</h3>
           <p>
             We email you at 80% and 100%, with a 10% soft buffer so in-flight
-            campaigns, transactional emails and active journeys finish cleanly
-            without surprise overages.
+            campaigns, transactional emails, and active journeys finish cleanly
+            without surprise overages while new campaigns wait at 100%.
           </p>
         </div>
         <div>
@@ -580,8 +587,8 @@ const providerChoices = [
     <div class="wrap">
       <div class="head">
         <h2 class="d2">
-          Rather collect it yourself?{" "}
-          <span class="mute">Self-host the open-source core.</span>
+          Self-host the open-source core.{" "}
+          <span class="mute">Two containers, $0 license.</span>
         </h2>
         <p>
           Free on Docker and PostgreSQL, with no license key and no send caps.
@@ -799,4 +806,15 @@ const providerChoices = [
       </div>
     </div>
   </section>
+
+  <LetterboxCta
+    envelopeLine1="14-day trial"
+    envelopeLine2="No card"
+    heading="Start sending on a flat monthly bill."
+    lede="Try every feature for 14 days with up to 10,000 emails and 2 workspaces, or follow a step-by-step migration guide from your current tool."
+    primaryExternal={isExternalTrial}
+    primaryHref={trialHref}
+    secondaryHref="/docs/migrating"
+    secondaryLabel="Migration guides"
+  />
 </MarketingLayout>

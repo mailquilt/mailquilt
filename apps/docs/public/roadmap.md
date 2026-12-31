@@ -4,6 +4,8 @@
 
 - Canonical roadmap page: https://mailquilt.com/roadmap
 - Product pages: [Campaigns](https://mailquilt.com/campaigns), [Automations](https://mailquilt.com/automations), [Transactional API](https://mailquilt.com/transactional), [Deliverability](https://mailquilt.com/deliverability), [AI Agents](https://mailquilt.com/ai-agents), [Providers](https://mailquilt.com/providers), [Integrations](https://mailquilt.com/integrations), [Self-Host](https://mailquilt.com/self-host)
+- Free tools: [Email Cost Calculator](https://mailquilt.com/tools/email-cost-calculator), [Gmail 102 KB Clip Checker](https://mailquilt.com/tools/gmail-clip-checker), [DNS Deliverability Checker](https://mailquilt.com/tools/dns-deliverability-check)
+- Company & trust: [About](https://mailquilt.com/about), [Security](https://mailquilt.com/security), [Changelog](https://mailquilt.com/changelog)
 - Pricing breakdown: https://mailquilt.com/pricing.md
 - Agencies overview: https://mailquilt.com/agencies.md
 - Machine-readable site index: https://mailquilt.com/llms.txt

@@ -33,7 +33,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 <MarketingLayout
   activePage="product"
   dateModified="2026-12-31"
-  description="Mailquilt puts campaigns, automations and transactional email in one EU-hosted workspace, priced flat by send volume on your own provider."
+  description="Mailquilt puts campaigns, visual automations, and transactional email in one EU-hosted workspace, priced flat by send volume on your own provider."
   headerVariant="blue"
   idPrefix="home"
   includeSoftwareSchema
@@ -44,15 +44,17 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
     <section class="wrap hx">
       <div class="hx-copy">
         <span class="hx-kicker">
-          Email marketing, automations and product email
+          Campaigns, visual automations, and transactional email
         </span>
         <h1 class="d1">
           Every subscriber included. <span>Every email in one place.</span>
         </h1>
         <p class="lede">
-          Mailquilt puts campaigns, visual automations and product email in one
-          EU-hosted workspace for SaaS teams, newsletters and agencies. Pay flat
-          for emails sent, never per subscriber, on your own sending provider.
+          Mailquilt puts campaigns, visual automations, and transactional email
+          in one EU-hosted workspace for SaaS teams, newsletters, and agencies.
+          Every plan is priced flat by send volume on your own provider (Amazon
+          SES, Lettermint, Postmark, Mailgun, SendGrid, or SMTP), with unlimited
+          subscribers and zero sending markup.
         </p>
         <div class="actions">
           <a
@@ -176,7 +178,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                     482 913
                   </text>
                 </svg>
-                <span class="st-name">Product email</span>
+                <span class="st-name">Transactional</span>
                 <span class="st-sub">API, SDK, SMTP</span>
               </div>
             </div>
@@ -212,13 +214,13 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
     <div class="wrap">
       <div class="head">
         <h2 class="d2">
-          The whole product, on one sheet.{" "}
-          <span class="mute">Every stamp is on every plan.</span>
+          Every core feature, on every plan.{" "}
+          <span class="mute">Nothing gated by list size.</span>
         </h2>
         <p>
           Printed stamps are live today. Empty slots are planned, and the{" "}
-          <a class="inline-link" href="/roadmap">roadmap</a> says when. Want to
-          try the visual editor first? Open the{" "}
+          <a class="inline-link" href="/roadmap">roadmap</a> says when. Try the
+          visual editor in the{" "}
           <a
             class="inline-link"
             href="https://editor.mailquilt.com/playground"
@@ -327,7 +329,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
                       482 913
                     </text>
                   </svg>
-                  <span class="st-name">Product email</span>
+                  <span class="st-name">Transactional</span>
                   <span class="st-sub">API, SDK and SMTP relay</span>
                 </div>
               </div>
@@ -736,7 +738,18 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           <a class="btn btn-paper" href="/pricing">
             See all plans
           </a>
+          <a class="btn btn-ghost-w" href="/compare">
+            Compare 16 platforms
+          </a>
         </div>
+        <p style="margin-top:1.25rem;font-size:.875rem;color:rgba(255,255,255,.72)">
+          Typical per-contact estimate is interpolated from published 2026 tiers;
+          inspect dated vendor pricing on our{" "}
+          <a class="inline-link" href="/compare" style="color:#fff">
+            platform comparisons
+          </a>
+          .
+        </p>
       </div>
 
       <div class="rc-pair">
@@ -1188,14 +1201,14 @@ USER=mailquilt              PASS=$MQ_API_KEY
         <h2 class="d2">Made for SaaS teams, agencies and EU companies.</h2>
       </div>
       <div class="cards">
-        <a class="card" href="/transactional">
+        <a class="card" href="/campaigns">
           <div class="msg">
-            <b>One tool for launches, onboarding and password resets.</b>
+            <b>One tool for launches, onboarding, and password resets.</b>
             <p>
-              Newsletters, trial journeys and product email share one list and
-              one suppression file.
+              Campaigns, trial journeys, and transactional email share one list
+              and one suppression file.
             </p>
-            <span class="go">Mailquilt for SaaS</span>
+            <span class="go">Explore campaigns &amp; studio</span>
           </div>
           <div aria-hidden="true" class="adr">
             <div aria-hidden="true" class="mini stamp-wrap">
@@ -1265,7 +1278,7 @@ USER=mailquilt              PASS=$MQ_API_KEY
           </div>
         </a>
 
-        <a class="card" href="/docs/legal/dpa">
+        <a class="card" href="/security">
           <div class="msg">
             <b>Hosted in the EU, with a signed DPA.</b>
             <p>
@@ -1274,7 +1287,7 @@ USER=mailquilt              PASS=$MQ_API_KEY
               cutover ships in v1.0.0). Or self-host the open-source core in
               your own cloud.
             </p>
-            <span class="go">Mailquilt in the EU</span>
+            <span class="go">Security &amp; EU hosting</span>
           </div>
           <div aria-hidden="true" class="adr">
             <div aria-hidden="true" class="mini stamp-wrap">

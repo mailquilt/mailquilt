@@ -8,6 +8,9 @@ interface Props {
   id?: string;
   lede: string;
   note?: string;
+  primaryExternal?: boolean;
+  primaryHref?: string;
+  primaryLabel?: string;
   secondaryHref?: string;
   secondaryLabel?: string;
 }
@@ -19,6 +22,9 @@ const {
   id,
   lede,
   note,
+  primaryExternal,
+  primaryHref,
+  primaryLabel,
   secondaryHref,
   secondaryLabel,
 } = Astro.props;
@@ -30,6 +36,12 @@ const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
 const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
 const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
 const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
+const resolvedPrimaryHref = primaryHref ?? trialHref;
+const resolvedPrimaryLabel = primaryLabel ?? "Start 14-day free trial";
+
+const resolvedPrimaryExternal = primaryHref
+  ? Boolean(primaryExternal)
+  : isExternalTrial;
 ---
 
 <section class="final" id={id}>
@@ -40,11 +52,11 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
       <div class="actions" style="margin-top:2rem">
         <a
           class="btn btn-paper"
-          href={trialHref}
-          rel={isExternalTrial ? "noopener noreferrer" : undefined}
-          target={isExternalTrial ? "_blank" : undefined}
+          href={resolvedPrimaryHref}
+          rel={resolvedPrimaryExternal ? "noopener noreferrer" : undefined}
+          target={resolvedPrimaryExternal ? "_blank" : undefined}
         >
-          Start 14-day free trial
+          {resolvedPrimaryLabel}
         </a>
         {secondaryHref && secondaryLabel && (
           <a class="btn btn-ghost-w" href={secondaryHref}>

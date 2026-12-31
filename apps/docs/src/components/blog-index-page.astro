@@ -96,9 +96,39 @@ const route = category ? blogCategoryHref(category) : pageHref(page);
 const prevHref = !category && page > 1 ? pageHref(page - 1) : undefined;
 const nextHref = !category && page < totalPages ? pageHref(page + 1) : undefined;
 
+const BLOG_CATEGORY_META: Record<
+  BlogCategory,
+  { readonly description: string; readonly lede: string; readonly title: string }
+> = {
+  Deliverability: {
+    description:
+      "Live DKIM/DMARC gates, 2.0% bounce auto-pause, Verified Human CTR bot filtering, and three-channel SMTP feedback notes from Mailquilt.",
+    lede: "Deliverability engineering from the builder of Mailquilt: DNS send gates, bounce circuit-breakers, bot-click filtering, and multi-provider feedback.",
+    title: "Deliverability articles - Mailquilt",
+  },
+  Engineering: {
+    description:
+      "PostgreSQL 18 hot-path benchmarks, Bun 1.5 AOT numbers, pg-boss priority queues, and split API/worker scaling from Mailquilt engineering.",
+    lede: "Systems engineering notes from building Mailquilt on Bun and PostgreSQL 18, backed by reproducible local benchmarks and CI query budgets.",
+    title: "Engineering articles - Mailquilt",
+  },
+  Guides: {
+    description:
+      "Data-backed email pricing ledgers and technical buying guides built from dated public vendor plans and reproducible Mailquilt calculators.",
+    lede: "Data-backed email buying guides and cost studies built from Mailquilt’s version-controlled vendor pricing dataset and calculators.",
+    title: "Email pricing & technical guides - Mailquilt",
+  },
+  "Product updates": {
+    description:
+      "Release engineering notes covering Mailquilt Campaign Studio, A/B testing, OAuth MCP, automations, and transactional API milestones.",
+    lede: "Milestone release dispatches covering Mailquilt’s campaign studio, visual automations, transactional API, and OAuth MCP server.",
+    title: "Product updates - Mailquilt blog",
+  },
+};
+
 const resolveTitle = () => {
   if (category) {
-    return `${category} articles - Mailquilt blog`;
+    return BLOG_CATEGORY_META[category].title;
   }
 
   if (page === 1) {
@@ -110,14 +140,14 @@ const resolveTitle = () => {
 
 const resolveDescription = () => {
   if (category) {
-    return `${category} posts from Mailquilt: real code, deliverability checks and release notes backed by our own measurements.`;
+    return BLOG_CATEGORY_META[category].description;
   }
 
   if (page === 1) {
-    return "Deliverability, engineering and email craft from the team that builds Mailquilt, backed by our own numbers.";
+    return "Deliverability, engineering, and email craft from the builder of Mailquilt, backed by our own code and measurements.";
   }
 
-  return `Page ${page} of the Mailquilt blog: deliverability, engineering and release dispatches backed by our own numbers.`;
+  return `Page ${page} of the Mailquilt blog: deliverability, engineering, and release dispatches backed by our own numbers.`;
 };
 
 const resolveHeading = () => {
@@ -164,8 +194,10 @@ const idPrefix = resolveIdPrefix();
     <section class="wrap phead" style="padding-bottom:3rem">
       <h1 class="d1">{heading}</h1>
       <p class="lede">
-        Deliverability, engineering and email craft from the builder of
-        Mailquilt, backed by our own numbers. Looking for release notes only?{" "}
+        {category
+          ? BLOG_CATEGORY_META[category].lede
+          : "Deliverability, engineering, and email craft from the builder of Mailquilt, backed by our own numbers."}{" "}
+        Looking for release notes only?{" "}
         <a class="inline-link" href="/changelog">
           View the changelog
         </a>

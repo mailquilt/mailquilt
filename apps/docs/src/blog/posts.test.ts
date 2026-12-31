@@ -374,11 +374,10 @@ describe("code-first blog loader helpers", () => {
       "v0-2-live-sql-segments-importers-deliverability-guardrails",
       "v0-1-why-we-built-mailquilt-phase-1-mvp",
     ]);
-    expect(relatedForMid.map((post) => post.slug.slice(0, 4))).toContain(
-      "v0-6"
-    );
-    expect(relatedForMid.map((post) => post.slug.slice(0, 4))).toContain(
-      "v0-4"
-    );
+    expect(relatedForMid.map((post) => post.slug)).toStrictEqual([
+      "performance-budgets-and-hot-path-speedups",
+      "v0-8-horizontal-scaling-local-storage",
+      "v0-4-fair-sending-queues-cloud-billing",
+    ]);
   });
 });
