@@ -1,8 +1,10 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import {
+  buildAcquisitionAttribution,
   OnboardingGoalSchema,
   OrganizationName,
   planSupportsExtraOrganizations,
+  SelfReportedSource,
 } from "@repo/domain";
 import type {
   BillingAccount,
@@ -11,7 +13,7 @@ import type {
   Plan,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Option, Schema } from "effect";
+import { Option, Schema, SchemaTransformation } from "effect";
 import { useRef } from "react";
 
 import {
@@ -20,6 +22,10 @@ import {
   organizationLimitReachedMessage,
 } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import {
+  clearFirstTouchAttribution,
+  readFirstTouchAttribution,
+} from "../auth/attribution.ts";
 import { planDefinition } from "../billing/billing-plans.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -30,9 +36,23 @@ import type { useCreateOrganization } from "./organizations.tsx";
 
 export type BillingAction = "open" | "switch-org" | "none";
 
-const NewOrganization = Schema.Struct({ name: OrganizationName });
+const OptionalSelfReportedSource = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.Union([Schema.Literal(""), SelfReportedSource]),
+    SchemaTransformation.transform({
+      decode: (value) => value.trim(),
+      encode: (value) => value,
+    })
+  )
+);
+
+const NewOrganization = Schema.Struct({
+  name: OrganizationName,
+  selfReportedSource: OptionalSelfReportedSource,
+});
 
 const NAME_HINT = "Usually the brand or newsletter’s name.";
+const HEARD_ABOUT_HINT = "Optional. Helps us know what to keep building.";
 
 const ONBOARDING_GOAL_CHOICES: readonly {
   readonly description: string;
@@ -385,6 +405,7 @@ export const CreateOrganizationForm = ({
   billingAction = "none",
   create,
   fieldRef,
+  hosted = false,
   id,
   layout,
   onCreated,
@@ -399,6 +420,7 @@ export const CreateOrganizationForm = ({
   billingAction?: BillingAction;
   create: ReturnType<typeof useCreateOrganization>;
   fieldRef?: React.Ref<HTMLInputElement>;
+  hosted?: boolean;
   id?: string;
   layout: "step" | "dialog";
   onCreated?: (created: Organization) => void;
@@ -410,19 +432,48 @@ export const CreateOrganizationForm = ({
   submitVariant?: "primary" | "secondary";
 }) => {
   const goalGroupRef = useRef<HTMLDivElement | null>(null);
+  const captureAttribution = hosted && layout === "step";
 
   const form = useForm({
-    defaultValues: { name: "" },
+    defaultValues: { name: "", selfReportedSource: "" },
     onSubmit: ({ value }) => {
       if (create.isPending) {
         return;
       }
 
-      const { name } = Schema.decodeSync(NewOrganization)(value);
+      const { name, selfReportedSource } = Schema.decodeSync(NewOrganization)({
+        name: value.name,
+        selfReportedSource: value.selfReportedSource.trim(),
+      });
+
+      const stored = captureAttribution ? readFirstTouchAttribution() : null;
+
+      const acquisitionAttribution = captureAttribution
+        ? buildAcquisitionAttribution({
+            landingPath: stored?.landingPath,
+            referrerHost: stored?.referrerHost,
+            selfReportedSource,
+            utmCampaign: stored?.utmCampaign,
+            utmMedium: stored?.utmMedium,
+            utmSource: stored?.utmSource,
+          })
+        : null;
 
       create.mutate(
-        { name, onboardingGoal: layout === "step" ? selectedGoal : null },
-        { onSuccess: (created) => onCreated?.(created) }
+        {
+          acquisitionAttribution,
+          name,
+          onboardingGoal: layout === "step" ? selectedGoal : null,
+        },
+        {
+          onSuccess: (created) => {
+            if (captureAttribution) {
+              clearFirstTouchAttribution();
+            }
+
+            onCreated?.(created);
+          },
+        }
       );
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(NewOrganization) },
@@ -587,6 +638,29 @@ export const CreateOrganizationForm = ({
             </div>
           </Radio.Group>
         </div>
+      ) : null}
+      {captureAttribution ? (
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (create.isError) {
+                create.reset();
+              }
+            },
+          }}
+          name="selfReportedSource"
+        >
+          {(field) => (
+            <FormField
+              className="w-full max-sm:h-11 pointer-coarse:h-11"
+              description={HEARD_ABOUT_HINT}
+              disabled={create.isPending}
+              field={field}
+              label="How did you hear about Mailquilt?"
+              placeholder="ChatGPT, Google, GitHub, or a friend"
+            />
+          )}
+        </form.Field>
       ) : null}
       {layout === "step" ? (
         <div className="pt-1">

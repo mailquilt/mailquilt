@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "eeb16c00-2cc6-4864-9980-fa641515e3d9",
+  "prevIds": ["f11a5e06-5113-465b-b9f2-6258f604ddbd"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billing_accounts",
+        "acquisition_attribution"
+      ],
+      "writes": [
+        "s|col|public.billing_accounts.acquisition_attribution",
+        "n|col|public.billing_accounts.acquisition_attribution",
+        "e|col|public.billing_accounts.acquisition_attribution"
+      ],
+      "reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_accounts",
+        "name": "acquisition_attribution",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

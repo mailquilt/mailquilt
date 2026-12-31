@@ -19,6 +19,7 @@ describe("marketing DOM widgets", () => {
   afterEach(() => {
     cleanupMarketingPage();
     localStorage.clear();
+    sessionStorage.clear();
     document.body.innerHTML = "";
     delete document.documentElement.dataset.theme;
   });
@@ -613,5 +614,129 @@ describe("marketing DOM widgets", () => {
       hints: 1,
       wrappers: 1,
     });
+  });
+
+  it("captures first-touch attribution and decorates only Mailquilt sign-up CTAs", () => {
+    const originalReferrer = Object.getOwnPropertyDescriptor(
+      Document.prototype,
+      "referrer"
+    );
+
+    window.history.replaceState(
+      null,
+      "",
+      "/compare/klaviyo?utm_source=chatgpt.com&utm_medium=organic&utm_campaign=compare"
+    );
+
+    Object.defineProperty(document, "referrer", {
+      configurable: true,
+      get: () => "https://chatgpt.com/c/example",
+    });
+
+    try {
+      document.body.innerHTML = `
+        <div class="mq-page-root" data-app-origin="https://app.mailquilt.com">
+          <a data-cta="mailquilt" href="https://app.mailquilt.com/sign-up">Start trial</a>
+          <a data-cta="existing" href="https://app.mailquilt.com/sign-up?utm_source=preset">Preset</a>
+          <a data-cta="third-party" href="https://other.example/sign-up">Third party</a>
+          <a data-cta="internal" href="/pricing">Pricing</a>
+        </div>
+      `;
+
+      initMarketingPage();
+
+      window.history.replaceState(null, "", "/pricing");
+      initMarketingPage();
+
+      const mailquiltHref = document
+        .querySelector<HTMLAnchorElement>('[data-cta="mailquilt"]')
+        ?.getAttribute("href");
+
+      const existingHref = document
+        .querySelector<HTMLAnchorElement>('[data-cta="existing"]')
+        ?.getAttribute("href");
+
+      const thirdPartyHref = document
+        .querySelector<HTMLAnchorElement>('[data-cta="third-party"]')
+        ?.getAttribute("href");
+
+      const mailquiltUrl = mailquiltHref ? new URL(mailquiltHref) : null;
+      const existingUrl = existingHref ? new URL(existingHref) : null;
+      const thirdPartyUrl = thirdPartyHref ? new URL(thirdPartyHref) : null;
+
+      expect({
+        existingSource: existingUrl?.searchParams.get("utm_source"),
+        landingPath: mailquiltUrl?.searchParams.get("mq_lp"),
+        referrerHost: mailquiltUrl?.searchParams.get("mq_ref"),
+        thirdPartyParams: thirdPartyUrl?.search ?? "",
+        utmCampaign: mailquiltUrl?.searchParams.get("utm_campaign"),
+        utmMedium: mailquiltUrl?.searchParams.get("utm_medium"),
+        utmSource: mailquiltUrl?.searchParams.get("utm_source"),
+      }).toStrictEqual({
+        existingSource: "preset",
+        landingPath: "/compare/klaviyo",
+        referrerHost: "chatgpt.com",
+        thirdPartyParams: "",
+        utmCampaign: "compare",
+        utmMedium: "organic",
+        utmSource: "chatgpt.com",
+      });
+    } finally {
+      if (originalReferrer) {
+        Object.defineProperty(document, "referrer", originalReferrer);
+      } else {
+        Reflect.deleteProperty(document, "referrer");
+      }
+
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("ignores same-site subdomain referrers during marketing attribution handoff", () => {
+    const originalReferrer = Object.getOwnPropertyDescriptor(
+      Document.prototype,
+      "referrer"
+    );
+
+    const subdomainHost = `app.${window.location.hostname}`;
+
+    window.history.replaceState(null, "", "/pricing");
+
+    Object.defineProperty(document, "referrer", {
+      configurable: true,
+      get: () => `https://${subdomainHost}/`,
+    });
+
+    try {
+      document.body.innerHTML = `
+        <div class="mq-page-root" data-app-origin="https://app.mailquilt.com">
+          <a data-cta="mailquilt" href="https://app.mailquilt.com/sign-up">Start trial</a>
+        </div>
+      `;
+
+      initMarketingPage();
+
+      const href = document
+        .querySelector<HTMLAnchorElement>('[data-cta="mailquilt"]')
+        ?.getAttribute("href");
+
+      const parsed = href ? new URL(href) : null;
+
+      expect({
+        landingPath: parsed?.searchParams.get("mq_lp"),
+        referrerHost: parsed?.searchParams.get("mq_ref"),
+      }).toStrictEqual({
+        landingPath: "/pricing",
+        referrerHost: null,
+      });
+    } finally {
+      if (originalReferrer) {
+        Object.defineProperty(document, "referrer", originalReferrer);
+      } else {
+        Reflect.deleteProperty(document, "referrer");
+      }
+
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

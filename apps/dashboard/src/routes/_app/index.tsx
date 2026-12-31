@@ -5,6 +5,7 @@ import { useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { HomeOverview } from "../../home/home-overview.tsx";
 import { SetupSteps, useSetupProgress } from "../../home/setup-steps.tsx";
+import { useInstanceStatus } from "../../instance/instance-api.ts";
 import { LoadFailed } from "../../layout/empty-state.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
@@ -22,11 +23,15 @@ const Home = () => {
   const justCreated = active !== null && justCreatedOrgId === active.id;
   const progress = useSetupProgress({ justCreated });
   const pendingInvitations = usePendingInvitations();
+  const instanceStatus = useInstanceStatus({ enabled: active === null });
+  const hosted = instanceStatus.data?.hosted === true;
   const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal | null>(null);
 
   if (
     progress === undefined ||
-    (active === null && loadingFirstTime(pendingInvitations))
+    (active === null &&
+      (loadingFirstTime(pendingInvitations) ||
+        loadingFirstTime(instanceStatus)))
   ) {
     return <PageAreaLoading label="Loading your setup" />;
   }
@@ -58,6 +63,7 @@ const Home = () => {
       <PageFrame>
         <PendingInvitationsHome
           firstName={firstName(account.name)}
+          hosted={hosted}
           invitations={pendingInvitations.data}
         />
       </PageFrame>
@@ -92,6 +98,7 @@ const Home = () => {
           below.
         </p>
         <SetupSteps
+          hosted={hosted}
           justCreated={justCreated}
           key={active?.id ?? "none"}
           onOrganizationCreated={(created) => setJustCreatedOrgId(created.id)}

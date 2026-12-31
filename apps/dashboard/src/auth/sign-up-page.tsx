@@ -1,9 +1,11 @@
 import { Link } from "@cloudflare/kumo";
 import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
 
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SignedOutOnly } from "../layout/session-gates.tsx";
+import { captureFirstTouchAttribution } from "./attribution.ts";
 import { rememberVerificationEmail } from "./check-inbox.tsx";
 import { SignUpForm } from "./sign-up-form.tsx";
 
@@ -34,6 +36,12 @@ export const SignUpPage = () => {
 
   const { hosted, signUp, socialProviders, turnstileSiteKey } =
     useInstanceStatusOfGate();
+
+  useEffect(() => {
+    if (hosted) {
+      captureFirstTouchAttribution();
+    }
+  }, [hosted]);
 
   if (signUp !== "open") {
     return <SignUpClosed />;

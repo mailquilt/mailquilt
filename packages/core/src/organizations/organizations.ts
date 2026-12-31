@@ -1,4 +1,5 @@
 import type {
+  AcquisitionAttribution,
   AddressCheckSettings,
   BillingAccountId,
   BrandKit,
@@ -17,6 +18,7 @@ import type {
 import {
   ArchiveSlugRequired,
   BillingAccountReadOnly,
+  buildAcquisitionAttribution,
   hasRole,
   InsufficientRole,
   OrganizationNotFound,
@@ -319,13 +321,19 @@ export const requireOrganizationNotSuspended = Effect.gen(
 /** Creates an Organization owned by the signed-in person. */
 export const createOrganization = (
   name: string,
-  onboardingGoal?: OnboardingGoal | null
+  onboardingGoal?: OnboardingGoal | null,
+  acquisitionAttribution?: AcquisitionAttribution | null
 ) =>
   Effect.gen(function* createOwnedOrganization() {
     const user = yield* CurrentUser;
     const organizations = yield* Organizations;
     const { hosted } = yield* DeploymentMode;
     const normalizedGoal = onboardingGoal ?? null;
+
+    const normalizedAttribution =
+      acquisitionAttribution === null || acquisitionAttribution === undefined
+        ? null
+        : buildAcquisitionAttribution(acquisitionAttribution);
 
     const created = hosted
       ? yield* Effect.gen(function* createHostedOrg() {
@@ -336,7 +344,8 @@ export const createOrganization = (
             user.id,
             name,
             now,
-            normalizedGoal
+            normalizedGoal,
+            normalizedAttribution
           );
         })
       : yield* organizations.create(user.id, name, normalizedGoal);

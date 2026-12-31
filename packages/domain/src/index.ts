@@ -89,6 +89,16 @@ export {
 } from "./lists/added-to-list.ts";
 
 export {
+  AcquisitionAttributionSchema,
+  buildAcquisitionAttribution,
+  sanitizeLandingPath,
+  sanitizeReferrerHost,
+  SelfReportedSource,
+} from "./organizations/acquisition-attribution.ts";
+
+export type { AcquisitionAttribution } from "./organizations/acquisition-attribution.ts";
+
+export {
   API_KEY_DISPLAY_PREFIX_LENGTH,
   API_KEY_RATE_LIMIT,
   API_KEY_SCOPES,

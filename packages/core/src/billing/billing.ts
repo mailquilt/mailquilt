@@ -1,4 +1,5 @@
 import type {
+  AcquisitionAttribution,
   BillingAccount,
   BillingAccountId,
   BillingAccountOrganizationsHealth,
@@ -198,7 +199,8 @@ export class BillingAccounts extends Context.Service<
       ownerUserId: UserId,
       name: string,
       now: DateTime.Utc,
-      onboardingGoal?: OnboardingGoal | null
+      onboardingGoal?: OnboardingGoal | null,
+      acquisitionAttribution?: AcquisitionAttribution | null
     ) => Effect.Effect<
       Organization,
       BillingAccountReadOnly | OrganizationLimitReached

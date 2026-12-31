@@ -40,9 +40,11 @@ const focusMain = () => {
  */
 export const PendingInvitationsHome = ({
   firstName,
+  hosted = false,
   invitations,
 }: {
   readonly firstName: string;
+  readonly hosted?: boolean;
   readonly invitations: readonly PendingInvitation[];
 }) => {
   const { switchTo } = useOrganizations();
@@ -150,6 +152,7 @@ export const PendingInvitationsHome = ({
         <div className="mt-4 max-w-120">
           <CreateOrganizationForm
             create={create}
+            hosted={hosted}
             layout="step"
             onCreated={focusMain}
             submitVariant="secondary"
