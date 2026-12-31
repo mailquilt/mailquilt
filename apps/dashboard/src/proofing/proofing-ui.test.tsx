@@ -280,7 +280,8 @@ describe("Proofing UI components", () => {
       />
     );
 
-    await screen.findByText("No proofing link active");
+    await screen.findByRole("button", { name: "Create proofing link" });
+    expect(screen.queryByText("No proofing link active")).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: "Create proofing link" })
     );
@@ -308,15 +309,29 @@ describe("Proofing UI components", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke link" }));
 
     const alertDialog = await screen.findByRole("alertdialog");
-    expect(
-      within(alertDialog).queryByText("Revoke client proofing link?")
-    ).not.toBeNull();
+    expect({
+      hasDescriptionVersion:
+        within(alertDialog).queryByText(/v2, currently awaiting sign-off/u) !==
+        null,
+      hasRawUrlCard:
+        within(alertDialog).queryByText(
+          "https://pages.mailquilt.test/proof/signed-proofing-token"
+        ) !== null,
+      hasTitle:
+        within(alertDialog).queryByText("Revoke client proofing link?") !==
+        null,
+    }).toStrictEqual({
+      hasDescriptionVersion: true,
+      hasRawUrlCard: false,
+      hasTitle: true,
+    });
 
     fireEvent.click(
       within(alertDialog).getByRole("button", { name: "Revoke link" })
     );
 
-    await screen.findByText("No proofing link active");
+    await screen.findByRole("button", { name: "Create proofing link" });
+    expect(screen.queryByText("No proofing link active")).toBeNull();
     expect(revokedCount).toBe(1);
   });
 
@@ -395,6 +410,16 @@ describe("Proofing UI components", () => {
     expect(
       screen.queryByText("Client approval on v1 was cleared by a recent edit")
     ).not.toBeNull();
+
+    expect({
+      hasShareAction:
+        screen.queryByRole("button", { name: "Share updated v2" }) !== null,
+      hasViewHistoryAction:
+        screen.queryByRole("button", { name: "View history" }) !== null,
+    }).toStrictEqual({
+      hasShareAction: true,
+      hasViewHistoryAction: false,
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Share updated v2" }));
     expect(onOpenShare).toHaveBeenCalledOnce();

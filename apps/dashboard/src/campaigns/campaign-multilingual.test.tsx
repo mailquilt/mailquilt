@@ -29,7 +29,7 @@ import {
   definitionToDraft,
   summarizeSegmentDefinition,
 } from "../audience/segments/segment-summary.ts";
-import { LocaleMultilingualBar } from "../i18n/locale-ui.tsx";
+import { LocaleSwitcher } from "../i18n/locale-ui.tsx";
 import {
   ACME,
   organizationsHandler,
@@ -273,12 +273,12 @@ describe("multilingual campaign studio state and UI", () => {
     });
   });
 
-  it("renders locale tabs with <bdi dir='rtl'> isolation for RTL languages and invokes onSelectLocale", () => {
+  it("renders locale switcher rows with <bdi dir='rtl'> isolation for RTL languages and invokes onSelectLocale", async () => {
     const onSelectLocale = vi.fn<() => void>();
     const onAddLocale = vi.fn<() => void>();
 
     render(
-      <LocaleMultilingualBar
+      <LocaleSwitcher
         activeLocale="en"
         defaultLocale="en"
         entries={[
@@ -291,15 +291,16 @@ describe("multilingual campaign studio state and UI", () => {
       />
     );
 
-    const tablist = screen.getByRole("tablist", { name: "Language variants" });
-    const arTab = within(tablist).getByRole("tab", { name: /ar/iu });
-    const bdi = arTab.querySelector("bdi");
+    fireEvent.click(screen.getByRole("button", { name: /^Language:/iu }));
+    const list = await screen.findByRole("list", { name: "Language variants" });
+    const arButton = within(list).getByRole("button", { name: /ar/iu });
+    const bdi = arButton.querySelector("bdi");
 
     expect(bdi).not.toBeNull();
     expect(bdi?.getAttribute("dir")).toBe("rtl");
     expect(bdi?.getAttribute("lang")).toBe("ar");
 
-    fireEvent.click(arTab);
+    fireEvent.click(arButton);
 
     expect(onSelectLocale).toHaveBeenCalledWith("ar");
   });
@@ -533,8 +534,15 @@ describe("multilingual campaign studio state and UI", () => {
 
     await screen.findByDisplayValue("Autumn harvest");
 
-    const tablist = screen.getByRole("tablist", { name: "Language variants" });
-    fireEvent.click(within(tablist).getByRole("tab", { name: /Deutsch/iu }));
+    fireEvent.click(screen.getByRole("button", { name: /^Language:/iu }));
+
+    const localeList = await screen.findByRole("list", {
+      name: "Language variants",
+    });
+
+    fireEvent.click(
+      within(localeList).getByRole("button", { name: /Deutsch/iu })
+    );
 
     await screen.findByDisplayValue("Herbsternte");
 
@@ -711,8 +719,15 @@ describe("multilingual campaign studio state and UI", () => {
 
     await screen.findByDisplayValue("English Welcome");
 
-    const tablist = screen.getByRole("tablist", { name: "Language variants" });
-    fireEvent.click(within(tablist).getByRole("tab", { name: /Deutsch/iu }));
+    fireEvent.click(screen.getByRole("button", { name: /^Language:/iu }));
+
+    const localeList = await screen.findByRole("list", {
+      name: "Language variants",
+    });
+
+    fireEvent.click(
+      within(localeList).getByRole("button", { name: /Deutsch/iu })
+    );
 
     await screen.findByDisplayValue("Deutsche Vorlage");
 

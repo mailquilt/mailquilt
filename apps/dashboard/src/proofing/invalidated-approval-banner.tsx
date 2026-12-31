@@ -2,7 +2,10 @@ import { Button } from "@cloudflare/kumo";
 import type { ProofingStatus } from "@repo/domain";
 
 import { formatMoment } from "../campaigns/campaign-dates.ts";
-import { BANNER_ACTION_CLASS, NoticeBanner } from "../layout/notice-banner.tsx";
+import {
+  BANNER_SINGLE_ACTION_CLASS,
+  NoticeBanner,
+} from "../layout/notice-banner.tsx";
 
 const invalidationReasonPhrase = (
   reason: NonNullable<
@@ -63,26 +66,15 @@ export const InvalidatedApprovalBanner = ({
     <div className={className}>
       <NoticeBanner
         actions={
-          <>
-            <Button
-              className={BANNER_ACTION_CLASS}
-              onClick={onOpenShare}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              View history
-            </Button>
-            <Button
-              className={BANNER_ACTION_CLASS}
-              onClick={onOpenShare}
-              size="sm"
-              type="button"
-              variant="primary"
-            >
-              {shareActionLabel}
-            </Button>
-          </>
+          <Button
+            className={BANNER_SINGLE_ACTION_CLASS}
+            onClick={onOpenShare}
+            size="sm"
+            type="button"
+            variant="primary"
+          >
+            {shareActionLabel}
+          </Button>
         }
         description={`Approved by ${invalidated.approverName} ${formatMoment(invalidated.approvedAt)}. Share ${nextVersionText} to request a fresh sign-off before sending.`}
         title={`Client approval on v${invalidated.versionNumber} was cleared by ${reasonText}`}

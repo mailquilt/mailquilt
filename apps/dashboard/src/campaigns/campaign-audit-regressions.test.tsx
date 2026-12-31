@@ -338,6 +338,12 @@ const installMutableDraftHandlers = (initial: Campaign) => {
   return putBodies;
 };
 
+const selectGermanLocale = async () => {
+  fireEvent.click(screen.getByRole("button", { name: /^Language:/iu }));
+  const list = await screen.findByRole("list", { name: "Language variants" });
+  fireEvent.click(within(list).getByRole("button", { name: /Deutsch/iu }));
+};
+
 describe("campaign audit regressions", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -759,7 +765,7 @@ describe("campaign audit regressions", () => {
 
     await screen.findByLabelText("HTML");
 
-    fireEvent.click(screen.getByRole("tab", { name: /Deutsch/iu }));
+    await selectGermanLocale();
 
     const deHtmlValue =
       screen.getByLabelText<HTMLTextAreaElement>("HTML").value;
@@ -829,8 +835,7 @@ describe("campaign audit regressions", () => {
 
     await screen.findByDisplayValue("Hello world");
 
-    const tablist = screen.getByRole("tablist", { name: "Language variants" });
-    fireEvent.click(within(tablist).getByRole("tab", { name: /Deutsch/iu }));
+    await selectGermanLocale();
     await screen.findByDisplayValue("Hallo Welt");
 
     // SAFETY: `<mailquilt-editor>` is the custom element rendered in visual mode.
@@ -917,18 +922,15 @@ describe("campaign audit regressions", () => {
 
     fireEvent.change(subjectInput, { target: { value: "" } });
 
-    const tablist = screen.getByRole("tablist", { name: "Language variants" });
-    fireEvent.click(within(tablist).getByRole("tab", { name: /Deutsch/iu }));
+    await selectGermanLocale();
     await screen.findByDisplayValue("Gültiger deutscher Betreff");
 
     fireEvent.click(screen.getByRole("button", { name: "Review & send" }));
 
     await waitFor(() => {
       expect(
-        within(tablist)
-          .getByRole("tab", { name: /English/iu })
-          .getAttribute("aria-selected")
-      ).toBe("true");
+        screen.getByRole("button", { name: /^Language:.*English/iu })
+      ).toBeTruthy();
     });
 
     expect(screen.getByRole("alert").textContent).toContain(

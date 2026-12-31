@@ -1032,16 +1032,19 @@ export const ProofingCommentsDrawer = ({
             />
 
             {statusUnavailable ? null : (
-              <div className="shrink-0 border-b border-kumo-hairline bg-kumo-base px-5 py-2.5 max-sm:px-4">
-                <Tabs
-                  onValueChange={(value) => {
-                    if (value === "open" || value === "resolved") {
-                      setFilter(value);
-                    }
-                  }}
-                  tabs={filterTabs}
-                  value={filter}
-                />
+              <div className="flex shrink-0 border-b border-kumo-hairline bg-kumo-base px-5 py-2.5 max-sm:px-4">
+                <div className="w-fit self-start">
+                  <Tabs
+                    listClassName="w-fit"
+                    onValueChange={(value) => {
+                      if (value === "open" || value === "resolved") {
+                        setFilter(value);
+                      }
+                    }}
+                    tabs={filterTabs}
+                    value={filter}
+                  />
+                </div>
               </div>
             )}
 

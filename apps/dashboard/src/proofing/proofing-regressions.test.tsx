@@ -328,10 +328,8 @@ describe("Proofing UI regressions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await screen.findByText("No proofing link active");
-    expect(
-      screen.getByRole("button", { name: "Create proofing link" })
-    ).toBeDefined();
+    await screen.findByRole("button", { name: "Create proofing link" });
+    expect(screen.queryByText("No proofing link active")).toBeNull();
   });
 
   it("clears cached proofingLink and liveReportLink synchronously on revoke even if post-revoke refetch fails", async () => {
@@ -400,7 +398,8 @@ describe("Proofing UI regressions", () => {
       within(alertDialog).getByRole("button", { name: "Revoke link" })
     );
 
-    await screen.findByText("No proofing link active");
+    await screen.findByRole("button", { name: "Create proofing link" });
+    expect(screen.queryByText("No proofing link active")).toBeNull();
     expect(
       screen.queryByText(
         "https://pages.mailquilt.test/proof/signed-proofing-token"
@@ -421,7 +420,8 @@ describe("Proofing UI regressions", () => {
       within(reportAlert).getByRole("button", { name: "Revoke link" })
     );
 
-    await screen.findByText("No live report link active");
+    await screen.findByRole("button", { name: "Create live report link" });
+    expect(screen.queryByText("No live report link active")).toBeNull();
     expect(
       screen.queryByText(
         "https://pages.mailquilt.test/report/signed-report-token"

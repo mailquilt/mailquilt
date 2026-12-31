@@ -8,14 +8,20 @@ import type {
   ProofingVersionSummary,
   PublicShareLinkSummary,
 } from "@repo/domain";
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import { formatMoment } from "../campaigns/campaign-dates.ts";
-import { ArrowSquareOutIcon, CopyIcon, LinkIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
@@ -23,7 +29,7 @@ import {
   isDesktopNow,
   isReachableFocusTarget,
 } from "../layout/dialog-helpers.ts";
-import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { PatchLoader } from "../layout/empty-state.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useCreateLiveReportLink,
@@ -207,7 +213,61 @@ const ShareLinkBox = ({
   );
 };
 
-const activeRevokeSummary = ({
+const CompactLoadFailed = ({
+  description,
+  onRetry,
+  restoreFocusTo,
+  retrying,
+  title,
+}: {
+  readonly description: string;
+  readonly onRetry: () => void;
+  readonly restoreFocusTo: React.RefObject<HTMLDivElement | null>;
+  readonly retrying: boolean;
+  readonly title: string;
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const node = containerRef.current;
+    const restoreTarget = restoreFocusTo.current;
+
+    return () => {
+      if (node?.contains(document.activeElement)) {
+        resolveFinalFocus(restoreTarget)?.focus({
+          preventScroll: true,
+        });
+      }
+    };
+  }, [restoreFocusTo]);
+
+  return (
+    <div
+      className="flex flex-col items-start gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3.5"
+      ref={containerRef}
+      role="alert"
+    >
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-semibold text-kumo-strong">{title}</p>
+        <p className="text-xs leading-relaxed text-kumo-subtle">
+          {description}
+        </p>
+      </div>
+      <BusyButton
+        busy={retrying}
+        busyLabel="Trying again…"
+        onClick={onRetry}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        Try again
+      </BusyButton>
+    </div>
+  );
+};
+
+const activeRevokeDescription = ({
   mode,
   status,
 }: {
@@ -215,19 +275,23 @@ const activeRevokeSummary = ({
   readonly status: ProofingStatus | null | undefined;
 }) => {
   if (mode === "live_report") {
-    return "Active · Aggregate metrics only";
+    return "Anyone opening the existing report URL (active, aggregate metrics only) will immediately see an unavailable page. You can create a new link later.";
   }
 
   const currentVersion = status?.currentVersion?.versionNumber;
 
-  const versionPart =
-    currentVersion === undefined ? "Active" : `Active · v${currentVersion}`;
+  let statusClause = "currently awaiting sign-off";
 
   if (status?.latestApproval !== null && status?.latestApproval !== undefined) {
-    return `${versionPart} · Approved by ${status.latestApproval.approverName}`;
+    statusClause = `approved by ${status.latestApproval.approverName}`;
   }
 
-  return `${versionPart} · Awaiting sign-off`;
+  const detail =
+    currentVersion === undefined
+      ? statusClause
+      : `v${currentVersion}, ${statusClause}`;
+
+  return `Anyone opening the existing URL (${detail}) will immediately see an unavailable page. Existing comments and version history stay saved in Mailquilt.`;
 };
 
 const ShareLinkBody = ({
@@ -261,11 +325,11 @@ const ShareLinkBody = ({
   readonly retrying: boolean;
   readonly status: ProofingStatus | null | undefined;
 }) => {
-  let linkContent: React.ReactNode;
+  let linkContent: React.ReactNode = null;
 
   if (loadFailed) {
     linkContent = (
-      <LoadFailed
+      <CompactLoadFailed
         description={
           loadError ??
           "Mailquilt couldn’t reach its server. Check your connection, then try again."
@@ -282,37 +346,14 @@ const ShareLinkBody = ({
     );
   } else if (loading && status === undefined) {
     linkContent = (
-      <div className="flex items-center gap-2 py-4 text-sm text-kumo-subtle">
+      <div className="flex items-center gap-2 py-2 text-sm text-kumo-subtle">
         <output aria-label="Loading share settings">
           <PatchLoader immediate size="sm" />
         </output>
         <span>Loading share settings…</span>
       </div>
     );
-  } else if (activeLink === null) {
-    linkContent = (
-      <div className="rounded-lg border border-dashed border-kumo-line bg-kumo-recessed px-4 py-4">
-        <div className="flex items-start gap-3">
-          <LinkIcon
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-kumo-subtle"
-          />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="text-sm font-medium text-kumo-strong">
-              {mode === "live_report"
-                ? "No live report link active"
-                : "No proofing link active"}
-            </p>
-            <p className="text-xs leading-relaxed text-kumo-subtle">
-              {mode === "live_report"
-                ? "Generate a revocable read-only URL to share live aggregate performance with clients or stakeholders."
-                : "Generate a revocable zero-seat URL so stakeholders can inspect the email, leave anchored comments, and record sign-off."}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  } else {
+  } else if (activeLink !== null) {
     linkContent = (
       <ShareLinkBox
         helperText={helperText}
@@ -324,8 +365,19 @@ const ShareLinkBody = ({
     );
   }
 
+  const showHistory =
+    mode === "proofing" &&
+    !loadFailed &&
+    status !== null &&
+    status !== undefined &&
+    status.versions.length > 0;
+
+  if (error === null && linkContent === null && !showHistory) {
+    return null;
+  }
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="mt-5 flex flex-col gap-5">
       {error === null ? null : (
         <Banner
           description={error}
@@ -334,12 +386,7 @@ const ShareLinkBody = ({
         />
       )}
       {linkContent}
-      {mode === "proofing" &&
-      !loadFailed &&
-      status !== null &&
-      status !== undefined ? (
-        <VersionHistoryList versions={status.versions} />
-      ) : null}
+      {showHistory ? <VersionHistoryList versions={status.versions} /> : null}
     </div>
   );
 };
@@ -583,7 +630,7 @@ const ShareDialogSurface = ({
                 <Dialog.Description className="mt-1.5 text-sm leading-relaxed text-pretty break-words text-kumo-subtle">
                   {description}
                 </Dialog.Description>
-                <div className="mt-5">{bodyContent}</div>
+                {bodyContent}
               </div>
               <DesktopShareFooter
                 activeLink={activeLink}
@@ -640,7 +687,7 @@ const ShareDialogSurface = ({
               <Drawer.Description className="mt-1.5 text-sm leading-relaxed text-pretty break-words text-kumo-subtle">
                 {description}
               </Drawer.Description>
-              <div className="mt-5 max-w-full min-w-0">{bodyContent}</div>
+              {bodyContent}
             </Drawer.Content>
             <div className="flex flex-col gap-2 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
               {canCreate ? (
@@ -936,7 +983,7 @@ export const ShareProofingDialog = ({
         actionLabel="Revoke link"
         busy={revoking}
         busyLabel="Revoking…"
-        description={copy.revokeDescription}
+        description={activeRevokeDescription({ mode, status })}
         destructive
         dismissLabel="Keep active"
         finalFocus={open ? sharePopupRef : finalFocus}
@@ -965,22 +1012,6 @@ export const ShareProofingDialog = ({
               title="Couldn’t revoke link"
               variant="error"
             />
-          )}
-          {activeLink === null ? null : (
-            <dl className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-3 text-xs">
-              <div className="flex flex-col gap-0.5">
-                <dt className="font-medium text-kumo-subtle">Link</dt>
-                <dd className="mq-inline-mono truncate text-kumo-strong">
-                  {activeLink.url}
-                </dd>
-              </div>
-              <div className="flex flex-col gap-0.5">
-                <dt className="font-medium text-kumo-subtle">Status</dt>
-                <dd className="text-kumo-strong">
-                  {activeRevokeSummary({ mode, status })}
-                </dd>
-              </div>
-            </dl>
           )}
         </form>
       </ActionDialog>

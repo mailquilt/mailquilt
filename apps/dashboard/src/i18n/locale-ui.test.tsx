@@ -1,9 +1,15 @@
 import type { RecipientLocale } from "@repo/domain";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LocaleMultilingualBar } from "./locale-ui.tsx";
+import { LocaleSwitcher } from "./locale-ui.tsx";
 import type { LocaleTabEntry } from "./locale-ui.tsx";
 
 const THREE_ENTRIES: readonly LocaleTabEntry[] = [
@@ -12,149 +18,130 @@ const THREE_ENTRIES: readonly LocaleTabEntry[] = [
   { isDefault: false, locale: "ar", ready: false },
 ];
 
-const ControlledBar = ({
+const ControlledSwitcher = ({
+  initialEntries = THREE_ENTRIES,
   initialLocale = "en",
+  onOpenSheet,
   onSelect,
 }: {
+  readonly initialEntries?: readonly LocaleTabEntry[];
   readonly initialLocale?: RecipientLocale;
+  readonly onOpenSheet?: () => void;
   readonly onSelect?: (locale: RecipientLocale) => void;
 }) => {
+  const [entries, setEntries] =
+    useState<readonly LocaleTabEntry[]>(initialEntries);
+
   const [activeLocale, setActiveLocale] =
     useState<RecipientLocale>(initialLocale);
 
+  const defaultLocale =
+    entries.find((entry) => entry.isDefault)?.locale ?? "en";
+
   return (
-    <LocaleMultilingualBar
+    <LocaleSwitcher
       activeLocale={activeLocale}
-      defaultLocale="en"
-      entries={THREE_ENTRIES}
+      defaultLocale={defaultLocale}
+      entries={entries}
       onAddLocale={vi.fn<(locale: RecipientLocale) => void>()}
+      onOpenSheet={onOpenSheet}
+      onRemoveLocale={(locale) => {
+        setEntries((current) =>
+          current.filter((entry) => entry.locale !== locale)
+        );
+      }}
       onSelectLocale={(locale) => {
         setActiveLocale(locale);
         onSelect?.(locale);
+      }}
+      onSetDefaultLocale={(locale) => {
+        setEntries((current) =>
+          current.map((entry) => ({
+            ...entry,
+            isDefault: entry.locale === locale,
+          }))
+        );
       }}
     />
   );
 };
 
-describe(LocaleMultilingualBar, () => {
+describe(LocaleSwitcher, () => {
   afterEach(() => {
     cleanup();
   });
 
-  it("applies roving tabIndex and supports ArrowRight, ArrowLeft, Home, and End keyboard navigation across locale tabs", () => {
-    const selected: RecipientLocale[] = [];
+  it("opens the desktop popover with <bdi dir='rtl'> isolation, switches locales, and moves focus on row removal", async () => {
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    window.happyDOM?.setViewport({ height: 900, width: 1440 });
 
-    render(
-      <ControlledBar
-        onSelect={(locale) => {
-          selected.push(locale);
-        }}
-      />
-    );
+    try {
+      const selected: RecipientLocale[] = [];
 
-    const tabs = screen.getAllByRole("tab");
-    const [enTab, deTab, arTab] = tabs;
+      render(
+        <ControlledSwitcher
+          onSelect={(locale) => {
+            selected.push(locale);
+          }}
+        />
+      );
 
-    if (enTab === undefined || deTab === undefined || arTab === undefined) {
-      throw new Error("Expected three locale tabs");
+      fireEvent.click(screen.getByRole("button", { name: /^Language:/iu }));
+
+      const list = await screen.findByRole("list", {
+        name: "Language variants",
+      });
+
+      const arBtn = within(list).getByRole("button", { name: /العربية/iu });
+      const bdi = arBtn.querySelector("bdi");
+
+      fireEvent.click(
+        within(list).getByRole("button", { name: "Remove German" })
+      );
+
+      const focusAfterRemove =
+        document.activeElement?.getAttribute("aria-label");
+
+      fireEvent.click(arBtn);
+
+      expect({
+        bdiDir: bdi?.getAttribute("dir"),
+        bdiLang: bdi?.getAttribute("lang"),
+        focusAfterRemove,
+        selected,
+      }).toStrictEqual({
+        bdiDir: "rtl",
+        bdiLang: "ar",
+        focusAfterRemove: "Remove Arabic",
+        selected: ["ar"],
+      });
+    } finally {
+      window.happyDOM?.setViewport({
+        height: originalHeight,
+        width: originalWidth,
+      });
     }
-
-    const initialTabIndexes = tabs.map((tab) => tab.getAttribute("tabindex"));
-
-    enTab.focus();
-    fireEvent.keyDown(enTab, { key: "ArrowRight" });
-    const afterRight1 = document.activeElement;
-
-    const afterRight1TabIndexes = tabs.map((tab) =>
-      tab.getAttribute("tabindex")
-    );
-
-    fireEvent.keyDown(deTab, { key: "ArrowRight" });
-    const afterRight2 = document.activeElement;
-
-    fireEvent.keyDown(arTab, { key: "ArrowRight" });
-    const afterRightWrap = document.activeElement;
-
-    fireEvent.keyDown(enTab, { key: "ArrowLeft" });
-    const afterLeftWrap = document.activeElement;
-
-    fireEvent.keyDown(arTab, { key: "Home" });
-    const afterHome = document.activeElement;
-
-    fireEvent.keyDown(enTab, { key: "End" });
-    const afterEnd = document.activeElement;
-
-    expect({
-      afterEnd,
-      afterHome,
-      afterLeftWrap,
-      afterRight1,
-      afterRight1TabIndexes,
-      afterRight2,
-      afterRightWrap,
-      initialTabIndexes,
-      selected,
-      tabCount: tabs.length,
-    }).toStrictEqual({
-      afterEnd: arTab,
-      afterHome: enTab,
-      afterLeftWrap: arTab,
-      afterRight1: deTab,
-      afterRight1TabIndexes: ["-1", "0", "-1"],
-      afterRight2: arTab,
-      afterRightWrap: enTab,
-      initialTabIndexes: ["0", "-1", "-1"],
-      selected: ["de", "ar", "en", "ar", "en", "ar"],
-      tabCount: 3,
-    });
   });
 
-  it("ignores arrow and home/end keydowns when Alt, Ctrl, or Meta modifiers are pressed", () => {
-    const selected: RecipientLocale[] = [];
+  it("delegates to onOpenSheet on narrow phone viewports", () => {
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
 
-    render(
-      <ControlledBar
-        onSelect={(locale) => {
-          selected.push(locale);
-        }}
-      />
-    );
+    try {
+      const onOpenSheet = vi.fn<() => void>();
 
-    const [enTab] = screen.getAllByRole("tab");
+      render(<ControlledSwitcher onOpenSheet={onOpenSheet} />);
 
-    if (enTab === undefined) {
-      throw new Error("Expected at least one locale tab");
+      fireEvent.click(screen.getByRole("button", { name: /^Language:/iu }));
+
+      expect(onOpenSheet).toHaveBeenCalledOnce();
+    } finally {
+      window.happyDOM?.setViewport({
+        height: originalHeight,
+        width: originalWidth,
+      });
     }
-
-    enTab.focus();
-
-    const altNotCancelled = fireEvent.keyDown(enTab, {
-      altKey: true,
-      key: "ArrowRight",
-    });
-
-    const metaNotCancelled = fireEvent.keyDown(enTab, {
-      key: "ArrowLeft",
-      metaKey: true,
-    });
-
-    const ctrlNotCancelled = fireEvent.keyDown(enTab, {
-      ctrlKey: true,
-      key: "End",
-    });
-
-    expect({
-      activeElement: document.activeElement,
-      altNotCancelled,
-      ctrlNotCancelled,
-      metaNotCancelled,
-      selected,
-    }).toStrictEqual({
-      activeElement: enTab,
-      altNotCancelled: true,
-      ctrlNotCancelled: true,
-      metaNotCancelled: true,
-      selected: [],
-    });
   });
 });

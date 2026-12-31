@@ -22,7 +22,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { SquareChip } from "../brand/quilt-block.tsx";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { shouldBlockDrawerDismiss } from "../campaigns/campaign-studio-settings-drawer.tsx";
 import {
   BdiLocaleName,
@@ -31,7 +31,7 @@ import {
   parseRecipientLocaleOption,
 } from "../i18n/locale-ui.tsx";
 import type { LocaleTabEntry } from "../i18n/locale-ui.tsx";
-import { PlusIcon, XIcon } from "../icons/icons.tsx";
+import { CheckIcon, PlusIcon, TrashIcon, XIcon } from "../icons/icons.tsx";
 import {
   DESKTOP,
   isDesktopNow,
@@ -706,52 +706,50 @@ export const resolveTemplateActiveLocaleView = (
   };
 };
 
-/**
- * Slim contextual bar beneath `LocaleMultilingualBar` when editing a
- * non-default Template locale, offering immediate `Set as default` and `Remove`
- * actions without leaving the editor.
- */
-export const TemplateLocaleActionBar = ({
-  activeLocale,
-  onRemoveLocale,
-  onSetDefaultLocale,
+const LanguageSheetRowLabel = ({
+  isActive,
+  isDefault,
+  locale,
+  onSelect,
+  tone,
 }: {
-  readonly activeLocale: RecipientLocale;
-  readonly onRemoveLocale: (locale: RecipientLocale) => void;
-  readonly onSetDefaultLocale: (locale: RecipientLocale) => void;
+  readonly isActive: boolean;
+  readonly isDefault: boolean;
+  readonly locale: RecipientLocale;
+  readonly onSelect?: (() => void) | undefined;
+  readonly tone?: "danger" | "ok" | "warn" | undefined;
 }) => {
-  const info = RECIPIENT_LOCALE_INFO[activeLocale];
+  const inner = (
+    <>
+      {tone === undefined ? null : (
+        <QuiltStatusBlock className="size-2!" tone={tone} />
+      )}
+      <LocaleCodeChips isDefault={isDefault} locale={locale} />
+      <span className="truncate text-sm font-medium text-kumo-strong">
+        <BdiLocaleName locale={locale} />
+      </span>
+      {onSelect !== undefined && isActive ? (
+        <CheckIcon
+          aria-hidden="true"
+          className="ml-auto size-3.5 shrink-0 text-kumo-strong"
+        />
+      ) : null}
+    </>
+  );
+
+  if (onSelect === undefined) {
+    return <div className="flex min-w-0 items-center gap-2">{inner}</div>;
+  }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-base px-4 py-1.5 sm:px-5">
-      <div className="flex min-w-0 items-center gap-2 text-xs text-kumo-subtle">
-        <LocaleCodeChips locale={activeLocale} />
-        <span className="truncate">
-          Editing <BdiLocaleName locale={activeLocale} /> variant
-        </span>
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Button
-          className="h-8 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-          onClick={() => onSetDefaultLocale(activeLocale)}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          Set as default
-        </Button>
-        <Button
-          aria-label={`Remove ${info.englishName}`}
-          className="h-8 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
-          onClick={() => onRemoveLocale(activeLocale)}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          Remove
-        </Button>
-      </div>
-    </div>
+    <button
+      aria-current={isActive ? "true" : undefined}
+      className="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:min-h-9 pointer-coarse:min-h-11"
+      onClick={onSelect}
+      type="button"
+    >
+      {inner}
+    </button>
   );
 };
 
@@ -760,20 +758,30 @@ export const TemplateLocaleActionBar = ({
  * translated variants, matching Mailquilt's Campaign Settings `Languages` list.
  */
 export const TemplateLanguagesSheet = ({
+  activeLocale,
+  addDisabled = false,
+  addDisabledReason,
   defaultLocale,
+  entries,
   localeVariants,
   onAddLocale,
   onOpenChange,
   onRemoveLocale,
+  onSelectLocale,
   onSetDefaultLocale,
   open,
   triggerRef,
 }: {
+  readonly activeLocale?: RecipientLocale;
+  readonly addDisabled?: boolean;
+  readonly addDisabledReason?: string;
   readonly defaultLocale: RecipientLocale;
-  readonly localeVariants: readonly DraftTemplateLocaleVariant[];
+  readonly entries?: readonly LocaleTabEntry[];
+  readonly localeVariants: readonly { readonly locale: RecipientLocale }[];
   readonly onAddLocale: (locale: RecipientLocale) => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onRemoveLocale: (locale: RecipientLocale) => void;
+  readonly onSelectLocale?: (locale: RecipientLocale) => void;
   readonly onSetDefaultLocale: (locale: RecipientLocale) => void;
   readonly open: boolean;
   readonly triggerRef: React.RefObject<HTMLElement | null>;
@@ -874,7 +882,27 @@ export const TemplateLanguagesSheet = ({
 
   const totalCount = 1 + localeVariants.length;
   const atLimit = localeVariants.length >= MAX_LOCALE_VARIANTS;
+  const canAdd = !addDisabled && !atLimit;
   const defaultInfo = RECIPIENT_LOCALE_INFO[defaultLocale];
+
+  const entryByLocale = useMemo(
+    () => new Map((entries ?? []).map((entry) => [entry.locale, entry])),
+    [entries]
+  );
+
+  const toneForLocale = (locale: RecipientLocale) => {
+    const entry = entryByLocale.get(locale);
+
+    if (entry === undefined) {
+      return "ok" as const;
+    }
+
+    if (entry.hasError) {
+      return "danger" as const;
+    }
+
+    return entry.ready ? ("ok" as const) : ("warn" as const);
+  };
 
   const handleAddSelect = (id: string) => {
     const parsed = parseRecipientLocaleOption(id);
@@ -979,7 +1007,7 @@ export const TemplateLanguagesSheet = ({
                 </Drawer.Title>
                 <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
                   Manage the default language and translated variants for this
-                  template.
+                  email.
                 </Drawer.Description>
               </div>
               <Drawer.Close
@@ -996,7 +1024,7 @@ export const TemplateLanguagesSheet = ({
                 {addOptions.length > 0 ? (
                   <SearchablePicker
                     align="end"
-                    disabled={atLimit}
+                    disabled={!canAdd}
                     emptyMessage="No matching language"
                     label="Add language"
                     mode="single"
@@ -1005,31 +1033,54 @@ export const TemplateLanguagesSheet = ({
                     searchPlaceholder="Search 50 languages…"
                     trigger={
                       <Button
-                        disabled={atLimit}
+                        className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11"
+                        disabled={!canAdd}
                         ref={addLocaleTriggerRef}
                         size="sm"
+                        title={addDisabledReason}
                         type="button"
                         variant="secondary"
                       >
                         <PlusIcon aria-hidden="true" className="size-3.5" />
-                        <span>Add locale</span>
+                        <span>Add language</span>
                       </Button>
                     }
                   />
                 ) : null}
               </div>
 
+              {addDisabled && addDisabledReason !== undefined ? (
+                <p className="text-xs text-kumo-subtle">{addDisabledReason}</p>
+              ) : null}
+
               <ul className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline">
-                <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <LocaleCodeChips isDefault locale={defaultLocale} />
-                    <span className="truncate text-sm font-medium text-kumo-strong">
-                      <BdiLocaleName locale={defaultLocale} />
-                    </span>
-                  </div>
+                <li
+                  className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 ${
+                    activeLocale === defaultLocale ? "bg-kumo-elevated" : ""
+                  }`}
+                >
+                  <LanguageSheetRowLabel
+                    isActive={activeLocale === defaultLocale}
+                    isDefault
+                    locale={defaultLocale}
+                    onSelect={
+                      onSelectLocale === undefined
+                        ? undefined
+                        : () => {
+                            onSelectLocale(defaultLocale);
+                            onOpenChange(false);
+                          }
+                    }
+                    tone={
+                      entries === undefined
+                        ? undefined
+                        : toneForLocale(defaultLocale)
+                    }
+                  />
                   {localeVariants.length === 0 && addOptions.length > 0 ? (
                     <SearchablePicker
                       align="end"
+                      disabled={addDisabled}
                       emptyMessage="No matching language"
                       label="Change default language"
                       mode="single"
@@ -1037,7 +1088,13 @@ export const TemplateLanguagesSheet = ({
                       options={addOptions}
                       searchPlaceholder="Search 50 languages…"
                       trigger={
-                        <Button size="xs" type="button" variant="ghost">
+                        <Button
+                          className="h-8 max-sm:h-9 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+                          disabled={addDisabled}
+                          size="xs"
+                          type="button"
+                          variant="ghost"
+                        >
                           Change default
                         </Button>
                       }
@@ -1051,18 +1108,33 @@ export const TemplateLanguagesSheet = ({
 
                 {localeVariants.map((variant, index) => (
                   <li
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                    className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 ${
+                      activeLocale === variant.locale ? "bg-kumo-elevated" : ""
+                    }`}
                     key={variant.locale}
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <LocaleCodeChips locale={variant.locale} />
-                      <span className="truncate text-sm font-medium text-kumo-strong">
-                        <BdiLocaleName locale={variant.locale} />
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <LanguageSheetRowLabel
+                      isActive={activeLocale === variant.locale}
+                      isDefault={false}
+                      locale={variant.locale}
+                      onSelect={
+                        onSelectLocale === undefined
+                          ? undefined
+                          : () => {
+                              onSelectLocale(variant.locale);
+                              onOpenChange(false);
+                            }
+                      }
+                      tone={
+                        entries === undefined
+                          ? undefined
+                          : toneForLocale(variant.locale)
+                      }
+                    />
+                    <div className="flex shrink-0 items-center gap-1 border-l border-kumo-hairline pl-1.5">
                       <Button
                         aria-label={`Set ${RECIPIENT_LOCALE_INFO[variant.locale].englishName} as default`}
+                        className="h-8 max-sm:h-9 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                         onClick={() =>
                           handleSetDefaultVariant(variant.locale, index)
                         }
@@ -1080,10 +1152,11 @@ export const TemplateLanguagesSheet = ({
                         type="button"
                         variant="ghost"
                       >
-                        Set as default
+                        Set default
                       </Button>
-                      <Button
+                      <button
                         aria-label={`Remove ${RECIPIENT_LOCALE_INFO[variant.locale].englishName}`}
+                        className="mq-press inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-danger-tint hover:text-kumo-danger focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-9 pointer-coarse:size-11"
                         onClick={() =>
                           handleRemoveVariant(variant.locale, index)
                         }
@@ -1094,12 +1167,10 @@ export const TemplateLanguagesSheet = ({
                             removeButtonRefs.current.set(variant.locale, node);
                           }
                         }}
-                        size="xs"
                         type="button"
-                        variant="ghost"
                       >
-                        Remove
-                      </Button>
+                        <TrashIcon aria-hidden="true" className="size-3.5" />
+                      </button>
                     </div>
                   </li>
                 ))}

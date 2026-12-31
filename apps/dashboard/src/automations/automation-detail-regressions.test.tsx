@@ -808,12 +808,14 @@ describe("AutomationDetailPage regressions", () => {
     );
 
     const cloneDialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “New contact welcome”",
     });
 
     const savedStepCount = ACTIVE_AUTOMATION.draftDefinition.steps.length;
     expect(
-      within(cloneDialog).getByText(`${savedStepCount} steps · active`)
+      within(cloneDialog).getByText(
+        new RegExp(`${savedStepCount} steps · active`, "u")
+      )
     ).toBeTruthy();
     expect(
       within(cloneDialog).getByText(/Clones the last saved version/u)

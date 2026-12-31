@@ -90,8 +90,7 @@ import {
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import {
-  LocaleCodeChips,
-  LocaleMultilingualBar,
+  LocaleSwitcher,
   parseRecipientLocaleOption,
 } from "../i18n/locale-ui.tsx";
 import {
@@ -110,7 +109,6 @@ import {
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { isReachableFocusTarget } from "../layout/dialog-helpers.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import {
   BANNER_SINGLE_ACTION_CLASS,
@@ -165,7 +163,6 @@ import {
   resolveTemplateActiveLocaleView,
   setTemplateDefaultLocaleDraft,
   TemplateLanguagesSheet,
-  TemplateLocaleActionBar,
 } from "./template-languages.tsx";
 import type { DraftTemplateLocaleVariant } from "./template-languages.tsx";
 import { TemplateStatusLabel } from "./template-status.tsx";
@@ -1202,9 +1199,11 @@ export const imageMarkupForFormat = (
     : `<img src="${safeUrl}" alt="" />`;
 };
 
-const MjmlWarningsBanner = ({
+const MjmlWarningsFooter = ({
+  isBottom,
   warnings,
 }: {
+  readonly isBottom: boolean;
   readonly warnings: readonly string[];
 }) => {
   const title =
@@ -1213,26 +1212,19 @@ const MjmlWarningsBanner = ({
       : `MJML compiled with ${warnings.length} warnings`;
 
   return (
-    <output className="mb-4 block">
-      <Banner
-        description={
-          <div className="flex flex-col gap-1">
-            <p className="text-xs leading-snug">
-              Preview and save still work, though some email clients may render
-              unexpectedly.
-            </p>
-            <ul className="list-disc pl-4 text-xs leading-snug">
-              {warnings.map((warning, index) => (
-                <li className="mq-inline-mono" key={`${index}:${warning}`}>
-                  {warning}
-                </li>
-              ))}
-            </ul>
-          </div>
-        }
-        title={title}
-        variant="alert"
-      />
+    <output
+      className={`block border border-kumo-line border-t-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2 text-(--mq-warning-text) ${
+        isBottom ? "rounded-b-lg" : "border-b-0"
+      }`}
+    >
+      <p className="text-xs font-semibold">{title}</p>
+      <ul className="mt-1 list-disc pl-4 text-xs leading-snug">
+        {warnings.map((warning, index) => (
+          <li className="mq-inline-mono" key={`${index}:${warning}`}>
+            {warning}
+          </li>
+        ))}
+      </ul>
     </output>
   );
 };
@@ -1240,16 +1232,14 @@ const MjmlWarningsBanner = ({
 const SubjectFieldRow = ({
   activeLocale,
   className = "",
-  isDefaultLocale = true,
-  isMultilingual = false,
+  localeSwitcher,
   mergeTags,
   onChangeSubject,
   subject,
 }: {
   readonly activeLocale?: RecipientLocale | undefined;
   readonly className?: string;
-  readonly isDefaultLocale?: boolean | undefined;
-  readonly isMultilingual?: boolean | undefined;
+  readonly localeSwitcher?: React.ReactNode;
   readonly mergeTags: readonly MergeTagOption[];
   readonly onChangeSubject: (value: string) => void;
   readonly subject: string;
@@ -1259,18 +1249,15 @@ const SubjectFieldRow = ({
 
   return (
     <div
-      className={`flex min-w-0 flex-1 items-center gap-2.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-1.5 ${className}`.trim()}
+      className={`flex min-w-0 flex-1 flex-wrap items-center gap-2.5 max-sm:gap-2 ${className}`.trim()}
     >
       <label
-        className="shrink-0 text-sm font-medium text-kumo-subtle max-sm:text-xs"
+        className="shrink-0 text-sm font-medium text-kumo-subtle max-sm:order-1 max-sm:text-xs"
         htmlFor="template-subject"
       >
         Subject
       </label>
-      {isMultilingual && activeLocale !== undefined ? (
-        <LocaleCodeChips isDefault={isDefaultLocale} locale={activeLocale} />
-      ) : null}
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:order-3 max-sm:basis-full">
         <Input
           aria-label="Default subject (optional)"
           className="h-9 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
@@ -1291,6 +1278,11 @@ const SubjectFieldRow = ({
           triggerClassName="h-9 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
         />
       </div>
+      {localeSwitcher === undefined ? null : (
+        <div className="max-w-[70%] min-w-0 shrink-0 max-sm:order-2 max-sm:ml-auto sm:max-w-none">
+          {localeSwitcher}
+        </div>
+      )}
     </div>
   );
 };
@@ -1331,14 +1323,10 @@ type CodeWorkspaceRightTab = "preview" | "variables";
 const CodeWorkspaceBanners = ({
   hasMjmlCompileError,
   mjmlError,
-  mjmlWarnings,
-  showMjmlWarnings,
   uploadError,
 }: {
   readonly hasMjmlCompileError: boolean;
   readonly mjmlError: string | null;
-  readonly mjmlWarnings: readonly string[];
-  readonly showMjmlWarnings: boolean;
   readonly uploadError: string | null;
 }) => (
   <>
@@ -1350,7 +1338,6 @@ const CodeWorkspaceBanners = ({
         variant="error"
       />
     ) : null}
-    {showMjmlWarnings ? <MjmlWarningsBanner warnings={mjmlWarnings} /> : null}
     {uploadError === null ? null : (
       <Banner
         description={uploadError}
@@ -1580,8 +1567,7 @@ const CodeTemplatePane = ({
   contentBytes,
   format,
   htmlSource,
-  isDefaultLocale,
-  isMultilingual,
+  localeSwitcher,
   markdownSource,
   mergeTags,
   mjmlError,
@@ -1607,8 +1593,7 @@ const CodeTemplatePane = ({
   readonly contentBytes: number;
   readonly format: "html" | "markdown" | "mjml";
   readonly htmlSource: string;
-  readonly isDefaultLocale: boolean;
-  readonly isMultilingual: boolean;
+  readonly localeSwitcher?: React.ReactNode;
   readonly markdownSource: string;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mjmlError: string | null;
@@ -1969,13 +1954,15 @@ const CodeTemplatePane = ({
     />
   );
 
+  const showMjmlWarnings =
+    format === "mjml" && mjmlError === null && mjmlWarnings.length > 0;
+
   const writePane = (
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="flex items-center border-b border-kumo-hairline px-6 py-2.5 max-sm:px-4 max-sm:py-3">
         <SubjectFieldRow
           activeLocale={activeLocale}
-          isDefaultLocale={isDefaultLocale}
-          isMultilingual={isMultilingual}
+          localeSwitcher={localeSwitcher}
           mergeTags={mergeTags}
           onChangeSubject={onChangeSubject}
           subject={subject}
@@ -1985,10 +1972,6 @@ const CodeTemplatePane = ({
         <CodeWorkspaceBanners
           hasMjmlCompileError={hasMjmlCompileError}
           mjmlError={mjmlError}
-          mjmlWarnings={mjmlWarnings}
-          showMjmlWarnings={
-            format === "mjml" && mjmlError === null && mjmlWarnings.length > 0
-          }
           uploadError={uploadError}
         />
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
@@ -2052,7 +2035,9 @@ const CodeTemplatePane = ({
         <div className="flex flex-1 flex-col">
           <textarea
             className={`min-h-[260px] w-full flex-1 resize-none border border-kumo-line bg-kumo-base p-3.5 pb-6 font-mono text-sm leading-6 text-kumo-default focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] dark:bg-kumo-recessed pointer-coarse:text-lg ${
-              isClipAlert ? "rounded-lg" : "rounded-t-lg border-b-0"
+              isClipAlert && !showMjmlWarnings
+                ? "rounded-lg"
+                : "rounded-t-lg border-b-0"
             }`}
             dir={
               format === "markdown" && isRtlLocale(activeLocale)
@@ -2068,6 +2053,12 @@ const CodeTemplatePane = ({
             spellCheck={false}
             value={activeSource}
           />
+          {showMjmlWarnings ? (
+            <MjmlWarningsFooter
+              isBottom={isClipAlert}
+              warnings={mjmlWarnings}
+            />
+          ) : null}
           {clipMeter}
         </div>
         {hasMjmlCompileError ? null : <AppleLintNotice html={rawPreviewHtml} />}
@@ -3333,7 +3324,7 @@ const StudioErrorBanner = ({
 }) => {
   if (lockedError !== null) {
     return (
-      <div className="border-b border-kumo-line px-4 py-3">
+      <div className="border-b border-kumo-line px-6 py-3 max-sm:px-4">
         <NoticeBanner
           actions={
             onRestoreLockedRegions === undefined ? undefined : (
@@ -3362,7 +3353,7 @@ const StudioErrorBanner = ({
   }
 
   return (
-    <div className="border-b border-kumo-line px-4 py-3">
+    <div className="border-b border-kumo-line px-6 py-3 max-sm:px-4">
       <NoticeBanner
         actions={
           showReloadAction ? (
@@ -3495,10 +3486,11 @@ const VisualTemplateWorkspace = ({
   currentUser,
   deleteComment,
   documentValue,
-  isDefaultLocale,
-  isMultilingual,
   editorRef,
   instanceLoading,
+  isDefaultLocale,
+  localeSwitcher,
+  lockedBrandNote,
   media,
   mergeTags,
   mode,
@@ -3534,10 +3526,11 @@ const VisualTemplateWorkspace = ({
     | ((input: DeleteCommentInput) => Promise<void> | void)
     | undefined;
   readonly documentValue: BlocksDocument;
-  readonly isDefaultLocale: boolean;
-  readonly isMultilingual: boolean;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly instanceLoading: boolean;
+  readonly isDefaultLocale: boolean;
+  readonly localeSwitcher?: React.ReactNode;
+  readonly lockedBrandNote?: string | null;
   readonly media: MediaLibraryProvider;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
@@ -3576,29 +3569,36 @@ const VisualTemplateWorkspace = ({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4 max-sm:py-3">
-        <SubjectFieldRow
-          activeLocale={activeLocale}
-          className="sm:max-w-xl"
-          isDefaultLocale={isDefaultLocale}
-          isMultilingual={isMultilingual}
-          mergeTags={mergeTags}
-          onChangeSubject={onChangeSubject}
-          subject={subject}
-        />
-        <Button
-          aria-expanded={variablesOpen}
-          aria-haspopup="dialog"
-          className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-          onClick={() => onVariablesOpenChange(!variablesOpen)}
-          ref={variablesButtonRef}
-          type="button"
-          variant="secondary"
-        >
-          {requiredVariables.length > 0
-            ? `Variables (${requiredVariables.length})`
-            : "Variables"}
-        </Button>
+      <div className="flex flex-col gap-2 border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4 max-sm:py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SubjectFieldRow
+            activeLocale={activeLocale}
+            className="sm:max-w-2xl"
+            localeSwitcher={localeSwitcher}
+            mergeTags={mergeTags}
+            onChangeSubject={onChangeSubject}
+            subject={subject}
+          />
+          <Button
+            aria-expanded={variablesOpen}
+            aria-haspopup="dialog"
+            className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+            onClick={() => onVariablesOpenChange(!variablesOpen)}
+            ref={variablesButtonRef}
+            type="button"
+            variant="secondary"
+          >
+            {requiredVariables.length > 0
+              ? `Variables (${requiredVariables.length})`
+              : "Variables"}
+          </Button>
+        </div>
+        {lockedBrandNote === null || lockedBrandNote === undefined ? null : (
+          <p className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle">
+            <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{lockedBrandNote}</span>
+          </p>
+        )}
       </div>
       <VisualTemplatePane
         availableLocales={availableLocales}
@@ -3882,6 +3882,26 @@ const resolveActiveMjmlCompilerInputs = (
   };
 };
 
+const computeLockedBrandNote = ({
+  format,
+  lockedRegionCount,
+  role,
+}: {
+  readonly format: TemplateFormat;
+  readonly lockedRegionCount: number;
+  readonly role: Organization["role"];
+}) => {
+  if (
+    format !== "visual" ||
+    lockedRegionCount === 0 ||
+    hasRole(role, "admin")
+  ) {
+    return null;
+  }
+
+  return `${lockedRegionCount} Brand Kit ${lockedRegionCount === 1 ? "region is" : "regions are"} locked by an admin. You can edit unlocked sections.`;
+};
+
 const TemplateStudio = ({
   initial,
   onDirtyChange,
@@ -4024,8 +4044,10 @@ const TemplateStudio = ({
   const [commentsOpenedFromMenu, setCommentsOpenedFromMenu] = useState(false);
   const [shareOpenedFromMenu, setShareOpenedFromMenu] = useState(false);
   const [languagesOpen, setLanguagesOpen] = useState(false);
+  const [languagesOpenedFromMenu, setLanguagesOpenedFromMenu] = useState(false);
   const commentsButtonRef = useRef<HTMLButtonElement>(null);
   const shareButtonRef = useRef<HTMLButtonElement>(null);
+  const languageSwitcherRef = useRef<HTMLButtonElement>(null);
 
   const proofingTarget = useMemo(
     () =>
@@ -4122,39 +4144,6 @@ const TemplateStudio = ({
   useEffect(() => {
     onDirtyChange?.(initialDoc.ok && synced.isDirty);
   }, [initialDoc.ok, onDirtyChange, synced.isDirty]);
-
-  const localeBarRef = useRef<HTMLDivElement | null>(null);
-  const pendingLocaleBarFocusRef = useRef(false);
-
-  useEffect(() => {
-    if (!pendingLocaleBarFocusRef.current || !localeView.isDefaultLocale) {
-      return;
-    }
-
-    pendingLocaleBarFocusRef.current = false;
-
-    const container = localeBarRef.current;
-
-    if (container === null) {
-      return;
-    }
-
-    const activeTab = container.querySelector<HTMLElement>(
-      '[role="tab"][aria-selected="true"]'
-    );
-
-    const phoneSelect =
-      container.querySelector<HTMLElement>('[role="combobox"]');
-
-    const preferred = isBelowSm ? phoneSelect : activeTab;
-    const fallback = isBelowSm ? activeTab : phoneSelect;
-
-    if (isReachableFocusTarget(preferred)) {
-      preferred.focus();
-    } else if (isReachableFocusTarget(fallback)) {
-      fallback.focus();
-    }
-  }, [isBelowSm, localeView.isDefaultLocale]);
 
   const budget = useTemplateBudgetBytes({
     brandKit: organization.brandKit,
@@ -4541,15 +4530,28 @@ const TemplateStudio = ({
     clearErrors();
   };
 
-  const handleRemoveLocaleFromBar = (locale: RecipientLocale) => {
-    pendingLocaleBarFocusRef.current = true;
-    handleRemoveLocale(locale);
-  };
+  const lockedBrandNote = computeLockedBrandNote({
+    format,
+    lockedRegionCount,
+    role: organization.role,
+  });
 
-  const handleSetDefaultLocaleFromBar = (nextDefault: RecipientLocale) => {
-    pendingLocaleBarFocusRef.current = true;
-    handleSetDefaultLocale(nextDefault);
-  };
+  const localeSwitcher = (
+    <LocaleSwitcher
+      activeLocale={effectiveActiveLocale}
+      defaultLocale={defaultLocale}
+      entries={localeView.tabEntries}
+      onAddLocale={handleAddLocale}
+      onOpenSheet={() => {
+        setLanguagesOpenedFromMenu(false);
+        setLanguagesOpen(true);
+      }}
+      onRemoveLocale={handleRemoveLocale}
+      onSelectLocale={setActiveLocale}
+      onSetDefaultLocale={handleSetDefaultLocale}
+      triggerRef={languageSwitcherRef}
+    />
+  );
 
   const handleApplyImageToLocale = (
     targetLocale: RecipientLocale,
@@ -4613,7 +4615,10 @@ const TemplateStudio = ({
           setCommentsOpenedFromMenu(true);
           setCommentsOpen(true);
         }}
-        onOpenLanguages={() => setLanguagesOpen(true)}
+        onOpenLanguages={() => {
+          setLanguagesOpenedFromMenu(true);
+          setLanguagesOpen(true);
+        }}
         onOpenPublish={handleOpenPublish}
         onOpenShare={() => {
           setShareOpenedFromMenu(false);
@@ -4638,7 +4643,7 @@ const TemplateStudio = ({
       />
 
       <InvalidatedApprovalBanner
-        className="border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4"
+        className="border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4 max-sm:py-3"
         onOpenShare={() => {
           setShareOpenedFromMenu(false);
           shareDialog.setOpen(true);
@@ -4663,24 +4668,6 @@ const TemplateStudio = ({
 
       <TemplateFallbackBanner where={fallbackWarningWhere} />
 
-      <div className="shrink-0" ref={localeBarRef}>
-        <LocaleMultilingualBar
-          activeLocale={effectiveActiveLocale}
-          defaultLocale={defaultLocale}
-          entries={localeView.tabEntries}
-          onAddLocale={handleAddLocale}
-          onSelectLocale={setActiveLocale}
-        />
-      </div>
-
-      {localeView.isDefaultLocale ? null : (
-        <TemplateLocaleActionBar
-          activeLocale={effectiveActiveLocale}
-          onRemoveLocale={handleRemoveLocaleFromBar}
-          onSetDefaultLocale={handleSetDefaultLocaleFromBar}
-        />
-      )}
-
       <StudioErrorBanner
         error={activeError}
         lockedError={activeLockedError}
@@ -4704,10 +4691,11 @@ const TemplateStudio = ({
           currentUser={editorComments.currentUser}
           deleteComment={editorComments.deleteComment}
           documentValue={documentValue}
-          isDefaultLocale={localeView.isDefaultLocale}
-          isMultilingual={localeView.isMultilingual}
           editorRef={editorRef}
           instanceLoading={instanceLoading}
+          isDefaultLocale={localeView.isDefaultLocale}
+          localeSwitcher={localeSwitcher}
+          lockedBrandNote={lockedBrandNote}
           media={media}
           mergeTags={mergeTags}
           mode={mode}
@@ -4782,8 +4770,7 @@ const TemplateStudio = ({
           contentBytes={budget.contentBytes}
           format={format}
           htmlSource={localeView.effectiveHtml}
-          isDefaultLocale={localeView.isDefaultLocale}
-          isMultilingual={localeView.isMultilingual}
+          localeSwitcher={localeSwitcher}
           markdownSource={localeView.effectiveMarkdown}
           mergeTags={mergeTags}
           mjmlError={mjml.error}
@@ -4916,14 +4903,25 @@ const TemplateStudio = ({
         />
       )}
       <TemplateLanguagesSheet
+        activeLocale={effectiveActiveLocale}
         defaultLocale={defaultLocale}
+        entries={localeView.tabEntries}
         localeVariants={localeVariants}
         onAddLocale={handleAddLocale}
-        onOpenChange={setLanguagesOpen}
+        onOpenChange={(nextOpen) => {
+          setLanguagesOpen(nextOpen);
+
+          if (!nextOpen) {
+            setLanguagesOpenedFromMenu(false);
+          }
+        }}
         onRemoveLocale={handleRemoveLocale}
+        onSelectLocale={setActiveLocale}
         onSetDefaultLocale={handleSetDefaultLocale}
         open={languagesOpen}
-        triggerRef={versionsButtonRef}
+        triggerRef={
+          languagesOpenedFromMenu ? versionsButtonRef : languageSwitcherRef
+        }
       />
       <TemplateProofingOverlays
         canManageProofing={canManageProofing}
