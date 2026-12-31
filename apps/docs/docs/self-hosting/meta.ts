@@ -2,7 +2,7 @@ import { defineMeta } from "blume";
 
 export default defineMeta({
   icon: "server",
-  order: 10,
+  order: 45,
   pages: [
     "index",
     "docker",

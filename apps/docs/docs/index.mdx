@@ -1,6 +1,6 @@
 ---
 title: Documentation
-description: Self-host Mailquilt on Docker or Coolify, connect SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP, and use the API.
+description: Connect Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP, configure Sending Domains, migrate your audience, use the API, or self-host on Docker.
 sidebar:
   label: Introduction
   icon: book-open
@@ -9,7 +9,7 @@ sidebar:
 
 **Mailquilt** is an open-source, flat-price email platform for SaaS teams, newsletters, and agencies that puts campaigns, visual automations, and transactional email in one workspace. Run it on EU-hosted Mailquilt Cloud or self-host the AGPL-3.0 core on Docker and PostgreSQL 18, sending through your own Provider (**Amazon SES**, **Lettermint**, **Mailgun**, **Postmark**, **SendGrid**, or **SMTP**) with zero per-subscriber fees.
 
-Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [Deliverability](/deliverability) · [Migrating](/migrating) · [Product Guides](/guides) · [Integrations](/integrations) · [API](/api-reference) · [Compare](https://mailquilt.com/compare) · [Legal & Privacy](/legal).
+Browse by section: [Providers](/providers) · [Deliverability](/deliverability) · [Migrating](/migrating) · [Product Guides](/guides) · [Integrations](/integrations) · [API](/api-reference) · [Compare](https://mailquilt.com/compare) · [Self-Hosting](/self-hosting) · [Legal & Privacy](/legal).
 
 ## Where to start
 
@@ -17,39 +17,6 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
   <Card title="Quickstart" href="/quickstart" icon="rocket">
     Go from a fresh install or hosted Organization to sending your first real
     Campaign.
-  </Card>
-  <Card title="Self-Host with Docker" href="/self-hosting/docker" icon="server">
-    Deploy Mailquilt and PostgreSQL with `compose.yaml`, HTTPS, and verified
-    GHCR images.
-  </Card>
-  <Card title="Deploy on Coolify" href="/self-hosting/coolify" icon="layers">
-    One-stack deployment using `compose.coolify.yaml` with automatic secrets and
-    Traefik HTTPS.
-  </Card>
-  <Card
-    title="Configuration Reference"
-    href="/self-hosting/configuration"
-    icon="sliders-horizontal"
-  >
-    Every environment variable for networking, PostgreSQL, Valkey, System
-    Mailer, local disk or S3 storage, OAuth, self-hosted ALTCHA, Turnstile, and
-    OpenTelemetry.
-  </Card>
-  <Card
-    title="Operations & Troubleshooting"
-    href="/self-hosting/operations-and-troubleshooting"
-    icon="wrench"
-  >
-    Backups and restores, upgrades, `ENCRYPTION_KEYS` rotation, Prometheus
-    metrics, proxy hardening, and common fixes.
-  </Card>
-  <Card
-    title="Scaling & Multi-Replica"
-    href="/self-hosting/scaling"
-    icon="network"
-  >
-    Split `api` and `worker` roles with PgBouncer, Valkey, Cloudflare R2 edge
-    caching, and WAL-G PITR backups.
   </Card>
   <Card title="Connect a Provider" href="/providers" icon="plug">
     Wire native Amazon SES, EU-sovereign Lettermint, Mailgun, Postmark, or
@@ -81,18 +48,18 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
     bounce and complaint Suppressions.
   </Card>
   <Card title="Migrate Your Audience" href="/migrating" icon="upload">
-    Switch from Mailchimp, Klaviyo, Beehiiv, Brevo, Dittofeed, AWS Pinpoint,
-    Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, and
-    Suppressions.
+    Switch from Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, listmonk, Sendy,
+    MailerLite, Resend, Loops, and other email platforms while preserving
+    Subscriptions, Tags, and Suppressions.
   </Card>
   <Card
     title="Compare Mailquilt"
     href="https://mailquilt.com/compare"
     icon="scale"
   >
-    Honest side-by-side comparisons against Plunk, listmonk, Sendy, Notifuse,
-    useSend, Mautic, Mailchimp, Klaviyo, Kit, Beehiiv, Resend, Brevo, Loops, and
-    MailerLite.
+    Side-by-side comparisons against 16 email tools: Plunk, listmonk, Sendy,
+    Notifuse, useSend, Mautic, Mailchimp, Klaviyo, Kit, Beehiiv, Resend, Brevo,
+    Loops, MailerLite, Mailcoach, and Keila.
   </Card>
   <Card
     title="Contacts, Lists & Signup Forms"
@@ -179,6 +146,46 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
   >
     Browse all 290 OpenAPI 3.1 operations with request/response schemas and
     cURL, JavaScript, and Python samples.
+  </Card>
+</CardGroup>
+
+## Self-hosting
+
+Deploy Mailquilt's AGPL-3.0 core on Docker and PostgreSQL 18, or browse the [Self-Hosting overview](/self-hosting) for Dokploy, Openship, Cloudron, Railway, and PikaPods.
+
+<CardGroup cols={2}>
+  <Card title="Self-Host with Docker" href="/self-hosting/docker" icon="server">
+    Deploy Mailquilt and PostgreSQL with `compose.yaml`, HTTPS, and verified
+    GHCR images.
+  </Card>
+  <Card title="Deploy on Coolify" href="/self-hosting/coolify" icon="layers">
+    One-stack deployment using `compose.coolify.yaml` with automatic secrets and
+    Traefik HTTPS.
+  </Card>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Every environment variable for networking, PostgreSQL, Valkey, System
+    Mailer, local disk or S3 storage, OAuth, self-hosted ALTCHA, Turnstile, and
+    OpenTelemetry.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Backups and restores, upgrades, `ENCRYPTION_KEYS` rotation, Prometheus
+    metrics, proxy hardening, and common fixes.
+  </Card>
+  <Card
+    title="Scaling & Multi-Replica"
+    href="/self-hosting/scaling"
+    icon="network"
+  >
+    Split `api` and `worker` roles with PgBouncer, Valkey, Cloudflare R2 edge
+    caching, and WAL-G PITR backups.
   </Card>
 </CardGroup>
 
