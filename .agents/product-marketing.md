@@ -12,7 +12,7 @@ Shared source of truth for marketing copy, landing pages, blog posts, comparison
 - **Surface rule (Cloud-first):**
   - On marketing pages (`/`, `/pricing`, `/agencies`, product pages, free utilities) and hosted sign-in/sign-up (`MAILQUILT_HOSTED=true`), lead with product craft, deliverability safety, and flat pricing. Never put self-host or GitHub exit links in the homepage hero, above the pricing cards, or in hosted auth footers.
   - On GitHub, `/self-host`, `/docs/self-hosting/*`, PaaS templates, and EU directories, highlight AGPL-3.0, Docker + PostgreSQL simplicity, and the public `ee/` governance pledge.
-  - Cross-link the MIT-licensed `@mailquilt/editor` playground (`editor.mailquilt.com`) and free utilities back to Mailquilt Cloud cleanly.
+  - Cross-link the MIT-licensed `@mailquilt/editor` playground (`editor.mailquilt.com/playground`) and free utilities back to Mailquilt Cloud cleanly.
 
 ## Audiences and language
 
