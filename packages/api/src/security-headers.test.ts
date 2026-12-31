@@ -110,6 +110,27 @@ const TestRoutes = Layer.mergeAll(
     "/images/org_1/img_1",
     HttpServerResponse.empty({ status: 304 })
   ),
+  HttpRouter.add(
+    "GET",
+    "/archive/acme",
+    HttpServerResponse.text("<html></html>", {
+      contentType: "text/html; charset=utf-8",
+    })
+  ),
+  HttpRouter.add(
+    "GET",
+    "/favicon.svg",
+    HttpServerResponse.text("<svg/>", {
+      contentType: "image/svg+xml; charset=utf-8",
+    })
+  ),
+  HttpRouter.add(
+    "GET",
+    "/robots.txt",
+    HttpServerResponse.text("User-agent: *\nAllow: /archive/\nDisallow: /\n", {
+      contentType: "text/plain; charset=utf-8",
+    })
+  ),
   HttpRouter.add("GET", "/api/defect", Effect.die("unexpected boom")),
   SecurityHeadersMiddleware
 ).pipe(Layer.provide(HttpServer.layerServices));
@@ -156,7 +177,36 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
           response.headers.get("strict-transport-security"),
           HSTS_HEADER
         );
+        assert.strictEqual(response.headers.get("x-robots-tag"), "noindex");
         assertBaseHeaders(response, DASHBOARD_CSP);
+      })
+  );
+
+  it.effect(
+    "keeps public archive pages and robots.txt free of X-Robots-Tag: noindex",
+    () =>
+      withRouter(async (handler) => {
+        const archive = await handler(
+          new Request("https://pages.example.com/archive/acme")
+        );
+
+        assert.strictEqual(archive.status, 200);
+        assert.isNull(archive.headers.get("x-robots-tag"));
+
+        const robots = await handler(
+          new Request("https://pages.example.com/robots.txt")
+        );
+
+        assert.strictEqual(robots.status, 200);
+        assert.isNull(robots.headers.get("x-robots-tag"));
+        assertBaseHeaders(robots, API_CSP);
+
+        const favicon = await handler(
+          new Request("https://pages.example.com/favicon.svg")
+        );
+
+        assert.strictEqual(favicon.status, 200);
+        assert.isNull(favicon.headers.get("x-robots-tag"));
       })
   );
 

@@ -52,6 +52,7 @@ const ARCHIVE_SANDBOX_BODY_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "SAMEORIGIN",
+  "X-Robots-Tag": "noindex",
 } as const;
 
 const ARCHIVE_RSS_HEADERS = {
@@ -149,9 +150,20 @@ const archiveIssuePath = (orgSlug: string, issueSlug: string) =>
 const archiveIssueBodyPath = (orgSlug: string, issueSlug: string) =>
   `${archiveIssuePath(orgSlug, issueSlug)}/body`;
 
+const normalizeOrigin = (rawOrigin: string) => {
+  let origin = rawOrigin;
+
+  while (origin.endsWith("/")) {
+    origin = origin.slice(0, -1);
+  }
+
+  return origin;
+};
+
 const showArchiveIndex = Effect.gen(function* handleArchiveIndex() {
   const orgSlug = yield* orgSlugParam;
   const footer = yield* publicPageFooter;
+  const publicPagesUrl = yield* PublicPagesUrl;
 
   return yield* enforceArchiveRateLimit.pipe(
     Effect.andThen(getPublicArchiveIndex(orgSlug)),
@@ -159,6 +171,8 @@ const showArchiveIndex = Effect.gen(function* handleArchiveIndex() {
       Option.match({
         onNone: () => archiveNotFoundResponse(),
         onSome: (data) => {
+          const origin = normalizeOrigin(publicPagesUrl.origin);
+
           const renderedIssues = data.issues.map((issue) => {
             const rendered = renderArchivedCampaignContent({
               html: issue.html,
@@ -183,6 +197,7 @@ const showArchiveIndex = Effect.gen(function* handleArchiveIndex() {
           return Effect.succeed(
             HttpServerResponse.text(
               archiveIndexPage({
+                canonicalUrl: `${origin}${archivePath(data.organization.slug)}`,
                 footer,
                 issues: renderedIssues,
                 organization: data.organization,
@@ -237,11 +252,7 @@ const serveArchiveRss = Effect.gen(function* handleArchiveRss() {
             })
           ),
         onSome: (data) => {
-          let { origin } = publicPagesUrl;
-
-          while (origin.endsWith("/")) {
-            origin = origin.slice(0, -1);
-          }
+          const origin = normalizeOrigin(publicPagesUrl.origin);
 
           const archiveUrl = `${origin}${archivePath(data.organization.slug)}`;
           const feedUrl = `${origin}${archiveRssPath(data.organization.slug)}`;
@@ -319,6 +330,7 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
   const orgSlug = yield* orgSlugParam;
   const issueSlug = yield* issueSlugParam;
   const footer = yield* publicPageFooter;
+  const publicPagesUrl = yield* PublicPagesUrl;
 
   if (issueSlug === "rss.xml") {
     return yield* serveArchiveRss;
@@ -330,6 +342,8 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
       Option.match({
         onNone: () => archiveNotFoundResponse(),
         onSome: (data) => {
+          const origin = normalizeOrigin(publicPagesUrl.origin);
+
           const rendered = renderArchivedCampaignContent({
             html: data.issue.html,
             preheader: data.issue.preheader,
@@ -348,6 +362,12 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
                   data.organization.slug,
                   data.issue.slug
                 ),
+                canonicalUrl: `${origin}${archiveIssuePath(
+                  data.organization.slug,
+                  data.issue.slug
+                )}`,
+                description:
+                  rendered.excerpt.length > 0 ? rendered.excerpt : undefined,
                 footer,
                 indexHref: archivePath(data.organization.slug),
                 organization: data.organization,

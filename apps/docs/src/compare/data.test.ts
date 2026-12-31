@@ -11,6 +11,8 @@ import { COMPARE_CATEGORIES, COMPARE_TOOLS, getCompareTool } from "./data.ts";
 const BANNED_COPY_RE =
   /·|—|\bBYO\b|\bPhase \d\b|\bDAG\b|\bMonotonic\b|\bdecember\b/u;
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/u;
+
 describe("compare data integrity", () => {
   it("defines all 14 unique comparisons across the 3 categories", () => {
     const slugs = COMPARE_TOOLS.map((tool) => tool.slug);
@@ -29,6 +31,20 @@ describe("compare data integrity", () => {
 
       if (!parseHttpsUrl(tool.sourceUrl)) {
         issues.push(`${tool.slug}: invalid sourceUrl`);
+      }
+
+      if (!ISO_DATE_RE.test(tool.checkedDate)) {
+        issues.push(`${tool.slug}: invalid checkedDate (${tool.checkedDate})`);
+      }
+
+      if (tool.title.length > 60) {
+        issues.push(
+          `${tool.slug}: title exceeds 60 chars (${tool.title.length})`
+        );
+      }
+
+      if (tool.title.includes("|")) {
+        issues.push(`${tool.slug}: title uses pipe separator`);
       }
 
       if (tool.ogTitle.length > 50) {

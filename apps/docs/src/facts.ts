@@ -7,7 +7,6 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
-export const SITE_LAST_MODIFIED = "2026-12-30";
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 

@@ -27,6 +27,7 @@ interface Props {
     readonly url: string;
   }[];
   customJsonLd?: MarketingJsonLdGraph;
+  dateModified?: string;
   description: string;
   headerVariant?: "blue" | "light";
   idPrefix: string;
@@ -44,6 +45,7 @@ const {
   articleMeta,
   collectionItems,
   customJsonLd,
+  dateModified,
   description,
   headerVariant = "light",
   idPrefix,
@@ -87,6 +89,7 @@ const jsonLd =
   buildMarketingJsonLd(
     {
       collectionItems,
+      dateModified,
       description,
       includeSoftwareApplication: includeSoftwareSchema,
       ogImageUrl,

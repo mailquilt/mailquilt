@@ -12,6 +12,7 @@ import {
   buildBlogPostingJsonLd,
   buildCompareJsonLd,
   buildMarketingJsonLd,
+  toIsoUtcTimestamp,
 } from "./schema.ts";
 
 describe("external URL parsing", () => {
@@ -292,8 +293,13 @@ describe("marketing JSON-LD schema graph", () => {
       (node) => node["@type"] === "Organization"
     );
 
+    const webPage = schema["@graph"].find(
+      (node) => node["@type"] === "WebPage"
+    );
+
     expect(website).toMatchObject({ url: "https://mailquilt.com" });
     expect(organization).toMatchObject({ url: "https://mailquilt.com" });
+    expect(webPage?.dateModified).toBeUndefined();
 
     const software = schema["@graph"].find(
       (node) => node["@type"] === "SoftwareApplication"
@@ -363,11 +369,16 @@ describe("marketing JSON-LD schema graph", () => {
     });
 
     const blogIndexSchema = buildMarketingJsonLd({
+      dateModified: "2026-12-30",
       description: "Deliverability, engineering and email craft.",
       ogImageUrl: "https://mailquilt.com/og/blog.png",
       route: "/blog",
       title: "Mailquilt blog",
     });
+
+    const blogCollection = blogIndexSchema["@graph"].find(
+      (node) => node["@type"] === "CollectionPage"
+    );
 
     expect(
       blogIndexSchema["@graph"].map((node) => node["@type"])
@@ -377,6 +388,7 @@ describe("marketing JSON-LD schema graph", () => {
       "CollectionPage",
       "BreadcrumbList",
     ]);
+    expect(blogCollection?.dateModified).toBe("2026-12-30T00:00:00Z");
   });
 
   it("emits BlogPosting with Person author and 3-level BreadcrumbList for blog articles", () => {
@@ -397,6 +409,11 @@ describe("marketing JSON-LD schema graph", () => {
       "BreadcrumbList",
     ]);
 
+    expect(toIsoUtcTimestamp("2026-12-29")).toBe("2026-12-29T00:00:00Z");
+    expect(toIsoUtcTimestamp("2026-12-29T10:30:00Z")).toBe(
+      "2026-12-29T10:30:00Z"
+    );
+
     const posting = schema["@graph"].find(
       (node) => node["@type"] === "BlogPosting"
     );
@@ -407,16 +424,17 @@ describe("marketing JSON-LD schema graph", () => {
         jobTitle: "Founder of Mailquilt",
         name: "Vishal Lohar",
       },
-      dateModified: "2026-12-29",
-      datePublished: "2026-12-29",
+      dateModified: "2026-12-29T00:00:00Z",
+      datePublished: "2026-12-29T00:00:00Z",
       headline: "Gmail clips at 102 KB",
     });
   });
 
-  it("emits WebPage, about entities and 3-level BreadcrumbList for public compare pages", () => {
+  it("emits WebPage, resolved SoftwareApplication, Thing competitor and 3-level BreadcrumbList for compare pages", () => {
     const schema = buildCompareJsonLd({
       competitorName: "Plunk",
       competitorSourceUrl: "https://useplunk.com/pricing",
+      dateModified: "2026-12-30",
       description: "Mailquilt vs Plunk comparison.",
       ogImageUrl: "https://mailquilt.com/og/compare/plunk.png",
       route: "/compare/plunk",
@@ -425,6 +443,10 @@ describe("marketing JSON-LD schema graph", () => {
 
     const webPage = schema["@graph"].find(
       (node) => node["@type"] === "WebPage"
+    );
+
+    const software = schema["@graph"].find(
+      (node) => node["@type"] === "SoftwareApplication"
     );
 
     const org = schema["@graph"].find(
@@ -438,13 +460,16 @@ describe("marketing JSON-LD schema graph", () => {
     expect({
       about: webPage?.about,
       crumbs: crumbs?.itemListElement,
+      dateModified: webPage?.dateModified,
       orgLogo: org?.logo,
+      softwareHasOffers: Array.isArray(software?.offers),
+      softwareId: software?.["@id"],
       types: schema["@graph"].map((node) => node["@type"]),
     }).toMatchObject({
       about: [
         { "@id": "https://mailquilt.com#software" },
         {
-          "@type": "SoftwareApplication",
+          "@type": "Thing",
           name: "Plunk",
           sameAs: "https://useplunk.com/pricing",
         },
@@ -454,8 +479,17 @@ describe("marketing JSON-LD schema graph", () => {
         { name: "Compare", position: 2 },
         { name: "Plunk", position: 3 },
       ],
+      dateModified: "2026-12-30T00:00:00Z",
       orgLogo: { "@type": "ImageObject" },
-      types: ["WebSite", "Organization", "WebPage", "BreadcrumbList"],
+      softwareHasOffers: true,
+      softwareId: "https://mailquilt.com#software",
+      types: [
+        "WebSite",
+        "Organization",
+        "SoftwareApplication",
+        "WebPage",
+        "BreadcrumbList",
+      ],
     });
   });
 

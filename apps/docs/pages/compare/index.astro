@@ -7,6 +7,14 @@ const sections = COMPARE_CATEGORIES.map((category) => ({
   ...category,
   tools: COMPARE_TOOLS.filter((tool) => tool.category === category.id),
 }));
+
+let latestCompareDate: string | undefined;
+
+for (const tool of COMPARE_TOOLS) {
+  if (!latestCompareDate || tool.checkedDate > latestCompareDate) {
+    latestCompareDate = tool.checkedDate;
+  }
+}
 ---
 
 <MarketingLayout
@@ -15,6 +23,7 @@ const sections = COMPARE_CATEGORIES.map((category) => ({
     name: tool.title,
     url: `/compare/${tool.slug}`,
   }))}
+  dateModified={latestCompareDate}
   description="Dated comparisons of Mailquilt against 14 email tools including Mailchimp, Klaviyo, Kit, Plunk, listmonk, Sendy, Resend, Brevo and Loops."
   headerVariant="light"
   idPrefix="cmp"

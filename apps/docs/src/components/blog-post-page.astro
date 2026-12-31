@@ -16,7 +16,7 @@ import type {
   RawBlogFrontmatter,
 } from "../blog/posts.ts";
 import { SITE_URL } from "../facts.ts";
-import { buildBlogPostingJsonLd } from "../schema.ts";
+import { buildBlogPostingJsonLd, toIsoUtcTimestamp } from "../schema.ts";
 import BlogLink from "./blog-link.astro";
 import MarketingLayout from "./marketing-layout.astro";
 import Postmark from "./postmark.astro";
@@ -72,6 +72,12 @@ if (!post) {
 const related = selectRelatedBlogPosts(allPosts, post.slug, 3);
 const { Content, frontmatter, headings, href } = post;
 const pm = formatPostmarkDate(frontmatter.date);
+
+const updatedPm =
+  frontmatter.updated && frontmatter.updated !== frontmatter.date
+    ? formatPostmarkDate(frontmatter.updated)
+    : null;
+
 const tocHeadings = headings.filter((heading) => heading.depth === 2);
 const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
 const ogImagePath = frontmatter.ogImage ?? "/og/blog.png";
@@ -104,8 +110,10 @@ const blogJsonLd = buildBlogPostingJsonLd(
 <MarketingLayout
   activePage="blog"
   articleMeta={{
-    modifiedTime: frontmatter.updated,
-    publishedTime: frontmatter.date,
+    modifiedTime: frontmatter.updated
+      ? toIsoUtcTimestamp(frontmatter.updated)
+      : undefined,
+    publishedTime: toIsoUtcTimestamp(frontmatter.date),
   }}
   customJsonLd={blogJsonLd}
   description={frontmatter.description}
@@ -114,13 +122,22 @@ const blogJsonLd = buildBlogPostingJsonLd(
   ogImage={ogImagePath}
   ogType="article"
   route={href}
-  title={`${frontmatter.title} | Mailquilt`}
+  title={`${frontmatter.title} - Mailquilt`}
 >
   <div class="wrap">
     <header class="letter-head">
       <div>
         <span class="kicker">
-          {frontmatter.category}, {frontmatter.readMinutes} min read
+          {frontmatter.category}, <time datetime={frontmatter.date}>{pm.human}</time>
+          {updatedPm && frontmatter.updated && (
+            <>
+              {" (updated "}
+              <time datetime={frontmatter.updated}>{updatedPm.human}</time>
+              {")"}
+            </>
+          )}
+          {", "}
+          {frontmatter.readMinutes} min read
         </span>
         <h1 class="d1">{frontmatter.title}</h1>
         <p class="lede">{frontmatter.description}</p>

@@ -263,6 +263,7 @@ const PUBLIC_PAGES_ONLY_PREFIXES = [
 const SHARED_PUBLIC_STATIC_PATHS = new Set([
   "/public-pages.css",
   "/favicon.svg",
+  "/robots.txt",
   EMAIL_LOGO_PATH,
 ]);
 

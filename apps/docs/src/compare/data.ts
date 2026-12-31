@@ -68,6 +68,7 @@ interface CompareStampSpec {
 
 export interface CompareTool {
   readonly category: CompareCategoryId;
+  readonly checkedDate: string;
   readonly checkedLabel: string;
   readonly chooseMailquilt: readonly CompareBullet[];
   readonly chooseOther: readonly CompareBullet[];
@@ -91,6 +92,7 @@ export interface CompareTool {
   readonly title: string;
 }
 
+const CHECKED_ISO_DATE = "2026-12-30";
 const CHECKED_DATE = "Checked December 2026";
 const CHECKED_INLINE = "checked December 2026";
 
@@ -115,6 +117,7 @@ export const COMPARE_CATEGORIES: readonly CompareCategory[] = [
 export const COMPARE_TOOLS: readonly CompareTool[] = [
   {
     category: "open-source",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Plunk prices ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -292,10 +295,11 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       sub: "Per email, €0 base",
       value: "€0.001",
     },
-    title: "Mailquilt vs Plunk: pricing, providers and when to choose each",
+    title: "Mailquilt vs Plunk: pricing, providers and tradeoffs",
   },
   {
     category: "open-source",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `listmonk details ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -452,6 +456,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Sendy pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -591,6 +596,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Notifuse pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -721,10 +727,11 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       sub: "30-day active contacts",
       value: "$16+",
     },
-    title: "Mailquilt vs Notifuse: license, active contacts and workspaces",
+    title: "Mailquilt vs Notifuse: license, contacts and workspaces",
   },
   {
     category: "open-source",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `useSend pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -882,6 +889,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Mautic details ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1015,6 +1023,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "marketing",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Mailchimp pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1164,6 +1173,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "marketing",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Klaviyo pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1298,11 +1308,11 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       sub: "10k active profiles",
       value: "$150+",
     },
-    title:
-      "Mailquilt vs Klaviyo: pricing, commerce roadmap and when to choose each",
+    title: "Mailquilt vs Klaviyo: pricing, commerce and tradeoffs",
   },
   {
     category: "marketing",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Kit prices ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1460,6 +1470,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "marketing",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Beehiiv pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1606,6 +1617,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Resend pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1757,6 +1769,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Brevo pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1906,6 +1919,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `Loops pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -2053,6 +2067,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
+    checkedDate: CHECKED_ISO_DATE,
     checkedLabel: `MailerLite pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -2194,7 +2209,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       sub: "Comfort from 5k subs",
       value: "$49+",
     },
-    title: "Mailquilt vs MailerLite: pricing, transactional API and workspaces",
+    title: "Mailquilt vs MailerLite: pricing, API and workspaces",
   },
 ];
 

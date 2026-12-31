@@ -25,17 +25,23 @@ const formatArchiveDate = (date: Date, locale: RecipientLocale) =>
 
 const archiveDocument = ({
   body,
+  canonicalUrl,
   description,
   footer,
   locale = DEFAULT_RECIPIENT_LOCALE,
+  ogType,
+  publishedTime,
   robots = "index, follow",
   rssHref,
   title,
 }: {
   readonly body: ReactNode;
+  readonly canonicalUrl?: string | undefined;
   readonly description?: string | undefined;
   readonly footer: PublicPageFooter;
   readonly locale?: RecipientLocale | undefined;
+  readonly ogType?: "article" | "website" | undefined;
+  readonly publishedTime?: string | undefined;
   readonly robots?: string | undefined;
   readonly rssHref?: string | undefined;
   readonly title: string;
@@ -50,10 +56,39 @@ const archiveDocument = ({
     renderToStaticMarkup(h("title", null, title)),
   ];
 
+  if (canonicalUrl !== undefined && canonicalUrl.length > 0) {
+    headParts.push(`<link rel="canonical" href="${escapeHtml(canonicalUrl)}">`);
+  }
+
   if (description !== undefined && description.length > 0) {
     headParts.push(
       `<meta name="description" content="${escapeHtml(description)}">`
     );
+  }
+
+  if (ogType !== undefined) {
+    headParts.push(
+      `<meta property="og:type" content="${escapeHtml(ogType)}">`,
+      `<meta property="og:title" content="${escapeHtml(title)}">`
+    );
+
+    if (canonicalUrl !== undefined && canonicalUrl.length > 0) {
+      headParts.push(
+        `<meta property="og:url" content="${escapeHtml(canonicalUrl)}">`
+      );
+    }
+
+    if (description !== undefined && description.length > 0) {
+      headParts.push(
+        `<meta property="og:description" content="${escapeHtml(description)}">`
+      );
+    }
+
+    if (publishedTime !== undefined && publishedTime.length > 0) {
+      headParts.push(
+        `<meta property="article:published_time" content="${escapeHtml(publishedTime)}">`
+      );
+    }
   }
 
   if (rssHref !== undefined) {
@@ -98,12 +133,14 @@ export interface RenderedArchiveIssueSummary {
 
 /** Server-rendered HTML for `GET /archive/:orgSlug`. */
 export const archiveIndexPage = ({
+  canonicalUrl,
   footer,
   issues,
   organization,
   rssHref,
   subscribeHref,
 }: {
+  readonly canonicalUrl?: string | undefined;
   readonly footer: PublicPageFooter;
   readonly issues: readonly RenderedArchiveIssueSummary[];
   readonly organization: PublicArchiveOrganization;
@@ -182,9 +219,11 @@ export const archiveIndexPage = ({
             )
           )
     ),
+    canonicalUrl,
     description: organization.description ?? undefined,
     footer,
     locale: organization.recipientLocale,
+    ogType: "website",
     rssHref,
     title: archiveTitle,
   });
@@ -193,6 +232,8 @@ export const archiveIndexPage = ({
 /** Server-rendered HTML reader shell for `GET /archive/:orgSlug/:issueSlug`. */
 export const archiveIssuePage = ({
   bodyFrameHref,
+  canonicalUrl,
+  description,
   footer,
   indexHref,
   organization,
@@ -202,6 +243,8 @@ export const archiveIssuePage = ({
   subscribeHref,
 }: {
   readonly bodyFrameHref: string;
+  readonly canonicalUrl?: string | undefined;
+  readonly description?: string | undefined;
   readonly footer: PublicPageFooter;
   readonly indexHref: string;
   readonly organization: PublicArchiveOrganization;
@@ -269,10 +312,14 @@ export const archiveIssuePage = ({
         })
       )
     ),
+    canonicalUrl,
+    description,
     footer,
     locale: organization.recipientLocale,
+    ogType: "article",
+    publishedTime: publishedAt.toISOString(),
     rssHref,
-    title: `${subject} | ${archiveTitle}`,
+    title: `${subject} - ${archiveTitle}`,
   });
 };
 
