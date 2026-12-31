@@ -3,17 +3,24 @@ import {
   Campaign,
   CampaignHtml,
   CampaignIdSchema,
+  CampaignUpdateDraft,
   ContactIdSchema,
   DEFAULT_BRAND_KIT,
   ListIdSchema,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   RECIPIENT_EMAIL_FOOTER_COPY,
+  SendingDomain,
+  SendingDomainIdSchema,
   SmtpConnection,
   UserIdSchema,
 } from "@repo/domain";
-import type { Organization, RecipientLocale } from "@repo/domain";
-import { DateTime, Effect, Layer, Option, Ref } from "effect";
+import type {
+  CampaignDraft,
+  Organization,
+  RecipientLocale,
+} from "@repo/domain";
+import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { Dns } from "effect/net";
 
 import { CurrentUser } from "../account/current-user.ts";
@@ -49,6 +56,7 @@ import { Queue } from "../queue/queue.ts";
 import { Scheduler } from "../queue/scheduler.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
+import { txtRecord } from "../sending-domains/scripted-dns.ts";
 import { SendingDomains } from "../sending-domains/sending-domains.ts";
 import { createTemplate, Templates } from "../templates/templates.ts";
 import { TransactionalMessages } from "../transactional/transactional-messages.ts";
@@ -59,6 +67,7 @@ import {
   handleQueueMessage,
   preflightCampaign,
   previewCampaign,
+  sendCampaignTest,
 } from "./campaigns.ts";
 import type { CampaignBatch } from "./campaigns.ts";
 
@@ -73,7 +82,47 @@ const CONN_ID = ProviderConnectionIdSchema.make(
 const CNT_EN = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn001");
 const CNT_DE = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn002");
 const CNT_AR = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn003");
+const DOMAIN_ID = SendingDomainIdSchema.make("sdm_01h455vb4pex5vsknk084sn02q");
 const NOW = DateTime.makeUnsafe("2026-12-30T10:00:00Z");
+
+const READY_DKIM_KEY =
+  "v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC7vbqajKo4";
+
+const readyDnsFor = (domain: string) =>
+  Layer.succeed(
+    Dns.Dns,
+    Dns.make({
+      lookup: () => Effect.die("Unexpected DNS lookup in test"),
+      resolve: (hostname, recordType) => {
+        if (recordType === "TXT" && hostname === `s1._domainkey.${domain}`) {
+          return Effect.succeed([txtRecord(READY_DKIM_KEY)]);
+        }
+
+        if (recordType === "TXT" && hostname === `_dmarc.${domain}`) {
+          return Effect.succeed([txtRecord("v=DMARC1; p=reject")]);
+        }
+
+        return Effect.succeed([]);
+      },
+    })
+  );
+
+const makeDraftCampaign = (prepared: typeof CampaignDraft.Type) =>
+  new Campaign({
+    ...MULTILINGUAL_CAMPAIGN,
+    defaultLocale: prepared.defaultLocale ?? "en",
+    html: CampaignHtml.make(prepared.html ?? "<p>Body</p>"),
+    localeVariants: (prepared.localeVariants ?? []).map((variant) => ({
+      html: CampaignHtml.make(variant.html ?? "<p>Variant</p>"),
+      locale: variant.locale,
+      markdown: variant.markdown ?? null,
+      preheader: variant.preheader ?? null,
+      subject: variant.subject,
+    })),
+    preheader: prepared.preheader ?? null,
+    status: "draft",
+    subject: prepared.subject,
+  });
 
 const TEST_ORG: Organization = {
   brandKit: null,
@@ -528,6 +577,286 @@ describe("multilingual campaigns", () => {
         );
 
         assert.strictEqual(failure._tag, "InvalidTemplateContent");
+      })
+  );
+
+  it.effect(
+    "inherits organization recipientLocale for single-locale createCampaign when defaultLocale is omitted",
+    () =>
+      Effect.gen(function* testSingleLocaleCreateInheritsOrgLocale() {
+        const germanOrg: Organization = {
+          ...TEST_ORG,
+          recipientLocale: "de",
+        };
+
+        const capturedDraft = yield* Ref.make<
+          typeof CampaignDraft.Type | undefined
+        >(undefined);
+
+        const layer = Layer.mergeAll(
+          baseLayers,
+          Layer.mock(Organizations, {
+            current: Effect.succeed(germanOrg),
+          }),
+          Layer.mock(Campaigns, {
+            create: (prepared) =>
+              Ref.set(capturedDraft, prepared).pipe(
+                Effect.as(makeDraftCampaign(prepared))
+              ),
+          })
+        );
+
+        const created = yield* createCampaign({
+          html: CampaignHtml.make("<p>Hallo Welt</p>"),
+          providerConnectionId: null,
+          subject: "Herbst-Update",
+        }).pipe(Effect.provide(layer));
+
+        const savedDraft = yield* Ref.get(capturedDraft);
+
+        assert.strictEqual(savedDraft?.defaultLocale, "de");
+        assert.strictEqual(created.defaultLocale, "de");
+      })
+  );
+
+  it.effect(
+    "preserves explicit defaultLocale en across preview, preflight, and test send inside a non-English organization",
+    () =>
+      Effect.gen(function* testExplicitEnglishPreservedInGermanOrg() {
+        const germanOrg: Organization = {
+          ...TEST_ORG,
+          recipientLocale: "de",
+        };
+
+        const storedCampaign = yield* Ref.make<Campaign | undefined>(undefined);
+
+        const domain = new SendingDomain({
+          check: null,
+          createdAt: NOW,
+          dkimSelectors: ["s1"],
+          domain: "fernhill.example",
+          id: DOMAIN_ID,
+          returnPath: null,
+        });
+
+        const sentEmails = yield* Ref.make<OutgoingEmail[]>([]);
+
+        const layer = Layer.mergeAll(
+          baseLayers,
+          readyDnsFor("fernhill.example"),
+          Layer.mock(Organizations, {
+            current: Effect.succeed(germanOrg),
+            isSuspended: Effect.succeed(false),
+          }),
+          Layer.mock(RateLimiter, {
+            consume: () =>
+              Effect.succeed({
+                allowed: true as const,
+                limit: 20,
+                remaining: 19,
+                resetSeconds: 60,
+              }),
+          }),
+          Layer.mock(SendingDomains, {
+            find: (host) =>
+              Effect.succeed(
+                host === "fernhill.example"
+                  ? Option.some(domain)
+                  : Option.none()
+              ),
+            saveCheck: (_id, check) =>
+              Effect.succeed(new SendingDomain({ ...domain, check })),
+          }),
+          Layer.mock(Campaigns, {
+            create: (prepared) => {
+              const created = makeDraftCampaign(prepared);
+
+              return Ref.set(storedCampaign, created).pipe(Effect.as(created));
+            },
+            get: () =>
+              Ref.get(storedCampaign).pipe(
+                Effect.flatMap((campaign) =>
+                  campaign === undefined
+                    ? Effect.die("Campaign not created")
+                    : Effect.succeed(campaign)
+                )
+              ),
+          }),
+          Layer.mock(ProviderConnections, {
+            withCredentials: () =>
+              Effect.succeed({
+                connection: new SmtpConnection({
+                  bounceMailbox: null,
+                  createdAt: NOW,
+                  defaultForCampaigns: true,
+                  defaultForTransactional: false,
+                  emailsPerMinute: null,
+                  from: {
+                    email: "hello@fernhill.example",
+                    name: "Fernhill Coffee",
+                  },
+                  id: CONN_ID,
+                  name: "SMTP",
+                  provider: "smtp",
+                  signsIn: false,
+                  smtp: {
+                    host: "smtp.example.com",
+                    port: 587,
+                    security: "starttls",
+                  },
+                  webhookConfigured: false,
+                }),
+                credentials: Option.none(),
+                provider: "smtp" as const,
+              }),
+          }),
+          Layer.mock(SmtpProvider, {
+            send: (_conn, email) =>
+              Ref.update(sentEmails, (items) => [...items, email]).pipe(
+                Effect.as({ messageId: `msg_${email.to}` })
+              ),
+          })
+        );
+
+        const created = yield* createCampaign({
+          defaultLocale: "en",
+          html: CampaignHtml.make(
+            "<html><body><p>Autumn harvest</p></body></html>"
+          ),
+          providerConnectionId: CONN_ID,
+          subject: "Autumn harvest",
+        }).pipe(Effect.provide(layer));
+
+        assert.strictEqual(created.defaultLocale, "en");
+
+        const preview = yield* previewCampaign(CMP_ID, {}).pipe(
+          Effect.provide(layer)
+        );
+
+        assert.include(
+          preview.html,
+          RECIPIENT_EMAIL_FOOTER_COPY.en.unsubscribeLink
+        );
+        assert.notInclude(
+          preview.html,
+          RECIPIENT_EMAIL_FOOTER_COPY.de.unsubscribeLink
+        );
+
+        const defaultPreflight = yield* preflightCampaign(CMP_ID, {}).pipe(
+          Effect.provide(layer)
+        );
+
+        const enPreflight = yield* preflightCampaign(CMP_ID, {
+          locale: "en",
+        }).pipe(Effect.provide(layer));
+
+        const dePreflight = yield* preflightCampaign(CMP_ID, {
+          locale: "de",
+        }).pipe(Effect.provide(layer));
+
+        assert.strictEqual(
+          defaultPreflight.size.estimatedDeliveredBytes,
+          enPreflight.size.estimatedDeliveredBytes
+        );
+        assert.notStrictEqual(
+          defaultPreflight.size.estimatedDeliveredBytes,
+          dePreflight.size.estimatedDeliveredBytes
+        );
+
+        yield* sendCampaignTest(CMP_ID, {
+          to: "tester@example.com",
+        }).pipe(Effect.provide(layer));
+
+        const delivered = yield* Ref.get(sentEmails);
+
+        assert.strictEqual(delivered.length, 1);
+        assert.include(
+          delivered[0]?.html ?? "",
+          RECIPIENT_EMAIL_FOOTER_COPY.en.unsubscribeLink
+        );
+        assert.notInclude(
+          delivered[0]?.html ?? "",
+          RECIPIENT_EMAIL_FOOTER_COPY.de.unsubscribeLink
+        );
+      })
+  );
+
+  it.effect(
+    "keeps defaultLocale en when localeVariants are provided without defaultLocale in a non-English org and rejects invalid variant keys",
+    () =>
+      Effect.gen(function* testMultilingualDefaultLocaleRoundTrip() {
+        const germanOrg: Organization = {
+          ...TEST_ORG,
+          recipientLocale: "de",
+        };
+
+        const capturedDraft = yield* Ref.make<
+          typeof CampaignDraft.Type | undefined
+        >(undefined);
+
+        const layer = Layer.mergeAll(
+          baseLayers,
+          Layer.mock(Organizations, {
+            current: Effect.succeed(germanOrg),
+          }),
+          Layer.mock(Campaigns, {
+            create: (prepared) =>
+              Ref.set(capturedDraft, prepared).pipe(
+                Effect.as(makeDraftCampaign(prepared))
+              ),
+          })
+        );
+
+        const created = yield* createCampaign({
+          html: CampaignHtml.make("<p>Autumn harvest</p>"),
+          localeVariants: [
+            {
+              html: CampaignHtml.make("<p>Herbst-Ernte</p>"),
+              locale: "de",
+              subject: "Herbst-Ernte",
+            },
+          ],
+          providerConnectionId: null,
+          subject: "Autumn harvest",
+        }).pipe(Effect.provide(layer));
+
+        const savedDraft = yield* Ref.get(capturedDraft);
+
+        assert.strictEqual(savedDraft?.defaultLocale, "en");
+        assert.strictEqual(created.defaultLocale, "en");
+
+        const decodedUpdate = Schema.decodeUnknownSync(CampaignUpdateDraft)({
+          defaultLocale: created.defaultLocale,
+          html: created.html,
+          localeVariants: created.localeVariants.map((variant) => ({
+            html: variant.html,
+            locale: variant.locale,
+            subject: variant.subject,
+          })),
+          providerConnectionId: created.providerConnectionId,
+          subject: created.subject,
+        });
+
+        assert.strictEqual(decodedUpdate.defaultLocale, "en");
+        assert.strictEqual(decodedUpdate.localeVariants?.[0]?.locale, "de");
+
+        const invalidFailure = yield* Effect.flip(
+          createCampaign({
+            defaultLocale: "de",
+            html: CampaignHtml.make("<p>Herbst-Ernte</p>"),
+            localeVariants: [
+              {
+                html: CampaignHtml.make("<p>Duplikat</p>"),
+                locale: "de",
+                subject: "Duplikat",
+              },
+            ],
+            providerConnectionId: null,
+            subject: "Herbst-Ernte",
+          }).pipe(Effect.provide(layer))
+        );
+
+        assert.strictEqual(invalidFailure._tag, "InvalidTemplateContent");
       })
   );
 });

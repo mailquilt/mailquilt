@@ -693,7 +693,7 @@ describe("Transactional Messages review regressions", () => {
 
         assert.deepStrictEqual(
           events.map((item) => item.event),
-          ["transactional.sent", "transactional.bounced"]
+          ["transactional.sent", "transactional.bounced", "email.bounced"]
         );
       })
   );

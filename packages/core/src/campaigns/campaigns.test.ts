@@ -1536,6 +1536,7 @@ describe("campaign sending and resume reliability", () => {
               commonBatchLayers,
               Layer.succeed(DeploymentMode, { hosted: true }),
               Layer.mock(BillingAccounts, {
+                checkSendVolume: () => Effect.void,
                 isCurrentOrganizationReadOnly: Effect.succeed(false),
                 planStatusForOrganization: () => Effect.succeed(Option.none()),
                 recordAcceptedSends: () =>
@@ -1620,6 +1621,7 @@ describe("campaign sending and resume reliability", () => {
               commonBatchLayers,
               Layer.succeed(DeploymentMode, { hosted: true }),
               Layer.mock(BillingAccounts, {
+                checkSendVolume: () => Effect.void,
                 isCurrentOrganizationReadOnly: Effect.succeed(false),
                 planStatusForOrganization: () => Effect.succeed(Option.none()),
                 recordAcceptedSends: (count) =>

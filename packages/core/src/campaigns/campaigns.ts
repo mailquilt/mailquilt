@@ -62,12 +62,14 @@ import {
   EmailPreflightReport,
   estimateDeliveredEmailSize,
   findUnresolvedSegmentReference,
+  hasValidLocaleVariantKeys,
   InvalidSegmentDefinition,
   InvalidTemplateContent,
   LocalePreflightBreakdownEntry,
   LocalePreflightReadinessEntry,
   LockedRegionModificationNotAllowed,
   MAX_CAMPAIGN_HTML_BYTES,
+  MAX_LOCALE_VARIANTS,
   MAX_TEMPLATE_CONTENT_BYTES,
   normalizePreheaderText,
   normalizeUtmConfig,
@@ -111,6 +113,7 @@ import {
   isOrganizationBillingReadOnly,
   recordHostedAcceptedSends,
   requireCampaignVolumeAvailable,
+  requireSoftBufferVolumeAvailable,
 } from "../billing/billing.ts";
 import { processContactImport } from "../contacts/contact-imports.ts";
 import { Contacts } from "../contacts/contacts.ts";
@@ -136,7 +139,10 @@ import {
   whenTelemetryEnabled,
 } from "../observability/telemetry-port.ts";
 import type { TelemetryProvider } from "../observability/telemetry-port.ts";
-import { canBypassContentLocks } from "../organizations/current-membership.ts";
+import {
+  canBypassContentLocks,
+  CurrentMembership,
+} from "../organizations/current-membership.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import {
   Organizations,
@@ -145,6 +151,7 @@ import {
 import {
   deliverOutboundWebhook,
   enqueueOutboundWebhookEvent,
+  OutboundWebhooks,
 } from "../outbound-webhooks/outbound-webhooks.ts";
 import { notifyCampaignDraftEdited } from "../proofing/proofing-port.ts";
 import type { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
@@ -978,6 +985,42 @@ const loadOptionalCampaignBrandKit = Effect.gen(
   }
 );
 
+const loadOptionalOrganizationRecipientLocale = Effect.gen(
+  function* readOptionalOrganizationRecipientLocale() {
+    const organizations = yield* Effect.serviceOption(Organizations);
+    const currentOrg = yield* Effect.serviceOption(CurrentOrganization);
+    const membership = yield* Effect.serviceOption(CurrentMembership);
+
+    if (
+      Option.isNone(organizations) ||
+      Option.isNone(currentOrg) ||
+      Option.isNone(membership)
+    ) {
+      return DEFAULT_RECIPIENT_LOCALE;
+    }
+
+    const currentEffect = yield* Effect.try(
+      () => organizations.value.current
+    ).pipe(Effect.option);
+
+    if (Option.isNone(currentEffect) || currentEffect.value === undefined) {
+      return DEFAULT_RECIPIENT_LOCALE;
+    }
+
+    const org = yield* currentEffect.value.pipe(
+      Effect.provideService(CurrentOrganization, currentOrg.value),
+      Effect.provideService(CurrentMembership, membership.value),
+      Effect.option,
+      Effect.catchDefect(() => Effect.succeed(Option.none()))
+    );
+
+    return Option.match(org, {
+      onNone: () => DEFAULT_RECIPIENT_LOCALE,
+      onSome: (value) => value.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE,
+    });
+  }
+);
+
 const decodeCampaignDocument = Schema.decodeUnknownOption(TemplateDocument);
 
 const ensureCampaignHtmlWithinLimit = (html: string) =>
@@ -1270,13 +1313,20 @@ const prepareAbTestDraft = <R>(
 
 const prepareLocaleVariantsDraft = (
   draft: typeof CampaignDraft.Type,
-  format: "visual" | "html" | "markdown"
+  format: "visual" | "html" | "markdown",
+  defaultLocale: RecipientLocale
 ) =>
   Effect.gen(function* normalizeLocaleVariants() {
     const rawVariants = draft.localeVariants;
 
     if (rawVariants === undefined || rawVariants.length === 0) {
       return;
+    }
+
+    if (!hasValidLocaleVariantKeys(defaultLocale, rawVariants)) {
+      return yield* new InvalidTemplateContent({
+        detail: `Include at most ${MAX_LOCALE_VARIANTS} unique non-default locale variants.`,
+      });
     }
 
     let brand: CampaignBrandKitState | undefined;
@@ -1330,11 +1380,13 @@ const prepareLocaleVariantsDraft = (
 
 const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
   Effect.gen(function* normalizeCampaignDraft() {
+    const hasLocaleVariants =
+      draft.localeVariants !== undefined && draft.localeVariants.length > 0;
+
     if (
       draft.abTest !== undefined &&
       draft.abTest !== null &&
-      draft.localeVariants !== undefined &&
-      draft.localeVariants.length > 0
+      hasLocaleVariants
     ) {
       return yield* new CampaignAbLocaleConflict();
     }
@@ -1345,7 +1397,12 @@ const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
     );
 
     const utmConfig = normalizeUtmConfig(draft.utmConfig);
-    const defaultLocale = draft.defaultLocale ?? DEFAULT_RECIPIENT_LOCALE;
+
+    const defaultLocale =
+      draft.defaultLocale ??
+      (hasLocaleVariants
+        ? DEFAULT_RECIPIENT_LOCALE
+        : yield* loadOptionalOrganizationRecipientLocale);
 
     if (abPrepared.topContent !== null) {
       const result: typeof CampaignDraft.Type = {
@@ -1371,7 +1428,8 @@ const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
 
     const preparedLocaleVariants = yield* prepareLocaleVariantsDraft(
       draft,
-      format
+      format,
+      defaultLocale
     );
 
     let syncedDraft: typeof CampaignDraft.Type = {
@@ -1466,6 +1524,20 @@ export const createCampaign = (draft: typeof CampaignDraft.Type) =>
     templateFormat: "none",
   });
 
+const campaignLockedBaselineDocument = (
+  existing: Campaign,
+  storedVariants: readonly NonNullable<Campaign["abTest"]>["variants"][number][]
+) => {
+  if (countLockedRegions(existing.document) > 0) {
+    return existing.document;
+  }
+
+  return (
+    storedVariants.find((variant) => countLockedRegions(variant.document) > 0)
+      ?.document ?? null
+  );
+};
+
 const storedDocumentForVariant = (
   existing: Campaign,
   storedVariants: readonly NonNullable<
@@ -1476,6 +1548,23 @@ const storedDocumentForVariant = (
   const storedVariant = storedVariants.find(
     (candidate) => candidate.id === variantId
   );
+
+  if (
+    storedVariant?.document !== undefined &&
+    storedVariant.document !== null &&
+    countLockedRegions(storedVariant.document) > 0
+  ) {
+    return storedVariant.document;
+  }
+
+  const fallbackLocked = campaignLockedBaselineDocument(
+    existing,
+    storedVariants
+  );
+
+  if (fallbackLocked !== null) {
+    return fallbackLocked;
+  }
 
   return (
     storedVariant?.document ?? (variantId === "A" ? existing.document : null)
@@ -1505,19 +1594,32 @@ const validateCampaignLockedRegions = (
     const incomingVariants =
       prepared.abTest?.axis === "content" ? prepared.abTest.variants : [];
 
-    const variantIds = new Set<AbVariantId>([
-      ...storedVariants.map((variant) => variant.id),
-      ...incomingVariants.map((variant) => variant.id),
-    ]);
-
-    for (const variantId of variantIds) {
-      const incomingVariant = incomingVariants.find(
-        (candidate) => candidate.id === variantId
+    if (incomingVariants.length === 0) {
+      const variantABaseline = storedDocumentForVariant(
+        existing,
+        storedVariants,
+        "A"
       );
 
+      const singleCheck = validateLockedRegions(
+        variantABaseline,
+        prepared.document ?? null
+      );
+
+      if (!singleCheck.ok) {
+        return yield* new LockedRegionModificationNotAllowed({
+          detail: singleCheck.detail,
+          lockedRows: [...singleCheck.lockedRows],
+        });
+      }
+
+      return;
+    }
+
+    for (const incomingVariant of incomingVariants) {
       const variantCheck = validateLockedRegions(
-        storedDocumentForVariant(existing, storedVariants, variantId),
-        incomingVariant?.document ?? null
+        storedDocumentForVariant(existing, storedVariants, incomingVariant.id),
+        incomingVariant.document ?? null
       );
 
       if (!variantCheck.ok) {
@@ -1618,7 +1720,9 @@ const renderLockedCampaignVisualHtml = (
     }
 
     if (
-      countLockedRegions(existing.document) > 0 &&
+      countLockedRegions(
+        campaignLockedBaselineDocument(existing, storedVariants)
+      ) > 0 &&
       prepared.format === "visual" &&
       prepared.document !== undefined &&
       prepared.document !== null
@@ -1858,7 +1962,6 @@ const resolveCampaignVariantContent = (
   >,
   variantId: AbVariantId | undefined,
   locale: RecipientLocale | undefined,
-  orgLocale: RecipientLocale,
   contactLocale?: RecipientLocale | null
 ) => {
   if (variantId !== undefined && campaign.abTest !== null) {
@@ -1869,8 +1972,7 @@ const resolveCampaignVariantContent = (
     if (found !== undefined) {
       return {
         html: found.html ?? campaign.html,
-        locale:
-          campaign.defaultLocale === "en" ? orgLocale : campaign.defaultLocale,
+        locale: campaign.defaultLocale,
         preheader: found.preheader,
         subject: found.subject,
       };
@@ -1900,10 +2002,8 @@ const resolveCampaignVariantContent = (
       campaign.defaultLocale,
       availableLocales
     ).locale;
-  } else if (hasVariants || campaign.defaultLocale !== "en") {
-    resolvedLocale = campaign.defaultLocale;
   } else {
-    resolvedLocale = orgLocale;
+    resolvedLocale = campaign.defaultLocale;
   }
 
   const matchedLocaleVariant = campaign.localeVariants.find(
@@ -1980,7 +2080,6 @@ export const previewCampaign = (
       campaign,
       request.variantId,
       request.locale,
-      organization.recipientLocale,
       context.contactLocale
     );
 
@@ -2097,8 +2196,7 @@ export const preflightCampaign = (
     const variantBase = resolveCampaignVariantContent(
       campaign,
       request.variantId,
-      request.locale,
-      organization.recipientLocale
+      request.locale
     );
 
     const html = yield* resolvePreviewHtml(
@@ -2258,7 +2356,6 @@ export const sendCampaignTest = (
       campaign,
       request.variantId,
       request.locale,
-      organization.recipientLocale,
       context.contactLocale
     );
 
@@ -2611,26 +2708,9 @@ export const resumeCampaign = (id: CampaignId) =>
       Effect.catchTag("CampaignSenderRequired", (error) => Effect.die(error))
     );
 
+    yield* requireCampaignVolumeAvailable;
+
     const now = yield* DateTime.now;
-
-    const releasingDeferredAbHoldout =
-      campaign.abTest !== null &&
-      campaign.abState !== null &&
-      campaign.abState.winnerVariantId === null &&
-      campaign.abState.evaluationAt !== null &&
-      DateTime.toEpochMillis(campaign.abState.evaluationAt) <=
-        DateTime.toEpochMillis(now);
-
-    const releasingWarmupDaySlice =
-      campaign.warmupRamp !== null &&
-      campaign.warmupDay !== null &&
-      campaign.warmupNextSliceAt !== null &&
-      DateTime.toEpochMillis(campaign.warmupNextSliceAt) <=
-        DateTime.toEpochMillis(now);
-
-    if (releasingDeferredAbHoldout || releasingWarmupDaySlice) {
-      yield* requireCampaignVolumeAvailable;
-    }
 
     const lane = yield* resolveCampaignDispatchLane(organization.id);
     const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
@@ -3386,14 +3466,95 @@ const compileBatchLocaleTemplates = (
     return compiled;
   });
 
-const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
-  Effect.gen(function* sendBatch() {
+const isOrganizationHardQuotaReached = requireSoftBufferVolumeAvailable.pipe(
+  Effect.as(false),
+  Effect.catchTag("PlanVolumeLimitReached", (failure) =>
+    Effect.succeed(
+      failure.scope === "organization" &&
+        failure.limit !== null &&
+        failure.limit === failure.allowance
+    )
+  )
+);
+
+const CAMPAIGN_BOUNCE_WEBHOOK_EVENTS = ["email.bounced"] as const;
+
+const emitCampaignSyncBounceWebhooks = (
+  campaignId: CampaignId,
+  outcomes: readonly RecipientOutcome[],
+  recipientEmailByContactId: ReadonlyMap<ContactId, string | null>
+) =>
+  Effect.gen(function* emitSyncBounceWebhooks() {
+    const syncBounces: {
+      readonly contactId: ContactId;
+      readonly kind: SyncBounceKind;
+    }[] = [];
+
+    for (const outcome of outcomes) {
+      if ("failed" in outcome && outcome.syncBounce !== undefined) {
+        syncBounces.push({
+          contactId: outcome.contactId,
+          kind: outcome.syncBounce,
+        });
+      }
+    }
+
+    if (syncBounces.length === 0) {
+      return;
+    }
+
+    const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
+
+    if (Option.isNone(webhooksOpt)) {
+      return;
+    }
+
+    if (webhooksOpt.value.activeSubscribedEvents !== undefined) {
+      const activeEvents = yield* webhooksOpt.value.activeSubscribedEvents(
+        CAMPAIGN_BOUNCE_WEBHOOK_EVENTS
+      );
+
+      if (!activeEvents.has("email.bounced")) {
+        return;
+      }
+    }
+
+    for (const bounce of syncBounces) {
+      yield* enqueueOutboundWebhookEvent("email.bounced", {
+        campaignId,
+        contactId: bounce.contactId,
+        kind: bounce.kind,
+        recipient: recipientEmailByContactId.get(bounce.contactId) ?? null,
+        source: "campaign",
+      });
+    }
+  }).pipe(
+    catchNonInterruptCause((cause) =>
+      Effect.logWarning(
+        "Failed to enqueue outbound webhooks for campaign synchronous bounces",
+        {
+          campaignId,
+          cause: scrubLogText(Cause.pretty(cause)),
+        }
+      )
+    )
+  );
+
+const shouldPauseBatchForOrgState = Effect.gen(
+  function* checkBatchOrgPauseState() {
     const organizations = yield* Organizations;
 
-    if (
+    return (
       (yield* organizations.isSuspended) ||
-      (yield* isOrganizationBillingReadOnly)
-    ) {
+      (yield* isOrganizationBillingReadOnly) ||
+      (yield* isOrganizationHardQuotaReached)
+    );
+  }
+);
+
+const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
+  Effect.gen(function* sendBatch() {
+    if (yield* shouldPauseBatchForOrgState) {
       const campaigns = yield* Campaigns;
 
       yield* campaigns.pause(message.campaignId).pipe(
@@ -3834,6 +3995,13 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           );
         });
 
+    const recipientEmailByContactId = new Map<ContactId, string | null>(
+      batch.recipients.map((recipient) => [
+        recipient.contactId,
+        recipient.email,
+      ])
+    );
+
     const persistChunkOutcomes = (
       outcomes: readonly RecipientOutcome[],
       putBackIds: readonly ContactId[]
@@ -3847,6 +4015,12 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         if (outcomes.length > 0) {
           const { autoPaused, recordedSent } =
             yield* campaigns.recordOutcomesBatch(message.campaignId, outcomes);
+
+          yield* emitCampaignSyncBounceWebhooks(
+            message.campaignId,
+            outcomes,
+            recipientEmailByContactId
+          );
 
           if (recordedSent > 0) {
             yield* recordHostedAcceptedSends(recordedSent).pipe(
@@ -3862,6 +4036,16 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
                 )
               )
             );
+
+            if (yield* isOrganizationHardQuotaReached) {
+              yield* Ref.set(stopped, true);
+              yield* campaigns.pause(message.campaignId).pipe(
+                Effect.catchTags({
+                  CampaignNotFound: () => Effect.void,
+                  CampaignNotSending: () => Effect.void,
+                })
+              );
+            }
           }
 
           if (Option.isSome(autoPaused)) {
@@ -4080,25 +4264,27 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
         const flushPending = (force: boolean) =>
           flushLock.withPermits(1)(
-            Effect.gen(function* flushBufferedResults() {
-              const putBacksToFlush =
-                pendingPutBacks.length > 0 ? pendingPutBacks.splice(0) : [];
+            Effect.uninterruptible(
+              Effect.gen(function* flushBufferedResults() {
+                const putBacksToFlush =
+                  pendingPutBacks.length > 0 ? pendingPutBacks.splice(0) : [];
 
-              const outcomesToFlush =
-                pendingOutcomes.length > 0 &&
-                (force || pendingOutcomes.length >= chunkSize)
-                  ? pendingOutcomes.splice(0)
-                  : [];
+                const outcomesToFlush =
+                  pendingOutcomes.length > 0 &&
+                  (force || pendingOutcomes.length >= chunkSize)
+                    ? pendingOutcomes.splice(0)
+                    : [];
 
-              if (
-                putBacksToFlush.length === 0 &&
-                outcomesToFlush.length === 0
-              ) {
-                return;
-              }
+                if (
+                  putBacksToFlush.length === 0 &&
+                  outcomesToFlush.length === 0
+                ) {
+                  return;
+                }
 
-              yield* persistChunkOutcomes(outcomesToFlush, putBacksToFlush);
-            })
+                yield* persistChunkOutcomes(outcomesToFlush, putBacksToFlush);
+              })
+            )
           );
 
         const drainReadyToPutBack = () => {
@@ -4223,14 +4409,41 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           }
         });
 
+        const finalizePool = Effect.suspend(() => {
+          drainReadyToPutBack();
+
+          return flushPending(true);
+        });
+
+        const bestEffortFinalizeRemaining = Effect.suspend(() => {
+          drainReadyToPutBack();
+
+          if (pendingPutBacks.length === 0 && pendingOutcomes.length === 0) {
+            return Effect.void;
+          }
+
+          return flushPending(true).pipe(
+            catchNonInterruptCause((cause) =>
+              Effect.logWarning(
+                "Failed to flush buffered campaign outcomes during streaming pool shutdown",
+                {
+                  campaignId: message.campaignId,
+                  cause: scrubLogText(Cause.pretty(cause)),
+                  organizationId: message.organizationId,
+                }
+              )
+            )
+          );
+        });
+
         yield* Effect.forEach(
           Array.from({ length: workerCount }, (_, index) => index),
           () => worker,
           { concurrency: workerCount }
+        ).pipe(
+          Effect.andThen(finalizePool),
+          Effect.ensuring(bestEffortFinalizeRemaining)
         );
-
-        drainReadyToPutBack();
-        yield* flushPending(true);
       });
 
     const deliverRemainingRecipients = (
@@ -4329,6 +4542,7 @@ const prepareCampaignSnapshot = (message: PrepareCampaignSnapshot) =>
     );
 
     const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+    const hardQuotaReached = yield* isOrganizationHardQuotaReached;
 
     const started = yield* campaigns.prepareSnapshotChunk(
       message.campaignId,
@@ -4341,19 +4555,32 @@ const prepareCampaignSnapshot = (message: PrepareCampaignSnapshot) =>
         }),
       ]),
       (batches) =>
-        queue.enqueue(
-          batchMessages(
-            message.organizationId,
-            message.campaignId,
-            batches,
-            lane
-          )
-        ),
+        hardQuotaReached
+          ? Effect.void
+          : queue.enqueue(
+              batchMessages(
+                message.organizationId,
+                message.campaignId,
+                batches,
+                lane
+              )
+            ),
       dispatchWindowSize
     );
 
     if (Option.isSome(started)) {
       const startedCampaign = started.value;
+
+      if (hardQuotaReached || (yield* isOrganizationHardQuotaReached)) {
+        yield* campaigns.pause(message.campaignId).pipe(
+          Effect.catchTags({
+            CampaignNotFound: () => Effect.void,
+            CampaignNotSending: () => Effect.void,
+          })
+        );
+
+        return;
+      }
 
       yield* whenTelemetryEnabled(
         Effect.gen(function* recordPreparedCampaignStarted() {
@@ -4391,9 +4618,18 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
     const organizations = yield* Organizations;
     const campaigns = yield* Campaigns;
 
-    const pauseInsteadOfDispatch =
+    const blockedByOrgState =
       (yield* organizations.isSuspended) ||
       (yield* isOrganizationBillingReadOnly);
+
+    const withinVolumeLimit = blockedByOrgState
+      ? false
+      : yield* requireCampaignVolumeAvailable.pipe(
+          Effect.as(true),
+          Effect.catchTag("PlanVolumeLimitReached", () => Effect.succeed(false))
+        );
+
+    const pauseInsteadOfDispatch = blockedByOrgState || !withinVolumeLimit;
 
     if (pauseInsteadOfDispatch) {
       yield* campaigns.evaluateSample(
