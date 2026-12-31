@@ -18,7 +18,12 @@
     },
     "docs#build": {
       "dependsOn": ["^build"],
-      "env": ["PUBLIC_APP_URL", "PUBLIC_PAGES_URL", "PUBLIC_WAITLIST_URL"],
+      "env": [
+        "INDEXNOW_KEY",
+        "PUBLIC_APP_URL",
+        "PUBLIC_PAGES_URL",
+        "PUBLIC_WAITLIST_URL"
+      ],
       "inputs": ["$TURBO_DEFAULT$", ".env*", "$TURBO_ROOT$/.env*"],
       "outputs": [".output/**", "dist/**"]
     },
@@ -142,6 +147,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/ROADMAP.md",
+        "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/docs/telemetry.md",
         "$TURBO_ROOT$/skills/**",
         "$TURBO_ROOT$/packages/api/src/legal/pages.ts",

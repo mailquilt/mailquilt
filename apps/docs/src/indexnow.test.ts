@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,7 +10,25 @@ import {
   parseIndexNowKey,
 } from "./indexnow.ts";
 
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+
+const TurboDocsBuildConfig = Schema.Struct({
+  tasks: Schema.Struct({
+    "docs#build": Schema.Struct({
+      env: Schema.Array(Schema.String),
+    }),
+  }),
+});
+
 describe("IndexNow helpers", () => {
+  it("declares INDEXNOW_KEY in turbo.json docs#build env so Turbo strict mode forwards it", () => {
+    const turboConfig = Schema.decodeUnknownSync(TurboDocsBuildConfig)(
+      JSON.parse(readFileSync(path.resolve(REPO_ROOT, "turbo.json"), "utf-8"))
+    );
+
+    expect(turboConfig.tasks["docs#build"].env).toContain("INDEXNOW_KEY");
+  });
+
   it("validates 8–128 char alphanumeric/hyphen keys and rejects invalid ones", () => {
     expect(parseIndexNowKey("test-key-1111")).toBe("test-key-1111");
     expect(parseIndexNowKey("  valid-key-0000  ")).toBe("valid-key-0000");
