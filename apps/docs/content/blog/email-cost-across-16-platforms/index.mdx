@@ -15,11 +15,11 @@ envelopeHeading: "16-platform email cost ledger (100k to 5M)"
 ogImage: "/images/blog/og-email-cost-across-16-platforms.png"
 ---
 
-At 50,000 subscribers emailed once a week (200,000 emails a month), public email platform bills span from **$20 to ≈ $720 a month** in USD: Mailquilt Self-Hosted plus Amazon SES à-la-carte runs $20, Mailquilt Cloud Pro plus SES runs $69, Loops runs $249, Mailchimp Standard runs ≈ $450, and Klaviyo runs ≈ $720. At 100,000 subscribers (400,000 emails), that gap widens to **$40 to ≈ $1,380 a month**. Every dollar and euro below comes verbatim from Mailquilt's open-source pricing dataset, checked against public vendor pages on December 30 and 31, 2026.
+At 50,000 subscribers emailed once a week (200,000 emails a month), managed USD Cloud bills span from **$69 to ≈ $720 a month** (10.4×): Mailquilt Cloud Pro plus Amazon SES à-la-carte runs $69 ($20 + your server if you self-host under AGPL-3.0), Loops runs $249, Mailchimp Standard runs ≈ $450, and Klaviyo runs ≈ $720. At 100,000 subscribers (400,000 emails), managed Cloud totals stretch from **$89 to ≈ $1,380 a month** (15.5×, or $40 + your server self-hosted). Every dollar and euro below comes verbatim from Mailquilt's open-source pricing dataset, checked against public vendor pages on December 30 and 31, 2026.
 
 ## Weekly newsletter and SaaS lists (10k to 250k contacts)
 
-Assuming four sends a month per subscriber (weekly newsletters or product digests), volume-priced platforms stay flat while contact-priced tools step up at every list bracket. Currencies are marked as billed (USD `$` or EUR `€`); tools using EUR stay in euros rather than guessing an exchange rate. Rows marked "Above published tier" stop publishing self-serve brackets before that volume.
+Assuming four sends a month per subscriber (weekly newsletters or product digests), volume-priced platforms stay flat while contact-priced tools step up at every list bracket. Currencies are marked as billed (USD `$` or EUR `€`); tools using EUR stay in euros rather than guessing an exchange rate. Rows marked "Above published tier" stop publishing self-serve brackets before that volume, and rows marked "Not modeled above..." extend past our dataset's slider cutoff.
 
 ### Contact-billed and volume-billed Cloud platforms
 
@@ -36,7 +36,7 @@ All 12 platforms with published monthly Cloud pricing brackets or formulas appea
 | [Kit](/compare/kit) (Creator monthly, Dec 30, 2026) | Subscribers (USD) | $139 | $199 | $379 (55k tier) | $679 | Above published tier |
 | [Mailchimp](/compare/mailchimp) (Standard, Dec 30, 2026) | Contacts, Mandrill extra (USD) | ≈ $135 | ≈ $310 | ≈ $450 | ≈ $800 | Above published tier |
 | [Klaviyo](/compare/klaviyo) (Email only, Dec 30, 2026) | Active profiles (USD) | ≈ $150 | ≈ $400 | ≈ $720 | ≈ $1,380 | Above published tier |
-| [Brevo](/compare/brevo) (Standard/Pro, Dec 30, 2026) | Send volume (USD) | ≈ $89 | ≈ $139 | Above published tier (150k max) | Above published tier | Above published tier |
+| [Brevo](/compare/brevo) (Standard/Pro, Dec 30, 2026) | Send volume (USD) | ≈ $89 | ≈ $139 | Not modeled above 150k (Pro starts at $499) | Not modeled above 150k | Not modeled above 150k |
 | [useSend](/compare/usesend) (Cloud, Dec 30, 2026) | Tx or mktg volume (USD) | $16 to $40 | $40 to $100 | $80 to $200 | $160 to $400 | $400 to $1,000 |
 | [Mailcoach](/compare/mailcoach) (Cloud, Dec 31, 2026) | Volume, $9.99 base (USD) | ≈ $86 ($52 own + SES) | ≈ $206 ($118 own + SES) | ≈ $406 ($228 own + SES) | ≈ $806 ($448 own + SES) | ≈ $2,006 ($1,108 own + SES) |
 | [Plunk](/compare/plunk) (Cloud, Dec 30, 2026) | €0.001/email, €0 base (EUR) | ≈ €40 | ≈ €100 | ≈ €200 | ≈ €400 | ≈ €1,000 |
@@ -207,8 +207,8 @@ Four more tools from our 16-platform study don't map cleanly onto weekly SaaS su
       </div>
     </div>
     <div class="exhibit-foot">
-      <span>{"EUR plans excluded from USD axis: Plunk ≈ €200, Keila €256. Brevo stops at 150k."}</span>
-      <span class="exhibit-seal">36× SPREAD</span>
+      <span>{"EUR plans excluded from USD axis: Plunk ≈ €200, Keila €256. Brevo modeled up to 150k (Pro starts at $499)."}</span>
+      <span class="exhibit-seal">10× CLOUD GAP</span>
     </div>
 
   </div>
@@ -231,8 +231,8 @@ Once monthly volume passes 100,000 emails or you manage five isolated client wor
 | 100,000 emails | Starter ($19, up to 100k) | $10 | **$29** | ≈ €100 | ≈ $206 / ≈ $118 | $40 to $100 |
 | 400,000 emails | Pro ($49, up to 1M) | $40 | **$89** | ≈ €400 | ≈ $806 / ≈ $448 | $160 to $400 |
 | 1,000,000 emails | Pro ($49, up to 1M) | $100 | **$149** | ≈ €1,000 | ≈ $2,006 / ≈ $1,108 | $400 to $1,000 |
-| 5,000,000 emails | Agency ($149, 5 orgs / 5M) | $500 | **$649** | Above 1M published tier | Above 1M published tier | Above 1M published tier |
-| 10,000,000 emails | Scale ($249, 3 orgs / 10M) | $1,000 | **$1,249** | Above 1M published tier | Above 1M published tier | Above 1M published tier |
+| 5,000,000 emails | Agency ($149, 5M pool; ties Pro + 4M burst) | $500 | **$649** | Not modeled above 1M | Not modeled above 1M | Not modeled above 1M |
+| 10,000,000 emails | Scale ($249, 3 orgs / 10M) | $1,000 | **$1,249** | Not modeled above 1M | Not modeled above 1M | Not modeled above 1M |
 
 Mailquilt Self-Hosted removes the software line altogether ($0 under AGPL-3.0). At those volumes, AWS SES à-la-carte bills $10, $40, $100, $500, or $1,000 plus your own Docker and PostgreSQL 18 server.
 

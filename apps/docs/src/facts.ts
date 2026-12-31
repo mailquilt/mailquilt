@@ -614,8 +614,8 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "v0.14 Retention: Preference Center Snooze, 1-click tag/list Link Triggers & Lead Magnets",
           "v0.14 Retention: automated sunset cleanup, custom public domains & dashboard i18n",
-          "v1.0 Cloud GA: EU object storage cutover & trial anti-abuse",
-          "v1.0 Cloud GA: marketing/SEO relaunch, product pages & free interactive tools",
+          "v1.0 Cloud GA: EU object storage cutover, trial anti-abuse & IndexNow",
+          "v1.0 Cloud GA: template gallery & final Cloud GA launch prep",
           "1–2 week v1.0.0-rc.1 EU infrastructure soak before broad Cloud GA",
         ],
       },
@@ -737,7 +737,12 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
         name: "Segments and importers",
       },
       { badge: "V0.3", color: "ink", issued: true, name: "Automations" },
-      { badge: "V0.6", color: "ochre", issued: true, name: "Five providers" },
+      {
+        badge: "V0.6",
+        color: "ochre",
+        issued: true,
+        name: "Multi-provider sending",
+      },
       { badge: "V0.9", color: "paper", issued: true, name: "Auto-pause" },
       {
         badge: "V0.10",
@@ -832,13 +837,13 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
         issued: false,
         name: "Custom domains for public pages",
       },
-      { badge: "V1.0", issued: false, name: "Free DNS and clip tools" },
+      { badge: "V1.0", issued: false, name: "Trial anti-abuse and GA soak" },
       { badge: "V1.0", issued: false, name: "Fully EU-hosted stack" },
     ],
     statusLabel: "PLANNED",
     subtitle: "Privacy laws, retention and the Cloud launch",
     summary:
-      "Regional consent defaults, required two-factor, preference snooze, custom public domains, free DNS and clip tools, and the full EU Cloud launch.",
+      "Regional consent defaults, required two-factor, preference snooze, custom public domains, trial anti-abuse, and the full EU Cloud launch.",
     title: "v0.13 to v1.0",
   },
   {

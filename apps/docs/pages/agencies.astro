@@ -143,7 +143,8 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             <span>
               <b>5M shared email pool.</b> Five isolated workspaces included
               with no forced per-client cap (optional per-client quotas
-              available), plus $15 for each additional client.
+              available), plus ${PRICING.agencyExtraOrgMonthly} for each
+              additional client.
             </span>
           </li>
           <li>
@@ -452,6 +453,93 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
               Sending is billed to each client’s provider
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Before you switch</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Who Mailquilt Agency fits.{" "}
+            <span class="mute">And when to skip it.</span>
+          </h2>
+        </div>
+        <p>
+          Isolated client workspaces and flat pooled volume beat separate SaaS
+          accounts fast, but check what ships in v0.12.0 against what is still
+          on the roadmap before moving retainers over.
+        </p>
+      </div>
+      <div class="verdict-split">
+        <div class="vcol vcol-mq">
+          <h3>Choose Mailquilt Agency if</h3>
+          <ul class="ticks">
+            <li>
+              <span>
+                <b>Per-client subscriptions eat your retainer margin.</b> Five
+                isolated workspaces and 5M monthly emails start at $
+                {PRICING.agencyMonthly} a month, then $
+                {PRICING.agencyExtraOrgMonthly} per extra client.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You need strict per-client deliverability isolation.</b> Keep
+                contacts, domains, suppressions, and AWS SES tenants separate so
+                one client’s bounce spike never pauses another.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>Client approvals and reporting waste hours.</b> Share
+                zero-seat proofing links, live signed campaign reports, and
+                cross-client templates with locked brand regions.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>Clients ask to own their account later.</b> Hand over a
+                workspace with self-serve ownership transfer and stay on as an
+                admin or step away cleanly.
+              </span>
+            </li>
+          </ul>
+        </div>
+        <div class="vcol vcol-alt">
+          <h3>Skip Mailquilt Agency for now if</h3>
+          <ul class="ticks">
+            <li>
+              <span>
+                <b>You need custom-domain white-label portals today.</b>{" "}
+                End-to-end white-labeling ships in the v1.4.0 commercial
+                governance suite.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>Your clients depend on native Shopify or WooCommerce cart
+                recovery today.</b> Store plugins and revenue attribution are
+                planned for v1.2.0.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You need built-in visual popups and landing pages today.</b>{" "}
+                Visual forms, popups, and landing pages are planned for v1.1.0.
+              </span>
+            </li>
+            <li>
+              <span>
+                <b>You want zero-DNS managed sending with no provider setup
+                today.</b> Each client connects its own provider today; an
+                optional Mailquilt built-in sender is planned later.
+              </span>
+            </li>
+          </ul>
         </div>
       </div>
     </div>

@@ -234,7 +234,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Plunk: flat tiers, six providers",
     receipt: {
       currencyNote:
-        "Mailquilt bills in USD and Amazon SES is shown in USD. Plunk bills in EUR.",
+        "Mailquilt bills in USD and Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k) is shown in USD. Plunk bills in EUR.",
       defaultIndex: 3,
       intro:
         "Plunk charges €0.001 per email with no monthly base fee. Mailquilt charges a flat monthly tier while you pay Amazon SES directly at $0.10 per 1,000.",
@@ -371,7 +371,8 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
       {
         area: "Segmentation",
-        mailquilt: "Visual live SQL segment builder with 25 filters",
+        mailquilt:
+          "Visual live SQL segments (up to 25 rules across 11 filter types)",
         other: "Raw PostgreSQL expression queries over JSON attributes",
       },
       {
@@ -548,7 +549,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Sendy: Docker stack or $69 PHP",
     receipt: {
       currencyNote:
-        "Both let you pay Amazon SES wholesale ($0.10 per 1,000 emails). Server hosting for self-hosted installs is separate.",
+        "Both let you pay Amazon SES à-la-carte directly ($0.10 per 1,000 emails; SES Essentials is $0.16/1k). Server hosting for self-hosted installs is separate.",
       defaultIndex: 0,
       intro:
         "Sendy charges $69 once per domain on your own PHP server. Mailquilt is $0 self-hosted under AGPL\u20113.0, or a flat monthly fee if you want managed EU hosting.",
@@ -604,7 +605,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
       {
         lead: "You mail a large active list every week on Cloud.",
-        text: "A weekly newsletter to 50,000 subscribers makes all 50,000 active within 30 days. Flat send-volume tiers cost far less than active-contact tiers.",
+        text: "A weekly newsletter to 50,000 subscribers makes all 50,000 active within 30 days. Mailquilt Pro plus Amazon SES à-la-carte stays $69 a month at 200,000 emails regardless of how many subscribers are active.",
       },
       {
         lead: "You want built-in deliverability circuit breakers.",
@@ -735,7 +736,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     chooseMailquilt: [
       {
         lead: "You need marketing, automations and transactional email in one stack.",
-        text: "Visual journeys with event waits and A/B splits, 25-filter live segments, migration importers and full campaign tools.",
+        text: "Visual journeys with event waits and A/B splits, live SQL segments (up to 25 rules across 11 filter types), migration importers and full campaign tools.",
       },
       {
         lead: "You want providers beyond Amazon SES.",
@@ -824,7 +825,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs useSend: full stack or SES API",
     receipt: {
       currencyNote:
-        "Both are $0 software self-hosted under AGPL\u20113.0. Cloud figures below compare managed hosting.",
+        "Both are $0 software self-hosted under AGPL\u20113.0. Cloud figures below compare managed hosting in USD, with Mailquilt paired with Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k).",
       defaultIndex: 2,
       intro:
         "useSend Cloud starts lower at $10 a month for 25,000 transactional emails, then bills per 1,000 (~$0.40 transactional, ~$1.00 marketing). Mailquilt stays flat by tier.",
@@ -1130,7 +1131,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Mailcoach: flat tiers and AGPL-3.0",
     receipt: {
       currencyNote:
-        "Mailquilt bills in USD plus Amazon SES at $0.10 per 1,000. Mailcoach Cloud shows its USD rate ($9.99 base + $0.002/extra email, or $0.001 with your own provider).",
+        "Mailquilt bills in USD plus Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k). Mailcoach Cloud shows its USD rate ($9.99 base + $0.002/extra email, or $0.001 with your own provider).",
       defaultIndex: 1,
       intro:
         "Mailcoach Cloud starts at $9.99 a month (2,000 emails) and meters every extra email. Mailquilt charges a flat monthly tier while you pay Amazon SES wholesale.",
@@ -1304,7 +1305,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Keila: automations and flat tiers",
     receipt: {
       currencyNote:
-        "Mailquilt bills in USD plus Amazon SES at $0.10 per 1,000. Keila Cloud bills in EUR (tax included) with unlimited contacts and projects. Both are $0 self-hosted under AGPL\u20113.0.",
+        "Mailquilt bills in USD plus Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k). Keila Cloud bills in EUR (tax included) with unlimited contacts and projects. Both are $0 self-hosted under AGPL\u20113.0.",
       defaultIndex: 2,
       intro:
         "Keila Cloud doubles roughly every tier from €8 (2k) to €256 (250k). Mailquilt stays on a flat monthly tier while you pay wholesale Amazon SES rates.",
@@ -1464,7 +1465,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Mailchimp: flat volume pricing",
     receipt: {
       currencyNote:
-        "Weekly newsletter estimate (4 sends a month). Mailquilt includes Amazon SES at $0.10 per 1,000; Mailchimp shows Standard monthly pricing.",
+        "Weekly newsletter estimate (4 sends a month). Mailquilt includes Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k); Mailchimp shows Standard monthly pricing.",
       defaultIndex: 2,
       intro:
         "Mailchimp Standard scales with your audience size and caps at 100,000 contacts. Mailquilt charges by monthly emails sent, with subscribers included.",
@@ -1603,7 +1604,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Klaviyo: flat volume or commerce",
     receipt: {
       currencyNote:
-        "Weekly sends (4 per month). Mailquilt includes Amazon SES at $0.10 per 1,000; Klaviyo shows Email-only active-profile tiers (SMS billed separately).",
+        "Weekly sends (4 per month). Mailquilt includes Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k); Klaviyo shows Email-only active-profile tiers (SMS billed separately).",
       defaultIndex: 2,
       intro:
         "Klaviyo bills by active marketable profiles (suppressed profiles do not count). Mailquilt bills only by monthly email volume.",
@@ -1751,7 +1752,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Kit: flat volume for growing lists",
     receipt: {
       currencyNote:
-        "Weekly newsletter (4 sends a month). Mailquilt includes Amazon SES at $0.10 per 1,000; Kit shows monthly Creator plan tiers.",
+        "Weekly newsletter (4 sends a month). Mailquilt includes Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k); Kit shows monthly Creator plan tiers.",
       defaultIndex: 3,
       intro:
         "Kit is free up to 10,000 subscribers if you only send broadcasts without visual automations. Once you move to the paid Creator plan, the bill climbs with every bracket.",
@@ -1898,7 +1899,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Beehiiv: portable email engine",
     receipt: {
       currencyNote:
-        "Weekly issue (4 sends a month). Mailquilt includes Amazon SES at $0.10 per 1,000; Beehiiv shows monthly Lite plan pricing (Pro is higher).",
+        "Weekly issue (4 sends a month). Mailquilt includes Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k); Beehiiv shows monthly Lite plan pricing (Pro is higher).",
       defaultIndex: 3,
       intro:
         "Beehiiv is free up to 2,500 subscribers. Past that, Lite and Pro plans scale with your active subscriber tier.",
@@ -1971,7 +1972,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       },
       {
         lead: "You need visual automations, segments and deliverability brakes.",
-        text: "Build multi-step event journeys, A/B splits and 25-filter segments alongside your transactional API.",
+        text: "Build multi-step event journeys, A/B splits and live SQL segments (up to 25 rules across 11 filter types) alongside your transactional API.",
       },
       {
         lead: "You want your own provider, EU hosting and open-source code.",
@@ -2047,10 +2048,10 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     },
     name: "Resend",
     number: "13",
-    ogTitle: "Mailquilt vs Resend: one flat bill, zero tiers",
+    ogTitle: "Mailquilt vs Resend: one bill, no contact tax",
     receipt: {
       currencyNote:
-        "Compares Resend’s Marketing/Broadcast contact tiers (weekly sends = 4/mo) against Mailquilt + Amazon SES. Resend’s transactional API is billed on a separate plan.",
+        "Compares Resend’s Marketing/Broadcast contact tiers (weekly sends = 4/mo) against Mailquilt + Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k). Resend’s transactional API is billed on a separate plan.",
       defaultIndex: 3,
       intro:
         "Resend prices Transactional email by volume ($20 for 50k, $35 for 100k), and prices Marketing Broadcasts separately by stored contacts. Mailquilt combines both under one tier.",
@@ -2200,7 +2201,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs Brevo: wholesale sending, no CRM",
     receipt: {
       currencyNote:
-        "Mailquilt includes Amazon SES at $0.10 per 1,000. Brevo shows Standard monthly pricing (which removes Brevo branding and unlocks full automations) and Professional from 150k.",
+        "Mailquilt includes Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k). Brevo shows Standard monthly pricing (which removes Brevo branding and unlocks full automations) and Professional from 150k.",
       defaultIndex: 2,
       intro:
         "Both price by monthly emails rather than pure list size. Brevo bundles managed sending into rising volume tiers; Mailquilt stays flat while you pay your provider wholesale.",
@@ -2346,11 +2347,11 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     },
     name: "Loops",
     number: "15",
-    ogTitle: "Mailquilt vs Loops: flat volume, zero tiers",
+    ogTitle: "Mailquilt vs Loops: flat volume, no contact tax",
     receipt: {
       currencyNote:
-        "Weekly newsletter or lifecycle digest (4 sends a month). Mailquilt includes Amazon SES at $0.10 per 1,000; Loops paid tiers include unlimited sends.",
-      defaultIndex: 3,
+        "Weekly newsletter or lifecycle digest (4 sends a month). Mailquilt includes Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k); Loops paid tiers include unlimited sends.",
+      defaultIndex: 4,
       intro:
         "Loops counts active subscribed contacts and automatically adjusts your bracket as your user base grows. Mailquilt keeps subscribers free and bills by email volume.",
       kind: "tiers",
@@ -2362,6 +2363,16 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       otherProvider: "Managed sending",
       otherSubheading: "Subscribed contact tier",
       points: [
+        {
+          altWins: true,
+          label: "1,000 (Free)",
+          mailquiltEmails: 4000,
+          note: "Up to 1,000 newest contacts and 4,000 sends per 30 days, Loops’ Free plan costs $0 with no provider setup.",
+          otherDetail: "Up to 1,000 newest contacts",
+          otherLineLabel: "Free plan",
+          otherPriceDisplay: "$0",
+          otherSub: "4,000 sends / 30 days, Loops footer",
+        },
         {
           label: "5,000 contacts",
           mailquiltEmails: 20_000,
@@ -2495,7 +2506,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     ogTitle: "Mailquilt vs MailerLite: flat volume and API",
     receipt: {
       currencyNote:
-        "Weekly newsletter (4 sends a month). Mailquilt includes Amazon SES at $0.10 per 1,000; MailerLite shows monthly Comfort plan pricing (Power is higher).",
+        "Weekly newsletter (4 sends a month). Mailquilt includes Amazon SES à-la-carte ($0.10/1k, billed by AWS; SES Essentials is $0.16/1k); MailerLite shows monthly Comfort plan pricing (Power is higher).",
       defaultIndex: 3,
       intro:
         "MailerLite Comfort caps monthly sends at 10× your subscriber tier and climbs at every bracket. Mailquilt includes unlimited subscribers and transactional email on one plan.",

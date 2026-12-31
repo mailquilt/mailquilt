@@ -79,7 +79,7 @@ export const calculateMailquiltVolumeReceipt = (
     : "Your provider";
 
   const sesSub = includeSes
-    ? `${monthlyEmails.toLocaleString("en-US")} × $0.10/1k, paid to AWS`
+    ? `${monthlyEmails.toLocaleString("en-US")} × $0.10/1k à-la-carte, paid to AWS`
     : "Billed directly by your provider";
 
   const subheading =
@@ -361,8 +361,10 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
         {
           lineLabel: "Creator plan",
           max: 10_000,
+          planLabel:
+            "Kit Creator (required for visual automations; Free covers 10k without them)",
           priceDisplay: "$139",
-          sub: "10k tier ($116/mo billed yearly)",
+          sub: "10k Creator for automations (Free to 10k without)",
         },
         {
           lineLabel: "Creator plan",
@@ -457,6 +459,14 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
     {
       brackets: [
         {
+          altWins: true,
+          lineLabel: "Broadcasts Free",
+          max: 1000,
+          planLabel: "Resend’s Free plan (1,000 contacts)",
+          priceDisplay: "$0",
+          sub: "1,000 contacts (tx Free: 3k/mo)",
+        },
+        {
           lineLabel: "Broadcasts Pro",
           max: 5000,
           priceDisplay: "$40",
@@ -496,10 +506,10 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
       defaultValue: 50_000,
       max: 100_000,
       maxLabel: "100,000 contacts",
-      min: 5000,
-      minLabel: "5,000 contacts",
+      min: 1000,
+      minLabel: "1,000 contacts",
       mode: "subscribers",
-      step: 5000,
+      step: 1000,
       toolName: "Resend Broadcasts Pro (transactional billed separately)",
       unit: "contacts",
     },
@@ -508,6 +518,14 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
     "loops",
     {
       brackets: [
+        {
+          altWins: true,
+          lineLabel: "Free plan",
+          max: 1000,
+          planLabel: "Loops’ Free plan (1,000 contacts)",
+          priceDisplay: "$0",
+          sub: "1,000 contacts, 4k sends/30d",
+        },
         {
           lineLabel: "Loops plan",
           max: 5000,
@@ -548,10 +566,10 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
       defaultValue: 50_000,
       max: 100_000,
       maxLabel: "100,000 contacts",
-      min: 5000,
-      minLabel: "5,000 contacts",
+      min: 1000,
+      minLabel: "1,000 contacts",
       mode: "subscribers",
-      step: 5000,
+      step: 1000,
       toolName: "Loops",
       unit: "contacts",
     },

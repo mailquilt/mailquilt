@@ -12,7 +12,7 @@ Three pillars:
 2. **Built so your mail actually lands.** Pre-send DNS and DMARC checks, automatic bounce and complaint circuit-breakers, per-mailbox-provider diagnostics, bot-click protection, and strict per-Organization isolation — without hiring a deliverability engineer.
 3. **Zero lock-in, full ownership.** Bring any Provider (native Amazon SES, EU-sovereign Lettermint, Mailgun, Postmark, and SendGrid plus any SMTP relay, with transactional-only guidance for Cloudflare Email, Resend, and Brevo presets), export everything anytime, and keep data in Europe, backed by inspectable AGPL-3.0 source code if you ever want to run inside your own VPC.
 
-Mailquilt never sends an Organization's email itself; see [ADR 0002](adr/0002-customers-bring-their-own-provider.md).
+Today, Mailquilt sends every Organization's email through the customer's own Provider; see [ADR 0002](adr/0002-customers-bring-their-own-provider.md) (an optional Mailquilt built-in sender is planned later for zero-setup sending).
 
 ### Surface positioning (Cloud-first)
 
@@ -39,7 +39,7 @@ Mailquilt Cloud is the default product experience. Open source is an anti-lock-i
 
 **Out, on purpose:**
 
-- **Managed sending.** We never operate sending infrastructure ([ADR 0002](adr/0002-customers-bring-their-own-provider.md)).
+- **Mandatory sending lock-in.** Bringing your own sending provider at $0 markup stays permanent ([ADR 0002](adr/0002-customers-bring-their-own-provider.md)); an optional Mailquilt built-in sender is planned later for teams that want zero provider setup.
 - **Creator monetization** (paid subscriptions, referral programs, ad networks). Not planned for P1–P4.
 - **Databases other than Postgres** ([ADR 0001](adr/0001-postgres-only.md)).
 - **Native SMS/WhatsApp carrier operations** (10DLC/telecom compliance). Deferred past P4; Phase 3 supports BYO-SMS via customer-owned Twilio/Vonage/Sinch webhooks in Automations.
@@ -90,7 +90,7 @@ All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volum
 - **No lifetime deals.** Every hosted send keeps costing compute and storage.
 - **No surprise overages:** Starter upgrades cleanly to Pro; Pro and Agency add predictable **+1M burst packs** (+$25/mo each, self-serve up to 10M/mo); above **10M/mo** requires a one-time high-volume account check and scales cleanly in **+10M blocks** (+$150/mo each).
 - No core feature is ever gated by plan.
-- Customers pay their Provider directly; email cost never appears on a Mailquilt invoice.
+- With your own provider, customers pay their Provider directly and email cost never appears on a Mailquilt invoice.
 - Billing goes through **Creem** as Merchant of Record (it handles VAT and taxes worldwide), with **Paddle** as the fallback.
 
 ## Self-hosting and licensing
