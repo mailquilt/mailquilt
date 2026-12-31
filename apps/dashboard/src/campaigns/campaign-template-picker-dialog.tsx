@@ -142,9 +142,11 @@ export const CampaignTemplatePickerDialog = ({
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPicked: (picked: {
+    readonly defaultLocale?: Template["defaultLocale"];
     readonly document: Template["document"];
     readonly format: Template["format"];
     readonly html: string;
+    readonly localeVariants?: Template["localeVariants"];
     readonly markdown: Template["markdown"];
     readonly name: string;
     readonly subject: string | null;
@@ -194,9 +196,11 @@ export const CampaignTemplatePickerDialog = ({
     },
     onSuccess: (full: Template) => {
       onPicked({
+        defaultLocale: full.defaultLocale,
         document: full.document,
         format: full.format,
         html: full.html,
+        localeVariants: full.localeVariants,
         markdown: full.markdown,
         name: full.name,
         subject: full.subject,

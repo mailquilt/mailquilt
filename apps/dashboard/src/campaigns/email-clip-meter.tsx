@@ -221,6 +221,7 @@ export const EmailClipMeter = ({
   className,
   compact = false,
   html,
+  locale,
   organization,
   preheader,
   publicPagesOrigin,
@@ -235,6 +236,7 @@ export const EmailClipMeter = ({
   readonly className?: string;
   readonly compact?: boolean;
   readonly html: string;
+  readonly locale?: RecipientLocale;
   readonly organization: Organization;
   readonly preheader?: string | null;
   readonly publicPagesOrigin?: string | null;
@@ -254,6 +256,7 @@ export const EmailClipMeter = ({
         ? null
         : estimateForOrganization({
             html,
+            locale,
             organization,
             preheader,
             publicPagesOrigin,
@@ -263,6 +266,7 @@ export const EmailClipMeter = ({
           }),
     [
       html,
+      locale,
       organization,
       preheader,
       publicPagesOrigin,
@@ -334,6 +338,7 @@ export const EmailClipMeter = ({
  */
 export const StudioEmailClipMeter = ({
   html,
+  locale,
   organization,
   preheader,
   publicPagesOrigin,
@@ -341,6 +346,7 @@ export const StudioEmailClipMeter = ({
   trackOpens,
 }: {
   readonly html: string;
+  readonly locale?: RecipientLocale;
   readonly organization: Organization;
   readonly preheader?: string | null;
   readonly publicPagesOrigin?: string | null;
@@ -356,6 +362,7 @@ export const StudioEmailClipMeter = ({
         ? null
         : estimateForOrganization({
             html,
+            locale,
             organization,
             preheader,
             publicPagesOrigin,
@@ -363,7 +370,15 @@ export const StudioEmailClipMeter = ({
             trackClicks,
             trackOpens,
           }),
-    [html, organization, preheader, publicPagesOrigin, trackClicks, trackOpens]
+    [
+      html,
+      locale,
+      organization,
+      preheader,
+      publicPagesOrigin,
+      trackClicks,
+      trackOpens,
+    ]
   );
 
   if (estimate === null) {

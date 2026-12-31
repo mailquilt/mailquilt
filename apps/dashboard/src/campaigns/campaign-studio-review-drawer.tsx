@@ -46,6 +46,7 @@ import { useAccount } from "../layout/session-gates.tsx";
 import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
 import {
   CampaignPreflight,
+  hasMissedTrackingProblem,
   resolveTrialCap,
   worstVariantClipEstimate,
 } from "./campaign-preflight.tsx";
@@ -112,6 +113,7 @@ const reviewDeliveryProblemOf = ({
 
   if (
     refusal === "tracking-domain" ||
+    hasMissedTrackingProblem(campaign, organization) ||
     (trackingDomainRequired && tracked && !hasVerifiedTracking)
   ) {
     return "tracking-domain" satisfies Problem;
@@ -245,8 +247,13 @@ const formatClipSizeSummary = (
 
   const size = `~${formatClipKiB(worstClip.estimate.totalBytes)}`;
 
-  const prefix =
-    worstClip.variantId === null ? "" : `Variant ${worstClip.variantId} `;
+  let prefix = "";
+
+  if (worstClip.kind === "locale") {
+    prefix = `${RECIPIENT_LOCALE_INFO[worstClip.locale].englishName} (${worstClip.locale.toUpperCase()}) `;
+  } else if (worstClip.variantId !== null) {
+    prefix = `Variant ${worstClip.variantId} `;
+  }
 
   if (worstClip.estimate.status === "ok") {
     return `${size} (within 102 KB Gmail limit)`;
@@ -1276,14 +1283,22 @@ export const CampaignReviewDrawer = ({
                   <LocalePreflightBreakdownSection
                     campaign={campaign}
                     organization={organization}
-                    preflightData={serverPreflight.data}
-                    preflightPending={serverPreflight.isPending}
+                    preflightData={
+                      serverPreflight.isPlaceholderData
+                        ? undefined
+                        : serverPreflight.data
+                    }
+                    preflightPending={
+                      serverPreflight.isPending ||
+                      serverPreflight.isPlaceholderData
+                    }
                     publicPagesOrigin={publicPagesOrigin}
                   />
 
                   {worstClip !== null && worstClip.estimate.status !== "ok" ? (
                     <EmailClipMeter
                       html={worstClip.html}
+                      locale={worstClip.locale}
                       organization={organization}
                       preheader={worstClip.preheader}
                       publicPagesOrigin={publicPagesOrigin}

@@ -1,10 +1,10 @@
 import { LayerCard } from "@cloudflare/kumo";
 import { analyzeEmailPreflight } from "@repo/domain";
 import type {
-  AbVariantId,
   EmailPreflightIssue,
   Organization,
   PreflightCategory,
+  RecipientLocale,
 } from "@repo/domain";
 import { useMemo, useState } from "react";
 
@@ -14,7 +14,9 @@ import { formatClipKiB } from "./email-clip-meter.tsx";
 
 export interface EmailPreflightVariant {
   readonly html: string;
-  readonly id: AbVariantId;
+  readonly id: string;
+  readonly label?: string;
+  readonly locale?: RecipientLocale;
   readonly preheader?: string | null;
   readonly subject: string;
 }
@@ -87,31 +89,64 @@ const variantSummaryLabel = (
   return "Passed";
 };
 
+const summarizePreflightCard = ({
+  isMultiVariant,
+  maxDeliveredBytes,
+  maxImages,
+  maxLinks,
+  variantCount,
+  variantKind,
+}: {
+  readonly isMultiVariant: boolean;
+  readonly maxDeliveredBytes: number;
+  readonly maxImages: number;
+  readonly maxLinks: number;
+  readonly variantCount: number;
+  readonly variantKind: "ab" | "locale";
+}) => {
+  const plural = variantKind === "locale" ? "languages" : "variants";
+  const singular = variantKind === "locale" ? "language" : "variant";
+
+  const summaryMeta = isMultiVariant
+    ? `${variantCount} ${plural} checked, up to ${formatClipKiB(maxDeliveredBytes)} of 102 KB`
+    : `${formatClipKiB(maxDeliveredBytes)} of 102 KB, ${maxLinks} ${maxLinks === 1 ? "link" : "links"}, ${maxImages} ${maxImages === 1 ? "image" : "images"}`;
+
+  const emptyMessage = isMultiVariant
+    ? `HTML size, links, image alt attributes, spam heuristics, and Liquid syntax all look healthy across every ${singular}.`
+    : "HTML size, links, image alt attributes, spam heuristics, and Liquid syntax all look healthy.";
+
+  return { emptyMessage, summaryMeta };
+};
+
 /**
  * Deterministic, live content preflight panel checking Gmail's 102 KiB clip
  * ceiling, link integrity, image alt attributes & text ratio, spam heuristics,
- * and Liquid template syntax. When `variants` are supplied for an A/B test,
- * every variant is checked and issues are tagged with their variant ID.
+ * and Liquid template syntax. When `variants` are supplied for an A/B test or
+ * multilingual campaign, every variant is checked and issues are tagged.
  */
 export const EmailPreflightCard = ({
   defaultExpanded = false,
   html,
+  locale,
   organization,
   preheader,
   publicPagesOrigin,
   subject,
   trackClicks,
   trackOpens,
+  variantKind = "ab",
   variants,
 }: {
   readonly defaultExpanded?: boolean;
   readonly html: string;
+  readonly locale?: RecipientLocale;
   readonly organization: Organization;
   readonly preheader?: string | null;
   readonly publicPagesOrigin?: string | null;
   readonly subject: string;
   readonly trackClicks?: boolean;
   readonly trackOpens?: boolean;
+  readonly variantKind?: "ab" | "locale";
   readonly variants?: readonly EmailPreflightVariant[];
 }) => {
   const [overrideExpanded, setOverrideExpanded] = useState<boolean | null>(
@@ -129,15 +164,24 @@ export const EmailPreflightCard = ({
   const variantReports = useMemo(() => {
     const targets: readonly EmailPreflightVariant[] = isMultiVariant
       ? variants
-      : [{ html, id: "A", preheader: preheader ?? null, subject }];
+      : [
+          {
+            html,
+            id: "A",
+            locale,
+            preheader: preheader ?? null,
+            subject,
+          },
+        ];
 
     return targets.map((variant) => ({
       id: variant.id,
+      label: variant.label ?? `Variant ${variant.id}`,
       report: analyzeEmailPreflight({
         hasSystemUnsubscribeFooter: true,
         html: variant.html,
         legalFooter: organization.legalFooter,
-        locale: organization.recipientLocale,
+        locale: variant.locale ?? locale ?? organization.recipientLocale,
         preheader: variant.preheader ?? null,
         publicPagesOrigin,
         subject: variant.subject,
@@ -149,6 +193,7 @@ export const EmailPreflightCard = ({
   }, [
     html,
     isMultiVariant,
+    locale,
     organization.legalFooter,
     organization.recipientLocale,
     preheader,
@@ -170,8 +215,12 @@ export const EmailPreflightCard = ({
     return null;
   }
 
-  const allIssues = variantReports.flatMap(({ id, report }) =>
-    report.issues.map((issue) => ({ issue, variantId: id }))
+  const allIssues = variantReports.flatMap(({ id, label, report }) =>
+    report.issues.map((issue) => ({
+      issue,
+      variantId: id,
+      variantLabel: label,
+    }))
   );
 
   const actionableIssues = allIssues.filter(
@@ -215,9 +264,14 @@ export const EmailPreflightCard = ({
   const isOpen =
     overrideExpanded === null ? actionableIssues.length > 0 : overrideExpanded;
 
-  const summaryMeta = isMultiVariant
-    ? `${variantReports.length} variants checked, up to ${formatClipKiB(maxDeliveredBytes)} of 102 KB`
-    : `${formatClipKiB(maxDeliveredBytes)} of 102 KB, ${maxLinks} ${maxLinks === 1 ? "link" : "links"}, ${maxImages} ${maxImages === 1 ? "image" : "images"}`;
+  const { emptyMessage, summaryMeta } = summarizePreflightCard({
+    isMultiVariant,
+    maxDeliveredBytes,
+    maxImages,
+    maxLinks,
+    variantCount: variantReports.length,
+    variantKind,
+  });
 
   return (
     <LayerCard className="bg-kumo-base">
@@ -248,14 +302,14 @@ export const EmailPreflightCard = ({
           <div className="border-t border-kumo-hairline px-4 py-3">
             {isMultiVariant ? (
               <div className="mb-3 flex flex-wrap gap-x-4 gap-y-2 border-b border-kumo-hairline pb-3">
-                {variantReports.map(({ id, report }) => (
+                {variantReports.map(({ id, label, report }) => (
                   <div
                     className="flex items-center gap-2 text-xs text-kumo-subtle tabular-nums"
                     key={id}
                   >
                     <QuiltStatusBlock tone={statusToneFor(report.status)} />
                     <span className="font-medium text-kumo-strong">
-                      {`Variant ${id}`}
+                      {label}
                     </span>
                     <span>
                       {variantSummaryLabel(
@@ -271,15 +325,11 @@ export const EmailPreflightCard = ({
             ) : null}
 
             {allIssues.length === 0 ? (
-              <p className="text-sm text-kumo-subtle">
-                {isMultiVariant
-                  ? "HTML size, links, image alt attributes, spam heuristics, and Liquid syntax all look healthy across every variant."
-                  : "HTML size, links, image alt attributes, spam heuristics, and Liquid syntax all look healthy."}
-              </p>
+              <p className="text-sm text-kumo-subtle">{emptyMessage}</p>
             ) : (
               <ul className="divide-y divide-kumo-hairline">
                 {[...actionableIssues, ...infoIssues].map(
-                  ({ issue, variantId }, idx) => (
+                  ({ issue, variantId, variantLabel }, idx) => (
                     <li
                       className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
                       key={`${variantId}:${issue.code}:${idx}`}
@@ -295,7 +345,7 @@ export const EmailPreflightCard = ({
                             {issue.title}
                           </span>
                           {isMultiVariant ? (
-                            <SquareChip>{`Variant ${variantId}`}</SquareChip>
+                            <SquareChip>{variantLabel}</SquareChip>
                           ) : null}
                           <SquareChip>
                             {CATEGORY_LABELS[issue.category]}

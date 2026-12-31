@@ -6,7 +6,12 @@ import {
   richTextToPlainText,
 } from "@mailquilt/core";
 import type { MailquiltEditor } from "@mailquilt/editor";
-import { CampaignIdSchema, Organization, TemplateIdSchema } from "@repo/domain";
+import {
+  Campaign,
+  CampaignIdSchema,
+  Organization,
+  TemplateIdSchema,
+} from "@repo/domain";
 import type { SegmentDefinition } from "@repo/domain";
 import {
   fireEvent,
@@ -27,12 +32,14 @@ import {
 import { LocaleMultilingualBar } from "../i18n/locale-ui.tsx";
 import {
   ACME,
+  organizationsHandler,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { EditTemplatePage } from "../templates/template-editor-page.tsx";
 import { TEMPLATE_VERSION_DEFAULTS } from "../templates/test-templates.ts";
 import { server } from "../test-setup.ts";
 import { EditCampaignPage } from "./campaign-form-pages.tsx";
+import { CampaignPage } from "./campaign-page.tsx";
 import {
   addCampaignLocaleVariant,
   removeCampaignLocaleVariant,
@@ -47,7 +54,10 @@ import {
   POSTMARK,
   ready,
   ROAST,
+  SENT,
 } from "./test-campaigns.ts";
+
+const CampaignJson = Schema.toCodecJson(Campaign);
 
 const testOrg = Schema.decodeUnknownSync(Organization)(ACME);
 const DRAFT_CAMPAIGN_ID = CampaignIdSchema.make(DRAFT.id);
@@ -759,6 +769,115 @@ describe("multilingual campaign studio state and UI", () => {
       variantHtmlHasDe: true,
       variantLocale: "de",
       variantTextHasDe: true,
+    });
+  });
+
+  it("isolates RTL subject and preheader in <bdi dir='rtl'> without setting dir on outer label paragraphs", async () => {
+    const sentMultilingual = Schema.decodeUnknownSync(CampaignJson)({
+      ...SENT,
+      defaultLocale: "en",
+      html: "<p>English newsletter body</p>",
+      localeVariants: [
+        {
+          html: "<p>مرحبا بكم في النشرة</p>",
+          locale: "ar",
+          markdown: null,
+          preheader: "ملخص عربي",
+          subject: "النشرة العربية",
+        },
+      ],
+      preheader: "English preview",
+      subject: "English newsletter",
+    });
+
+    server.use(
+      ...ready(),
+      organizationsHandler([testOrg]),
+      http.get(`${ORGANIZATION}/fields`, () =>
+        HttpResponse.json({ fields: [] })
+      ),
+      http.get(`${ORGANIZATION}/segments`, () =>
+        HttpResponse.json({ segments: [] })
+      ),
+      http.get(`${ORGANIZATION}/billing`, () => HttpResponse.json(null)),
+      http.get(`${CAMPAIGN}/report`, () =>
+        HttpResponse.json({
+          ab: null,
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: 10,
+          failed: 0,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          sent: 10,
+          softBounced: 0,
+          total: 10,
+          unsubscribed: 0,
+        })
+      ),
+      http.get(`${CAMPAIGN}/proofing`, () =>
+        HttpResponse.json({
+          approvals: [],
+          comments: [],
+          latestVersion: null,
+          liveReportLink: null,
+          proofingLink: null,
+          versions: [],
+        })
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(sentMultilingual))
+    );
+
+    renderWithOrganizations(
+      <CampaignPage campaignId={DRAFT_CAMPAIGN_ID} organization={testOrg} />
+    );
+
+    const subjectLabel = await screen.findByText("Subject:");
+    const subjectParagraph = subjectLabel.closest("p");
+    const enSubjectBdi = subjectParagraph?.querySelector("bdi");
+    const preheaderLabel = screen.getByText("Preview text:");
+    const preheaderParagraph = preheaderLabel.closest("p");
+    const enPreheaderBdi = preheaderParagraph?.querySelector("bdi");
+
+    const ltrSnapshot = {
+      enPreheaderBdiDir: enPreheaderBdi?.getAttribute("dir") ?? null,
+      enPreheaderBdiText: enPreheaderBdi?.textContent ?? null,
+      enPreheaderParagraphDir: preheaderParagraph?.getAttribute("dir") ?? null,
+      enSubjectBdiDir: enSubjectBdi?.getAttribute("dir") ?? null,
+      enSubjectBdiText: enSubjectBdi?.textContent ?? null,
+      enSubjectParagraphDir: subjectParagraph?.getAttribute("dir") ?? null,
+    };
+
+    fireEvent.click(screen.getByRole("tab", { name: /العربية/iu }));
+
+    const arSubjectBdi = await screen.findByText("النشرة العربية");
+    const arPreheaderBdi = screen.getByText("ملخص عربي");
+
+    expect({
+      ...ltrSnapshot,
+      arPreheaderBdiDir: arPreheaderBdi.getAttribute("dir"),
+      arPreheaderBdiTag: arPreheaderBdi.tagName,
+      arPreheaderParagraphDir:
+        arPreheaderBdi.closest("p")?.getAttribute("dir") ?? null,
+      arSubjectBdiDir: arSubjectBdi.getAttribute("dir"),
+      arSubjectBdiTag: arSubjectBdi.tagName,
+      arSubjectParagraphDir:
+        arSubjectBdi.closest("p")?.getAttribute("dir") ?? null,
+    }).toStrictEqual({
+      arPreheaderBdiDir: "rtl",
+      arPreheaderBdiTag: "BDI",
+      arPreheaderParagraphDir: null,
+      arSubjectBdiDir: "rtl",
+      arSubjectBdiTag: "BDI",
+      arSubjectParagraphDir: null,
+      enPreheaderBdiDir: null,
+      enPreheaderBdiText: "English preview",
+      enPreheaderParagraphDir: null,
+      enSubjectBdiDir: null,
+      enSubjectBdiText: "English newsletter",
+      enSubjectParagraphDir: null,
     });
   });
 });

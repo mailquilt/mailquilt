@@ -6,6 +6,7 @@ import {
   isFeedbackCapableConnection,
   lintAppleIntelligenceOpening,
   minimumRecipientsForAbTest,
+  RECIPIENT_LOCALE_INFO,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   hasRole,
 } from "@repo/domain";
@@ -15,6 +16,7 @@ import type {
   Organization,
   OrganizationBilling,
   ProviderConnection,
+  RecipientLocale,
   Segment,
   SendingDomain,
 } from "@repo/domain";
@@ -992,38 +994,72 @@ const CLIP_STATUS_RANK = {
   warning: 1,
 } as const;
 
+type CampaignVariantKind = "ab" | "locale" | "single";
+
+interface CampaignVariantContent {
+  readonly html: string;
+  readonly kind: CampaignVariantKind;
+  readonly locale: RecipientLocale;
+  readonly preheader: string | null;
+  readonly variantId: string | null;
+}
+
+const formatCampaignVariantLabel = (
+  kind: CampaignVariantKind,
+  variantId: string | null,
+  locale: RecipientLocale
+) => {
+  if (kind === "single" || variantId === null) {
+    return null;
+  }
+
+  if (kind === "locale") {
+    return `${RECIPIENT_LOCALE_INFO[locale].englishName} (${variantId})`;
+  }
+
+  return `Variant ${variantId}`;
+};
+
 const campaignVariantContents = (campaign: Campaign) => {
   if (campaign.abTest?.axis !== "content") {
     if (campaign.localeVariants.length > 0) {
       return [
         {
           html: campaign.html,
+          kind: "locale" as const,
+          locale: campaign.defaultLocale,
           preheader: campaign.preheader,
           variantId: campaign.defaultLocale.toUpperCase(),
         },
         ...campaign.localeVariants.map((variant) => ({
           html: variant.html,
+          kind: "locale" as const,
+          locale: variant.locale,
           preheader: variant.preheader,
           variantId: variant.locale.toUpperCase(),
         })),
-      ];
+      ] satisfies readonly CampaignVariantContent[];
     }
 
     return [
       {
         html: campaign.html,
+        kind: "single" as const,
+        locale: campaign.defaultLocale,
         preheader: campaign.preheader,
         variantId: null,
       },
-    ];
+    ] satisfies readonly CampaignVariantContent[];
   }
 
   return campaign.abTest.variants.map((variant) => ({
     html: variant.id === "A" ? campaign.html : (variant.html ?? ""),
+    kind: "ab" as const,
+    locale: campaign.defaultLocale,
     preheader:
       variant.id === "A" ? campaign.preheader : (variant.preheader ?? null),
     variantId: variant.id,
-  }));
+  })) satisfies readonly CampaignVariantContent[];
 };
 
 /** Evaluates Gmail clip size across all Campaign content variants and returns the worst case. */
@@ -1039,6 +1075,8 @@ export const worstVariantClipEstimate = ({
   let worst: {
     readonly estimate: ReturnType<typeof estimateForOrganization>;
     readonly html: string;
+    readonly kind: CampaignVariantKind;
+    readonly locale: RecipientLocale;
     readonly preheader: string | null;
     readonly variantId: string | null;
   } | null = null;
@@ -1050,7 +1088,7 @@ export const worstVariantClipEstimate = ({
 
     const estimate = estimateForOrganization({
       html: variant.html,
-      locale: campaign.defaultLocale,
+      locale: variant.locale,
       organization,
       preheader: variant.preheader,
       publicPagesOrigin,
@@ -1070,6 +1108,8 @@ export const worstVariantClipEstimate = ({
       worst = {
         estimate,
         html: variant.html,
+        kind: variant.kind,
+        locale: variant.locale,
         preheader: variant.preheader,
         variantId: variant.variantId,
       };
@@ -1110,11 +1150,10 @@ const buildGmailClipCheck = ({
     return;
   }
 
-  const { estimate, variantId } = worst;
+  const { estimate, kind, locale, variantId } = worst;
   const sizeLabel = formatClipKiB(estimate.totalBytes);
-
-  const targetLabel =
-    variantId === null ? "this email" : `Variant ${variantId}`;
+  const variantLabel = formatCampaignVariantLabel(kind, variantId, locale);
+  const targetLabel = variantLabel ?? "this email";
 
   const trackingDetail =
     estimate.clickTrackingDeltaBytes > 0
@@ -1139,9 +1178,9 @@ const buildGmailClipCheck = ({
     id: "gmail-clip",
     mark: "warn",
     title:
-      variantId === null
+      variantLabel === null
         ? `Approaching Gmail’s 102 KB clip limit (~${sizeLabel})`
-        : `Approaching Gmail’s 102 KB clip limit on Variant ${variantId} (~${sizeLabel})`,
+        : `Approaching Gmail’s 102 KB clip limit on ${variantLabel} (~${sizeLabel})`,
   } satisfies PreflightCheck;
 };
 
@@ -1155,6 +1194,8 @@ const buildAppleIntelligenceCheck = ({
   readonly hasEditEmailHandler: boolean;
 }) => {
   const variantFindings: {
+    readonly kind: CampaignVariantKind;
+    readonly locale: RecipientLocale;
     readonly variantId: string | null;
     readonly warnings: ReturnType<typeof lintAppleIntelligenceOpening>;
   }[] = [];
@@ -1163,7 +1204,12 @@ const buildAppleIntelligenceCheck = ({
     const warnings = lintAppleIntelligenceOpening(variant.html);
 
     if (warnings.length > 0) {
-      variantFindings.push({ variantId: variant.variantId, warnings });
+      variantFindings.push({
+        kind: variant.kind,
+        locale: variant.locale,
+        variantId: variant.variantId,
+        warnings,
+      });
     }
   }
 
@@ -1180,10 +1226,16 @@ const buildAppleIntelligenceCheck = ({
       return;
     }
 
+    const label = formatCampaignVariantLabel(
+      only.kind,
+      only.variantId,
+      only.locale
+    );
+
     const prefix =
-      only.variantId === null || only.variantId === "A"
+      label === null || (only.kind === "ab" && only.variantId === "A")
         ? ""
-        : `Variant ${only.variantId}: `;
+        : `${label}: `;
 
     if (only.warnings.length === 1) {
       const [warning] = only.warnings;
@@ -1207,25 +1259,32 @@ const buildAppleIntelligenceCheck = ({
       id: "apple-intelligence",
       mark: "warn",
       title:
-        only.variantId === null
+        label === null
           ? "Apple Mail may summarize this email poorly"
-          : `Apple Mail may summarize Variant ${only.variantId} poorly`,
+          : `Apple Mail may summarize ${label} poorly`,
     } satisfies PreflightCheck;
   }
 
   const description = variantFindings
-    .map(
-      (item) =>
-        `Variant ${item.variantId}: ${item.warnings.map((warning) => warning.message).join(" ")}`
-    )
+    .map((item) => {
+      const label =
+        formatCampaignVariantLabel(item.kind, item.variantId, item.locale) ??
+        "Email";
+
+      return `${label}: ${item.warnings.map((warning) => warning.message).join(" ")}`;
+    })
     .join(" ");
+
+  const allLocale = variantFindings.every((item) => item.kind === "locale");
 
   return {
     action,
     description,
     id: "apple-intelligence",
     mark: "warn",
-    title: "Apple Mail may summarize A/B variants poorly",
+    title: allLocale
+      ? "Apple Mail may summarize multiple languages poorly"
+      : "Apple Mail may summarize A/B variants poorly",
   } satisfies PreflightCheck;
 };
 

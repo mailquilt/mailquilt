@@ -1,6 +1,9 @@
+import { createEmail, richText } from "@mailquilt/core";
 import {
   Campaign,
   CampaignArchiveUpdateInput,
+  CampaignIdSchema,
+  CampaignUpdateDraft,
   List,
   Organization,
   OrganizationIdSchema,
@@ -12,6 +15,7 @@ import type {
 } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -31,16 +35,33 @@ import {
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { CampaignArchiveSection } from "./campaign-archive-section.tsx";
+import { EditCampaignPage } from "./campaign-form-pages.tsx";
 import { readCampaignSearch } from "./campaign-search.ts";
+import {
+  initialCampaignStudioDraft,
+  sameStudioDraft,
+} from "./campaign-studio-state.ts";
 import { CampaignStudio } from "./campaign-studio.tsx";
 import { useCampaignPage } from "./campaigns-api.ts";
 import { EmailPreflightCard } from "./email-preflight-card.tsx";
 import { SampleFirstCard } from "./sample-first-card.tsx";
 import { ZoneField } from "./schedule-fields.tsx";
-import { DRAFT, POSTMARK, ROAST, SENDING, SENT } from "./test-campaigns.ts";
+import {
+  CAMPAIGN,
+  CAMPAIGNS,
+  DRAFT,
+  ORGANIZATION,
+  POSTMARK,
+  ready,
+  ROAST,
+  SENDING,
+  SENT,
+} from "./test-campaigns.ts";
 
 const CampaignJson = Schema.toCodecJson(Campaign);
 const OrganizationJson = Schema.toCodecJson(Organization);
+const UpdateDraftJson = Schema.toCodecJson(CampaignUpdateDraft);
+const DRAFT_ID = CampaignIdSchema.make(DRAFT.id);
 
 const ORG_WITH_ARCHIVE = Schema.decodeUnknownSync(Organization)({
   ...ACME,
@@ -79,6 +100,7 @@ const CampaignPageProbe = ({ orgId }: { readonly orgId: OrganizationId }) => {
 
 describe("campaigns regressions", () => {
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     vi.restoreAllMocks();
   });
@@ -466,6 +488,222 @@ describe("campaigns regressions", () => {
 
     await waitFor(() => {
       expect(within(view.container).getByTestId("total").textContent).toBe("3");
+    });
+  });
+
+  it("gates abVariantBFormat in sameStudioDraft on active A/B content testing", () => {
+    const base = initialCampaignStudioDraft({
+      campaign: DRAFT_CAMPAIGN,
+      connections: [CONNECTION],
+    }).draft;
+
+    const abOffVisual = {
+      ...base,
+      abAxis: "subject_preheader" as const,
+      abEnabled: false,
+      abVariantBFormat: "visual" as const,
+    };
+
+    const abOffMarkdown = {
+      ...abOffVisual,
+      abVariantBFormat: "markdown" as const,
+    };
+
+    const abSubjectVisual = {
+      ...abOffVisual,
+      abAxis: "subject_preheader" as const,
+      abEnabled: true,
+    };
+
+    const abSubjectMarkdown = {
+      ...abSubjectVisual,
+      abVariantBFormat: "markdown" as const,
+    };
+
+    const abContentVisual = {
+      ...abOffVisual,
+      abAxis: "content" as const,
+      abEnabled: true,
+    };
+
+    const abContentMarkdown = {
+      ...abContentVisual,
+      abVariantBFormat: "markdown" as const,
+    };
+
+    expect({
+      abContentDiffers: sameStudioDraft(abContentVisual, abContentMarkdown),
+      abOffMatches: sameStudioDraft(abOffVisual, abOffMarkdown),
+      abSubjectMatches: sameStudioDraft(abSubjectVisual, abSubjectMarkdown),
+    }).toStrictEqual({
+      abContentDiffers: false,
+      abOffMatches: true,
+      abSubjectMatches: true,
+    });
+  });
+
+  it("preserves visual document across same-revision background refetch after Visual -> Markdown switch and still reconciles newer revisions", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const baseDoc = createEmail();
+
+    const visualDoc = {
+      ...baseDoc,
+      rows: [
+        {
+          columns: [
+            {
+              blocks: [
+                {
+                  id: "blk_keep_1",
+                  props: {
+                    content: richText("Keep visual copy across refetch"),
+                  },
+                  type: "text" as const,
+                },
+              ],
+              id: "col_keep_1",
+              props: {},
+              width: 100,
+            },
+          ],
+          id: "row_keep_1",
+          props: {},
+        },
+      ],
+    };
+
+    let serverCampaign = Schema.decodeUnknownSync(CampaignJson)({
+      ...DRAFT,
+      document: visualDoc,
+      format: "visual",
+      html: "<p>Keep visual copy across refetch</p>",
+      markdown: null,
+      revision: 1,
+      subject: "Visual keep refetch",
+    });
+
+    let getCount = 0;
+    const putBodies: (typeof CampaignUpdateDraft.Type)[] = [];
+
+    server.use(
+      ...ready(),
+      organizationsHandler([ORG_WITH_ARCHIVE]),
+      http.get(`${ORGANIZATION}/fields`, () =>
+        HttpResponse.json({ fields: [] })
+      ),
+      http.get(`${ORGANIZATION}/segments`, () =>
+        HttpResponse.json({ segments: [] })
+      ),
+      http.get(`${ORGANIZATION}/billing`, () => HttpResponse.json(null)),
+      http.get(`${CAMPAIGN}/proofing`, () =>
+        HttpResponse.json({
+          approvals: [],
+          comments: [],
+          latestVersion: null,
+          liveReportLink: null,
+          proofingLink: null,
+          versions: [],
+        })
+      ),
+      http.get(`${CAMPAIGNS}/${DRAFT.id}`, () => {
+        getCount += 1;
+
+        return HttpResponse.json(
+          Schema.encodeSync(CampaignJson)(serverCampaign)
+        );
+      }),
+      http.put(`${CAMPAIGNS}/${DRAFT.id}`, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(UpdateDraftJson)(
+          await request.json()
+        );
+
+        putBodies.push(body);
+
+        serverCampaign = new Campaign({
+          ...serverCampaign,
+          document: body.document ?? null,
+          format: body.format ?? serverCampaign.format,
+          html: body.html ?? serverCampaign.html,
+          markdown: body.markdown ?? null,
+          revision: serverCampaign.revision + 1,
+          subject: (body.subject ?? serverCampaign.subject).trim(),
+        });
+
+        return HttpResponse.json(
+          Schema.encodeSync(CampaignJson)(serverCampaign)
+        );
+      })
+    );
+
+    const queryClient = createTestQueryClient();
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={DRAFT_ID}
+        organization={ORG_WITH_ARCHIVE}
+      />,
+      { queryClient }
+    );
+
+    const subjectInput = await screen.findByDisplayValue("Visual keep refetch");
+
+    fireEvent.change(subjectInput, {
+      target: { value: "Visual keep refetch   " },
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Markdown" }));
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Switch to Markdown" })
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(1400));
+
+    await waitFor(() => {
+      expect(putBodies).toHaveLength(1);
+    });
+
+    const getsBeforeRefetch = getCount;
+
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+
+    await waitFor(() => {
+      expect(getCount).toBeGreaterThan(getsBeforeRefetch);
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Visual" }));
+
+    await act(() => vi.advanceTimersByTimeAsync(1400));
+
+    await waitFor(() => {
+      expect(putBodies).toHaveLength(2);
+    });
+
+    serverCampaign = new Campaign({
+      ...serverCampaign,
+      revision: serverCampaign.revision + 1,
+      subject: "Server pushed newer revision",
+    });
+
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+
+    await screen.findByDisplayValue("Server pushed newer revision");
+
+    expect({
+      firstFormat: putBodies[0]?.format,
+      secondFormat: putBodies[1]?.format,
+      secondPreservesVisualCopy: JSON.stringify(
+        putBodies[1]?.document
+      ).includes("Keep visual copy across refetch"),
+    }).toStrictEqual({
+      firstFormat: "markdown",
+      secondFormat: "visual",
+      secondPreservesVisualCopy: true,
     });
   });
 });
