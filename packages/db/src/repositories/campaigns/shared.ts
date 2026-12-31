@@ -995,7 +995,7 @@ export const lockCampaignListsForSend = (
       )
     )
     .orderBy(asc(listsTable.id))
-    .for("key share")
+    .for("key share", { of: listsTable })
     .pipe(Effect.orDie, Effect.asVoid);
 
 export const lockCampaignSegmentsForSend = (
@@ -1020,7 +1020,7 @@ export const lockCampaignSegmentsForSend = (
       )
     )
     .orderBy(asc(segmentsTable.id))
-    .for("key share")
+    .for("key share", { of: segmentsTable })
     .pipe(Effect.orDie, Effect.asVoid);
 
 export const lockOrganizationForSend = (

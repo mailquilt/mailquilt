@@ -20,6 +20,7 @@ import {
   pickCampaignAbWinner,
   preflightCampaign,
   previewCampaign,
+  requireBillingAccountWritable,
   resolveCampaignProofingComment,
   resumeCampaign,
   revokeCampaignLiveReportLink,
@@ -113,14 +114,45 @@ export const CampaignsHandlers = HttpApiBuilder.group(
           })
         )
       )
-      .handle("updateArchive", ({ params, payload }) =>
-        updateCampaignArchive(params.campaignId, payload).pipe(
-          authorizeOrganizationWrite(params.organizationId, {
+      .handle("updateArchive", ({ params, payload }) => {
+        if (payload.publishedToArchive) {
+          return updateCampaignArchive(params.campaignId, payload).pipe(
+            authorizeOrganizationWrite(params.organizationId, {
+              role: "member",
+              scope: "campaigns:write",
+            })
+          );
+        }
+
+        const requestedSlug = payload.archiveSlug;
+
+        if (requestedSlug === undefined) {
+          return updateCampaignArchive(params.campaignId, payload).pipe(
+            authorizeOrganization(params.organizationId, {
+              role: "member",
+              scope: "campaigns:write",
+            })
+          );
+        }
+
+        return Effect.gen(function* unpublishCampaignArchive() {
+          const existing = yield* getCampaign(params.campaignId);
+
+          const nextSlug =
+            requestedSlug === null ? null : requestedSlug.toLowerCase();
+
+          if (nextSlug !== existing.archiveSlug) {
+            yield* requireBillingAccountWritable;
+          }
+
+          return yield* updateCampaignArchive(params.campaignId, payload);
+        }).pipe(
+          authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
-        )
-      )
+        );
+      })
       .handle("delete", ({ params }) =>
         deleteCampaign(params.campaignId).pipe(
           authorizeOrganizationWrite(params.organizationId, {
@@ -243,7 +275,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("revokeProofingLink", ({ params }) =>
         revokeCampaignProofingLink(params.campaignId).pipe(
-          authorizeOrganizationWrite(params.organizationId, {
+          authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -259,7 +291,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("revokeLiveReportLink", ({ params }) =>
         revokeCampaignLiveReportLink(params.campaignId).pipe(
-          authorizeOrganizationWrite(params.organizationId, {
+          authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })

@@ -350,6 +350,14 @@ describe("cookieless client proofing and live campaign report routes", () => {
               'setTarget(id,label);setPanel("comments");const note=document.getElementById("reviewer-note");if(note)note.focus()'
             )
           );
+          assert.isTrue(
+            proofingScriptBody.includes(
+              'document.getElementById("approve-name")||modal.querySelector(\'input:not([type="hidden"])\')'
+            )
+          );
+          assert.isFalse(
+            proofingScriptBody.includes('modal.querySelector("input")')
+          );
 
           const computedHash = `sha256-${createHash("sha256").update(proofingScriptBody, "utf-8").digest("base64")}`;
 

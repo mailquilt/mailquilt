@@ -5,7 +5,9 @@ import type {
 } from "@repo/core";
 import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
+  CampaignChanged,
   currentOrganizationId,
+  optionalCurrentUserId,
   SEND_BATCH_SIZE,
 } from "@repo/core";
 import type {
@@ -101,6 +103,10 @@ import {
   suppressions,
 } from "../../schema.ts";
 import {
+  computeCampaignProofingSnapshot,
+  syncDraftProofingInTx,
+} from "../proofing.ts";
+import {
   aggregateAbMetricsFromRecipients,
   connectionSupportsFeedback,
   decodeAbSummaryJson,
@@ -114,8 +120,6 @@ import {
   encodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsConfig,
-  lockCampaignListsForSend,
-  lockCampaignSegmentsForSend,
   lockOrganizationForSend,
   matchesCheckedSend,
   NO_SCHEDULE,
@@ -2693,8 +2697,51 @@ export const makeCampaignCrudMethods = (deps: {
             const organization = yield* currentOrganizationId;
             const org = yield* lockOrganizationForSend(db, organization);
 
-            yield* lockCampaignListsForSend(db, organization, id);
-            yield* lockCampaignSegmentsForSend(db, organization, id);
+            const lockedListRows = yield* db
+              .select({ id: listsTable.id })
+              .from(listsTable)
+              .innerJoin(
+                campaignLists,
+                and(
+                  eq(campaignLists.organizationId, listsTable.organizationId),
+                  eq(campaignLists.listId, listsTable.id)
+                )
+              )
+              .where(
+                and(
+                  eq(campaignLists.organizationId, organization),
+                  eq(campaignLists.campaignId, id)
+                )
+              )
+              .orderBy(asc(listsTable.id))
+              .for("key share", { of: listsTable })
+              .pipe(Effect.orDie);
+
+            const lockedSegmentRows = yield* db
+              .select({ id: segmentsTable.id })
+              .from(segmentsTable)
+              .innerJoin(
+                campaignSegments,
+                and(
+                  eq(
+                    campaignSegments.organizationId,
+                    segmentsTable.organizationId
+                  ),
+                  eq(campaignSegments.segmentId, segmentsTable.id)
+                )
+              )
+              .where(
+                and(
+                  eq(campaignSegments.organizationId, organization),
+                  eq(campaignSegments.campaignId, id)
+                )
+              )
+              .orderBy(asc(segmentsTable.id))
+              .for("key share", { of: segmentsTable })
+              .pipe(Effect.orDie);
+
+            const lockedListIds = lockedListRows.map((row) => row.id);
+            const lockedSegmentIds = lockedSegmentRows.map((row) => row.id);
 
             if (approval !== undefined) {
               const [lockedRow] = yield* db
@@ -2762,6 +2809,41 @@ export const makeCampaignCrudMethods = (deps: {
 
             if (org === undefined || org.postalAddress === null) {
               return yield* new PostalAddressRequired();
+            }
+
+            const currentListRows = yield* db
+              .select({ listId: campaignLists.listId })
+              .from(campaignLists)
+              .where(
+                and(
+                  eq(campaignLists.organizationId, organization),
+                  eq(campaignLists.campaignId, id)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            const currentSegmentRows = yield* db
+              .select({ segmentId: campaignSegments.segmentId })
+              .from(campaignSegments)
+              .where(
+                and(
+                  eq(campaignSegments.organizationId, organization),
+                  eq(campaignSegments.campaignId, id)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            if (
+              !sameIdSet(
+                lockedListIds,
+                currentListRows.map((row) => row.listId)
+              ) ||
+              !sameIdSet(
+                lockedSegmentIds,
+                currentSegmentRows.map((row) => row.segmentId)
+              )
+            ) {
+              return yield* new CampaignChanged();
             }
 
             const recipientsConfig = yield* loadCampaignRecipientsConfig(
@@ -2903,7 +2985,7 @@ export const makeCampaignCrudMethods = (deps: {
 
     update: (id, draft, expectedRevision) =>
       db
-        .transaction(() =>
+        .transaction((tx) =>
           Effect.gen(function* replaceDraft() {
             const organization = yield* currentOrganizationId;
 
@@ -3030,7 +3112,24 @@ export const makeCampaignCrudMethods = (deps: {
                 .pipe(Effect.orDie);
             }
 
-            return yield* lookups.one(organization, id).pipe(Effect.orDie);
+            const updated = yield* lookups
+              .one(organization, id)
+              .pipe(Effect.orDie);
+
+            const editedByUserId = Option.getOrNull(
+              yield* optionalCurrentUserId
+            );
+
+            yield* syncDraftProofingInTx(tx, {
+              editedByUserId,
+              organizationId: organization,
+              reason: "edited",
+              snapshot: computeCampaignProofingSnapshot(updated),
+              targetId: updated.id,
+              targetKind: "campaign",
+            }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+
+            return updated;
           })
         )
         .pipe(Effect.catchTag("SqlError", Effect.die)),

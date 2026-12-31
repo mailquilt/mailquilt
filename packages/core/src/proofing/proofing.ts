@@ -1,6 +1,5 @@
 import type {
   CampaignId,
-  CampaignReport,
   CampaignStatus,
   CreatePublicShareLinkInput,
   CreateTeamProofingCommentInput,
@@ -16,6 +15,8 @@ import type {
 } from "@repo/domain";
 import {
   CampaignIdSchema,
+  CampaignLinkClick,
+  CampaignReport,
   OrganizationIdSchema,
   ProofingNotAvailable,
   ProofingStatus,
@@ -27,6 +28,7 @@ import {
 import { DateTime, Effect, Option, Schema } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
+import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
 import { Campaigns } from "../campaigns/campaigns.ts";
 import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
@@ -345,14 +347,6 @@ export const createCampaignProofingLink = (
 
     const actor = yield* optionalActingUser;
     const expiresAt = yield* resolveOptionalExpiresAt(input);
-    const snapshot = campaignProofingSnapshot(campaign);
-
-    yield* proofing.ensureVersionSnapshot({
-      ...snapshot,
-      createdByUserId: actor.id,
-      targetId: campaign.id,
-      targetKind: "campaign",
-    });
 
     const link = yield* proofing.createShareLink({
       createdByUserId: actor.id,
@@ -438,14 +432,6 @@ export const createCampaignProofingComment = (
     const proofing = yield* Proofing;
     const campaign = yield* campaigns.get(campaignId);
     const actor = yield* optionalActingUser;
-
-    const version = yield* proofing.ensureVersionSnapshot({
-      ...campaignProofingSnapshot(campaign),
-      createdByUserId: actor.id,
-      targetId: campaign.id,
-      targetKind: "campaign",
-    });
-
     const anchor = normalizeTargetAnchor(input);
 
     return yield* proofing.createTeamComment({
@@ -458,7 +444,6 @@ export const createCampaignProofingComment = (
       targetId: campaign.id,
       targetKind: "campaign",
       targetType: anchor.targetType,
-      versionId: version.id,
     });
   });
 
@@ -523,20 +508,15 @@ export const createTemplateProofingLink = (
     const actor = yield* optionalActingUser;
     const expiresAt = yield* resolveOptionalExpiresAt(input);
 
-    yield* proofing.ensureVersionSnapshot({
-      ...templateProofingSnapshot(template),
-      createdByUserId: actor.id,
-      targetId: template.id,
-      targetKind: "template",
-    });
-
-    const link = yield* proofing.createShareLink({
-      createdByUserId: actor.id,
-      expiresAt,
-      kind: "proofing",
-      targetId: template.id,
-      targetKind: "template",
-    });
+    const link = yield* proofing
+      .createShareLink({
+        createdByUserId: actor.id,
+        expiresAt,
+        kind: "proofing",
+        targetId: template.id,
+        targetKind: "template",
+      })
+      .pipe(Effect.catchTag("ProofingNotAvailable", Effect.die));
 
     return yield* buildPublicShareLinkSummary(link);
   });
@@ -567,14 +547,6 @@ export const createTemplateProofingComment = (
     const proofing = yield* Proofing;
     const template = yield* templates.get(templateId);
     const actor = yield* optionalActingUser;
-
-    const version = yield* proofing.ensureVersionSnapshot({
-      ...templateProofingSnapshot(template),
-      createdByUserId: actor.id,
-      targetId: template.id,
-      targetKind: "template",
-    });
-
     const anchor = normalizeTargetAnchor(input);
 
     return yield* proofing.createTeamComment({
@@ -587,7 +559,6 @@ export const createTemplateProofingComment = (
       targetId: template.id,
       targetKind: "template",
       targetType: anchor.targetType,
-      versionId: version.id,
     });
   });
 
@@ -629,6 +600,101 @@ export const deleteTemplateProofingComment = (
     });
   });
 
+const sanitizePublicReportLinkUrl = (rawUrl: string) => {
+  const parsed = URL.parse(rawUrl);
+
+  if (
+    parsed !== null &&
+    (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+    parsed.origin !== "null"
+  ) {
+    return `${parsed.origin}${parsed.pathname}`;
+  }
+
+  const withoutFragment = rawUrl.split("#", 1)[0] ?? "";
+  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+  const schemeIndex = withoutQuery.indexOf("://");
+
+  if (schemeIndex !== -1) {
+    const scheme = withoutQuery.slice(0, schemeIndex + 3);
+    const rest = withoutQuery.slice(schemeIndex + 3);
+    const slashIndex = rest.indexOf("/");
+    const authority = slashIndex === -1 ? rest : rest.slice(0, slashIndex);
+    const path = slashIndex === -1 ? "" : rest.slice(slashIndex);
+    const atIndex = authority.lastIndexOf("@");
+
+    const cleanAuthority =
+      atIndex === -1 ? authority : authority.slice(atIndex + 1);
+
+    return `${scheme}${cleanAuthority}${path}`;
+  }
+
+  return withoutQuery;
+};
+
+const aggregatePublicReportLinks = (links: readonly CampaignLinkClick[]) => {
+  const grouped = new Map<
+    string,
+    {
+      botClicks: number;
+      humanClicks: number;
+      reviewClicks: number;
+      totalClicks: number;
+      uniqueClicks: number;
+      uniqueHumanClicks: number;
+    }
+  >();
+
+  for (const link of links) {
+    const normalizedUrl = sanitizePublicReportLinkUrl(link.url);
+
+    if (normalizedUrl.length === 0) {
+      continue;
+    }
+
+    const existing = grouped.get(normalizedUrl);
+
+    if (existing === undefined) {
+      grouped.set(normalizedUrl, {
+        botClicks: link.botClicks,
+        humanClicks: link.humanClicks,
+        reviewClicks: link.reviewClicks,
+        totalClicks: link.totalClicks,
+        uniqueClicks: link.uniqueClicks,
+        uniqueHumanClicks: link.uniqueHumanClicks,
+      });
+    } else {
+      existing.botClicks += link.botClicks;
+      existing.humanClicks += link.humanClicks;
+      existing.reviewClicks += link.reviewClicks;
+      existing.totalClicks += link.totalClicks;
+      existing.uniqueClicks += link.uniqueClicks;
+      existing.uniqueHumanClicks += link.uniqueHumanClicks;
+    }
+  }
+
+  return [...grouped.entries()]
+    .map(
+      ([url, counts]) =>
+        new CampaignLinkClick({
+          botClicks: counts.botClicks,
+          humanClicks: counts.humanClicks,
+          reviewClicks: counts.reviewClicks,
+          totalClicks: counts.totalClicks,
+          uniqueClicks: counts.uniqueClicks,
+          uniqueHumanClicks: counts.uniqueHumanClicks,
+          url,
+        })
+    )
+    .toSorted(
+      (a, b) =>
+        b.uniqueHumanClicks - a.uniqueHumanClicks ||
+        b.uniqueClicks - a.uniqueClicks ||
+        b.totalClicks - a.totalClicks ||
+        a.url.localeCompare(b.url)
+    );
+};
+
 /** Verifies a cookieless client proofing token and loads the public proofing review data. */
 export const getPublicProofingPageData = (token: string) =>
   Effect.gen(function* loadPublicProofing() {
@@ -641,8 +707,17 @@ export const getPublicProofingPageData = (token: string) =>
     }
 
     const proofing = yield* Proofing;
+    const result = yield* proofing.lookupPublicProofing(verified.value);
 
-    return yield* proofing.lookupPublicProofing(verified.value);
+    if (result.status !== "ok") {
+      return result;
+    }
+
+    if (yield* isOrganizationIdBillingReadOnly(verified.value.organizationId)) {
+      return { status: "gone" as const };
+    }
+
+    return result;
   });
 
 /** Verifies a cookieless client proofing token and posts a client comment or reply. */
@@ -662,6 +737,13 @@ export const postPublicProofingComment = (
     }
 
     const proofing = yield* Proofing;
+
+    if (yield* isOrganizationIdBillingReadOnly(verified.value.organizationId)) {
+      const lookup = yield* proofing.lookupPublicProofing(verified.value);
+
+      return lookup.status === "ok" ? { status: "gone" as const } : lookup;
+    }
+
     const anchor = normalizeTargetAnchor(input);
 
     return yield* proofing.createPublicClientComment({
@@ -692,6 +774,12 @@ export const approvePublicProofingVersion = (
     }
 
     const proofing = yield* Proofing;
+
+    if (yield* isOrganizationIdBillingReadOnly(verified.value.organizationId)) {
+      const lookup = yield* proofing.lookupPublicProofing(verified.value);
+
+      return lookup.status === "ok" ? { status: "gone" as const } : lookup;
+    }
 
     return yield* proofing.recordPublicClientApproval({
       approverEmail: input.approverEmail ?? null,
@@ -739,6 +827,10 @@ export const getPublicLiveReportData = (token: string) =>
       return lookup satisfies PublicLiveReportResult;
     }
 
+    if (yield* isOrganizationIdBillingReadOnly(verified.value.organizationId)) {
+      return { status: "gone" as const } satisfies PublicLiveReportResult;
+    }
+
     const campaigns = yield* Campaigns;
 
     const reportOption = yield* campaigns
@@ -754,12 +846,17 @@ export const getPublicLiveReportData = (token: string) =>
       return { status: "not_found" as const };
     }
 
+    const sanitizedReport = new CampaignReport({
+      ...reportOption.value,
+      links: aggregatePublicReportLinks(reportOption.value.links),
+    });
+
     return {
       campaignStatus: lookup.campaignStatus,
       campaignSubject: lookup.campaignSubject,
       organizationName: lookup.organizationName,
       recipientsTotal: lookup.recipientsTotal,
-      report: reportOption.value,
+      report: sanitizedReport,
       sentAt: lookup.sentAt,
       status: "ok" as const,
       updatedAt: lookup.updatedAt,

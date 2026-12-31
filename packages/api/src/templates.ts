@@ -177,7 +177,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
       )
       .handle("revokeProofingLink", ({ params }) =>
         revokeTemplateProofingLink(params.templateId).pipe(
-          authorizeOrganizationWrite(params.organizationId, {
+          authorizeOrganization(params.organizationId, {
             role: "member",
             scope: TEMPLATE_WRITE_SCOPE,
           })

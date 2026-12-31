@@ -2,12 +2,14 @@ import {
   applyAndRenderSyncedVisualRow,
   ContentBlocks,
   currentOrganizationId,
+  optionalCurrentUserId,
   renderVisualDocument,
   stampSyncedVisualRow,
 } from "@repo/core";
 import {
   CampaignAbVariantContent,
   CampaignHtml,
+  CampaignIdSchema,
   CampaignLocaleVariantContent,
   ContentBlock,
   ContentBlockLimitReached,
@@ -16,18 +18,29 @@ import {
   LockedRegionModificationNotAllowed,
   MAX_CONTENT_BLOCKS_PER_ORG,
   newContentBlockId,
+  resolveRecipientLocale,
   SyncContentBlockResult,
   SyncedBlockUsage,
   TemplateLocaleVariant,
+  TemplateVariables,
   validateLockedRegions,
 } from "@repo/domain";
 import type {
   ContentBlockId,
   ContentBlockRowValue,
+  Template,
   TemplateDocumentValue,
 } from "@repo/domain";
 import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
-import { DateTime, Effect, Layer, pipe, Predicate, Schema } from "effect";
+import {
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  pipe,
+  Predicate,
+  Schema,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
@@ -42,7 +55,13 @@ import {
   decodeLocaleVariantContentJson,
   encodeAbVariantContentJson,
   encodeLocaleVariantContentJson,
+  makeCampaignLookups,
 } from "./campaigns/shared.ts";
+import {
+  computeCampaignProofingSnapshot,
+  computeTemplateProofingSnapshot,
+  syncDraftProofingInTx,
+} from "./proofing.ts";
 import {
   decodeStoredTemplateLocaleVariantsSync,
   encodeTemplateLocaleVariantsJson,
@@ -51,6 +70,8 @@ import {
 const decodeBlock = Schema.decodeUnknownEffect(ContentBlock);
 const decodeSyncedUsage = Schema.decodeUnknownEffect(SyncedBlockUsage);
 const decodeSyncResult = Schema.decodeUnknownEffect(SyncContentBlockResult);
+const decodeRequiredVariables = Schema.decodeUnknownEffect(TemplateVariables);
+const EMPTY_REQUIRED_VARIABLES: Template["requiredVariables"] = [];
 
 const blockColumns = {
   category: contentBlocks.category,
@@ -567,10 +588,13 @@ export const ContentBlocksLive = Layer.effect(
       syncVisualRow: (id, input) =>
         Effect.gen(function* syncVisualRowTx() {
           const organizationId = yield* currentOrganizationId;
+          const editedByUserId = Option.getOrNull(yield* optionalCurrentUserId);
 
           return yield* db
             .transaction((tx) =>
               Effect.gen(function* syncInsideTx() {
+                const campaignLookups = makeCampaignLookups(tx);
+
                 const [existing] = yield* tx
                   .select(blockColumns)
                   .from(contentBlocks)
@@ -704,6 +728,24 @@ export const ContentBlocksLive = Layer.effect(
 
                   if (savedCampaign !== undefined) {
                     updatedCampaigns.push(savedCampaign);
+
+                    const liveCampaign = yield* campaignLookups
+                      .one(
+                        organizationId,
+                        CampaignIdSchema.make(savedCampaign.id)
+                      )
+                      .pipe(Effect.orDie);
+
+                    yield* syncDraftProofingInTx(tx, {
+                      editedByUserId,
+                      organizationId,
+                      reason: "content_block_synced",
+                      snapshot: computeCampaignProofingSnapshot(liveCampaign),
+                      targetId: liveCampaign.id,
+                      targetKind: "campaign",
+                    }).pipe(
+                      Effect.provideService(SecureRandom.SecureRandom, random)
+                    );
                   }
                 }
 
@@ -756,13 +798,63 @@ export const ContentBlocksLive = Layer.effect(
                       )
                     )
                     .returning({
+                      defaultLocale: templates.defaultLocale,
+                      html: templates.html,
                       id: templates.id,
+                      localeVariantsJson: templates.localeVariantsJson,
+                      markdown: templates.markdown,
+                      mjml: templates.mjml,
+                      name: templates.name,
+                      requiredVariables: templates.requiredVariables,
                       revision: templates.revision,
+                      subject: templates.subject,
+                      text: templates.text,
                     })
                     .pipe(Effect.orDie);
 
                   if (savedTemplate !== undefined) {
-                    updatedTemplates.push(savedTemplate);
+                    updatedTemplates.push({
+                      id: savedTemplate.id,
+                      revision: savedTemplate.revision,
+                    });
+
+                    const requiredVariables = yield* decodeRequiredVariables(
+                      savedTemplate.requiredVariables
+                    ).pipe(
+                      Effect.orElseSucceed(() => EMPTY_REQUIRED_VARIABLES)
+                    );
+
+                    const localeVariants =
+                      savedTemplate.localeVariantsJson === null ||
+                      savedTemplate.localeVariantsJson === undefined
+                        ? []
+                        : decodeStoredTemplateLocaleVariantsSync(
+                            savedTemplate.localeVariantsJson
+                          );
+
+                    yield* syncDraftProofingInTx(tx, {
+                      editedByUserId,
+                      organizationId,
+                      reason: "content_block_synced",
+                      snapshot: computeTemplateProofingSnapshot({
+                        defaultLocale: resolveRecipientLocale(
+                          savedTemplate.defaultLocale
+                        ),
+                        document: templateUpdate.document,
+                        html: savedTemplate.html,
+                        localeVariants,
+                        markdown: savedTemplate.markdown,
+                        mjml: savedTemplate.mjml,
+                        name: savedTemplate.name,
+                        requiredVariables,
+                        subject: savedTemplate.subject,
+                        text: savedTemplate.text,
+                      }),
+                      targetId: savedTemplate.id,
+                      targetKind: "template",
+                    }).pipe(
+                      Effect.provideService(SecureRandom.SecureRandom, random)
+                    );
                   }
                 }
 
