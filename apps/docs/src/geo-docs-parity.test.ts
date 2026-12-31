@@ -670,13 +670,11 @@ describe("GEO and machine-readable markdown parity", () => {
       "Campaign Studio",
       "Command Palette",
       "Stripe",
-    ];
-
-    const wave3PlannedCapabilities = [
       "AWS SES Tenant Isolation",
       "Multi-Org Health Dashboard",
-      "DPDPA",
     ];
+
+    const wave3PlannedCapabilities = ["DPDPA"];
 
     const phase3PlannedCapabilities = [
       "WooCommerce",

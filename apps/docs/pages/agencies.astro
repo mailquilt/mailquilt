@@ -36,6 +36,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 
 <MarketingLayout
   activePage="agencies"
+  dateModified="2026-12-31"
   description="Run every client in a separate workspace under one login. Separate domains, suppressions and provider accounts. Five clients for $149 a month."
   headerVariant="light"
   idPrefix="ag"
@@ -52,9 +53,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           Every client in a separate workspace. <span class="mute">One login.</span>
         </h1>
         <p class="lede">
-          Each client has a separate workspace with its own contacts, domains,
-          suppressions and provider account, all under your one login. A bounce
-          problem at one client never reaches another.
+          Mailquilt gives each client a separate workspace with its own
+          contacts, domains, suppressions and provider account under one login.
+          A bounce problem at one client never reaches another.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -141,7 +142,8 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           <li>
             <span>
               <b>5M shared email pool.</b> Five isolated workspaces included
-              with no per-client caps, plus $15 for each additional client.
+              with no forced per-client cap (optional per-client quotas
+              available), plus $15 for each additional client.
             </span>
           </li>
           <li>
@@ -165,10 +167,12 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
               Substack, Sendy or listmonk straight into a client workspace.
             </span>
           </li>
-          <li class="s">
+          <li>
             <span>
               <b>SES tenant per client and unified multi-client health.</b>{" "}
-              Planned for v0.12.
+              Isolate client reputations with AWS SES tenants, monitor bounces
+              and DNS across every workspace, and set per-client monthly send
+              quotas from one screen.
             </span>
           </li>
         </ul>
@@ -220,13 +224,14 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           goes back for approval.
         </p>
         <ul class="ticks">
-          <li class="s">
+          <li>
             <span>
               <b>
-                Proofing links, live report links and reusable templates across
-                clients.
+                Zero-seat proofing links, signed live report links, cross-client
+                cloning with locked brand regions and multilingual variants.
               </b>{" "}
-              Planned.
+              Included on every plan (with cross-workspace cloning on every
+              multi-workspace plan).
             </span>
           </li>
         </ul>
@@ -234,9 +239,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 
       <div class="art">
         <div class="slip">
-          <div class="slip-top planned">
+          <div class="slip-top">
             <span>CLIENT SIGN-OFF</span>
-            <span>PLANNED</span>
+            <span>ZERO-SEAT LINK</span>
           </div>
           <div class="slip-body">
             <div class="slip-f">
@@ -431,7 +436,13 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         </details>
         <details>
           <summary>Can I hand a workspace over to a client?</summary>
-          <p>Moving a workspace to another billing account is planned.</p>
+          <p>
+            Yes. The Billing Account owner (who is also an Organization owner)
+            can start a workspace transfer from Settings. Mailquilt emails a
+            7-day signed link for the receiving Billing Account owner to accept,
+            and you choose whether to stay on as an admin or leave after
+            transfer.
+          </p>
         </details>
         <details>
           <summary>Can I white-label Mailquilt?</summary>

@@ -270,9 +270,10 @@ const buildAlert = (
 
 /**
  * Resolves whether the account or current Organization has crossed the 100%
- * cap or 80% warning threshold. For Agency accounts, checks both the combined
- * pool and the current Organization's 1M cap so a 100% cap on either scope
- * takes precedence over an 80% warning on the other.
+ * cap or 80% warning threshold. For multi-Organization accounts, checks both
+ * the combined shared pool and the current Organization's optional per-Org
+ * quota so a 100% cap on either scope takes precedence over an 80% warning on
+ * the other.
  */
 export const resolveUsageAlert = (
   account: Pick<BillingAccount, "status">,

@@ -321,6 +321,13 @@ describe("marketing JSON-LD schema graph", () => {
 
     expect(software).toMatchObject({
       applicationCategory: "BusinessApplication",
+      screenshot: [
+        "https://mailquilt.com/images/blog/campaign-studio.png",
+        "https://mailquilt.com/images/blog/automation-flow.png",
+        "https://mailquilt.com/images/blog/campaign-report.png",
+        "https://mailquilt.com/images/blog/transactional-inspector.png",
+      ],
+      softwareVersion: "0.12.0",
       offers: [
         {
           "@type": "Offer",
@@ -403,6 +410,21 @@ describe("marketing JSON-LD schema graph", () => {
       "BreadcrumbList",
     ]);
     expect(blogCollection?.dateModified).toBe("2026-12-30T00:00:00Z");
+
+    const aboutSchema = buildMarketingJsonLd({
+      dateModified: "2026-12-31",
+      description: "About Mailquilt.",
+      ogImageUrl: "https://mailquilt.com/og/about.png",
+      route: "/about",
+      title: "About Mailquilt",
+    });
+
+    expect(aboutSchema["@graph"].map((node) => node["@type"])).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "AboutPage",
+      "BreadcrumbList",
+    ]);
   });
 
   it("emits BlogPosting with Person author and 3-level BreadcrumbList for blog articles", () => {

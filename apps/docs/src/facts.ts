@@ -23,7 +23,10 @@ export const FOUNDER_PROFILE = {
   ],
 } as const;
 
-export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
+export const LATEST_RELEASE_VERSION = "0.12.0";
+
+export const SITE_TAGLINE =
+  "Campaigns, automations, and transactional email on your own provider.";
 
 /**
  * Parse a build-time external URL and allow only `https:` URLs.
@@ -577,33 +580,31 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
       {
-        heading: "Studio, A/B Testing & Stripe Sync",
+        heading: "Studio, A/B Testing & Agency Multi-Org",
         items: [
-          "Writing-first visual Campaign Studio, simple sheet & draft autosave",
-          "Living Brand Kit guardrails, synced visual rows & BYO-key AI writing",
-          "Command Palette (Cmd/Ctrl+K) & 60-second create-first onboarding",
-          "Native 1-click Stripe billing sync & Campaign A/B tests (Verified Human CTR)",
+          "Writing-first visual Campaign Studio, living Brand Kit & BYO-key AI writing",
+          "Command Palette (Cmd/Ctrl+K), native Stripe sync & Verified-Human-Click A/B tests",
+          "AWS SES Tenant Isolation, Multi-Org Health Dashboard & per-Org send quotas",
+          "Zero-seat Client Proofing, signed live reports, cross-org cloning, multilingual variants & self-serve Org transfer",
         ],
       },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.11.0",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.12.0",
     id: "p2",
     number: "2",
     state: "done",
-    statusLabel: "Phase 2, Waves 1–2 & Studio · Shipped (v0.2.0 – v0.11.0)",
+    statusLabel:
+      "Phase 2, Waves 1–2, Studio & Agency · Shipped (v0.2.0 – v0.12.0)",
     summary:
-      "Everything a switcher relies on is live in v0.11.0: writing-first Campaign Studio with autosave, Command Palette, living Brand Kit checks, BYO-key AI writing, Campaign A/B testing with Verified-Human-Click auto-winner, native 1-click Stripe billing sync, migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.11",
+      "Everything a switcher or agency relies on is live in v0.12.0: AWS SES Tenant Isolation, unified Multi-Org Health Dashboard and quotas, zero-seat client proofing and signed live report links, cross-org cloning with locked brand regions, multilingual Template and Campaign variants, self-serve Org ownership transfer, writing-first Campaign Studio with autosave, Command Palette, living Brand Kit checks, BYO-key AI writing, Campaign A/B testing with Verified-Human-Click auto-winner, native 1-click Stripe billing sync, migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.12",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
     columns: [
       {
-        heading: "Agency & Privacy · v0.12 – v0.13",
+        heading: "Global Privacy · v0.13",
         items: [
-          "v0.12 Agency: AWS SES Tenant Isolation & Multi-Org Health Dashboard",
-          "v0.12 Agency: zero-seat client proofing, live report links & cross-org cloning",
-          "v0.12 Agency: multilingual Template/Campaign variants & 1-click Org transfer",
           "v0.13 Privacy: Quebec/CNIL default-off tracking, CASL expiry & DPDPA Rule 6",
           "v0.13 Privacy: keyed-hash opt-outs, provider suppression sync & Org 2FA",
         ],
@@ -611,11 +612,11 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
       {
         heading: "Retention & Cloud GA · v0.14 – v1.0",
         items: [
-          "v0.14 Retention: Preference Center Snooze, Link Triggers & Lead Magnets",
+          "v0.14 Retention: Preference Center Snooze, 1-click tag/list Link Triggers & Lead Magnets",
           "v0.14 Retention: automated sunset cleanup, custom public domains & dashboard i18n",
-          "v1.0 Cloud GA: EU cutover (Hetzner Object Storage) & trial anti-abuse",
+          "v1.0 Cloud GA: EU object storage cutover & trial anti-abuse",
           "v1.0 Cloud GA: marketing/SEO relaunch, product pages & free interactive tools",
-          "1–2 week v1.0.0-rc.1 Hetzner soak before broad Cloud GA",
+          "1–2 week v1.0.0-rc.1 EU infrastructure soak before broad Cloud GA",
         ],
       },
     ],
@@ -623,11 +624,11 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     id: "p2b",
     number: "2b",
     state: "next",
-    statusLabel: "Phase 2b · Building next (v0.12 – v1.0)",
+    statusLabel: "Phase 2b · Building next (v0.13 – v1.0)",
     summary:
-      "Waves 1, 2, and Studio UX shipped through v0.11.0; remaining milestones lead into Cloud GA — v0.12 (Agency), v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
+      "Waves 1, 2, Studio UX, and the Agency Multi-Org Suite shipped through v0.12.0; remaining milestones lead into Cloud GA — v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
     tabLabel: "Phase 2b · Next",
-    title: "Agency readiness, global privacy, retention & Cloud GA",
+    title: "Global privacy, retention & Cloud GA",
   },
   {
     columns: [
@@ -777,18 +778,43 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
     title: "v0.11",
   },
   {
-    issued: false,
+    issued: true,
     stamps: [
-      { badge: "NEXT", issued: false, name: "SES tenant per client" },
-      { badge: "NEXT", issued: false, name: "All-client health screen" },
-      { badge: "NEXT", issued: false, name: "Client sign-off links" },
-      { badge: "NEXT", issued: false, name: "Reuse across clients" },
-      { badge: "NEXT", issued: false, name: "Language variants" },
+      {
+        badge: "ISSUED",
+        color: "red",
+        issued: true,
+        name: "SES tenant per client",
+      },
+      {
+        badge: "ISSUED",
+        color: "ink",
+        issued: true,
+        name: "All-client health screen",
+      },
+      {
+        badge: "ISSUED",
+        color: "ochre",
+        issued: true,
+        name: "Client sign-off links",
+      },
+      {
+        badge: "ISSUED",
+        color: "blue",
+        issued: true,
+        name: "Reuse across clients",
+      },
+      {
+        badge: "ISSUED",
+        color: "paper",
+        issued: true,
+        name: "Language variants",
+      },
     ],
-    statusLabel: "NEXT",
+    statusLabel: "ISSUED",
     subtitle: "Agencies",
     summary:
-      "AWS SES tenant isolation, unified multi-client health screen, zero-seat client sign-off links, cross-client templates and language variants.",
+      "AWS SES tenant isolation, unified multi-client health screen, zero-seat client sign-off links, cross-client templates, language variants and self-serve workspace transfer.",
     title: "v0.12",
   },
   {
