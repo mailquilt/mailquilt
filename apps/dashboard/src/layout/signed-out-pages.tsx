@@ -75,6 +75,7 @@ const SignedOutAuthLayout = ({ children }: { children: React.ReactNode }) => {
           <SignUpLegalFooter publicPagesOrigin={legalOrigin} />
         )
       }
+      hosted={status.hosted}
     >
       {children}
     </AuthLayout>

@@ -8,6 +8,7 @@ import {
   getOrganizationBilling,
   requestHighVolumeVerification,
   setOrganizationSendQuota,
+  submitBillingFeedback,
   updateBillingPlan,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
@@ -68,6 +69,12 @@ export const BillingHandlers = HttpApiBuilder.group(
       )
       .handle("setOrganizationQuota", ({ params, payload }) =>
         setOrganizationSendQuota(params.targetOrganizationId, payload).pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("submitFeedback", ({ params, payload }) =>
+        submitBillingFeedback(payload).pipe(
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )

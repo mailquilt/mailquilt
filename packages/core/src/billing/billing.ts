@@ -1,8 +1,9 @@
 import type {
-  AcquisitionAttribution,
   BillingAccount,
   BillingAccountId,
   BillingAccountOrganizationsHealth,
+  BillingFeedbackContext,
+  BillingFeedbackReason,
   BillingInterval,
   BillingStatus,
   InstanceBillingAccount,
@@ -55,6 +56,7 @@ import { SignupPageCache } from "../lists/signup-page-cache.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { InvalidBillingWebhookPayload } from "./billing-errors.ts";
 import type { BillingWebhookEvent } from "./billing-provider.ts";
 import { BillingProvider } from "./billing-provider.ts";
@@ -199,8 +201,7 @@ export class BillingAccounts extends Context.Service<
       ownerUserId: UserId,
       name: string,
       now: DateTime.Utc,
-      onboardingGoal?: OnboardingGoal | null,
-      acquisitionAttribution?: AcquisitionAttribution | null
+      onboardingGoal?: OnboardingGoal | null
     ) => Effect.Effect<
       Organization,
       BillingAccountReadOnly | OrganizationLimitReached
@@ -1190,6 +1191,72 @@ export const extendOrganizationTrial = Effect.gen(
     return yield* getOrganizationBilling;
   }
 );
+
+const BILLING_FEEDBACK_RATE_LIMIT = {
+  max: 10,
+  window: Duration.hours(1),
+} as const;
+
+/**
+ * Records voluntary trial-expiry or pre-cancellation feedback from a hosted
+ * Billing Account owner straight to PostHog telemetry (fail-open when
+ * telemetry is disabled in dev/test).
+ */
+export const submitBillingFeedback = (input: {
+  readonly context: BillingFeedbackContext;
+  readonly note?: string | null | undefined;
+  readonly reasonCode: BillingFeedbackReason;
+}) =>
+  Effect.gen(function* recordBillingFeedback() {
+    const { hosted } = yield* DeploymentMode;
+
+    if (!hosted) {
+      return yield* new BillingNotConfigured();
+    }
+
+    const billingAccounts = yield* BillingAccounts;
+    const user = yield* CurrentUser;
+    const now = yield* DateTime.now;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
+
+    if (Option.isNone(record)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    yield* requireBillingAccountOwner(record.value);
+
+    const { account } = record.value;
+
+    yield* consumeRateLimit(
+      `billing-feedback:account:${account.id}`,
+      BILLING_FEEDBACK_RATE_LIMIT
+    );
+
+    const currentOrg = yield* Effect.serviceOption(CurrentOrganization);
+    const trimmedNote = input.note?.trim() ?? "";
+
+    const properties =
+      trimmedNote === ""
+        ? {
+            context: input.context,
+            reason_code: input.reasonCode,
+          }
+        : {
+            context: input.context,
+            note: trimmedNote,
+            reason_code: input.reasonCode,
+          };
+
+    yield* captureTelemetry({
+      billingAccountId: account.id,
+      event: "billing_feedback_submitted",
+      organizationId: Option.isSome(currentOrg)
+        ? currentOrg.value.id
+        : undefined,
+      properties,
+      userId: user.id,
+    });
+  });
 
 /**
  * Verifies, atomically deduplicates, and applies an incoming Merchant of Record

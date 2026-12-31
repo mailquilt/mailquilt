@@ -63,6 +63,7 @@ const DesktopActionDialog = ({
   initialFocus,
   insideDialog,
   keepRootMounted,
+  onDismissPress,
   onOpenChange,
   open,
   title,
@@ -81,6 +82,7 @@ const DesktopActionDialog = ({
   readonly initialFocus: React.RefObject<HTMLElement | null> | undefined;
   readonly insideDialog: React.RefObject<HTMLDivElement | null>;
   readonly keepRootMounted: boolean;
+  readonly onDismissPress: (() => void) | undefined;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly title: string;
@@ -144,7 +146,13 @@ const DesktopActionDialog = ({
     <Root
       disablePointerDismissal={busy || destructive}
       dismissDisabled={busy}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason === "close-press") {
+          onDismissPress?.();
+        }
+
+        onOpenChange(nextOpen);
+      }}
       onOpenChangeComplete={settle}
       open={open}
     >
@@ -260,6 +268,8 @@ interface ActionDialogProps {
   readonly initialFocus?: React.RefObject<HTMLElement | null>;
   /** Focused when it closes, such as the control that opened it, also when it opened by itself. */
   readonly finalFocus: React.RefObject<HTMLElement | null>;
+  /** Optional callback fired only when the explicit dismiss button is pressed (not Escape or backdrop click). */
+  readonly onDismissPress?: () => void;
   /** Called once a close has finished: `useDialog`'s `handleExited`. */
   readonly onExited?: () => void;
   readonly children: React.ReactNode;
@@ -292,6 +302,7 @@ export const ActionDialog = ({
   formId,
   initialFocus,
   keepRootMounted = false,
+  onDismissPress,
   onExited,
   onOpenChange,
   open,
@@ -368,6 +379,7 @@ export const ActionDialog = ({
         initialFocus={initialFocus}
         insideDialog={insideDialog}
         keepRootMounted={keepRootMounted}
+        onDismissPress={onDismissPress}
         onOpenChange={onOpenChange}
         open={open}
         title={title}
@@ -389,6 +401,10 @@ export const ActionDialog = ({
           details.cancel();
 
           return;
+        }
+
+        if (!nextOpen && details.reason === "close-press") {
+          onDismissPress?.();
         }
 
         onOpenChange(nextOpen);

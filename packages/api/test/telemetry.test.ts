@@ -487,7 +487,8 @@ layer(
         const html = yield* Effect.promise(() => response.text());
 
         assert.include(html, "Product analytics");
-        assert.include(html, "PostHog US Cloud");
+        assert.include(html, "PostHog");
+        assert.include(html, "POSTHOG_HOST");
         assert.include(html, "Public recipient pages are never tracked.");
         assert.deepStrictEqual(yield* outbox.events, []);
       })

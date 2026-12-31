@@ -6,9 +6,10 @@ import type {
   OrganizationBillingUsage,
 } from "@repo/domain";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useInstanceStatus } from "../instance/instance-api.ts";
+import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
   BANNER_ACTION_CLASS,
@@ -18,6 +19,7 @@ import {
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { useExtendTrial, useOrganizationBilling } from "./billing-api.ts";
 import { billingActionErrorMessage } from "./billing-errors.ts";
+import { BillingFeedbackDialog } from "./billing-feedback-dialog.tsx";
 import {
   canExtendTrial,
   daysRemainingUntil,
@@ -240,6 +242,7 @@ const TrialEndedReadOnlyBanner = ({
   extending,
   isOwner,
   onExtendTrial,
+  onOpenFeedback,
   role,
 }: {
   readonly account: BillingAccount;
@@ -247,6 +250,7 @@ const TrialEndedReadOnlyBanner = ({
   readonly extending: boolean;
   readonly isOwner: boolean;
   readonly onExtendTrial: () => void;
+  readonly onOpenFeedback: (trigger: HTMLButtonElement) => void;
   readonly role: Organization["role"];
 }) => {
   const eligible = canExtendTrial(account, role);
@@ -269,6 +273,16 @@ const TrialEndedReadOnlyBanner = ({
         <strong className="font-semibold">{deleteShortDate}</strong>
       </>
     );
+
+  const feedbackTrigger = (
+    <button
+      className="inline-flex min-h-6 cursor-pointer items-center font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+      onClick={(event) => onOpenFeedback(event.currentTarget)}
+      type="button"
+    >
+      share why you didn’t upgrade
+    </button>
+  );
 
   if (eligible) {
     return (
@@ -299,14 +313,14 @@ const TrialEndedReadOnlyBanner = ({
         description={
           <>
             Sending is paused{deletionPhrase}. You haven’t sent any emails yet,
-            so you can extend once by 7 days or{" "}
+            so you can extend once by 7 days,{" "}
             <Link
               className="inline-flex min-h-6 items-center font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
               to="/contacts"
             >
               export contacts
             </Link>
-            .
+            , or {feedbackTrigger}.
           </>
         }
         role="alert"
@@ -343,9 +357,14 @@ const TrialEndedReadOnlyBanner = ({
       description={
         <>
           Sending is paused{deletionPhrase}.{" "}
-          {isOwner
-            ? "Choose a plan to keep your data and resume sending."
-            : "Ask the billing account owner to choose a plan."}
+          {isOwner ? (
+            <>
+              Choose a plan to keep your data and resume sending, or{" "}
+              {feedbackTrigger}.
+            </>
+          ) : (
+            "Ask the billing account owner to choose a plan."
+          )}
         </>
       }
       role="alert"
@@ -527,6 +546,7 @@ const AccountReadOnlyBanner = ({
   extending,
   isOwner,
   onExtendTrial,
+  onOpenFeedback,
   organizationName,
   role,
 }: {
@@ -535,6 +555,7 @@ const AccountReadOnlyBanner = ({
   readonly extending: boolean;
   readonly isOwner: boolean;
   readonly onExtendTrial: () => void;
+  readonly onOpenFeedback: (trigger: HTMLButtonElement) => void;
   readonly organizationName: string;
   readonly role: Organization["role"];
 }) => {
@@ -546,6 +567,7 @@ const AccountReadOnlyBanner = ({
         extending={extending}
         isOwner={isOwner}
         onExtendTrial={onExtendTrial}
+        onOpenFeedback={onOpenFeedback}
         role={role}
       />
     );
@@ -601,6 +623,55 @@ const isOrganizationLimitNotice = (
       readonly kind: "organization_read_only";
     } =>
   notice.kind === "over_org_limit" || notice.kind === "organization_read_only";
+
+const AccountReadOnlyNotice = ({
+  account,
+  deleteShortDate,
+  extending,
+  isOwner,
+  onExtendTrial,
+  organization,
+}: {
+  readonly account: BillingAccount;
+  readonly deleteShortDate: string | null;
+  readonly extending: boolean;
+  readonly isOwner: boolean;
+  readonly onExtendTrial: () => void;
+  readonly organization: Organization;
+}) => {
+  const feedbackDialog = useDialog();
+  const feedbackTriggerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <>
+      <AccountReadOnlyBanner
+        account={account}
+        deleteShortDate={deleteShortDate}
+        extending={extending}
+        isOwner={isOwner}
+        onExtendTrial={onExtendTrial}
+        onOpenFeedback={(trigger) => {
+          feedbackTriggerRef.current = trigger;
+          feedbackDialog.setOpen(true);
+        }}
+        organizationName={organization.name}
+        role={organization.role}
+      />
+      {isOwner ? (
+        <BillingFeedbackDialog
+          context="trial_expired"
+          deleteShortDate={deleteShortDate}
+          finalFocus={feedbackTriggerRef}
+          key={feedbackDialog.key}
+          onExited={feedbackDialog.handleExited}
+          onOpenChange={feedbackDialog.handleOpenChange}
+          open={feedbackDialog.open}
+          organizationId={organization.id}
+        />
+      ) : null}
+    </>
+  );
+};
 
 const HostedOrganizationBillingBanner = ({
   organization,
@@ -671,14 +742,13 @@ const HostedOrganizationBillingBanner = ({
 
   if (notice.kind === "read_only") {
     return (
-      <AccountReadOnlyBanner
+      <AccountReadOnlyNotice
         account={account}
         deleteShortDate={notice.deleteShortDate}
         extending={extendTrial.isPending}
         isOwner={isOwner}
         onExtendTrial={handleExtendTrial}
-        organizationName={organization.name}
-        role={organization.role}
+        organization={organization}
       />
     );
   }

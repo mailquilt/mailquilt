@@ -1248,20 +1248,24 @@ describe("connecting and editing an SMTP server", () => {
     ).toBeDefined();
   });
 
-  it("renders all five providers as card radios with Amazon SES recommended and keeps SMTP encryption controls", async () => {
+  it("renders all five providers as card radios with quiet cues and keeps SMTP encryption controls", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME]))
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
     const sesRadio = await screen.findByRole("radio", {
-      name: /^Amazon SES Recommended/u,
+      name: /^Amazon SES Lowest cost at scale/u,
     });
 
-    expect({
-      sandboxShown: screen.queryByText("Still in AWS SES sandbox?") !== null,
-      sesChecked: sesRadio.getAttribute("aria-checked"),
-    }).toStrictEqual({ sandboxShown: true, sesChecked: "true" });
+    expect(
+      [
+        sesRadio.getAttribute("aria-checked") === "true",
+        screen.queryByText("Quick EU setup") !== null,
+        screen.queryByText("Recommended") === null,
+        screen.queryByText("Still in AWS SES sandbox?") !== null,
+      ].every(Boolean)
+    ).toBeTruthy();
 
     await chooseProvider(/^Postmark$/u);
 

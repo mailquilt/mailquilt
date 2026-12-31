@@ -32,6 +32,7 @@ import { useSendTransactionalTest } from "./transactional-api.ts";
 
 const COPY_RESET_MS = 2000;
 const FALLBACK_FROM_EMAIL = "orders@yourdomain.com";
+const SANDBOX_FROM_EMAIL = "sandbox@mailquilt.invalid";
 const DEFAULT_TEST_SUBJECT = "Test transactional email from Mailquilt";
 const MAX_TEST_SUBJECT_LENGTH = 200;
 
@@ -151,6 +152,7 @@ interface DomainAdvisory {
 type TestSendPrerequisite =
   | { readonly kind: "error" }
   | { readonly kind: "loading" }
+  | { readonly kind: "sandbox" }
   | {
       readonly domainAdvisory?: DomainAdvisory;
       readonly kind: "ready";
@@ -193,32 +195,7 @@ const resolveTestSendPrerequisite = (input: {
   }
 
   if (defaultProvider === undefined) {
-    const hasReadyDomain =
-      domainsLoaded &&
-      (domains ?? []).some(
-        (item) =>
-          item.check?.status === "ready" || item.check?.status === "warning"
-      );
-
-    if (domainsLoaded && !hasReadyDomain) {
-      return {
-        actionHref: "/providers",
-        actionLabel: "Connect a provider",
-        description:
-          "Connect a default transactional provider and verify a sending domain before sending a test message.",
-        kind: "blocked",
-        secondaryHref: "/domains",
-        secondaryLabel: "Verify a sending domain",
-      } satisfies TestSendPrerequisite;
-    }
-
-    return {
-      actionHref: "/providers",
-      actionLabel: "Connect a provider",
-      description:
-        "Connect a default transactional provider before sending a test message.",
-      kind: "blocked",
-    } satisfies TestSendPrerequisite;
+    return { kind: "sandbox" } satisfies TestSendPrerequisite;
   }
 
   if (domainsLoaded && domains !== undefined) {
@@ -260,18 +237,23 @@ const buildTransactionalCurl = (
   fromEmail: string | undefined
 ) => {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const sender = fromEmail ?? FALLBACK_FROM_EMAIL;
 
-  const body = JSON.stringify(
-    {
-      fromEmail: sender,
-      html: "<p>Your order #1042 is confirmed.</p>",
-      subject: "Order confirmed",
-      to: "ada@example.com",
-    },
-    null,
-    2
-  ).replaceAll("'", "'\\''");
+  const payload =
+    fromEmail === undefined
+      ? {
+          html: "<p>Your order #1042 is confirmed.</p>",
+          sandbox: true,
+          subject: "Order confirmed",
+          to: "ada@example.com",
+        }
+      : {
+          fromEmail: fromEmail || FALLBACK_FROM_EMAIL,
+          html: "<p>Your order #1042 is confirmed.</p>",
+          subject: "Order confirmed",
+          to: "ada@example.com",
+        };
+
+  const body = JSON.stringify(payload, null, 2).replaceAll("'", "'\\''");
 
   return [
     `curl -X POST "${origin}/api/organizations/${organizationId}/transactional/send" \\`,
@@ -405,7 +387,7 @@ const TestSendPrerequisiteStatus = ({
   readonly onRetryPrerequisites: () => void;
   readonly prerequisite: Exclude<
     TestSendPrerequisite,
-    { readonly kind: "ready" }
+    { readonly kind: "ready" } | { readonly kind: "sandbox" }
   >;
   readonly retryingPrerequisites: boolean;
 }) => {
@@ -499,6 +481,282 @@ const TestSendPrerequisiteStatus = ({
   );
 };
 
+const SentTestConfirmation = ({
+  isSandbox,
+  onSendAnother,
+  onViewInLog,
+  provider,
+  sectionHeading,
+  sentOutputRef,
+  sentTest,
+}: {
+  readonly isSandbox: boolean;
+  readonly onSendAnother: () => void;
+  readonly onViewInLog: (messageId: TransactionalMessageId) => void;
+  readonly provider: ProviderConnection | undefined;
+  readonly sectionHeading: string;
+  readonly sentOutputRef: React.RefObject<HTMLOutputElement | null>;
+  readonly sentTest: SentTransactionalTest;
+}) => (
+  <section
+    aria-label={sectionHeading}
+    className="mb-6 border-b border-kumo-hairline pb-6"
+  >
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+          {sectionHeading}
+        </h2>
+        {isSandbox ? (
+          <span className="text-xs font-medium text-kumo-subtle">
+            Sandbox accepted
+          </span>
+        ) : null}
+      </div>
+      <p className="text-sm text-kumo-subtle">
+        {provider === undefined
+          ? `Sandbox mode (${SANDBOX_FROM_EMAIL})`
+          : `From ${provider.from.email} via ${provider.name}`}
+      </p>
+    </div>
+
+    <output
+      aria-live="polite"
+      className="mt-4 flex flex-col gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus sm:flex-row sm:items-center sm:justify-between"
+      ref={sentOutputRef}
+      tabIndex={-1}
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <span className="flex h-lh shrink-0 items-center">
+          <QuiltStatusBlock tone="ink" />
+        </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-sm leading-snug text-kumo-strong">
+            Sent to{" "}
+            <span className="font-semibold break-all">{sentTest.to}</span>
+          </p>
+          <p className="text-sm leading-snug text-kumo-subtle">
+            Message ID{" "}
+            <code className="mq-inline-mono break-all text-kumo-strong">
+              {sentTest.id}
+            </code>
+          </p>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-4 pl-5.5 sm:pl-0">
+        <button
+          className="inline-flex min-h-7 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={() => onViewInLog(sentTest.id)}
+          type="button"
+        >
+          View in log
+        </button>
+        <button
+          className="inline-flex min-h-7 cursor-pointer items-center text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={onSendAnother}
+          type="button"
+        >
+          Send another
+        </button>
+      </div>
+    </output>
+  </section>
+);
+
+const TestSendHeader = ({
+  isSandbox,
+  provider,
+  sectionHeading,
+}: {
+  readonly isSandbox: boolean;
+  readonly provider: ProviderConnection | undefined;
+  readonly sectionHeading: string;
+}) => (
+  <div className="flex flex-col gap-1">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+        {sectionHeading}
+      </h2>
+      {isSandbox ? (
+        <span className="text-xs font-medium text-kumo-subtle">
+          No provider or DNS needed yet
+        </span>
+      ) : null}
+    </div>
+    <p className="text-sm text-kumo-subtle">
+      {provider === undefined ? (
+        "Validates Liquid rendering, checks suppressions, and logs a test message below without sending live mail."
+      ) : (
+        <>
+          Try transactional delivery from your browser using{" "}
+          <span className="font-medium text-kumo-strong">{provider.name}</span>{" "}
+          (from{" "}
+          <span className="font-medium text-kumo-strong">
+            {provider.from.email}
+          </span>
+          ).
+        </>
+      )}
+    </p>
+  </div>
+);
+
+const buildTestSendPayload = (
+  prerequisite:
+    | { readonly kind: "sandbox" }
+    | { readonly kind: "ready"; readonly provider: ProviderConnection },
+  to: typeof MailAddress.Type,
+  subject: string
+) =>
+  prerequisite.kind === "sandbox"
+    ? {
+        html: buildTestEmailHtml(subject),
+        sandbox: true,
+        subject,
+        to,
+      }
+    : {
+        fromEmail: prerequisite.provider.from.email,
+        html: buildTestEmailHtml(subject),
+        providerConnectionId: prerequisite.provider.id,
+        subject,
+        to,
+      };
+
+const TestSendSandboxNote = () => (
+  <p className="text-sm text-pretty text-kumo-subtle">
+    Sends from{" "}
+    <code className="mq-inline-mono rounded bg-kumo-tint px-1 py-0.5 text-kumo-strong">
+      {SANDBOX_FROM_EMAIL}
+    </code>{" "}
+    in sandbox mode. Ready for live delivery?{" "}
+    <Link
+      className="font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+      to="/providers/new"
+    >
+      Connect a provider
+    </Link>
+    .
+  </p>
+);
+
+const TestSendApiError = ({
+  isSandbox,
+  message,
+}: {
+  readonly isSandbox: boolean;
+  readonly message: string;
+}) => (
+  <div
+    className="flex items-start gap-2.5 rounded-lg border border-(--mq-danger-border) bg-(--mq-danger-bg) px-4 py-3 text-(--mq-danger-text)"
+    role="alert"
+  >
+    <span className="flex h-lh shrink-0 items-center">
+      <WarningCircleIcon aria-hidden="true" className="size-4" />
+    </span>
+    <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+      <p className="font-semibold">
+        {isSandbox ? "Couldn’t send sandbox test" : "Couldn’t send test email"}
+      </p>
+      <p className="leading-snug text-pretty">{message}</p>
+    </div>
+  </div>
+);
+
+const TestSendDomainAdvisory = ({
+  advisory,
+}: {
+  readonly advisory: DomainAdvisory;
+}) => (
+  <Banner
+    description={
+      <>
+        {domainLiveCheckAdvisory(advisory.domain, advisory.status)}{" "}
+        <Link
+          className="font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          params={{ sendingDomainId: advisory.domainId }}
+          to="/domains/$sendingDomainId"
+        >
+          See its DNS records
+        </Link>
+      </>
+    }
+    title="Sending domain DNS will be checked on send"
+    variant="alert"
+  />
+);
+
+const TestSendInputField = ({
+  autoComplete,
+  disabled,
+  error,
+  invalid,
+  label,
+  maxLength,
+  onChange,
+  placeholder,
+  ref,
+  type,
+  value,
+}: {
+  readonly autoComplete?: string;
+  readonly disabled: boolean;
+  readonly error: string | null;
+  readonly invalid: boolean;
+  readonly label: string;
+  readonly maxLength?: number;
+  readonly onChange: (value: string) => void;
+  readonly placeholder: string;
+  readonly ref: React.RefObject<HTMLInputElement | null>;
+  readonly type: "email" | "text";
+  readonly value: string;
+}) => {
+  const inputId = useId();
+  const labelId = useId();
+  const errorId = useId();
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label
+        className="text-sm leading-5 font-medium text-kumo-strong"
+        htmlFor={inputId}
+        id={labelId}
+      >
+        {label}
+      </label>
+      <Input
+        aria-describedby={error === null ? undefined : errorId}
+        aria-invalid={invalid || undefined}
+        aria-labelledby={labelId}
+        autoComplete={autoComplete}
+        className={`h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${
+          invalid
+            ? "border-kumo-danger ring-kumo-danger focus:ring-kumo-danger"
+            : ""
+        }`}
+        disabled={disabled}
+        id={inputId}
+        maxLength={maxLength}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        ref={ref}
+        type={type}
+        value={value}
+      />
+      {error === null ? null : (
+        <p
+          className="text-sm font-medium text-(--mq-danger-text)"
+          id={errorId}
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
 const TransactionalTestSendSection = ({
   defaultProvider,
   domains,
@@ -532,12 +790,6 @@ const TransactionalTestSendSection = ({
 }) => {
   const account = useOptionalAccount();
   const sendTest = useSendTransactionalTest(organizationId);
-  const toInputId = useId();
-  const toLabelId = useId();
-  const toErrorId = useId();
-  const subjectInputId = useId();
-  const subjectLabelId = useId();
-  const subjectErrorId = useId();
   const toInputRef = useRef<HTMLInputElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
   const sentOutputRef = useRef<HTMLOutputElement>(null);
@@ -571,16 +823,40 @@ const TransactionalTestSendSection = ({
     providersPending,
   });
 
+  if (prerequisite.kind !== "ready" && prerequisite.kind !== "sandbox") {
+    return (
+      <TestSendPrerequisiteStatus
+        onRetryPrerequisites={onRetryPrerequisites}
+        prerequisite={prerequisite}
+        retryingPrerequisites={retryingPrerequisites}
+      />
+    );
+  }
+
+  const isSandbox = prerequisite.kind === "sandbox";
+
+  const domainAdvisory =
+    prerequisite.kind === "ready" ? prerequisite.domainAdvisory : undefined;
+
+  const provider =
+    prerequisite.kind === "ready" ? prerequisite.provider : undefined;
+
+  const senderFromEmail =
+    provider === undefined ? SANDBOX_FROM_EMAIL : provider.from.email;
+
+  const sectionHeading = isSandbox
+    ? "Send a sandbox test"
+    : "Send a test email";
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (prerequisite.kind !== "ready" || sendTest.isPending) {
+    if (sendTest.isPending) {
       return;
     }
 
-    const trimmedTo = toEmail.trim();
+    const parsedTo = decodeMailAddress(toEmail.trim());
     const trimmedSubject = subject.trim();
-    const parsedTo = decodeMailAddress(trimmedTo);
 
     if (Option.isNone(parsedTo)) {
       setToError("Enter a valid email address.");
@@ -601,13 +877,7 @@ const TransactionalTestSendSection = ({
     sendTest.reset();
 
     sendTest.mutate(
-      {
-        fromEmail: prerequisite.provider.from.email,
-        html: buildTestEmailHtml(trimmedSubject),
-        providerConnectionId: prerequisite.provider.id,
-        subject: trimmedSubject,
-        to: parsedTo.value,
-      },
+      buildTestSendPayload(prerequisite, parsedTo.value, trimmedSubject),
       {
         onSuccess: (accepted: TransactionalMessageAccepted) => {
           onSent({ id: accepted.id, to: parsedTo.value });
@@ -616,79 +886,21 @@ const TransactionalTestSendSection = ({
     );
   };
 
-  if (prerequisite.kind !== "ready") {
-    return (
-      <TestSendPrerequisiteStatus
-        onRetryPrerequisites={onRetryPrerequisites}
-        prerequisite={prerequisite}
-        retryingPrerequisites={retryingPrerequisites}
-      />
-    );
-  }
-
-  const { domainAdvisory, provider } = prerequisite;
-
   if (sentTest !== null) {
     return (
-      <section
-        aria-label="Send a test email"
-        className="mb-6 border-b border-kumo-hairline pb-6"
-      >
-        <div className="flex flex-col gap-1">
-          <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-            Send a test email
-          </h2>
-          <p className="text-sm text-kumo-subtle">
-            From {provider.from.email} via {provider.name}
-          </p>
-        </div>
-
-        <output
-          aria-live="polite"
-          className="mt-4 flex flex-col gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus sm:flex-row sm:items-center sm:justify-between"
-          ref={sentOutputRef}
-          tabIndex={-1}
-        >
-          <div className="flex min-w-0 items-start gap-2.5">
-            <span className="flex h-lh shrink-0 items-center">
-              <QuiltStatusBlock tone="ink" />
-            </span>
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="text-sm leading-snug text-kumo-strong">
-                Sent to{" "}
-                <span className="font-semibold break-all">{sentTest.to}</span>
-              </p>
-              <p className="text-sm leading-snug text-kumo-subtle">
-                Message ID{" "}
-                <code className="mq-inline-mono break-all text-kumo-strong">
-                  {sentTest.id}
-                </code>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-4 pl-5.5 sm:pl-0">
-            <button
-              className="inline-flex min-h-7 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
-              onClick={() => onViewInLog(sentTest.id)}
-              type="button"
-            >
-              View in log
-            </button>
-            <button
-              className="inline-flex min-h-7 cursor-pointer items-center text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
-              onClick={() => {
-                focusToAfterClearRef.current = true;
-                sendTest.reset();
-                onClearSent();
-              }}
-              type="button"
-            >
-              Send another
-            </button>
-          </div>
-        </output>
-      </section>
+      <SentTestConfirmation
+        isSandbox={isSandbox}
+        onSendAnother={() => {
+          focusToAfterClearRef.current = true;
+          sendTest.reset();
+          onClearSent();
+        }}
+        onViewInLog={onViewInLog}
+        provider={provider}
+        sectionHeading={sectionHeading}
+        sentOutputRef={sentOutputRef}
+        sentTest={sentTest}
+      />
     );
   }
 
@@ -696,34 +908,23 @@ const TransactionalTestSendSection = ({
     ? transactionalTestErrorMessage(
         sendTest.error,
         toEmail.trim(),
-        provider.from.email
+        senderFromEmail
       )
     : null;
 
   const toInvalid =
     toError !== null || (sendTest.isError && isRecipientError(sendTest.error));
 
-  const subjectInvalid = subjectError !== null;
-
   return (
     <section
-      aria-label="Send a test email"
+      aria-label={sectionHeading}
       className="mb-6 border-b border-kumo-hairline pb-6"
     >
-      <div className="flex flex-col gap-1">
-        <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-          Send a test email
-        </h2>
-        <p className="text-sm text-kumo-subtle">
-          Try transactional delivery from your browser using{" "}
-          <span className="font-medium text-kumo-strong">{provider.name}</span>{" "}
-          (from{" "}
-          <span className="font-medium text-kumo-strong">
-            {provider.from.email}
-          </span>
-          ).
-        </p>
-      </div>
+      <TestSendHeader
+        isSandbox={isSandbox}
+        provider={provider}
+        sectionHeading={sectionHeading}
+      />
 
       <form
         className="mt-4 flex flex-col gap-3"
@@ -731,150 +932,57 @@ const TransactionalTestSendSection = ({
         onSubmit={handleSubmit}
       >
         {domainAdvisory === undefined ? null : (
-          <Banner
-            description={
-              <>
-                {domainLiveCheckAdvisory(
-                  domainAdvisory.domain,
-                  domainAdvisory.status
-                )}{" "}
-                <Link
-                  className="font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-                  params={{ sendingDomainId: domainAdvisory.domainId }}
-                  to="/domains/$sendingDomainId"
-                >
-                  See its DNS records
-                </Link>
-              </>
-            }
-            title="Sending domain DNS will be checked on send"
-            variant="alert"
-          />
+          <TestSendDomainAdvisory advisory={domainAdvisory} />
         )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto] sm:items-end">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label
-              className="text-sm font-medium text-kumo-strong"
-              htmlFor={toInputId}
-              id={toLabelId}
-            >
-              To email
-            </label>
-            <Input
-              aria-describedby={toError === null ? undefined : toErrorId}
-              aria-invalid={toInvalid || undefined}
-              aria-labelledby={toLabelId}
-              autoComplete="email"
-              className={`h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${
-                toInvalid
-                  ? "border-kumo-danger ring-kumo-danger focus:ring-kumo-danger"
-                  : ""
-              }`}
-              disabled={sendTest.isPending}
-              id={toInputId}
-              onChange={(event) => {
-                setToEmail(event.target.value);
-
-                if (toError !== null) {
-                  setToError(null);
-                }
-
-                if (sendTest.isError) {
-                  sendTest.reset();
-                }
-              }}
-              placeholder="you@example.com"
-              ref={toInputRef}
-              type="email"
-              value={toEmail}
-            />
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label
-              className="text-sm font-medium text-kumo-strong"
-              htmlFor={subjectInputId}
-              id={subjectLabelId}
-            >
-              Subject
-            </label>
-            <Input
-              aria-describedby={
-                subjectError === null ? undefined : subjectErrorId
-              }
-              aria-invalid={subjectInvalid || undefined}
-              aria-labelledby={subjectLabelId}
-              className={`h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${
-                subjectInvalid
-                  ? "border-kumo-danger ring-kumo-danger focus:ring-kumo-danger"
-                  : ""
-              }`}
-              disabled={sendTest.isPending}
-              id={subjectInputId}
-              maxLength={MAX_TEST_SUBJECT_LENGTH}
-              onChange={(event) => {
-                setSubject(event.target.value);
-
-                if (subjectError !== null) {
-                  setSubjectError(null);
-                }
-
-                if (sendTest.isError) {
-                  sendTest.reset();
-                }
-              }}
-              placeholder={DEFAULT_TEST_SUBJECT}
-              ref={subjectInputRef}
-              type="text"
-              value={subject}
-            />
-          </div>
-
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto] sm:items-start">
+          <TestSendInputField
+            autoComplete="email"
+            disabled={sendTest.isPending}
+            error={toError}
+            invalid={toInvalid}
+            label="To email"
+            onChange={(value) => {
+              setToEmail(value);
+              setToError(null);
+              sendTest.reset();
+            }}
+            placeholder="you@example.com"
+            ref={toInputRef}
+            type="email"
+            value={toEmail}
+          />
+          <TestSendInputField
+            disabled={sendTest.isPending}
+            error={subjectError}
+            invalid={subjectError !== null}
+            label="Subject"
+            maxLength={MAX_TEST_SUBJECT_LENGTH}
+            onChange={(value) => {
+              setSubject(value);
+              setSubjectError(null);
+              sendTest.reset();
+            }}
+            placeholder={DEFAULT_TEST_SUBJECT}
+            ref={subjectInputRef}
+            type="text"
+            value={subject}
+          />
           <BusyButton
             busy={sendTest.isPending}
             busyLabel="Sending…"
-            className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+            className="h-9 shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center sm:mt-[1.625rem] pointer-coarse:h-11"
             type="submit"
             variant="primary"
           >
             <PaperPlaneTiltIcon aria-hidden="true" className="size-4" />
-            Send test email
+            {isSandbox ? "Send sandbox test" : "Send test email"}
           </BusyButton>
         </div>
 
-        {toError === null ? null : (
-          <p
-            className="text-sm font-medium text-(--mq-danger-text)"
-            id={toErrorId}
-            role="alert"
-          >
-            {toError}
-          </p>
-        )}
-
-        {subjectError === null ? null : (
-          <p
-            className="text-sm font-medium text-(--mq-danger-text)"
-            id={subjectErrorId}
-            role="alert"
-          >
-            {subjectError}
-          </p>
-        )}
+        {isSandbox ? <TestSendSandboxNote /> : null}
 
         {apiErrorMessage === null ? null : (
-          <div
-            className="flex items-start gap-2.5 rounded-lg border border-(--mq-danger-border) bg-(--mq-danger-bg) px-4 py-3 text-(--mq-danger-text)"
-            role="alert"
-          >
-            <span className="flex h-lh shrink-0 items-center">
-              <WarningCircleIcon aria-hidden="true" className="size-4" />
-            </span>
-            <div className="flex min-w-0 flex-col gap-0.5 text-sm">
-              <p className="font-semibold">Couldn’t send test email</p>
-              <p className="leading-snug text-pretty">{apiErrorMessage}</p>
-            </div>
-          </div>
+          <TestSendApiError isSandbox={isSandbox} message={apiErrorMessage} />
         )}
       </form>
     </section>

@@ -3016,6 +3016,20 @@ export const ENDPOINT_MATRIX = {
     call: (client, { organizationId }) =>
       client.billing.extendTrial({ params: { organizationId } }),
   },
+  "POST /api/organizations/:organizationId/billing/feedback": {
+    access: "session-only",
+    billingAccountOwnerOnly: true,
+    role: "owner",
+    call: (client, { organizationId }) =>
+      client.billing.submitFeedback({
+        params: { organizationId },
+        payload: {
+          context: "trial_expired",
+          note: "Testing feedback endpoint",
+          reasonCode: "pricing",
+        },
+      }),
+  },
   "PUT /api/organizations/:organizationId/billing/plan": {
     access: "session-only",
     billingAccountOwnerOnly: true,

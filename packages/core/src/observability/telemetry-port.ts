@@ -1,6 +1,9 @@
 import type {
+  AcquisitionAttribution,
   ApiKeyScope,
   BillingAccountId,
+  BillingFeedbackContext,
+  BillingFeedbackReason,
   BillingInterval,
   ContactFieldType,
   ContactImportSourcePlatform,
@@ -412,6 +415,26 @@ export type TelemetryEvent =
   | {
       readonly event: "billing_trial_extended";
       readonly properties: Record<string, never>;
+    }
+  | {
+      readonly event: "billing_account_attributed";
+      readonly properties: {
+        readonly channel: AcquisitionAttribution["channel"];
+        readonly landing_path?: string | undefined;
+        readonly referrer_host?: string | undefined;
+        readonly self_reported_source?: string | undefined;
+        readonly utm_campaign?: string | undefined;
+        readonly utm_medium?: string | undefined;
+        readonly utm_source?: string | undefined;
+      };
+    }
+  | {
+      readonly event: "billing_feedback_submitted";
+      readonly properties: {
+        readonly context: BillingFeedbackContext;
+        readonly note?: string | undefined;
+        readonly reason_code: BillingFeedbackReason;
+      };
     }
   | {
       readonly event: "onboarding_email_sent";

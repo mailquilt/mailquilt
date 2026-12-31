@@ -74,6 +74,11 @@ const HEX_RADIX = 16;
 
 type TelemetryPropertyValue = string | number | boolean | readonly string[];
 
+const HOSTED_ONLY_TELEMETRY_EVENTS = new Set<TelemetryEvent["event"]>([
+  "billing_account_attributed",
+  "billing_feedback_submitted",
+]);
+
 interface PostHogBatchEvent {
   readonly distinct_id: string;
   readonly event: TelemetryEvent["event"];
@@ -377,6 +382,13 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
 
       const capture = (input: TelemetryCaptureInput) =>
         Effect.gen(function* captureEvent() {
+          if (
+            !options.hosted &&
+            HOSTED_ONLY_TELEMETRY_EVENTS.has(input.event)
+          ) {
+            return;
+          }
+
           const instanceState = yield* resolveInstanceState;
 
           if (
@@ -400,6 +412,14 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
                   `${distinctId}:${input.event}:${input.dedupKey}`
                 );
 
+          const eventProperties: Record<string, TelemetryPropertyValue> = {};
+
+          for (const [key, value] of Object.entries(input.properties)) {
+            if (value !== undefined) {
+              eventProperties[key] = value;
+            }
+          }
+
           const hostedFunnelProperties: Record<string, TelemetryPropertyValue> =
             {};
 
@@ -418,7 +438,7 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
             distinct_id: distinctId,
             event: input.event,
             properties: {
-              ...input.properties,
+              ...eventProperties,
               ...hostedFunnelProperties,
               $geoip_disable: true,
               $lib: "mailquilt-server",

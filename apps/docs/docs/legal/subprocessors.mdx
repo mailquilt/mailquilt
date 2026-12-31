@@ -19,7 +19,7 @@ This page lists the third-party subprocessors engaged by Mailquilt (`mailquilt.c
 | **Hetzner Cloud** | Application compute and PostgreSQL database hosting (EU) | Organization data, Contacts, Subscriptions, Tags, Segments, Events, Templates, Campaigns, Automations, and encrypted credentials. |
 | **Cloudflare / R2** | Edge DNS and network protection, Turnstile bot protection on hosted signup/sign-in forms, and R2 S3-compatible object storage | Edge HTTP routing metadata, Turnstile challenge verification, and uploaded Template images stored in Cloudflare R2. |
 | **Creem** | Merchant of Record billing, invoicing, payment processing, and global VAT/sales tax compliance | Billing Account holder details, Plan tier, and payment/tax records. **Zero Contact data** or email content. |
-| **PostHog** | Anonymous, non-PII server-side product telemetry (PostHog US Cloud, `$geoip_disable: true`, IP discarding enabled) | Coarse enum, boolean, and bucketed feature counts only. **Zero Contact data**, zero email addresses, zero IP addresses, and no browser or public-page tracking. |
+| **PostHog** | Server-side product telemetry, hosted first-touch acquisition attribution, and voluntary hosted trial-expiry/cancellation feedback (PostHog EU Cloud or configured `POSTHOG_HOST`, `$geoip_disable: true`, IP discarding enabled) | Coarse enum, boolean, and bucketed feature counts; hosted first-touch UTM/referrer/channel attribution; and optional owner-submitted trial/cancellation reason codes and short notes. **Zero Contact data**, zero IP addresses, and no browser or public-page tracking. |
 
 ## Customer-connected services (not Mailquilt subprocessors)
 

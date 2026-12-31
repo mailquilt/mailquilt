@@ -14,7 +14,10 @@ import { CurrentUser } from "../account/current-user.ts";
 import { DeploymentMode, PublicUrl } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { SignupPageCache } from "../lists/signup-page-cache.ts";
+import { Telemetry } from "../observability/telemetry-port.ts";
+import type { TelemetryCaptureInput } from "../observability/telemetry-port.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { makeRateLimiterMemoryLive } from "../security/rate-limiter.ts";
 import { BillingProvider } from "./billing-provider.ts";
 import type { UpdateSubscriptionRequest } from "./billing-provider.ts";
 import {
@@ -29,6 +32,7 @@ import {
   recordHostedAcceptedSends,
   requestHighVolumeVerification,
   setOrganizationSendQuota,
+  submitBillingFeedback,
   updateBillingPlan,
 } from "./billing.ts";
 
@@ -619,6 +623,126 @@ describe("billing use-case rollback and guards", () => {
         assert.deepStrictEqual(extendInputs, [
           { billingAccountId: BILLING_ACCOUNT_ID, ownerUserId: OWNER_ID },
         ]);
+      })
+  );
+
+  it.effect(
+    "gates submitBillingFeedback to hosted Billing Account owners, emits telemetry, and rate-limits after 10 submissions per hour",
+    () =>
+      Effect.gen(function* testSubmitBillingFeedback() {
+        const selfHostedErr = yield* submitBillingFeedback({
+          context: "trial_expired",
+          reasonCode: "pricing",
+        }).pipe(
+          Effect.flip,
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.succeed(CurrentUser, {
+                email: "owner@example.com",
+                id: OWNER_ID,
+                ipAddress: Option.none(),
+                sessionId: "sess_owner",
+                signedInAt: NOW,
+              }),
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.mock(BillingAccounts, {}),
+              makeRateLimiterMemoryLive()
+            )
+          )
+        );
+
+        assert.strictEqual(selfHostedErr._tag, "BillingNotConfigured");
+
+        const nonOwnerErr = yield* submitBillingFeedback({
+          context: "pre_cancel",
+          reasonCode: "volume_paused",
+        }).pipe(
+          Effect.flip,
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.succeed(CurrentUser, {
+                email: "client@example.com",
+                id: CLIENT_OWNER_ID,
+                ipAddress: Option.none(),
+                sessionId: "sess_client",
+                signedInAt: NOW,
+              }),
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.mock(BillingAccounts, {
+                forCurrentOrganization: () =>
+                  Effect.succeed(Option.some(makeAccountRecord(false))),
+              }),
+              makeRateLimiterMemoryLive()
+            )
+          )
+        );
+
+        assert.strictEqual(nonOwnerErr._tag, "InsufficientRole");
+
+        const captured: TelemetryCaptureInput[] = [];
+
+        const ownerDeps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentUser, {
+            email: "agency-owner@example.com",
+            id: OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_owner",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingAccounts, {
+            forCurrentOrganization: () =>
+              Effect.succeed(Option.some(makeAccountRecord(true))),
+          }),
+          Layer.succeed(Telemetry, {
+            capture: (input) =>
+              Effect.sync(() => {
+                captured.push(input);
+              }),
+            disabledByEnvironment: false,
+            enabled: true,
+            flush: Effect.void,
+            notifyInstanceState: () => Effect.void,
+          }),
+          makeRateLimiterMemoryLive()
+        );
+
+        yield* Effect.gen(function* submitEleven() {
+          for (let i = 0; i < 10; i += 1) {
+            yield* submitBillingFeedback({
+              context: "trial_expired",
+              note: i === 0 ? "  Needs webhook docs  " : "   ",
+              reasonCode: "provider_dns_friction",
+            });
+          }
+
+          const limited = yield* submitBillingFeedback({
+            context: "trial_expired",
+            reasonCode: "pricing",
+          }).pipe(Effect.flip);
+
+          assert.strictEqual(limited._tag, "RateLimited");
+        }).pipe(Effect.provide(ownerDeps));
+
+        assert.strictEqual(captured.length, 10);
+        assert.deepStrictEqual(captured[0], {
+          billingAccountId: BILLING_ACCOUNT_ID,
+          event: "billing_feedback_submitted",
+          organizationId: ORG_ID,
+          properties: {
+            context: "trial_expired",
+            note: "Needs webhook docs",
+            reason_code: "provider_dns_friction",
+          },
+          userId: OWNER_ID,
+        });
+        assert.deepStrictEqual(captured[1]?.properties, {
+          context: "trial_expired",
+          reason_code: "provider_dns_friction",
+        });
       })
   );
 });

@@ -181,6 +181,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "billing.organizationsHealth",
   "billing.requestHighVolumeVerification",
   "billing.setOrganizationQuota",
+  "billing.submitFeedback",
   "billing.updatePlan",
   "campaigns.testSend",
   "contactImports.liveLists",

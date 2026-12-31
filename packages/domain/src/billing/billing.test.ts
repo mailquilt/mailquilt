@@ -8,6 +8,8 @@ import {
   organizationSoftQuotaAlertEmailSubject,
 } from "../instance/system-email.ts";
 import {
+  BillingFeedbackContextSchema,
+  BillingFeedbackNoteSchema,
   billingUsagePeriodFor,
   excessOrganizationsAfterCheckout,
   hasReachedSoftSendQuota,
@@ -19,6 +21,7 @@ import {
   requiresHighVolumeVerification,
   SetOrganizationSendQuotaInput,
   softBufferLimitFor,
+  SubmitBillingFeedbackPayload,
 } from "./billing.ts";
 
 describe("hosted billing volume allowances and usage periods", () => {
@@ -368,5 +371,39 @@ describe("hosted billing volume allowances and usage periods", () => {
 
     assert.include(withoutHardCap.html, "Cedarline &lt;Financial&gt;");
     assert.include(withoutHardCap.text, "None (shared pool)");
+  });
+
+  it("validates BillingFeedbackContextSchema, BillingFeedbackNoteSchema, and SubmitBillingFeedbackPayload", () => {
+    const decodeContext = Schema.decodeUnknownSync(
+      BillingFeedbackContextSchema
+    );
+
+    const decodeNote = Schema.decodeUnknownSync(BillingFeedbackNoteSchema);
+
+    const decodePayload = Schema.decodeUnknownSync(
+      SubmitBillingFeedbackPayload
+    );
+
+    assert.strictEqual(decodeContext("trial_expired"), "trial_expired");
+    assert.strictEqual(decodeContext("pre_cancel"), "pre_cancel");
+    assert.throws(() => decodeContext("other"));
+
+    assert.strictEqual(decodeNote("  trimmed note  "), "trimmed note");
+    assert.strictEqual(decodeNote("x".repeat(500)), "x".repeat(500));
+    assert.throws(() => decodeNote("x".repeat(501)));
+    assert.throws(() => decodeNote("bad\0note"));
+
+    assert.deepStrictEqual(
+      decodePayload({
+        context: "pre_cancel",
+        note: "  paused  ",
+        reasonCode: "volume_paused",
+      }),
+      {
+        context: "pre_cancel",
+        note: "paused",
+        reasonCode: "volume_paused",
+      }
+    );
   });
 });

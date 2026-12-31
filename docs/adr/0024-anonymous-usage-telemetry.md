@@ -39,3 +39,12 @@ Personless PostHog events (`$process_person_profile: false`) cannot use `$alias`
   - `billing_checkout_started` (`{ plan, billing_interval }`): emitted when hosted checkout session creation succeeds.
   - `billing_trial_converted` (`{ plan, billing_interval }`): emitted when a verified webhook transitions a `trialing` Billing Account to `active`, deduplicated per `bac_…` ID.
   - `billing_trial_expired` (`{}`): emitted by daily billing maintenance for each `trialing` Billing Account transitioned to `read_only`, deduplicated per `bac_…` ID.
+
+## Amendment: Hosted-only attribution and voluntary billing feedback
+
+Hosted Cloud (`MAILQUILT_HOSTED=true`) needs first-touch acquisition attribution and optional trial-expiry / pre-cancel owner feedback without adding Postgres tables or building an internal `/instance` analytics view.
+
+- **Strict hosted-only guard:** `makeTelemetryLayer` silently drops `billing_account_attributed` and `billing_feedback_submitted` whenever `hosted === false`, and omits any optional `undefined` properties before serializing to PostHog.
+- **Events:**
+  - `billing_account_attributed` (`{ channel, landing_path?, referrer_host?, utm_source?, utm_medium?, utm_campaign?, self_reported_source? }`): emitted once when a hosted user creates their first Organization with attribution metadata, deduplicated by `billing-attributed:${billingAccountId}`. The temporary `billing_accounts.acquisition_attribution` Postgres column is dropped.
+  - `billing_feedback_submitted` (`{ context: "trial_expired" | "pre_cancel", reason_code, note? }`): emitted by `POST /api/organizations/:organizationId/billing/feedback` (hosted-only, Billing Account owner, allowed in `read_only` trial-expiry state, rate-limited per Billing Account). Voluntary free-text notes are capped at 500 characters and forwarded directly to PostHog without regex scrubbing; the UI asks owners not to include passwords or personal details.
