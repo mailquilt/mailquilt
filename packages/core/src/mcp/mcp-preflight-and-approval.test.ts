@@ -995,4 +995,175 @@ describe("MCP preflight and automation approval blockers", () => {
         assert.isTrue(autoBlockers.some((b) => b.includes("trigger list")));
       })
   );
+
+  it.effect(
+    "rejects non-string or non-array target ID lists on draft_campaign_or_template instead of wiping exclusions (S19-2)",
+    () =>
+      Effect.gen(function* rejectsMalformedTargetIdArrays() {
+        let updateCalls = 0;
+
+        const existingCampaign: Campaign = {
+          ...makeAbCampaign(),
+          abTest: null,
+          excludedListIds: [LIST_ID],
+          excludedSegmentIds: [SEGMENT_ID],
+        };
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Organizations, {
+            current: Effect.succeed(makeOrg("123 Main St, City")),
+          }),
+          Layer.mock(Campaigns, {
+            get: () => Effect.succeed(existingCampaign),
+            update: () => {
+              updateCalls += 1;
+
+              return Effect.succeed(existingCampaign);
+            },
+          })
+        ).pipe(Layer.provideMerge(baseDeps));
+
+        const badInputs: readonly Schema.JsonObject[] = [
+          { excludedListIds: [123] },
+          { excludedSegmentIds: [null] },
+          { listIds: LIST_ID },
+          { segmentIds: [SEGMENT_ID, 42] },
+        ];
+
+        for (const extra of badInputs) {
+          const res = yield* callMcpTool(
+            makeCaller(["campaigns:write"]),
+            "draft_campaign_or_template",
+            {
+              campaignId: CAMPAIGN_ID,
+              resourceType: "campaign",
+              ...extra,
+            }
+          ).pipe(Effect.provide(layer));
+
+          assert.isTrue("isError" in res && res.isError === true);
+          assert.strictEqual(parseJson(res).error, "invalid_arguments");
+        }
+
+        assert.strictEqual(updateCalls, 0);
+      })
+  );
+
+  it.effect(
+    "rejects malformed or blank sendAt and stray timeZone on request_campaign_start_approval instead of falling back to immediate send (S19-3)",
+    () =>
+      Effect.gen(function* rejectsMalformedScheduleArgs() {
+        let createApprovalCalls = 0;
+
+        const readyDomain = new SendingDomain({
+          check: {
+            checkedAt: NOW,
+            dkim: [
+              {
+                name: "s1._domainkey.alpha.example",
+                problem: null,
+                selector: "s1",
+                status: "pass",
+              },
+            ],
+            dmarc: {
+              name: "_dmarc.alpha.example",
+              policy: "reject",
+              problem: null,
+              record: "v=DMARC1; p=reject",
+              status: "pass",
+            },
+            dnsHost: "unknown",
+            dnsZoneApex: null,
+            returnPath: null,
+            spf: {
+              name: "alpha.example",
+              problem: null,
+              record: "v=spf1 ~all",
+              status: "pass",
+            },
+            status: "ready",
+          },
+          createdAt: NOW,
+          dkimSelectors: ["s1"],
+          domain: "alpha.example",
+          id: DOMAIN_ID,
+          returnPath: null,
+        });
+
+        const smtpConnection = new SmtpConnection({
+          bounceMailbox: null,
+          createdAt: NOW,
+          defaultForCampaigns: true,
+          defaultForTransactional: false,
+          emailsPerMinute: null,
+          from: { email: "sender@alpha.example", name: "Alpha" },
+          id: PROVIDER_ID,
+          name: "Primary SMTP",
+          provider: "smtp",
+          signsIn: false,
+          smtp: {
+            host: "smtp.alpha.example",
+            port: 587,
+            security: "starttls",
+          },
+          webhookConfigured: false,
+        });
+
+        const readyCampaign: Campaign = {
+          ...makeAbCampaign(),
+          abTest: null,
+          trackClicks: false,
+          trackOpens: false,
+        };
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Organizations, {
+            current: Effect.succeed(makeOrg("123 Main St, City")),
+          }),
+          Layer.mock(Campaigns, {
+            countRecipients: () => Effect.succeed(25),
+            get: () => Effect.succeed(readyCampaign),
+          }),
+          Layer.mock(SendingDomains, {
+            list: () => Effect.succeed([readyDomain]),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([smtpConnection]),
+          }),
+          Layer.mock(McpApprovals, {
+            create: () => {
+              createApprovalCalls += 1;
+
+              return Effect.die("should not create approval");
+            },
+          })
+        ).pipe(Layer.provideMerge(baseDeps));
+
+        const badScheduleArgs: readonly Schema.JsonObject[] = [
+          { sendAt: 1_798_761_600, timeZone: "America/New_York" },
+          { sendAt: "   " },
+          { sendAt: null },
+          { timeZone: "America/New_York" },
+          { sendAt: "2027-01-01T12:00:00Z", timeZone: 42 },
+          { sendAt: "2027-01-01T12:00:00Z", timeZone: "   " },
+        ];
+
+        for (const extra of badScheduleArgs) {
+          const res = yield* callMcpTool(
+            makeCaller(["campaigns:write"]),
+            "request_campaign_start_approval",
+            {
+              campaignId: CAMPAIGN_ID,
+              ...extra,
+            }
+          ).pipe(Effect.provide(layer));
+
+          assert.isTrue("isError" in res && res.isError === true);
+          assert.strictEqual(parseJson(res).error, "invalid_arguments");
+        }
+
+        assert.strictEqual(createApprovalCalls, 0);
+      })
+  );
 });

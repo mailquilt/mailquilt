@@ -4,6 +4,7 @@ import {
   AutomationRunIdSchema,
   AutomationVersionIdSchema,
   ContactIdSchema,
+  ListIdSchema,
   OrganizationIdSchema,
   PlanVolumeLimitReached,
   ProviderConnectionIdSchema,
@@ -12,7 +13,7 @@ import {
   StepIdSchema,
 } from "@repo/domain";
 import type { OutboundWebhookEvent } from "@repo/domain";
-import { DateTime, Effect, Fiber, Layer, Option } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
@@ -58,6 +59,8 @@ const CONNECTION_ID = ProviderConnectionIdSchema.make(
 );
 
 const SEND_STEP_ID = StepIdSchema.make("step_send");
+const REMOVE_LIST_STEP_ID = StepIdSchema.make("step_remove_list");
+const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const NOW = DateTime.makeUnsafe("2026-12-31T00:00:00.000Z");
 
 const makeRun = () =>
@@ -415,6 +418,164 @@ describe("Automation Send Step bounce webhooks and post-sleep billing rechecks",
         assert.strictEqual(quota.claimCalls, 0);
         assert.strictEqual(quota.sendCalls, 0);
         assert.strictEqual(quota.failedCount, 1);
+      })
+  );
+
+  it.effect(
+    "completes post-send recordSendStepSent uninterruptibly if the fiber is interrupted after sendThrough returns (S18-1)",
+    () =>
+      Effect.gen(function* finishesRecordingWhenInterrupted() {
+        const recordingStarted = yield* Deferred.make<boolean>();
+        const allowCommit = yield* Deferred.make<boolean>();
+        const recordedMessageIds: string[] = [];
+        let releaseCalls = 0;
+
+        const env = Layer.mergeAll(
+          commonLayers,
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.mock(Automations, {
+            claimSendStep: () =>
+              Effect.succeed({
+                _tag: "claimed" as const,
+                contactEmail: "ada@example.com",
+                contactFields: {},
+                organizationName: "Acme",
+                postalAddress: "123 Main St",
+                trackingDomain: null,
+                trackingDomainVerifiedAt: null,
+              }),
+            loadRun: () => Effect.succeed(Option.some(makeRun())),
+            preflightSendStep: () => Effect.succeed({ _tag: "ready" as const }),
+            recordSendStepSent: (input) =>
+              Effect.gen(function* commitUninterruptibly() {
+                yield* Deferred.succeed(recordingStarted, true);
+                yield* Deferred.await(allowCommit);
+                recordedMessageIds.push(input.providerMessageId);
+
+                return false;
+              }),
+            releaseSendStepClaim: () =>
+              Effect.sync(() => {
+                releaseCalls += 1;
+              }),
+          }),
+          Layer.mock(ProviderConnections, {
+            takeSendSlot: (_id, _interval, now) =>
+              Effect.succeed(Option.some(now)),
+            withCredentials: () => Effect.succeed(smtpOpened),
+          }),
+          Layer.mock(SmtpProvider, {
+            send: () => Effect.succeed({ messageId: "smtp_msg_unint_1" }),
+          }),
+          Layer.mock(OutboundWebhooks, {}),
+          Layer.mock(Queue, { enqueue: () => Effect.void })
+        );
+
+        const worker = yield* Effect.forkChild(
+          advanceAutomationRun(
+            new AdvanceAutomationRun({
+              expectedStepId: SEND_STEP_ID,
+              expectedWakeAt: null,
+              organizationId: ORG_ID,
+              runId: RUN_ID,
+            }),
+            1
+          ).pipe(Effect.provide(env))
+        );
+
+        yield* Deferred.await(recordingStarted);
+
+        const interruptFiber = yield* Effect.forkChild(Fiber.interrupt(worker));
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(allowCommit, true);
+        yield* Fiber.await(interruptFiber);
+
+        assert.deepStrictEqual(recordedMessageIds, ["smtp_msg_unint_1"]);
+        assert.strictEqual(releaseCalls, 0);
+      })
+  );
+
+  it.effect(
+    "emits contact.unsubscribed outbound webhook only when remove_from_list changes subscription state (S18-3)",
+    () =>
+      Effect.gen(function* emitsRemoveFromListUnsubscribeWebhook() {
+        const emitted: {
+          readonly event: OutboundWebhookEvent;
+          readonly payload: OutboundWebhookPayload;
+        }[] = [];
+
+        let changed = true;
+
+        const removeListRun: LoadedAutomationRun = {
+          ...makeRun(),
+          currentStepId: REMOVE_LIST_STEP_ID,
+          steps: [
+            {
+              id: REMOVE_LIST_STEP_ID,
+              kind: "remove_from_list",
+              listId: LIST_ID,
+              nextStepId: null,
+            },
+          ],
+        };
+
+        const env = Layer.mergeAll(
+          commonLayers,
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.mock(Automations, {
+            executeListStep: () =>
+              Effect.succeed({
+                _tag: "applied" as const,
+                changed,
+                contactEmail: "ada@example.com",
+                pendingConfirmation: false,
+              }),
+            loadRun: () => Effect.succeed(Option.some(removeListRun)),
+          }),
+          Layer.mock(ProviderConnections, {}),
+          Layer.mock(SmtpProvider, {}),
+          Layer.mock(OutboundWebhooks, {
+            createDeliveriesForEvent: (event, payload) =>
+              Effect.sync(() => {
+                emitted.push({ event, payload });
+
+                return 1;
+              }),
+          }),
+          Layer.mock(Queue, { enqueue: () => Effect.void })
+        );
+
+        yield* advanceAutomationRun(
+          new AdvanceAutomationRun({
+            expectedStepId: REMOVE_LIST_STEP_ID,
+            expectedWakeAt: null,
+            organizationId: ORG_ID,
+            runId: RUN_ID,
+          }),
+          1
+        ).pipe(Effect.provide(env));
+
+        assert.lengthOf(emitted, 1);
+        assert.strictEqual(emitted[0]?.event, "contact.unsubscribed");
+        assert.deepStrictEqual(emitted[0]?.payload.data, {
+          contactId: CONTACT_ID,
+          email: "ada@example.com",
+          listId: LIST_ID,
+        });
+
+        changed = false;
+
+        yield* advanceAutomationRun(
+          new AdvanceAutomationRun({
+            expectedStepId: REMOVE_LIST_STEP_ID,
+            expectedWakeAt: null,
+            organizationId: ORG_ID,
+            runId: RUN_ID,
+          }),
+          1
+        ).pipe(Effect.provide(env));
+
+        assert.lengthOf(emitted, 1);
       })
   );
 });

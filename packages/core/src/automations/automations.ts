@@ -47,7 +47,15 @@ import {
   withFooterText,
   withPreheaderHtml,
 } from "@repo/domain";
-import { Cause, DateTime, Duration, Effect, Option, Schema } from "effect";
+import {
+  Cause,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import type { Types } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
@@ -1498,7 +1506,7 @@ const executeSendStep = (
 
         let sendStarted = false;
 
-        return yield* restore(
+        const sendOutcome = yield* restore(
           Effect.gen(function* buildAndSend() {
             const email = yield* buildAutomationStepEmail(
               run,
@@ -1510,109 +1518,7 @@ const executeSendStep = (
 
             sendStarted = true;
 
-            return yield* sendThrough(active, email).pipe(
-              Effect.matchEffect({
-                onFailure: (error) => {
-                  if (error._tag === "SendDeferred") {
-                    if (attempt <= QUEUE_RETRIES) {
-                      return automations
-                        .releaseSendStepClaim({
-                          runId: run.runId,
-                          stepId: step.id,
-                        })
-                        .pipe(Effect.andThen(Effect.fail(new BatchDeferred())));
-                    }
-
-                    return automations
-                      .recordSendStepFailed({
-                        automationId: run.automationId,
-                        claimedByCaller: true,
-                        detail: error.failed.detail,
-                        runId: run.runId,
-                        stepId: step.id,
-                        versionId: run.versionId,
-                      })
-                      .pipe(Effect.as(false));
-                  }
-
-                  if (error._tag === "SendBounced") {
-                    return automations
-                      .recordSendStepFailed({
-                        automationId: run.automationId,
-                        claimedByCaller: true,
-                        detail: error.failed.detail,
-                        runId: run.runId,
-                        stepId: step.id,
-                        syncBounce: {
-                          contactEmail: claim.contactEmail,
-                          contactId: run.contactId,
-                          kind: error.kind,
-                        },
-                        versionId: run.versionId,
-                      })
-                      .pipe(
-                        Effect.andThen(
-                          enqueueOutboundWebhookEvent("email.bounced", {
-                            automationRunId: run.runId,
-                            automationStepId: step.id,
-                            contactId: run.contactId,
-                            kind: error.kind,
-                            recipient: claim.contactEmail,
-                            source: "automation",
-                          })
-                        ),
-                        Effect.as(false)
-                      );
-                  }
-
-                  return automations
-                    .recordSendStepFailed({
-                      automationId: run.automationId,
-                      claimedByCaller: true,
-                      detail: error.detail,
-                      runId: run.runId,
-                      stepId: step.id,
-                      versionId: run.versionId,
-                    })
-                    .pipe(Effect.as(false));
-                },
-                onSuccess: (sent) =>
-                  Effect.gen(function* recordDelivered() {
-                    const sentAt = yield* DateTime.now;
-
-                    const advanced = yield* automations.recordSendStepSent({
-                      automationId: run.automationId,
-                      contactEmail: claim.contactEmail,
-                      contactId: run.contactId,
-                      nextStepId: step.nextStepId,
-                      providerMessageId: sent.messageId,
-                      runId: run.runId,
-                      sentAt,
-                      stepId: step.id,
-                      versionId: run.versionId,
-                    });
-
-                    const organizationId = yield* currentOrganizationId;
-
-                    yield* recordHostedAcceptedSend.pipe(
-                      catchNonInterruptCause((cause) =>
-                        Effect.logWarning(
-                          "Failed to record hosted send usage after automation send committed",
-                          {
-                            automationId: run.automationId,
-                            cause: scrubLogText(Cause.pretty(cause)),
-                            organizationId,
-                            runId: run.runId,
-                            stepId: step.id,
-                          }
-                        )
-                      )
-                    );
-
-                    return advanced;
-                  }),
-              })
-            );
+            return yield* Effect.result(sendThrough(active, email));
           })
         ).pipe(
           Effect.onError(() =>
@@ -1624,6 +1530,107 @@ const executeSendStep = (
                 })
           )
         );
+
+        if (Result.isFailure(sendOutcome)) {
+          const error = sendOutcome.failure;
+
+          if (error._tag === "SendDeferred") {
+            if (attempt <= QUEUE_RETRIES) {
+              return yield* automations
+                .releaseSendStepClaim({
+                  runId: run.runId,
+                  stepId: step.id,
+                })
+                .pipe(Effect.andThen(Effect.fail(new BatchDeferred())));
+            }
+
+            return yield* automations
+              .recordSendStepFailed({
+                automationId: run.automationId,
+                claimedByCaller: true,
+                detail: error.failed.detail,
+                runId: run.runId,
+                stepId: step.id,
+                versionId: run.versionId,
+              })
+              .pipe(Effect.as(false));
+          }
+
+          if (error._tag === "SendBounced") {
+            return yield* automations
+              .recordSendStepFailed({
+                automationId: run.automationId,
+                claimedByCaller: true,
+                detail: error.failed.detail,
+                runId: run.runId,
+                stepId: step.id,
+                syncBounce: {
+                  contactEmail: claim.contactEmail,
+                  contactId: run.contactId,
+                  kind: error.kind,
+                },
+                versionId: run.versionId,
+              })
+              .pipe(
+                Effect.andThen(
+                  enqueueOutboundWebhookEvent("email.bounced", {
+                    automationRunId: run.runId,
+                    automationStepId: step.id,
+                    contactId: run.contactId,
+                    kind: error.kind,
+                    recipient: claim.contactEmail,
+                    source: "automation",
+                  })
+                ),
+                Effect.as(false)
+              );
+          }
+
+          return yield* automations
+            .recordSendStepFailed({
+              automationId: run.automationId,
+              claimedByCaller: true,
+              detail: error.detail,
+              runId: run.runId,
+              stepId: step.id,
+              versionId: run.versionId,
+            })
+            .pipe(Effect.as(false));
+        }
+
+        const sent = sendOutcome.success;
+        const sentAt = yield* DateTime.now;
+
+        const advanced = yield* automations.recordSendStepSent({
+          automationId: run.automationId,
+          contactEmail: claim.contactEmail,
+          contactId: run.contactId,
+          nextStepId: step.nextStepId,
+          providerMessageId: sent.messageId,
+          runId: run.runId,
+          sentAt,
+          stepId: step.id,
+          versionId: run.versionId,
+        });
+
+        const organizationId = yield* currentOrganizationId;
+
+        yield* recordHostedAcceptedSend.pipe(
+          catchNonInterruptCause((cause) =>
+            Effect.logWarning(
+              "Failed to record hosted send usage after automation send committed",
+              {
+                automationId: run.automationId,
+                cause: scrubLogText(Cause.pretty(cause)),
+                organizationId,
+                runId: run.runId,
+                stepId: step.id,
+              }
+            )
+          )
+        );
+
+        return advanced;
       })
     );
   });
@@ -1789,6 +1796,19 @@ const executeListStep = (
           sourceAutomationId: run.automationId,
         }
       );
+    }
+
+    if (
+      step.kind === "remove_from_list" &&
+      outcome._tag === "applied" &&
+      outcome.changed &&
+      outcome.contactEmail !== undefined
+    ) {
+      yield* enqueueOutboundWebhookEvent("contact.unsubscribed", {
+        contactId: run.contactId,
+        email: outcome.contactEmail,
+        listId,
+      });
     }
 
     return step.nextStepId !== null;
