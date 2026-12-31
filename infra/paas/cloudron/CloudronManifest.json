@@ -5,7 +5,7 @@
   },
   "author": "Mailquilt <hello@mailquilt.com>",
   "contactEmail": "hello@mailquilt.com",
-  "description": "Open-source email platform for newsletters, automations, and transactional email on your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider.",
+  "description": "Open-source email platform for campaigns, visual automations, and transactional email with live DKIM/DMARC gates, bounce/complaint auto-pause, and your own sending provider (Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP).",
   "documentationUrl": "https://mailquilt.com/docs/self-hosting/cloudron",
   "healthCheckPath": "/health",
   "httpPort": 3000,

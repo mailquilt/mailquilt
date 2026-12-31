@@ -1,5 +1,5 @@
 {
-  "description": "Open-source email platform for newsletters, automations, and transactional email on your own Provider.",
+  "description": "Open-source email platform for campaigns, visual automations, and transactional email with live DKIM/DMARC gates and your own sending provider.",
   "documentation": "https://mailquilt.com/docs/self-hosting/railway",
   "name": "Mailquilt",
   "services": {
@@ -19,7 +19,7 @@
         }
       },
       "source": {
-        "image": "ghcr.io/mailquilt/mailquilt:0.11.0"
+        "image": "ghcr.io/mailquilt/mailquilt:latest"
       },
       "variables": {
         "APP_URL": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
