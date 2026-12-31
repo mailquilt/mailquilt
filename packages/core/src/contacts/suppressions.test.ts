@@ -205,8 +205,35 @@ describe("manual suppression SES tenant sync", () => {
 
         let failSes = false;
 
+        const suppressed = new Map<
+          string,
+          "manual" | "hard-bounce" | "complaint"
+        >([
+          ["manual@example.com", "manual"],
+          ["iam-denied@example.com", "manual"],
+        ]);
+
         const layer = Layer.mergeAll(
           Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Suppressions, {
+            exportBatch: (filter) => {
+              const search = filter.search?.toLowerCase() ?? "";
+
+              const rows: {
+                readonly createdAt: typeof NOW;
+                readonly email: string;
+                readonly reason: "manual" | "hard-bounce" | "complaint";
+              }[] = [];
+
+              for (const [email, reason] of suppressed.entries()) {
+                if (email.toLowerCase().includes(search)) {
+                  rows.push({ createdAt: NOW, email, reason });
+                }
+              }
+
+              return Effect.succeed({ nextCursor: null, rows });
+            },
+          }),
           Layer.mock(ProviderConnections, {
             all: Effect.succeed([tenantConn, plainConn]),
             withCredentials: (id) =>
@@ -303,6 +330,136 @@ describe("manual suppression SES tenant sync", () => {
             emailAddress: "removed@example.com",
             op: "delete",
             tenantName: "client-acme",
+          },
+        ]);
+      })
+  );
+
+  it.effect(
+    "syncSesTenantSuppressions reconciles against live Suppressions state so out-of-order jobs never delete active suppressions or re-suppress removed addresses",
+    () =>
+      Effect.gen(function* reconcilesAgainstLiveSuppressions() {
+        const tenantConn = makeSesConnection(TENANT_CONN_ID, "client-acme");
+
+        const liveSuppressions = new Map<
+          string,
+          "manual" | "hard-bounce" | "complaint" | "unsubscribed"
+        >([
+          ["bounced@example.com", "hard-bounce"],
+          ["complained@example.com", "complaint"],
+          ["readded@example.com", "manual"],
+          ["still-manual@example.com", "manual"],
+          ["upgraded-complaint@example.com", "complaint"],
+          ["other+user@example.com", "hard-bounce"],
+        ]);
+
+        const sesOps: {
+          readonly emailAddress: string;
+          readonly op: "delete" | "put";
+          readonly reason?: string;
+        }[] = [];
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Suppressions, {
+            exportBatch: (filter) => {
+              const search = filter.search?.toLowerCase() ?? "";
+
+              const rows: {
+                readonly createdAt: typeof NOW;
+                readonly email: string;
+                readonly reason:
+                  | "manual"
+                  | "hard-bounce"
+                  | "complaint"
+                  | "unsubscribed";
+              }[] = [];
+
+              for (const [email, reason] of liveSuppressions.entries()) {
+                if (email.toLowerCase().includes(search)) {
+                  rows.push({ createdAt: NOW, email, reason });
+                }
+              }
+
+              return Effect.succeed({ nextCursor: null, rows });
+            },
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([tenantConn]),
+            withCredentials: () =>
+              Effect.succeed({
+                connection: tenantConn,
+                credentials: {
+                  accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+                  secretAccessKey: Redacted.make("secret"),
+                },
+                provider: "ses" as const,
+              }),
+          }),
+          Layer.mock(SesProvider, {
+            deleteSuppressedDestination: (_settings, emailAddress) =>
+              Effect.sync(() => {
+                sesOps.push({ emailAddress, op: "delete" });
+              }),
+            putSuppressedDestination: (_settings, input) =>
+              Effect.sync(() => {
+                sesOps.push({
+                  emailAddress: input.emailAddress,
+                  op: "put",
+                  reason: input.reason,
+                });
+              }),
+          })
+        );
+
+        yield* syncSesTenantSuppressions(
+          new SyncSesTenantSuppressions({
+            action: "remove",
+            emails: [
+              "bounced@example.com",
+              "complained@example.com",
+              "readded@example.com",
+              "actually-removed@example.com",
+              "user@example.com",
+            ],
+            organizationId: ORG_ID,
+          })
+        ).pipe(Effect.provide(layer));
+
+        yield* syncSesTenantSuppressions(
+          new SyncSesTenantSuppressions({
+            action: "add",
+            emails: [
+              "already-unblocked@example.com",
+              "still-manual@example.com",
+              "upgraded-complaint@example.com",
+            ],
+            organizationId: ORG_ID,
+          })
+        ).pipe(Effect.provide(layer));
+
+        const sortedOps = [...sesOps].toSorted((left, right) =>
+          left.emailAddress.localeCompare(right.emailAddress)
+        );
+
+        assert.deepStrictEqual(sortedOps, [
+          {
+            emailAddress: "actually-removed@example.com",
+            op: "delete",
+          },
+          {
+            emailAddress: "still-manual@example.com",
+            op: "put",
+            reason: "BOUNCE",
+          },
+          {
+            emailAddress: "upgraded-complaint@example.com",
+            op: "put",
+            reason: "COMPLAINT",
+          },
+          {
+            emailAddress: "user@example.com",
+            op: "delete",
           },
         ]);
       })

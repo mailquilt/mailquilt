@@ -837,8 +837,7 @@ const EMPTY_DETECTED_SES_HEALTH: DetectedSesHealth = {
 const detectSesTenantHealth = (
   ses: typeof SesProvider.Service,
   account: SesAccountInput,
-  credentials: typeof StoredSesCredentials.Type,
-  now: DateTime.Utc
+  credentials: typeof StoredSesCredentials.Type
 ) =>
   Effect.gen(function* readInitialTenantHealth() {
     if (
@@ -872,7 +871,7 @@ const detectSesTenantHealth = (
       tenantStatus: tenant.value.status,
       tenantStatusCause: tenant.value.cause,
       tenantStatusOrigin: tenant.value.origin,
-      tenantStatusUpdatedAt: tenant.value.updatedAt ?? now,
+      tenantStatusUpdatedAt: tenant.value.updatedAt,
     };
   });
 
@@ -891,8 +890,7 @@ const detectSesAccountHealth = (
     const tenantFields = yield* detectSesTenantHealth(
       ses.value,
       account,
-      credentials,
-      now
+      credentials
     );
 
     if (ses.value.accountHealth !== undefined) {

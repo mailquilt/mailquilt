@@ -1,4 +1,4 @@
-import type { OutboundWebhookEvent, ProviderConnectionId } from "@repo/domain";
+import type { OutboundWebhookEvent } from "@repo/domain";
 import { Cause, Effect, Option } from "effect";
 
 import { scrubLogText } from "../observability/log-scrub.ts";
@@ -14,6 +14,7 @@ import { notifyOwnersSesTenantDisabled } from "../providers/ses/ses-health.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import type { SesSuppressionReason } from "../providers/ses/ses-provider.ts";
 import { QUEUE_RETRIES } from "../queue/queue.ts";
+import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import {
   DeliveryFeedback,
   notifyOwnersCampaignAutoPaused,
@@ -137,7 +138,17 @@ const emitFeedbackOutboundEvents = (
         source: "provider-webhook",
       });
     }
-  });
+  }).pipe(
+    catchNonInterruptCause((cause) =>
+      Effect.logWarning(
+        "Best-effort provider feedback outbound webhook emission failed; primary operation unaffected"
+      ).pipe(
+        Effect.annotateLogs({
+          reason: scrubLogText(Cause.pretty(cause)),
+        })
+      )
+    )
+  );
 
 const recordUnsubscribe = (
   feedback: DeliveryFeedback["Service"],
@@ -211,11 +222,10 @@ const recordBatchItems = (
 const SES_SUPPRESSION_SYNC_CONCURRENCY = 5;
 
 const syncSesTenantSuppressionsForOutcomes = (
-  providerConnectionId: ProviderConnectionId | undefined,
   outcomes: readonly AppliedDeliveryFeedbackOutcome[]
 ) =>
   Effect.gen(function* syncTenantSuppressions() {
-    if (providerConnectionId === undefined || outcomes.length === 0) {
+    if (outcomes.length === 0) {
       return;
     }
 
@@ -266,42 +276,66 @@ const syncSesTenantSuppressionsForOutcomes = (
     }
 
     const { putSuppressedDestination } = sesOpt.value;
+    const allConnections = yield* connectionsOpt.value.all;
 
-    const opened = yield* connectionsOpt.value
-      .withCredentials(providerConnectionId)
-      .pipe(Effect.option);
+    const tenantSesConnections = allConnections.filter(
+      (connection) =>
+        connection.provider === "ses" && connection.ses.tenantName !== null
+    );
 
-    if (
-      Option.isNone(opened) ||
-      opened.value.provider !== "ses" ||
-      opened.value.connection.ses.tenantName === null
-    ) {
+    if (tenantSesConnections.length === 0) {
       return;
     }
 
-    const settings = {
-      account: opened.value.connection.ses,
-      credentials: opened.value.credentials,
-    };
+    const entries = [...toSync.values()];
 
-    yield* Effect.forEach(
-      [...toSync.values()],
-      (entry) =>
-        putSuppressedDestination(settings, entry).pipe(
-          Effect.catchTag("SendFailed", (error) =>
-            Effect.logWarning(
-              "Best-effort SES tenant suppression sync skipped",
-              {
-                detail: scrubLogText(error.detail),
-                providerConnectionId,
-                reason: entry.reason,
-              }
+    for (const connection of tenantSesConnections) {
+      const opened = yield* connectionsOpt.value
+        .withCredentials(connection.id)
+        .pipe(Effect.option);
+
+      if (
+        Option.isNone(opened) ||
+        opened.value.provider !== "ses" ||
+        opened.value.connection.ses.tenantName === null
+      ) {
+        continue;
+      }
+
+      const settings = {
+        account: opened.value.connection.ses,
+        credentials: opened.value.credentials,
+      };
+
+      yield* Effect.forEach(
+        entries,
+        (entry) =>
+          putSuppressedDestination(settings, entry).pipe(
+            Effect.catchTag("SendFailed", (error) =>
+              Effect.logWarning(
+                "Best-effort SES tenant suppression sync skipped",
+                {
+                  detail: scrubLogText(error.detail),
+                  providerConnectionId: connection.id,
+                  reason: entry.reason,
+                }
+              )
             )
-          )
-        ),
-      { concurrency: SES_SUPPRESSION_SYNC_CONCURRENCY, discard: true }
-    );
-  });
+          ),
+        { concurrency: SES_SUPPRESSION_SYNC_CONCURRENCY, discard: true }
+      );
+    }
+  }).pipe(
+    catchNonInterruptCause((cause) =>
+      Effect.logWarning(
+        "Best-effort SES tenant suppression sync failed; primary operation unaffected"
+      ).pipe(
+        Effect.annotateLogs({
+          reason: scrubLogText(Cause.pretty(cause)),
+        })
+      )
+    )
+  );
 
 const processSesTenantStatus = (
   entry: NonNullable<ProcessProviderFeedback["sesTenantStatus"]>
@@ -428,10 +462,7 @@ export const processProviderFeedback = (
         yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
       }
 
-      yield* syncSesTenantSuppressionsForOutcomes(
-        message.providerConnectionId,
-        outcomes
-      );
+      yield* syncSesTenantSuppressionsForOutcomes(outcomes);
 
       if (message.providerWebhookDeliveryId !== undefined) {
         yield* markIncomingProviderWebhookProcessed(
@@ -452,10 +483,7 @@ export const processProviderFeedback = (
       yield* notifyOwnersCampaignAutoPaused(paused);
     }
 
-    yield* syncSesTenantSuppressionsForOutcomes(
-      message.providerConnectionId,
-      outcomes
-    );
+    yield* syncSesTenantSuppressionsForOutcomes(outcomes);
 
     if (message.providerWebhookDeliveryId !== undefined) {
       const count = message.items.length;

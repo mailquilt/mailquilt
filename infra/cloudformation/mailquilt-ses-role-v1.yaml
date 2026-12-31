@@ -60,6 +60,15 @@ Resources:
             Condition:
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: AllowEventBridgePublish
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref FeedbackTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
 
   FeedbackSubscription:
     Type: AWS::SNS::Subscription
@@ -117,6 +126,10 @@ Resources:
                   - ses:GetEmailIdentity
                   - ses:CreateEmailIdentity
                   - ses:PutEmailIdentityMailFromAttributes
+                  - ses:GetTenant
+                  - ses:GetReputationEntity
+                  - ses:PutSuppressedDestination
+                  - ses:DeleteSuppressedDestination
                 Resource: "*"
 
   SesDomainIdentity:

@@ -97,6 +97,10 @@
       "dependsOn": ["transit"],
       "passThroughEnv": ["DOCKER_*", "TESTCONTAINERS_*"]
     },
+    "@repo/core#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/infra/cloudformation/**"]
+    },
     "@repo/runtime-node#test": {
       "dependsOn": ["transit"],
       "inputs": [
