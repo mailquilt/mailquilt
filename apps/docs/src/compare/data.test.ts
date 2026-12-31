@@ -12,6 +12,8 @@ const BANNED_COPY_RE =
   /·|—|\bBYO\b|\bPhase \d\b|\bDAG\b|\bMonotonic\b|\bdecember\b/u;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/u;
+const MAX_COMPARE_HERO_LEAD_WORDS = 42;
+const WHITESPACE_RE = /\s+/gu;
 
 describe("compare data integrity", () => {
   it("defines all 16 unique comparisons across the 3 categories", () => {
@@ -50,6 +52,17 @@ describe("compare data integrity", () => {
       if (tool.ogTitle.length > 50) {
         issues.push(
           `${tool.slug}: ogTitle exceeds 50 chars (${tool.ogTitle.length})`
+        );
+      }
+
+      const heroLeadWords = tool.heroLead
+        .replaceAll(WHITESPACE_RE, " ")
+        .trim()
+        .split(" ").length;
+
+      if (heroLeadWords > MAX_COMPARE_HERO_LEAD_WORDS) {
+        issues.push(
+          `${tool.slug}: heroLead is ${heroLeadWords} words (max ${MAX_COMPARE_HERO_LEAD_WORDS}; docs/agents/editorial.md)`
         );
       }
 

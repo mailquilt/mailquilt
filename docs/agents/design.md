@@ -16,7 +16,7 @@ When design skills or defaults disagree, resolve conflicts in this order:
 
 - **Start from a concept, not from components.** The brand already has one: a quilt of envelope blocks, sent through your own provider. Carry it through type, layout, illustration and motion. A stock sidebar plus a checklist plus a card grid is not a design on its own.
 - **Every screen has one job.** Before drawing it, write down who arrives there, in what state, what they need to know, and what they do next.
-- **Content is design.** Every heading, label and sentence is specific and true. Name things the way users think of them, in `GLOSSARY.md` terms.
+- **Content is design.** Every heading, label and sentence is specific and true. Name things the way users think of them, in `GLOSSARY.md` terms. For empty states, error messages, destructive dialogs, forms, CTA wording, and lifecycle emails, also follow Surface 5 and the Five Tone Red Zones in `docs/agents/editorial.md`.
 - **Never promise what isn't built.** A section that doesn't work yet is shown as coming, or left out. It is never filled with placeholders that look real.
 - **Never draw a guess.** A screen waits for what it needs rather than drawing a state and changing it a moment later. "Not loaded yet" is never shown as "you have none".
 - **Ask "would a senior designer sign this?",** not "is it clean?".

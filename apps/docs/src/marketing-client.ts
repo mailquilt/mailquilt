@@ -330,7 +330,7 @@ const PRICING_PROVIDERS = new Map<string, PricingProviderMeta>([
   [
     "lettermint",
     {
-      billedTo: "billed directly by Lettermint",
+      billedTo: "paid to Lettermint",
       name: "Lettermint",
       ratePerThousand: null,
     },

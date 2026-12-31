@@ -36,7 +36,7 @@ export const COST_PROVIDERS: readonly CostProviderMeta[] = [
     shortNote: "$0.10 per 1,000",
   },
   {
-    billedBy: "billed directly by Lettermint",
+    billedBy: "paid to Lettermint",
     id: "lettermint",
     name: "Lettermint",
     ratePerThousand: null,

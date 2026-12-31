@@ -58,7 +58,7 @@ Single source of truth for Website, Docs, README, Comparison Pages, External Dir
     - **Keep for technical docs, API, and dashboard labels (`GLOSSARY.md`):** `Organization`, `Contact`, `Provider Connection`, `Sending Domain`.
     - **Avoid everywhere:** `AI-powered`, `seamless`, `robust`, `enterprise-grade`, `blazing fast`, `next-gen`, `all-in-one platform` (without naming campaigns, automations, and transactional email), `SOC 2 certified`, `HIPAA certified`, and sewing/quilting puns (quilting stays strictly in visuals).
     - **EU wording boundary (`docs/agents/design-decisions.md`):** Public marketing pages say `"Hosted in the EU"` / `"European Union"` with zero hosting vendor, country, or city names; specific vendors and regions live strictly on `/docs/legal/dpa` and `/docs/legal/subprocessors`.
-12. **Canonical Entity Summaries (place in the opening 100 words; zero em dashes):**
+12. **Canonical Entity Summaries (place in the opening 100 words; zero em dashes — spread across kicker, H1, crisp `<= 35`-word hero lede, and opening section, never stuffed into `<p class="lede">` alone):**
     - **Cloud-first commercial surfaces (`/`, `/pricing`, `/agencies`, product pages):**
       > "Mailquilt puts campaigns, visual automations, and transactional email in one EU-hosted workspace for SaaS teams, newsletters, and agencies. Every plan is priced flat by send volume on your own sending provider (Amazon SES, Lettermint, Postmark, Mailgun, SendGrid, or SMTP), with unlimited subscribers and zero sending markup."
     - **Open-source, docs, `/about`, `README.md`, and third-party directory profiles (G2, TrustRadius, AlternativeTo, GitHub):**
