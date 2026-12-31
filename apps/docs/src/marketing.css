@@ -6399,13 +6399,14 @@ a.st:focus-visible {
   color: var(--grey);
 }
 
-.sec:not(.sec-alt) .fwd {
+.sec:not(.sec-alt):not(.sec-ink) .fwd {
   box-shadow:
     0 30px 60px -30px rgba(0, 0, 0, 0.35),
     inset 0 0 0 1px rgba(17, 17, 19, 0.18);
 }
 
 @media (max-width: 40rem) {
+  .ws-tabs,
   .ws-panel,
   .report-fig {
     max-width: 26rem;
