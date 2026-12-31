@@ -2,7 +2,7 @@
 
 Mailquilt is an open-source, flat-price email platform for campaigns, visual automations, and transactional email. You connect your own sending provider — **Amazon SES**, **Lettermint (EU)**, **Mailgun**, **Postmark**, **SendGrid**, or **SMTP** — and pay wholesale delivery rates directly with zero markup.
 
-Self-host the full AGPL-3.0 core on Docker and PostgreSQL 18 with no license key and no send caps, or run on EU-hosted [Mailquilt Cloud](https://mailquilt.com). Try the visual email builder with no sign-up at [editor.mailquilt.com](https://editor.mailquilt.com), or browse the [documentation](https://mailquilt.com/docs) and [comparisons](https://mailquilt.com/compare).
+Self-host the full AGPL-3.0 core on Docker and PostgreSQL 18 with no license key and no send caps, or run on EU-hosted [Mailquilt Cloud](https://mailquilt.com). Try the visual email builder with no sign-up in the [live playground](https://editor.mailquilt.com/playground), or browse the [documentation](https://mailquilt.com/docs) and [comparisons](https://mailquilt.com/compare).
 
 ## What ships in v0.11.0
 
