@@ -44,10 +44,10 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
     <section class="wrap hx">
       <div class="hx-copy">
         <span class="hx-kicker">
-          Campaigns, visual automations, and transactional email
+          Flat-price email platform, hosted in the EU
         </span>
         <h1 class="d1">
-          Every subscriber included. <span>Every email in one place.</span>
+          Pay for emails sent. <span>Unlimited subscribers.</span>
         </h1>
         <p class="lede">
           Mailquilt puts campaigns, visual automations, and transactional email
@@ -919,6 +919,11 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           1,111 emails/sec benchmark
         </a>
       </div>
+      <p style="margin-top:1rem;font-size:.9375rem;color:var(--grey);max-width:66ch">
+        Test transactional sends immediately in zero-DNS sandbox mode, connect
+        Lettermint (EU) or Postmark with no AWS sandbox wait, or wire Amazon SES
+        via 1-click CloudFormation.
+      </p>
     </div>
   </section>
 
@@ -1081,7 +1086,7 @@ mailquilt templates push --dir ./mailquilt/templates --publish</pre>
             tabindex="0"
           >HOST=smtp.mail.example.com  PORT=2587
 USER=mailquilt              PASS=$MQ_API_KEY
-<span class="c"># STARTTLS submission with your Organization’s API key</span></pre>
+<span class="c"># STARTTLS submission with your workspace API key</span></pre>
 
           <div class="barcode">
             <div aria-hidden="true" class="bc"></div>

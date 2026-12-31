@@ -87,7 +87,7 @@ const providerChoices = [
               </button>
             </div>
             <span style="font-size:.9375rem;color:rgba(255,255,255,.82)">
-              {PRICING.trialDaysAtLaunch}-day trial, no card
+              {PRICING.trialDaysAtLaunch}-day trial, 10,000 emails, no card
             </span>
           </div>
           <div aria-atomic="true" aria-live="polite" class="sr-only" data-billing-live></div>
@@ -134,7 +134,7 @@ const providerChoices = [
           rel={isExternalTrial ? "noopener noreferrer" : undefined}
           target={isExternalTrial ? "_blank" : undefined}
         >
-          Start free trial
+          Start 14-day free trial
         </a>
       </div>
 
@@ -161,6 +161,7 @@ const providerChoices = [
         <div class="pinfo">
           <b>Growing products and newsletters</b>
           <ul>
+            <li>Everything in Starter</li>
             <li>
               {PRICING.proIncludedOrgs} workspaces, ${PRICING.extraOrgMonthly} each extra
             </li>
@@ -178,7 +179,7 @@ const providerChoices = [
           rel={isExternalTrial ? "noopener noreferrer" : undefined}
           target={isExternalTrial ? "_blank" : undefined}
         >
-          Start free trial
+          Start 14-day free trial
         </a>
       </div>
 
@@ -204,6 +205,7 @@ const providerChoices = [
         <div class="pinfo">
           <b>Agencies running client email</b>
           <ul>
+            <li>Everything in Pro</li>
             <li>
               {PRICING.agencyIncludedOrgs} client workspaces, $
               {PRICING.agencyExtraOrgMonthly} each extra
@@ -223,7 +225,7 @@ const providerChoices = [
           rel={isExternalTrial ? "noopener noreferrer" : undefined}
           target={isExternalTrial ? "_blank" : undefined}
         >
-          Start free trial
+          Start 14-day free trial
         </a>
       </div>
 
@@ -249,6 +251,7 @@ const providerChoices = [
         <div class="pinfo">
           <b>High-volume senders</b>
           <ul>
+            <li>Everything in Pro</li>
             <li>
               {PRICING.scaleIncludedOrgs} workspaces, ${PRICING.extraOrgMonthly}{" "}
               each extra, priority sending
@@ -265,7 +268,7 @@ const providerChoices = [
           rel={isExternalTrial ? "noopener noreferrer" : undefined}
           target={isExternalTrial ? "_blank" : undefined}
         >
-          Start free trial
+          Start 14-day free trial
         </a>
       </div>
     </section>
@@ -437,7 +440,7 @@ const providerChoices = [
               <li>Visual, Markdown, MJML and HTML editors</li>
               <li>Brand kit and saved blocks</li>
               <li>Version history</li>
-              <li>50 recipient languages</li>
+              <li>Multilingual variants (50 locales)</li>
               <li>AI writing with your own key</li>
             </ul>
           </div>
@@ -488,6 +491,7 @@ const providerChoices = [
               <li>Unlimited subscribers</li>
               <li>Segments, tags, custom fields</li>
               <li>Signup forms with consent records</li>
+              <li>8-platform importers &amp; live API pull</li>
               <li class="s">Forms and popups<span class="sr-only"> (planned)</span></li>
             </ul>
           </div>
@@ -498,6 +502,7 @@ const providerChoices = [
               <li>Growth and transactional analytics</li>
               <li>Public web archive</li>
               <li>Campaign A/B tests</li>
+              <li>Zero-seat proofing &amp; live reports</li>
             </ul>
           </div>
           <div class="customs-col">
@@ -509,6 +514,7 @@ const providerChoices = [
               <li>CLI with templates in Git</li>
               <li>MCP with approval to send</li>
               <li>Signed webhooks</li>
+              <li>Events API and webhook retry UI</li>
             </ul>
           </div>
           <div class="customs-col">
@@ -517,7 +523,8 @@ const providerChoices = [
             </h3>
             <ul>
               <li>Unlimited teammates</li>
-              <li>Roles and two-factor</li>
+              <li>Roles, two-factor &amp; workspace transfer</li>
+              <li>Isolated workspaces &amp; SES tenants</li>
               <li>Signed EU DPA</li>
               <li class="s">SSO and audit log<span class="sr-only"> (planned)</span></li>
             </ul>
@@ -567,7 +574,9 @@ const providerChoices = [
           <h3>Your provider’s bill</h3>
           <p>
             AWS, Postmark or whoever you connect bills you directly at their
-            rates. Mailquilt adds no markup.
+            rates with zero markup. Test API sends immediately in zero-DNS
+            sandbox mode, connect Lettermint or Postmark with no AWS sandbox
+            wait, or wire Amazon SES via 1-click CloudFormation.
           </p>
         </div>
         <div>
