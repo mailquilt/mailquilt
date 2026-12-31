@@ -146,6 +146,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/README.md",
         "$TURBO_ROOT$/ROADMAP.md",
         "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/docs/telemetry.md",

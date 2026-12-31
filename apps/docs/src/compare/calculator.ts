@@ -364,7 +364,7 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
           planLabel:
             "Kit Creator (required for visual automations; Free covers 10k without them)",
           priceDisplay: "$139",
-          sub: "10k Creator for automations (Free to 10k without)",
+          sub: "10k Creator (Free to 10k without automations)",
         },
         {
           lineLabel: "Creator plan",
