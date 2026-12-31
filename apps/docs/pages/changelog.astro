@@ -61,6 +61,17 @@ for (const post of releasePosts) {
   }
 }
 
+const [latestReleasePost] = releasePosts;
+
+const latestVersionLabel = latestReleasePost
+  ? releaseVersionLabel(
+      latestReleasePost.slug,
+      latestReleasePost.frontmatter.stampCode
+    )
+  : "v0.11";
+
+const latestEnvelopeVersion = `${latestVersionLabel}.0`;
+
 const collectionItems = releasePosts.map((post) => ({
   name: post.frontmatter.title,
   url: post.href,
@@ -70,7 +81,7 @@ const collectionItems = releasePosts.map((post) => ({
 <MarketingLayout
   collectionItems={collectionItems}
   dateModified={latestReleaseDate}
-  description="Chronological changelog of every Mailquilt release from v0.1 through v0.11, with dates, summaries and detailed release notes."
+  description={`Chronological changelog of every Mailquilt release from v0.1 through ${latestVersionLabel}, with dates, summaries and detailed release notes.`}
   headerVariant="light"
   idPrefix="chg"
   route="/changelog"
@@ -80,7 +91,7 @@ const collectionItems = releasePosts.map((post) => ({
     <span class="kicker">Changelog</span>
     <h1 class="d1" style="margin-top:1.25rem">
       Every release shipped.{" "}
-      <span class="mute">From v0.1 to v0.11.</span>
+      <span class="mute">From v0.1 to {latestVersionLabel}.</span>
     </h1>
     <p class="lede">
       A chronological index of Mailquilt releases with dates, summaries and
@@ -146,7 +157,7 @@ const collectionItems = releasePosts.map((post) => ({
   </section>
 
   <LetterboxCta
-    envelopeLine1="v0.11.0"
+    envelopeLine1={latestEnvelopeVersion}
     envelopeLine2="Shipped"
     heading="Run the latest release on Cloud or Docker."
     lede="Every shipped feature is live across all Cloud plans and the AGPL-3.0 Docker image."

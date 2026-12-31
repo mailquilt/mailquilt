@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 
 import blumeConfig from "../blume.config.ts";
 import { COMPARE_TOOLS } from "./compare/data.ts";
-import { PRICING, ROADMAP_PHASES, SITE_URL } from "./facts.ts";
+import {
+  PRICING,
+  ROADMAP_ALBUM_PAGES,
+  ROADMAP_PHASES,
+  SITE_URL,
+} from "./facts.ts";
 
 const DOCS_ROOT = nodePath.resolve(import.meta.dirname, "..");
 const REPO_ROOT = nodePath.resolve(DOCS_ROOT, "../..");
@@ -731,11 +736,29 @@ describe("GEO and machine-readable markdown parity", () => {
       missingRootWave3: wave3PlannedCapabilities.filter(
         (token) => !includesIgnoreCase(rootP2bPlanned, token)
       ),
+      albumPagesParity: ROADMAP_ALBUM_PAGES.map((page) => ({
+        issued: page.issued,
+        staleLiveToolsInPlanned: page.issued
+          ? []
+          : page.stamps
+              .filter((stamp) =>
+                includesIgnoreCase(stamp.name, "free dns and clip tools")
+              )
+              .map((stamp) => stamp.name),
+        title: page.title,
+      })),
       phaseStates: ROADMAP_PHASES.map((phase) => ({
         id: phase.id,
         state: phase.state,
       })),
     }).toStrictEqual({
+      albumPagesParity: [
+        { issued: true, staleLiveToolsInPlanned: [], title: "v0.1 to v0.10" },
+        { issued: true, staleLiveToolsInPlanned: [], title: "v0.11" },
+        { issued: true, staleLiveToolsInPlanned: [], title: "v0.12" },
+        { issued: false, staleLiveToolsInPlanned: [], title: "v0.13 to v1.0" },
+        { issued: false, staleLiveToolsInPlanned: [], title: "v1.1 to v1.4" },
+      ],
       leakedIntoPublicShipped: [],
       leakedIntoRootShipped: [],
       missingNonGoalMarkers: [],

@@ -10,4 +10,4 @@ Mailquilt still sends its own account emails (sign-in links, invitations, passwo
 
 - The hosted service charges only for the app; email costs never appear on a Mailquilt invoice.
 - Bounce and complaint handling has to be built per Provider, because each Provider reports them differently.
-- Proposals to add a "Mailquilt sending" option should be rejected unless this ADR is superseded.
+- Proposals to add an optional "Mailquilt sending" service alongside BYO providers require a dedicated follow-up ADR covering abuse review, IP/domain reputation, and pricing before implementation; bringing your own provider at $0 markup stays permanent.

@@ -32,7 +32,7 @@ Single source of truth for Website, Docs, README, Comparison Pages, External Dir
 5. **Explicit Anti-ICP (publish candidly on `/`, `/pricing`, and `/compare/*`):**
    - Lists under `~5,000` contacts happy on a `$0` hosted free tier elsewhere (self-hosting is Mailquilt's free option; there is no hosted free tier).
    - E-commerce stores needing deep native Shopify/WooCommerce cart-recovery and revenue attribution **today** (planned for `v1.2.0`; use Klaviyo or Omnisend until then).
-   - Non-technical marketers wanting built-in visual popups and landing pages today (planned for `v1.1.0`), or teams requiring zero-DNS managed email delivery without connecting a sending provider (Mailquilt is BYO-provider by design under ADR 0002 today, with an optional built-in sender only considered later post-Phase 4; use Kit or MailerLite until then).
+   - Non-technical marketers wanting built-in visual popups and landing pages today (planned for `v1.1.0`), or teams requiring zero-DNS managed email delivery today without connecting a sending provider (Mailquilt is BYO-provider today under ADR 0002, with an optional built-in Mailquilt sender planned later; use Kit or MailerLite until then).
 6. **Market category frame:**
    - **Sub-category focus (default play):** *Flat-price, bring-your-own-provider email platform* anchored to existing **Email Marketing** and **Transactional Email** budget lines.
    - **Trend overlays:** EU-sovereign privacy, AGPL-3.0 portability, and human-approved AI agent workflows (MCP).

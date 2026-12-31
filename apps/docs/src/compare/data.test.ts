@@ -272,6 +272,23 @@ describe("compare data integrity", () => {
     expect(klaviyo50k?.note).toContain("50,000 profiles");
   });
 
+  it("exposes Resend and Loops Free tiers and keeps Kit 10k automation caveat", () => {
+    const kit10k = calculateCompareSliderState("kit", 10_000);
+    const resendFree = calculateCompareSliderState("resend", 1000);
+    const loopsFree = calculateCompareSliderState("loops", 1000);
+
+    expect(kit10k?.note).toContain("visual automations");
+    expect(kit10k?.otherSub).toContain("Free to 10k without");
+    expect(resendFree).toMatchObject({
+      altWins: true,
+      otherPriceDisplay: "$0",
+    });
+    expect(loopsFree).toMatchObject({
+      altWins: true,
+      otherPriceDisplay: "$0",
+    });
+  });
+
   it("throws when requesting an unknown slug", () => {
     expect(() => getCompareTool("nonexistent")).toThrow(
       "Unknown comparison slug: nonexistent"

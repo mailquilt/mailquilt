@@ -134,8 +134,8 @@ describe("email cost calculator", () => {
       cloudTotalFormatted: "$19.30",
       kitPrice: "$0",
       klaviyoPrice: "Free / starter",
-      loopsOutOfRange: true,
-      loopsPrice: "Free / starter",
+      loopsOutOfRange: false,
+      loopsPrice: "$49",
       smallListNote: "Below 5k subs, free hosted plans or $0 self-hosting win.",
     });
   });

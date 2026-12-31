@@ -11,7 +11,7 @@
 - Platform comparisons: https://mailquilt.com/compare
 - Documentation: https://mailquilt.com/docs
 
-## Phase 1 · Shipped (`v0.1.0`) — MVP: Real Campaigns on Your Own Provider
+## Phase 1 · Shipped (`v0.1.0`): MVP, Real Campaigns on Your Own Provider
 
 - **Exit bar:** Open-source release (`v0.1.0`).
 - **Organizations & Auth:** Email/password, magic link, Google & GitHub sign-in, optional 2FA, Organizations, Members, roles & invitations, 90-day security event log.
@@ -19,7 +19,7 @@
 - **Templates & Sending:** Visual block editor, MJML & raw HTML Templates, merge tags, automatic plain text & test sends, Amazon SES (IAM roles on hosted, access keys on self-hosted) & SMTP, live DKIM & DMARC send gate, scheduling, pause/resume/cancel.
 - **Reporting & API:** Campaign reports with delivery, click, unsubscribe, and bounce/complaint counts plus explicit Apple Mail Privacy Protection open notice, RFC 8058 one-click List-Unsubscribe headers, Public REST API & scoped `mq_` keys, Docker + PostgreSQL self-host image.
 
-## Phase 2 & Waves 1–2 + Studio & Agency · Shipped (`v0.2.0` – `v0.12.0`) — Replace Sendy, listmonk, Mailchimp & Kit
+## Phase 2 & Waves 1–2 + Studio & Agency · Shipped (`v0.2.0` – `v0.12.0`): Replace Sendy, listmonk, Mailchimp & Kit
 
 - **Exit bar:** Core feature parity, native multi-provider support, horizontal scaling, Wave 1 anti-switch-back dealbreakers, Wave 2 EU provider/AI/developer/transactional parity, Studio & SaaS UX, and the Agency Multi-Org Suite (shipped through `v0.12.0`).
 - **Agency Multi-Org Suite (`v0.12.0`):** AWS SES Tenant Isolation (`TenantName` / `X-SES-TENANT`, per-tenant suppressions), unified Multi-Org Health Dashboard & per-Org send quotas, zero-seat client proofing/approval (with canvas comments, invalidated on edit) & shareable signed live campaign report links, cross-org cloning with locked brand regions, first-class Multilingual Template & Campaign Variants (50 locales, RTL `<bdi>` isolation), and self-serve Org ownership transfer.
@@ -29,19 +29,19 @@
 - **Targeting, Events, API & Automations v2:** Contact & List detail pages, unified Contact Activity Timeline, GDPR JSON export, streamed CSV exports, Tags, dynamic SQL-evaluated Segments v2, Events API with Segment-compatible `/identify` and `/track` aliases, signed Incoming and Outbound Webhooks with delivery/failed-job retry UI, Transactional Messages API (attachments/CID, CC/BCC, custom headers, batch, scheduling/rescheduling, replay, sandbox, 0-day body redaction, analytics) plus opt-in drop-in SMTP relay, remote OAuth 2.1 CIMD MCP server (`/mcp`) with human approval gates, standalone `mailquilt` CLI, MIT-licensed `@mailquilt/sdk` and Agent Skills, custom Tracking Domains with on-demand TLS, and Automations v2 (`event.*` merge tags, execution-scoped `wait_for_event`, Exit-on-Event Goals, `add_to_list`/`remove_from_list`, `ab_split`, Markdown send steps, starter blueprints, dry-run simulator).
 - **Providers, Runtime & Cloud Billing:** Native Amazon SES, EU-sovereign dual-stream Lettermint, Mailgun, Postmark & SendGrid with webhooks, SMTP sync `5xx` bounces / IMAP DSN+ARF+VERP polling / signed feedback webhook, 6-provider System Mailer parity, separate Campaigns/Transactional defaults, Bun 1.5 JIT & opt-in `-aot` images, official 1-click Coolify/Dokploy/Openship/Cloudron/Railway/PikaPods templates, zero-config local disk image storage (`sync-local-to-s3`), horizontal `api`/`worker` split with optional Redis/PgBouncer and OTLP/Prometheus metrics, async large-Campaign snapshotting (>20k), Cloud Billing (Starter/Pro/Agency/Scale + `+1M` burst packs, Creem, 14-day trial with 7-day extension), DPA & Subprocessors.
 
-## Phase 2b · Building Next (`v0.13.0` – `v1.0.0`) — Privacy, Retention & Cloud GA
+## Phase 2b · Building Next (`v0.13.0` – `v1.0.0`): Privacy, Retention & Cloud GA
 
-- **Exit bar:** Mailquilt Cloud general availability (`v1.0.0`) — Waves 1, 2, Studio UX, and Agency Multi-Org shipped through `v0.12.0`; remaining Wave 3 milestones (`v0.13.0` – `v1.0.0`) lead into Cloud GA.
-- **Wave 3 — Privacy (`v0.13.0`), Retention & i18n (`v0.14.0`) & Cloud Launch Gate (`v1.0.0`):** Quebec/CNIL default-off tracking, CASL expiry, India DPDPA Rule 3/4/6 readiness (`≥ 1 year` log retention), keyed-hash suppressions & Org 2FA/hCaptcha (`v0.13.0`); Preference Center Snooze, 1-click tag/list Link Triggers, Lead Magnets, automated sunset cleanup, custom public domains & dashboard i18n (`v0.14.0`); Cloud-first site & hosted-auth refresh, dedicated product/trust/changelog/template-gallery pages, expanded comparison pages, free interactive DNS/clipping/cost utilities, IndexNow indexing, hosted Cloud trial anti-abuse guardrails, and EU Cloud sovereignty (EU object storage + self-hosted ALTCHA) (`v1.0.0`).
+- **Exit bar:** Mailquilt Cloud general availability (`v1.0.0`). Waves 1, 2, Studio UX, and Agency Multi-Org shipped through `v0.12.0`; remaining Wave 3 milestones (`v0.13.0` – `v1.0.0`) lead into Cloud GA.
+- **Wave 3: Privacy (`v0.13.0`), Retention & i18n (`v0.14.0`) & Cloud Launch Gate (`v1.0.0`):** Quebec/CNIL default-off tracking, CASL expiry, India DPDPA Rule 3/4/6 readiness (`≥ 1 year` log retention), keyed-hash suppressions & Org 2FA/hCaptcha (`v0.13.0`); Preference Center Snooze, 1-click tag/list Link Triggers, Lead Magnets, automated sunset cleanup, custom public domains & dashboard i18n (`v0.14.0`); template gallery, IndexNow indexing, hosted Cloud trial anti-abuse guardrails, 1–2 week `v1.0.0-rc.1` soak, and full EU Cloud sovereignty (EU object storage + self-hosted ALTCHA) (`v1.0.0`).
 
-## Phase 3 · Planned (`v1.1.0` – `v1.3.0`) — Forms, Commerce, Deliverability v2 & Inbound
+## Phase 3 · Planned (`v1.1.0` – `v1.3.0`): Forms, Commerce, Deliverability v2 & Inbound
 
 - **Exit bar:** Visual form/popup capture (`v1.1.0`), store revenue attribution (`v1.2.0`), Deliverability v2 & reply-aware Automations (`v1.3.0`).
 - **Visual Forms & Native Connectors (`v1.1.0`):** Visual Form, Popup, Slide-In & Landing Page designer on top of Signup Form v2, in-email polls, and native CMS/Auth/Payment/CRM/Analytics connectors.
-- **Commerce (`v1.2.0` — WooCommerce first, then Shopify):** HPOS-native WooCommerce plugin (then Shopify), browse/cart/checkout/order triggers, unique single-use dynamic coupon pools, live product catalog blocks, honest click-only + native holdout revenue attribution, and BYO-SMS Automation webhooks (Twilio/Vonage/Sinch).
+- **Commerce (`v1.2.0`, WooCommerce first, then Shopify):** HPOS-native WooCommerce plugin (then Shopify), browse/cart/checkout/order triggers, unique single-use dynamic coupon pools, live product catalog blocks, honest click-only + native holdout revenue attribution, and BYO-SMS Automation webhooks (Twilio/Vonage/Sinch).
 - **Deliverability v2, Inbound & B2B (`v1.3.0`):** Google Postmaster Tools v2 API, Microsoft SNDS/JMRP attribution headers, BIMI + free Apple Business Connect guide, opt-in Provider failover, recipient time-zone sending, frequency caps, BYO Inbound Email & `exit_on_reply` Automations, and B2B Account / Company Objects.
 
-## Phase 4 · Planned (`v1.4.0`) — Business & Scale
+## Phase 4 · Planned (`v1.4.0`): Business & Scale
 
 - **Exit bar:** Commercial `ee/` licenses (Business, Agency, Enterprise VPC) and separate OEM AGPL licensing on sale with offline license keys.
 - End-to-end white-labeling, SSO (SAML 2.0 / OIDC) & SCIM, immutable SIEM-exportable audit log, granular RBAC, multi-step approval workflows, agency rebilling exports, offline signed `ee/` license keys with graceful degradation, external penetration test, and ISO 27001 / SOC 2 Type II sequenced behind Cloud ARR.

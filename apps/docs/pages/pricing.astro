@@ -23,7 +23,11 @@ const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
 });
 
 const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
-const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/docs/quickstart");
+
+const trialHref = appUrl
+  ? `${appUrl}/sign-up`
+  : (waitlistUrl ?? "/docs/guides/cloud-billing-and-plans");
+
 const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 
 const emailFreqStops = [1, 2, 4, 8, 12] as const;
@@ -243,7 +247,10 @@ const providerChoices = [
         <div class="pinfo">
           <b>High-volume senders</b>
           <ul>
-            <li>{PRICING.scaleIncludedOrgs} workspaces, priority sending</li>
+            <li>
+              {PRICING.scaleIncludedOrgs} workspaces, ${PRICING.extraOrgMonthly}{" "}
+              each extra, priority sending
+            </li>
             <li>Add 10M emails for ${PRICING.scaleExtraBlockMonthly}</li>
             <li data-plan-yearly="scale">
               ${PRICING.scaleAnnualYearly.toLocaleString("en-US")} a year if paid yearly
