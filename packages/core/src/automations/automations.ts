@@ -79,6 +79,7 @@ import {
   Organizations,
   requireOrganizationNotSuspended,
 } from "../organizations/organizations.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
 import {
@@ -1313,17 +1314,17 @@ const executeSendStep = (
       return false;
     }
 
-    const volumeAllowed = yield* requireSoftBufferVolumeAvailable.pipe(
+    const ensureSendStepVolumeAvailable = requireSoftBufferVolumeAvailable.pipe(
       Effect.as(true),
-      Effect.catchTag("PlanVolumeLimitReached", (error) =>
+      Effect.catchTag("PlanVolumeLimitReached", (failure) =>
         automations
           .recordSendStepFailed({
             automationId: run.automationId,
             claimedByCaller: false,
             detail:
-              error.scope === "organization" &&
-              error.limit !== null &&
-              error.limit === error.allowance
+              failure.scope === "organization" &&
+              failure.limit !== null &&
+              failure.limit === failure.allowance
                 ? "This organization's monthly hard send cap was reached. Ask the billing account owner to adjust the cap in Billing, or wait for the next billing period."
                 : "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
             runId: run.runId,
@@ -1333,6 +1334,8 @@ const executeSendStep = (
           .pipe(Effect.as(false))
       )
     );
+
+    const volumeAllowed = yield* ensureSendStepVolumeAvailable;
 
     if (!volumeAllowed) {
       return false;
@@ -1389,6 +1392,7 @@ const executeSendStep = (
     }
 
     const rate = yield* sendingRateOf(initial.opened);
+    let waited = false;
     let shouldReloadCredentials = false;
 
     if (Option.isSome(rate)) {
@@ -1419,11 +1423,24 @@ const executeSendStep = (
       if (DateTime.isGreaterThan(slot.value, reserved)) {
         const waitDuration = DateTime.distance(reserved, slot.value);
 
-        yield* Effect.sleep(waitDuration);
-        shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
-          waitDuration,
-          CREDENTIAL_RELOAD_WAIT_THRESHOLD
-        );
+        if (Duration.toMillis(waitDuration) > 0) {
+          yield* Effect.sleep(waitDuration);
+          waited = true;
+          shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
+            waitDuration,
+            CREDENTIAL_RELOAD_WAIT_THRESHOLD
+          );
+        }
+      }
+    }
+
+    if (waited) {
+      if (yield* isOrganizationBillingReadOnly) {
+        return false;
+      }
+
+      if (!(yield* ensureSendStepVolumeAvailable)) {
+        return false;
       }
     }
 
@@ -1533,7 +1550,19 @@ const executeSendStep = (
                         },
                         versionId: run.versionId,
                       })
-                      .pipe(Effect.as(false));
+                      .pipe(
+                        Effect.andThen(
+                          enqueueOutboundWebhookEvent("email.bounced", {
+                            automationRunId: run.runId,
+                            automationStepId: step.id,
+                            contactId: run.contactId,
+                            kind: error.kind,
+                            recipient: claim.contactEmail,
+                            source: "automation",
+                          })
+                        ),
+                        Effect.as(false)
+                      );
                   }
 
                   return automations

@@ -52,6 +52,7 @@ import {
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
 import type {
   RejectedRecipient,
+  SendBounced,
   SyncBounceKind,
 } from "../providers/send-errors.ts";
 import {
@@ -548,6 +549,43 @@ const claimAndFail = (
     yield* emitClaimTerminalFailure(messageId, claimed);
   });
 
+const ensureSoftBufferOrFail = (
+  messageId: TransactionalMessageId,
+  expectedScheduledFor?: DateTime.Utc
+) =>
+  requireSoftBufferVolumeAvailable.pipe(
+    Effect.as(true),
+    Effect.catchTag("PlanVolumeLimitReached", (failure) =>
+      claimAndFail(
+        messageId,
+        failure.scope === "organization" &&
+          failure.limit !== null &&
+          failure.limit === failure.allowance
+          ? ORG_HARD_QUOTA_FAILURE
+          : VOLUME_SOFT_BUFFER_FAILURE,
+        expectedScheduledFor
+      ).pipe(Effect.as(false))
+    )
+  );
+
+const recheckBillingAfterSlotWait = (
+  messageId: TransactionalMessageId,
+  expectedScheduledFor: DateTime.Utc | undefined
+) =>
+  Effect.gen(function* recheckAfterWait() {
+    if (yield* isOrganizationBillingReadOnly) {
+      yield* claimAndFail(
+        messageId,
+        BILLING_READ_ONLY_FAILURE,
+        expectedScheduledFor
+      );
+
+      return false;
+    }
+
+    return yield* ensureSoftBufferOrFail(messageId, expectedScheduledFor);
+  });
+
 const waitForTransactionalSendSlot = (
   connectionId: ProviderConnectionId,
   rate: Option.Option<number>,
@@ -556,7 +594,10 @@ const waitForTransactionalSendSlot = (
 ) =>
   Effect.gen(function* waitTransactionalSlot() {
     if (Option.isNone(rate)) {
-      return { _tag: "ready" as const, shouldReloadCredentials: false };
+      return {
+        _tag: "ready" as const,
+        shouldReloadCredentials: false,
+      };
     }
 
     const connections = yield* ProviderConnections;
@@ -579,38 +620,77 @@ const waitForTransactionalSendSlot = (
     if (DateTime.isGreaterThan(slot.value, reserved)) {
       const waitDuration = DateTime.distance(reserved, slot.value);
 
-      yield* Effect.sleep(waitDuration);
+      if (Duration.toMillis(waitDuration) > 0) {
+        yield* Effect.sleep(waitDuration);
 
-      return {
-        _tag: "ready" as const,
-        shouldReloadCredentials: Duration.isGreaterThanOrEqualTo(
-          waitDuration,
-          CREDENTIAL_RELOAD_WAIT_THRESHOLD
-        ),
-      };
+        if (
+          !(yield* recheckBillingAfterSlotWait(messageId, expectedScheduledFor))
+        ) {
+          return { _tag: "aborted" as const };
+        }
+
+        return {
+          _tag: "ready" as const,
+          shouldReloadCredentials: Duration.isGreaterThanOrEqualTo(
+            waitDuration,
+            CREDENTIAL_RELOAD_WAIT_THRESHOLD
+          ),
+        };
+      }
     }
 
-    return { _tag: "ready" as const, shouldReloadCredentials: false };
+    return {
+      _tag: "ready" as const,
+      shouldReloadCredentials: false,
+    };
   });
 
-const ensureSoftBufferOrFail = (
+const resolveSyncBounceRecipients = (
+  row: Pick<QueuedTransactionalMessage, "bccEmails" | "ccEmails" | "toEmail">,
+  error: SendBounced
+) => {
+  const rejectedBounces: {
+    readonly email: string;
+    readonly kind: SyncBounceKind;
+  }[] = [];
+
+  for (const item of error.rejectedRecipients ?? []) {
+    if (item.bounceKind !== null) {
+      rejectedBounces.push({ email: item.email, kind: item.bounceKind });
+    }
+  }
+
+  if (rejectedBounces.length > 0) {
+    return rejectedBounces;
+  }
+
+  if (row.ccEmails.length === 0 && row.bccEmails.length === 0) {
+    return [{ email: row.toEmail, kind: error.kind }] as const;
+  }
+
+  return [] as const;
+};
+
+const emitTransactionalSyncBounceWebhooks = (
   messageId: TransactionalMessageId,
-  expectedScheduledFor?: DateTime.Utc
+  bouncedTargets: readonly {
+    readonly email: string;
+    readonly kind: SyncBounceKind;
+  }[]
 ) =>
-  requireSoftBufferVolumeAvailable.pipe(
-    Effect.as(true),
-    Effect.catchTag("PlanVolumeLimitReached", (failure) =>
-      claimAndFail(
+  Effect.gen(function* emitSyncBounces() {
+    for (const bounced of bouncedTargets) {
+      const payload = {
+        kind: bounced.kind,
         messageId,
-        failure.scope === "organization" &&
-          failure.limit !== null &&
-          failure.limit === failure.allowance
-          ? ORG_HARD_QUOTA_FAILURE
-          : VOLUME_SOFT_BUFFER_FAILURE,
-        expectedScheduledFor
-      ).pipe(Effect.as(false))
-    )
-  );
+        recipient: bounced.email,
+        source: "transactional",
+      } as const;
+
+      yield* enqueueOutboundWebhookEvent("transactional.bounced", payload);
+      yield* enqueueOutboundWebhookEvent("email.bounced", payload);
+    }
+  });
 
 const toOutgoingAttachments = (
   stored: readonly StoredTransactionalAttachmentValue[] | null
@@ -1003,16 +1083,24 @@ export const deliverTransactionalMessage = (
                   error.rejectedRecipients
                 )
               ),
-              Effect.flatMap((recorded) =>
-                recorded
-                  ? enqueueOutboundWebhookEvent("transactional.failed", {
-                      messageId: row.id,
-                      reason: error.failed.reason,
-                      subject: row.subject,
-                      to: row.toEmail,
-                    })
-                  : Effect.void
-              )
+              Effect.flatMap((recorded) => {
+                if (!recorded) {
+                  return Effect.void;
+                }
+
+                const bouncedTargets = resolveSyncBounceRecipients(row, error);
+
+                return enqueueOutboundWebhookEvent("transactional.failed", {
+                  messageId: row.id,
+                  reason: error.failed.reason,
+                  subject: row.subject,
+                  to: row.toEmail,
+                }).pipe(
+                  Effect.andThen(
+                    emitTransactionalSyncBounceWebhooks(row.id, bouncedTargets)
+                  )
+                );
+              })
             );
           }
 
@@ -1073,14 +1161,20 @@ export const deliverTransactionalMessage = (
                 Effect.andThen(
                   Effect.gen(function* emitBouncedRejections() {
                     for (const rejected of bouncedRejections) {
+                      const payload = {
+                        kind: rejected.bounceKind,
+                        messageId: row.id,
+                        recipient: rejected.email,
+                        source: "transactional",
+                      } as const;
+
                       yield* enqueueOutboundWebhookEvent(
                         "transactional.bounced",
-                        {
-                          kind: rejected.bounceKind,
-                          messageId: row.id,
-                          recipient: rejected.email,
-                          source: "transactional",
-                        }
+                        payload
+                      );
+                      yield* enqueueOutboundWebhookEvent(
+                        "email.bounced",
+                        payload
                       );
                     }
                   })

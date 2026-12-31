@@ -5,6 +5,7 @@ import type {
   InsufficientRole,
   OrganizationId,
   OrganizationNotFound,
+  OutboundWebhookEvent,
   ProviderConnectionId,
   ProviderConnectionNotFound,
   SmtpBounceMailboxInput,
@@ -21,7 +22,7 @@ import {
   SmtpBounceMailboxInspection,
   SmtpBouncePollResult,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
+import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 import type { Types } from "effect";
 
 import { CurrentUser } from "../../account/current-user.ts";
@@ -37,6 +38,7 @@ import {
   notifyOwnersCampaignAutoPaused,
 } from "../../delivery/delivery-feedback.ts";
 import type {
+  AppliedDeliveryFeedbackOutcome,
   DeliveryFeedbackBatchItem,
   ProviderFeedback,
 } from "../../delivery/delivery-feedback.ts";
@@ -50,11 +52,17 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "../../organizations/security-events.ts";
+import {
+  enqueueOutboundWebhookEvent,
+  OutboundWebhooks,
+} from "../../outbound-webhooks/outbound-webhooks.ts";
+import type { OutboundWebhookPayload } from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { Scheduler } from "../../queue/scheduler.ts";
 import type { CredentialsUnreadable } from "../../security/credential-cipher.ts";
 import { consumeRateLimit } from "../../security/rate-limiter.ts";
 import type { RateLimitInfo } from "../../security/rate-limiter.ts";
+import { catchNonInterruptCause } from "../../shared/catch-non-interrupt.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { ImapClient } from "./imap-client.ts";
 import { PollSmtpBounceMailbox } from "./poll-smtp-bounce-mailbox.ts";
@@ -546,6 +554,139 @@ const alertOwnersOnRepeatedFailure = (
     }
   });
 
+const IMAP_FEEDBACK_WEBHOOK_EVENTS = [
+  "transactional.bounced",
+  "transactional.complained",
+  "email.bounced",
+  "email.complained",
+] as const satisfies readonly OutboundWebhookEvent[];
+
+const EMPTY_IMAP_OUTCOMES: readonly AppliedDeliveryFeedbackOutcome[] = [];
+
+const buildImapOutcomePayload = (outcome: AppliedDeliveryFeedbackOutcome) => {
+  if (outcome.source === "transactional") {
+    return {
+      kind: outcome.kind,
+      messageId: outcome.messageId,
+      recipient: outcome.recipientEmail,
+      source: outcome.source,
+    } satisfies OutboundWebhookPayload;
+  }
+
+  if (outcome.source === "campaign") {
+    return {
+      campaignId: outcome.campaignId,
+      contactId: outcome.contactId,
+      kind: outcome.kind,
+      recipient: outcome.recipientEmail,
+      source: outcome.source,
+    } satisfies OutboundWebhookPayload;
+  }
+
+  if (outcome.source === "automation") {
+    return {
+      automationRunId: outcome.runId,
+      automationStepId: outcome.stepId,
+      contactId: outcome.contactId,
+      kind: outcome.kind,
+      recipient: outcome.recipientEmail,
+      source: outcome.source,
+    } satisfies OutboundWebhookPayload;
+  }
+
+  return {
+    kind: outcome.kind,
+    providerMessageId: outcome.providerMessageId,
+    recipient: outcome.recipientEmail,
+    source: outcome.source,
+  } satisfies OutboundWebhookPayload;
+};
+
+const emitImapFeedbackOutboundEvents = (
+  outcomes: readonly AppliedDeliveryFeedbackOutcome[]
+) =>
+  Effect.gen(function* emitImapFeedbackWebhooks() {
+    if (outcomes.length === 0) {
+      return;
+    }
+
+    const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
+
+    if (Option.isNone(webhooksOpt)) {
+      return;
+    }
+
+    let activeEvents: ReadonlySet<OutboundWebhookEvent> | null = null;
+
+    if (webhooksOpt.value.activeSubscribedEvents !== undefined) {
+      activeEvents = yield* webhooksOpt.value.activeSubscribedEvents(
+        IMAP_FEEDBACK_WEBHOOK_EVENTS
+      );
+
+      if (activeEvents.size === 0) {
+        return;
+      }
+    }
+
+    const shouldEmit = (eventType: OutboundWebhookEvent) =>
+      activeEvents === null || activeEvents.has(eventType);
+
+    for (const outcome of outcomes) {
+      const isComplaint = outcome.kind === "complaint";
+      const payload = buildImapOutcomePayload(outcome);
+
+      if (outcome.source === "transactional") {
+        const transactionalEvent: OutboundWebhookEvent = isComplaint
+          ? "transactional.complained"
+          : "transactional.bounced";
+
+        if (shouldEmit(transactionalEvent)) {
+          yield* enqueueOutboundWebhookEvent(transactionalEvent, payload);
+        }
+      }
+
+      const emailEvent: OutboundWebhookEvent = isComplaint
+        ? "email.complained"
+        : "email.bounced";
+
+      if (shouldEmit(emailEvent)) {
+        yield* enqueueOutboundWebhookEvent(emailEvent, payload);
+      }
+    }
+  });
+
+const recordImapFeedbackBatch = (
+  deliveryFeedback: DeliveryFeedback["Service"],
+  batchItems: readonly DeliveryFeedbackBatchItem[]
+) => {
+  if (
+    Object.hasOwn(deliveryFeedback, "recordBatchWithOutcomes") &&
+    deliveryFeedback.recordBatchWithOutcomes !== undefined
+  ) {
+    return deliveryFeedback.recordBatchWithOutcomes(batchItems);
+  }
+
+  if (
+    Object.hasOwn(deliveryFeedback, "recordBatchWithCount") &&
+    deliveryFeedback.recordBatchWithCount !== undefined
+  ) {
+    return deliveryFeedback.recordBatchWithCount(batchItems).pipe(
+      Effect.map((result) => ({
+        ...result,
+        outcomes: EMPTY_IMAP_OUTCOMES,
+      }))
+    );
+  }
+
+  return deliveryFeedback.recordBatch(batchItems).pipe(
+    Effect.map((autoPaused) => ({
+      autoPaused,
+      outcomes: EMPTY_IMAP_OUTCOMES,
+      recordedCount: batchItems.length,
+    }))
+  );
+};
+
 const processPolledMessages = (input: {
   readonly expiresAt: DateTime.Utc;
   readonly messages: readonly {
@@ -609,18 +750,27 @@ const processPolledMessages = (input: {
     }
 
     if (batchItems.length > 0) {
-      const result =
-        Object.hasOwn(deliveryFeedback, "recordBatchWithCount") &&
-        deliveryFeedback.recordBatchWithCount !== undefined
-          ? yield* deliveryFeedback.recordBatchWithCount(batchItems)
-          : {
-              autoPaused: yield* deliveryFeedback.recordBatch(batchItems),
-              recordedCount: batchItems.length,
-            };
+      const result = yield* recordImapFeedbackBatch(
+        deliveryFeedback,
+        batchItems
+      );
 
       for (const paused of result.autoPaused) {
         yield* notifyOwnersCampaignAutoPaused(paused);
       }
+
+      yield* emitImapFeedbackOutboundEvents(result.outcomes).pipe(
+        catchNonInterruptCause((cause) =>
+          Effect.logWarning(
+            "Failed to enqueue outbound webhooks for IMAP bounce mailbox feedback",
+            {
+              cause: scrubLogText(Cause.pretty(cause)),
+              organizationId: input.organizationId,
+              providerConnectionId: input.providerConnectionId,
+            }
+          )
+        )
+      );
 
       recorded = result.recordedCount;
     }

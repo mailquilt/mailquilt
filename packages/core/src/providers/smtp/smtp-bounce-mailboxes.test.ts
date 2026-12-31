@@ -6,14 +6,20 @@ import {
   ProviderConnectionIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
+import type { OutboundWebhookEvent } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { Base64 } from "effect/encoding";
 
 import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
-import type { DeliveryFeedbackBatchItem } from "../../delivery/delivery-feedback.ts";
+import type {
+  AppliedDeliveryFeedbackOutcome,
+  DeliveryFeedbackBatchItem,
+} from "../../delivery/delivery-feedback.ts";
 import { SystemMailer } from "../../instance/system-mailer.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
 import { Organizations } from "../../organizations/organizations.ts";
+import { OutboundWebhooks } from "../../outbound-webhooks/outbound-webhooks.ts";
+import type { OutboundWebhookPayload } from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import type { QueueMessage } from "../../queue/queue.ts";
 import { Scheduler } from "../../queue/scheduler.ts";
@@ -730,6 +736,173 @@ describe("SMTP IMAP bounce mailbox polling and due-poll pagination", () => {
         assert.isTrue(
           items.every((item) => item.feedback.unauthenticated === true)
         );
+      }).pipe(Effect.provide(TOKENS_LAYER))
+  );
+
+  it.effect(
+    "uses recordBatchWithOutcomes to emit transactional and email bounce/complaint outbound webhooks and isolates webhook errors",
+    () =>
+      Effect.gen(function* emitsImapFeedbackWebhooks() {
+        const txId = TransactionalMessageIdSchema.make(
+          "trx_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const token1 = yield* signSmtpFeedbackToken(ORG_ID, {
+          campaignId: CAMPAIGN_ID,
+          contactId: CONTACT_1,
+          kind: "campaign",
+        });
+
+        const token2 = yield* signSmtpFeedbackToken(ORG_ID, {
+          kind: "transactional",
+          messageId: txId,
+        });
+
+        const appliedOutcomes: readonly AppliedDeliveryFeedbackOutcome[] = [
+          {
+            campaignId: CAMPAIGN_ID,
+            contactId: CONTACT_1,
+            kind: "hard-bounce",
+            recipientEmail: "alice@example.com",
+            source: "campaign",
+          },
+          {
+            kind: "hard-bounce",
+            messageId: txId,
+            recipientEmail: "bob@example.com",
+            source: "transactional",
+          },
+          {
+            kind: "complaint",
+            messageId: txId,
+            recipientEmail: "carol@example.com",
+            source: "transactional",
+          },
+        ];
+
+        const emitted: {
+          readonly event: OutboundWebhookEvent;
+          readonly payload: OutboundWebhookPayload;
+        }[] = [];
+
+        let outcomesCalls = 0;
+
+        const baseMailboxLayer = (
+          webhooksLayer: Layer.Layer<OutboundWebhooks>
+        ) =>
+          Layer.mergeAll(
+            Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+            Layer.mock(Organizations, {
+              isSuspended: Effect.succeed(false),
+              ownerEmails: Effect.succeed({
+                organizationName: "Acme",
+                ownerEmails: [],
+              }),
+            }),
+            Layer.mock(SmtpBounceMailboxes, {
+              loadWithCredentials: () =>
+                Effect.succeed(
+                  Option.some({
+                    consecutiveFailures: 0,
+                    credentials: {
+                      password: Redacted.make("pw"),
+                      username: Redacted.make("user"),
+                    },
+                    folder: "INBOX",
+                    host: "imap.example.com",
+                    lastUid: 0,
+                    port: 993,
+                    returnPath: null,
+                    security: "tls" as const,
+                    uidValidity: 7,
+                    useVerp: false,
+                  })
+                ),
+              recordPollSuccess: () => Effect.void,
+            }),
+            Layer.mock(ImapClient, {
+              fetchNew: () =>
+                Effect.succeed({
+                  hasMore: false,
+                  highestSeenUid: 20,
+                  messages: [
+                    {
+                      oversized: false,
+                      raw: makeDsnBytes("alice@example.com", token1),
+                      uid: 19,
+                    },
+                    {
+                      oversized: false,
+                      raw: makeDsnBytes("bob@example.com", token2),
+                      uid: 20,
+                    },
+                  ],
+                  uidValidity: 7,
+                }),
+            }),
+            Layer.mock(DeliveryFeedback, {
+              recordBatch: () => Effect.die("expected recordBatchWithOutcomes"),
+              recordBatchWithCount: () =>
+                Effect.die("expected recordBatchWithOutcomes"),
+              recordBatchWithOutcomes: () =>
+                Effect.sync(() => {
+                  outcomesCalls += 1;
+
+                  return {
+                    autoPaused: [],
+                    outcomes: appliedOutcomes,
+                    recordedCount: appliedOutcomes.length,
+                  };
+                }),
+            }),
+            webhooksLayer,
+            Layer.mock(ProviderConnections, {}),
+            Layer.mock(Queue, { enqueue: () => Effect.void }),
+            Layer.mock(SystemMailer, { send: () => Effect.void })
+          );
+
+        const result = yield* pollSmtpBounceMailbox(CONN_ID).pipe(
+          Effect.provide(
+            baseMailboxLayer(
+              Layer.mock(OutboundWebhooks, {
+                activeSubscribedEvents: (events) =>
+                  Effect.succeed(new Set(events)),
+                createDeliveriesForEvent: (event, payload) =>
+                  Effect.sync(() => {
+                    emitted.push({ event, payload });
+
+                    return 1;
+                  }),
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(outcomesCalls, 1);
+        assert.strictEqual(result.recorded, 3);
+        assert.deepStrictEqual(
+          emitted.map((entry) => entry.event),
+          [
+            "email.bounced",
+            "transactional.bounced",
+            "email.bounced",
+            "transactional.complained",
+            "email.complained",
+          ]
+        );
+
+        const isolated = yield* pollSmtpBounceMailbox(CONN_ID).pipe(
+          Effect.provide(
+            baseMailboxLayer(
+              Layer.mock(OutboundWebhooks, {
+                activeSubscribedEvents: () =>
+                  Effect.die(new Error("webhook store unavailable")),
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(isolated.recorded, 3);
       }).pipe(Effect.provide(TOKENS_LAYER))
   );
 });
