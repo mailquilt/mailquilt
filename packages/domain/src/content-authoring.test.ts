@@ -402,6 +402,9 @@ describe("UTM parameter injection", () => {
   });
 });
 
+const repeatWords = (count: number) =>
+  Array.from({ length: count }, (_, idx) => `word${idx + 1}`).join(" ");
+
 describe(analyzeEmailPreflight, () => {
   it("flags size clipping, link issues, missing alt, spam phrases, and Liquid syntax errors", () => {
     const report = analyzeEmailPreflight({
@@ -559,5 +562,100 @@ describe(analyzeEmailPreflight, () => {
     const codes = new Set(report.issues.map((item) => item.code));
     assert.isTrue(codes.has("unsafe_link_protocol"));
     assert.isFalse(codes.has("malformed_url"));
+  });
+
+  it("flags generic link text as non-blocking info while ignoring descriptive, canary, and image-only links", () => {
+    const flagged = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: [
+        "<p>Welcome to our quarterly report summary with key revenue, retention, and product milestones from across the company.</p>",
+        '<p><a href="https://example.com/a">Click here</a></p>',
+        '<p><a href="https://example.com/b">Read more.</a></p>',
+        '<p><a href="https://example.com/c">Learn more →</a></p>',
+        '<p><a href="https://example.com/d">Download Q4 report</a></p>',
+        '<p><a href="https://example.com/e"><img src="https://cdn.example.com/btn.png" alt="Learn more" /></a></p>',
+        '<a data-mailquilt-canary="true" href="https://example.com/canary">Click here</a>',
+      ].join("\n"),
+      preheader: "Quarterly report",
+      subject: "Q4 report is ready",
+    });
+
+    assert.strictEqual(flagged.status, "pass");
+    assert.strictEqual(flagged.score, 100);
+
+    const vagueIssue = flagged.issues.find(
+      (issue) => issue.code === "vague_link_text"
+    );
+
+    assert.isDefined(vagueIssue);
+    assert.strictEqual(vagueIssue?.severity, "info");
+    assert.strictEqual(vagueIssue?.category, "links");
+    assert.strictEqual(vagueIssue?.title, "Generic link text detected");
+    assert.strictEqual(vagueIssue?.sample, "Click here");
+    assert.include(vagueIssue?.detail ?? "", "3 links use generic text");
+
+    const clean = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: [
+        '<p><a href="https://example.com/report">Download Q4 report</a></p>',
+        '<p><a href="https://example.com/btn"><img src="https://cdn.example.com/btn.png" alt="Read more" /></a></p>',
+        '<a data-mailquilt-canary="true" href="https://example.com/canary">Click here</a>',
+        '<p><a style="display:none" href="https://example.com/hidden">Click here</a></p>',
+      ].join("\n"),
+      preheader: "Quarterly report",
+      subject: "Q4 report is ready",
+    });
+
+    assert.isFalse(
+      clean.issues.some((issue) => issue.code === "vague_link_text")
+    );
+  });
+
+  it("flags paragraphs over 90 words as non-blocking readability info while ignoring hidden and unsubscribe footers", () => {
+    const boundary = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: [
+        `<p>${repeatWords(90)}</p>`,
+        `<div style="display:none"><p>${repeatWords(120)}</p></div>`,
+        `<p>${repeatWords(110)} <a href="https://example.com/unsubscribe">Unsubscribe</a></p>`,
+      ].join("\n"),
+      preheader: "Summary",
+      subject: "Weekly update",
+    });
+
+    assert.isFalse(
+      boundary.issues.some((issue) => issue.code === "long_paragraph")
+    );
+    assert.strictEqual(boundary.status, "pass");
+    assert.strictEqual(boundary.score, 100);
+
+    const longReport = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: [`<p>${repeatWords(91)}</p>`, `<p>${repeatWords(125)}</p>`].join(
+        "\n"
+      ),
+      preheader: "Summary",
+      subject: "Weekly update",
+    });
+
+    assert.strictEqual(longReport.status, "pass");
+    assert.strictEqual(longReport.score, 100);
+
+    const longIssue = longReport.issues.find(
+      (issue) => issue.code === "long_paragraph"
+    );
+
+    assert.isDefined(longIssue);
+    assert.strictEqual(longIssue?.severity, "info");
+    assert.strictEqual(longIssue?.category, "readability");
+    assert.strictEqual(
+      longIssue?.title,
+      "Long paragraph may hurt scannability"
+    );
+    assert.strictEqual(longIssue?.sample, "125 words");
+    assert.include(
+      longIssue?.detail ?? "",
+      "2 paragraphs exceed 90 words (longest: 125 words)."
+    );
   });
 });

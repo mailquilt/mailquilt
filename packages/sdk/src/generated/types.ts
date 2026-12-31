@@ -1872,7 +1872,7 @@ export type EmailOpenedTrigger = {
  */
 export type EmailPreflightReportEncoded = {
   readonly issues: readonly ({
-    readonly category: "size" | "links" | "images" | "spam" | "liquid";
+    readonly category: "size" | "links" | "images" | "spam" | "liquid" | "readability";
     readonly code: string;
     readonly detail: string;
     readonly sample: string | null;

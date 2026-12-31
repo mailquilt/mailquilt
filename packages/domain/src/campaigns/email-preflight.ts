@@ -44,6 +44,7 @@ const PREFLIGHT_CATEGORIES = [
   "images",
   "spam",
   "liquid",
+  "readability",
 ] as const;
 
 const PreflightCategorySchema = Schema.Literals(PREFLIGHT_CATEGORIES);
@@ -140,6 +141,21 @@ export interface AnalyzeEmailPreflightInput {
 
 const MAX_RECOMMENDED_LINKS = 25;
 
+const MAX_RECOMMENDED_PARAGRAPH_WORDS = 90;
+
+const VAGUE_LINK_TEXTS = new Set([
+  "click here",
+  "here",
+  "learn more",
+  "link",
+  "more",
+  "read more",
+  "see more",
+  "this link",
+]);
+
+const TRAILING_LINK_PUNCTUATION = new Set([".", "!", ":", "»", "→"]);
+
 const URL_SHORTENER_HOSTS = new Set([
   "bit.ly",
   "buff.ly",
@@ -183,25 +199,199 @@ const DANGEROUS_PROTOCOLS = new Set([
 
 const RAW_TEXT_SKIPPED_TAGS = new Set(["noscript", "script", "style", "title"]);
 
-const stripTagsForTextRatio = (html: string) => {
+const normalizeDecodedVisibleText = (parts: readonly string[]) =>
+  decodeHtmlCharRefs(parts.join(" ")).replaceAll(/\s+/gu, " ").trim();
+
+const normalizeLinkText = (visibleText: string) => {
+  const lower = visibleText.toLowerCase();
+  let end = lower.length;
+
+  while (end > 0) {
+    const ch = lower[end - 1] ?? "";
+
+    if (TRAILING_LINK_PUNCTUATION.has(ch) || /\s/u.test(ch)) {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+
+  return lower.slice(0, end);
+};
+
+interface ScannedParagraph {
+  readonly raw: string;
+  readonly text: string;
+}
+
+interface ScannedVisibleContent {
+  readonly anchorTexts: readonly string[];
+  readonly paragraphs: readonly ScannedParagraph[];
+  readonly visibleText: string;
+}
+
+const flushParagraph = (
+  html: string,
+  parts: readonly string[] | null,
+  rawStart: number | null,
+  rawEnd: number,
+  paragraphs: ScannedParagraph[]
+) => {
+  if (parts === null || rawStart === null) {
+    return;
+  }
+
+  const text = normalizeDecodedVisibleText(parts);
+
+  if (text !== "") {
+    paragraphs.push({ raw: html.slice(rawStart, rawEnd), text });
+  }
+};
+
+const flushAnchor = (
+  parts: readonly string[] | null,
+  anchorTexts: string[]
+) => {
+  if (parts === null) {
+    return;
+  }
+
+  const text = normalizeDecodedVisibleText(parts);
+
+  if (text !== "") {
+    anchorTexts.push(text);
+  }
+};
+
+const handleHiddenTag = (
+  tag: {
+    readonly isClosing: boolean;
+    readonly isSelfClosing: boolean;
+    readonly tagName: string;
+  },
+  state: { hiddenDepth: number; hiddenTag: string | null }
+) => {
+  if (state.hiddenTag === null) {
+    return false;
+  }
+
+  state.hiddenDepth = nextHiddenDepth(state.hiddenTag, state.hiddenDepth, {
+    ...tag,
+    attrsText: "",
+  });
+
+  if (state.hiddenDepth <= 0) {
+    state.hiddenTag = null;
+    state.hiddenDepth = 0;
+  }
+
+  return true;
+};
+
+interface VisibleScanState {
+  anchorParts: string[] | null;
+  readonly anchorTexts: string[];
+  hiddenDepth: number;
+  hiddenTag: string | null;
+  paragraphParts: string[] | null;
+  paragraphRawStart: number | null;
+  readonly paragraphs: ScannedParagraph[];
+}
+
+const handleClosingVisibleTag = (
+  html: string,
+  tagName: string,
+  openIndex: number,
+  state: VisibleScanState
+) => {
+  if (tagName === "a") {
+    flushAnchor(state.anchorParts, state.anchorTexts);
+    state.anchorParts = null;
+  } else if (tagName === "p") {
+    flushParagraph(
+      html,
+      state.paragraphParts,
+      state.paragraphRawStart,
+      openIndex,
+      state.paragraphs
+    );
+    state.paragraphParts = null;
+    state.paragraphRawStart = null;
+  }
+};
+
+const handleOpeningVisibleTag = (
+  html: string,
+  tag: {
+    readonly attrsText: string;
+    readonly isSelfClosing: boolean;
+    readonly tagName: string;
+  },
+  openIndex: number,
+  afterCloseIndex: number,
+  state: VisibleScanState
+) => {
+  const attrs = parseAttributes(tag.attrsText);
+
+  if (isElementHidden(attrs)) {
+    if (!tag.isSelfClosing) {
+      state.hiddenTag = tag.tagName;
+      state.hiddenDepth = 1;
+    }
+
+    return;
+  }
+
+  if (tag.tagName === "a" && !attrs.has("data-mailquilt-canary")) {
+    flushAnchor(state.anchorParts, state.anchorTexts);
+    state.anchorParts = [];
+  } else if (tag.tagName === "p") {
+    flushParagraph(
+      html,
+      state.paragraphParts,
+      state.paragraphRawStart,
+      openIndex,
+      state.paragraphs
+    );
+    state.paragraphParts = [];
+    state.paragraphRawStart = afterCloseIndex;
+  }
+};
+
+const scanVisibleContent = (html: string) => {
   const parts: string[] = [];
+
+  const state: VisibleScanState = {
+    anchorParts: null,
+    anchorTexts: [],
+    hiddenDepth: 0,
+    hiddenTag: null,
+    paragraphParts: null,
+    paragraphRawStart: null,
+    paragraphs: [],
+  };
+
   let index = 0;
-  let hiddenTag: string | null = null;
-  let hiddenDepth = 0;
+
+  const pushVisibleText = (chunk: string) => {
+    parts.push(chunk);
+    state.anchorParts?.push(chunk);
+    state.paragraphParts?.push(chunk);
+  };
 
   while (index < html.length) {
     const open = html.indexOf("<", index);
 
     if (open === -1) {
-      if (hiddenTag === null) {
-        parts.push(html.slice(index));
+      if (state.hiddenTag === null) {
+        pushVisibleText(html.slice(index));
       }
 
       break;
     }
 
-    if (hiddenTag === null && open > index) {
-      parts.push(html.slice(index, open));
+    if (state.hiddenTag === null && open > index) {
+      pushVisibleText(html.slice(index, open));
     }
 
     if (html.startsWith("<!--", open)) {
@@ -218,22 +408,12 @@ const stripTagsForTextRatio = (html: string) => {
     const tag = parseTagToken(html.slice(open + 1, close).trim());
     index = close + 1;
 
-    if (tag === null) {
-      continue;
-    }
-
-    if (hiddenTag !== null) {
-      hiddenDepth = nextHiddenDepth(hiddenTag, hiddenDepth, tag);
-
-      if (hiddenDepth <= 0) {
-        hiddenTag = null;
-        hiddenDepth = 0;
-      }
-
+    if (tag === null || handleHiddenTag(tag, state)) {
       continue;
     }
 
     if (tag.isClosing) {
+      handleClosingVisibleTag(html, tag.tagName, open, state);
       continue;
     }
 
@@ -244,15 +424,23 @@ const stripTagsForTextRatio = (html: string) => {
       continue;
     }
 
-    const attrs = parseAttributes(tag.attrsText);
-
-    if (isElementHidden(attrs) && !tag.isSelfClosing) {
-      hiddenTag = tag.tagName;
-      hiddenDepth = 1;
-    }
+    handleOpeningVisibleTag(html, tag, open, index, state);
   }
 
-  return decodeHtmlCharRefs(parts.join(" ")).replaceAll(/\s+/gu, " ").trim();
+  flushAnchor(state.anchorParts, state.anchorTexts);
+  flushParagraph(
+    html,
+    state.paragraphParts,
+    state.paragraphRawStart,
+    html.length,
+    state.paragraphs
+  );
+
+  return {
+    anchorTexts: state.anchorTexts,
+    paragraphs: state.paragraphs,
+    visibleText: normalizeDecodedVisibleText(parts),
+  } satisfies ScannedVisibleContent;
 };
 
 const isTrackingOrSpacerImage = (
@@ -428,9 +616,36 @@ const inspectLinkHref = (rawHref: string, acc: LinkAuditAccumulator) => {
   inspectParsedLinkUrl(parsed.success, rawHref, acc);
 };
 
+const checkVagueLinkTexts = (
+  anchorTexts: readonly string[],
+  issues: EmailPreflightIssue[]
+) => {
+  let vagueCount = 0;
+  let vagueSample: string | null = null;
+
+  for (const label of anchorTexts) {
+    if (VAGUE_LINK_TEXTS.has(normalizeLinkText(label))) {
+      vagueCount += 1;
+      vagueSample ??= label;
+    }
+  }
+
+  if (vagueCount > 0 && vagueSample !== null) {
+    issues.push({
+      category: "links",
+      code: "vague_link_text",
+      detail: `${vagueCount} ${vagueCount === 1 ? "link uses" : "links use"} generic text like "${vagueSample}". Descriptive link labels improve screen-reader accessibility and click clarity.`,
+      sample: vagueSample,
+      severity: "info",
+      title: "Generic link text detected",
+    });
+  }
+};
+
 const analyzeLinks = (
   html: string,
   hasSystemUnsubscribeFooter: boolean,
+  anchorTexts: readonly string[],
   issues: EmailPreflightIssue[]
 ) => {
   const anchors = scanHtmlOpenTags(html, "a");
@@ -559,7 +774,47 @@ const analyzeLinks = (
     });
   }
 
+  checkVagueLinkTexts(anchorTexts, issues);
+
   return linkCount;
+};
+
+const analyzeReadability = (
+  paragraphs: readonly ScannedParagraph[],
+  issues: EmailPreflightIssue[]
+) => {
+  let longCount = 0;
+  let maxWords = 0;
+
+  for (const paragraph of paragraphs) {
+    if (
+      UNSUBSCRIBE_HINT.test(paragraph.text) ||
+      UNSUBSCRIBE_HINT.test(paragraph.raw)
+    ) {
+      continue;
+    }
+
+    const wordCount = paragraph.text.split(" ").length;
+
+    if (wordCount > MAX_RECOMMENDED_PARAGRAPH_WORDS) {
+      longCount += 1;
+
+      if (wordCount > maxWords) {
+        maxWords = wordCount;
+      }
+    }
+  }
+
+  if (longCount > 0) {
+    issues.push({
+      category: "readability",
+      code: "long_paragraph",
+      detail: `${longCount} ${longCount === 1 ? "paragraph exceeds" : "paragraphs exceed"} ${MAX_RECOMMENDED_PARAGRAPH_WORDS} words (longest: ${maxWords} words). Breaking dense blocks into shorter 2–3 sentence paragraphs makes emails easier to scan on phones.`,
+      sample: `${maxWords} words`,
+      severity: "info",
+      title: "Long paragraph may hurt scannability",
+    });
+  }
 };
 
 const analyzeImages = (
@@ -777,13 +1032,16 @@ export const analyzeEmailPreflight = (input: AnalyzeEmailPreflightInput) => {
   const issues: EmailPreflightIssue[] = [];
   const size = analyzeSize(input, issues);
 
+  const { anchorTexts, paragraphs, visibleText } = scanVisibleContent(
+    input.html
+  );
+
   const linkCount = analyzeLinks(
     input.html,
     input.hasSystemUnsubscribeFooter === true,
+    anchorTexts,
     issues
   );
-
-  const visibleText = stripTagsForTextRatio(input.html);
 
   const { imageCount, imagesMissingAlt } = analyzeImages(
     input.html,
@@ -792,6 +1050,7 @@ export const analyzeEmailPreflight = (input: AnalyzeEmailPreflightInput) => {
   );
 
   analyzeSpamAndParity(input, visibleText, issues);
+  analyzeReadability(paragraphs, issues);
   analyzeLiquid(input, issues);
 
   let errorCount = 0;

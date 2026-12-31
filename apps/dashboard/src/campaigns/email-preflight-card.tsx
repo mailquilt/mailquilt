@@ -25,6 +25,7 @@ const CATEGORY_LABELS: Readonly<Record<PreflightCategory, string>> = {
   images: "Images",
   links: "Links",
   liquid: "Liquid",
+  readability: "Readability",
   size: "Size",
   spam: "Spam",
 };
