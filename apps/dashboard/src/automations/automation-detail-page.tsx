@@ -559,7 +559,7 @@ const DraftChangesBar = ({
       <div className="flex flex-wrap items-center gap-2.5">
         <div
           aria-label="Automation version"
-          className="mq-auto-tabs h-8"
+          className="mq-auto-tabs h-8 max-sm:h-11 pointer-coarse:h-11"
           role="tablist"
         >
           <button
@@ -625,7 +625,7 @@ const DraftChangesBar = ({
       </div>
       {viewingLive ? (
         <Button
-          className="h-8"
+          className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={() => {
             onVersionViewChange("draft");
             draftTabRef.current?.focus();
@@ -640,7 +640,7 @@ const DraftChangesBar = ({
         <BusyButton
           busy={discarding}
           busyLabel="Discarding…"
-          className="h-8"
+          className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onDiscardDraft}
           ref={discardBtnRef}
           size="sm"
@@ -872,11 +872,11 @@ const DetailHeaderActions = ({
     <div className="flex flex-wrap items-center gap-2">
       {readOnly ? null : (
         <Button
-          className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           icon={PlayIcon}
           onClick={onSimulateOpen}
           ref={simulateBtnRef}
-          size="sm"
+          size="base"
           type="button"
           variant="secondary"
         >
@@ -888,9 +888,9 @@ const DetailHeaderActions = ({
         <BusyButton
           busy={saving}
           busyLabel="Saving…"
-          className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onSaveDraft}
-          size="sm"
+          size="base"
           type="button"
           variant="secondary"
         >
@@ -903,9 +903,9 @@ const DetailHeaderActions = ({
           <BusyButton
             busy={pausing}
             busyLabel="Pausing…"
-            className="hidden h-8 sm:inline-flex pointer-coarse:h-11 pointer-coarse:text-base"
+            className="hidden sm:inline-flex pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={onPause}
-            size="sm"
+            size="base"
             type="button"
             variant="secondary"
           >
@@ -915,9 +915,9 @@ const DetailHeaderActions = ({
             <BusyButton
               busy={publishing || saving}
               busyLabel="Publishing…"
-              className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={onPublish}
-              size="sm"
+              size="base"
               type="button"
               variant={canPublish ? "primary" : "secondary"}
             >
@@ -933,9 +933,9 @@ const DetailHeaderActions = ({
             <BusyButton
               busy={publishing || saving}
               busyLabel="Publishing…"
-              className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={onPublish}
-              size="sm"
+              size="base"
               type="button"
               variant="secondary"
             >
@@ -945,9 +945,9 @@ const DetailHeaderActions = ({
           <BusyButton
             busy={resuming}
             busyLabel="Resuming…"
-            className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+            className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={onResume}
-            size="sm"
+            size="base"
             type="button"
             variant="primary"
           >
@@ -960,9 +960,9 @@ const DetailHeaderActions = ({
         <BusyButton
           busy={publishing || saving}
           busyLabel="Publishing…"
-          className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onPublish}
-          size="sm"
+          size="base"
           type="button"
           variant={canPublish ? "primary" : "secondary"}
         >
@@ -974,9 +974,9 @@ const DetailHeaderActions = ({
         <BusyButton
           busy={duplicating}
           busyLabel="Duplicating…"
-          className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onDuplicate}
-          size="sm"
+          size="base"
           type="button"
           variant="secondary"
         >
@@ -988,7 +988,7 @@ const DetailHeaderActions = ({
       {readOnly ? null : (
         <DropdownMenu>
           <DropdownMenu.Trigger
-            className="mq-press inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
+            className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
             ref={moreMenuRef}
             render={
               <button aria-label="More automation actions" type="button" />
@@ -1417,7 +1417,7 @@ const AutomationViewTabs = ({
   return (
     <div
       aria-label="Automation views"
-      className="mq-auto-tabs h-8 max-sm:h-11 pointer-coarse:h-11"
+      className="mq-auto-tabs h-9 max-sm:h-11 pointer-coarse:h-11"
       role="tablist"
     >
       <button

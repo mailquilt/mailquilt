@@ -554,4 +554,50 @@ describe("StepInspector and cloned draft validation regressions", () => {
       ],
     });
   });
+
+  it("renders Step order position indicator with Move up and Move down controls in the inspector body", async () => {
+    const firstStepId = StepIdSchema.make("stp_wait_1");
+    const secondStepId = StepIdSchema.make("stp_wait_2");
+
+    const definition = Schema.decodeUnknownSync(AutomationDefinitionSchema)({
+      entryStepId: firstStepId,
+      goal: null,
+      steps: [
+        {
+          id: firstStepId,
+          kind: "wait",
+          nextStepId: secondStepId,
+          schedule: { amount: 1, kind: "duration", unit: "days" },
+        },
+        {
+          id: secondStepId,
+          kind: "wait",
+          nextStepId: null,
+          schedule: { amount: 3, kind: "duration", unit: "days" },
+        },
+      ],
+      trigger: {
+        eventName: EventName.make("signed_up"),
+        kind: "event_recorded",
+        reEntry: "once",
+      },
+    });
+
+    renderInspectorHarness(definition, { kind: "step", stepId: secondStepId });
+
+    await screen.findByText("Step order");
+    expect({
+      canMoveDown: !screen
+        .getByRole("button", { name: "Move step down" })
+        .hasAttribute("disabled"),
+      canMoveUp: !screen
+        .getByRole("button", { name: "Move step up" })
+        .hasAttribute("disabled"),
+      position: screen.getByText("Step 2 of 2").textContent,
+    }).toStrictEqual({
+      canMoveDown: false,
+      canMoveUp: true,
+      position: "Step 2 of 2",
+    });
+  });
 });

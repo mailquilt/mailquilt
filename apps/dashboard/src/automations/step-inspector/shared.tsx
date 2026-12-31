@@ -188,6 +188,8 @@ export const resolveAutomationDefaultConnection = (
 export const InspectorSearchableField = ({
   disabled,
   emptyMessage,
+  errorMessage,
+  invalid = false,
   itemPlural,
   itemSingular,
   label,
@@ -199,6 +201,8 @@ export const InspectorSearchableField = ({
 }: {
   readonly disabled: boolean;
   readonly emptyMessage: string;
+  readonly errorMessage?: string | undefined;
+  readonly invalid?: boolean | undefined;
   readonly itemPlural: string;
   readonly itemSingular: string;
   readonly label: string;
@@ -209,7 +213,9 @@ export const InspectorSearchableField = ({
   readonly value: string;
 }) => {
   const labelId = useId();
+  const errorId = useId();
   const selected = options.find((item) => item.id === value);
+  const showError = invalid && errorMessage !== undefined;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -217,9 +223,11 @@ export const InspectorSearchableField = ({
         {label}
       </span>
       <SearchablePicker
+        aria-describedby={showError ? errorId : undefined}
         aria-labelledby={labelId}
         disabled={disabled}
         emptyMessage={emptyMessage}
+        invalid={invalid}
         itemPlural={itemPlural}
         itemSingular={itemSingular}
         label={label}
@@ -232,6 +240,11 @@ export const InspectorSearchableField = ({
         triggerValue={selected?.label ?? placeholder}
         value={value}
       />
+      {showError ? (
+        <p className="text-xs text-kumo-danger" id={errorId} role="alert">
+          {errorMessage}
+        </p>
+      ) : null}
     </div>
   );
 };

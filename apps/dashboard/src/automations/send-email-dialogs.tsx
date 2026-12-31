@@ -2980,7 +2980,7 @@ export const SendStepEmailEditorDialog = ({
 
           <Button
             aria-label="Close email editor"
-            className="order-2 size-8.5 shrink-0 sm:order-4"
+            className="order-2 size-8 shrink-0 max-sm:size-10 sm:order-4"
             disabled={saving || switchingMode}
             onClick={requestClose}
             ref={closeRef}

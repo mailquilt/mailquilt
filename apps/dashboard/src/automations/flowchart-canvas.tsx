@@ -1148,7 +1148,7 @@ const GoalNodeSlot = ({
   return (
     <button
       aria-pressed={isSelected}
-      className="mt-2.5 flex w-full max-w-92 cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-kumo-line bg-kumo-base px-3.5 py-2 text-left text-xs text-kumo-subtle hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:min-h-11 pointer-coarse:min-h-11"
+      className="mt-2.5 flex w-full max-w-92 cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-kumo-line bg-kumo-base px-3.5 py-2 text-left text-xs text-kumo-subtle hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:min-h-11 max-sm:text-base pointer-coarse:min-h-11 pointer-coarse:text-base"
       data-goal-node=""
       data-selected={isSelected ? "true" : undefined}
       onClick={(event) => onSelect(event.currentTarget)}

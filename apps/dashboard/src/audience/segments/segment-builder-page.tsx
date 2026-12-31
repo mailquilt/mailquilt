@@ -1,7 +1,16 @@
-import { Banner, Button, Input, LayerCard, LinkButton } from "@cloudflare/kumo";
+import {
+  Banner,
+  Button,
+  Input,
+  LayerCard,
+  LinkButton,
+  Popover,
+} from "@cloudflare/kumo";
+import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
   MAX_SEGMENT_NAME_LENGTH,
   MAX_SEGMENT_PREDICATES,
+  RECIPIENT_LOCALE_CATALOG,
   isRtlLocale,
   MAX_SEGMENT_RELATIVE_DAYS,
   SegmentIdSchema,
@@ -15,6 +24,7 @@ import type {
   ContactId,
   List,
   Organization,
+  RecipientLocale,
   Segment,
   SegmentDefinition,
   SegmentId,
@@ -33,11 +43,16 @@ import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
 import {
   ALL_RECIPIENT_LOCALE_OPTIONS,
   BdiLocaleName,
-  buildLocalePickerOptions,
   formatLocalePlainLabel,
   parseRecipientLocaleOption,
 } from "../../i18n/locale-ui.tsx";
-import { PlusIcon, XIcon } from "../../icons/icons.tsx";
+import {
+  CaretUpDownIcon,
+  CheckIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  XIcon,
+} from "../../icons/icons.tsx";
 import { useDialog } from "../../layout/action-dialog.tsx";
 import { Breakable } from "../../layout/breakable.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
@@ -60,6 +75,7 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../../layout/unsaved-changes-guard.tsx";
+import { MIN_SM_QUERY, useMediaQuery } from "../../layout/virtual-list.tsx";
 import { useIncomingWebhooks } from "../../organizations/incoming-webhooks-api.ts";
 import {
   useContactFields,
@@ -546,6 +562,370 @@ const isPickerValueKind = (
   | "opted_out"
   | "tag" => PICKER_VALUE_KINDS.has(kind);
 
+const LOCALE_TRIGGER_PREVIEW_LIMIT = 3;
+const TOTAL_RECIPIENT_LOCALES = RECIPIENT_LOCALE_CATALOG.length;
+
+const formatSelectedLocaleSummary = (
+  selectedCodes: readonly RecipientLocale[]
+) => {
+  if (selectedCodes.length === 0) {
+    return "Choose languages…";
+  }
+
+  const [first] = selectedCodes;
+
+  if (selectedCodes.length === 1 && first !== undefined) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <span className="font-mono text-xs text-kumo-strong uppercase">
+          {first}
+        </span>
+        <BdiLocaleName locale={first} />
+      </span>
+    );
+  }
+
+  const previewCodes = selectedCodes
+    .slice(0, LOCALE_TRIGGER_PREVIEW_LIMIT)
+    .map((code) => code.toUpperCase())
+    .join(", ");
+
+  const remaining = selectedCodes.length - LOCALE_TRIGGER_PREVIEW_LIMIT;
+
+  return remaining > 0
+    ? `${selectedCodes.length} languages: ${previewCodes}, +${remaining} more`
+    : `${selectedCodes.length} languages: ${previewCodes}`;
+};
+
+const LocaleMultiChecklist = ({
+  onToggle,
+  query,
+  selectedSet,
+  touchTall = false,
+}: {
+  readonly onToggle: (locale: RecipientLocale) => void;
+  readonly query: string;
+  readonly selectedSet: ReadonlySet<RecipientLocale>;
+  readonly touchTall?: boolean;
+}) => {
+  const normalized = query.trim().toLowerCase();
+
+  const filtered = useMemo(
+    () =>
+      normalized === ""
+        ? RECIPIENT_LOCALE_CATALOG
+        : RECIPIENT_LOCALE_CATALOG.filter((entry) => {
+            const haystack =
+              `${entry.englishName} ${entry.nativeName} ${entry.code}${entry.dir === "rtl" ? " rtl right-to-left" : ""}`.toLowerCase();
+
+            return haystack.includes(normalized);
+          }),
+    [normalized]
+  );
+
+  if (filtered.length === 0) {
+    return (
+      <p className="px-3 py-6 text-center text-sm text-kumo-subtle">
+        No matching languages
+      </p>
+    );
+  }
+
+  return (
+    <ul aria-label="Languages" className="flex flex-col gap-0.5">
+      {filtered.map((entry) => {
+        const isSelected = selectedSet.has(entry.code);
+        const showEnglish = entry.nativeName !== entry.englishName;
+
+        return (
+          <li key={entry.code}>
+            <label
+              className={[
+                "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left select-none",
+                touchTall ? "min-h-11 py-2" : "min-h-9 py-1.5",
+                isSelected
+                  ? "bg-kumo-tint text-kumo-strong"
+                  : "text-kumo-default hover:bg-kumo-tint/60",
+              ].join(" ")}
+            >
+              <input
+                checked={isSelected}
+                className="peer sr-only"
+                onChange={() => onToggle(entry.code)}
+                type="checkbox"
+              />
+              <span
+                aria-hidden="true"
+                className={[
+                  "flex size-4 shrink-0 items-center justify-center rounded-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-kumo-focus",
+                  isSelected
+                    ? "bg-kumo-brand text-kumo-inverse"
+                    : "border border-(--mq-control-border) bg-kumo-control",
+                ].join(" ")}
+              >
+                {isSelected ? (
+                  <CheckIcon className="size-3" weight="bold" />
+                ) : null}
+              </span>
+              <span className="w-16 shrink-0 font-mono text-xs text-kumo-strong uppercase">
+                {entry.code}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-sm text-kumo-strong">
+                <BdiLocaleName locale={entry.code} />
+              </span>
+              {showEnglish ? (
+                <span
+                  className={`max-w-[6.5rem] shrink-0 truncate text-xs ${isSelected ? "text-kumo-default" : "text-kumo-subtle"}`}
+                >
+                  {entry.englishName}
+                </span>
+              ) : null}
+              {entry.dir === "rtl" ? (
+                <SquareChip tone="strong">RTL</SquareChip>
+              ) : null}
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+const LocaleMultiPicker = ({
+  ariaDescribedBy,
+  invalid,
+  onChange,
+  value,
+}: {
+  readonly ariaDescribedBy: string | undefined;
+  readonly invalid: boolean;
+  readonly onChange: (value: string) => void;
+  readonly value: string;
+}) => {
+  const isDesktop = useMediaQuery(MIN_SM_QUERY);
+  const labelId = useId();
+  const valueId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const selectedCodes = useMemo(
+    () =>
+      value
+        .split(",")
+        .map((item) => parseRecipientLocaleOption(item.trim()))
+        .filter((item): item is RecipientLocale => item !== undefined),
+    [value]
+  );
+
+  const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+
+    if (!next) {
+      setQuery("");
+    }
+  };
+
+  const handleToggle = (code: RecipientLocale) => {
+    const next = selectedSet.has(code)
+      ? selectedCodes.filter((item) => item !== code)
+      : [...selectedCodes, code];
+
+    onChange(next.join(","));
+  };
+
+  const handleClear = () => {
+    onChange("");
+  };
+
+  const isEmpty = selectedCodes.length === 0;
+  const countLabel = `${selectedCodes.length} of ${TOTAL_RECIPIENT_LOCALES} selected`;
+
+  const triggerButton = (
+    <button
+      aria-describedby={ariaDescribedBy}
+      aria-expanded={open}
+      // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- WARNING: form-bound picker triggers expose invalid validation state alongside data-invalid so assistive tech announces field errors.
+      aria-invalid={invalid && isEmpty ? true : undefined}
+      aria-labelledby={`${labelId} ${valueId}`}
+      className={[
+        "mq-picker-button inline-flex h-9 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg",
+        invalid && isEmpty ? "!ring-kumo-danger" : "",
+      ].join(" ")}
+      data-empty={isEmpty ? "" : undefined}
+      data-invalid={invalid && isEmpty ? "" : undefined}
+      ref={triggerRef}
+      type="button"
+    >
+      <span className="sr-only" id={labelId}>
+        Languages
+      </span>
+      <span
+        className={`min-w-0 truncate ${isEmpty ? "text-kumo-subtle" : "text-kumo-strong"}`}
+        id={valueId}
+      >
+        {formatSelectedLocaleSummary(selectedCodes)}
+      </span>
+      <CaretUpDownIcon
+        aria-hidden="true"
+        className="size-4 shrink-0 text-kumo-subtle"
+      />
+    </button>
+  );
+
+  if (!isDesktop) {
+    return (
+      <div className="min-w-0 flex-1 max-sm:w-full">
+        <Drawer.Root
+          onOpenChange={handleOpenChange}
+          open={open}
+          swipeDirection="down"
+        >
+          <Drawer.Trigger render={triggerButton} />
+          <Drawer.Portal>
+            <Drawer.Backdrop className="fixed inset-0 z-60 bg-(--mq-scrim) transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+            <Drawer.Viewport className="fixed inset-0 z-61 flex items-end">
+              <Drawer.Popup
+                className="mq-sheet-popup flex max-h-[86dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-kumo-line bg-kumo-base shadow-sheet transition-transform duration-200 ease-out outline-none data-[ending-style]:translate-y-full data-[starting-style]:translate-y-full"
+                finalFocus={() => triggerRef.current}
+              >
+                <span
+                  aria-hidden="true"
+                  className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+                />
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-kumo-hairline px-4 pt-2 pb-3">
+                  <div className="min-w-0">
+                    <Drawer.Title className="font-display text-display-sm font-semibold text-kumo-strong">
+                      Select languages
+                    </Drawer.Title>
+                    <Drawer.Description className="text-xs text-kumo-subtle tabular-nums">
+                      {countLabel}
+                    </Drawer.Description>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      className="h-9 px-3"
+                      disabled={isEmpty}
+                      onClick={handleClear}
+                      type="button"
+                      variant="secondary"
+                    >
+                      Clear
+                    </Button>
+                    <Drawer.Close
+                      render={
+                        <Button
+                          aria-label="Close language picker"
+                          className="size-9.5 shrink-0 justify-center px-0"
+                          variant="ghost"
+                        />
+                      }
+                    >
+                      <XIcon aria-hidden="true" className="size-4" />
+                    </Drawer.Close>
+                  </div>
+                </div>
+
+                <div className="shrink-0 border-b border-kumo-hairline px-4 py-3">
+                  <div className="relative">
+                    <MagnifyingGlassIcon
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+                    />
+                    <Input
+                      aria-label="Search languages"
+                      className="h-11 w-full pl-9 text-lg"
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search 50 languages…"
+                      type="search"
+                      value={query}
+                    />
+                  </div>
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+                  <LocaleMultiChecklist
+                    onToggle={handleToggle}
+                    query={query}
+                    selectedSet={selectedSet}
+                    touchTall
+                  />
+                </div>
+
+                <div className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-4 pt-3 pb-sheet-bottom">
+                  <Button
+                    className="h-11 w-full justify-center text-lg"
+                    onClick={() => handleOpenChange(false)}
+                    type="button"
+                    variant="primary"
+                  >
+                    Done
+                  </Button>
+                </div>
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0 flex-1 sm:max-w-[18rem] sm:min-w-[10rem]">
+      <Popover onOpenChange={handleOpenChange} open={open}>
+        <Popover.Trigger render={triggerButton} />
+        <Popover.Content
+          align="start"
+          className="z-62 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-kumo-line bg-kumo-base p-0 shadow-lg"
+          side="bottom"
+          sideOffset={6}
+        >
+          <div className="border-b border-kumo-hairline p-2">
+            <div className="relative">
+              <MagnifyingGlassIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-kumo-subtle"
+              />
+              <Input
+                aria-label="Search languages"
+                className="h-9 w-full pl-8 text-base"
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search 50 languages…"
+                type="search"
+                value={query}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-elevated/50 px-3 py-1.5">
+            <span className="text-xs text-kumo-subtle tabular-nums">
+              {countLabel}
+            </span>
+            <button
+              className="mq-press cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={isEmpty}
+              onClick={handleClear}
+              type="button"
+            >
+              Clear
+            </button>
+          </div>
+
+          <div className="max-h-[220px] overflow-y-auto p-1.5">
+            <LocaleMultiChecklist
+              onToggle={handleToggle}
+              query={query}
+              selectedSet={selectedSet}
+            />
+          </div>
+        </Popover.Content>
+      </Popover>
+    </div>
+  );
+};
+
 const LocaleRuleValueControl = ({
   ariaDescribedBy,
   ariaInvalid,
@@ -575,7 +955,7 @@ const LocaleRuleValueControl = ({
         onSelect={onChange}
         options={ALL_RECIPIENT_LOCALE_OPTIONS}
         searchPlaceholder="Search 50 languages…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[13rem] text-base"
+        triggerClassName="h-9 max-sm:h-11 max-sm:w-full max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg sm:min-w-[13rem] text-base"
         triggerDataEmpty={parsed === undefined}
         triggerValue={
           parsed === undefined
@@ -588,84 +968,28 @@ const LocaleRuleValueControl = ({
   }
 
   if (kind === "locale_multi") {
-    const selectedCodes = value
-      .split(",")
-      .map((item) => parseRecipientLocaleOption(item.trim()))
-      .filter((item): item is NonNullable<typeof item> => item !== undefined);
-
-    const selectedSet = new Set(selectedCodes);
-    const availableOptions = buildLocalePickerOptions(selectedSet);
-
-    const addLocale = (id: string) => {
-      const parsed = parseRecipientLocaleOption(id);
-
-      if (parsed === undefined || selectedSet.has(parsed)) {
-        return;
-      }
-
-      onChange([...selectedCodes, parsed].join(","));
-    };
-
-    const removeLocale = (code: string) => {
-      onChange(selectedCodes.filter((item) => item !== code).join(","));
-    };
-
     return (
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-        {selectedCodes.map((code) => (
-          <span
-            className="inline-flex max-w-full items-center gap-1.5 rounded border border-kumo-hairline bg-kumo-elevated px-2 py-1 text-xs text-kumo-strong"
-            key={code}
-          >
-            <span className="font-mono uppercase">{code}</span>
-            <BdiLocaleName locale={code} />
-            {isRtlLocale(code) ? (
-              <SquareChip tone="strong">RTL</SquareChip>
-            ) : null}
-            <button
-              aria-label={`Remove locale ${code}`}
-              className="mq-press -mr-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
-              onClick={() => removeLocale(code)}
-              type="button"
-            >
-              <XIcon aria-hidden="true" className="size-3" />
-            </button>
-          </span>
-        ))}
-        {availableOptions.length > 0 ? (
-          <SearchablePicker
-            aria-describedby={ariaDescribedBy}
-            invalid={invalid && selectedCodes.length === 0}
-            label="Add locale"
-            mode="single"
-            onSelect={addLocale}
-            options={availableOptions}
-            searchPlaceholder="Search 50 languages…"
-            triggerClassName="h-9 max-sm:w-full sm:min-w-[10.5rem] text-base"
-            triggerDataEmpty={selectedCodes.length === 0}
-            triggerValue={
-              selectedCodes.length === 0 ? "Choose languages" : "+ Add language"
-            }
-          />
-        ) : null}
-      </div>
-    );
-  }
-
-  if (kind === "locale_prefix") {
-    return (
-      <Input
-        aria-describedby={ariaDescribedBy}
-        aria-invalid={ariaInvalid}
-        aria-label="Language prefix"
-        className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[14rem] sm:min-w-[9rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="e.g. de, fr, zh-Hans"
-        type="text"
+      <LocaleMultiPicker
+        ariaDescribedBy={ariaDescribedBy}
+        invalid={invalid}
+        onChange={onChange}
         value={value}
       />
     );
   }
+
+  return (
+    <Input
+      aria-describedby={ariaDescribedBy}
+      aria-invalid={ariaInvalid}
+      aria-label="Language prefix"
+      className={`h-9 text-base max-sm:h-11 max-sm:w-full max-sm:text-lg sm:max-w-[14rem] sm:min-w-[9rem] sm:flex-1 pointer-coarse:h-11 pointer-coarse:text-lg${invalidRing}`}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder="e.g. de, fr, zh-Hans"
+      type="text"
+      value={value}
+    />
+  );
 };
 
 const RuleValueControl = ({
@@ -1293,7 +1617,7 @@ const EventRuleRow = ({
   return (
     <div className="relative flex flex-col gap-2 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
       <div className="flex flex-col gap-1.5">
-        <div className="flex flex-col items-stretch gap-2 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex flex-col items-stretch gap-2 max-sm:pr-13 sm:flex-row sm:flex-wrap sm:items-center">
           <SearchablePicker
             emptyMessage="No matching attributes"
             itemPlural="attributes"
@@ -1303,7 +1627,7 @@ const EventRuleRow = ({
             onSelect={onAttributeChange}
             options={attributeOptions}
             searchPlaceholder="Search attributes…"
-            triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
+            triggerClassName="h-9 max-sm:h-11 max-sm:w-full sm:min-w-[9.5rem] text-base pointer-coarse:h-11"
             triggerValue="Event"
             value={rule.attribute}
           />
@@ -1317,7 +1641,7 @@ const EventRuleRow = ({
             onSelect={onOperatorChange}
             options={operatorOptions}
             searchPlaceholder="Search operators…"
-            triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
+            triggerClassName="h-9 max-sm:h-11 max-sm:w-full sm:min-w-[8.5rem] text-base pointer-coarse:h-11"
             triggerValue={operatorLabel}
             value={rule.operator}
           />
@@ -1334,7 +1658,7 @@ const EventRuleRow = ({
 
           <button
             aria-label="Remove condition"
-            className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
+            className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 max-sm:size-11.5 sm:ml-auto"
             disabled={!canRemove}
             onClick={onRemove}
             ref={removeButtonRef}
@@ -1505,7 +1829,7 @@ const RuleRow = ({
 
   return (
     <div className="relative flex flex-col gap-1.5 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
-      <div className="flex flex-col items-stretch gap-2 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="flex flex-col items-stretch gap-2 max-sm:pr-13 sm:flex-row sm:flex-wrap sm:items-center">
         <SearchablePicker
           aria-describedby={attributeInvalid ? ruleErrorId : undefined}
           emptyMessage="No matching attributes"
@@ -1517,7 +1841,7 @@ const RuleRow = ({
           onSelect={handleAttributeChange}
           options={attributeOptions}
           searchPlaceholder="Search attributes…"
-          triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
+          triggerClassName="h-9 max-sm:h-11 max-sm:w-full sm:min-w-[9.5rem] text-base pointer-coarse:h-11"
           triggerValue={labelForAttribute(rule.attribute, context.fields)}
           value={rule.attribute}
         />
@@ -1531,7 +1855,7 @@ const RuleRow = ({
           onSelect={handleOperatorChange}
           options={operatorOptions}
           searchPlaceholder="Search operators…"
-          triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
+          triggerClassName="h-9 max-sm:h-11 max-sm:w-full sm:min-w-[8.5rem] text-base pointer-coarse:h-11"
           triggerValue={labelForOperator(
             rule.attribute,
             rule.operator,
@@ -1550,7 +1874,7 @@ const RuleRow = ({
 
         <button
           aria-label="Remove condition"
-          className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
+          className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 max-sm:size-11.5 sm:ml-auto"
           disabled={!canRemove}
           onClick={onRemove}
           ref={removeButtonRef}

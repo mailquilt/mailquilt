@@ -18,7 +18,12 @@ import type {
 import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { XIcon } from "../icons/icons.tsx";
+import {
+  CaretDownIcon,
+  CaretUpIcon,
+  TrashIcon,
+  XIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { isReachableFocusTarget } from "../layout/dialog-helpers.ts";
 import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
@@ -487,41 +492,164 @@ const inspectorChromeFor = (
   };
 };
 
-const InspectorFooter = ({
-  canDeleteStep,
+const isLinearChainStep = (step: AutomationStep) =>
+  step.kind !== "ab_split" &&
+  step.kind !== "branch" &&
+  step.kind !== "exit" &&
+  step.kind !== "wait_for_event";
+
+const findUniqueAfterParent = (
+  definition: AutomationDefinition,
+  stepId: StepId
+) => {
+  let matchedParentId: StepId | null = null;
+
+  if (definition.entryStepId === stepId) {
+    return null;
+  }
+
+  for (const candidate of definition.steps) {
+    if (candidate.kind === "exit") {
+      continue;
+    }
+
+    if (candidate.kind === "branch") {
+      if (candidate.yesStepId === stepId || candidate.noStepId === stepId) {
+        return null;
+      }
+
+      continue;
+    }
+
+    if (candidate.kind === "wait_for_event") {
+      if (
+        candidate.matchedStepId === stepId ||
+        candidate.timeoutStepId === stepId
+      ) {
+        return null;
+      }
+
+      continue;
+    }
+
+    if (candidate.kind === "ab_split") {
+      if (
+        candidate.pathAStepId === stepId ||
+        candidate.pathBStepId === stepId
+      ) {
+        return null;
+      }
+
+      continue;
+    }
+
+    if (candidate.nextStepId === stepId) {
+      if (matchedParentId !== null) {
+        return null;
+      }
+
+      matchedParentId = candidate.id;
+    }
+  }
+
+  return matchedParentId;
+};
+
+const linearStepChainPosition = (
+  definition: AutomationDefinition,
+  stepId: StepId
+) => {
+  const stepById = new Map<StepId, AutomationStep>();
+
+  for (const item of definition.steps) {
+    stepById.set(item.id, item);
+  }
+
+  const current = stepById.get(stepId);
+
+  if (current === undefined || !isLinearChainStep(current)) {
+    return null;
+  }
+
+  const visited = new Set<StepId>([stepId]);
+  let beforeCount = 0;
+  let cursorId = stepId;
+
+  while (true) {
+    const parentId = findUniqueAfterParent(definition, cursorId);
+
+    if (parentId === null || visited.has(parentId)) {
+      break;
+    }
+
+    const parent = stepById.get(parentId);
+
+    if (parent === undefined || !isLinearChainStep(parent)) {
+      break;
+    }
+
+    visited.add(parentId);
+    beforeCount += 1;
+    cursorId = parentId;
+  }
+
+  let afterCount = 0;
+  let forwardStep: AutomationStep = current;
+
+  while (isLinearChainStep(forwardStep) && forwardStep.nextStepId !== null) {
+    const nextId = forwardStep.nextStepId;
+
+    if (visited.has(nextId)) {
+      break;
+    }
+
+    const nextStep = stepById.get(nextId);
+
+    if (
+      nextStep === undefined ||
+      !isLinearChainStep(nextStep) ||
+      findUniqueAfterParent(definition, nextId) !== forwardStep.id
+    ) {
+      break;
+    }
+
+    visited.add(nextId);
+    afterCount += 1;
+    forwardStep = nextStep;
+  }
+
+  return {
+    index: beforeCount + 1,
+    total: beforeCount + 1 + afterCount,
+  };
+};
+
+const StepOrderRow = ({
+  canEdit,
   definition,
-  onClose,
-  onDeleteStep,
+  doneRef,
   onMoveStep,
   selectedStep,
 }: {
-  readonly canDeleteStep: boolean;
+  readonly canEdit: boolean;
   readonly definition: AutomationDefinition;
-  readonly onClose: () => void;
-  readonly onDeleteStep: (
-    stepId: StepId,
-    triggerEl?: HTMLElement | null
-  ) => void;
+  readonly doneRef: React.RefObject<HTMLButtonElement | null>;
   readonly onMoveStep: (stepId: StepId, direction: "down" | "up") => void;
   readonly selectedStep: AutomationStep | undefined;
 }) => {
   const moveUpRef = useRef<HTMLButtonElement>(null);
   const moveDownRef = useRef<HTMLButtonElement>(null);
-  const doneRef = useRef<HTMLButtonElement>(null);
   const lastMoveDirectionRef = useRef<"down" | "up" | null>(null);
 
   const canMoveUp =
-    canDeleteStep &&
+    canEdit &&
     selectedStep !== undefined &&
     canMoveStepUp(definition, selectedStep.id);
 
   const canMoveDown =
-    canDeleteStep &&
+    canEdit &&
     selectedStep !== undefined &&
     canMoveStepDown(definition, selectedStep.id);
-
-  const showReorderControls =
-    selectedStep !== undefined && (canMoveUp || canMoveDown);
 
   useEffect(() => {
     const direction = lastMoveDirectionRef.current;
@@ -545,74 +673,105 @@ const InspectorFooter = ({
         doneRef.current?.focus();
       }
     }
-  }, [canMoveDown, canMoveUp]);
+  }, [canMoveDown, canMoveUp, doneRef]);
+
+  if (selectedStep === undefined || !(canMoveUp || canMoveDown)) {
+    return null;
+  }
+
+  const position = linearStepChainPosition(definition, selectedStep.id);
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-xl:px-4 max-xl:pb-sheet-bottom">
-      {showReorderControls ? (
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            aria-label="Move step up"
-            className="w-full justify-center max-xl:h-10 max-xl:text-base"
-            disabled={!canMoveUp}
-            onClick={() => {
-              lastMoveDirectionRef.current = "up";
-              onMoveStep(selectedStep.id, "up");
-            }}
-            ref={moveUpRef}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Move up
-          </Button>
-          <Button
-            aria-label="Move step down"
-            className="w-full justify-center max-xl:h-10 max-xl:text-base"
-            disabled={!canMoveDown}
-            onClick={() => {
-              lastMoveDirectionRef.current = "down";
-              onMoveStep(selectedStep.id, "down");
-            }}
-            ref={moveDownRef}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Move down
-          </Button>
-        </div>
-      ) : null}
-      <div className="flex items-center justify-between gap-2 max-xl:flex-col-reverse max-xl:items-stretch">
-        {canDeleteStep && selectedStep !== undefined ? (
-          <Button
-            className="max-xl:h-11 max-xl:w-full max-xl:justify-center max-xl:text-base"
-            onClick={(event) =>
-              onDeleteStep(selectedStep.id, event.currentTarget)
-            }
-            size="sm"
-            type="button"
-            variant="secondary-destructive"
-          >
-            Delete step
-          </Button>
-        ) : (
-          <span />
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-kumo-hairline pt-3.5">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-kumo-strong">Step order</p>
+        {position === null ? null : (
+          <p className="text-xs text-kumo-subtle tabular-nums">
+            Step {position.index} of {position.total}
+          </p>
         )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
         <Button
-          className="max-xl:h-11 max-xl:w-full max-xl:justify-center max-xl:text-base"
-          onClick={onClose}
-          ref={doneRef}
+          aria-label="Move step up"
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          disabled={!canMoveUp}
+          onClick={() => {
+            lastMoveDirectionRef.current = "up";
+            onMoveStep(selectedStep.id, "up");
+          }}
+          ref={moveUpRef}
           size="sm"
           type="button"
-          variant="primary"
+          variant="secondary"
         >
-          Done
+          <CaretUpIcon aria-hidden="true" className="size-3.5" />
+          Move up
+        </Button>
+        <Button
+          aria-label="Move step down"
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          disabled={!canMoveDown}
+          onClick={() => {
+            lastMoveDirectionRef.current = "down";
+            onMoveStep(selectedStep.id, "down");
+          }}
+          ref={moveDownRef}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          <CaretDownIcon aria-hidden="true" className="size-3.5" />
+          Move down
         </Button>
       </div>
     </div>
   );
 };
+
+const InspectorFooter = ({
+  canDeleteStep,
+  doneRef,
+  onClose,
+  onDeleteStep,
+  selectedStep,
+}: {
+  readonly canDeleteStep: boolean;
+  readonly doneRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onClose: () => void;
+  readonly onDeleteStep: (
+    stepId: StepId,
+    triggerEl?: HTMLElement | null
+  ) => void;
+  readonly selectedStep: AutomationStep | undefined;
+}) => (
+  <div className="flex shrink-0 items-center justify-between gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-xl:flex-col-reverse max-xl:items-stretch max-xl:px-4 max-xl:pb-sheet-bottom">
+    {canDeleteStep && selectedStep !== undefined ? (
+      <Button
+        className="max-xl:h-11 max-xl:w-full max-xl:justify-center max-sm:h-11 max-sm:w-full max-sm:justify-center xl:bg-transparent xl:shadow-none xl:ring-0 xl:hover:bg-(--mq-danger-bg) xl:hover:ring-0 pointer-coarse:h-11"
+        onClick={(event) => onDeleteStep(selectedStep.id, event.currentTarget)}
+        size="base"
+        type="button"
+        variant="secondary-destructive"
+      >
+        <TrashIcon aria-hidden="true" className="size-4" />
+        Delete step
+      </Button>
+    ) : (
+      <span />
+    )}
+    <Button
+      className="max-xl:h-11 max-xl:w-full max-xl:justify-center max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+      onClick={onClose}
+      ref={doneRef}
+      size="base"
+      type="button"
+      variant="primary"
+    >
+      Done
+    </Button>
+  </div>
+);
 
 const useInspectorKeydown = ({
   anyModalOpen,
@@ -819,7 +978,7 @@ const InvalidEditBanner = ({
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
-              className="max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+              className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={onKeepEditing}
               ref={keepEditingBtnRef}
               size="sm"
@@ -829,7 +988,7 @@ const InvalidEditBanner = ({
               Keep editing
             </Button>
             <Button
-              className="max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+              className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={onDiscard}
               size="sm"
               type="button"
@@ -947,6 +1106,7 @@ export const StepInspector = ({
 }) => {
   const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const doneBtnRef = useRef<HTMLButtonElement>(null);
   const keepEditingBtnRef = useRef<HTMLButtonElement>(null);
   const isMobileSheet = useMediaQuery(MAX_BELOW_XL_QUERY, false);
 
@@ -1117,6 +1277,13 @@ export const StepInspector = ({
           syncRevision={syncRevision}
           target={target}
         />
+        <StepOrderRow
+          canEdit={canDeleteStep}
+          definition={definition}
+          doneRef={doneBtnRef}
+          onMoveStep={onMoveStep}
+          selectedStep={selectedStep}
+        />
       </div>
 
       <InvalidEditBanner
@@ -1129,10 +1296,9 @@ export const StepInspector = ({
 
       <InspectorFooter
         canDeleteStep={canDeleteStep}
-        definition={definition}
+        doneRef={doneBtnRef}
         onClose={handleClose}
         onDeleteStep={onDeleteStep}
-        onMoveStep={onMoveStep}
         selectedStep={selectedStep}
       />
     </>

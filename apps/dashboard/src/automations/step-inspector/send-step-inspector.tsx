@@ -110,16 +110,26 @@ const SendingDomainHint = ({
   errorId,
   fromEmailUnset,
   fromEmailValid,
+  readOnly,
 }: {
   readonly domainsCount: number;
   readonly domainStatus: ReturnType<typeof sendingDomainStatusForEmail>;
   readonly errorId: string;
   readonly fromEmailUnset: boolean;
   readonly fromEmailValid: boolean;
+  readonly readOnly: boolean;
 }) => {
   if (fromEmailUnset) {
+    if (readOnly) {
+      return (
+        <p className="text-xs text-kumo-subtle">
+          No sender address configured.
+        </p>
+      );
+    }
+
     return (
-      <p className="text-xs text-kumo-subtle">
+      <p className="text-xs text-kumo-danger" id={errorId} role="alert">
         Enter a verified sender address before publishing.
       </p>
     );
@@ -384,10 +394,16 @@ const SendStepSenderFields = ({
           From address
         </label>
         <Input
-          aria-describedby={fromEmailValid ? undefined : fromEmailErrorId}
-          aria-invalid={!fromEmailValid || undefined}
+          aria-describedby={
+            fromEmailValid && !(fromEmailUnset && !readOnly)
+              ? undefined
+              : fromEmailErrorId
+          }
+          aria-invalid={
+            !fromEmailValid || (fromEmailUnset && !readOnly) || undefined
+          }
           aria-labelledby={fromEmailLabelId}
-          className={`${INPUT_CLASS} ${fromEmailValid ? "" : "!ring-kumo-danger"}`}
+          className={`${INPUT_CLASS} ${fromEmailValid && !(fromEmailUnset && !readOnly) ? "" : "!ring-kumo-danger"}`}
           disabled={readOnly}
           id={fromEmailId}
           onChange={(event) => onFromEmailChange(event.target.value)}
@@ -401,6 +417,7 @@ const SendStepSenderFields = ({
           errorId={fromEmailErrorId}
           fromEmailUnset={fromEmailUnset}
           fromEmailValid={fromEmailValid}
+          readOnly={readOnly}
         />
       </div>
 
@@ -952,7 +969,7 @@ export const SendStepInspectorBody = ({
         <div className="flex flex-col gap-2">
           {readOnly ? null : (
             <Button
-              className="w-full justify-center"
+              className="w-full justify-center max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={() => onOpenEditor(editBtnRef.current)}
               ref={editBtnRef}
               size="sm"
@@ -966,7 +983,7 @@ export const SendStepInspectorBody = ({
           <div className="grid grid-cols-2 gap-2">
             {readOnly ? null : (
               <Button
-                className="w-full justify-center px-2.5"
+                className="w-full justify-center px-2.5 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                 onClick={() => onOpenTemplatePicker(templateBtnRef.current)}
                 ref={templateBtnRef}
                 size="sm"
@@ -977,7 +994,7 @@ export const SendStepInspectorBody = ({
               </Button>
             )}
             <Button
-              className={`w-full justify-center px-2.5 ${readOnly ? "col-span-2" : ""}`}
+              className={`w-full justify-center px-2.5 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base ${readOnly ? "col-span-2" : ""}`}
               onClick={() => onOpenPreview(previewBtnRef.current)}
               ref={previewBtnRef}
               size="sm"
@@ -989,7 +1006,7 @@ export const SendStepInspectorBody = ({
             </Button>
           </div>
           <Button
-            className="w-full justify-center"
+            className="w-full justify-center max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={() => onOpenTestSend(testBtnRef.current)}
             ref={testBtnRef}
             size="sm"
