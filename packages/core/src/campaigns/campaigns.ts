@@ -25,6 +25,7 @@ import type {
   ContactFields,
   ContactId,
   ListNotFound,
+  MailboxProvider,
   MissedScheduleReason,
   NoSubscribedContacts,
   OrganizationId,
@@ -57,6 +58,7 @@ import {
   CampaignPreview,
   CampaignRevisionConflict,
   CampaignSenderRequired,
+  classifyMailboxProvider,
   countLockedRegions,
   DEFAULT_RECIPIENT_LOCALE,
   EmailPreflightReport,
@@ -318,11 +320,13 @@ export type RecipientClaim = "consents" | "left" | "stopped" | "taken";
 export type RecipientOutcome =
   | {
       readonly contactId: ContactId;
+      readonly mailboxProvider?: MailboxProvider | undefined;
       readonly sent: { readonly messageId: string };
     }
   | {
       readonly contactId: ContactId;
       readonly failed: SendFailed;
+      readonly mailboxProvider?: MailboxProvider | undefined;
       readonly syncBounce?: SyncBounceKind;
     };
 
@@ -4013,8 +4017,22 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         }
 
         if (outcomes.length > 0) {
+          const enrichedOutcomes = outcomes.map((outcome) =>
+            outcome.mailboxProvider === undefined
+              ? {
+                  ...outcome,
+                  mailboxProvider: classifyMailboxProvider(
+                    recipientEmailByContactId.get(outcome.contactId)
+                  ),
+                }
+              : outcome
+          );
+
           const { autoPaused, recordedSent } =
-            yield* campaigns.recordOutcomesBatch(message.campaignId, outcomes);
+            yield* campaigns.recordOutcomesBatch(
+              message.campaignId,
+              enrichedOutcomes
+            );
 
           yield* emitCampaignSyncBounceWebhooks(
             message.campaignId,

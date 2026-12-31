@@ -148,10 +148,21 @@ layer(BatchedBudgetApp, { timeout: "2 minutes" })(
             },
           });
 
-          yield* client.campaigns.send({
-            params: { ...params, campaignId: campaign.id },
-          });
-          yield* worker.deliverAll;
+          const campaignSend = yield* measureDatabaseStatements(
+            Effect.gen(function* sendAndDeliverCampaign() {
+              yield* client.campaigns.send({
+                params: { ...params, campaignId: campaign.id },
+              });
+              yield* worker.deliverAll;
+            })
+          );
+
+          assert.isAbove(campaignSend.statements, 0);
+          assert.isAtMost(
+            campaignSend.statements,
+            46,
+            `POST /campaigns/:id/send + 15-recipient SMTP delivery used ${campaignSend.statements} SQL statements (budget <= 46)`
+          );
 
           const sentCampaignEmails = yield* sentWith("Query budget campaign");
 

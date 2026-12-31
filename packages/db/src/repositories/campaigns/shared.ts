@@ -882,7 +882,9 @@ export const loadCampaignRecipientsConfig = (
     ]);
 
     return {
+      excludedListIds,
       excludedSegments,
+      fieldsByKey,
       listIds,
       query: campaignRecipientsSql({
         applyExclusions: options.applyExclusions,
