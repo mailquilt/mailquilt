@@ -85,7 +85,7 @@ Transactional sends and billing controls move out of settings panels to top-leve
   </figcaption>
 </figure>
 
-The `/transactional` screen wraps a new cursor-paged feed (`GET /organizations/:organizationId/transactional`), a message inspector, a developer quickstart, an in-browser transactional test send, and dedicated Transactional default provider badges. For API capabilities and throughput details, check [/transactional](/transactional).
+The `/transactional` screen wraps a new cursor-paged feed (`GET /organizations/:organizationId/transactional`), a message inspector, a developer quickstart, an in-browser transactional test send, and dedicated Transactional default provider badges. For API capabilities and throughput details, check [transactional email](/transactional).
 
 `/billing` moves to a top-level route too, paired with in-place step-up re-authentication (`GET` and `POST /account/step-up`) and `>10M` volume decision emails. Self-hosted installs continue to bypass billing completely when `MAILQUILT_HOSTED=false`.
 
@@ -101,4 +101,4 @@ Onboarding lifecycle emails (Welcome, Stalled Setup, Trial Ending) ship with RFC
 
 In `v0.7.0`, `feedbackTracked` and Sample-first gating on Mailgun, Postmark, and SendGrid align directly with `webhookConfigured` ([ADR 0030](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0030-smtp-delivery-feedback-and-metrics.md)).
 
-Full Cloud plan limits and trial rules live on [/pricing](/pricing). Every added endpoint is additive; the only behavior change is that `deleteOrganization` no longer rejects `read_only` billing accounts.
+Full Cloud plan limits and trial rules live on [pricing](/pricing). Every added endpoint is additive; the only behavior change is that `deleteOrganization` no longer rejects `read_only` billing accounts.

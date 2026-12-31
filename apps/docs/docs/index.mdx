@@ -32,7 +32,8 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
     icon="sliders-horizontal"
   >
     Every environment variable for networking, PostgreSQL, Valkey, System
-    Mailer, S3 storage, OAuth, Turnstile, and OpenTelemetry.
+    Mailer, local disk or S3 storage, OAuth, self-hosted ALTCHA, Turnstile, and
+    OpenTelemetry.
   </Card>
   <Card
     title="Operations & Troubleshooting"
@@ -60,8 +61,8 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
     href="/deliverability/sending-domains"
     icon="shield-check"
   >
-    Publish DKIM, DMARC, and SPF records (including 1-click ephemeral Cloudflare
-    DNS setup).
+    Publish DKIM, DMARC, and SPF records manually, via Domain Connect 1-click
+    DNS, or with an ephemeral Cloudflare token.
   </Card>
   <Card
     title="Tracking Domains & TLS"
@@ -106,16 +107,18 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
     href="/guides/templates-merge-tags-and-campaigns"
     icon="mail"
   >
-    Author Visual, MJML, or HTML Templates from starter layouts, upload images
-    to local disk or S3/R2, and personalize with Liquid merge tags.
+    Author Visual, Markdown, MJML, or raw HTML Templates with Brand Kit
+    guardrails, Draft/Published versioning, local disk or S3/R2 images, and
+    Liquid merge tags.
   </Card>
   <Card
     title="Campaigns & Reports"
     href="/guides/campaigns-and-reports"
     icon="bar-chart-3"
   >
-    Schedule, pause, resume, or cancel Campaigns and interpret delivery, Apple
-    MPP-flagged open, click, bounce, and complaint metrics.
+    Draft in the writing-first Studio, run Verified-Human-Click A/B tests,
+    enable Sample-first and 2.0%/0.08% auto-pause guardrails, and read per-ISP
+    reports with bot-click filtering.
   </Card>
   <Card
     title="Address Checks & Verification"
@@ -141,20 +144,21 @@ Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [
     href="/guides/events-and-incoming-webhooks"
     icon="webhook"
   >
-    Record Contact Events via API or map signed webhooks from Typeform, Tally,
-    Cal.com, and Calendly.
+    Record Contact Events via API or map signed webhooks across 13 provider
+    presets (Stripe, Paddle, Polar, Tally, Typeform, Cal.com, Clerk, and more)
+    plus 3 open standards.
   </Card>
   <Card
     title="Transactional Messages"
     href="/guides/transactional-messages"
     icon="send"
   >
-    Send single-recipient app emails with 24-hour idempotency and high-priority
-    queue delivery.
+    Send app emails with 24-hour idempotency, CC/BCC, batch sends, attachments,
+    scheduling, 0-day body redaction, and an authenticated SMTP relay.
   </Card>
   <Card title="Core Automations" href="/guides/automations" icon="git-branch">
-    Build versioned multi-step flows with Triggers, waits, branches, and live
-    consent checks.
+    Build versioned acyclic flows with Triggers, event waits, Exit Goals, A/B
+    splits, dry-run simulation, and live consent checks.
   </Card>
   <Card
     title="Cloud Billing & Plans"
@@ -189,7 +193,7 @@ Mailquilt uses a small, consistent vocabulary across the dashboard, documentatio
 | **Contact** | One person identified by one unique case-insensitive email address inside an Organization, with optional typed custom fields (`text`, `number`, `date`, `boolean`). |
 | **List & Subscription** | A named consent group (**List**) and a Contact's membership status in it (**Subscription**: `pending`, `subscribed`, or `unsubscribed`), with optional double opt-in and hosted signup forms. |
 | **Opt-out & Suppression** | An **Opt-out** is a Contact's refusal of all marketing email (liftable only by the Contact). A **Suppression** is an Organization-wide block from a hard bounce, repeated soft bounces, spam complaint, or manual block. |
-| **Template & Campaign** | A reusable email design (**Template**, authored visually, in MJML, or in raw HTML) and a one-time email (**Campaign**) that copies its content independently and sends now or on a schedule. |
+| **Template & Campaign** | A reusable email design (**Template**, authored visually, in Markdown, in MJML, or in raw HTML) and a one-time email (**Campaign**) that copies its content independently and sends now, on a schedule, or as an A/B test. |
 | **Provider Connection** | One Organization's encrypted credentials and optional sending rate for Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP. |
 | **Sending Domain** | A domain your Organization sends from whose live DKIM, DMARC, SPF, and return-path DNS records Mailquilt checks before every Campaign send. |
 | **Tracking Domain** | An Organization’s custom CNAME hostname serving open pixels (`/t/o`) and click redirects (`/t/c`) so tracked emails never share a hosted link domain. |

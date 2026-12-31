@@ -8,7 +8,7 @@ import {
 } from "../compare/calculator.ts";
 import type { CompareTool } from "../compare/data.ts";
 import { COMPARE_TOOLS } from "../compare/data.ts";
-import { SITE_URL, parseHttpsUrl } from "../facts.ts";
+import { GITHUB_REPO_URL, SITE_URL, parseHttpsUrl } from "../facts.ts";
 import { buildCompareJsonLd } from "../schema.ts";
 import LetterboxCta from "./letterbox-cta.astro";
 import MarketingLayout from "./marketing-layout.astro";
@@ -450,7 +450,17 @@ const initialPct =
       <div class="head">
         <h2 class="d2">Feature by feature.</h2>
         <p>
-          Mailquilt and {tool.name} side by side, checked in December 2026.
+          Mailquilt and {tool.name} side by side ({tool.checkedLabel}). Spot a
+          stale price or newly shipped feature?{" "}
+          <a
+            class="inline-link"
+            href={`${GITHUB_REPO_URL}/blob/main/apps/docs/src/compare/data.ts`}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Open a pull request on GitHub
+          </a>
+          .
         </p>
       </div>
       <div class="customs">

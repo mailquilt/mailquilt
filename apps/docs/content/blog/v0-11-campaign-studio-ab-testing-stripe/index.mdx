@@ -45,7 +45,7 @@ Building on the Brand Kit and Saved Blocks introduced in [v0.10](/blog/v0-10-mcp
 
 Reusable headers, announcements, and footers save as synced visual blocks (up to `100` per Organization, `64 KiB` each). Editing a synced block updates every draft referencing it after confirmation, so a postal address or promo change happens once.
 
-Optional AI writing proxies your own API key through `POST /api/organizations/:organizationId/ai/complete` for OpenRouter (default), OpenAI, Anthropic, Google Gemini, or any OpenAI-compatible gateway. Keys are verified against your chosen model before saving, sealed with row-bound encryption, never shown again, and rate-limited to `60` requests per `10` minutes per user with zero token markup. Changing the provider or base URL requires re-entering the key so stored credentials cannot be steered to another endpoint.
+Optional AI writing proxies your own API key through `POST /api/organizations/:organizationId/ai/complete` for OpenRouter (default), OpenAI, Anthropic, Google Gemini, or any OpenAI-compatible gateway. Keys are verified against your chosen model before saving, sealed with row-bound encryption, never shown again, and rate-limited to `60` requests per `10` minutes per user with zero token markup. Changing the provider or base URL requires re-entering the key so stored credentials can't be steered to another endpoint.
 
 ## Why A/B winners use Verified Human CTR instead of opens
 
@@ -106,8 +106,8 @@ Press `Cmd+K` (`Ctrl+K`) anywhere to search campaigns, templates, contacts, and 
   <ol>
     <li>
       <strong>Self-hosted:</strong> Pull the updated Docker image and restart.
-      Additive database migrations run automatically on boot, keeping existing
-      Campaigns and Templates compatible.
+      Additive database migrations run automatically on boot so existing
+      Campaigns and Templates stay compatible.
     </li>
     <li>
       <strong>Mailquilt Cloud:</strong> Start a 14-day free trial (no card

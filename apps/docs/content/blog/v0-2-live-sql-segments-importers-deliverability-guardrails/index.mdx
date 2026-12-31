@@ -72,7 +72,7 @@ Later releases expanded from 5 platforms to 9 presets (adding Klaviyo, Beehiiv, 
 
 ## Built-in address hygiene and optional BYO ZeroBounce
 
-Cleaning a list does not always require paying a third-party verifier for every row. v0.2.0 added built-in, organization-configurable address checks (`Block`, `Flag`, or `Off`) across signup forms, imports, and the API:
+Cleaning a list doesn't always require paying a third-party verifier for every row. v0.2.0 added built-in, organization-configurable address checks (`Block`, `Flag`, or `Off`) across signup forms, imports, and the API:
 
 - Syntax validation and signup typo suggestions (catching common domain typos before confirmation mail goes out).
 - RFC 7505 null-MX and RFC 5321 mail-server DNS checks cached per import batch, with zero port-25 SMTP probing.
@@ -100,12 +100,11 @@ v0.2.0 also closed the day-to-day compliance loop around contacts and lists:
 - **Deletion that preserves suppression:** deleting a contact leaves a non-removable `unsubscribed` suppression behind and anonymizes `campaign_recipients.email`, while keeping `campaign_totals` and ID-only `delivery_events` accurate. Hard list deletion returns `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` campaign or segment.
 - **Append-only `contact_consent_events`:** recorded transactionally across dashboard actions, imports, signup forms, double opt-in confirmations, unsubscribes, preference centers, and the Public API.
 - **Per-contact GDPR export:** `GET /api/organizations/:organizationId/contacts/:contactId/export` bundles the contact record, subscriptions, tags, and consent audit trail into one JSON download.
-- **Windowed virtualization for large audiences:** Contacts, Lists, Tags, Custom Fields, Imports, Segments, and Campaign targeting pickers moved to `@tanstack/react-virtual` so scrolling thousands of rows stays smooth in the browser without dumping the entire DOM.
 
 <div class="ps">
-  <b>P.S.</b> Export guides for Mailchimp, Klaviyo, Kit, Substack, Sendy, and
-  listmonk live in <a href="/docs/migrating">/docs/migrating</a>. Bounce and
-  complaint guardrails are documented on{" "}
-  <a href="/deliverability">/deliverability</a>, with platform comparisons on{" "}
-  <a href="/compare">/compare</a>.
+  <b>P.S.</b> Export steps for Mailchimp, Klaviyo, Kit, Substack, Sendy, and
+  listmonk live in the <a href="/docs/migrating">migration guides</a>. Bounce
+  and complaint guardrails are documented on{" "}
+  <a href="/deliverability">deliverability</a>, with platform tradeoffs on the{" "}
+  <a href="/compare">comparison index</a>.
 </div>

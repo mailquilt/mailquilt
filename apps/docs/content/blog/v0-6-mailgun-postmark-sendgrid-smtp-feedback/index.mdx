@@ -62,7 +62,7 @@ Managed SMTP relays frequently rewrite `Return-Path`, stripping VERP bounce addr
 
 Async DSN and ARF reports arrive stripped down by remote MTAs, so correlation runs in three ordered tiers:
 
-1. **Opt-in VERP envelope sender (`<local>+<token>@<domain>`).** Carries an 80-bit Crockford base32 HMAC (`smtp-verp`) when your domain supports plus-addressing, preserving SPF alignment on your own domain.
+1. **Opt-in VERP envelope sender (`<local>+<token>@<domain>`).** Carries an 80-bit Crockford base32 HMAC (`smtp-verp`) when your domain supports plus-addressing so SPF stays aligned on your own domain.
 2. **Automatic `X-Mailquilt-Feedback` header.** Attached to every outbound SMTP email using an HKDF-derived `smtp-bounce` key. The payload holds IDs only, never email addresses or message content:
    - Campaign: `c.<orgId>.<campaignId>.<contactId>`
    - Automation: `a.<orgId>.<automationRunId>.<automationStepId>.<contactId>`
@@ -92,4 +92,4 @@ On the deployment side, `compose.yaml` drops to `21` core self-host variables (`
 
 Two breaking changes apply on upgrade: the beta native `provider: "cloudflare"` adapter is replaced by a **Cloudflare Email** SMTP preset (`smtp.mx.cloudflare.net`, port `465`, implicit TLS, username `api_token`; migration `20261220161910_remove_cloudflare_email_provider` deletes legacy rows while leaving Cloudflare DNS, Turnstile, and R2 untouched), and the `/usr/local/bin/node` healthcheck shim in `runtime-aot` is removed in favor of `wget -qO /dev/null http://127.0.0.1:3000/health`. For EU-sovereign REST sending, see [v0.10 Lettermint EU](/blog/v0-10-mcp-server-cli-lettermint-transactional).
 
-Browse provider options on [/providers](/providers), check how bounce tracking fits into send gates on [/deliverability](/deliverability), or follow step-by-step setup in [/docs/providers](/docs/providers).
+Browse provider options on [sending providers](/providers), check how bounce tracking fits into send gates on [deliverability](/deliverability), or follow step-by-step setup in the [provider docs](/docs/providers).
