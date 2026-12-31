@@ -111,6 +111,7 @@ export const UpdateFieldStepInspectorBody = ({
   onValidationErrorChange,
   readOnly,
   step,
+  syncRevision = 0,
 }: {
   readonly lookup: AutomationLookup;
   readonly onChange: (
@@ -119,17 +120,43 @@ export const UpdateFieldStepInspectorBody = ({
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "update_field" }>;
+  readonly syncRevision?: number;
 }) => {
   const opGroupName = useId();
   const valueId = useId();
   const valueLabelId = useId();
   const valueErrorId = useId();
 
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+
+  const [syncedField, setSyncedField] = useState(() => ({
+    fieldKey: step.fieldKey,
+    value: step.value,
+  }));
+
   const [rawValue, setRawValue] = useState(
     step.value === null ? "" : String(step.value)
   );
 
   const [valError, setValError] = useState<string | undefined>();
+
+  if (
+    syncedRevision !== syncRevision ||
+    syncedField.fieldKey !== step.fieldKey ||
+    !Object.is(syncedField.value, step.value)
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedField({ fieldKey: step.fieldKey, value: step.value });
+    setRawValue(step.value === null ? "" : String(step.value));
+    setValError(undefined);
+  }
+
+  const commitStep = (
+    next: Extract<AutomationStep, { readonly kind: "update_field" }>
+  ) => {
+    setSyncedField({ fieldKey: next.fieldKey, value: next.value });
+    onChange(next);
+  };
 
   useEffect(() => {
     onValidationErrorChange(valError ?? null);
@@ -160,7 +187,7 @@ export const UpdateFieldStepInspectorBody = ({
           label="Value"
           onValueChange={(value) => {
             if (value === "true" || value === "false") {
-              onChange({ ...step, value: value === "true" });
+              commitStep({ ...step, value: value === "true" });
             }
           }}
           value={step.value === true ? "true" : "false"}
@@ -199,7 +226,7 @@ export const UpdateFieldStepInspectorBody = ({
             }
 
             setValError(undefined);
-            onChange({ ...step, value: parsed.value });
+            commitStep({ ...step, value: parsed.value });
           }}
           placeholder={
             selectedField?.type === "date" ? "YYYY-MM-DD" : "Enter value"
@@ -238,7 +265,7 @@ export const UpdateFieldStepInspectorBody = ({
             if (found !== undefined) {
               setValError(undefined);
               setRawValue("");
-              onChange({ ...step, fieldKey: found.key, value: null });
+              commitStep({ ...step, fieldKey: found.key, value: null });
             }
           }}
           value={step.fieldKey}
@@ -266,7 +293,7 @@ export const UpdateFieldStepInspectorBody = ({
               const starter = starterFieldValue(selectedField);
               setValError(undefined);
               setRawValue(String(starter));
-              onChange({ ...step, value: starter });
+              commitStep({ ...step, value: starter });
             }}
           />
           <RadioOptionCard
@@ -278,7 +305,7 @@ export const UpdateFieldStepInspectorBody = ({
             onSelect={() => {
               setValError(undefined);
               setRawValue("");
-              onChange({ ...step, value: null });
+              commitStep({ ...step, value: null });
             }}
           />
         </div>

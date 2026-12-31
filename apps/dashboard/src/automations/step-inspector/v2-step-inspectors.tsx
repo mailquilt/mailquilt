@@ -148,16 +148,33 @@ const validateTimeoutDuration = (
   return { amount: parsed, ok: true as const };
 };
 
+const propertyFiltersMatch = (
+  left: EventPropertyFilter | null,
+  right: EventPropertyFilter | null
+) => {
+  if (left === null || right === null) {
+    return left === right;
+  }
+
+  return (
+    left.propertyKey === right.propertyKey &&
+    left.operator === right.operator &&
+    Object.is(left.value, right.value)
+  );
+};
+
 const OptionalPropertyFilterEditor = ({
   disabled,
   filter,
   onChange,
   onErrorChange,
+  syncRevision = 0,
 }: {
   readonly disabled: boolean;
   readonly filter: EventPropertyFilter | null;
   readonly onChange: (next: EventPropertyFilter | null) => void;
   readonly onErrorChange: (message: string | undefined) => void;
+  readonly syncRevision?: number;
 }) => {
   const keyId = useId();
   const keyLabelId = useId();
@@ -165,6 +182,9 @@ const OptionalPropertyFilterEditor = ({
   const valueId = useId();
   const valueLabelId = useId();
   const valueErrorId = useId();
+
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+  const [syncedFilter, setSyncedFilter] = useState(filter);
 
   const [keyText, setKeyText] = useState(
     filter === null ? "" : String(filter.propertyKey)
@@ -176,6 +196,25 @@ const OptionalPropertyFilterEditor = ({
 
   const [keyError, setKeyError] = useState<string | undefined>();
   const [valError, setValError] = useState<string | undefined>();
+
+  if (
+    syncedRevision !== syncRevision ||
+    !propertyFiltersMatch(syncedFilter, filter)
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedFilter(filter);
+    setKeyText(filter === null ? "" : String(filter.propertyKey));
+    setValText(
+      filter === null || filter.value === null ? "" : String(filter.value)
+    );
+    setKeyError(undefined);
+    setValError(undefined);
+  }
+
+  const commitFilter = (next: EventPropertyFilter | null) => {
+    setSyncedFilter(next);
+    onChange(next);
+  };
 
   useEffect(() => {
     onErrorChange(filter === null ? undefined : (keyError ?? valError));
@@ -203,7 +242,7 @@ const OptionalPropertyFilterEditor = ({
             if (checked) {
               setKeyText("plan");
               setValText("pro");
-              onChange({
+              commitFilter({
                 operator: "eq",
                 propertyKey: EventPropertyKey.make("plan"),
                 value: "pro",
@@ -211,7 +250,7 @@ const OptionalPropertyFilterEditor = ({
             } else {
               setKeyText("");
               setValText("");
-              onChange(null);
+              commitFilter(null);
             }
           }}
         />
@@ -241,7 +280,7 @@ const OptionalPropertyFilterEditor = ({
 
                 if (Option.isSome(parsed)) {
                   setKeyError(undefined);
-                  onChange({ ...filter, propertyKey: parsed.value });
+                  commitFilter({ ...filter, propertyKey: parsed.value });
                 } else {
                   setKeyError("Enter a valid event property key.");
                 }
@@ -275,7 +314,7 @@ const OptionalPropertyFilterEditor = ({
                   : null;
 
                 setValText(nextVal === null ? "" : String(nextVal));
-                onChange({ ...filter, operator: value, value: nextVal });
+                commitFilter({ ...filter, operator: value, value: nextVal });
               }
             }}
             value={filter.operator}
@@ -317,7 +356,7 @@ const OptionalPropertyFilterEditor = ({
                   }
 
                   setValError(undefined);
-                  onChange({ ...filter, value: parsed });
+                  commitFilter({ ...filter, value: parsed });
                 }}
                 value={valText}
               />
@@ -529,6 +568,154 @@ const WaitForEventDeliveryConfig = ({
   );
 };
 
+type WaitForEventStep = Extract<
+  AutomationStep,
+  { readonly kind: "wait_for_event" }
+>;
+
+const waitForEventConditionSnapshot = (
+  condition: WaitForEventStep["condition"]
+) => ({
+  eventName: condition.kind === "event_recorded" ? condition.eventName : null,
+  kind: condition.kind,
+  url: condition.kind === "clicked_step" ? condition.url : null,
+});
+
+const useWaitForEventInspectorState = ({
+  onChange,
+  onValidationErrorChange,
+  step,
+  syncRevision,
+}: {
+  readonly onChange: (next: WaitForEventStep) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly step: WaitForEventStep;
+  readonly syncRevision: number;
+}) => {
+  const currentCondition = waitForEventConditionSnapshot(step.condition);
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+
+  const [syncedConditionState, setSyncedConditionState] = useState(
+    () => currentCondition
+  );
+
+  const [syncedTimeout, setSyncedTimeout] = useState(() => ({
+    amount: step.timeout.amount,
+    unit: step.timeout.unit,
+  }));
+
+  const [eventText, setEventText] = useState(
+    currentCondition.eventName === null
+      ? "order_placed"
+      : String(currentCondition.eventName)
+  );
+
+  const [urlText, setUrlText] = useState(currentCondition.url ?? "");
+  const [timeoutText, setTimeoutText] = useState(String(step.timeout.amount));
+
+  const [timeoutUnit, setTimeoutUnit] = useState<"days" | "hours" | "minutes">(
+    step.timeout.unit
+  );
+
+  const [eventError, setEventError] = useState<string | undefined>();
+  const [urlError, setUrlError] = useState<string | undefined>();
+  const [filterError, setFilterError] = useState<string | undefined>();
+  const [timeoutError, setTimeoutError] = useState<string | undefined>();
+
+  const forceSync = syncedRevision !== syncRevision;
+  const kindChanged = syncedConditionState.kind !== currentCondition.kind;
+
+  const eventChanged =
+    forceSync ||
+    kindChanged ||
+    syncedConditionState.eventName !== currentCondition.eventName;
+
+  const urlChanged =
+    forceSync ||
+    kindChanged ||
+    syncedConditionState.url !== currentCondition.url;
+
+  if (eventChanged || urlChanged) {
+    if (eventChanged) {
+      setEventText(
+        currentCondition.eventName === null
+          ? "order_placed"
+          : String(currentCondition.eventName)
+      );
+      setEventError(undefined);
+    }
+
+    if (urlChanged) {
+      setUrlText(currentCondition.url ?? "");
+      setUrlError(undefined);
+    }
+
+    if (forceSync || kindChanged) {
+      setFilterError(undefined);
+    }
+
+    setSyncedConditionState(currentCondition);
+  }
+
+  if (
+    forceSync ||
+    syncedTimeout.amount !== step.timeout.amount ||
+    syncedTimeout.unit !== step.timeout.unit
+  ) {
+    setSyncedTimeout({
+      amount: step.timeout.amount,
+      unit: step.timeout.unit,
+    });
+    setTimeoutText(String(step.timeout.amount));
+    setTimeoutUnit(step.timeout.unit);
+    setTimeoutError(undefined);
+  }
+
+  if (forceSync) {
+    setSyncedRevision(syncRevision);
+  }
+
+  useEffect(() => {
+    onValidationErrorChange(
+      eventError ?? urlError ?? filterError ?? timeoutError ?? null
+    );
+  }, [
+    eventError,
+    filterError,
+    onValidationErrorChange,
+    timeoutError,
+    urlError,
+  ]);
+
+  const commitStep = (next: WaitForEventStep) => {
+    setSyncedConditionState(waitForEventConditionSnapshot(next.condition));
+    setSyncedTimeout({
+      amount: next.timeout.amount,
+      unit: next.timeout.unit,
+    });
+    onChange(next);
+  };
+
+  return {
+    commitStep,
+    eventError,
+    eventText,
+    setEventError,
+    setEventText,
+    setFilterError,
+    setTimeoutError,
+    setTimeoutText,
+    setTimeoutUnit,
+    setUrlError,
+    setUrlText,
+    timeoutError,
+    timeoutText,
+    timeoutUnit,
+    urlError,
+    urlText,
+  };
+};
+
 export const WaitForEventStepInspectorBody = ({
   definition,
   eventNames,
@@ -537,6 +724,7 @@ export const WaitForEventStepInspectorBody = ({
   onValidationErrorChange,
   readOnly,
   step,
+  syncRevision = 0,
 }: {
   readonly definition: AutomationDefinition;
   readonly eventNames: readonly EventNameSummary[];
@@ -550,6 +738,7 @@ export const WaitForEventStepInspectorBody = ({
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "wait_for_event" }>;
+  readonly syncRevision?: number;
 }) => {
   const eventId = useId();
   const eventLabelId = useId();
@@ -582,38 +771,29 @@ export const WaitForEventStepInspectorBody = ({
     [eventNames]
   );
 
-  const [eventText, setEventText] = useState(
-    step.condition.kind === "event_recorded"
-      ? String(step.condition.eventName)
-      : "order_placed"
-  );
-
-  const [urlText, setUrlText] = useState(
-    step.condition.kind === "clicked_step" ? (step.condition.url ?? "") : ""
-  );
-
-  const [timeoutText, setTimeoutText] = useState(String(step.timeout.amount));
-
-  const [timeoutUnit, setTimeoutUnit] = useState<"days" | "hours" | "minutes">(
-    step.timeout.unit
-  );
-
-  const [eventError, setEventError] = useState<string | undefined>();
-  const [urlError, setUrlError] = useState<string | undefined>();
-  const [filterError, setFilterError] = useState<string | undefined>();
-  const [timeoutError, setTimeoutError] = useState<string | undefined>();
-
-  useEffect(() => {
-    onValidationErrorChange(
-      eventError ?? urlError ?? filterError ?? timeoutError ?? null
-    );
-  }, [
+  const {
+    commitStep,
     eventError,
-    filterError,
-    onValidationErrorChange,
+    eventText,
+    setEventError,
+    setEventText,
+    setFilterError,
+    setTimeoutError,
+    setTimeoutText,
+    setTimeoutUnit,
+    setUrlError,
+    setUrlText,
     timeoutError,
+    timeoutText,
+    timeoutUnit,
     urlError,
-  ]);
+    urlText,
+  } = useWaitForEventInspectorState({
+    onChange,
+    onValidationErrorChange,
+    step,
+    syncRevision,
+  });
 
   const handleConditionKindChange = (nextKind: WaitConditionKind) => {
     setEventError(undefined);
@@ -626,7 +806,7 @@ export const WaitForEventStepInspectorBody = ({
         EventName.make("order_placed");
 
       setEventText(String(parsed));
-      onChange({
+      commitStep({
         ...step,
         condition: {
           eventName: parsed,
@@ -646,7 +826,7 @@ export const WaitForEventStepInspectorBody = ({
 
     if (nextKind === "clicked_step") {
       setUrlText("");
-      onChange({
+      commitStep({
         ...step,
         condition: {
           kind: "clicked_step",
@@ -658,7 +838,7 @@ export const WaitForEventStepInspectorBody = ({
       return;
     }
 
-    onChange({
+    commitStep({
       ...step,
       condition: {
         excludeMachineOpens: true,
@@ -736,7 +916,7 @@ export const WaitForEventStepInspectorBody = ({
                   );
                 } else {
                   setEventError(undefined);
-                  onChange({
+                  commitStep({
                     ...step,
                     condition: {
                       ...condition,
@@ -759,7 +939,7 @@ export const WaitForEventStepInspectorBody = ({
                 if (Option.isSome(parsed)) {
                   setEventText(name);
                   setEventError(undefined);
-                  onChange({
+                  commitStep({
                     ...step,
                     condition: {
                       ...condition,
@@ -785,7 +965,7 @@ export const WaitForEventStepInspectorBody = ({
             disabled={readOnly}
             filter={condition.propertyFilter}
             onChange={(nextFilter) => {
-              onChange({
+              commitStep({
                 ...step,
                 condition: {
                   ...condition,
@@ -794,13 +974,14 @@ export const WaitForEventStepInspectorBody = ({
               });
             }}
             onErrorChange={setFilterError}
+            syncRevision={syncRevision}
           />
         </>
       ) : (
         <WaitForEventDeliveryConfig
           condition={condition}
           earlierSends={earlierSends}
-          onChange={onChange}
+          onChange={commitStep}
           onEnableSendTracking={onEnableSendTracking}
           onUrlErrorChange={setUrlError}
           onUrlTextChange={setUrlText}
@@ -845,7 +1026,7 @@ export const WaitForEventStepInspectorBody = ({
               }
 
               setTimeoutError(undefined);
-              onChange({
+              commitStep({
                 ...step,
                 timeout: {
                   amount: checked.amount,
@@ -875,7 +1056,7 @@ export const WaitForEventStepInspectorBody = ({
                 }
 
                 setTimeoutError(undefined);
-                onChange({
+                commitStep({
                   ...step,
                   timeout: {
                     amount: checked.amount,
@@ -1011,6 +1192,7 @@ export const AbSplitStepInspectorBody = ({
   onValidationErrorChange,
   readOnly,
   step,
+  syncRevision = 0,
 }: {
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "ab_split" }>
@@ -1018,12 +1200,22 @@ export const AbSplitStepInspectorBody = ({
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "ab_split" }>;
+  readonly syncRevision?: number;
 }) => {
   const inputId = useId();
   const labelId = useId();
   const errorId = useId();
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+  const [syncedPct, setSyncedPct] = useState(step.percentageA);
   const [pctText, setPctText] = useState(String(step.percentageA));
   const [pctError, setPctError] = useState<string | undefined>();
+
+  if (syncedRevision !== syncRevision || syncedPct !== step.percentageA) {
+    setSyncedRevision(syncRevision);
+    setSyncedPct(step.percentageA);
+    setPctText(String(step.percentageA));
+    setPctError(undefined);
+  }
 
   useEffect(() => {
     onValidationErrorChange(pctError ?? null);
@@ -1032,6 +1224,7 @@ export const AbSplitStepInspectorBody = ({
   const percentageB = 100 - step.percentageA;
 
   const applyPct = (nextPct: number) => {
+    setSyncedPct(nextPct);
     setPctText(String(nextPct));
     setPctError(undefined);
     onChange({ ...step, percentageA: nextPct });
@@ -1072,6 +1265,7 @@ export const AbSplitStepInspectorBody = ({
               return;
             }
 
+            setSyncedPct(parsed);
             setPctError(undefined);
             onChange({ ...step, percentageA: parsed });
           }}
@@ -1150,6 +1344,7 @@ const GoalConditionRow = ({
   onRemove,
   readOnly,
   rowId,
+  syncRevision,
 }: {
   readonly canRemove: boolean;
   readonly condition: AutomationGoalCondition;
@@ -1160,13 +1355,31 @@ const GoalConditionRow = ({
   readonly onRemove: () => void;
   readonly readOnly: boolean;
   readonly rowId: number;
+  readonly syncRevision: number;
 }) => {
   const inputId = useId();
   const labelId = useId();
   const errorId = useId();
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+  const [syncedEventName, setSyncedEventName] = useState(condition.eventName);
   const [nameText, setNameText] = useState(String(condition.eventName));
   const [nameError, setNameError] = useState<string | undefined>();
   const [filterError, setFilterError] = useState<string | undefined>();
+
+  if (
+    syncedRevision !== syncRevision ||
+    syncedEventName !== condition.eventName
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedEventName(condition.eventName);
+    setNameText(String(condition.eventName));
+    setNameError(undefined);
+  }
+
+  const commitEventName = (nextName: typeof EventName.Type) => {
+    setSyncedEventName(nextName);
+    onChange({ ...condition, eventName: nextName });
+  };
 
   useEffect(() => {
     onErrorChange(rowId, nameError ?? filterError);
@@ -1218,7 +1431,7 @@ const GoalConditionRow = ({
               );
             } else {
               setNameError(undefined);
-              onChange({ ...condition, eventName: parsed.value });
+              commitEventName(parsed.value);
             }
           }}
           placeholder="order_placed"
@@ -1235,7 +1448,7 @@ const GoalConditionRow = ({
             if (Option.isSome(parsed)) {
               setNameText(name);
               setNameError(undefined);
-              onChange({ ...condition, eventName: parsed.value });
+              commitEventName(parsed.value);
             }
           }}
           suggestions={eventSuggestions}
@@ -1254,6 +1467,7 @@ const GoalConditionRow = ({
           onChange({ ...condition, propertyFilter: nextFilter })
         }
         onErrorChange={setFilterError}
+        syncRevision={syncRevision}
       />
     </div>
   );
@@ -1265,12 +1479,14 @@ export const GoalInspectorBody = ({
   onChange,
   onValidationErrorChange,
   readOnly,
+  syncRevision = 0,
 }: {
   readonly eventNames: readonly EventNameSummary[];
   readonly goal: AutomationGoal | null;
   readonly onChange: (next: AutomationGoal | null) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
+  readonly syncRevision?: number;
 }) => {
   const conditionCount = goal?.conditions.length ?? 0;
 
@@ -1426,6 +1642,7 @@ export const GoalInspectorBody = ({
                 }}
                 readOnly={readOnly}
                 rowId={rowId}
+                syncRevision={syncRevision}
               />
             );
           })}

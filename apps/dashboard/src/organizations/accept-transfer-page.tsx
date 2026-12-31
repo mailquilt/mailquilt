@@ -74,15 +74,19 @@ const formatExpiry = (dt: DateTime.Utc) =>
   );
 
 const blockedHeadingDescription = (
-  reason: OrganizationTransferBlockedReason | null,
+  preview: OrganizationTransferPreview,
   expiry: string
 ) => {
+  const { blockedReason: reason } = preview;
+
   if (reason === "organization_limit_reached") {
     return `Your billing account is at its organization limit. Upgrade your plan before accepting. Expires ${expiry}.`;
   }
 
   if (reason === "billing_account_read_only") {
-    return `Your billing account is currently read-only. Reactivate your plan before accepting. Expires ${expiry}.`;
+    return preview.targetStatus === "read_only"
+      ? `Your billing account is currently read-only. Reactivate your plan before accepting. Expires ${expiry}.`
+      : `The current owner’s billing account is currently read-only. Ask them to reactivate their plan before transferring. Expires ${expiry}.`;
   }
 
   if (reason === "billing_account_past_due") {
@@ -115,6 +119,16 @@ const blockedBannerCopy = (
   }
 
   if (reason === "billing_account_read_only") {
+    if (preview.targetStatus !== "read_only") {
+      return {
+        ctaHref: null,
+        ctaLabel: null,
+        description:
+          "The current owner’s billing account is read-only, so this organization cannot be transferred until they reactivate their plan.",
+        title: "Current owner’s billing account is read-only",
+      };
+    }
+
     return {
       ctaHref: "/billing?tab=plan",
       ctaLabel: "Go to billing",
@@ -328,12 +342,16 @@ const TransferPreviewCard = ({
 
   const acceptErrorText = resolveAcceptErrorText(accept, signOutFailed);
 
+  const atOrganizationLimit =
+    blockedReason === "organization_limit_reached" ||
+    transfer.targetOrganizationCount >= transfer.targetOrganizationLimit;
+
   return (
     <AuthLayout compact>
       <div>
         <AuthHeading
           compact
-          description={blockedHeadingDescription(blockedReason, expiryText)}
+          description={blockedHeadingDescription(transfer, expiryText)}
         >
           Accept organization transfer
         </AuthHeading>
@@ -373,7 +391,7 @@ const TransferPreviewCard = ({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 last:border-b-0">
               <dt className="text-kumo-subtle">Organizations</dt>
-              {blockedReason === "organization_limit_reached" ? (
+              {atOrganizationLimit ? (
                 <dd className="inline-flex items-center gap-1.5 font-medium text-kumo-danger tabular-nums">
                   <QuiltStatusBlock tone="slot-danger" />
                   <span>
@@ -397,16 +415,17 @@ const TransferPreviewCard = ({
             </div>
           </dl>
 
+          {acceptErrorText === null ? null : (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={acceptErrorText}
+              variant="error"
+            />
+          )}
+
           {blockedDetails === null ? (
             <>
-              {acceptErrorText === null ? null : (
-                <Banner
-                  icon={<WarningCircleIcon />}
-                  role="alert"
-                  title={acceptErrorText}
-                  variant="error"
-                />
-              )}
               <p className="text-xs leading-relaxed text-pretty text-kumo-subtle">
                 All contacts, domains, providers, automations, and existing
                 members stay intact ({initiatorAccessNote}). Any

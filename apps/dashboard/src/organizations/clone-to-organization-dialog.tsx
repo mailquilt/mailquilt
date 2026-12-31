@@ -19,6 +19,7 @@ import { useCloneAutomation } from "../automations/automations-api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { CheckIcon, MagnifyingGlassIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
 import { useCloneTemplate } from "../templates/templates-api.ts";
 import { OrganizationPatch } from "./organization-patch.tsx";
 import { useOrganizations } from "./organizations.tsx";
@@ -255,6 +256,7 @@ const EmptyDestinationOrganizations = () => (
  */
 export const CloneToOrganizationDialog = ({
   finalFocus,
+  hasUnsavedChanges = false,
   item,
   onExited,
   onOpenChange,
@@ -262,6 +264,7 @@ export const CloneToOrganizationDialog = ({
   sourceOrganization,
 }: {
   readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly hasUnsavedChanges?: boolean;
   readonly item: CloneTargetItem | null;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
@@ -303,25 +306,6 @@ export const CloneToOrganizationDialog = ({
     [ineligibleOrgs, otherOrganizations]
   );
 
-  const effectiveSelectedId = useMemo(() => {
-    if (
-      selectedOrgId !== null &&
-      otherOrganizations.some(
-        (org) =>
-          org.id === selectedOrgId && isDestinationEligible(org, ineligibleOrgs)
-      )
-    ) {
-      return selectedOrgId;
-    }
-
-    return eligibleOrganizations[0]?.id ?? null;
-  }, [
-    eligibleOrganizations,
-    ineligibleOrgs,
-    otherOrganizations,
-    selectedOrgId,
-  ]);
-
   const normalizedFilter = filter.trim().toLowerCase();
 
   const filteredOrganizations = useMemo(() => {
@@ -333,6 +317,25 @@ export const CloneToOrganizationDialog = ({
       org.name.toLowerCase().includes(normalizedFilter)
     );
   }, [normalizedFilter, otherOrganizations]);
+
+  const eligibleFilteredOrganizations = useMemo(
+    () =>
+      filteredOrganizations.filter((org) =>
+        isDestinationEligible(org, ineligibleOrgs)
+      ),
+    [filteredOrganizations, ineligibleOrgs]
+  );
+
+  const effectiveSelectedId = useMemo(() => {
+    if (
+      selectedOrgId !== null &&
+      eligibleFilteredOrganizations.some((org) => org.id === selectedOrgId)
+    ) {
+      return selectedOrgId;
+    }
+
+    return eligibleFilteredOrganizations[0]?.id ?? null;
+  }, [eligibleFilteredOrganizations, selectedOrgId]);
 
   const busy =
     cloneTemplate.isPending ||
@@ -346,30 +349,35 @@ export const CloneToOrganizationDialog = ({
       return;
     }
 
-    switchTo(completed.targetOrganization.id);
+    const destination = completed;
+
     onOpenChange(false);
 
-    if (completed.kind === "template") {
+    requestLeaveWithUnsavedChanges(() => {
+      switchTo(destination.targetOrganization.id);
+
+      if (destination.kind === "template") {
+        void navigate({
+          params: { templateId: destination.clonedId },
+          to: "/templates/$templateId",
+        });
+
+        return;
+      }
+
+      if (destination.kind === "segment") {
+        void navigate({
+          params: { segmentId: destination.clonedId },
+          to: "/segments/$segmentId",
+        });
+
+        return;
+      }
+
       void navigate({
-        params: { templateId: completed.clonedId },
-        to: "/templates/$templateId",
+        params: { automationId: destination.clonedId },
+        to: "/automations/$automationId",
       });
-
-      return;
-    }
-
-    if (completed.kind === "segment") {
-      void navigate({
-        params: { segmentId: completed.clonedId },
-        to: "/segments/$segmentId",
-      });
-
-      return;
-    }
-
-    void navigate({
-      params: { automationId: completed.clonedId },
-      to: "/automations/$automationId",
     });
   };
 
@@ -547,6 +555,13 @@ export const CloneToOrganizationDialog = ({
               </div>
             )}
 
+            {hasUnsavedChanges ? (
+              <p className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-xs text-kumo-subtle">
+                Clones the last saved version. Save first to include unsaved
+                edits.
+              </p>
+            ) : null}
+
             {errorMessage === null ? null : (
               <Banner role="alert" title={errorMessage} variant="error" />
             )}
@@ -569,6 +584,11 @@ export const CloneToOrganizationDialog = ({
                     className="h-9 w-full pl-9 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
                     disabled={busy}
                     id={filterId}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                      }
+                    }}
                     onValueChange={setFilter}
                     placeholder="Filter organizations…"
                     value={filter}
