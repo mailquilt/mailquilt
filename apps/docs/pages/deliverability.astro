@@ -155,6 +155,47 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
   </section>
 
   <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Domain setup</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Pass every record{" "}
+            <span class="mute">before the first send.</span>
+          </h2>
+        </div>
+        <p>
+          Mailquilt checks DKIM, DMARC, bulk-sender SPF rules and optional
+          custom tracking domains on one screen. Run a live check anytime, catch
+          broken records before a campaign queues, and keep Gmail and Outlook
+          authentication requirements passing.
+        </p>
+      </div>
+      <figure class="report-fig">
+        <div class="report-fig-frame">
+          <picture>
+            <source
+              height="1660"
+              media="(max-width: 40rem)"
+              srcset="/images/blog/domain-dns-mobile.png"
+              width="780"
+            />
+            <img
+              alt="Mailquilt sending domain verification checklist for fernhillcoffee.com showing passing DKIM, DMARC and bulk-sender SPF records plus optional custom tracking domain setup"
+              decoding="async"
+              height="900"
+              loading="lazy"
+              src="/images/blog/domain-dns.png"
+              width="1440"
+            />
+          </picture>
+        </div>
+        <figcaption>SENDING DOMAIN CHECKLIST, FERNHILLCOFFEE.COM</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec">
     <div class="wrap split">
       <div class="copy">
         <span class="kicker">Returned to sender</span>

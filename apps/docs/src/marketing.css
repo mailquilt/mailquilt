@@ -6343,6 +6343,11 @@ a.st:focus-visible {
   overflow: hidden;
 }
 
+.ws-panel picture,
+.report-fig-frame picture {
+  display: block;
+}
+
 .ws-panel img {
   display: block;
   width: 100%;
@@ -6392,6 +6397,20 @@ a.st:focus-visible {
   font: 600 0.75rem / 1.35 var(--mono);
   letter-spacing: 0.06em;
   color: var(--grey);
+}
+
+.sec:not(.sec-alt) .fwd {
+  box-shadow:
+    0 30px 60px -30px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px rgba(17, 17, 19, 0.18);
+}
+
+@media (max-width: 40rem) {
+  .ws-panel,
+  .report-fig {
+    max-width: 26rem;
+    margin-inline: auto;
+  }
 }
 
 /* ============ security CFO & DPO packet ============ */
