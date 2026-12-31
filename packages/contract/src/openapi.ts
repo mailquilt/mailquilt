@@ -2551,7 +2551,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "transactional.send",
     {
       description:
-        "Validates a Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline Liquid rendering, attachments & inline CID images, `cc`/`bcc`, safe custom headers, bounce/complaint Suppressions across all recipients, and 15-minute cached Sending Domain DKIM/DMARC), persists it, and enqueues or schedules (`sendAt`) delivery on `send-transactional` before returning `202 Accepted`. Pass `sandbox: true` for dry-run validation without Provider dispatch or billing metering, and optional `bodyRetentionDays` (`0–365`) to override the Organization default.",
+        "Validates a Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline Liquid rendering, attachments & inline CID images, `cc`/`bcc`, safe custom headers, bounce/complaint Suppressions across all recipients, and 15-minute cached Sending Domain DKIM/DMARC), persists it, and enqueues or schedules (`sendAt`) delivery on `send-transactional` before returning `202 Accepted`. Pass `sandbox: true` for dry-run validation without Provider dispatch, billing metering, or requiring a default Provider Connection or verified Sending Domain, and optional `bodyRetentionDays` (`0–365`) to override the Organization default.",
       summary: "Send a Transactional Message",
     },
   ],

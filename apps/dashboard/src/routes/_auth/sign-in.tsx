@@ -4,13 +4,24 @@ import { Schema } from "effect";
 import { SignInCallbackErrorSchema } from "../../auth/auth-client.ts";
 import { SafeNextPath } from "../../auth/next-path.ts";
 import { SignInPage } from "../../auth/sign-in-page.tsx";
-import { droppedIfInvalid } from "../../search-in-url.ts";
+import { coercedString, droppedIfInvalid } from "../../search-in-url.ts";
 
 const SignInSearch = Schema.Struct({
   error: Schema.optionalKey(droppedIfInvalid(SignInCallbackErrorSchema)),
+  mq_lp: Schema.optionalKey(droppedIfInvalid(coercedString(Schema.String))),
+  mq_ref: Schema.optionalKey(droppedIfInvalid(coercedString(Schema.String))),
   next: Schema.optionalKey(droppedIfInvalid(SafeNextPath)),
   twoFactorRedirect: Schema.optionalKey(
     droppedIfInvalid(Schema.Literals(["true", true]))
+  ),
+  utm_campaign: Schema.optionalKey(
+    droppedIfInvalid(coercedString(Schema.String))
+  ),
+  utm_medium: Schema.optionalKey(
+    droppedIfInvalid(coercedString(Schema.String))
+  ),
+  utm_source: Schema.optionalKey(
+    droppedIfInvalid(coercedString(Schema.String))
   ),
   verified: Schema.optionalKey(droppedIfInvalid(Schema.Literals(["1", 1]))),
 });

@@ -1633,7 +1633,7 @@ const stripTrailingSlashes = (value: string) => {
   return value.slice(0, end);
 };
 
-const isMailquiltSignUpLink = (
+const isMailquiltAuthLink = (
   parsed: URL,
   configuredAppOrigin: string | null
 ) => {
@@ -1641,7 +1641,9 @@ const isMailquiltSignUpLink = (
     return false;
   }
 
-  if (stripTrailingSlashes(parsed.pathname) !== "/sign-up") {
+  const pathname = stripTrailingSlashes(parsed.pathname);
+
+  if (pathname !== "/sign-up" && pathname !== "/sign-in") {
     return false;
   }
 
@@ -1685,10 +1687,7 @@ const initAcquisitionHandoff = () => {
   for (const anchor of anchors) {
     const parsed = URL.parse(anchor.href);
 
-    if (
-      parsed === null ||
-      !isMailquiltSignUpLink(parsed, configuredAppOrigin)
-    ) {
+    if (parsed === null || !isMailquiltAuthLink(parsed, configuredAppOrigin)) {
       continue;
     }
 

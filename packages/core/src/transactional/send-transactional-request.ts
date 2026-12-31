@@ -84,6 +84,7 @@ const checkRecipientsSuppressed = (
   });
 
 const SUBJECT_LINE_BREAKS = /[\r\n]+/gu;
+const SANDBOX_DEFAULT_FROM_EMAIL = "sandbox@mailquilt.invalid";
 
 /**
  * Internal delivery options for `sendTransactionalMessageRequest` when called
@@ -134,23 +135,32 @@ const renderTransactionalContent = (
   return Effect.succeed({ html, subject, text });
 };
 
+const resolveSenderFields = (
+  input: SendTransactionalMessagePayload,
+  connection: ProviderConnection | null
+) => ({
+  fromEmail:
+    input.fromEmail ?? connection?.from.email ?? SANDBOX_DEFAULT_FROM_EMAIL,
+  fromName:
+    input.fromName === undefined
+      ? (connection?.from.name ?? null)
+      : normalizeSenderName(input.fromName),
+  replyTo: input.replyTo ?? null,
+});
+
 const resolvePreparedRecord = (
   input: SendTransactionalMessagePayload,
-  connection: ProviderConnection,
+  connection: ProviderConnection | null,
   template: TemplateForTransactionalSend | null,
   acceptedAt: DateTime.Utc,
   idempotencyKey?: string,
   options?: SendTransactionalRequestOptions
 ) =>
   Effect.gen(function* prepareRecord() {
-    const fromEmail = input.fromEmail ?? connection.from.email;
-
-    const fromName =
-      input.fromName === undefined
-        ? connection.from.name
-        : normalizeSenderName(input.fromName);
-
-    const replyTo = input.replyTo ?? null;
+    const { fromEmail, fromName, replyTo } = resolveSenderFields(
+      input,
+      connection
+    );
 
     let rawSubject: string;
     let rawHtml: string;
@@ -236,7 +246,7 @@ const resolvePreparedRecord = (
         idempotencyExpiresAt,
         idempotencyKey: idempotencyKey ?? null,
         now: acceptedAt,
-        providerConnectionId: connection.id,
+        providerConnectionId: connection?.id ?? null,
         replyTo,
         sandbox,
         scheduledFor,
@@ -301,8 +311,12 @@ export const sendTransactionalMessageRequest = (
         ? connections.defaultForTransactional.pipe(
             Effect.flatMap(
               Option.match({
-                onNone: () => Effect.fail(new ProviderConnectionNotFound()),
-                onSome: Effect.succeed,
+                onNone: () =>
+                  input.sandbox === true
+                    ? Effect.succeed<ProviderConnection | null>(null)
+                    : Effect.fail(new ProviderConnectionNotFound()),
+                onSome: (found) =>
+                  Effect.succeed<ProviderConnection | null>(found),
               })
             )
           )
@@ -352,7 +366,9 @@ export const sendTransactionalMessageRequest = (
       return yield* new RecipientSuppressed({ reason: suppression.value });
     }
 
-    yield* requireReadySendingDomainCached(prepared.fromEmail);
+    if (!prepared.record.sandbox) {
+      yield* requireReadySendingDomainCached(prepared.fromEmail);
+    }
 
     const organizationId = yield* currentOrganizationId;
     const queue = yield* Queue;
@@ -402,10 +418,15 @@ const resolveBatchResources = (
     const neededConnectionIds = new Set<ProviderConnectionId>();
     const neededTemplateIds = new Set<TemplateId>();
     let needsDefaultConnection = false;
+    let requiresDefaultConnection = false;
 
     for (const item of items) {
       if (item.providerConnectionId === undefined) {
         needsDefaultConnection = true;
+
+        if (item.sandbox !== true) {
+          requiresDefaultConnection = true;
+        }
       } else {
         neededConnectionIds.add(item.providerConnectionId);
       }
@@ -419,8 +440,12 @@ const resolveBatchResources = (
       ? yield* connections.defaultForTransactional.pipe(
           Effect.flatMap(
             Option.match({
-              onNone: () => Effect.fail(new ProviderConnectionNotFound()),
-              onSome: Effect.succeed,
+              onNone: () =>
+                requiresDefaultConnection
+                  ? Effect.fail(new ProviderConnectionNotFound())
+                  : Effect.succeed<ProviderConnection | null>(null),
+              onSome: (found) =>
+                Effect.succeed<ProviderConnection | null>(found),
             })
           )
         )
@@ -526,6 +551,26 @@ const partitionBatchByExistingIdempotency = (
     return { pendingItems, results };
   });
 
+const resolveBatchItemConnection = (
+  item: SendTransactionalBatchPayload["messages"][number],
+  defaultConnection: ProviderConnection | null,
+  connectionById: ReadonlyMap<ProviderConnectionId, ProviderConnection>
+) => {
+  const connection =
+    item.providerConnectionId === undefined
+      ? defaultConnection
+      : (connectionById.get(item.providerConnectionId) ?? null);
+
+  if (
+    connection === null &&
+    (item.sandbox !== true || item.providerConnectionId !== undefined)
+  ) {
+    return Effect.fail(new ProviderConnectionNotFound());
+  }
+
+  return Effect.succeed(connection);
+};
+
 /**
  * Synchronously validates 1–100 Transactional Messages, persists all new items
  * in one Postgres transaction with per-item `idempotencyKey` support, and
@@ -589,14 +634,11 @@ export const sendTransactionalBatchRequest = (
     const fromEmails = new Set<string>();
 
     for (const { item } of pendingItems) {
-      const connection =
-        item.providerConnectionId === undefined
-          ? defaultConnection
-          : (connectionById.get(item.providerConnectionId) ?? null);
-
-      if (connection === null) {
-        return yield* new ProviderConnectionNotFound();
-      }
+      const connection = yield* resolveBatchItemConnection(
+        item,
+        defaultConnection,
+        connectionById
+      );
 
       const template =
         item.templateId === undefined
@@ -612,7 +654,10 @@ export const sendTransactionalBatchRequest = (
       );
 
       records.push(prepared.record);
-      fromEmails.add(prepared.fromEmail);
+
+      if (!prepared.record.sandbox) {
+        fromEmails.add(prepared.fromEmail);
+      }
 
       for (const recipient of prepared.allRecipients) {
         allRecipients.add(recipient.toLowerCase());

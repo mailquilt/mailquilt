@@ -1,11 +1,12 @@
 import { Banner, Link } from "@cloudflare/kumo";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SignedOutOnly } from "../layout/session-gates.tsx";
+import { captureFirstTouchAttribution } from "./attribution.ts";
 import type { SignInCallbackError } from "./auth-client.ts";
 import { readVerificationEmail } from "./check-inbox.tsx";
 import { SignInForm } from "./sign-in-form.tsx";
@@ -67,8 +68,19 @@ export const SignInPage = ({
   readonly twoFactorRedirect?: boolean;
   readonly verified?: boolean;
 }) => {
-  const { magicLinkEnabled, signUp, socialProviders, turnstileSiteKey } =
-    useInstanceStatusOfGate();
+  const {
+    hosted,
+    magicLinkEnabled,
+    signUp,
+    socialProviders,
+    turnstileSiteKey,
+  } = useInstanceStatusOfGate();
+
+  useEffect(() => {
+    if (hosted) {
+      captureFirstTouchAttribution();
+    }
+  }, [hosted]);
 
   const { state } = useLocation();
   const navigate = useNavigate();

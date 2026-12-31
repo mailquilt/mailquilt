@@ -82,7 +82,7 @@ export interface NewTransactionalMessageRecord {
   readonly idempotencyExpiresAt: DateTime.Utc | null;
   readonly idempotencyKey: string | null;
   readonly now: DateTime.Utc;
-  readonly providerConnectionId: ProviderConnectionId;
+  readonly providerConnectionId: ProviderConnectionId | null;
   readonly replayedFromMessageId?: TransactionalMessageId | null;
   readonly replyTo: string | null;
   readonly sandbox?: boolean;

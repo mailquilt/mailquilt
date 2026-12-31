@@ -76,7 +76,7 @@ const message = await mailquilt.transactional.send(
 ```
 
 - Set `bodyRetentionDays: 0` to wipe `html`, `text`, and `attachments` immediately on terminal delivery. **Never place OTPs, password-reset tokens, or PHI in `subject`, since `subject` is retained in delivery metadata.**
-- Pass `sandbox: true` to validate templates (`requiredVariables`), Sending Domain DNS, attachments, and Suppressions without calling a Provider.
+- Pass `sandbox: true` to validate templates (`requiredVariables`), attachments, headers, and Suppressions without calling a Provider or requiring a connected Provider/Sending Domain first.
 
 ### Segment-Compatible `/identify` & `/track` and Events
 
