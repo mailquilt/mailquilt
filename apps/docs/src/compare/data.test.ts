@@ -14,7 +14,7 @@ const BANNED_COPY_RE =
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/u;
 
 describe("compare data integrity", () => {
-  it("defines all 14 unique comparisons across the 3 categories", () => {
+  it("defines all 16 unique comparisons across the 3 categories", () => {
     const slugs = COMPARE_TOOLS.map((tool) => tool.slug);
     const uniqueSlugs = new Set(slugs);
     const categoryIds = new Set(COMPARE_CATEGORIES.map((cat) => cat.id));
@@ -71,8 +71,8 @@ describe("compare data integrity", () => {
       uniqueCount: uniqueSlugs.size,
     }).toStrictEqual({
       issues: [],
-      totalCount: 14,
-      uniqueCount: 14,
+      totalCount: 16,
+      uniqueCount: 16,
     });
   });
 
@@ -211,6 +211,49 @@ describe("compare data integrity", () => {
       altWins: false,
       mqTotal: "$29",
       otherPriceDisplay: "$199",
+    });
+  });
+
+  it("computes slider states for Mailcoach and Keila", () => {
+    expect(calculateCompareSliderState("mailcoach", 5000)).toMatchObject({
+      activeLabel: "5,000",
+      altWins: true,
+      mqTotal: "$19.50",
+      otherPriceDisplay: "$15.99",
+    });
+    expect(calculateCompareSliderState("mailcoach", 10_000)).toMatchObject({
+      activeLabel: "10,000",
+      altWins: false,
+      mqTotal: "$20",
+      otherPriceDisplay: "≈ $26",
+      otherSub: "≈ $19 with your own provider + SES",
+    });
+    expect(calculateCompareSliderState("mailcoach", 100_000)).toMatchObject({
+      activeLabel: "100,000",
+      altWins: false,
+      mqTotal: "$29",
+      otherPriceDisplay: "≈ $206",
+    });
+    expect(calculateCompareSliderState("keila", 5000)).toMatchObject({
+      activeLabel: "5,000",
+      altWins: true,
+      mqTotal: "$19.50",
+      otherPriceDisplay: "€16",
+    });
+    expect(calculateCompareSliderState("keila", 10_000)).toMatchObject({
+      activeLabel: "10,000",
+      altWins: false,
+      mqTotal: "$20",
+      otherPriceDisplay: "€32",
+    });
+  });
+
+  it("computes high-volume slider state for Keila XL", () => {
+    expect(calculateCompareSliderState("keila", 100_000)).toMatchObject({
+      activeLabel: "100,000",
+      altWins: false,
+      mqTotal: "$29",
+      otherPriceDisplay: "€128",
     });
   });
 

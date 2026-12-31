@@ -1,5 +1,5 @@
 /**
- * Single source of truth for all 14 public Mailquilt comparison pages (`/compare`
+ * Single source of truth for all 16 public Mailquilt comparison pages (`/compare`
  * and `/compare/<slug>`). Competitor pricing and capabilities verified December 2026.
  */
 
@@ -1021,6 +1021,352 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
     title: "Mailquilt vs Mautic: stack, upkeep and when to choose each",
   },
   {
+    category: "open-source",
+    checkedDate: "2026-12-31",
+    checkedLabel: `Mailcoach pricing ${CHECKED_INLINE}`,
+    chooseMailquilt: [
+      {
+        lead: "You send more than 10,000 emails a month on Cloud.",
+        text: "Mailcoach Cloud bills per extra email above 2,000 ($0.002 each, or $0.001 with your own provider). At 100,000 emails a month, Mailquilt Starter plus Amazon SES is $29 compared with about $206 on Mailcoach sending or $118 with your own provider plus SES.",
+      },
+      {
+        lead: "You want a $0 AGPL\u20113.0 self-hosted core.",
+        text: "Self-hosting Mailquilt costs $0 for software with unlimited workspaces on Docker and PostgreSQL, compared with Mailcoach’s commercial Laravel license ($249 single domain or $999 unlimited domains).",
+      },
+      {
+        lead: "You don’t run a PHP or Laravel stack.",
+        text: "Mailquilt runs as a standalone Docker container backed by PostgreSQL with a TypeScript SDK, REST API, and CLI, with no PHP runtime required.",
+      },
+      {
+        lead: "You want automated deliverability brakes and agency proofing.",
+        text: "Live DKIM/DMARC send gates, 5% sample-first sending, auto-pause at 2% bounces, Verified Human click filtering, 102 KB Gmail clip checks, and zero-seat client proofing ship built in.",
+      },
+    ],
+    chooseOther: [
+      {
+        lead: "You send under 7,000 emails a month with managed sending.",
+        text: "Mailcoach Cloud starts at $9.99 a month (2,000 emails included) and beats Mailquilt Starter plus SES ($19+) up to about 6,800 emails on managed sending, or about 11,000 emails with your own provider.",
+      },
+      {
+        lead: "Your product is built on Laravel.",
+        text: "Mailcoach Self-Hosted drops directly into a Laravel app as a Composer package with native mailable drivers and Horizon queue integration.",
+      },
+      {
+        lead: "You want zero external provider setup on Cloud.",
+        text: "Mailcoach Cloud lets you start sending immediately without opening an Amazon SES, Lettermint, or Postmark account first.",
+      },
+    ],
+    description:
+      "Mailquilt vs Mailcoach: flat monthly tiers vs per-email overages, $0 AGPL-3.0 Docker vs $249 Laravel self-hosted license, and deliverability brakes.",
+    features: [
+      {
+        area: "Cloud pricing model",
+        mailquilt: "Flat tiers ($19 to $249 a month) plus wholesale provider",
+        other: "base (2,000 emails), then $0.002/email ($0.001 own provider)",
+        otherBold: "$9.99/mo",
+      },
+      {
+        area: "Self-hosted license",
+        mailquilt: "AGPL\u20113.0 open-source ($0, unlimited workspaces)",
+        other: "single domain or $999 unlimited (1 year of updates)",
+        otherBold: "$249",
+      },
+      {
+        area: "Runtime and stack",
+        mailquilt: "Standalone Docker (Bun) and PostgreSQL",
+        other: "PHP and Laravel package (Composer)",
+      },
+      {
+        area: "Sending providers",
+        mailquilt:
+          "Native APIs for Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, plus SMTP",
+        other:
+          "Mailcoach managed sending, Amazon SES, Postmark, Mailgun, SendGrid, Resend, or SMTP",
+      },
+      {
+        area: "Email editor",
+        mailquilt:
+          "Visual block editor, Markdown, MJML, HTML, Brand Kit and 102 KB Gmail clip meter",
+        other: "Markdown, WYSIWYG, MJML and HTML editors",
+      },
+      {
+        area: "Automations and transactional",
+        mailquilt:
+          "Visual multi-step journeys, A/B splits, exit goals, Transactional API, SDK and SMTP relay",
+        other:
+          "Visual multi-step automations, transactional API and native Laravel mailables",
+      },
+      {
+        area: "Deliverability checks",
+        mailquilt:
+          "Live DKIM/DMARC gate, 5% sample-first, auto-pause at 2% bounces, bot-click filter",
+        other: "Pre-send checklists, bounce handling and optional tracking",
+      },
+      {
+        area: "Agency and multi-client workflows",
+        mailquilt:
+          "Isolated client workspaces, zero-seat client proofing, signed live reports and cross-workspace cloning",
+        other: "Teams and lists (no built-in zero-seat client proofing links)",
+      },
+    ],
+    heroLead:
+      "Mailcoach by Spatie is a well-crafted EU email platform with a $9.99/month Cloud entry point and a commercial Laravel self-hosted package. Mailquilt trades per-email Cloud overages and PHP licenses for flat monthly tiers, a $0 AGPL\u20113.0 Docker stack, deliverability circuit breakers, and multi-workspace agency workflows.",
+    heroMuted:
+      "Flat volume tiers and AGPL\u20113.0 Docker, or pay-per-email Cloud and Laravel.",
+    heroTitle: "Mailquilt or Mailcoach?",
+    indexKind: "EU Cloud, Laravel package",
+    indexNote:
+      "Strong at low volume or inside a Laravel app. Past 10,000 emails a month, Mailquilt’s flat tiers and $0 AGPL\u20113.0 core cost far less.",
+    indexRate: "$29 vs ≈ $206 at 100k",
+    letterboxLines: ["Flat tiers,", "no overages"],
+    migration: {
+      body: "Export your Mailcoach subscribers, tags and suppressions as CSV, connect the same Amazon SES or Postmark account in Mailquilt, and keep your verified sending domain.",
+      primaryHref: "/docs/providers/amazon-ses",
+      primaryLabel: "Amazon SES setup guide",
+      title: "Moving from Mailcoach to Mailquilt?",
+    },
+    name: "Mailcoach",
+    number: "07",
+    ogTitle: "Mailquilt vs Mailcoach: flat tiers and AGPL-3.0",
+    receipt: {
+      currencyNote:
+        "Mailquilt bills in USD plus Amazon SES at $0.10 per 1,000. Mailcoach Cloud shows its USD rate ($9.99 base + $0.002/extra email, or $0.001 with your own provider).",
+      defaultIndex: 1,
+      intro:
+        "Mailcoach Cloud starts at $9.99 a month (2,000 emails) and meters every extra email. Mailquilt charges a flat monthly tier while you pay Amazon SES wholesale.",
+      kind: "volume",
+      otherBaseFee: "$9.99",
+      otherFooter: `Mailcoach Cloud USD pricing, ${CHECKED_INLINE}`,
+      otherFreeTier: "14-day trial",
+      otherFreeTierSub: "2,000 emails included in $9.99 base",
+      otherHeading: "Mailcoach Cloud",
+      otherProvider: "Managed or own provider",
+      otherSubheading: "Pay-per-email estimate",
+      points: [
+        {
+          altWins: true,
+          label: "5,000",
+          mailquiltEmails: 5000,
+          note: "At 5,000 emails a month on Cloud, Mailcoach ($15.99 with managed sending, or about $13.49 with your own SES) beats Mailquilt Starter plus SES ($19.50).",
+          otherDetail: "$9.99 + 3,000 × $0.002",
+          otherLineLabel: "Email volume",
+          otherPriceDisplay: "$15.99",
+          otherSub: "≈ $13.49 with your own provider + SES",
+        },
+        {
+          label: "100,000",
+          mailquiltEmails: 100_000,
+          note: "At 100,000 emails a month, Mailquilt Starter plus Amazon SES is $29 compared with about $206 on Mailcoach Cloud sending (or about $118 with your own provider plus SES).",
+          otherDetail: "$9.99 + 98,000 × $0.002",
+          otherLineLabel: "Email volume",
+          otherPriceDisplay: "≈ $206",
+          otherSub: "≈ $118 with your own provider + SES",
+        },
+        {
+          label: "400,000",
+          mailquiltEmails: 400_000,
+          note: "At 400,000 emails a month, Mailquilt Pro plus Amazon SES is $89 compared with about $806 on Mailcoach Cloud sending (or about $448 with your own provider plus SES).",
+          otherDetail: "$9.99 + 398,000 × $0.002",
+          otherLineLabel: "Email volume",
+          otherPriceDisplay: "≈ $806",
+          otherSub: "≈ $448 with your own provider + SES",
+        },
+        {
+          label: "1,000,000",
+          mailquiltEmails: 1_000_000,
+          note: "At 1,000,000 emails a month, Mailquilt Pro plus Amazon SES is $149 compared with about $2,006 on Mailcoach Cloud sending (or about $1,108 with your own provider plus SES).",
+          otherDetail: "$9.99 + 998,000 × $0.002",
+          otherLineLabel: "Email volume",
+          otherPriceDisplay: "≈ $2,006",
+          otherSub: "≈ $1,108 with your own provider + SES",
+        },
+      ],
+      unitLabel: "Emails a month",
+    },
+    slug: "mailcoach",
+    sourceUrl: "https://mailcoach.app/pricing",
+    stamp: {
+      specs: ["Own provider or managed", "Laravel self-hosted $249"],
+      sub: "Base + per email",
+      value: "$9.99+",
+    },
+    title: "Mailquilt vs Mailcoach: flat tiers, Docker and AGPL-3.0",
+  },
+  {
+    category: "open-source",
+    checkedDate: "2026-12-31",
+    checkedLabel: `Keila pricing ${CHECKED_INLINE}`,
+    chooseMailquilt: [
+      {
+        lead: "You need visual multi-step automations today.",
+        text: "Mailquilt ships a visual automation builder with event waits, branching, A/B splits, exit goals and a dry-run simulator. Keila supports signup welcome emails and tracks multi-step automations on its roadmap.",
+      },
+      {
+        lead: "You send more than 5,000 emails a month on Cloud.",
+        text: "At 15,000 emails a month, Mailquilt Starter plus Amazon SES is $20.50 compared with €32 on Keila M. At 100,000 emails, Mailquilt is $29 compared with €128 on Keila XL, and at 250,000 emails Mailquilt Pro plus SES is $74 compared with €256 on Keila XXL.",
+      },
+      {
+        lead: "You want automated deliverability brakes.",
+        text: "Live DKIM/DMARC send gates, 5% sample-first sending, auto-pause at 2% bounces, Verified Human click filtering and a 102 KB Gmail clip meter run on every workspace.",
+      },
+      {
+        lead: "You run multi-person teams or agency client accounts.",
+        text: "Role-based access control, 2FA, isolated client workspaces, zero-seat client proofing and signed live reports ship out of the box.",
+      },
+    ],
+    chooseOther: [
+      {
+        lead: "You send under 5,000 emails a month on managed EU Cloud.",
+        text: "Keila XS (€8/month for 2,000 emails) and Keila S (€16/month for 5,000 emails) include sending with Keila and require no external AWS SES account.",
+      },
+      {
+        lead: "You want a lightweight, privacy-first newsletter tool on Elixir.",
+        text: "Keila runs cleanly on Elixir/Phoenix and PostgreSQL with one-click tracking disable and straightforward newsletter campaigns.",
+      },
+    ],
+    description:
+      "Mailquilt vs Keila: both AGPL-3.0 with EU Cloud and your own provider, compared on pricing at 50k to 250k emails, visual automations and team workflows.",
+    features: [
+      {
+        area: "License",
+        mailquilt: "AGPL\u20113.0 open-source core",
+        other: "AGPL\u20113.0 open-source",
+      },
+      {
+        area: "Runtime and database",
+        mailquilt: "Docker (Bun) and PostgreSQL",
+        other: "Docker (Elixir/Phoenix) and PostgreSQL",
+      },
+      {
+        area: "EU Cloud pricing",
+        mailquilt: "Flat tiers: $19 (100k), $49 (1M), $249 (10M) plus provider",
+        other: "XS (2k) to €128 XL (100k) and €256 XXL (250k)",
+        otherBold: "€8/mo",
+      },
+      {
+        area: "Sending providers",
+        mailquilt:
+          "Native APIs for Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, plus SMTP",
+        other:
+          "Send with Keila, Amazon SES, AhaSend, Mailgun, Postmark, SendGrid, or SMTP",
+      },
+      {
+        area: "Email editor",
+        mailquilt:
+          "Visual block editor, Markdown, MJML, HTML, Brand Kit and 102 KB Gmail clip meter",
+        other: "Visual block editor, Markdown, raw MJML and plain text",
+      },
+      {
+        area: "Automations",
+        mailquilt:
+          "Visual multi-step journeys with event waits, A/B splits, exit goals and simulator",
+        other:
+          "Signup welcome emails shipped; multi-step automations on public roadmap",
+      },
+      {
+        area: "Transactional email",
+        mailquilt:
+          "Transactional API, batch endpoint, sandbox dry-run, SDK and SMTP relay",
+        other: "Transactional API with Liquid templates",
+      },
+      {
+        area: "Deliverability checks",
+        mailquilt:
+          "Live DKIM/DMARC gate, 5% sample-first, auto-pause at 2% bounces, bot-click filter",
+        other:
+          "Domain setup docs, bounce handling and one-click tracking disable",
+      },
+      {
+        area: "Teams and client workflows",
+        mailquilt:
+          "Isolated client workspaces, RBAC, 2FA, zero-seat client proofing and signed live reports",
+        other: "Unlimited projects; shared projects and 2FA on public roadmap",
+      },
+    ],
+    heroLead:
+      "Keila is a respected AGPL\u20113.0 newsletter tool on Elixir and PostgreSQL with an EU Cloud and bring-your-own sender support. Mailquilt shares that open-source EU ethos, and adds visual multi-step automations, deliverability circuit breakers, multi-user team controls, and flat Cloud tiers that stay affordable past 50,000 emails a month.",
+    heroMuted:
+      "Two AGPL\u20113.0 EU tools, split on automations and volume pricing.",
+    heroTitle: "Mailquilt or Keila?",
+    indexKind: "AGPL\u20113.0, EU Cloud",
+    indexNote:
+      "Great for small privacy-first newsletters under 5,000 emails on EU Cloud. Choose Mailquilt for visual automations, team controls and flat 100k+ pricing.",
+    indexRate: "$29 vs €128 at 100k",
+    letterboxLines: ["Keep AGPL,", "add journeys"],
+    migration: {
+      body: "Export your Keila contacts and JSON custom data as CSV, connect your existing Amazon SES or Postmark sender in Mailquilt, and preserve your verified sending domain.",
+      primaryHref: "/docs/providers/amazon-ses",
+      primaryLabel: "Amazon SES setup guide",
+      title: "Moving a newsletter from Keila?",
+    },
+    name: "Keila",
+    number: "08",
+    ogTitle: "Mailquilt vs Keila: automations and flat tiers",
+    receipt: {
+      currencyNote:
+        "Mailquilt bills in USD plus Amazon SES at $0.10 per 1,000. Keila Cloud bills in EUR (tax included) with unlimited contacts and projects. Both are $0 self-hosted under AGPL\u20113.0.",
+      defaultIndex: 2,
+      intro:
+        "Keila Cloud doubles roughly every tier from €8 (2k) to €256 (250k). Mailquilt stays on a flat monthly tier while you pay wholesale Amazon SES rates.",
+      kind: "volume",
+      otherBaseFee: "€8.00",
+      otherFooter: `Keila Cloud monthly (incl. tax), ${CHECKED_INLINE}`,
+      otherFreeTier: "None on Cloud",
+      otherFreeTierSub: "Self-hosting is free under AGPL\u20113.0",
+      otherHeading: "Keila Cloud",
+      otherProvider: "Keila or own server",
+      otherSubheading: "Monthly volume tier",
+      points: [
+        {
+          altWins: true,
+          label: "5,000",
+          mailquiltEmails: 5000,
+          note: "At 5,000 emails a month on EU Cloud, Keila S (€16, sending included) beats Mailquilt Starter plus SES ($19.50) and needs no external SES account.",
+          otherDetail: "Keila S (5,000 emails/mo)",
+          otherLineLabel: "Keila S",
+          otherPriceDisplay: "€16",
+          otherSub: "Includes sending, unlimited contacts",
+        },
+        {
+          label: "50,000",
+          mailquiltEmails: 50_000,
+          note: "At 50,000 emails a month, Mailquilt Starter plus Amazon SES is $24 compared with €64 on Keila L.",
+          otherDetail: "Keila L (50,000 emails/mo)",
+          otherLineLabel: "Keila L",
+          otherPriceDisplay: "€64",
+          otherSub: "Unlimited contacts and projects",
+        },
+        {
+          label: "100,000",
+          mailquiltEmails: 100_000,
+          note: "At 100,000 emails a month, Mailquilt Starter plus Amazon SES is $29 compared with €128 on Keila XL.",
+          otherDetail: "Keila XL (100,000 emails/mo)",
+          otherLineLabel: "Keila XL",
+          otherPriceDisplay: "€128",
+          otherSub: "Unlimited contacts and projects",
+        },
+        {
+          label: "250,000",
+          mailquiltEmails: 250_000,
+          note: "At 250,000 emails a month, Mailquilt Pro plus Amazon SES is $74 compared with €256 on Keila XXL.",
+          otherDetail: "Keila XXL (250,000 emails/mo)",
+          otherLineLabel: "Keila XXL",
+          otherPriceDisplay: "€256",
+          otherSub: "Unlimited contacts and projects",
+        },
+      ],
+      unitLabel: "Emails a month",
+    },
+    slug: "keila",
+    sourceUrl: "https://www.keila.io/pricing",
+    stamp: {
+      specs: ["Send with Keila or own SMTP", "AGPL\u20113.0, Elixir"],
+      sub: "EU Cloud tiers",
+      value: "€8+",
+    },
+    title: "Mailquilt vs Keila: pricing, automations and teams",
+  },
+  {
     category: "marketing",
     checkedDate: "2026-12-30",
     checkedLabel: `Mailchimp pricing ${CHECKED_INLINE}`,
@@ -1114,7 +1460,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Moving an audience from Mailchimp?",
     },
     name: "Mailchimp",
-    number: "07",
+    number: "09",
     ogTitle: "Mailquilt vs Mailchimp: flat volume pricing",
     receipt: {
       currencyNote:
@@ -1253,7 +1599,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Moving lists off Klaviyo?",
     },
     name: "Klaviyo",
-    number: "08",
+    number: "10",
     ogTitle: "Mailquilt vs Klaviyo: flat volume or commerce",
     receipt: {
       currencyNote:
@@ -1401,7 +1747,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Moving a newsletter from Kit?",
     },
     name: "Kit",
-    number: "09",
+    number: "11",
     ogTitle: "Mailquilt vs Kit: flat volume for growing lists",
     receipt: {
       currencyNote:
@@ -1548,7 +1894,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Moving a newsletter off Beehiiv?",
     },
     name: "Beehiiv",
-    number: "10",
+    number: "12",
     ogTitle: "Mailquilt vs Beehiiv: portable email engine",
     receipt: {
       currencyNote:
@@ -1700,7 +2046,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Evaluating Mailquilt alongside Resend?",
     },
     name: "Resend",
-    number: "11",
+    number: "13",
     ogTitle: "Mailquilt vs Resend: one flat bill, zero tiers",
     receipt: {
       currencyNote:
@@ -1850,7 +2196,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Moving from Brevo to Mailquilt?",
     },
     name: "Brevo",
-    number: "12",
+    number: "14",
     ogTitle: "Mailquilt vs Brevo: wholesale sending, no CRM",
     receipt: {
       currencyNote:
@@ -1999,7 +2345,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Evaluating Mailquilt for SaaS email?",
     },
     name: "Loops",
-    number: "13",
+    number: "15",
     ogTitle: "Mailquilt vs Loops: flat volume, zero tiers",
     receipt: {
       currencyNote:
@@ -2145,7 +2491,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
       title: "Switching from MailerLite?",
     },
     name: "MailerLite",
-    number: "14",
+    number: "16",
     ogTitle: "Mailquilt vs MailerLite: flat volume and API",
     receipt: {
       currencyNote:

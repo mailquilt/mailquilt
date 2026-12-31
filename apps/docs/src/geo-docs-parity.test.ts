@@ -531,11 +531,13 @@ describe("GEO and machine-readable markdown parity", () => {
       compareSlugs: [
         "beehiiv",
         "brevo",
+        "keila",
         "kit",
         "klaviyo",
         "listmonk",
         "loops",
         "mailchimp",
+        "mailcoach",
         "mailerlite",
         "mautic",
         "notifuse",
