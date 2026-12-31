@@ -92,7 +92,6 @@ export interface CompareTool {
   readonly title: string;
 }
 
-const CHECKED_ISO_DATE = "2026-12-30";
 const CHECKED_DATE = "Checked December 2026";
 const CHECKED_INLINE = "checked December 2026";
 
@@ -117,7 +116,7 @@ export const COMPARE_CATEGORIES: readonly CompareCategory[] = [
 export const COMPARE_TOOLS: readonly CompareTool[] = [
   {
     category: "open-source",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Plunk prices ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -299,7 +298,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `listmonk details ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -456,7 +455,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Sendy pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -596,7 +595,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Notifuse pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -731,7 +730,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `useSend pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -889,7 +888,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "open-source",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Mautic details ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1023,7 +1022,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "marketing",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Mailchimp pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1173,7 +1172,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "marketing",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Klaviyo pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1312,7 +1311,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "marketing",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Kit prices ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1470,7 +1469,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "marketing",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Beehiiv pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1617,7 +1616,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Resend pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1769,7 +1768,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Brevo pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -1919,7 +1918,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `Loops pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {
@@ -2067,7 +2066,7 @@ export const COMPARE_TOOLS: readonly CompareTool[] = [
   },
   {
     category: "saas-dev",
-    checkedDate: CHECKED_ISO_DATE,
+    checkedDate: "2026-12-30",
     checkedLabel: `MailerLite pricing ${CHECKED_INLINE}`,
     chooseMailquilt: [
       {

@@ -39,7 +39,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
 
     1. Open **Deliverability → Domains → Add a domain** (skipped if Amazon SES identity discovery already added your domain).
     2. Enter the domain you send from (for example `example.com` or `news.example.com`), your Provider's **DKIM selectors**, and any optional custom **Return path**.
-    3. Publish the **DKIM** and **DMARC** records shown on the domain page—either manually, via the **BIND zone file export**, or in one click with an ephemeral token if your DNS is on **Cloudflare**.
+    3. Publish the **DKIM** and **DMARC** records shown on the domain page—either manually, via **Domain Connect** 1-click setup, via the **BIND zone file export**, or with an ephemeral token on **Cloudflare**.
     4. Click **Check now** until the domain shows **Ready** (or **Ready, with warnings** for non-blocking SPF/DMARC-`none` advisories).
 
     See [Sending Domain DNS Setup](/deliverability/sending-domains) for detailed record formats and troubleshooting.
@@ -62,11 +62,12 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
   <Step title="Design a Template">
     Open **Send → Templates → New template** (or click **Browse starters** to pick a starter layout) and pick your authoring mode:
 
-    - **Visual:** drag-and-drop email builder (`@mailquilt/editor`) with Liquid merge tags (for example `{{ first_name | default: "there" }}`) and built-in local disk image storage (single-node self-hosted) or optional S3/R2 object storage.
+    - **Visual:** drag-and-drop email builder (`@mailquilt/editor`) with Brand Kit guardrails, Liquid merge tags (for example `{{ first_name | default: "there" }}`), and built-in local disk image storage (single-node self-hosted) or optional S3/R2 object storage.
+    - **Markdown:** write plain-text notes styled automatically with your Organization's Brand Kit.
     - **MJML:** write responsive MJML compiled directly in the browser.
     - **HTML:** paste or edit raw HTML.
 
-    Mailquilt automatically generates the plain-text version and keeps each Template within the decoupled content limits (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined). See [Templates, Merge Tags & Campaigns](/guides/templates-merge-tags-and-campaigns) for merge tag syntax, fallbacks, and authoring details.
+    Mailquilt automatically generates the plain-text version, tracks Gmail's `102 KiB` post-tracking clip limit as you type, and keeps each Template within the decoupled content limits (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined). See [Templates, Merge Tags & Campaigns](/guides/templates-merge-tags-and-campaigns) for merge tag syntax, fallbacks, and authoring details.
 
   </Step>
 
@@ -85,7 +86,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
   </Step>
 
   <Step title="Read your Campaign report">
-    Open the Campaign after sending to view **Sent**, **Delivered** (`sent - (bounced - syncBounced)`), **Opened** (with a clear notice noting Apple Mail Privacy Protection inflation), **Clicked**, **Bounced** (distinct bounced recipients, plus `hardBounced` / `softBounced`), **Complained**, and **Unsubscribed** totals.
+    Open the Campaign after sending to view **Sent**, **Delivered** (`sent - (bounced - syncBounced)`), **Opened** (with a clear notice noting Apple Mail Privacy Protection inflation), **Verified Human CTR** alongside raw clicks (filtering corporate link scanners), per-ISP breakdowns (Gmail, Outlook, Yahoo, Apple), **Bounced** (distinct bounced recipients, plus `hardBounced` / `softBounced`), **Complained**, and **Unsubscribed** totals.
   </Step>
 </Steps>
 

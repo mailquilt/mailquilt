@@ -57,7 +57,7 @@ If someone swaps or copies a ciphertext blob into another row or organization, d
 
 ### HKDF-derived signed links (ADR 0016)
 
-Unsubscribe, preference, and tracking links work without a session, so every token (`version.body.tag`) is HMAC-SHA-256 signed using keys derived from `ENCRYPTION_KEYS` via HKDF-SHA-256 with purpose-specific `info` (`mailquilt token <purpose>`). A token generated for one purpose cannot verify as another, and self-hosters never manage a separate `TOKEN_KEYS` secret. Payloads hold non-sequential TypeIDs only, except `track-click`, which also carries the normalized destination URL so redirect endpoints cannot be abused as open redirects. Unsubscribe and preference tokens carry no expiry so links inside old emails keep working.
+Unsubscribe, preference, and tracking links work without a session, so every token (`version.body.tag`) is HMAC-SHA-256 signed using keys derived from `ENCRYPTION_KEYS` via HKDF-SHA-256 with purpose-specific `info` (`mailquilt token <purpose>`). A token generated for one purpose can't verify as another, and self-hosters never manage a separate `TOKEN_KEYS` secret. Payloads hold non-sequential TypeIDs only, except `track-click`, which also carries the normalized destination URL so redirect endpoints can't be abused as open redirects. Unsubscribe and preference tokens carry no expiry so links inside old emails keep working.
 
 ### Live DKIM and DMARC send gates (ADR 0020)
 
@@ -83,7 +83,7 @@ Before sending or scheduling any campaign (and again when a scheduled campaign w
 - **DMARC:** walks `_dmarc.<domain>` up to 8 parent labels short of the TLD, honoring `sp` subdomain policies. Missing or invalid DMARC blocks sending; `p=none` warns.
 - **SPF and return path:** warns on missing or duplicate SPF records or unaligned return paths without blocking valid small sends.
 
-Lookups run sequentially because concurrent UDP queries under Node's resolver dropped packets during testing (11 to 20 seconds versus roughly half a second sequentially; see the later [v0.5 Bun runtime move](/blog/v0-5-moving-mailquilt-to-bun-aot)). Checks execute before opening the database transaction that starts the send. A lock-free compare-and-swap then requires `from_email`, `track_opens`, and `track_clicks` to match the checked snapshot, preventing a race where someone edits the sender address mid-lookup.
+Lookups run sequentially because concurrent UDP queries under Node's resolver dropped packets during testing (11 to 20 seconds versus roughly half a second sequentially; see the later [v0.5 Bun runtime move](/blog/v0-5-moving-mailquilt-to-bun-aot)). Checks execute before opening the database transaction that starts the send. A lock-free compare-and-swap then requires `from_email`, `track_opens`, and `track_clicks` to match the checked snapshot so nobody can swap the sender address mid-lookup.
 
 ### Auth, isolation, and outbound SSRF guardrails
 
@@ -100,9 +100,9 @@ On top of that foundation, v0.1.0 ships the MVP workflow:
 Anonymous telemetry and GitHub update checks turn off via `DISABLE_TELEMETRY=true` / `DO_NOT_TRACK=1` and `DISABLE_UPDATE_CHECK=true`.
 
 <div class="ps">
-  <b>P.S.</b> Docker Compose and Coolify quickstart guides live at{" "}
-  <a href="/self-host">/self-host</a>. Flat hosted tiers are on{" "}
-  <a href="/pricing">/pricing</a>, sending gates on{" "}
-  <a href="/deliverability">/deliverability</a>, and upcoming milestones on{" "}
-  <a href="/roadmap">/roadmap</a>.
+  <b>P.S.</b> Docker Compose and Coolify quickstarts live on the{" "}
+  <a href="/self-host">self-hosting page</a>. Review flat hosted tiers on{" "}
+  <a href="/pricing">pricing</a>, sending gates on{" "}
+  <a href="/deliverability">deliverability</a>, and upcoming milestones on the{" "}
+  <a href="/roadmap">public roadmap</a>.
 </div>

@@ -126,7 +126,7 @@ Both variants are Cosign-signed and carry SPDX SBOM attestations on every releas
 
 We swapped Node libraries for Bun built-ins only when they cut real bloat or latency without weakening safety guarantees:
 
-- **S3 storage:** `@repo/runtime-node`'s `Storage` adapter moved from `aws4fetch` + `HttpClient` to Bun's native Zig `S3Client` (path-style SigV4 for S3, R2, and MinIO), keeping 30-second timeouts, `NoSuchKey` handling, error classification, and URL/PII redaction.
+- **S3 storage:** `@repo/runtime-node`'s `Storage` adapter moved from `aws4fetch` + `HttpClient` to Bun's native Zig `S3Client` (path-style SigV4 for S3, R2, and MinIO). It retains 30-second timeouts, `NoSuchKey` handling, error classification, and URL/PII redaction.
 - **Queue runtime vs boot migrations:** `pg-boss` (`BossLive` in `packages/runtime-node/src/queue.ts`) runs on `fromBunSql(new Bun.SQL(...))`. Boot-time `migratePgBoss` stays on `pg-boss`'s built-in `pg` adapter so `setSessionStatements` clears `statement_timeout = 0` on migration connections.
 - **Database driver:** `@effect/sql-pg` with `drizzle-orm/effect-postgres` stayed unchanged. It speaks the native Postgres wire protocol directly, runs `~2.5x` faster on Bun, and preserves Effect fiber cancellation.
 - **Pure TypeScript beat native bindings under AOT:** `packages/domain/src/shared/html-scan.ts` ran faster than `HTMLRewriter` (`13 ms` vs `17 ms`), and `packages/db/src/helpers/zip-reader.ts` tied `Bun.Archive` (`0.18 ms` vs `0.17 ms`) with strict zip-bomb and entry-cap checks intact.
@@ -136,7 +136,7 @@ We swapped Node libraries for Bun built-ins only when they cut real bloat or lat
 ## Five Bun 1.5 limits we worked around explicitly
 
 1. **No cross-compilation in `bun compile`.** It emits machine code only for the host architecture. Our `Dockerfile` runs `bun install`, the Vite build, and `bun build` on `$BUILDPLATFORM`, then invokes `bun compile` inside a `$TARGETPLATFORM` stage solely for `runtime-aot`. `runtime-jit` skips QEMU completely.
-2. **Vitest stays on Bun.** Native `bun test` cannot yet run `@effect/vitest` (`oven-sh/bun#50587`), so suites run via `bun --bun vitest run`. MSW tests use `defineNetwork` with `@mswjs/interceptors/fetch/web` (`FetchInterceptor`) to skip Node-internal hooks.
+2. **Vitest stays on Bun.** Native `bun test` can't run `@effect/vitest` yet (`oven-sh/bun#50587`), so suites run via `bun --bun vitest run`. MSW tests use `defineNetwork` with `@mswjs/interceptors/fetch/web` (`FetchInterceptor`) to skip Node-internal hooks.
 3. **SSRF-guarded outbound HTTPS.** Bun ignores `undici`'s custom `dispatcher` on `fetch()` (`oven-sh/bun#50395`) and leaks response bodies if `checkServerIdentity` throws (`oven-sh/bun#46473`). SSRF-guarded clients pin resolved IPs via `node:https.request({ lookup })` and avoid throwing inside `checkServerIdentity`.
 4. **Process-global DNS overrides.** `Bun.dns.setServers()` mutates the whole process, whereas Mailquilt's `Dns` port needs per-instance `DNS_SERVERS` and timeouts. `NodeDns` (`node:dns.Resolver`) stayed in place.
 5. **Per-process cron.** `Bun.cron` runs per process, breaking maintenance across replicas. Postgres-backed `pg-boss` cron remains the scheduler, which later enabled [v0.8 horizontal scaling](/blog/v0-8-horizontal-scaling-local-storage).
@@ -155,4 +155,4 @@ bun --bun vitest run        # Vitest 5 on Bun
 
 Moving to `bun.lock` and `bun audit` let us drop `pnpm` and remove `actions/setup-node` from CI while keeping the 7-day `minimumReleaseAge` guardrail in `bunfig.toml` and workspace pinning in `workspaces.catalog`.
 
-Self-hosters can compare the `JIT` and `AOT` tags in [/docs/self-hosting](/docs/self-hosting) or deploy the default stack from [/self-host](/self-host). Promoting AOT to default once Bun drops `(EXPERIMENTAL)`, native `bun test`, and `--type-aware` linting are tracked on issue `#548` and the broader plan on [/roadmap](/roadmap).
+Self-hosters can compare the `JIT` and `AOT` tags in the [self-hosting docs](/docs/self-hosting) or deploy the default stack from the [self-hosting overview](/self-host). Promoting AOT to default once Bun drops `(EXPERIMENTAL)`, native `bun test`, and `--type-aware` linting are tracked on issue `#548` and the [public roadmap](/roadmap).

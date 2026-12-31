@@ -26,7 +26,7 @@ In [ADR 0026](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0026-aut
 1. **Acyclic DAG graphs.** Every automation has one trigger and a directed acyclic step graph with zero cycles or jump-back edges. Termination is guaranteed by construction, and the dashboard renders a structured vertical flowchart that stays keyboard-accessible and readable on a phone.
 2. **Immutable published versions (`automation_versions`, `auv_…`).** Editing an active automation mutates a draft only. Publishing freezes a new version, and every `automation_runs` row (`aur_…`) stays pinned to the `version_id` it started on. Pausing halts both new enrollments and advancing waits; resuming catches up elapsed waits; archiving stops new enrollments and exits waiting runs.
 3. **PostgreSQL and `pg-boss` runtime.** Triggers enqueue `AdvanceAutomationRun` jobs onto `send-automation`. Workers claim each run with row locks, execute synchronous steps in a bounded loop, and schedule `wait` steps through `pg-boss` `startAfter`.
-4. **Structural send idempotency.** Completed steps write to `automation_run_steps` with a unique `(run_id, step_id)` constraint. Even under retries or worker crashes, a contact cannot receive the same send step twice inside one run.
+4. **Structural send idempotency.** Completed steps write to `automation_run_steps` with a unique `(run_id, step_id)` constraint. Even under retries or worker crashes, a contact can't receive the same send step twice inside one run.
 5. **Re-entry and 5-hop loop guards.** Triggers choose `once` (default), `when_not_active`, or `always` (capped at 10 concurrent active runs per contact per automation). Tag and field steps carry a propagation depth counter capped at 5 hops across automations and never synchronously re-trigger their own automation.
 
 <figure>
@@ -100,7 +100,7 @@ Later releases brought full [v0.10 transactional parity](/blog/v0-10-mcp-server-
 
 Connecting form tools or scheduling apps usually means writing a glue microservice just to verify signatures and map nested JSON into contact fields. v0.3.0 added organization-scoped Incoming Webhooks (`whk_…`) directly inside Mailquilt.
 
-Each webhook supports HMAC-SHA256 verification presets for **Typeform**, **Tally**, **Cal.com**, **Calendly**, and **Custom** providers, plus a shared-secret header fallback, replay protection, and secret rotation. When you are wiring a new integration, flip on 24-hour Capture mode (`whs_…`) to save up to 5 real sample payloads, then click through the visual JSON-path mapper to upsert contacts, assign lists or tags, populate typed custom fields, or emit events with zero glue code.
+Each webhook supports HMAC-SHA256 verification presets for **Typeform**, **Tally**, **Cal.com**, **Calendly**, and **Custom** providers, plus a shared-secret header fallback, replay protection, and secret rotation. When you're wiring a new integration, flip on 24-hour Capture mode (`whs_…`) to save up to 5 real sample payloads, then click through the visual JSON-path mapper to upsert contacts, assign lists or tags, populate typed custom fields, or emit events with zero glue code.
 
 ## Monthly-partitioned Contact Events, click ledgers, and Tracking Domains
 
@@ -113,8 +113,8 @@ Three smaller pieces rounded out v0.3.0 so triggers, segments, and reports all s
 Check [Automations](/automations) for the visual flow builder, [Transactional](/transactional) for message delivery details, [Integrations](/integrations) for incoming webhook presets, and the [API reference](/docs/reference) for the full OpenAPI 3.1 contract.
 
 <div class="ps">
-  <b>P.S.</b> The full Transactional send schema lives in{" "}
-  <a href="/docs/reference">/docs/reference</a>. Automation triggers are
-  documented on <a href="/automations">/automations</a> and webhook presets on{" "}
-  <a href="/integrations">/integrations</a>.
+  <b>P.S.</b> Explore the full Transactional send schema in the{" "}
+  <a href="/docs/reference">API reference</a>, automation triggers on{" "}
+  <a href="/automations">automations</a>, and webhook presets on{" "}
+  <a href="/integrations">integrations</a>.
 </div>

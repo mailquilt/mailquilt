@@ -176,6 +176,6 @@ Every signup and double opt-in confirmation also writes a content-addressed SHA-
 - Goal-first `Exit-on-Event` Goals (`status = 'exited'`, `exitReason = 'goal_met'`), monotonic `add_to_list` / `remove_from_list` steps, and unbiased two-branch `ab_split` steps powered by `crypto.randomInt(0, 100)`.
 - Segments v2 with campaign-activity predicates (`received`, `not_received`, `opened`, `not_opened`, `clicked`, `not_clicked`) and relative/absolute UTC contact date filters.
 
-`v0.9.0` also introduced the **Starter** Cloud tier (`$19/mo` for 1 Organization and up to 100k emails/month) alongside optional `$25/mo` `+1M` Pro burst packs (`20261226043051_pricing_tiers_and_burst_blocks`), so smaller senders get an affordable entry point and growing teams can add temporary send capacity without switching tiers (see [/pricing](/pricing)).
+`v0.9.0` also introduced the **Starter** Cloud tier (`$19/mo` for 1 Organization and up to 100k emails/month) alongside optional `$25/mo` `+1M` Pro burst packs (`20261226043051_pricing_tiers_and_burst_blocks`), so smaller senders get an affordable entry point and growing teams can add temporary send capacity without switching tiers (see [Cloud pricing](/pricing)).
 
 All 8 migrations are additive and run automatically on boot. Existing templates, forms, automations, and pre-migration `delivery_events` rows (`click_classification IS NULL`) keep decoding and running unchanged.

@@ -66,7 +66,7 @@ You can send either from a saved **Template** (`templateId`) or with **inline `s
         "fromName": "Acme Security",
         "replyTo": "support@example.com",
         "subject": "Reset your password",
-        "html": "<p>Hi {{ first_name | default: \"there\" }}, click <a href=\"{{ reset_url }}\">here</a> to reset your password.</p>",
+        "html": "<p>Hi {{ first_name | default: \"there\" }}, <a href=\"{{ reset_url }}\">reset your password</a>.</p>",
         "variables": {
           "first_name": "Ada",
           "reset_url": "https://app.example.com/reset?code=..."

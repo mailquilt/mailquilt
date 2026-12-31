@@ -125,7 +125,7 @@ On a 200,000-contact send, the queue holds 4 pending rows instead of 2,000. Smal
   <p class="exhibit-swipe">Swipe sideways to see the whole lane diagram.</p>
   <figcaption>
     Tenant A's 200,000-contact send holds only 4 active slots in
-    <code>send-campaign</code>, letting Tenant B interleave immediately while
+    <code>send-campaign</code>. Tenant B interleaves immediately while
     transactional mail runs on its own dedicated lane.
   </figcaption>
 </figure>
@@ -180,13 +180,13 @@ At v0.4.0 launch, plans started at Pro `$39/mo` (1M), Agency `$99/mo` (5 orgs), 
 
 ## GDPR legal docs and upload fix
 
-v0.4.0 published cookieless legal pages on `PUBLIC_PAGES_URL` and mirrored them here: the [Data Processing Agreement](/docs/legal/dpa) and the [Subprocessors list](/docs/legal/subprocessors). Hetzner Cloud hosts EU compute and PostgreSQL, Cloudflare covers edge DNS, Turnstile, and R2 storage, Creem handles billing with zero contact data, and PostHog gets anonymous non-PII server-side counts only. Your sending provider and BYO verifier stay your own subprocessors.
+v0.4.0 published cookieless legal pages on `PUBLIC_PAGES_URL` and mirrored them here: the [Data Processing Agreement](/docs/legal/dpa) and the [Subprocessors list](/docs/legal/subprocessors) (which lists every EU compute, edge, billing, and anonymous telemetry subprocessor; self-hosted ALTCHA later joined as the zero-cookie form option in [v0.9](/blog/v0-9-bot-click-filtering-auto-pause-locales)). Your sending provider and BYO verifier stay your own subprocessors.
 
 We also materialized bounded upload bodies to `Uint8Array` (without `duplex`) in the dashboard HTTP client after Chromium over HTTP/1.1, Safari, and Firefox hit `ERR_ALPN_NEGOTIATION_FAILED` on streamed CSV/ZIP and image uploads.
 
 <div class="ps">
-  <b>P.S.</b> Check <a href="/agencies">/agencies</a> for isolated client
-  workspaces, review the <a href="/docs/legal/dpa">Data Processing Agreement</a>{" "}
-  before a security review, or compare <a href="/pricing">/pricing</a> against
-  running Mailquilt via <a href="/self-host">/self-host</a>.
+  <b>P.S.</b> Check <a href="/agencies">agency workspaces</a> for multi-client
+  isolation, review the <a href="/docs/legal/dpa">Data Processing Agreement</a>{" "}
+  before a security review, or compare <a href="/pricing">Cloud pricing</a>{" "}
+  against <a href="/self-host">self-hosting Mailquilt</a>.
 </div>
