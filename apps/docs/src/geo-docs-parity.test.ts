@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import nodePath from "node:path";
 
 import { Predicate } from "effect";
@@ -266,6 +266,180 @@ const findSectionByPrefix = (
   }
 
   return "";
+};
+
+const HTML_TITLE_RE = /<title>(?<title>[^<]+)<\/title>/u;
+
+const JSON_LD_SCRIPT_RE =
+  /<script[^>]*type="application\/ld\+json"[^>]*>(?<json>[^<]+)<\/script>/gu;
+
+const VISIBLE_TIME_TAG_RE = /<time\s+datetime="\d{4}-\d{2}-\d{2}"/u;
+
+const MAX_MARKETING_HTML_BYTES = 250 * 1024;
+const MAX_ANY_DIST_HTML_BYTES = 750 * 1024;
+
+const collectHtmlFiles = (dir: string) => {
+  const results: string[] = [];
+
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = nodePath.resolve(dir, entry.name);
+
+    if (entry.isDirectory()) {
+      results.push(...collectHtmlFiles(fullPath));
+    } else if (entry.isFile() && entry.name.endsWith(".html")) {
+      results.push(fullPath);
+    }
+  }
+
+  return results.toSorted();
+};
+
+const auditBuiltRobotsTxt = () => {
+  const issues: string[] = [];
+  const robotsPath = nodePath.resolve(DIST_DIR, "robots.txt");
+
+  if (!existsSync(robotsPath)) {
+    issues.push("dist/robots.txt missing");
+
+    return issues;
+  }
+
+  const robots = readFileSync(robotsPath, "utf-8");
+
+  if (!robots.includes("Allow: /")) {
+    issues.push("robots.txt missing Allow: /");
+  }
+
+  if (robots.includes("Disallow: /")) {
+    issues.push("robots.txt unexpectedly contains Disallow: /");
+  }
+
+  if (!robots.includes(`Sitemap: ${SITE_URL}/sitemap.xml`)) {
+    issues.push("robots.txt missing canonical Sitemap directive");
+  }
+
+  return issues;
+};
+
+const auditBuiltCompareSchema = (relPath: string, html: string) => {
+  const issues: string[] = [];
+
+  for (const match of html.matchAll(JSON_LD_SCRIPT_RE)) {
+    const rawJson = match.groups?.json;
+
+    if (!rawJson) {
+      continue;
+    }
+
+    const parsed: unknown = JSON.parse(rawJson);
+
+    if (!Predicate.isObject(parsed) || !Array.isArray(parsed["@graph"])) {
+      continue;
+    }
+
+    for (const node of parsed["@graph"]) {
+      if (
+        Predicate.isObject(node) &&
+        node["@type"] === "SoftwareApplication" &&
+        !("offers" in node)
+      ) {
+        issues.push(`${relPath}: SoftwareApplication missing offers`);
+      }
+    }
+  }
+
+  return issues;
+};
+
+const auditBuiltTitle = (relPath: string, html: string) => {
+  const rawTitle = HTML_TITLE_RE.exec(html)?.groups?.title;
+
+  if (!rawTitle) {
+    return [];
+  }
+
+  const decodedTitle = rawTitle.replaceAll("&amp;", "&");
+  const issues: string[] = [];
+
+  if (decodedTitle.length > 60) {
+    issues.push(
+      `${relPath}: title too long (${decodedTitle.length}): ${decodedTitle}`
+    );
+  }
+
+  if (decodedTitle.includes("|")) {
+    issues.push(`${relPath}: title uses pipe separator`);
+  }
+
+  return issues;
+};
+
+const auditBuiltBlogDates = (blogSlugs: readonly string[]) => {
+  const issues: string[] = [];
+
+  for (const slug of blogSlugs) {
+    const htmlPath = nodePath.resolve(DIST_DIR, "blog", slug, "index.html");
+
+    if (
+      existsSync(htmlPath) &&
+      !VISIBLE_TIME_TAG_RE.test(readFileSync(htmlPath, "utf-8"))
+    ) {
+      issues.push(`blog/${slug}: missing visible <time datetime="...">`);
+    }
+  }
+
+  return issues;
+};
+
+const auditBuiltHtmlSeo = (blogSlugs: readonly string[]) => {
+  const dateIssues: string[] = [];
+  const robotsIssues: string[] = [];
+  const titleIssues: string[] = [];
+  const schemaIssues: string[] = [];
+  const sizeIssues: string[] = [];
+
+  if (!existsSync(DIST_DIR)) {
+    return {
+      dateIssues,
+      robotsIssues,
+      schemaIssues,
+      sizeIssues,
+      titleIssues,
+    };
+  }
+
+  for (const filePath of collectHtmlFiles(DIST_DIR)) {
+    const relPath = nodePath.relative(DIST_DIR, filePath);
+    const bytes = statSync(filePath).size;
+
+    if (bytes > MAX_ANY_DIST_HTML_BYTES) {
+      sizeIssues.push(`${relPath}: ${bytes}B > ${MAX_ANY_DIST_HTML_BYTES}B`);
+    }
+
+    if (relPath.startsWith("docs/") || relPath === "404.html") {
+      continue;
+    }
+
+    if (bytes > MAX_MARKETING_HTML_BYTES) {
+      sizeIssues.push(`${relPath}: ${bytes}B > ${MAX_MARKETING_HTML_BYTES}B`);
+    }
+
+    const html = readFileSync(filePath, "utf-8");
+
+    titleIssues.push(...auditBuiltTitle(relPath, html));
+
+    if (relPath.startsWith("compare/") && relPath !== "compare/index.html") {
+      schemaIssues.push(...auditBuiltCompareSchema(relPath, html));
+    }
+  }
+
+  return {
+    dateIssues: auditBuiltBlogDates(blogSlugs),
+    robotsIssues: auditBuiltRobotsTxt(),
+    schemaIssues,
+    sizeIssues,
+    titleIssues,
+  };
 };
 
 describe("GEO and machine-readable markdown parity", () => {
@@ -642,10 +816,18 @@ describe("GEO and machine-readable markdown parity", () => {
     }
 
     expect({
+      builtSeo: auditBuiltHtmlSeo(blogSlugs),
       missingHeaderTokens,
       missingRssLinks,
       missingSitemapUrls,
     }).toStrictEqual({
+      builtSeo: {
+        dateIssues: [],
+        robotsIssues: [],
+        schemaIssues: [],
+        sizeIssues: [],
+        titleIssues: [],
+      },
       missingHeaderTokens: [],
       missingRssLinks: [],
       missingSitemapUrls: [],

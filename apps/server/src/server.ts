@@ -634,6 +634,13 @@ const SHARED_PUBLIC_STATIC_ASSETS = [
     fileName: EMAIL_LOGO_PATH.slice(1),
     routePath: EMAIL_LOGO_PATH,
   },
+  {
+    cacheControl: SHARED_BRAND_ASSET_CACHE_CONTROL,
+    compressible: true,
+    contentType: "text/plain; charset=utf-8",
+    fileName: "robots.txt",
+    routePath: "/robots.txt",
+  },
 ] as const;
 
 const makeSharedPublicStaticRoutes = (root: string) =>
@@ -790,7 +797,8 @@ const DashboardPathGuardMiddleware = HttpRouter.middleware((httpEffect) =>
  * `/preferences/*`, `/confirm/*`, `/subscribe/*`, `/t/*`, `/legal/*`,
  * `/abuse/*`) return 404 with token-safe headers instead of falling back to the
  * dashboard `index.html`. Shared public assets (`/public-pages.css`,
- * `/public-pages.<hash>.css`, `/favicon.svg`, and `/mailquilt-logo-dark.png`)
+ * `/public-pages.<hash>.css`, `/favicon.svg`, `/robots.txt`, and
+ * `/mailquilt-logo-dark.png`)
  * are served from boot-preloaded memory buffers with precompressed `br`/`gzip`
  * and strong `ETag`s so `PUBLIC_PAGES_URL` never reaches wildcard static
  * serving and static asset hits perform zero `fs.stat()` syscalls.

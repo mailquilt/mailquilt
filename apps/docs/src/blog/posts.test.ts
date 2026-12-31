@@ -132,8 +132,8 @@ const auditCommittedPost = (slug: string) => {
 
   const { body } = match.groups;
 
-  if (parsed.title.length > 58) {
-    issues.push(`${slug}: title too long (${parsed.title.length} > 58)`);
+  if (parsed.title.length > 48) {
+    issues.push(`${slug}: title too long (${parsed.title.length} > 48)`);
   }
 
   if (parsed.description.length > 155) {

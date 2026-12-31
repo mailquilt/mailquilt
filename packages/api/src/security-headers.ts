@@ -81,6 +81,7 @@ const NON_DASHBOARD_PREFIXES = [
   "/health",
   "/images",
   "/mcp",
+  "/robots.txt",
   "/.well-known",
   ...TOKEN_PUBLIC_PREFIXES,
 ] as const;
@@ -343,6 +344,11 @@ const isTokenDashboardRequest = (url: string, pathname: string) => {
 export const isNonDashboardPath = (pathname: string) =>
   NON_DASHBOARD_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix));
 
+const isIndexableSharedAssetPath = (pathname: string) =>
+  pathname === "/favicon.svg" ||
+  pathname === "/public-pages.css" ||
+  pathname.startsWith("/public-pages.");
+
 const isDashboardResponse = (
   request: HttpServerRequest.HttpServerRequest,
   response: HttpServerResponse.HttpServerResponse,
@@ -367,6 +373,14 @@ const addSecurityHeaders = (
 
   const tokenPublic = isTokenPublicRequest(request.url, pathname);
   const tokenDashboard = isTokenDashboardRequest(request.url, pathname);
+
+  const dashboardResponse = isDashboardResponse(
+    request,
+    response,
+    pathname,
+    unsafeTarget
+  );
+
   const additions: Record<string, string> = {};
 
   if (!HttpHeaders.has(existing, "x-content-type-options")) {
@@ -398,15 +412,16 @@ const addSecurityHeaders = (
     if (!HttpHeaders.has(existing, "x-robots-tag")) {
       additions["x-robots-tag"] = "noindex";
     }
+  } else if (
+    dashboardResponse &&
+    !isIndexableSharedAssetPath(pathname) &&
+    !HttpHeaders.has(existing, "x-robots-tag")
+  ) {
+    additions["x-robots-tag"] = "noindex";
   }
 
   if (!HttpHeaders.has(existing, "content-security-policy")) {
-    additions["content-security-policy"] = isDashboardResponse(
-      request,
-      response,
-      pathname,
-      unsafeTarget
-    )
+    additions["content-security-policy"] = dashboardResponse
       ? DASHBOARD_CSP
       : API_CSP;
   }

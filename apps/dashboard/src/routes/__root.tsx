@@ -94,6 +94,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     meta: [
       { charSet: "utf-8" },
       { content: "width=device-width, initial-scale=1", name: "viewport" },
+      { content: "noindex, nofollow", name: "robots" },
       { title: "Mailquilt" },
     ],
   }),

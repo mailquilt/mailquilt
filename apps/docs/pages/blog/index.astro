@@ -52,12 +52,23 @@ const blogCollectionItems = posts.map((post) => ({
   url: post.href,
 }));
 
+let latestBlogDate: string | undefined;
+
+for (const post of posts) {
+  const candidate = post.frontmatter.updated ?? post.frontmatter.date;
+
+  if (!latestBlogDate || candidate > latestBlogDate) {
+    latestBlogDate = candidate;
+  }
+}
+
 const initialTotalPages = Math.max(1, Math.ceil(posts.length / BLOG_PAGE_SIZE));
 ---
 
 <MarketingLayout
   activePage="blog"
   collectionItems={blogCollectionItems}
+  dateModified={latestBlogDate}
   description="Deliverability, engineering and email craft from the team that builds Mailquilt, backed by our own numbers."
   headerVariant="light"
   idPrefix="blog"
@@ -128,6 +139,10 @@ const initialTotalPages = Math.max(1, Math.ceil(posts.length / BLOG_PAGE_SIZE));
                     </div>
                   </div>
                   <div class="txt">
+                    <div class="meta">
+                      <time datetime={leadPost.frontmatter.date}>{pm.human}</time>
+                      <span>{leadPost.frontmatter.readMinutes} min read</span>
+                    </div>
                     <h2 class="d3">{leadPost.frontmatter.title}</h2>
                     <p style="margin-top:1rem">
                       {leadPost.frontmatter.description}
@@ -197,7 +212,7 @@ const initialTotalPages = Math.max(1, Math.ceil(posts.length / BLOG_PAGE_SIZE));
                         </div>
                       </div>
                       <div class="meta">
-                        <span>{pm.human}</span>
+                        <time datetime={post.frontmatter.date}>{pm.human}</time>
                         <span>{post.frontmatter.readMinutes} min read</span>
                       </div>
                       <h3>{post.frontmatter.title}</h3>

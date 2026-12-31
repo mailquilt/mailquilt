@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /archive/
+Allow: /public-pages
+Allow: /favicon.svg
+Allow: /images/
+Allow: /sign-in
+Allow: /sign-up
+Disallow: /

@@ -1,16 +1,11 @@
-import {
-  GITHUB_REPO_URL,
-  LICENSE_URL,
-  PRICING,
-  SITE_LAST_MODIFIED,
-  SITE_URL,
-} from "./facts.ts";
+import { GITHUB_REPO_URL, LICENSE_URL, PRICING, SITE_URL } from "./facts.ts";
 
 export interface MarketingSchemaInput {
   collectionItems?: readonly {
     readonly name: string;
     readonly url: string;
   }[];
+  dateModified?: string;
   description: string;
   includeSoftwareApplication?: boolean;
   ogImageUrl: string;
@@ -40,6 +35,12 @@ export interface MarketingJsonLdGraph {
 interface JsonLdNode {
   [key: string]: JsonLdValue;
 }
+
+const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/u;
+
+/** Normalize a bare `YYYY-MM-DD` date to a UTC ISO 8601 timestamp for schema.org and Open Graph. */
+export const toIsoUtcTimestamp = (value: string) =>
+  ISO_DATE_ONLY_RE.test(value) ? `${value}T00:00:00Z` : value;
 
 const resolveAbsoluteUrl = (siteBase: string, route: string) => {
   const cleanBase = siteBase.replace(/\/$/u, "");
@@ -161,6 +162,31 @@ const buildSoftwareOffers = (cleanBase: string) => {
   ] satisfies JsonLdNode[];
 };
 
+const buildSoftwareApplicationNode = (
+  cleanBase: string,
+  rootUrl: string,
+  organizationId: string,
+  softwareId: string
+) =>
+  ({
+    "@id": softwareId,
+    "@type": "SoftwareApplication",
+    applicationCategory: "BusinessApplication",
+    codeRepository: GITHUB_REPO_URL,
+    description:
+      "Flat-price email marketing, automations, and transactional email platform that sends through your own Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP provider with unlimited subscribers.",
+    featureList: [...SOFTWARE_FEATURES],
+    isAccessibleForFree: true,
+    license: LICENSE_URL,
+    name: "Mailquilt",
+    offers: buildSoftwareOffers(cleanBase),
+    operatingSystem: "Web, Docker",
+    publisher: { "@id": organizationId },
+    sameAs: [GITHUB_REPO_URL],
+    softwareVersion: "0.11.0",
+    url: rootUrl,
+  }) satisfies JsonLdNode;
+
 /**
  * Build schema.org JSON-LD `@graph` for Mailquilt marketing pages.
  * Uses active schema types only (WebSite, Organization, SoftwareApplication,
@@ -184,7 +210,6 @@ export const buildMarketingJsonLd = (
       input.route === "/blog" || input.route === "/compare"
         ? "CollectionPage"
         : "WebPage",
-    dateModified: SITE_LAST_MODIFIED,
     description: input.description,
     image: input.ogImageUrl,
     inLanguage: "en",
@@ -193,6 +218,10 @@ export const buildMarketingJsonLd = (
     publisher: { "@id": organizationId },
     url: pageUrl,
   };
+
+  if (input.dateModified) {
+    webPageNode.dateModified = toIsoUtcTimestamp(input.dateModified);
+  }
 
   if (input.includeSoftwareApplication) {
     webPageNode.mainEntity = { "@id": softwareId };
@@ -223,24 +252,14 @@ export const buildMarketingJsonLd = (
   ];
 
   if (input.includeSoftwareApplication) {
-    graph.push({
-      "@id": softwareId,
-      "@type": "SoftwareApplication",
-      applicationCategory: "BusinessApplication",
-      codeRepository: GITHUB_REPO_URL,
-      description:
-        "Flat-price email marketing, automations, and transactional email platform that sends through your own Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP provider with unlimited subscribers.",
-      featureList: [...SOFTWARE_FEATURES],
-      isAccessibleForFree: true,
-      license: LICENSE_URL,
-      name: "Mailquilt",
-      offers: buildSoftwareOffers(cleanBase),
-      operatingSystem: "Web, Docker",
-      publisher: { "@id": organizationId },
-      sameAs: [GITHUB_REPO_URL],
-      softwareVersion: "0.11.0",
-      url: rootUrl,
-    });
+    graph.push(
+      buildSoftwareApplicationNode(
+        cleanBase,
+        rootUrl,
+        organizationId,
+        softwareId
+      )
+    );
   }
 
   if (input.route !== "/") {
@@ -274,6 +293,7 @@ export const buildMarketingJsonLd = (
 export interface CompareSchemaInput {
   competitorName: string;
   competitorSourceUrl?: string;
+  dateModified?: string;
   description: string;
   ogImageUrl: string;
   route: string;
@@ -282,7 +302,7 @@ export interface CompareSchemaInput {
 
 /**
  * Build schema.org JSON-LD `@graph` with 3-level breadcrumbs (`Mailquilt -> Compare -> <Tool>`)
- * and compared software entities for public comparison pages.
+ * and compared entities for public comparison pages.
  */
 export const buildCompareJsonLd = (
   input: CompareSchemaInput,
@@ -297,13 +317,33 @@ export const buildCompareJsonLd = (
   const softwareId = `${cleanBase}#software`;
 
   const competitorEntity: JsonLdNode = {
-    "@type": "SoftwareApplication",
-    applicationCategory: "BusinessApplication",
+    "@type": "Thing",
     name: input.competitorName,
   };
 
   if (input.competitorSourceUrl) {
     competitorEntity.sameAs = input.competitorSourceUrl;
+  }
+
+  const webPageNode: JsonLdNode = {
+    "@id": `${pageUrl}#webpage`,
+    "@type": "WebPage",
+    about: [{ "@id": softwareId }, competitorEntity],
+    description: input.description,
+    image: input.ogImageUrl,
+    inLanguage: "en",
+    isPartOf: { "@id": websiteId },
+    name: input.title,
+    primaryImageOfPage: {
+      "@type": "ImageObject",
+      url: input.ogImageUrl,
+    },
+    publisher: { "@id": organizationId },
+    url: pageUrl,
+  };
+
+  if (input.dateModified) {
+    webPageNode.dateModified = toIsoUtcTimestamp(input.dateModified);
   }
 
   const graph: JsonLdNode[] = [
@@ -316,23 +356,13 @@ export const buildCompareJsonLd = (
       url: cleanBase,
     },
     buildOrganizationNode(cleanBase, organizationId),
-    {
-      "@id": `${pageUrl}#webpage`,
-      "@type": "WebPage",
-      about: [{ "@id": softwareId }, competitorEntity],
-      dateModified: SITE_LAST_MODIFIED,
-      description: input.description,
-      image: input.ogImageUrl,
-      inLanguage: "en",
-      isPartOf: { "@id": websiteId },
-      name: input.title,
-      primaryImageOfPage: {
-        "@type": "ImageObject",
-        url: input.ogImageUrl,
-      },
-      publisher: { "@id": organizationId },
-      url: pageUrl,
-    },
+    buildSoftwareApplicationNode(
+      cleanBase,
+      rootUrl,
+      organizationId,
+      softwareId
+    ),
+    webPageNode,
     {
       "@type": "BreadcrumbList",
       itemListElement: [
@@ -403,8 +433,10 @@ export const buildBlogPostingJsonLd = (
       "@id": `${pageUrl}#article`,
       "@type": "BlogPosting",
       author: authorNode,
-      dateModified: input.dateModified ?? input.datePublished,
-      datePublished: input.datePublished,
+      dateModified: toIsoUtcTimestamp(
+        input.dateModified ?? input.datePublished
+      ),
+      datePublished: toIsoUtcTimestamp(input.datePublished),
       description: input.description,
       headline: input.title,
       image: input.ogImageUrl,
