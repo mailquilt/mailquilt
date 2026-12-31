@@ -535,11 +535,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      # Reads bun.lock, so it needs no install. All 52 active reviewed
+      # Reads bun.lock, so it needs no install. All 55 active reviewed
       # test/docs/client-only/unreachable advisories are ignored explicitly until
-      # upstream parents bump majors:
+      # upstream parents bump majors or clear the 7-day minimumReleaseAge window:
       # - tar@7 (@mapbox/node-pre-gyp -> @vercel/nft -> @astrojs/vercel -> blume, apps/docs build-only): 33 advisories
-      # - minimatch@11 (filelist -> jake -> ejs -> epub-gen-memory -> blume, apps/docs build-only): GHSA-p9q2-3w37-w9wr
+      # - glob@14 (@vercel/nft -> @astrojs/vercel -> blume, apps/docs build-only; fixed only in breaking major v15): GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3
+      # - minimatch@11 / @isaacs/nonrecursive-glob-match@1.1.10 (filelist -> jake -> ejs -> epub-gen-memory -> blume, apps/docs build-only): GHSA-p9q2-3w37-w9wr, GHSA-69rp-mmxg-f33g
       # - html-minifier-terser@7 (mjml-browser, apps/dashboard client-only; server re-sanitizes all HTML via @repo/domain/shared/html-scan.ts): 8 advisories
       # - css-what@6/7 (cheerio-select/css-select -> cheerio [dashboard client-only] & epub-gen-memory -> blume / svgo -> astro [apps/docs build-only]):
       #   GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
@@ -583,7 +584,10 @@ jobs:
             --ignore=GHSA-844h-fxvq-x544 \
             --ignore=GHSA-fv35-hr65-fh5c \
             --ignore=GHSA-q375-c72j-q2hj \
+            --ignore=GHSA-ph72-6qx5-m2gq \
+            --ignore=GHSA-w4g8-mp59-hhc3 \
             --ignore=GHSA-p9q2-3w37-w9wr \
+            --ignore=GHSA-69rp-mmxg-f33g \
             --ignore=GHSA-rhj3-8v7v-9x9v \
             --ignore=GHSA-8hjf-fpv2-qp3w \
             --ignore=GHSA-64vc-xmc6-68xc \

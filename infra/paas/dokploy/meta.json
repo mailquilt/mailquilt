@@ -1,5 +1,5 @@
 {
-  "description": "Open-source email platform for newsletters, automations, and transactional email on your own Provider.",
+  "description": "Open-source email platform for campaigns, visual automations, and transactional email. Unlimited subscribers on Docker and PostgreSQL 18, with live DKIM/DMARC gates and your own sending provider.",
   "id": "mailquilt",
   "links": {
     "docs": "https://mailquilt.com/docs/self-hosting/dokploy",
@@ -8,6 +8,14 @@
   },
   "logo": "https://mailquilt.com/mailquilt-mark-dark.svg",
   "name": "Mailquilt",
-  "tags": ["email", "newsletter", "marketing", "transactional", "smtp", "ses"],
-  "version": "0.11.0"
+  "tags": [
+    "email",
+    "newsletter",
+    "marketing",
+    "automation",
+    "transactional",
+    "smtp",
+    "ses"
+  ],
+  "version": "latest"
 }
