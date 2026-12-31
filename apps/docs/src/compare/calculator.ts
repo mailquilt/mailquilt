@@ -1,5 +1,5 @@
 /**
- * Pure, client-safe smooth receipt calculator for the 10 volume/subscriber
+ * Pure, client-safe smooth receipt calculator for the 12 volume/subscriber
  * comparison pages. Kept separate from `data.ts` so prose copy never enters
  * the browser JS bundle.
  */
@@ -16,6 +16,7 @@ interface CompareBracket {
 export interface CompareSliderSpec {
   readonly brackets?: readonly CompareBracket[];
   readonly defaultValue: number;
+  readonly mailcoachMode?: boolean;
   readonly max: number;
   readonly maxLabel: string;
   readonly min: number;
@@ -128,6 +129,71 @@ const COMPARE_SLIDER_SPECS = new Map<string, CompareSliderSpec>([
       step: 25_000,
       toolName: "useSend Cloud",
       useSendMode: true,
+    },
+  ],
+  [
+    "mailcoach",
+    {
+      defaultValue: 100_000,
+      mailcoachMode: true,
+      max: 1_000_000,
+      maxLabel: "1,000,000",
+      min: 5000,
+      minLabel: "5,000",
+      mode: "emails",
+      step: 5000,
+      toolName: "Mailcoach Cloud",
+    },
+  ],
+  [
+    "keila",
+    {
+      brackets: [
+        {
+          altWins: true,
+          lineLabel: "Keila S",
+          max: 5000,
+          planLabel: "Keila S",
+          priceDisplay: "€16",
+          sub: "5,000 emails/mo incl. sending",
+        },
+        {
+          lineLabel: "Keila M",
+          max: 15_000,
+          planLabel: "Keila M",
+          priceDisplay: "€32",
+          sub: "15,000 emails/mo incl. sending",
+        },
+        {
+          lineLabel: "Keila L",
+          max: 50_000,
+          planLabel: "Keila L",
+          priceDisplay: "€64",
+          sub: "50,000 emails/mo incl. sending",
+        },
+        {
+          lineLabel: "Keila XL",
+          max: 100_000,
+          planLabel: "Keila XL",
+          priceDisplay: "€128",
+          sub: "100,000 emails/mo incl. sending",
+        },
+        {
+          lineLabel: "Keila XXL",
+          max: 250_000,
+          planLabel: "Keila XXL",
+          priceDisplay: "€256",
+          sub: "250,000 emails/mo incl. sending",
+        },
+      ],
+      defaultValue: 100_000,
+      max: 250_000,
+      maxLabel: "250,000",
+      min: 5000,
+      minLabel: "5,000",
+      mode: "emails",
+      step: 5000,
+      toolName: "Keila Cloud",
     },
   ],
   [
@@ -571,6 +637,38 @@ const evaluateOther = (
       note,
       priceDisplay,
       sub: `${formattedVal} × €0.001, €0 base`,
+    };
+  }
+
+  if (spec.mailcoachMode) {
+    const extraEmails = Math.max(0, monthlyEmails - 2000);
+    const managedCost = 9.99 + extraEmails * 0.002;
+
+    const ownProviderTotal =
+      9.99 + extraEmails * 0.001 + (monthlyEmails / 1000) * 0.1;
+
+    const priceDisplay =
+      monthlyEmails <= 5000
+        ? `$${managedCost.toFixed(2)}`
+        : `≈ $${Math.round(managedCost).toLocaleString("en-US")}`;
+
+    const ownProviderDisplay =
+      monthlyEmails <= 5000
+        ? `$${ownProviderTotal.toFixed(2)}`
+        : `≈ $${Math.round(ownProviderTotal).toLocaleString("en-US")}`;
+
+    const altWins = monthlyEmails <= 5000;
+
+    const note = altWins
+      ? `At ${formattedVal} emails a month on Cloud, Mailcoach (${priceDisplay} with managed sending, or ${ownProviderDisplay} with your own SES) beats Mailquilt plus SES (${mqTotal}).`
+      : `At ${formattedVal} emails a month, Mailquilt plus Amazon SES is ${mqTotal} compared with ${priceDisplay} on Mailcoach Cloud sending (or ${ownProviderDisplay} with your own provider plus SES).`;
+
+    return {
+      altWins,
+      lineLabel: "Email volume",
+      note,
+      priceDisplay,
+      sub: `${ownProviderDisplay} with your own provider + SES`,
     };
   }
 

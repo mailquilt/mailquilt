@@ -535,7 +535,7 @@ describe("marketing JSON-LD schema graph", () => {
         { name: "Mailquilt vs Mailchimp", url: "/compare/mailchimp" },
         { name: "Mailquilt vs Plunk", url: "/compare/plunk" },
       ],
-      description: "Compare Mailquilt against 14 email tools.",
+      description: "Compare Mailquilt against 16 email tools.",
       ogImageUrl: "https://mailquilt.com/og/compare.png",
       route: "/compare",
       title: "Compare Mailquilt",
