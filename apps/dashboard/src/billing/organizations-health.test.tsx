@@ -345,20 +345,38 @@ describe(OrganizationsHealthTab, () => {
       name: "Organizations health",
     });
 
+    const columnHeaders = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+
     expect({
+      columnHeaders,
+      dnsPassing: Boolean(within(table).getByText("DNS passing")),
       harborlight: Boolean(within(table).getByText("Harborlight Roasters")),
       hardQuota: Boolean(within(table).getByText("Hard quota reached")),
       highComplaints: Boolean(within(table).getByText("High complaints")),
       meridian: Boolean(within(table).getByText("Meridian Lighting")),
       noRawSlug: screen.queryByText("complaint-rate") === null,
+      noRedundantSubtitle:
+        screen.queryByText(/Visible only to the billing account owner/iu) ===
+        null,
       outlookChip: Boolean(within(table).getByText("Outlook 6.4% bounce")),
       sesDisabled: Boolean(within(table).getByText("SES: Disabled")),
     }).toStrictEqual({
+      columnHeaders: [
+        "Organization",
+        "Deliverability (30d)",
+        "Health & DNS",
+        "Monthly quota",
+        "Actions",
+      ],
+      dnsPassing: true,
       harborlight: true,
       hardQuota: true,
       highComplaints: true,
       meridian: true,
       noRawSlug: true,
+      noRedundantSubtitle: true,
       outlookChip: true,
       sesDisabled: true,
     });
@@ -426,6 +444,30 @@ describe(OrganizationsHealthTab, () => {
 
     const dialog = await screen.findByRole("dialog");
 
+    expect({
+      contextStrip: Boolean(
+        within(dialog).getByText(
+          "45,000 sent this month (386,580 of 500,000 left in Agency pool)"
+        )
+      ),
+      hardHelper: Boolean(
+        within(dialog).getByText(
+          "Stops campaign and transactional sends for this organization once reached. Leave blank to draw from the shared pool."
+        )
+      ),
+      noClearButton:
+        within(dialog).queryByRole("button", { name: "Clear fields" }) === null,
+      noClearHelperBox:
+        within(dialog).queryByText(
+          /Clear both fields and click Save quota/iu
+        ) === null,
+    }).toStrictEqual({
+      contextStrip: true,
+      hardHelper: true,
+      noClearButton: true,
+      noClearHelperBox: true,
+    });
+
     const softInput = within(dialog).getByLabelText(
       /Monthly soft alert threshold/iu
     );
@@ -457,6 +499,104 @@ describe(OrganizationsHealthTab, () => {
       expect(savedPayload).toStrictEqual({
         monthlyHardSendQuota: 60_000,
         monthlySoftSendQuota: 50_000,
+      });
+    });
+  });
+
+  it("renders empty-state DNS and provider labels and saves blank fields as null quotas", async () => {
+    let savedPayload: {
+      readonly monthlyHardSendQuota: number | null;
+      readonly monthlySoftSendQuota: number | null;
+    } | null = null;
+
+    server.use(
+      http.get(HEALTH_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_HEALTH_JSON,
+          organizations: [
+            {
+              ...SAMPLE_HEALTH_JSON.organizations[0],
+              bounced30d: 0,
+              complained30d: 0,
+              dns: {
+                dmarcFailingDomains: 0,
+                failingDomains: 0,
+                primaryIssueDomain: null,
+                primaryIssueKind: null,
+                status: "unconfigured",
+                totalDomains: 0,
+                warningDomains: 0,
+              },
+              hardBounced30d: 0,
+              ispAnomalies: [],
+              monthlyHardSendQuota: 45_000,
+              monthlySentCount: 0,
+              monthlySoftSendQuota: 36_000,
+              pausedCampaigns: [],
+              provider: {
+                primaryProvider: null,
+                sesEnforcementStatus: null,
+                sesTenantStatus: null,
+              },
+              sent30d: 0,
+            },
+          ],
+        })
+      ),
+      http.put(
+        `${BILLING_URL}/organizations/${BOLT.id}/quota`,
+        async ({ request }) => {
+          // SAFETY: MSW handler decodes the JSON request sent by our own typed SetOrganizationSendQuota mutation.
+          const body = (await request.json()) as {
+            readonly monthlyHardSendQuota: number | null;
+            readonly monthlySoftSendQuota: number | null;
+          };
+
+          savedPayload = body;
+
+          return HttpResponse.json({
+            monthlyHardSendQuota: body.monthlyHardSendQuota,
+            monthlySoftSendQuota: body.monthlySoftSendQuota,
+            organizationId: BOLT.id,
+            orgSoftQuotaAlertSentAt: null,
+          });
+        }
+      )
+    );
+
+    renderHealthTab();
+
+    const table = await screen.findByRole("table", {
+      name: "Organizations health",
+    });
+
+    expect({
+      noDomains: Boolean(within(table).getByText("No domains yet")),
+      noProvider: Boolean(within(table).getByText("No provider connected")),
+      noSends: Boolean(within(table).getByText("No sends yet")),
+    }).toStrictEqual({
+      noDomains: true,
+      noProvider: true,
+      noSends: true,
+    });
+
+    fireEvent.click(within(table).getByRole("button", { name: "Set quota" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(
+      within(dialog).getByLabelText(/Monthly soft alert threshold/iu),
+      { target: { value: "" } }
+    );
+    fireEvent.change(within(dialog).getByLabelText(/Monthly hard send cap/iu), {
+      target: { value: "" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save quota" }));
+
+    await vi.waitFor(() => {
+      expect(savedPayload).toStrictEqual({
+        monthlyHardSendQuota: null,
+        monthlySoftSendQuota: null,
       });
     });
   });

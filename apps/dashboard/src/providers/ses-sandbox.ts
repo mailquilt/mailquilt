@@ -80,10 +80,20 @@ export const sesHealthSummary = (connection: SesConnection) => {
         ? "Sending was paused via customer-managed tenant status"
         : "AWS SES disabled sending for this tenant";
 
-    const causeSentence =
-      tenantStatusCause !== null && tenantStatusCause.trim() !== ""
-        ? ` Reason: ${tenantStatusCause.trim()}.`
-        : "";
+    let causeText = tenantStatusCause?.trim() ?? "";
+
+    while (causeText.endsWith(".")) {
+      causeText = causeText.slice(0, -1).trimEnd();
+    }
+
+    let causeSentence = "";
+
+    if (causeText !== "") {
+      const endsWithPunctuation =
+        causeText.endsWith("!") || causeText.endsWith("?");
+
+      causeSentence = ` Reason: ${endsWithPunctuation ? causeText : `${causeText}.`}`;
+    }
 
     return {
       description: `${originPhrase} (${tenantLabel}) in ${region}.${causeSentence} Active campaigns using this connection are paused automatically until the tenant is reinstated in AWS SES.`,

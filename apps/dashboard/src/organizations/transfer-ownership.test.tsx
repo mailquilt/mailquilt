@@ -325,6 +325,37 @@ describe("Transfer ownership in Organization Settings", () => {
 });
 
 describe("Accept organization transfer page", () => {
+  it("shows Transfer link not found with signed-in email when a signed-in user visits without a token", async () => {
+    clearPendingTransferToken();
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { createdAt: "2026-12-30T10:00:00.000Z" },
+          user: {
+            email: "clara@northboundroasters.com",
+            id: "usr_clara",
+            instanceAdmin: false,
+            name: "Clara Chen",
+          },
+        })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderAcceptTransfer(undefined);
+
+    await screen.findByRole("heading", { name: "Transfer link not found" });
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "Signed in as clara@northboundroasters.com"
+      )
+    ).toBeDefined();
+    expect(screen.getByRole("link", { name: "Go to Mailquilt" })).toBeDefined();
+  });
+
   it("redirects signed-out visitors to sign-in while preserving the token in sessionStorage", async () => {
     clearPendingTransferToken();
 

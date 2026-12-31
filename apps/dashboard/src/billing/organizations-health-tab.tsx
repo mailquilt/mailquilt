@@ -60,6 +60,13 @@ const METER_CAPTION_CLASS = {
   warn: "font-medium text-(--mq-warning-text)",
 } as const;
 
+const DNS_TEXT_CLASS = {
+  failing: "font-medium text-kumo-danger",
+  passing: "font-medium text-kumo-strong",
+  unconfigured: "font-medium text-kumo-strong",
+  warning: "font-medium text-(--mq-warning-text)",
+} as const;
+
 const SORT_LABELS: Record<HealthSort, string> = {
   attention: "Sort: Attention first",
   bounce: "Sort: Bounce rate",
@@ -120,77 +127,100 @@ const DeliverabilityCellContent = ({
   );
 };
 
-const DnsProviderCellContent = ({
+const orderHealthDnsItems = ({
+  dnsNode,
+  dnsUrgent,
+  pausedNode,
+  providerChip,
+  providerDanger,
+  providerNode,
+}: {
+  readonly dnsNode: React.ReactNode;
+  readonly dnsUrgent: boolean;
+  readonly pausedNode: React.ReactNode | null;
+  readonly providerChip: boolean;
+  readonly providerDanger: boolean;
+  readonly providerNode: React.ReactNode;
+}) => {
+  if (dnsUrgent) {
+    return pausedNode === null
+      ? [dnsNode, providerNode]
+      : [dnsNode, pausedNode, providerNode];
+  }
+
+  if (providerDanger) {
+    return pausedNode === null
+      ? [providerNode, dnsNode]
+      : [providerNode, pausedNode, dnsNode];
+  }
+
+  if (pausedNode !== null) {
+    return providerChip
+      ? [pausedNode, providerNode, dnsNode]
+      : [pausedNode, dnsNode, providerNode];
+  }
+
+  return providerChip ? [providerNode, dnsNode] : [dnsNode, providerNode];
+};
+
+const HealthDnsCellContent = ({
   row,
 }: {
   readonly row: OrganizationHealthRow;
 }) => {
   const dnsCell = formatDnsStatusCell(row.dns);
   const providerCell = formatProviderStatusCell(row.provider);
+  const pausedCount = row.pausedCampaigns.length;
 
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap">
-        <QuiltStatusBlock tone={dnsCell.tone} />
-        <span
-          className={
-            dnsCell.urgent
-              ? "font-medium text-kumo-danger"
-              : "font-medium text-kumo-strong"
-          }
-        >
-          {dnsCell.label}
-        </span>
-      </div>
-      {providerCell.chip ? (
-        <div className="mt-0.5">
-          <SquareChip tone={providerCell.tone}>{providerCell.label}</SquareChip>
-        </div>
-      ) : (
-        <span className="text-xs text-kumo-subtle">{providerCell.label}</span>
-      )}
+  const firstReason =
+    pausedCount > 0
+      ? formatPausedCampaignReason(row.pausedCampaigns[0]?.pauseReason ?? null)
+      : null;
+
+  const dnsNode = (
+    <div className="flex items-start gap-1.5 text-sm" key="dns">
+      <QuiltStatusBlock className="mt-1" tone={dnsCell.tone} />
+      <span className={DNS_TEXT_CLASS[row.dns.status]}>{dnsCell.label}</span>
     </div>
   );
-};
 
-const PausedCampaignsCellContent = ({
-  inline = false,
-  row,
-}: {
-  readonly inline?: boolean;
-  readonly row: OrganizationHealthRow;
-}) => {
-  if (row.pausedCampaigns.length === 0) {
-    return <span className="text-sm text-kumo-subtle">None</span>;
-  }
-
-  const firstReason = formatPausedCampaignReason(
-    row.pausedCampaigns[0]?.pauseReason ?? null
-  );
-
-  const countLabel = `${formatCount(row.pausedCampaigns.length)} paused`;
-
-  if (inline) {
-    return (
-      <div className="flex flex-wrap items-center justify-end gap-2 text-sm">
-        <span className="inline-flex items-center gap-1.5 font-medium text-kumo-strong tabular-nums">
-          <QuiltStatusBlock tone="warn" />
-          <span>{countLabel}</span>
-        </span>
-        <span className="text-xs text-kumo-subtle">{firstReason}</span>
+  const pausedNode =
+    pausedCount === 0 ? null : (
+      <div className="flex items-start gap-1.5 text-sm" key="paused">
+        <QuiltStatusBlock className="mt-1" tone="warn" />
+        <div className="min-w-0">
+          <span className="font-medium text-(--mq-warning-text) tabular-nums">
+            {formatCount(pausedCount)} paused
+          </span>
+          {firstReason === null ? null : (
+            <span className="block text-xs text-kumo-subtle">
+              {firstReason}
+            </span>
+          )}
+        </div>
       </div>
     );
-  }
 
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap text-kumo-strong tabular-nums">
-        <QuiltStatusBlock tone="warn" />
-        <span>{countLabel}</span>
-      </span>
-      <span className="text-xs text-kumo-subtle">{firstReason}</span>
+  const providerNode = providerCell.chip ? (
+    <div key="provider">
+      <SquareChip tone={providerCell.tone}>{providerCell.label}</SquareChip>
     </div>
+  ) : (
+    <span className="text-xs text-kumo-subtle" key="provider">
+      {providerCell.label}
+    </span>
   );
+
+  const orderedItems = orderHealthDnsItems({
+    dnsNode,
+    dnsUrgent: dnsCell.urgent,
+    pausedNode,
+    providerChip: providerCell.chip,
+    providerDanger: providerCell.chip && providerCell.tone === "danger",
+    providerNode,
+  });
+
+  return <div className="flex flex-col gap-1">{orderedItems}</div>;
 };
 
 const QuotaMeterContent = ({
@@ -217,7 +247,7 @@ const QuotaMeterContent = ({
       </div>
       <div
         aria-hidden="true"
-        className="h-1.5 w-full overflow-hidden rounded-xs bg-kumo-fill"
+        className="h-1 w-full overflow-hidden rounded-xs bg-kumo-fill"
       >
         <div
           className={`h-full w-(--mq-share) rounded-xs ${METER_FILL_CLASS[meter.tone]}`}
@@ -265,9 +295,9 @@ const OrganizationIdentityCell = ({
           </span>
         )}
         <div
-          className={`mt-0.5 flex items-center gap-1.5 text-xs ${SEVERITY_TEXT_CLASS[badge.severity]}`}
+          className={`mt-0.5 flex items-start gap-1.5 text-xs ${SEVERITY_TEXT_CLASS[badge.severity]}`}
         >
-          <QuiltStatusBlock tone={badge.tone} />
+          <QuiltStatusBlock className="mt-0.5" tone={badge.tone} />
           <span>{badge.label}</span>
         </div>
         {badge.detail === null ? null : (
@@ -406,11 +436,6 @@ export const OrganizationsHealthTab = ({
 
   return (
     <div className="mt-6 flex flex-col gap-6">
-      <p className="text-sm text-pretty text-kumo-subtle">
-        Visible only to the billing account owner. Hard caps stop sends for one
-        organization without affecting sibling organizations.
-      </p>
-
       <dl
         aria-label="Billing account health summary"
         className="grid grid-cols-2 border-y border-kumo-hairline sm:grid-cols-4 sm:divide-x sm:divide-kumo-hairline"
@@ -661,10 +686,7 @@ export const OrganizationsHealthTab = ({
                         Deliverability (30d)
                       </Table.Head>
                       <Table.Head className="px-4 py-2.5 text-left">
-                        DNS &amp; provider
-                      </Table.Head>
-                      <Table.Head className="px-4 py-2.5 text-left">
-                        Campaigns
+                        Health &amp; DNS
                       </Table.Head>
                       <Table.Head className="min-w-44 px-4 py-2.5 text-left">
                         Monthly quota
@@ -688,10 +710,7 @@ export const OrganizationsHealthTab = ({
                           <DeliverabilityCellContent row={row} />
                         </Table.Cell>
                         <Table.Cell className="px-4 py-3.5 align-top">
-                          <DnsProviderCellContent row={row} />
-                        </Table.Cell>
-                        <Table.Cell className="px-4 py-3.5 align-top">
-                          <PausedCampaignsCellContent row={row} />
+                          <HealthDnsCellContent row={row} />
                         </Table.Cell>
                         <Table.Cell className="px-4 py-3.5 align-top">
                           <QuotaMeterContent
@@ -741,17 +760,10 @@ export const OrganizationsHealthTab = ({
                       </div>
                       <div className="flex min-w-0 flex-col gap-1">
                         <span className="text-xs text-kumo-subtle">
-                          DNS &amp; provider
+                          Health &amp; DNS
                         </span>
-                        <DnsProviderCellContent row={row} />
+                        <HealthDnsCellContent row={row} />
                       </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-kumo-subtle">
-                        Paused campaigns
-                      </span>
-                      <PausedCampaignsCellContent inline row={row} />
                     </div>
 
                     <div className="flex flex-col gap-1">
