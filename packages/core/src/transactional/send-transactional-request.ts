@@ -26,7 +26,10 @@ import {
 } from "@repo/domain";
 import { DateTime, Effect, Option, Result } from "effect";
 
-import { requireSoftBufferVolumeAvailable } from "../billing/billing.ts";
+import {
+  requireSoftBufferVolumeAvailable,
+  requireSoftBufferVolumeAvailableFor,
+} from "../billing/billing.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import { requireOrganizationNotSuspended } from "../organizations/organizations.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -280,8 +283,14 @@ export const sendTransactionalMessageRequest = (
       yield* validateScheduleTimestamp(input.sendAt, now);
     }
 
+    const { allRecipients } = normalizeTransactionalRecipients(
+      input.to,
+      input.cc,
+      input.bcc
+    );
+
     if (input.sandbox !== true) {
-      yield* requireSoftBufferVolumeAvailable;
+      yield* requireSoftBufferVolumeAvailableFor(allRecipients.length);
     }
 
     const connections = yield* ProviderConnections;
@@ -303,12 +312,6 @@ export const sendTransactionalMessageRequest = (
       input.templateId === undefined
         ? Effect.succeed(null)
         : templates.getForTransactionalSend(input.templateId);
-
-    const { allRecipients } = normalizeTransactionalRecipients(
-      input.to,
-      input.cc,
-      input.bcc
-    );
 
     const { connectionResult, suppression, templateResult } = yield* Effect.all(
       {
@@ -561,8 +564,20 @@ export const sendTransactionalBatchRequest = (
       }
     }
 
-    if (pendingItems.some(({ item }) => item.sandbox !== true)) {
-      yield* requireSoftBufferVolumeAvailable;
+    let intendedNonSandboxRecipients = 0;
+
+    for (const { item } of pendingItems) {
+      if (item.sandbox !== true) {
+        intendedNonSandboxRecipients += normalizeTransactionalRecipients(
+          item.to,
+          item.cc,
+          item.bcc
+        ).allRecipients.length;
+      }
+    }
+
+    if (intendedNonSandboxRecipients > 0) {
+      yield* requireSoftBufferVolumeAvailableFor(intendedNonSandboxRecipients);
     }
 
     const { connectionById, defaultConnection, templateById } =

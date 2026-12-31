@@ -1,6 +1,17 @@
 import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it } from "@effect/vitest";
-import { OrganizationIdSchema } from "@repo/domain";
+import {
+  asMemberOf,
+  asSignedIn,
+  Organizations,
+  RateLimiterMemoryLive,
+  Sessions,
+} from "@repo/core";
+import {
+  BillingAccountIdSchema,
+  OrganizationIdSchema,
+  UserIdSchema,
+} from "@repo/domain";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import {
   Clock,
@@ -10,16 +21,19 @@ import {
   Effect,
   Exit,
   Fiber,
+  Layer,
   Logger,
   Option,
   Scope,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, Statement } from "effect/sql";
 import type { SqlConnection, SqlError } from "effect/sql";
 import { TestClock } from "effect/testing";
 
+import { makeBillingAccountMethods } from "./account-methods.ts";
 import { AGENCY_COMBINED_ALERT_ORG_ID } from "./shared.ts";
 import type { BillingSharedQueries, RawBillingAccountRow } from "./shared.ts";
 import { makeBillingUsageAlerts } from "./usage-alerts.ts";
@@ -28,10 +42,28 @@ import { logDroppedRequeue, makeBillingUsageFlusher } from "./usage-flusher.ts";
 import type { CachedBillingGuard } from "./usage-flusher.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn05a");
-const ACCOUNT_ID = "bac_01h455vb4pex5vsknk084sn05a";
+
+const ACCOUNT_ID = BillingAccountIdSchema.make(
+  "bac_01h455vb4pex5vsknk084sn05a"
+);
+
+const OWNER_USER_ID = UserIdSchema.make("usr_owner_1");
 const PERIOD_START = new Date("2026-04-01T00:00:00.000Z");
 const PERIOD_END = new Date("2026-05-01T00:00:00.000Z");
 const NOW = DateTime.makeUnsafe("2026-04-10T12:00:00.000Z");
+
+const toRowValues = (rows: readonly unknown[]) =>
+  rows.map((row) => (Array.isArray(row) ? row : [row]));
+
+const makeOrgPeriodRow = (
+  sentCount: number,
+  orgSoftQuotaAlertSentAt: Date | null = null
+) => ({
+  alert100SentAt: null,
+  alert80SentAt: null,
+  orgSoftQuotaAlertSentAt,
+  sentCount,
+});
 
 const makeAccountRow = (overrides?: Partial<RawBillingAccountRow>) =>
   ({
@@ -62,39 +94,52 @@ const makeAccountRow = (overrides?: Partial<RawBillingAccountRow>) =>
     ...overrides,
   }) satisfies RawBillingAccountRow;
 
+const makeDirectRow = (sentCount: number) => ({
+  alert80SentAt: null,
+  alert100SentAt: null,
+  orgSoftQuotaAlertSentAt: null,
+  otherSentCount: 0,
+  sentCount,
+});
+
+const makeBatchItem = (delta: number) => ({
+  billing_account_id: ACCOUNT_ID,
+  delta,
+  organization_id: ORG_ID,
+  period_end: PERIOD_END.toISOString(),
+  period_start: PERIOD_START.toISOString(),
+});
+
 const makeAccountSelectArrayRow = (
-  account: RawBillingAccountRow,
-  quotas?: {
-    readonly hard?: number | null;
-    readonly soft?: number | null;
-  }
+  a: RawBillingAccountRow,
+  q?: { readonly hard?: number | null; readonly soft?: number | null }
 ) => [
-  account.id,
-  account.ownerUserId,
-  account.provider,
-  account.providerCustomerId,
-  account.providerSubscriptionId,
-  account.plan,
-  account.billingInterval,
-  account.status,
-  account.extraBurstBlocks,
-  account.extraOrganizations,
-  account.extraVolumeBlocks,
-  account.betaMonthlyLimit,
-  account.trialEndsAt,
-  account.trialExtendedAt,
-  account.firstSendAt,
-  account.graceEndsAt,
-  account.readOnlySince,
-  account.deleteAfter,
-  account.readOnlyLastReminderDay,
-  account.highVolumeVerificationRequestedAt,
-  account.highVolumeVerifiedAt,
-  account.lastWebhookOccurredAt,
-  account.createdAt,
-  account.updatedAt,
-  quotas?.hard ?? null,
-  quotas?.soft ?? null,
+  a.id,
+  a.ownerUserId,
+  a.provider,
+  a.providerCustomerId,
+  a.providerSubscriptionId,
+  a.plan,
+  a.billingInterval,
+  a.status,
+  a.extraBurstBlocks,
+  a.extraOrganizations,
+  a.extraVolumeBlocks,
+  a.betaMonthlyLimit,
+  a.trialEndsAt,
+  a.trialExtendedAt,
+  a.firstSendAt,
+  a.graceEndsAt,
+  a.readOnlySince,
+  a.deleteAfter,
+  a.readOnlyLastReminderDay,
+  a.highVolumeVerificationRequestedAt,
+  a.highVolumeVerifiedAt,
+  a.lastWebhookOccurredAt,
+  a.createdAt,
+  a.updatedAt,
+  q?.hard ?? null,
+  q?.soft ?? null,
   "Acme Org",
 ];
 
@@ -105,10 +150,7 @@ const captureLogs = () => {
     logs.push(Logger.formatJson.log(options));
   });
 
-  return {
-    layer: Logger.layer([logger]),
-    logs,
-  };
+  return { layer: Logger.layer([logger]), logs };
 };
 
 const makeFakeDb = (
@@ -123,23 +165,13 @@ const makeFakeDb = (
   }
 ) => {
   const connection: SqlConnection.Connection = {
-    execute: (query, params) => handler(query, params),
-    executeRaw: (query, params) =>
-      handler(query, params).pipe(Effect.map((rows) => ({ rows }))),
+    execute: handler,
+    executeRaw: (q, p) => handler(q, p).pipe(Effect.map((rows) => ({ rows }))),
     executeStream: () => Stream.empty,
-    executeUnprepared: (query, params) => handler(query, params),
-    executeValues: (query, params) =>
-      handler(query, params).pipe(
-        Effect.map((rows) =>
-          rows.map((row) => (Array.isArray(row) ? row : [row]))
-        )
-      ),
-    executeValuesUnprepared: (query, params) =>
-      handler(query, params).pipe(
-        Effect.map((rows) =>
-          rows.map((row) => (Array.isArray(row) ? row : [row]))
-        )
-      ),
+    executeUnprepared: handler,
+    executeValues: (q, p) => handler(q, p).pipe(Effect.map(toRowValues)),
+    executeValuesUnprepared: (q, p) =>
+      handler(q, p).pipe(Effect.map(toRowValues)),
   };
 
   const compiler = Statement.makeCompiler({
@@ -158,13 +190,15 @@ const makeFakeDb = (
       spanAttributes: [],
     }).pipe(Effect.provide(Reactivity.layer));
 
+    const unused = Effect.die(new Error("unused"));
+
     const pgClient: PgClient.PgClient & SqlClient.SqlClient = Object.assign(
       baseClient,
       {
         config: {},
         json: () => baseClient.literal("null"),
-        listen: () => Effect.die(new Error("unused")),
-        notify: () => Effect.die(new Error("unused")),
+        listen: () => unused,
+        notify: () => unused,
         poolStats: Effect.succeed({
           acquiring: 0,
           idle: 0,
@@ -173,7 +207,7 @@ const makeFakeDb = (
           pending: 0,
           used: 1,
         }),
-        queryTextValues: () => Effect.die(new Error("unused")),
+        queryTextValues: () => unused,
         [PgClient.TypeId]: PgClient.TypeId,
         withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           options?.onTransaction === undefined
@@ -215,16 +249,85 @@ const makeUnusedAlerts = (overrides?: Partial<BillingUsageAlerts>) =>
 const makeTestFlusher = (
   db: Effect.Success<ReturnType<typeof makeFakeDb>>,
   shared?: Partial<BillingSharedQueries>,
-  usageAlerts?: Partial<BillingUsageAlerts>
+  usageAlerts?: Partial<BillingUsageAlerts>,
+  options?: {
+    readonly flushInterval?: Duration.Duration;
+    readonly guardCacheTtlMs?: number;
+    readonly onInvalidateAccount?: (billingAccountId: string) => void;
+  }
 ) =>
   makeBillingUsageFlusher({
     coalesceUsage: true,
     db,
-    flushInterval: Duration.minutes(10),
-    guardCacheTtlMs: 60_000,
+    flushInterval: options?.flushInterval ?? Duration.minutes(10),
+    guardCacheTtlMs: options?.guardCacheTtlMs ?? 60_000,
+    onInvalidateAccount: options?.onInvalidateAccount,
     shared: makeUnusedShared(shared),
     usageAlerts: makeUnusedAlerts(usageAlerts),
   });
+
+const assertCachedUnder75 = (
+  flusher: Effect.Success<ReturnType<typeof makeBillingUsageFlusher>>,
+  delta: number,
+  expected: boolean,
+  nowMs = Date.now()
+) => {
+  const cached = flusher.getCachedGuard(ORG_ID, nowMs);
+  assert.isDefined(cached);
+
+  if (cached !== undefined) {
+    assert.strictEqual(
+      flusher.isCachedEntryUnder75(
+        cached,
+        ORG_ID,
+        DateTime.toDateUtc(NOW),
+        delta
+      ),
+      expected
+    );
+  }
+
+  return cached;
+};
+
+const assertFailIncludes = (
+  exit: Exit.Exit<unknown, unknown>,
+  substring: string
+) => {
+  assert.isTrue(Exit.isFailure(exit));
+
+  if (Exit.isFailure(exit)) {
+    assert.include(String(exit.cause), substring);
+  }
+};
+
+const OWNER_AUTH = Layer.mergeAll(
+  RateLimiterMemoryLive,
+  Layer.mock(Organizations, {}),
+  Layer.mock(Sessions, {
+    currentUser: Effect.succeed(
+      Option.some({
+        email: "owner@example.com",
+        id: OWNER_USER_ID,
+        ipAddress: Option.none(),
+        organizationAccess: {
+          billingReadOnly: false,
+          organizationId: ORG_ID,
+          role: "owner" as const,
+          suspended: false,
+        },
+        signedInAt: NOW,
+      })
+    ),
+  })
+);
+
+const runInOrg = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    asMemberOf(ORG_ID, "owner"),
+    asSignedIn(),
+    Effect.provide(OWNER_AUTH)
+  );
 
 const seedUnder75Guard = (
   flusher: Effect.Success<ReturnType<typeof makeBillingUsageFlusher>>,
@@ -287,38 +390,20 @@ describe("billing usage flusher & alerts unit guards", () => {
               return Effect.die(new Error("transient upsert error"));
             }
 
-            return Effect.succeed([
-              {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                orgSoftQuotaAlertSentAt: null,
-                otherSentCount: 0,
-                sentCount: 800,
-              },
-            ]);
+            return Effect.succeed([makeDirectRow(800)]);
           }
 
           return Effect.succeed([makeAccountSelectArrayRow(account)]);
         });
 
-        const scope = yield* Scope.make();
-
-        const flusher = yield* makeBillingUsageFlusher({
-          coalesceUsage: true,
-          db,
-          flushInterval: Duration.minutes(10),
-          guardCacheTtlMs: 60_000,
-          shared: makeUnusedShared(),
-          usageAlerts: makeUnusedAlerts({
-            claimAccountScopeAlert: () =>
-              failNextAlert
-                ? Effect.die(new Error("alert claim tx failed"))
-                : Effect.succeed(Option.none()),
-          }),
-        }).pipe(Scope.provide(scope));
+        const flusher = yield* makeTestFlusher(db, undefined, {
+          claimAccountScopeAlert: () =>
+            failNextAlert
+              ? Effect.die(new Error("alert claim tx failed"))
+              : Effect.succeed(Option.none()),
+        });
 
         seedUnder75Guard(flusher, account, 600);
-
         yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 100, NOW);
         assert.strictEqual(upsertCalls, 0);
 
@@ -328,29 +413,9 @@ describe("billing usage flusher & alerts unit guards", () => {
           .recordAcceptedSendsForOrg(ORG_ID, 100, NOW)
           .pipe(Effect.exit);
 
-        assert.isTrue(Exit.isFailure(failedUpsertExit));
+        assertFailIncludes(failedUpsertExit, "transient upsert error");
         assert.strictEqual(upsertCalls, 1);
-
-        if (Exit.isFailure(failedUpsertExit)) {
-          assert.include(
-            String(failedUpsertExit.cause),
-            "transient upsert error"
-          );
-        }
-
-        const cachedAfterFail = flusher.getCachedGuard(ORG_ID, Date.now());
-        assert.isDefined(cachedAfterFail);
-
-        if (cachedAfterFail !== undefined) {
-          assert.isFalse(
-            flusher.isCachedEntryUnder75(
-              cachedAfterFail,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              50
-            )
-          );
-        }
+        assertCachedUnder75(flusher, 50, false);
 
         failNextUpsert = false;
         failNextAlert = true;
@@ -360,21 +425,12 @@ describe("billing usage flusher & alerts unit guards", () => {
           .recordAcceptedSendsForOrg(ORG_ID, 100, NOW)
           .pipe(Effect.exit);
 
-        assert.isTrue(Exit.isFailure(failedAlertExit));
+        assertFailIncludes(failedAlertExit, "alert claim tx failed");
         assert.strictEqual(upsertCalls, 2);
-
-        if (Exit.isFailure(failedAlertExit)) {
-          assert.include(
-            String(failedAlertExit.cause),
-            "alert claim tx failed"
-          );
-        }
 
         yield* flusher.flushPendingUsage;
         assert.strictEqual(flushCalls, 0);
-
-        yield* Scope.close(scope, Exit.void);
-      })
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
@@ -391,37 +447,22 @@ describe("billing usage flusher & alerts unit guards", () => {
               yield* Deferred.succeed(upsertEntered, undefined);
               yield* Deferred.await(releaseUpsert);
 
-              return [
-                {
-                  alert80SentAt: null,
-                  alert100SentAt: null,
-                  otherSentCount: 0,
-                  sentCount: 800,
-                },
-              ];
+              return [makeDirectRow(800)];
             });
           }
 
           return Effect.succeed([makeAccountSelectArrayRow(account)]);
         });
 
-        const scope = yield* Scope.make();
         let enteredAlert = false;
 
-        const flusher = yield* makeBillingUsageFlusher({
-          coalesceUsage: true,
-          db,
-          flushInterval: Duration.minutes(10),
-          guardCacheTtlMs: 60_000,
-          shared: makeUnusedShared(),
-          usageAlerts: makeUnusedAlerts({
-            claimAccountScopeAlert: () => {
-              enteredAlert = true;
+        const flusher = yield* makeTestFlusher(db, undefined, {
+          claimAccountScopeAlert: () => {
+            enteredAlert = true;
 
-              return Effect.succeed(Option.none());
-            },
-          }),
-        }).pipe(Scope.provide(scope));
+            return Effect.succeed(Option.none());
+          },
+        });
 
         seedUnder75Guard(flusher, account, 500);
         yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 200, NOW);
@@ -431,20 +472,7 @@ describe("billing usage flusher & alerts unit guards", () => {
         );
 
         yield* Deferred.await(upsertEntered);
-
-        const cachedDuringUpsert = flusher.getCachedGuard(ORG_ID, Date.now());
-        assert.isDefined(cachedDuringUpsert);
-
-        if (cachedDuringUpsert !== undefined) {
-          assert.isFalse(
-            flusher.isCachedEntryUnder75(
-              cachedDuringUpsert,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              50
-            )
-          );
-        }
+        assertCachedUnder75(flusher, 50, false);
 
         yield* Deferred.succeed(releaseUpsert, undefined);
         yield* Fiber.join(directFiber);
@@ -461,41 +489,23 @@ describe("billing usage flusher & alerts unit guards", () => {
 
               return [
                 {
-                  alert80SentAt: null,
-                  alert100SentAt: null,
+                  ...makeDirectRow(600),
                   billingAccountId: ACCOUNT_ID,
                   organizationId: ORG_ID,
-                  otherSentCount: 0,
                   periodStart: PERIOD_START,
-                  sentCount: 600,
                 },
               ];
             });
           }
 
           if (query.includes("with upserted as")) {
-            return Effect.succeed([
-              {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                orgSoftQuotaAlertSentAt: null,
-                otherSentCount: 0,
-                sentCount: 700,
-              },
-            ]);
+            return Effect.succeed([makeDirectRow(700)]);
           }
 
           return Effect.succeed([makeAccountSelectArrayRow(account)]);
         });
 
-        const overlapFlusher = yield* makeBillingUsageFlusher({
-          coalesceUsage: true,
-          db: overlapDb,
-          flushInterval: Duration.minutes(10),
-          guardCacheTtlMs: 60_000,
-          shared: makeUnusedShared(),
-          usageAlerts: makeUnusedAlerts(),
-        }).pipe(Scope.provide(scope));
+        const overlapFlusher = yield* makeTestFlusher(overlapDb);
 
         seedUnder75Guard(overlapFlusher, account, 500);
         yield* overlapFlusher.recordAcceptedSendsForOrg(ORG_ID, 100, NOW);
@@ -505,7 +515,6 @@ describe("billing usage flusher & alerts unit guards", () => {
         );
 
         yield* Deferred.await(flushEntered);
-
         yield* overlapFlusher.recordAcceptedSendsForOrg(ORG_ID, 120, NOW);
 
         const directOverlapFiber = yield* Effect.forkChild(
@@ -514,48 +523,18 @@ describe("billing usage flusher & alerts unit guards", () => {
 
         yield* Fiber.join(directOverlapFiber);
 
-        const cachedBeforeFlushDone = overlapFlusher.getCachedGuard(
-          ORG_ID,
-          Date.now()
+        const cachedBeforeFlushDone = assertCachedUnder75(
+          overlapFlusher,
+          0,
+          false
         );
 
-        assert.isDefined(cachedBeforeFlushDone);
         assert.strictEqual(cachedBeforeFlushDone?.combinedSentCount, 700);
-
-        if (cachedBeforeFlushDone !== undefined) {
-          assert.isFalse(
-            overlapFlusher.isCachedEntryUnder75(
-              cachedBeforeFlushDone,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              0
-            )
-          );
-        }
 
         yield* Deferred.succeed(releaseFlush, undefined);
         yield* Fiber.join(flushFiber);
-
-        const cachedAfterFlushDone = overlapFlusher.getCachedGuard(
-          ORG_ID,
-          Date.now()
-        );
-
-        assert.isDefined(cachedAfterFlushDone);
-
-        if (cachedAfterFlushDone !== undefined) {
-          assert.isTrue(
-            overlapFlusher.isCachedEntryUnder75(
-              cachedAfterFlushDone,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              0
-            )
-          );
-        }
-
-        yield* Scope.close(scope, Exit.void);
-      })
+        assertCachedUnder75(overlapFlusher, 0, true);
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
@@ -584,23 +563,14 @@ describe("billing usage flusher & alerts unit guards", () => {
               yield* Deferred.succeed(directEntered, undefined);
               yield* Deferred.await(releaseDirect);
 
-              return [
-                {
-                  alert80SentAt: null,
-                  alert100SentAt: null,
-                  otherSentCount: 0,
-                  sentCount: 700,
-                },
-              ];
+              return [makeDirectRow(700)];
             });
           }
 
           return Effect.succeed([makeAccountSelectArrayRow(account)]);
         });
 
-        const scope = yield* Scope.make();
-
-        const flusher = yield* makeTestFlusher(db).pipe(Scope.provide(scope));
+        const flusher = yield* makeTestFlusher(db);
 
         seedUnder75Guard(flusher, account, 500);
         yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 100, NOW);
@@ -610,7 +580,6 @@ describe("billing usage flusher & alerts unit guards", () => {
         );
 
         yield* Deferred.await(flushEntered);
-
         yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 120, NOW);
 
         const directFiber = yield* Effect.forkChild(
@@ -618,7 +587,6 @@ describe("billing usage flusher & alerts unit guards", () => {
         );
 
         yield* Deferred.await(directEntered);
-
         yield* Deferred.succeed(releaseFlush, undefined);
         yield* Fiber.join(flushFiber);
 
@@ -628,67 +596,34 @@ describe("billing usage flusher & alerts unit guards", () => {
           )
         );
 
-        const cachedAfterFlushFail = flusher.getCachedGuard(ORG_ID, Date.now());
-        assert.isDefined(cachedAfterFlushFail);
-
-        if (cachedAfterFlushFail !== undefined) {
-          assert.isFalse(
-            flusher.isCachedEntryUnder75(
-              cachedAfterFlushFail,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              40
-            )
-          );
-        }
+        assertCachedUnder75(flusher, 40, false);
 
         yield* Deferred.succeed(releaseDirect, undefined);
         yield* Fiber.join(directFiber);
 
-        const cachedAfterDirectDone = flusher.getCachedGuard(
-          ORG_ID,
-          Date.now()
-        );
-
-        assert.isDefined(cachedAfterDirectDone);
+        const cachedAfterDirectDone = assertCachedUnder75(flusher, 0, false);
         assert.strictEqual(cachedAfterDirectDone?.combinedSentCount, 700);
-
-        if (cachedAfterDirectDone !== undefined) {
-          assert.isFalse(
-            flusher.isCachedEntryUnder75(
-              cachedAfterDirectDone,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              0
-            )
-          );
-        }
-
-        yield* Scope.close(scope, Exit.void);
-      })
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
     "logs a structured warning when requeue drops buffered billing usage entries",
     () =>
       Effect.gen(function* testDroppedRequeueWarning() {
-        const captured = captureLogs();
+        const { layer, logs } = captureLogs();
 
         yield* logDroppedRequeue({ droppedDelta: 0, droppedEntries: 0 }).pipe(
-          Effect.provide(captured.layer)
+          Effect.provide(layer)
         );
-        assert.strictEqual(captured.logs.length, 0);
+        assert.strictEqual(logs.length, 0);
 
         yield* logDroppedRequeue({ droppedDelta: 420, droppedEntries: 3 }).pipe(
-          Effect.provide(captured.layer)
+          Effect.provide(layer)
         );
-        assert.strictEqual(captured.logs.length, 1);
-        assert.include(
-          captured.logs[0] ?? "",
-          "Dropped buffered billing_usage_periods updates"
-        );
-        assert.include(captured.logs[0] ?? "", "420");
-        assert.include(captured.logs[0] ?? "", "3");
+        assert.strictEqual(logs.length, 1);
+        assert.include(logs[0] ?? "", "Dropped buffered billing_usage_periods");
+        assert.include(logs[0] ?? "", "420");
+        assert.include(logs[0] ?? "", "3");
       })
   );
 
@@ -767,13 +702,8 @@ describe("billing usage flusher & alerts unit guards", () => {
 
         const scope = yield* Scope.make();
 
-        const flusher = yield* makeBillingUsageFlusher({
-          coalesceUsage: true,
-          db,
+        const flusher = yield* makeTestFlusher(db, undefined, undefined, {
           flushInterval: Duration.hours(1),
-          guardCacheTtlMs: 60_000,
-          shared: makeUnusedShared(),
-          usageAlerts: makeUnusedAlerts(),
         }).pipe(Scope.provide(scope));
 
         seedUnder75Guard(flusher, account, 500);
@@ -799,31 +729,9 @@ describe("billing usage flusher & alerts unit guards", () => {
           )
         );
 
-        const cached = flusher.getCachedGuard(
-          ORG_ID,
-          yield* Clock.currentTimeMillis
-        );
-
-        assert.isDefined(cached);
-
-        if (cached !== undefined) {
-          assert.isTrue(
-            flusher.isCachedEntryUnder75(
-              cached,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              149
-            )
-          );
-          assert.isFalse(
-            flusher.isCachedEntryUnder75(
-              cached,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              150
-            )
-          );
-        }
+        const nowMs = yield* Clock.currentTimeMillis;
+        assertCachedUnder75(flusher, 149, true, nowMs);
+        assertCachedUnder75(flusher, 150, false, nowMs);
       })
   );
 
@@ -831,7 +739,6 @@ describe("billing usage flusher & alerts unit guards", () => {
     "does not fold prior-period buffered deltas into the new period on billing-period rollover",
     () =>
       Effect.gen(function* testPeriodRolloverIsolation() {
-        const scope = yield* Scope.make();
         const account = makeAccountRow({ firstSendAt: PERIOD_START });
 
         const recordedQueries: { params: readonly unknown[]; sql: string }[] =
@@ -843,8 +750,7 @@ describe("billing usage flusher & alerts unit guards", () => {
           if (query.includes("insert into billing_usage_periods")) {
             return Effect.succeed([
               {
-                alert100SentAt: null,
-                alert80SentAt: null,
+                ...makeDirectRow(1),
                 billingAccountId: ACCOUNT_ID,
                 organizationId: ORG_ID,
                 otherSentCount: "0",
@@ -857,17 +763,12 @@ describe("billing usage flusher & alerts unit guards", () => {
           return Effect.succeed([makeAccountSelectArrayRow(account)]);
         });
 
-        const flusher = yield* makeBillingUsageFlusher({
-          coalesceUsage: true,
-          db,
+        const flusher = yield* makeTestFlusher(db, undefined, undefined, {
           flushInterval: Duration.seconds(60),
           guardCacheTtlMs: 20_000,
-          shared: makeUnusedShared(),
-          usageAlerts: makeUnusedAlerts(),
-        }).pipe(Scope.provide(scope));
+        });
 
         seedUnder75Guard(flusher, account, 10, { hasOrgSentCount: false });
-
         yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 7, NOW);
 
         const nextPeriodNow = DateTime.makeUnsafe("2026-05-01T00:00:05.000Z");
@@ -901,18 +802,8 @@ describe("billing usage flusher & alerts unit guards", () => {
 
         const batchPayload: unknown = JSON.parse(String(batchFlush?.params[0]));
         assert.isTrue(Array.isArray(batchPayload));
-        assert.deepStrictEqual(batchPayload, [
-          {
-            billing_account_id: ACCOUNT_ID,
-            delta: 7,
-            organization_id: ORG_ID,
-            period_end: PERIOD_END.toISOString(),
-            period_start: PERIOD_START.toISOString(),
-          },
-        ]);
-
-        yield* Scope.close(scope, Exit.void);
-      })
+        assert.deepStrictEqual(batchPayload, [makeBatchItem(7)]);
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
@@ -927,15 +818,13 @@ describe("billing usage flusher & alerts unit guards", () => {
           Effect.succeed([makeAccountSelectArrayRow(account, { hard: 1000 })])
         );
 
-        const scope = yield* Scope.make();
-
         const flusher = yield* makeTestFlusher(db, {
           sumSentCountForAccountPeriod: () =>
             Deferred.succeed(sumEntered, undefined).pipe(
               Effect.andThen(Deferred.await(releaseSum)),
               Effect.as(500)
             ),
-        }).pipe(Scope.provide(scope));
+        });
 
         const snapshotFiber = yield* Effect.forkChild(
           flusher.loadUsageGuardSnapshot(ORG_ID, NOW)
@@ -959,9 +848,7 @@ describe("billing usage flusher & alerts unit guards", () => {
         assert.strictEqual(cached?.combinedSentCount, 800);
         assert.strictEqual(cached?.orgSentCount, 800);
         assert.isTrue(cached?.firstSendRecorded);
-
-        yield* Scope.close(scope, Exit.void);
-      })
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
@@ -997,14 +884,7 @@ describe("billing usage flusher & alerts unit guards", () => {
                 return Effect.die(new Error("direct upsert failed"));
               }
 
-              return Effect.succeed([
-                {
-                  alert80SentAt: null,
-                  alert100SentAt: null,
-                  otherSentCount: 0,
-                  sentCount: 200,
-                },
-              ]);
+              return Effect.succeed([makeDirectRow(200)]);
             }
 
             return Effect.succeed([makeAccountSelectArrayRow(account)]);
@@ -1025,9 +905,7 @@ describe("billing usage flusher & alerts unit guards", () => {
           }
         );
 
-        const scope = yield* Scope.make();
-
-        const flusher = yield* makeTestFlusher(db).pipe(Scope.provide(scope));
+        const flusher = yield* makeTestFlusher(db);
 
         seedUnder75Guard(flusher, account, 600);
         yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 100, NOW);
@@ -1042,17 +920,7 @@ describe("billing usage flusher & alerts unit guards", () => {
         assert.strictEqual(upsertTxDepth, 1);
 
         yield* flusher.flushPendingUsage;
-        assert.deepStrictEqual(flushedPayloads, [
-          [
-            {
-              billing_account_id: ACCOUNT_ID,
-              delta: 200,
-              organization_id: ORG_ID,
-              period_end: PERIOD_END.toISOString(),
-              period_start: PERIOD_START.toISOString(),
-            },
-          ],
-        ]);
+        assert.deepStrictEqual(flushedPayloads, [[makeBatchItem(200)]]);
 
         flushedPayloads.length = 0;
 
@@ -1070,127 +938,261 @@ describe("billing usage flusher & alerts unit guards", () => {
 
         failUpsert = false;
         yield* flusher.flushPendingUsage;
-        assert.deepStrictEqual(flushedPayloads, [
-          [
-            {
-              billing_account_id: ACCOUNT_ID,
-              delta: 50,
-              organization_id: ORG_ID,
-              period_end: PERIOD_END.toISOString(),
-              period_start: PERIOD_START.toISOString(),
-            },
-          ],
-        ]);
-
-        yield* Scope.close(scope, Exit.void);
-      })
+        assert.deepStrictEqual(flushedPayloads, [[makeBatchItem(50)]]);
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
     "does not contaminate orgSentCount with sibling combined usage when a quota is later added to an org",
     () =>
-      Effect.scoped(
-        Effect.gen(function* testNoCrossOrgSentCountContamination() {
-          const account = makeAccountRow({ betaMonthlyLimit: 10_000_000 });
-          let hardQuota: number | null = null;
+      Effect.gen(function* testNoCrossOrgSentCountContamination() {
+        const account = makeAccountRow({ betaMonthlyLimit: 10_000_000 });
+        let hardQuota: number | null = null;
 
-          const db = yield* makeFakeDb(() =>
-            Effect.succeed([
-              makeAccountSelectArrayRow(account, {
-                hard: hardQuota,
-                soft: null,
-              }),
-            ])
-          );
+        const db = yield* makeFakeDb(() =>
+          Effect.succeed([
+            makeAccountSelectArrayRow(account, { hard: hardQuota, soft: null }),
+          ])
+        );
 
-          const flusher = yield* makeTestFlusher(db, {
-            orgPeriodUsageRow: () =>
-              Effect.succeed({
-                alert100SentAt: null,
-                alert80SentAt: null,
-                orgSoftQuotaAlertSentAt: null,
-                sentCount: 0,
-              }),
-            sumSentCountForAccountPeriod: () => Effect.succeed(4_000_000),
-          });
+        const flusher = yield* makeTestFlusher(db, {
+          orgPeriodUsageRow: () => Effect.succeed(makeOrgPeriodRow(0)),
+          sumSentCountForAccountPeriod: () => Effect.succeed(4_000_000),
+        });
 
-          const before = yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW);
-          assert.deepStrictEqual(
-            [
-              before.hasOrgSentCount,
-              before.orgSentCount,
-              before.combinedSentCount,
-            ],
-            [false, 0, 4_000_000]
-          );
+        const before = yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW);
+        assert.deepStrictEqual(
+          [
+            before.hasOrgSentCount,
+            before.orgSentCount,
+            before.combinedSentCount,
+          ],
+          [false, 0, 4_000_000]
+        );
 
-          hardQuota = 500_000;
-          const after = yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW);
-          assert.deepStrictEqual(
-            [
-              after.hasOrgSentCount,
-              after.orgSentCount,
-              after.combinedSentCount,
-            ],
-            [true, 0, 4_000_000]
-          );
-          assert.isTrue(
-            flusher.isCachedEntryUnder75(
-              after,
-              ORG_ID,
-              DateTime.toDateUtc(NOW),
-              0
-            )
-          );
-        })
-      )
+        hardQuota = 500_000;
+        const after = yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW);
+        assert.deepStrictEqual(
+          [after.hasOrgSentCount, after.orgSentCount, after.combinedSentCount],
+          [true, 0, 4_000_000]
+        );
+        assert.isTrue(
+          flusher.isCachedEntryUnder75(
+            after,
+            ORG_ID,
+            DateTime.toDateUtc(NOW),
+            0
+          )
+        );
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
     "does not resurrect orgSoftQuotaAlertSent from an unexpired cache entry after raising monthlySoftSendQuota",
     () =>
-      Effect.scoped(
-        Effect.gen(function* testRaisedSoftQuotaDoesNotResurrectAlert() {
-          const account = makeAccountRow({ betaMonthlyLimit: 1_000_000 });
-          let softQuota = 40_000;
-          let alertSentAt: Date | null = DateTime.toDateUtc(NOW);
+      Effect.gen(function* testRaisedSoftQuotaDoesNotResurrectAlert() {
+        const account = makeAccountRow({ betaMonthlyLimit: 1_000_000 });
+        let softQuota = 40_000;
+        let alertSentAt: Date | null = DateTime.toDateUtc(NOW);
 
-          const db = yield* makeFakeDb(() =>
-            Effect.succeed([
-              makeAccountSelectArrayRow(account, {
-                hard: null,
-                soft: softQuota,
-              }),
-            ])
-          );
+        const db = yield* makeFakeDb(() =>
+          Effect.succeed([
+            makeAccountSelectArrayRow(account, { hard: null, soft: softQuota }),
+          ])
+        );
 
-          const flusher = yield* makeTestFlusher(db, {
-            orgPeriodUsageRow: () =>
-              Effect.succeed({
-                alert100SentAt: null,
-                alert80SentAt: null,
-                orgSoftQuotaAlertSentAt: alertSentAt,
-                sentCount: 40_000,
-              }),
-            sumSentCountForAccountPeriod: () => Effect.succeed(40_000),
-          });
+        const flusher = yield* makeTestFlusher(db, {
+          orgPeriodUsageRow: () =>
+            Effect.succeed(makeOrgPeriodRow(40_000, alertSentAt)),
+          sumSentCountForAccountPeriod: () => Effect.succeed(40_000),
+        });
 
-          assert.isTrue(
-            (yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW))
-              .orgSoftQuotaAlertSent
-          );
+        assert.isTrue(
+          (yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW))
+            .orgSoftQuotaAlertSent
+        );
 
-          alertSentAt = null;
-          assert.isTrue(
-            (yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW))
-              .orgSoftQuotaAlertSent
-          );
+        alertSentAt = null;
+        assert.isTrue(
+          (yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW))
+            .orgSoftQuotaAlertSent
+        );
 
-          softQuota = 60_000;
-          const raised = yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW);
-          assert.strictEqual(raised.monthlySoftSendQuota, 60_000);
-          assert.isFalse(raised.orgSoftQuotaAlertSent);
-        })
-      )
+        softQuota = 60_000;
+        const raised = yield* flusher.loadUsageGuardSnapshot(ORG_ID, NOW);
+        assert.strictEqual(raised.monthlySoftSendQuota, 60_000);
+        assert.isFalse(raised.orgSoftQuotaAlertSent);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "bypasses coalescing and broadcasts invalidateAccountCache for hard-capped orgs, 75%/100% crossings, and live flush limits/quotas (F2-3, S22-1, F2-6)",
+    () =>
+      Effect.gen(function* testInvalidationAndLiveFlushLimits() {
+        const account = makeAccountRow({ betaMonthlyLimit: 1000 });
+        const invalidated: string[] = [];
+        const claimedPlanAlerts: number[] = [];
+        const claimedSoftAlerts: [number | null, number][] = [];
+        let hardQuota: number | null = 500;
+        let returnedSent = 100;
+
+        const db = yield* makeFakeDb((query) => {
+          if (query.includes("with upserted as")) {
+            return Effect.succeed([makeDirectRow(returnedSent)]);
+          }
+
+          if (query.includes("jsonb_to_recordset")) {
+            return Effect.succeed([
+              {
+                ...makeDirectRow(850),
+                billingAccountId: ACCOUNT_ID,
+                liveBetaMonthlyLimit: 5000,
+                liveExtraBurstBlocks: 0,
+                liveExtraVolumeBlocks: 0,
+                liveMonthlyHardSendQuota: "900",
+                liveMonthlySoftSendQuota: "700",
+                liveOrganizationId: ORG_ID,
+                liveOrganizationName: "Renamed Acme",
+                liveOwnerUserId: OWNER_USER_ID,
+                livePlan: "pro",
+                liveStatus: "beta",
+                organizationId: ORG_ID,
+                periodStart: PERIOD_START,
+              },
+            ]);
+          }
+
+          return Effect.succeed([
+            makeAccountSelectArrayRow(account, { hard: hardQuota }),
+          ]);
+        });
+
+        const flusher = yield* makeTestFlusher(
+          db,
+          undefined,
+          {
+            claimAccountScopeAlert: (input) => {
+              claimedPlanAlerts.push(input.threshold);
+
+              return Effect.succeed(Option.none());
+            },
+            claimOrganizationSoftQuotaAlert: (input) => {
+              claimedSoftAlerts.push([
+                input.hardSendQuota,
+                input.softSendQuota,
+              ]);
+
+              return Effect.succeed(Option.none());
+            },
+          },
+          {
+            onInvalidateAccount: (id) => {
+              invalidated.push(id);
+            },
+          }
+        );
+
+        seedUnder75Guard(flusher, account, 50, { monthlyHardSendQuota: 500 });
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 50, NOW);
+        assert.deepStrictEqual(invalidated, [ACCOUNT_ID]);
+
+        invalidated.length = 0;
+        hardQuota = null;
+        returnedSent = 760;
+        seedUnder75Guard(flusher, account, 700, { monthlyHardSendQuota: null });
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 60, NOW);
+        assert.deepStrictEqual(invalidated, [ACCOUNT_ID]);
+
+        invalidated.length = 0;
+        seedUnder75Guard(flusher, account, 500, {
+          monthlyHardSendQuota: null,
+          monthlySoftSendQuota: null,
+        });
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 200, NOW);
+        yield* flusher.flushPendingUsage;
+
+        assert.deepStrictEqual(claimedPlanAlerts, []);
+        assert.deepStrictEqual(claimedSoftAlerts, [[900, 700]]);
+        assert.deepStrictEqual(invalidated, [ACCOUNT_ID]);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "bypasses local guardCache in checkSendVolume for active monthlyHardSendQuota or threshold-crossing intendedCount and constrains extendTrial/requestHighVolumeVerification to verified owner (F2-3, F2-5)",
+    () =>
+      Effect.gen(function* testCheckSendVolumeAndOwnershipGuards() {
+        const account = makeAccountRow({ betaMonthlyLimit: 1000 });
+        let liveSent = 500;
+        let hardQuota: number | null = 500;
+        let hvUpdateSql = "";
+
+        const db = yield* makeFakeDb((query) => {
+          if (query.includes("update billing_accounts")) {
+            hvUpdateSql = query;
+
+            return Effect.succeed([]);
+          }
+
+          if (query.includes("for update")) {
+            return Effect.succeed([]);
+          }
+
+          return Effect.succeed([
+            makeAccountSelectArrayRow(account, { hard: hardQuota }),
+          ]);
+        });
+
+        const shared = makeUnusedShared({
+          orgPeriodUsageRow: () => Effect.succeed(makeOrgPeriodRow(liveSent)),
+          sumSentCountForAccountPeriod: () => Effect.succeed(liveSent),
+        });
+
+        const flusher = yield* makeTestFlusher(db, shared);
+
+        const methods = yield* makeBillingAccountMethods({
+          coalesceUsage: true,
+          db,
+          guardCacheTtlMs: 60_000,
+          shared,
+          usageFlusher: flusher,
+        }).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+
+        seedUnder75Guard(flusher, account, 100, { monthlyHardSendQuota: 500 });
+
+        assert.isTrue(
+          Exit.isFailure(
+            yield* runInOrg(
+              methods.checkSendVolume("soft_buffer", NOW, OWNER_USER_ID)
+            ).pipe(Effect.exit)
+          )
+        );
+
+        hardQuota = null;
+        liveSent = 960;
+        seedUnder75Guard(flusher, account, 500, { monthlyHardSendQuota: null });
+
+        assert.isTrue(
+          Exit.isFailure(
+            yield* runInOrg(
+              methods.checkSendVolume("campaign", NOW, OWNER_USER_ID, 300)
+            ).pipe(Effect.exit)
+          )
+        );
+
+        const verifyInput = {
+          billingAccountId: ACCOUNT_ID,
+          now: NOW,
+          ownerUserId: OWNER_USER_ID,
+        };
+
+        assert.isFalse(
+          yield* runInOrg(methods.requestHighVolumeVerification(verifyInput))
+        );
+        assert.include(hvUpdateSql, "owner_user_id");
+        assert.include(hvUpdateSql, "billing_account_id");
+        assert.isTrue(
+          Option.isNone(yield* runInOrg(methods.extendTrial(verifyInput)))
+        );
+      }).pipe(Effect.scoped)
   );
 });

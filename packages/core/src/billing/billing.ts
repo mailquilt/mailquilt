@@ -267,7 +267,8 @@ export class BillingAccounts extends Context.Service<
     readonly checkSendVolume: (
       mode: SendVolumeGateMode,
       now: DateTime.Utc,
-      actingUserId?: UserId | null
+      actingUserId?: UserId | null,
+      intendedCount?: number
     ) => Effect.Effect<void, PlanVolumeLimitReached, CurrentOrganization>;
     /**
      * Atomically increments `billing_usage_periods.sent_count` for
@@ -301,17 +302,21 @@ export class BillingAccounts extends Context.Service<
      * Billing Account (idempotent if already requested) so instance admins see
      * pending >10M/month verification requests.
      */
-    readonly requestHighVolumeVerification: (
-      now: DateTime.Utc
-    ) => Effect.Effect<boolean, never, CurrentOrganization>;
+    readonly requestHighVolumeVerification: (input: {
+      readonly billingAccountId: BillingAccountId;
+      readonly now: DateTime.Utc;
+      readonly ownerUserId: UserId;
+    }) => Effect.Effect<boolean, never, CurrentOrganization>;
     /**
      * Grants a one-time 7-day trial extension to `CurrentOrganization`'s
      * Billing Account under a row lock when eligible (never extended, no sends
      * yet, no subscription, `trialing` or unexpired `read_only`).
      */
-    readonly extendTrial: (
-      now: DateTime.Utc
-    ) => Effect.Effect<
+    readonly extendTrial: (input: {
+      readonly billingAccountId: BillingAccountId;
+      readonly now: DateTime.Utc;
+      readonly ownerUserId: UserId;
+    }) => Effect.Effect<
       Option.Option<BillingAccount>,
       TrialExtensionNotEligible,
       CurrentOrganization
@@ -553,7 +558,7 @@ export const requireBillingAccountWritable = Effect.gen(
   }
 );
 
-const checkHostedSendVolume = (mode: SendVolumeGateMode) =>
+const checkHostedSendVolume = (mode: SendVolumeGateMode, intendedCount = 0) =>
   Effect.gen(function* enforceHostedSendVolume() {
     const deployment = yield* Effect.serviceOption(DeploymentMode);
 
@@ -574,7 +579,12 @@ const checkHostedSendVolume = (mode: SendVolumeGateMode) =>
     const now = yield* DateTime.now;
     const actingUserId = Option.getOrNull(yield* optionalCurrentUserId);
 
-    yield* billingAccounts.value.checkSendVolume(mode, now, actingUserId);
+    yield* billingAccounts.value.checkSendVolume(
+      mode,
+      now,
+      actingUserId,
+      intendedCount
+    );
   });
 
 /**
@@ -585,12 +595,20 @@ const checkHostedSendVolume = (mode: SendVolumeGateMode) =>
 export const requireCampaignVolumeAvailable = checkHostedSendVolume("campaign");
 
 /**
+ * Enforces the 110% soft buffer (and any per-Organization monthly hard send
+ * quota) for a planned send of `intendedCount` recipients on hosted installs.
+ * Completely inert (zero DB queries) when `MAILQUILT_HOSTED=false`.
+ */
+export const requireSoftBufferVolumeAvailableFor = (intendedCount = 0) =>
+  checkHostedSendVolume("soft_buffer", intendedCount);
+
+/**
  * Enforces the 110% soft buffer for Transactional Messages, active Automation
  * Send Steps, and double opt-in confirmations on hosted installs. Completely
  * inert (zero DB queries) when `MAILQUILT_HOSTED=false`.
  */
 export const requireSoftBufferVolumeAvailable =
-  checkHostedSendVolume("soft_buffer");
+  requireSoftBufferVolumeAvailableFor();
 
 /**
  * Atomically increments monthly accepted send volume by `count` for
@@ -1069,6 +1087,12 @@ export const updateBillingPlan = (input: {
         )
       );
 
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.clear();
+    }
+
     return yield* getOrganizationBilling;
   });
 
@@ -1095,7 +1119,11 @@ export const requestHighVolumeVerification = Effect.gen(
 
     yield* requireBillingAccountOwner(record.value);
 
-    const recorded = yield* billingAccounts.requestHighVolumeVerification(now);
+    const recorded = yield* billingAccounts.requestHighVolumeVerification({
+      billingAccountId: record.value.account.id,
+      now,
+      ownerUserId: user.id,
+    });
 
     if (!recorded) {
       return yield* new OrganizationNotFound();
@@ -1128,7 +1156,11 @@ export const extendOrganizationTrial = Effect.gen(
 
     yield* requireBillingAccountOwner(record.value);
 
-    const extended = yield* billingAccounts.extendTrial(now);
+    const extended = yield* billingAccounts.extendTrial({
+      billingAccountId: record.value.account.id,
+      now,
+      ownerUserId: user.id,
+    });
 
     if (Option.isNone(extended)) {
       return yield* new OrganizationNotFound();

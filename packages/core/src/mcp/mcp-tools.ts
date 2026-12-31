@@ -7,6 +7,7 @@ import type {
   Organization,
   ProviderConnection,
   ProviderConnectionId,
+  RecipientLocale,
   SendingDomain,
   CampaignLocaleVariantInputValue,
   TemplateLocaleVariantInputValue,
@@ -17,6 +18,8 @@ import {
   CampaignDraft,
   CampaignIdSchema,
   estimateDeliveredEmailSize,
+  findUnresolvedAutomationReference,
+  findUnresolvedSegmentReference,
   GMAIL_CLIP_LIMIT_BYTES,
   isFeedbackCapableConnection,
   lintAppleIntelligenceOpening,
@@ -51,6 +54,7 @@ import {
   updateCampaign,
 } from "../campaigns/campaigns.ts";
 import { listContacts } from "../contacts/contacts.ts";
+import { Segments } from "../contacts/segments.ts";
 import { listSuppressions } from "../contacts/suppressions.ts";
 import { DeploymentMode, PublicUrl } from "../instance/instance-config.ts";
 import { listLists } from "../lists/lists.ts";
@@ -737,7 +741,7 @@ const evaluateDomainPreflight = (
     return;
   }
 
-  if (matchingDomain.check.status !== "ready") {
+  if (matchingDomain.check.status === "blocked") {
     blockers.push(
       `Sending Domain '${matchingDomain.domain}' DNS status is '${matchingDomain.check.status}' (DKIM and DMARC must pass).`
     );
@@ -745,9 +749,24 @@ const evaluateDomainPreflight = (
     return;
   }
 
+  if (matchingDomain.check.dmarc.status === "warn") {
+    warnings.push(
+      `Sending Domain '${matchingDomain.domain}' DMARC check is '${matchingDomain.check.dmarc.status}'${matchingDomain.check.dmarc.policy === "none" ? " (p=none monitor-only policy)" : ""} — consider moving to p=quarantine or p=reject once delivery reports look clean.`
+    );
+  }
+
   if (matchingDomain.check.spf.status !== "pass") {
     warnings.push(
       `Sending Domain '${matchingDomain.domain}' SPF check is '${matchingDomain.check.spf.status}' — Outlook.com and Gmail require valid SPF for bulk sending.`
+    );
+  }
+
+  if (
+    matchingDomain.check.returnPath !== null &&
+    matchingDomain.check.returnPath.status === "warn"
+  ) {
+    warnings.push(
+      `Sending Domain '${matchingDomain.domain}' return-path check is '${matchingDomain.check.returnPath.status}' — verify custom return-path alignment.`
     );
   }
 };
@@ -802,7 +821,9 @@ const evaluateContentPreflight = (
 
   const inspectVariant = (input: {
     readonly html: string;
+    readonly inspectHtml: boolean;
     readonly label: string | null;
+    readonly locale: RecipientLocale;
     readonly preheader: string | null;
     readonly subject: string;
   }) => {
@@ -814,7 +835,9 @@ const evaluateContentPreflight = (
         ? { diagnostics: [] }
         : validateLiquidSyntax(input.preheader);
 
-    const htmlLiquid = validateLiquidSyntax(input.html);
+    const htmlLiquid = input.inspectHtml
+      ? validateLiquidSyntax(input.html)
+      : { diagnostics: [] };
 
     for (const diagnostic of subjectLiquid.diagnostics) {
       liquidDiagnostics.push(`${prefix}subject: ${diagnostic.message}`);
@@ -824,11 +847,7 @@ const evaluateContentPreflight = (
       liquidDiagnostics.push(`${prefix}preheader: ${diagnostic.message}`);
     }
 
-    if (input.label === null) {
-      for (const diagnostic of htmlLiquid.diagnostics) {
-        liquidDiagnostics.push(`html: ${diagnostic.message}`);
-      }
-    } else if (campaign.abTest?.axis === "content") {
+    if (input.inspectHtml) {
       for (const diagnostic of htmlLiquid.diagnostics) {
         liquidDiagnostics.push(`${prefix}html: ${diagnostic.message}`);
       }
@@ -838,7 +857,7 @@ const evaluateContentPreflight = (
       addressLine: org.postalAddress,
       html: input.html,
       legalFooter: org.legalFooter,
-      locale: org.recipientLocale,
+      locale: input.locale,
       preheader: input.preheader,
       trackClicks: campaign.trackClicks,
       trackOpens: campaign.trackOpens,
@@ -854,7 +873,7 @@ const evaluateContentPreflight = (
       );
     }
 
-    if (input.label === null || campaign.abTest?.axis === "content") {
+    if (input.inspectHtml) {
       const appleWarnings = lintAppleIntelligenceOpening(input.html);
 
       if (appleWarnings.length > 0) {
@@ -868,7 +887,9 @@ const evaluateContentPreflight = (
   if (campaign.abTest === null) {
     inspectVariant({
       html: campaign.html,
+      inspectHtml: true,
       label: null,
+      locale: campaign.defaultLocale,
       preheader: campaign.preheader,
       subject: campaign.subject,
     });
@@ -887,11 +908,24 @@ const evaluateContentPreflight = (
 
       inspectVariant({
         html: variantHtml,
+        inspectHtml: isPrimary || campaign.abTest.axis === "content",
         label: isPrimary ? null : `Variant ${variant.id}`,
+        locale: campaign.defaultLocale,
         preheader: variantPreheader,
         subject: variant.subject,
       });
     }
+  }
+
+  for (const localeVariant of campaign.localeVariants) {
+    inspectVariant({
+      html: localeVariant.html,
+      inspectHtml: true,
+      label: `Locale ${localeVariant.locale}`,
+      locale: localeVariant.locale,
+      preheader: localeVariant.preheader,
+      subject: localeVariant.subject,
+    });
   }
 
   if (liquidDiagnostics.length > 0) {
@@ -981,6 +1015,44 @@ const evaluateAudiencePreflight = (
   }
 };
 
+const evaluateSegmentReferencesPreflight = (
+  campaign: Campaign,
+  blockers: string[]
+) =>
+  Effect.gen(function* checkReferencedSegments() {
+    const referencedSegmentIds = [
+      ...new Set([...campaign.segmentIds, ...campaign.excludedSegmentIds]),
+    ];
+
+    if (referencedSegmentIds.length === 0) {
+      return;
+    }
+
+    const segments = yield* Effect.serviceOption(Segments);
+
+    if (Option.isNone(segments)) {
+      return;
+    }
+
+    for (const segmentId of referencedSegmentIds) {
+      const segmentOption = yield* segments.value
+        .get(segmentId)
+        .pipe(Effect.option);
+
+      if (Option.isSome(segmentOption)) {
+        const unresolved = findUnresolvedSegmentReference(
+          segmentOption.value.definition
+        );
+
+        if (unresolved !== null) {
+          blockers.push(
+            `Segment '${segmentOption.value.name}' (${segmentId}) has an unresolved reference: ${unresolved}`
+          );
+        }
+      }
+    }
+  });
+
 const buildCampaignPreflightReport = (campaignId: CampaignId) =>
   Effect.gen(function* computeCampaignPreflight() {
     const campaign = yield* getCampaign(campaignId);
@@ -1050,6 +1122,7 @@ const buildCampaignPreflightReport = (campaignId: CampaignId) =>
     }
 
     evaluateAudiencePreflight(campaign, recipients, blockers);
+    yield* evaluateSegmentReferencesPreflight(campaign, blockers);
     evaluateAbTestPreflight(campaign, recipients, blockers);
 
     const content = evaluateContentPreflight(campaign, org, warnings);
@@ -2819,14 +2892,23 @@ const runRequestAutomationActivationApproval = (
       return errorToolResult("automation_invalid", validation.message);
     }
 
+    const unresolvedReference = findUnresolvedAutomationReference(
+      automation.draftDefinition
+    );
+
     const { blockers, warnings } =
       yield* evaluateAutomationSendStepPreflight(automation);
 
-    if (blockers.length > 0) {
+    const allBlockers =
+      unresolvedReference === null
+        ? blockers
+        : [unresolvedReference, ...blockers];
+
+    if (allBlockers.length > 0) {
       return errorToolResult(
         "automation_invalid",
-        `Automation failed publish preflight and cannot request activation: ${blockers.join(" ")}`,
-        { blockers, warnings }
+        `Automation failed publish preflight and cannot request activation: ${allBlockers.join(" ")}`,
+        { blockers: allBlockers, warnings }
       );
     }
 
