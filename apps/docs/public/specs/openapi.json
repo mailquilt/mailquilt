@@ -56232,7 +56232,14 @@
               "properties": {
                 "category": {
                   "type": "string",
-                  "enum": ["size", "links", "images", "spam", "liquid"]
+                  "enum": [
+                    "size",
+                    "links",
+                    "images",
+                    "spam",
+                    "liquid",
+                    "readability"
+                  ]
                 },
                 "code": {
                   "type": "string"
