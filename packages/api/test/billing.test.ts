@@ -2051,6 +2051,7 @@ layer(
       "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
       "POST /api/organizations/{organizationId}/billing/checkout",
       "POST /api/organizations/{organizationId}/billing/extend-trial",
+      "POST /api/organizations/{organizationId}/billing/feedback",
       "POST /api/organizations/{organizationId}/billing/high-volume-verification-request",
       "POST /api/organizations/{organizationId}/billing/portal",
       "PUT /api/organizations/{organizationId}/billing/organizations/{targetOrganizationId}/quota",
