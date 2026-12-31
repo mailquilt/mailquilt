@@ -3,7 +3,7 @@
   "info": {
     "title": "Mailquilt API",
     "version": "1.0.0",
-    "description": "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions (`cookieAuth`). Session-only endpoints declaring `cookieAuth` (Account, Organization, Billing, Member, Invitation, API Key, MCP, Incoming Webhook, Operations, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contactImports.liveLists`, `contactImports.livePull`, `contacts.export`, `campaigns.testSend`, and `templates.checkLinks`) require a signed-in browser session cookie (`__Secure-mailquilt.session_token`) and reject API keys with `401 SignInRequired` (except `mcp.approveApproval` and `mcp.rejectApproval`, which reject API keys and OAuth tokens with `403 McpHumanApprovalRequired`)."
+    "description": "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions (`cookieAuth`). Session-only endpoints declaring `cookieAuth` (Account, Organization, Organization Transfer, Billing, Member, Invitation, API Key, MCP, Incoming Webhook, Operations, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `automations.clone`, `segments.clone`, `templates.clone`, `contactImports.liveLists`, `contactImports.livePull`, `contacts.export`, `campaigns.testSend`, and `templates.checkLinks`) require a signed-in browser session cookie (`__Secure-mailquilt.session_token`) and reject API keys with `401 SignInRequired` (except `mcp.approveApproval` and `mcp.rejectApproval`, which reject API keys and OAuth tokens with `403 McpHumanApprovalRequired`)."
   },
   "paths": {
     "/api/account/step-up": {
@@ -4095,8 +4095,8 @@
               "minLength": 1
             },
             "required": true,
-            "description": "Signed invitation token from the invitation email link.",
-            "example": "inv_tok_example"
+            "description": "Signed Organization ownership transfer token from the transfer email link.",
+            "example": "xfr_tok_example"
           }
         ],
         "security": [
@@ -15238,7 +15238,7 @@
           }
         },
         "summary": "List MCP OAuth grants",
-        "description": "Lists active and revoked MCP OAuth token grants for an Organization.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Lists active and revoked MCP OAuth token grants for an Organization. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/mcp/grants/{grantId}": {
@@ -15357,7 +15357,7 @@
           }
         },
         "summary": "Revoke an MCP OAuth grant",
-        "description": "Immediately revokes an MCP OAuth grant (`mpg_…`) and records an `mcp_grant_revoked` security event.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Immediately revokes an MCP OAuth grant (`mpg_…`) and records an `mcp_grant_revoked` security event. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/mcp/approvals": {
@@ -15468,7 +15468,7 @@
           }
         },
         "summary": "List MCP human approval requests",
-        "description": "Lists pending, approved, rejected, and expired human-gated MCP approval requests (`mpa_…`) for an Organization.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Lists pending, approved, rejected, and expired human-gated MCP approval requests (`mpa_…`) for an Organization. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/mcp/approvals/{approvalId}/approve": {
@@ -27868,7 +27868,7 @@
           "required": true
         },
         "summary": "Create an Outbound Webhook",
-        "description": "Creates an HTTPS-only Outbound Webhook endpoint (up to 10 per Organization), validates the host through the outbound guard, seals a generated `whsec_…` HMAC-SHA256 signing secret at rest, and returns the secret once.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+        "description": "Creates an HTTPS-only Outbound Webhook endpoint (up to 10 per Organization), validates the host through the outbound guard, seals a generated `whsec_…` HMAC-SHA256 signing secret at rest, and returns the secret once. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
       }
     },
     "/api/organizations/{organizationId}/outbound-webhooks/deliveries": {
@@ -28027,7 +28027,7 @@
           }
         },
         "summary": "List Outbound Webhook deliveries",
-        "description": "Lists cursor-paginated Outbound Webhook delivery attempts for the Organization, filterable by endpoint or status, with scrubbed HTTP status codes and response snippets.\n\nRequires a signed-in session or an Organization API key with the `webhooks:read` scope."
+        "description": "Lists cursor-paginated Outbound Webhook delivery attempts for the Organization, filterable by endpoint or status, with scrubbed HTTP status codes and response snippets. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:read` scope."
       }
     },
     "/api/organizations/{organizationId}/outbound-webhooks/deliveries/{outboundDeliveryId}/retry": {
@@ -28173,7 +28173,7 @@
           }
         },
         "summary": "Retry a failed Outbound Webhook delivery",
-        "description": "Safely re-enqueues a failed Outbound Webhook delivery with a fresh retry budget.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+        "description": "Safely re-enqueues a failed Outbound Webhook delivery with a fresh retry budget. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
       }
     },
     "/api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}": {
@@ -28306,7 +28306,7 @@
           }
         },
         "summary": "Get an Outbound Webhook",
-        "description": "Returns one Outbound Webhook endpoint without its signing secret.\n\nRequires a signed-in session or an Organization API key with the `webhooks:read` scope."
+        "description": "Returns one Outbound Webhook endpoint without its signing secret. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:read` scope."
       },
       "put": {
         "tags": ["outboundWebhooks"],
@@ -28521,7 +28521,7 @@
           "required": true
         },
         "summary": "Update an Outbound Webhook",
-        "description": "Updates an Outbound Webhook endpoint's URL, description, subscribed events, or enabled state, re-checking any changed URL through the outbound guard.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+        "description": "Updates an Outbound Webhook endpoint's URL, description, subscribed events, or enabled state, re-checking any changed URL through the outbound guard. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
       },
       "delete": {
         "tags": ["outboundWebhooks"],
@@ -28645,7 +28645,7 @@
           }
         },
         "summary": "Delete an Outbound Webhook",
-        "description": "Deletes an Outbound Webhook endpoint and its delivery history.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+        "description": "Deletes an Outbound Webhook endpoint and its delivery history. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
       }
     },
     "/api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}/rotate-secret": {
@@ -28781,7 +28781,7 @@
           }
         },
         "summary": "Rotate Outbound Webhook signing secret",
-        "description": "Generates and seals a new `whsec_…` HMAC-SHA256 signing secret for the Outbound Webhook endpoint, returning the new secret once.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+        "description": "Generates and seals a new `whsec_…` HMAC-SHA256 signing secret for the Outbound Webhook endpoint, returning the new secret once. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
       }
     },
     "/api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}/test": {
@@ -28917,7 +28917,7 @@
           }
         },
         "summary": "Send Outbound Webhook test ping",
-        "description": "Enqueues a signed `webhook.test` ping delivery to the Outbound Webhook endpoint so you can verify signature validation and reachability.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+        "description": "Enqueues a signed `webhook.test` ping delivery to the Outbound Webhook endpoint so you can verify signature validation and reachability. Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
       }
     },
     "/api/organizations/{organizationId}/operations/incoming-webhooks": {
@@ -32178,7 +32178,7 @@
           "required": true
         },
         "summary": "Create a Campaign",
-        "description": "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 4 MiB Campaign draft JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 8 MiB Campaign draft JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/overview": {
@@ -41864,7 +41864,7 @@
           "required": true
         },
         "summary": "Create a Template",
-        "description": "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 1 MiB content-route JSON body limit).\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
+        "description": "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 8 MiB content-route JSON body limit).\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/templates/import": {
@@ -50599,7 +50599,7 @@
           "requiredVariables"
         ],
         "additionalProperties": false,
-        "description": "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies."
+        "description": "Reusable email Template (`visual`, `mjml`, `markdown`, or `html`) with editor source and rendered HTML/plain-text bodies."
       },
       "TemplateLocaleVariantEncoded": {
         "type": "object",

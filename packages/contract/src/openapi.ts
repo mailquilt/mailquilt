@@ -446,7 +446,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "mcp.listGrants",
     {
       description:
-        "Lists active and revoked MCP OAuth token grants for an Organization.",
+        "Lists active and revoked MCP OAuth token grants for an Organization. Requires admin or owner role.",
       summary: "List MCP OAuth grants",
     },
   ],
@@ -454,7 +454,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "mcp.revokeGrant",
     {
       description:
-        "Immediately revokes an MCP OAuth grant (`mpg_…`) and records an `mcp_grant_revoked` security event.",
+        "Immediately revokes an MCP OAuth grant (`mpg_…`) and records an `mcp_grant_revoked` security event. Requires admin or owner role.",
       summary: "Revoke an MCP OAuth grant",
     },
   ],
@@ -462,7 +462,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "mcp.listApprovals",
     {
       description:
-        "Lists pending, approved, rejected, and expired human-gated MCP approval requests (`mpa_…`) for an Organization.",
+        "Lists pending, approved, rejected, and expired human-gated MCP approval requests (`mpa_…`) for an Organization. Requires admin or owner role.",
       summary: "List MCP human approval requests",
     },
   ],
@@ -670,7 +670,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.create",
     {
       description:
-        "Creates an HTTPS-only Outbound Webhook endpoint (up to 10 per Organization), validates the host through the outbound guard, seals a generated `whsec_…` HMAC-SHA256 signing secret at rest, and returns the secret once.",
+        "Creates an HTTPS-only Outbound Webhook endpoint (up to 10 per Organization), validates the host through the outbound guard, seals a generated `whsec_…` HMAC-SHA256 signing secret at rest, and returns the secret once. Requires admin or owner role (or a scoped API key).",
       summary: "Create an Outbound Webhook",
     },
   ],
@@ -678,7 +678,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.get",
     {
       description:
-        "Returns one Outbound Webhook endpoint without its signing secret.",
+        "Returns one Outbound Webhook endpoint without its signing secret. Requires admin or owner role (or a scoped API key).",
       summary: "Get an Outbound Webhook",
     },
   ],
@@ -686,7 +686,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.update",
     {
       description:
-        "Updates an Outbound Webhook endpoint's URL, description, subscribed events, or enabled state, re-checking any changed URL through the outbound guard.",
+        "Updates an Outbound Webhook endpoint's URL, description, subscribed events, or enabled state, re-checking any changed URL through the outbound guard. Requires admin or owner role (or a scoped API key).",
       summary: "Update an Outbound Webhook",
     },
   ],
@@ -694,7 +694,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.remove",
     {
       description:
-        "Deletes an Outbound Webhook endpoint and its delivery history.",
+        "Deletes an Outbound Webhook endpoint and its delivery history. Requires admin or owner role (or a scoped API key).",
       summary: "Delete an Outbound Webhook",
     },
   ],
@@ -702,7 +702,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.rotateSecret",
     {
       description:
-        "Generates and seals a new `whsec_…` HMAC-SHA256 signing secret for the Outbound Webhook endpoint, returning the new secret once.",
+        "Generates and seals a new `whsec_…` HMAC-SHA256 signing secret for the Outbound Webhook endpoint, returning the new secret once. Requires admin or owner role (or a scoped API key).",
       summary: "Rotate Outbound Webhook signing secret",
     },
   ],
@@ -710,7 +710,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.test",
     {
       description:
-        "Enqueues a signed `webhook.test` ping delivery to the Outbound Webhook endpoint so you can verify signature validation and reachability.",
+        "Enqueues a signed `webhook.test` ping delivery to the Outbound Webhook endpoint so you can verify signature validation and reachability. Requires admin or owner role (or a scoped API key).",
       summary: "Send Outbound Webhook test ping",
     },
   ],
@@ -718,7 +718,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.listDeliveries",
     {
       description:
-        "Lists cursor-paginated Outbound Webhook delivery attempts for the Organization, filterable by endpoint or status, with scrubbed HTTP status codes and response snippets.",
+        "Lists cursor-paginated Outbound Webhook delivery attempts for the Organization, filterable by endpoint or status, with scrubbed HTTP status codes and response snippets. Requires admin or owner role (or a scoped API key).",
       summary: "List Outbound Webhook deliveries",
     },
   ],
@@ -726,7 +726,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "outboundWebhooks.retryDelivery",
     {
       description:
-        "Safely re-enqueues a failed Outbound Webhook delivery with a fresh retry budget.",
+        "Safely re-enqueues a failed Outbound Webhook delivery with a fresh retry budget. Requires admin or owner role (or a scoped API key).",
       summary: "Retry a failed Outbound Webhook delivery",
     },
   ],
@@ -2173,7 +2173,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.create",
     {
       description:
-        "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 4 MiB Campaign draft JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.",
+        "Creates a new draft Campaign in `visual`, `markdown`, or `html` format (defaulting to `html`). Drafts may be saved flexibly without a sender (`from: null`), Provider Connection, or target Lists/Segments yet (up to 20 included/excluded Lists and 10 included/excluded Segments; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON and visual document at 512 KiB / 900 KiB combined within the 8 MiB Campaign draft JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections.",
       summary: "Create a Campaign",
     },
   ],
@@ -2410,7 +2410,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "templates.create",
     {
       description:
-        "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 1 MiB content-route JSON body limit).",
+        "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 8 MiB content-route JSON body limit).",
       summary: "Create a Template",
     },
   ],
@@ -3536,6 +3536,14 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
     },
   ],
   [
+    "organizationTransfers.preview:query:token",
+    {
+      description:
+        "Signed Organization ownership transfer token from the transfer email link.",
+      example: "xfr_tok_example",
+    },
+  ],
+  [
     "contacts.timeline:query:cursor",
     {
       description:
@@ -3892,7 +3900,7 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
   ["TagEncoded", "Organization-scoped Tag label and attached Contact count."],
   [
     "TemplateEncoded",
-    "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies.",
+    "Reusable email Template (`visual`, `mjml`, `markdown`, or `html`) with editor source and rendered HTML/plain-text bodies.",
   ],
   [
     "TransactionalAnalyticsEncoded",
