@@ -3205,7 +3205,7 @@ export type TagSegmentPredicate = {
 };
 
 /**
- * Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies.
+ * Reusable email Template (`visual`, `mjml`, `markdown`, or `html`) with editor source and rendered HTML/plain-text bodies.
  * @public
  */
 export type TemplateEncoded = {
