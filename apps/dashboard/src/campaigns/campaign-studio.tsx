@@ -73,8 +73,7 @@ import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
-  LocaleCodeChips,
-  LocaleMultilingualBar,
+  LocaleSwitcher,
   parseRecipientLocaleOption,
 } from "../i18n/locale-ui.tsx";
 import type { LocaleTabEntry } from "../i18n/locale-ui.tsx";
@@ -123,6 +122,7 @@ import {
 } from "../templates/merge-tag-insert.tsx";
 import type { MergeTagOption } from "../templates/merge-tag-insert.tsx";
 import { TEMPLATE_CHECK_RULES } from "../templates/template-editor-page.tsx";
+import { TemplateLanguagesSheet } from "../templates/template-languages.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
 import { CampaignStudioCodePane } from "./campaign-studio-code-pane.tsx";
 import { CampaignReviewDrawer } from "./campaign-studio-review-drawer.tsx";
@@ -130,6 +130,8 @@ import { CampaignSettingsDrawer } from "./campaign-studio-settings-drawer.tsx";
 import {
   addCampaignLocaleVariant,
   buildStudioCampaignPayload,
+  removeCampaignLocaleVariant,
+  setCampaignDefaultLocale,
   updateCampaignLocaleVariant,
   DEFAULT_CAMPAIGN_HTML,
   DEFAULT_CAMPAIGN_MARKDOWN,
@@ -1609,32 +1611,117 @@ const SubjectAbEnvelopeHeader = ({
   );
 };
 
-const EnvelopeSubjectLabel = ({
-  activeLocale,
-  isDefaultLocale,
-  isMultilingual,
+const EnvelopeSubjectLabel = () => (
+  <label
+    className="text-sm text-kumo-subtle max-sm:font-medium"
+    htmlFor="campaign-studio-subject"
+  >
+    Subject
+  </label>
+);
+
+const EnvelopePreheaderRow = ({
+  editingPhonePreheader,
+  handleClearPreheader,
+  hasPreheader,
+  isRtl,
+  onChangePreheader,
+  preheader,
+  preheaderError,
+  preheaderInputRef,
+  setEditingPhonePreheader,
+  setPreheaderOpen,
 }: {
-  readonly activeLocale: RecipientLocale | undefined;
-  readonly isDefaultLocale: boolean;
-  readonly isMultilingual: boolean;
+  readonly editingPhonePreheader: boolean;
+  readonly handleClearPreheader: () => void;
+  readonly hasPreheader: boolean;
+  readonly isRtl: boolean;
+  readonly onChangePreheader: (next: string) => void;
+  readonly preheader: string;
+  readonly preheaderError?: string | undefined;
+  readonly preheaderInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly setEditingPhonePreheader: (editing: boolean) => void;
+  readonly setPreheaderOpen: (open: boolean) => void;
 }) => (
-  <div className="flex items-center gap-1.5">
-    <label
-      className="text-sm text-kumo-subtle max-sm:font-medium"
-      htmlFor="campaign-studio-subject"
-    >
-      Subject
-    </label>
-    {isMultilingual && activeLocale !== undefined ? (
-      <LocaleCodeChips isDefault={isDefaultLocale} locale={activeLocale} />
+  <>
+    {hasPreheader && !editingPhonePreheader ? (
+      <div className="flex items-center justify-between gap-2 border-t border-kumo-hairline pt-2 text-sm sm:hidden">
+        <p className="min-w-0 flex-1 truncate text-kumo-subtle">
+          <span className="font-medium text-kumo-strong">Preview:</span>{" "}
+          {preheader}
+        </p>
+        <button
+          className="inline-flex min-h-6 shrink-0 cursor-pointer items-center font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={() => setEditingPhonePreheader(true)}
+          type="button"
+        >
+          Edit
+        </button>
+      </div>
     ) : null}
-  </div>
+
+    <div
+      className={`items-start gap-3 max-sm:flex-col max-sm:gap-1.5 max-sm:border-t max-sm:border-kumo-hairline max-sm:pt-2.5 ${editingPhonePreheader || !hasPreheader ? "flex" : "hidden sm:flex"}`}
+    >
+      <div className="flex h-9 w-20 shrink-0 items-center justify-between max-sm:h-auto max-sm:w-full">
+        <label
+          className="text-sm text-kumo-subtle max-sm:font-medium"
+          htmlFor="campaign-studio-preheader"
+        >
+          Preview text
+        </label>
+        {editingPhonePreheader ? (
+          <button
+            className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
+            onClick={() => {
+              setEditingPhonePreheader(false);
+
+              if (preheader.trim() === "") {
+                setPreheaderOpen(false);
+              }
+            }}
+            type="button"
+          >
+            Done
+          </button>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
+        <div className="flex items-center gap-2">
+          <Input
+            aria-invalid={preheaderError === undefined ? undefined : true}
+            aria-label="Preview text"
+            className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+            dir={isRtl ? "rtl" : undefined}
+            id="campaign-studio-preheader"
+            onChange={(event) => onChangePreheader(event.target.value)}
+            placeholder="Optional inbox preview snippet shown beside the subject"
+            ref={preheaderInputRef}
+            value={preheader}
+          />
+          <button
+            aria-label="Hide preview text"
+            className="mq-press hidden size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:flex pointer-coarse:size-11.5"
+            onClick={handleClearPreheader}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+        {preheaderError === undefined ? null : (
+          <p className="text-sm text-kumo-danger" role="alert">
+            {preheaderError}
+          </p>
+        )}
+      </div>
+    </div>
+  </>
 );
 
 const EnvelopeHeader = ({
   activeLocale,
-  isDefaultLocale = true,
-  isMultilingual = false,
+  localeSwitcher,
+  lockedBrandNote,
   mergeTags,
   onChangePreheader,
   onChangeSubject,
@@ -1647,8 +1734,8 @@ const EnvelopeHeader = ({
   subjectInputRef,
 }: {
   readonly activeLocale?: RecipientLocale | undefined;
-  readonly isDefaultLocale?: boolean | undefined;
-  readonly isMultilingual?: boolean | undefined;
+  readonly localeSwitcher?: React.ReactNode;
+  readonly lockedBrandNote?: string | null;
   readonly mergeTags: readonly MergeTagOption[];
   readonly onChangePreheader: (next: string) => void;
   readonly onChangeSubject: (next: string) => void;
@@ -1684,25 +1771,12 @@ const EnvelopeHeader = ({
 
   return (
     <div className="shrink-0 border-b border-kumo-hairline bg-kumo-base">
-      <div className="flex flex-col gap-2.5 px-5 py-3 max-sm:px-4">
-        <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1.5">
-          <div className="flex h-9 w-20 shrink-0 items-center justify-between max-sm:h-auto max-sm:w-full">
-            <EnvelopeSubjectLabel
-              activeLocale={activeLocale}
-              isDefaultLocale={isDefaultLocale}
-              isMultilingual={isMultilingual}
-            />
-            {showPreheaderRow ? null : (
-              <button
-                className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
-                onClick={handleRevealPreheader}
-                type="button"
-              >
-                + Preview text
-              </button>
-            )}
+      <div className="flex flex-col gap-2.5 px-5 py-3 max-sm:px-4 max-sm:py-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap sm:items-start">
+          <div className="flex h-9 w-20 shrink-0 items-center max-sm:order-1 max-sm:h-auto max-sm:w-auto">
+            <EnvelopeSubjectLabel />
           </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
+          <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:order-3 max-sm:basis-full">
             <div className="flex items-center gap-2">
               <Input
                 aria-invalid={subjectError === undefined ? undefined : true}
@@ -1723,6 +1797,15 @@ const EnvelopeHeader = ({
                 targetRef={subjectInputRef}
                 triggerClassName="h-9 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               />
+            </div>
+            {subjectError === undefined ? null : (
+              <p className="text-sm text-kumo-danger" role="alert">
+                {subjectError}
+              </p>
+            )}
+          </div>
+          {localeSwitcher !== undefined || !showPreheaderRow ? (
+            <div className="flex min-w-0 shrink-0 items-center gap-2 max-sm:order-2 max-sm:ml-auto max-sm:flex-1 max-sm:justify-end">
               {showPreheaderRow ? null : (
                 <Button
                   className="hidden h-9 shrink-0 sm:inline-flex"
@@ -1734,92 +1817,42 @@ const EnvelopeHeader = ({
                   Preview text
                 </Button>
               )}
+              {localeSwitcher === undefined ? null : (
+                <div className="min-w-0">{localeSwitcher}</div>
+              )}
+              {showPreheaderRow ? null : (
+                <button
+                  className="inline-flex min-h-6 shrink-0 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
+                  onClick={handleRevealPreheader}
+                  type="button"
+                >
+                  + Preview text
+                </button>
+              )}
             </div>
-            {subjectError === undefined ? null : (
-              <p className="text-sm text-kumo-danger" role="alert">
-                {subjectError}
-              </p>
-            )}
-          </div>
+          ) : null}
         </div>
 
         {showPreheaderRow ? (
-          <>
-            {hasPreheader && !editingPhonePreheader ? (
-              <div className="flex items-center justify-between gap-2 border-t border-kumo-hairline pt-2 text-sm sm:hidden">
-                <p className="min-w-0 flex-1 truncate text-kumo-subtle">
-                  <span className="font-medium text-kumo-strong">Preview:</span>{" "}
-                  {preheader}
-                </p>
-                <button
-                  className="inline-flex min-h-6 shrink-0 cursor-pointer items-center font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                  onClick={() => setEditingPhonePreheader(true)}
-                  type="button"
-                >
-                  Edit
-                </button>
-              </div>
-            ) : null}
-
-            <div
-              className={`items-start gap-3 max-sm:flex-col max-sm:gap-1.5 max-sm:border-t max-sm:border-kumo-hairline max-sm:pt-2.5 ${editingPhonePreheader || !hasPreheader ? "flex" : "hidden sm:flex"}`}
-            >
-              <div className="flex h-9 w-20 shrink-0 items-center justify-between max-sm:h-auto max-sm:w-full">
-                <label
-                  className="text-sm text-kumo-subtle max-sm:font-medium"
-                  htmlFor="campaign-studio-preheader"
-                >
-                  Preview text
-                </label>
-                {editingPhonePreheader ? (
-                  <button
-                    className="inline-flex min-h-6 cursor-pointer items-center text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus sm:hidden"
-                    onClick={() => {
-                      setEditingPhonePreheader(false);
-
-                      if (preheader.trim() === "") {
-                        setPreheaderOpen(false);
-                      }
-                    }}
-                    type="button"
-                  >
-                    Done
-                  </button>
-                ) : null}
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-1 max-sm:w-full">
-                <div className="flex items-center gap-2">
-                  <Input
-                    aria-invalid={
-                      preheaderError === undefined ? undefined : true
-                    }
-                    aria-label="Preview text"
-                    className="h-9 min-w-0 flex-1 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-                    dir={isRtl ? "rtl" : undefined}
-                    id="campaign-studio-preheader"
-                    onChange={(event) => onChangePreheader(event.target.value)}
-                    placeholder="Optional inbox preview snippet shown beside the subject"
-                    ref={preheaderInputRef}
-                    value={preheader}
-                  />
-                  <button
-                    aria-label="Hide preview text"
-                    className="mq-press hidden size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:flex pointer-coarse:size-11.5"
-                    onClick={handleClearPreheader}
-                    type="button"
-                  >
-                    <XIcon aria-hidden="true" className="size-4" />
-                  </button>
-                </div>
-                {preheaderError === undefined ? null : (
-                  <p className="text-sm text-kumo-danger" role="alert">
-                    {preheaderError}
-                  </p>
-                )}
-              </div>
-            </div>
-          </>
+          <EnvelopePreheaderRow
+            editingPhonePreheader={editingPhonePreheader}
+            handleClearPreheader={handleClearPreheader}
+            hasPreheader={hasPreheader}
+            isRtl={isRtl}
+            onChangePreheader={onChangePreheader}
+            preheader={preheader}
+            preheaderError={preheaderError}
+            preheaderInputRef={preheaderInputRef}
+            setEditingPhonePreheader={setEditingPhonePreheader}
+            setPreheaderOpen={setPreheaderOpen}
+          />
         ) : null}
+        {lockedBrandNote === null || lockedBrandNote === undefined ? null : (
+          <p className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle">
+            <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{lockedBrandNote}</span>
+          </p>
+        )}
       </div>
     </div>
   );
@@ -2465,7 +2498,7 @@ const LockedRegionsBanner = ({
   }
 
   return (
-    <div className="shrink-0 border-b border-kumo-line px-4 py-3">
+    <div className="shrink-0 border-b border-kumo-line px-5 py-3 max-sm:px-4">
       <NoticeBanner
         actions={
           canRestore ? (
@@ -3103,6 +3136,8 @@ const StudioEnvelopeSection = ({
   activeSubject,
   draft,
   editingVariantB,
+  localeSwitcher,
+  lockedBrandNote,
   mergeTags,
   onSelectAbContentVariant,
   preheaderOpen,
@@ -3121,6 +3156,8 @@ const StudioEnvelopeSection = ({
   readonly activeSubject: string;
   readonly draft: CampaignStudioDraft;
   readonly editingVariantB: boolean;
+  readonly localeSwitcher?: React.ReactNode;
+  readonly lockedBrandNote?: string | null;
   readonly mergeTags: readonly MergeTagOption[];
   readonly onSelectAbContentVariant: (next: "A" | "B") => void;
   readonly preheaderOpen: boolean;
@@ -3184,8 +3221,8 @@ const StudioEnvelopeSection = ({
     ) : (
       <EnvelopeHeader
         activeLocale={activeLocale}
-        isDefaultLocale={activeLocale === draft.defaultLocale}
-        isMultilingual={draft.localeVariants.length > 0}
+        localeSwitcher={localeSwitcher}
+        lockedBrandNote={lockedBrandNote}
         mergeTags={mergeTags}
         onChangePreheader={(next) =>
           setDraft((current) => {
@@ -3705,35 +3742,6 @@ const useVisualLocaleClipHtml = (
 const localeAddDisabledReason = (abEnabled: boolean) =>
   abEnabled ? "Turn off A/B test to add languages." : undefined;
 
-const StudioMultilingualStrip = ({
-  abEnabled,
-  activeLocale,
-  defaultLocale,
-  entries,
-  hasVariants,
-  onAddLocale,
-  onSelectLocale,
-}: {
-  readonly abEnabled: boolean;
-  readonly activeLocale: RecipientLocale;
-  readonly defaultLocale: RecipientLocale;
-  readonly entries: readonly LocaleTabEntry[];
-  readonly hasVariants: boolean;
-  readonly onAddLocale: (locale: RecipientLocale) => void;
-  readonly onSelectLocale: (locale: RecipientLocale) => void;
-}) =>
-  hasVariants ? (
-    <LocaleMultilingualBar
-      activeLocale={activeLocale}
-      addDisabled={abEnabled}
-      addDisabledReason={localeAddDisabledReason(abEnabled)}
-      defaultLocale={defaultLocale}
-      entries={entries}
-      onAddLocale={onAddLocale}
-      onSelectLocale={onSelectLocale}
-    />
-  ) : null;
-
 const resolveStudioNextLocale = (
   next: string | undefined,
   fallback: RecipientLocale
@@ -3772,6 +3780,31 @@ const renderVisualLocaleHtmlMap = async (
     Record<RecipientLocale, string>
   >;
 };
+
+const computeCampaignLockedBrandNote = ({
+  activeFormat,
+  lockedRegionCount,
+  role,
+}: {
+  readonly activeFormat: CampaignFormat;
+  readonly lockedRegionCount: number;
+  readonly role: Organization["role"];
+}) => {
+  if (
+    activeFormat !== "visual" ||
+    lockedRegionCount === 0 ||
+    hasRole(role, "admin")
+  ) {
+    return null;
+  }
+
+  return `${lockedRegionCount} Brand Kit ${lockedRegionCount === 1 ? "region is" : "regions are"} locked by an admin. You can edit unlocked sections.`;
+};
+
+const shouldShowStudioLocaleSwitcher = (
+  abEnabled: boolean,
+  variantCount: number
+) => variantCount > 0 || !abEnabled;
 
 /**
  * Writing-first Campaign Studio: native visual email editor (`preset="simple"`),
@@ -3858,6 +3891,9 @@ export const CampaignStudio = ({
   const [activeLocale, setActiveLocale] = useState<RecipientLocale>(
     initialBuild.draft.defaultLocale
   );
+
+  const [languagesOpen, setLanguagesOpen] = useState(false);
+  const languagesButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
   const [showSubjectError, setShowSubjectError] = useState(false);
@@ -5443,6 +5479,49 @@ export const CampaignStudio = ({
     });
   };
 
+  const lockedBrandNote = computeCampaignLockedBrandNote({
+    activeFormat,
+    lockedRegionCount,
+    role: organization.role,
+  });
+
+  const handleAddStudioLocale = (locale: RecipientLocale) => {
+    updateDraft((current) => addCampaignLocaleVariant(current, locale));
+    selectActiveLocale(locale);
+  };
+
+  const handleRemoveStudioLocale = (locale: RecipientLocale) => {
+    updateDraft((current) => removeCampaignLocaleVariant(current, locale));
+
+    if (effectiveActiveLocale === locale) {
+      selectActiveLocale(draft.defaultLocale);
+    }
+  };
+
+  const handleSetDefaultStudioLocale = (nextDefault: RecipientLocale) => {
+    updateDraft((current) => setCampaignDefaultLocale(current, nextDefault));
+    selectActiveLocale(nextDefault);
+  };
+
+  const localeSwitcher = shouldShowStudioLocaleSwitcher(
+    draft.abEnabled,
+    draft.localeVariants.length
+  ) ? (
+    <LocaleSwitcher
+      activeLocale={effectiveActiveLocale}
+      addDisabled={draft.abEnabled}
+      addDisabledReason={localeAddDisabledReason(draft.abEnabled)}
+      defaultLocale={draft.defaultLocale}
+      entries={localeTabEntries}
+      onAddLocale={handleAddStudioLocale}
+      onOpenSheet={() => setLanguagesOpen(true)}
+      onRemoveLocale={handleRemoveStudioLocale}
+      onSelectLocale={selectActiveLocale}
+      onSetDefaultLocale={handleSetDefaultStudioLocale}
+      triggerRef={languagesButtonRef}
+    />
+  ) : undefined;
+
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-1 flex-col bg-kumo-base max-lg:min-h-[calc(100dvh-4rem)]">
       <h1 className="sr-only">
@@ -5494,23 +5573,10 @@ export const CampaignStudio = ({
       />
 
       <InvalidatedApprovalBanner
-        className="border-b border-kumo-hairline bg-kumo-base px-5 py-2.5 max-sm:px-4"
+        className="border-b border-kumo-hairline bg-kumo-base px-5 py-2.5 max-sm:px-4 max-sm:py-3"
         onOpenShare={() => shareDialog.setOpen(true)}
         status={proofingStatusQuery.data}
         targetNoun="draft"
-      />
-
-      <StudioMultilingualStrip
-        abEnabled={draft.abEnabled}
-        activeLocale={effectiveActiveLocale}
-        defaultLocale={draft.defaultLocale}
-        entries={localeTabEntries}
-        hasVariants={draft.localeVariants.length > 0}
-        onAddLocale={(locale) => {
-          updateDraft((current) => addCampaignLocaleVariant(current, locale));
-          selectActiveLocale(locale);
-        }}
-        onSelectLocale={selectActiveLocale}
       />
 
       <LockedRegionsBanner
@@ -5526,6 +5592,8 @@ export const CampaignStudio = ({
         activeSubject={effectiveSubject}
         draft={draft}
         editingVariantB={editingVariantB}
+        localeSwitcher={localeSwitcher}
+        lockedBrandNote={lockedBrandNote}
         mergeTags={mergeTags}
         onSelectAbContentVariant={(next) => {
           void handleSwitchAbContentVariant(next);
@@ -5698,6 +5766,22 @@ export const CampaignStudio = ({
         open={shareDialog.open}
         organizationId={organization.id}
         target={proofingTarget}
+      />
+
+      <TemplateLanguagesSheet
+        activeLocale={effectiveActiveLocale}
+        addDisabled={draft.abEnabled}
+        addDisabledReason={localeAddDisabledReason(draft.abEnabled)}
+        defaultLocale={draft.defaultLocale}
+        entries={localeTabEntries}
+        localeVariants={draft.localeVariants}
+        onAddLocale={handleAddStudioLocale}
+        onOpenChange={setLanguagesOpen}
+        onRemoveLocale={handleRemoveStudioLocale}
+        onSelectLocale={selectActiveLocale}
+        onSetDefaultLocale={handleSetDefaultStudioLocale}
+        open={languagesOpen}
+        triggerRef={languagesButtonRef}
       />
     </div>
   );

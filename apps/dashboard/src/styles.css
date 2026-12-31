@@ -2096,6 +2096,11 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   padding-block: 3.5rem;
 }
 
+/* Inside dialogs, empty and load-failed states stay compact so modal height stays balanced. */
+.mq-dialog-body .mq-state {
+  padding: 1.5rem 0.5rem;
+}
+
 /* The pager, at the card's foot under a hairline. */
 .mq-table-foot {
   border-top: 1px solid var(--color-kumo-hairline);

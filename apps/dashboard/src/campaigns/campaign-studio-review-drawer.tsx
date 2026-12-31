@@ -27,7 +27,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
-import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { domainOf } from "../domains/dns-records.ts";
 import {
   BdiLocaleName,
@@ -695,6 +695,182 @@ const ReviewSummaryList = ({
   </dl>
 );
 
+interface LocalePreflightRowData {
+  readonly html: string;
+  readonly isDefault: boolean;
+  readonly locale: RecipientLocale;
+  readonly preheader: string | null;
+  readonly subject: string;
+}
+
+type PreflightBreakdownEntry = NonNullable<
+  NonNullable<
+    ReturnType<typeof useCampaignPreflight>["data"]
+  >["localeBreakdown"]
+>[number];
+
+type PreflightLocaleCheckEntry = NonNullable<
+  NonNullable<ReturnType<typeof useCampaignPreflight>["data"]>["localeChecks"]
+>[number];
+
+const formatRecipientDetails = (
+  breakdown: PreflightBreakdownEntry | undefined
+) => {
+  if (breakdown === undefined) {
+    return [];
+  }
+
+  const parts: string[] = [];
+
+  if (breakdown.prefixCount > 0) {
+    const sampleSuffix =
+      breakdown.samplePrefixLocale === null
+        ? ""
+        : `, e.g. ${breakdown.samplePrefixLocale}`;
+
+    parts.push(`${formatCount(breakdown.prefixCount)} regional${sampleSuffix}`);
+  }
+
+  if (breakdown.fallbackCount > 0) {
+    parts.push(`${formatCount(breakdown.fallbackCount)} fallback`);
+  }
+
+  return parts;
+};
+
+const resolveLocaleRowMetrics = ({
+  campaign,
+  organization,
+  publicPagesOrigin,
+  row,
+  serverCheck,
+}: {
+  readonly campaign: Campaign;
+  readonly organization: Organization;
+  readonly publicPagesOrigin: string | null | undefined;
+  readonly row: LocalePreflightRowData;
+  readonly serverCheck: PreflightLocaleCheckEntry | undefined;
+}) => {
+  const fallbackEstimate =
+    serverCheck === undefined
+      ? estimateForOrganization({
+          html: row.html,
+          locale: row.locale,
+          organization,
+          preheader: row.preheader,
+          publicPagesOrigin,
+          targetKind: "campaign",
+          trackClicks: campaign.trackClicks,
+          trackOpens: campaign.trackOpens,
+        })
+      : undefined;
+
+  const clipStatus =
+    serverCheck?.clipStatus ?? fallbackEstimate?.status ?? "ok";
+
+  const totalBytes =
+    serverCheck?.estimatedDeliveredBytes ?? fallbackEstimate?.totalBytes ?? 0;
+
+  const missingSubject =
+    serverCheck === undefined
+      ? row.subject.trim() === ""
+      : !serverCheck.hasSubject;
+
+  let tone: "danger" | "ok" | "warn" = "ok";
+
+  if (missingSubject || clipStatus === "clipping") {
+    tone = "danger";
+  } else if (clipStatus === "warning") {
+    tone = "warn";
+  }
+
+  let sizeSubtext: string | null = null;
+
+  if (!missingSubject && clipStatus === "clipping") {
+    sizeSubtext = "Clips in Gmail";
+  } else if (!missingSubject && clipStatus === "warning") {
+    sizeSubtext = "Near 102 KB";
+  }
+
+  return {
+    clipStatus,
+    missingSubject,
+    sizeSubtext,
+    tone,
+    totalBytes,
+  };
+};
+
+const LocalePreflightTableRow = ({
+  breakdown,
+  campaign,
+  organization,
+  publicPagesOrigin,
+  row,
+  serverCheck,
+}: {
+  readonly breakdown: PreflightBreakdownEntry | undefined;
+  readonly campaign: Campaign;
+  readonly organization: Organization;
+  readonly publicPagesOrigin: string | null | undefined;
+  readonly row: LocalePreflightRowData;
+  readonly serverCheck: PreflightLocaleCheckEntry | undefined;
+}) => {
+  const { clipStatus, missingSubject, sizeSubtext, tone, totalBytes } =
+    resolveLocaleRowMetrics({
+      campaign,
+      organization,
+      publicPagesOrigin,
+      row,
+      serverCheck,
+    });
+
+  const detailParts = formatRecipientDetails(breakdown);
+
+  const sizeToneClass =
+    clipStatus === "clipping" ? "text-kumo-danger" : "text-(--mq-warning-text)";
+
+  return (
+    <tr>
+      <td className="px-3 py-2.5 align-top">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <QuiltStatusBlock className="size-2.5!" tone={tone} />
+          <LocaleCodeChips isDefault={row.isDefault} locale={row.locale} />
+          <span className="truncate font-medium text-kumo-strong">
+            <BdiLocaleName locale={row.locale} />
+          </span>
+        </div>
+      </td>
+      <td className="px-3 py-2.5 text-right align-top tabular-nums">
+        <span className="font-medium text-kumo-strong">
+          {breakdown === undefined ? "—" : formatCount(breakdown.totalCount)}
+        </span>
+        {detailParts.length > 0 ? (
+          <div className="mt-0.5 text-xs text-kumo-subtle">
+            {detailParts.join(" · ")}
+          </div>
+        ) : null}
+      </td>
+      <td className="px-3 py-2.5 text-right align-top tabular-nums">
+        {missingSubject ? (
+          <span className="text-xs font-medium text-kumo-danger">
+            Missing subject
+          </span>
+        ) : (
+          <>
+            <span className="text-kumo-strong">{`~${formatClipKiB(totalBytes)}`}</span>
+            {sizeSubtext === null ? null : (
+              <div className={`mt-0.5 text-xs ${sizeToneClass}`}>
+                {sizeSubtext}
+              </div>
+            )}
+          </>
+        )}
+      </td>
+    </tr>
+  );
+};
+
 const LocalePreflightBreakdownSection = ({
   campaign,
   organization,
@@ -714,13 +890,15 @@ const LocalePreflightBreakdownSection = ({
     return null;
   }
 
-  const breakdown = preflightData?.localeBreakdown ?? [];
+  const breakdownByLocale = new Map(
+    (preflightData?.localeBreakdown ?? []).map((entry) => [entry.locale, entry])
+  );
 
   const serverChecksByLocale = new Map(
     (preflightData?.localeChecks ?? []).map((entry) => [entry.locale, entry])
   );
 
-  const readinessRows = [
+  const rows = [
     {
       html: campaign.html,
       isDefault: true,
@@ -737,144 +915,57 @@ const LocalePreflightBreakdownSection = ({
     })),
   ];
 
+  const hasBreakdown = breakdownByLocale.size > 0;
+
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-kumo-hairline bg-kumo-elevated/40 p-4">
+    <section className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-kumo-strong">
-          Locale delivery breakdown
+          {`Languages (${rows.length})`}
         </h3>
-        <SquareChip>{readinessRows.length} languages</SquareChip>
+        {preflightPending && !hasBreakdown ? (
+          <span className="text-xs text-kumo-subtle">Counting recipients…</span>
+        ) : null}
       </div>
 
-      {preflightPending && breakdown.length === 0 ? (
-        <p className="text-xs text-kumo-subtle">
-          Counting recipients by preferred language…
-        </p>
-      ) : null}
+      <div className="overflow-x-auto rounded-xl border border-kumo-hairline bg-kumo-base">
+        <table className="w-full border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-kumo-hairline bg-kumo-elevated/60 text-xs font-medium text-kumo-subtle">
+              <th className="px-3 py-2 font-medium" scope="col">
+                Language
+              </th>
+              <th className="px-3 py-2 text-right font-medium" scope="col">
+                Recipients
+              </th>
+              <th className="px-3 py-2 text-right font-medium" scope="col">
+                Size
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-kumo-hairline">
+            {rows.map((row) => (
+              <LocalePreflightTableRow
+                breakdown={breakdownByLocale.get(row.locale)}
+                campaign={campaign}
+                key={row.locale}
+                organization={organization}
+                publicPagesOrigin={publicPagesOrigin}
+                row={row}
+                serverCheck={serverChecksByLocale.get(row.locale)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-      {breakdown.length > 0 ? (
-        <ul className="divide-y divide-kumo-hairline text-sm">
-          {breakdown.map((entry) => {
-            const detailParts: string[] = [];
-
-            if (entry.prefixCount > 0) {
-              const sampleSuffix =
-                entry.samplePrefixLocale === null
-                  ? ""
-                  : `, e.g. ${entry.samplePrefixLocale}`;
-
-              detailParts.push(
-                `incl. ${formatCount(entry.prefixCount)} regional${sampleSuffix}`
-              );
-            }
-
-            if (entry.fallbackCount > 0) {
-              detailParts.push(
-                `incl. ${formatCount(entry.fallbackCount)} fallback`
-              );
-            }
-
-            return (
-              <li
-                className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
-                key={entry.locale}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <LocaleCodeChips
-                    isDefault={entry.isDefault}
-                    locale={entry.locale}
-                  />
-                  <span className="truncate font-medium text-kumo-strong">
-                    <BdiLocaleName locale={entry.locale} />
-                  </span>
-                </div>
-                <div className="text-right tabular-nums">
-                  <span className="font-medium text-kumo-strong">
-                    {formatCount(entry.totalCount)}
-                  </span>
-                  {detailParts.length > 0 ? (
-                    <span className="ml-1.5 text-xs text-kumo-subtle">
-                      ({detailParts.join(", ")})
-                    </span>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-
-      {!preflightPending && breakdown.length === 0 ? (
+      {!preflightPending && !hasBreakdown ? (
         <p className="text-xs text-kumo-subtle">
           Contacts receive their matching language variant or fall back to{" "}
           {RECIPIENT_LOCALE_INFO[campaign.defaultLocale].englishName} (
           {campaign.defaultLocale}).
         </p>
       ) : null}
-
-      <div className="border-t border-kumo-hairline pt-3">
-        <p className="mb-2 text-xs font-medium text-kumo-subtle">
-          Per-locale clip and subject readiness
-        </p>
-        <ul className="flex flex-col gap-1.5 text-xs">
-          {readinessRows.map((row) => {
-            const serverCheck = serverChecksByLocale.get(row.locale);
-
-            const fallbackEstimate =
-              serverCheck === undefined
-                ? estimateForOrganization({
-                    html: row.html,
-                    locale: row.locale,
-                    organization,
-                    preheader: row.preheader,
-                    publicPagesOrigin,
-                    targetKind: "campaign",
-                    trackClicks: campaign.trackClicks,
-                    trackOpens: campaign.trackOpens,
-                  })
-                : undefined;
-
-            const clipStatus =
-              serverCheck?.clipStatus ?? fallbackEstimate?.status ?? "ok";
-
-            const totalBytes =
-              serverCheck?.estimatedDeliveredBytes ??
-              fallbackEstimate?.totalBytes ??
-              0;
-
-            const missingSubject =
-              serverCheck === undefined
-                ? row.subject.trim() === ""
-                : !serverCheck.hasSubject;
-
-            let tone: "danger" | "ok" | "warn" = "ok";
-
-            if (missingSubject || clipStatus === "clipping") {
-              tone = "danger";
-            } else if (clipStatus === "warning") {
-              tone = "warn";
-            }
-
-            return (
-              <li
-                className="flex items-center justify-between gap-2"
-                key={row.locale}
-              >
-                <span className="flex min-w-0 items-center gap-1.5 text-kumo-strong">
-                  <QuiltStatusBlock className="size-2.5!" tone={tone} />
-                  <span className="font-mono uppercase">{row.locale}</span>
-                  <BdiLocaleName locale={row.locale} />
-                </span>
-                <span className="shrink-0 text-kumo-subtle tabular-nums">
-                  {missingSubject
-                    ? "Missing subject"
-                    : `~${formatClipKiB(totalBytes)}`}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
     </section>
   );
 };
@@ -1270,6 +1361,32 @@ export const CampaignReviewDrawer = ({
                     problem={problem}
                   />
 
+                  {isGone ? null : (
+                    <CampaignPreflight
+                      campaign={campaign}
+                      connection={connection}
+                      connectionsCount={connections.length}
+                      count={recipientCount}
+                      counted={counted}
+                      domain={domain}
+                      editHref={`/campaigns/${campaign.id}/edit`}
+                      lists={lists}
+                      onEditEmail={() => onOpenChange(false)}
+                      onOpenSettings={() => {
+                        onOpenChange(false);
+                        onOpenSettings();
+                      }}
+                      organization={organization}
+                      problem={problem}
+                      publicPagesOrigin={publicPagesOrigin}
+                      refusal={refusal}
+                      segments={segments}
+                      trackingDomainRequired={trackingDomainRequired}
+                      transactionalDefault={transactionalDefault}
+                      trialCap={trialCap}
+                    />
+                  )}
+
                   <ReviewSummaryList
                     audienceSummary={audienceSummary}
                     campaign={campaign}
@@ -1306,33 +1423,6 @@ export const CampaignReviewDrawer = ({
                       trackOpens={campaign.trackOpens}
                     />
                   ) : null}
-
-                  {isGone ? null : (
-                    <CampaignPreflight
-                      campaign={campaign}
-                      connection={connection}
-                      connectionsCount={connections.length}
-                      count={recipientCount}
-                      counted={counted}
-                      defaultExpanded
-                      domain={domain}
-                      editHref={`/campaigns/${campaign.id}/edit`}
-                      lists={lists}
-                      onEditEmail={() => onOpenChange(false)}
-                      onOpenSettings={() => {
-                        onOpenChange(false);
-                        onOpenSettings();
-                      }}
-                      organization={organization}
-                      problem={problem}
-                      publicPagesOrigin={publicPagesOrigin}
-                      refusal={refusal}
-                      segments={segments}
-                      trackingDomainRequired={trackingDomainRequired}
-                      transactionalDefault={transactionalDefault}
-                      trialCap={trialCap}
-                    />
-                  )}
 
                   <InlineTestSend
                     campaign={campaign}

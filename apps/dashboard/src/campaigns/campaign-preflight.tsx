@@ -1697,7 +1697,7 @@ const PreflightRow = ({
 
   return (
     <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 py-3.5 max-sm:flex-col max-sm:items-stretch">
-      <div className="flex min-w-0 flex-1 items-start gap-3">
+      <div className="flex max-w-full min-w-60 flex-1 items-start gap-3 max-sm:min-w-0">
         <span className="flex h-lh items-center">
           <PreflightMark mark={check.mark} />
         </span>
@@ -1712,7 +1712,7 @@ const PreflightRow = ({
         </div>
       </div>
       {trailing === null ? null : (
-        <div className="flex shrink-0 items-center max-sm:w-full sm:pt-0.5">
+        <div className="flex max-w-full shrink-0 items-center max-sm:w-full sm:pt-0.5">
           {trailing}
         </div>
       )}

@@ -162,19 +162,21 @@ describe(CloneToOrganizationDialog, () => {
     const router = renderDialog(TEMPLATE_ITEM);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Brand newsletter”",
     });
 
     expect({
       adminRequired: Boolean(within(dialog).getByText("Admin required")),
       bolt: Boolean(within(dialog).getByText("Bolt Weekly")),
-      item: Boolean(within(dialog).getByText("Brand newsletter")),
+      countLabel: Boolean(within(dialog).getByText("2 organizations")),
       late: Boolean(within(dialog).getByText("Late Gazette")),
+      subtitle: Boolean(within(dialog).getByText("Visual template · Draft")),
     }).toStrictEqual({
       adminRequired: true,
       bolt: true,
-      item: true,
+      countLabel: true,
       late: true,
+      subtitle: true,
     });
 
     fireEvent.click(
@@ -213,17 +215,16 @@ describe(CloneToOrganizationDialog, () => {
     renderDialog(TEMPLATE_ITEM, [ACME, MEMBER_LATE]);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Brand newsletter”",
     });
 
     expect(
       within(dialog).getByText("No eligible destination organizations")
     ).toBeTruthy();
     expect(
-      within(dialog)
-        .getByRole("button", { name: "Clone template" })
-        .hasAttribute("disabled")
-    ).toBeTruthy();
+      within(dialog).queryByRole("button", { name: "Clone template" })
+    ).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
   });
 
   it("marks destination ineligible and disables CTA after a 403 InsufficientRole response", async () => {
@@ -245,7 +246,7 @@ describe(CloneToOrganizationDialog, () => {
     renderDialog(TEMPLATE_ITEM, [ACME, BOLT]);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Brand newsletter”",
     });
 
     fireEvent.click(
@@ -260,6 +261,49 @@ describe(CloneToOrganizationDialog, () => {
         .getByRole("button", { name: "Clone template" })
         .hasAttribute("disabled")
     ).toBeTruthy();
+  });
+
+  it("disables Clone CTA while an ineligible org error is active even when another eligible org remains, and re-enables on selecting another org", async () => {
+    server.use(
+      http.post(
+        `*/api/organizations/${ACME.id}/templates/${TEMPLATE_ID}/clone`,
+        () =>
+          HttpResponse.json(
+            {
+              _tag: "InsufficientRole",
+              actual: "member",
+              required: "admin",
+            },
+            { status: 403 }
+          )
+      )
+    );
+
+    renderDialog(TEMPLATE_ITEM, [ACME, BOLT, LATE]);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Clone “Brand newsletter”",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clone template" })
+    );
+
+    await within(dialog).findByRole("alert");
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Clone template" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Late Gazette/u })
+    );
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Clone template" })
+        .hasAttribute("disabled")
+    ).toBeFalsy();
   });
 
   it("marks destination Different account without downgrading role after a hosted CrossOrganizationCloneNotAllowed 403", async () => {
@@ -282,7 +326,7 @@ describe(CloneToOrganizationDialog, () => {
     renderDialog(TEMPLATE_ITEM, [ACME, BOLT]);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Brand newsletter”",
     });
 
     fireEvent.click(
@@ -361,7 +405,7 @@ describe(CloneToOrganizationDialog, () => {
     renderDialog(AUTOMATION_ITEM);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Onboarding welcome”",
     });
 
     fireEvent.click(
@@ -432,7 +476,7 @@ describe(CloneToOrganizationDialog, () => {
     renderDialog(TEMPLATE_ITEM, [ACME, BOLT, LATE]);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Brand newsletter”",
     });
 
     const filterInput = within(dialog).getByLabelText("Filter organizations");
@@ -518,7 +562,7 @@ describe(CloneToOrganizationDialog, () => {
     const router = renderWithOrganizations(<DirtyEditorHarness />);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Brand newsletter”",
     });
 
     fireEvent.click(

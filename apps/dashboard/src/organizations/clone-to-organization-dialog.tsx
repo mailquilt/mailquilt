@@ -19,6 +19,7 @@ import { useCloneAutomation } from "../automations/automations-api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { CheckIcon, MagnifyingGlassIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { SlotArt } from "../layout/empty-state.tsx";
 import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
 import { useCloneTemplate } from "../templates/templates-api.ts";
 import { OrganizationPatch } from "./organization-patch.tsx";
@@ -67,7 +68,6 @@ const KIND_COPY = {
   automation: {
     actionLabel: "Clone automation",
     busyLabel: "Cloning automation…",
-    chipLabel: "Automation",
     description:
       "Create a draft copy of this automation in another organization you manage.",
     helperNote:
@@ -76,7 +76,6 @@ const KIND_COPY = {
   segment: {
     actionLabel: "Clone segment",
     busyLabel: "Cloning segment…",
-    chipLabel: "Segment",
     description:
       "Create a copy of this segment in another organization you manage.",
     helperNote:
@@ -85,7 +84,6 @@ const KIND_COPY = {
   template: {
     actionLabel: "Clone template",
     busyLabel: "Cloning template…",
-    chipLabel: "Template",
     description:
       "Create a draft copy of this template in another organization you manage.",
     helperNote:
@@ -130,6 +128,88 @@ const cloneErrorMessage = (error: Error, targetName: string) =>
     },
   });
 
+const cloneDialogTitle = (
+  item: CloneTargetItem | null,
+  completed: CloneCompletedState | null
+) => {
+  if (completed !== null) {
+    return `Cloned to ${completed.targetOrganization.name}`;
+  }
+
+  if (item !== null) {
+    return `Clone “${item.name}”`;
+  }
+
+  return "Clone to another organization";
+};
+
+const cloneDialogActions = ({
+  completed,
+  defaultActionLabel,
+  showPicker,
+}: {
+  readonly completed: CloneCompletedState | null;
+  readonly defaultActionLabel: string;
+  readonly showPicker: boolean;
+}) => {
+  if (completed !== null) {
+    return {
+      actionLabel: `Open in ${completed.targetOrganization.name}`,
+      dismissLabel: "Stay here",
+    };
+  }
+
+  if (!showPicker) {
+    return {
+      actionLabel: undefined,
+      dismissLabel: "Close",
+    };
+  }
+
+  return {
+    actionLabel: defaultActionLabel,
+    dismissLabel: "Cancel",
+  };
+};
+
+const cloneDialogDescription = (
+  item: CloneTargetItem | null,
+  completed: CloneCompletedState | null,
+  fallbackDescription: string
+) => {
+  if (completed !== null && item !== null) {
+    return checklistDescription(item, completed);
+  }
+
+  if (item !== null) {
+    return (
+      <>
+        <span>{item.subtitle}</span>. {fallbackDescription}
+      </>
+    );
+  }
+
+  return fallbackDescription;
+};
+
+const INELIGIBLE_ERROR_TAGS = new Set([
+  "BillingAccountReadOnly",
+  "CrossOrganizationCloneNotAllowed",
+  "InsufficientRole",
+  "OrganizationNotFound",
+  "OrganizationSuspended",
+]);
+
+const isIneligibleError = (error: Error) => {
+  for (const tag of INELIGIBLE_ERROR_TAGS) {
+    if (isApiErrorTag(error, tag)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 const CloneChecklistView = ({
   summary,
 }: {
@@ -147,13 +227,15 @@ const CloneChecklistView = ({
           <ul className="divide-y divide-kumo-hairline border-t border-kumo-hairline">
             {summary.unresolved.map((entry, index) => (
               <li
-                className="flex items-center justify-between gap-3 py-2.5"
+                className="flex items-start justify-between gap-3 py-2.5"
                 key={`${entry.kind}-${entry.label}-${index}`}
               >
                 <div className="flex min-w-0 items-start gap-2.5">
-                  <QuiltStatusBlock className="mt-1" tone="slot-warn" />
+                  <span className="flex h-5 shrink-0 items-center">
+                    <QuiltStatusBlock tone="slot-warn" />
+                  </span>
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-kumo-strong">
+                    <div className="text-sm leading-5 font-medium text-kumo-strong">
                       {entry.label}
                     </div>
                     <div className="text-xs leading-snug text-kumo-subtle">
@@ -161,9 +243,9 @@ const CloneChecklistView = ({
                     </div>
                   </div>
                 </div>
-                <SquareChip className="shrink-0" tone="warn">
+                <span className="shrink-0 text-xs leading-5 font-medium text-(--mq-warning-text)">
                   {entry.actionLabel}
-                </SquareChip>
+                </span>
               </li>
             ))}
           </ul>
@@ -180,13 +262,15 @@ const CloneChecklistView = ({
           <ul className="divide-y divide-kumo-hairline border-t border-kumo-hairline">
             {summary.matched.map((entry, index) => (
               <li
-                className="flex items-center justify-between gap-3 py-2.5"
+                className="flex items-start justify-between gap-3 py-2.5"
                 key={`${entry.kind}-${entry.label}-${index}`}
               >
                 <div className="flex min-w-0 items-start gap-2.5">
-                  <QuiltStatusBlock className="mt-1" tone="ok" />
+                  <span className="flex h-5 shrink-0 items-center">
+                    <QuiltStatusBlock tone="ok" />
+                  </span>
                   <div className="min-w-0">
-                    <div className="text-sm text-kumo-default">
+                    <div className="text-sm leading-5 text-kumo-default">
                       {entry.label}
                     </div>
                     <div className="text-xs leading-snug text-kumo-subtle">
@@ -194,7 +278,7 @@ const CloneChecklistView = ({
                     </div>
                   </div>
                 </div>
-                <span className="shrink-0 text-xs font-medium text-kumo-subtle">
+                <span className="shrink-0 text-xs leading-5 font-medium text-kumo-subtle">
                   {MATCHED_STATUS_LABELS[entry.status]}
                 </span>
               </li>
@@ -229,14 +313,9 @@ const ineligibleChipFor = (reason: DestinationDenialReason | undefined) => {
 };
 
 const EmptyDestinationOrganizations = () => (
-  <div className="flex flex-col items-center gap-3 px-4 py-6 text-center">
-    <span
-      aria-hidden="true"
-      className="flex size-9 items-center justify-center rounded-lg bg-kumo-elevated ring-1 ring-kumo-hairline"
-    >
-      <QuiltStatusBlock tone="slot" />
-    </span>
-    <div className="flex flex-col items-center gap-1.5">
+  <div className="flex flex-col items-center gap-3 px-4 py-4 text-center">
+    <SlotArt size={44} />
+    <div className="flex flex-col items-center gap-1">
       <p className="text-sm font-semibold text-kumo-strong">
         No eligible destination organizations
       </p>
@@ -291,6 +370,7 @@ export const CloneToOrganizationDialog = ({
   >(() => new Map());
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [ineligibleErrorActive, setIneligibleErrorActive] = useState(false);
   const [completed, setCompleted] = useState<CloneCompletedState | null>(null);
 
   const otherOrganizations = useMemo(
@@ -405,6 +485,7 @@ export const CloneToOrganizationDialog = ({
     }
 
     setErrorMessage(null);
+    setIneligibleErrorActive(false);
 
     const handleError = (error: Error) => {
       if (isApiErrorTag(error, "InsufficientRole")) {
@@ -437,6 +518,7 @@ export const CloneToOrganizationDialog = ({
         }
       }
 
+      setIneligibleErrorActive(isIneligibleError(error));
       setErrorMessage(cloneErrorMessage(error, targetOrg.name));
     };
 
@@ -501,34 +583,31 @@ export const CloneToOrganizationDialog = ({
     (hasEligibleOrganizations || errorMessage !== null);
 
   const isChecklist = completed !== null;
+  const hasMultipleDestinations = otherOrganizations.length > 1;
+
+  const { actionLabel, dismissLabel } = cloneDialogActions({
+    completed,
+    defaultActionLabel: copy.actionLabel,
+    showPicker,
+  });
 
   return (
     <ActionDialog
-      actionDisabled={!isChecklist && effectiveSelectedId === null}
-      actionLabel={
-        isChecklist
-          ? `Open in ${completed.targetOrganization.name}`
-          : copy.actionLabel
+      actionDisabled={
+        !isChecklist && (effectiveSelectedId === null || ineligibleErrorActive)
       }
+      actionLabel={actionLabel}
       busy={busy}
       busyLabel={copy.busyLabel}
-      description={
-        isChecklist && item !== null
-          ? checklistDescription(item, completed)
-          : copy.description
-      }
-      dismissLabel={isChecklist ? "Stay here" : "Cancel"}
+      description={cloneDialogDescription(item, completed, copy.description)}
+      dismissLabel={dismissLabel}
       finalFocus={finalFocus}
       formId={formId}
       keepRootMounted
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={
-        isChecklist
-          ? `Cloned to ${completed.targetOrganization.name}`
-          : "Clone to another organization"
-      }
+      title={cloneDialogTitle(item, completed)}
     >
       <form
         id={formId}
@@ -541,20 +620,6 @@ export const CloneToOrganizationDialog = ({
           <CloneChecklistView summary={completed.summary} />
         ) : (
           <div className="flex flex-col gap-4">
-            {item === null ? null : (
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3.5 py-2.5">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-kumo-strong">
-                    {item.name}
-                  </div>
-                  <div className="mt-0.5 truncate text-xs text-kumo-subtle">
-                    {item.subtitle}
-                  </div>
-                </div>
-                <SquareChip className="shrink-0">{copy.chipLabel}</SquareChip>
-              </div>
-            )}
-
             {hasUnsavedChanges ? (
               <p className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-xs text-kumo-subtle">
                 Clones the last saved version. Save first to include unsaved
@@ -568,36 +633,53 @@ export const CloneToOrganizationDialog = ({
 
             {showPicker ? (
               <div className="flex flex-col gap-2">
-                <label
-                  className="text-sm font-medium text-kumo-strong"
-                  htmlFor={filterId}
-                >
-                  Destination organization
-                </label>
-                <div className="relative flex items-center">
-                  <MagnifyingGlassIcon
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3 size-4 text-kumo-subtle"
-                  />
-                  <Input
-                    aria-label="Filter organizations"
-                    className="h-9 w-full pl-9 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-                    disabled={busy}
-                    id={filterId}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                      }
-                    }}
-                    onValueChange={setFilter}
-                    placeholder="Filter organizations…"
-                    value={filter}
-                  />
+                <div className="flex items-baseline justify-between gap-2">
+                  {hasMultipleDestinations ? (
+                    <label
+                      className="text-sm font-medium text-kumo-strong"
+                      htmlFor={filterId}
+                    >
+                      Destination organization
+                    </label>
+                  ) : (
+                    <span className="text-sm font-medium text-kumo-strong">
+                      Destination organization
+                    </span>
+                  )}
+                  {hasMultipleDestinations ? (
+                    <span className="text-xs text-kumo-subtle tabular-nums">
+                      {normalizedFilter === ""
+                        ? `${otherOrganizations.length} organizations`
+                        : `${filteredOrganizations.length} of ${otherOrganizations.length}`}
+                    </span>
+                  ) : null}
                 </div>
+                {hasMultipleDestinations ? (
+                  <div className="relative flex items-center">
+                    <MagnifyingGlassIcon
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 size-4 text-kumo-subtle"
+                    />
+                    <Input
+                      aria-label="Filter organizations"
+                      className="h-9 w-full pl-9 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                      disabled={busy}
+                      id={filterId}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                        }
+                      }}
+                      onValueChange={setFilter}
+                      placeholder="Filter organizations…"
+                      value={filter}
+                    />
+                  </div>
+                ) : null}
 
                 <ul
                   aria-label="Destination organizations"
-                  className="max-h-60 divide-y divide-kumo-hairline overflow-y-auto rounded-lg border border-kumo-line bg-kumo-base"
+                  className="max-h-56 divide-y divide-kumo-hairline overflow-y-auto rounded-lg border border-kumo-line bg-kumo-base"
                 >
                   {filteredOrganizations.length === 0 ? (
                     <li className="px-3.5 py-4 text-center text-sm text-kumo-subtle">
@@ -660,6 +742,7 @@ export const CloneToOrganizationDialog = ({
                             onClick={() => {
                               setSelectedOrgId(org.id);
                               setErrorMessage(null);
+                              setIneligibleErrorActive(false);
                             }}
                             type="button"
                           >

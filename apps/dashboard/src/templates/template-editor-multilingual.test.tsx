@@ -84,9 +84,20 @@ const getPreviewIframeSrcDoc = () =>
 const readTextareaValue = (element: HTMLElement) =>
   element instanceof HTMLTextAreaElement ? element.value : "";
 
-const clickLocaleTab = (pattern: RegExp) => {
-  const tablist = screen.getByRole("tablist", { name: "Language variants" });
-  fireEvent.click(within(tablist).getByRole("tab", { name: pattern }));
+const selectLocaleFromSwitcher = async (pattern: RegExp) => {
+  const trigger = screen.getByRole("button", { name: /^Language:/iu });
+  fireEvent.click(trigger);
+
+  const list = await screen.findByRole("list", { name: "Language variants" });
+  const rowButton = within(list).getByRole("button", { name: pattern });
+  fireEvent.click(rowButton);
+};
+
+const openLocaleSwitcherList = async () => {
+  const trigger = screen.getByRole("button", { name: /^Language:/iu });
+  fireEvent.click(trigger);
+
+  return await screen.findByRole("list", { name: "Language variants" });
 };
 
 describe("Template Studio multilingual, concurrency, clone, and focus regressions", () => {
@@ -169,7 +180,7 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
       initialSourceHasEnglish: true,
     });
 
-    clickLocaleTab(/Deutsch/iu);
+    await selectLocaleFromSwitcher(/Deutsch/iu);
 
     await waitFor(() => {
       expect({
@@ -302,7 +313,7 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
       fireEvent.change(fileInput, { target: { files: [file] } });
     }
 
-    clickLocaleTab(/Deutsch/iu);
+    await selectLocaleFromSwitcher(/Deutsch/iu);
 
     await waitFor(() => {
       expect({
@@ -328,7 +339,7 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
 
     const germanAfterUpload = readTextareaValue(textarea);
 
-    clickLocaleTab(/English/iu);
+    await selectLocaleFromSwitcher(/English/iu);
 
     await waitFor(() => {
       const englishAfterUpload = readTextareaValue(textarea);
@@ -402,7 +413,7 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
       enSubjectDir: null,
     });
 
-    clickLocaleTab(/العربية/iu);
+    await selectLocaleFromSwitcher(/العربية/iu);
 
     await waitFor(() => {
       expect({
@@ -641,44 +652,57 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
     );
 
     await screen.findByLabelText("HTML");
-    expect(screen.getByText("2/2 ready")).toBeDefined();
+    expect(
+      screen.getByRole("button", {
+        name: "Language: English (2 languages, 2/2 ready)",
+      })
+    ).toBeDefined();
 
-    clickLocaleTab(/Deutsch/iu);
+    await selectLocaleFromSwitcher(/Deutsch/iu);
     fireEvent.change(screen.getByLabelText("HTML"), { target: { value: "" } });
 
     await waitFor(() => {
-      expect(screen.getByText("1/2 ready")).toBeDefined();
+      expect(
+        screen.getByRole("button", {
+          name: "Language: German (2 languages, 1/2 ready)",
+        })
+      ).toBeDefined();
     });
 
     fireEvent.change(screen.getByLabelText("HTML"), {
       target: { value: "<p>Hallo Welt</p>" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Set as default" }));
+    const list = await openLocaleSwitcherList();
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Set German as default" })
+    );
 
     await waitFor(() => {
-      const tablist = screen.getByRole("tablist", {
+      const updatedList = screen.getByRole("list", {
         name: "Language variants",
       });
 
       expect(
-        within(tablist).getByRole("tab", { name: /Deutsch.*Default/iu })
+        within(updatedList).getByRole("button", { name: /Deutsch.*Default/iu })
       ).toBeDefined();
     });
 
     fireEvent.click(
-      screen.getByRole("button", { name: "More template actions" })
+      within(screen.getByRole("list", { name: "Language variants" })).getByRole(
+        "button",
+        { name: "Remove English" }
+      )
     );
 
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Languages" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Languages" });
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Remove English" })
-    );
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("list", { name: "Language variants" })
+      ).toBeNull();
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
@@ -735,7 +759,7 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
     );
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Clone to another organization",
+      name: "Clone “Saved Receipt Name”",
     });
 
     expect({
@@ -743,7 +767,10 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
         within(dialog).queryByText(
           "HTML template · Draft (unsaved edits excluded)"
         ) !== null,
-      hasSavedName: within(dialog).queryByText("Saved Receipt Name") !== null,
+      hasSavedName:
+        within(dialog).queryByRole("heading", {
+          name: "Clone “Saved Receipt Name”",
+        }) !== null,
       hasUnsavedName:
         within(dialog).queryByText("Unsaved Local Rename") !== null,
     }).toStrictEqual({
@@ -951,7 +978,7 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
     });
   });
 
-  it("moves focus to the active locale tab or phone select when TemplateLocaleActionBar unmounts", async () => {
+  it("manages row focus on promote and remove inside the unified LocaleSwitcher popover and phone sheet", async () => {
     const htmlTemplate = {
       ...TEMPLATE_VERSION_DEFAULTS,
       createdAt: "2026-12-04T10:00:00.000Z",
@@ -998,41 +1025,32 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
     );
 
     await screen.findByLabelText("HTML");
-    clickLocaleTab(/Deutsch/iu);
+    const list = await openLocaleSwitcherList();
 
-    const setDefaultBtn = await screen.findByRole("button", {
-      name: "Set as default",
-    });
-
-    setDefaultBtn.focus();
-    fireEvent.click(setDefaultBtn);
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Set German as default" })
+    );
 
     await waitFor(() => {
-      const tablist = screen.getByRole("tablist", {
-        name: "Language variants",
-      });
-
       expect(document.activeElement).toBe(
-        within(tablist).getByRole("tab", { name: /Deutsch.*Default/iu })
+        within(
+          screen.getByRole("list", { name: "Language variants" })
+        ).getByRole("button", { name: "Set French as default" })
       );
     });
 
-    clickLocaleTab(/Français/iu);
-
-    const removeFrenchBtn = await screen.findByRole("button", {
-      name: "Remove French",
-    });
-
-    removeFrenchBtn.focus();
-    fireEvent.click(removeFrenchBtn);
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Language variants" })).getByRole(
+        "button",
+        { name: "Remove French" }
+      )
+    );
 
     await waitFor(() => {
-      const tablist = screen.getByRole("tablist", {
-        name: "Language variants",
-      });
-
       expect(document.activeElement).toBe(
-        within(tablist).getByRole("tab", { name: /Deutsch.*Default/iu })
+        within(
+          screen.getByRole("list", { name: "Language variants" })
+        ).getByRole("button", { name: "Remove English" })
       );
     });
 
@@ -1044,18 +1062,16 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
     );
 
     await screen.findByLabelText("HTML");
-    clickLocaleTab(/Deutsch/iu);
+    fireEvent.click(screen.getByRole("button", { name: /^Language:/iu }));
 
-    const removeGermanPhoneBtn = await screen.findByRole("button", {
-      name: "Remove German",
-    });
-
-    removeGermanPhoneBtn.focus();
-    fireEvent.click(removeGermanPhoneBtn);
+    const sheet = await screen.findByRole("dialog", { name: "Languages" });
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "Remove German" })
+    );
 
     await waitFor(() => {
       expect(document.activeElement).toBe(
-        screen.getByRole("combobox", { name: /Editing language/u })
+        within(sheet).getByRole("button", { name: "Remove French" })
       );
     });
   });
@@ -1155,7 +1171,7 @@ describe("Template Studio multilingual, concurrency, clone, and focus regression
     );
 
     const addLocaleBtn = within(dialog).getByRole("button", {
-      name: "Add locale",
+      name: "Add language",
     });
 
     await waitFor(() => {
