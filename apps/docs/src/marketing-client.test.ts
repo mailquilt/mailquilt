@@ -1030,16 +1030,17 @@ describe("marketing DOM widgets", () => {
       document.querySelector("[data-dns-error]")?.textContent ?? "";
 
     expect({
+      alertText,
       alertVisible:
         !document.querySelector<HTMLElement>("[data-dns-error]")?.hidden,
       failingVerdict,
-      hasDomainHint: alertText.includes("fernhillcoffee.com"),
       healthyVerdict,
       invalidAttr,
     }).toStrictEqual({
+      alertText:
+        "Enter a valid domain hostname such as fernhillcoffee.com (no spaces, protocol, port, or path).",
       alertVisible: true,
       failingVerdict: "FIX REQUIRED",
-      hasDomainHint: true,
       healthyVerdict: "BULK READY",
       invalidAttr: "true",
     });
