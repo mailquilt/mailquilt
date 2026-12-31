@@ -24,7 +24,11 @@ import {
   writeLockfile,
   writeTemplateToDir,
 } from "./store.ts";
-import type { LocalTemplate, LockfileEntry } from "./store.ts";
+import type {
+  LocalTemplate,
+  LocalTemplateLocaleVariant,
+  LockfileEntry,
+} from "./store.ts";
 
 const MAX_LIST_PAGES = 200;
 const MAX_PULL_CONCURRENCY = 6;
@@ -50,16 +54,32 @@ interface PushStepOutcome {
   readonly revision: number;
 }
 
+interface MutableTemplateLocaleVariantPayload {
+  html?: string;
+  locale: string;
+  markdown?: string | null;
+  mjml?: string | null;
+  preheader?: string | null;
+  subject?: string | null;
+  text?: string | null;
+}
+
 interface MutableCreateTemplatePayload {
+  defaultLocale: string;
   document: LocalTemplate["document"];
   format: LocalTemplate["metadata"]["format"];
   html?: string;
+  localeVariants: readonly MutableTemplateLocaleVariantPayload[];
   markdown: string | null;
   mjml: string | null;
   name: string;
   requiredVariables: readonly TemplateVariable[];
   subject: string | null;
   text?: string | null;
+}
+
+interface MutableUpdateTemplatePayload extends MutableCreateTemplatePayload {
+  expectedRevision?: number;
 }
 
 interface MutablePublishPayload {
@@ -200,12 +220,47 @@ const renderTemplatesTable = (templates: readonly TemplateSummary[]) => {
   return `${lines.join("\n")}\n`;
 };
 
+const buildLocaleVariantPayload = (
+  format: LocalTemplate["metadata"]["format"],
+  variant: LocalTemplateLocaleVariant
+) => {
+  const payload: MutableTemplateLocaleVariantPayload = {
+    locale: variant.locale,
+    preheader: variant.preheader,
+    subject: variant.subject,
+  };
+
+  if (format === "markdown") {
+    payload.markdown = variant.markdown;
+  } else {
+    if (variant.html !== null) {
+      payload.html = variant.html;
+    }
+
+    if (format === "mjml") {
+      payload.mjml = variant.mjml;
+    }
+  }
+
+  if (variant.text !== null && variant.text.length > 0) {
+    payload.text = variant.text;
+  }
+
+  return payload;
+};
+
 const buildDraftPayload = (local: LocalTemplate) => {
   const { format } = local.metadata;
 
+  const localeVariants = (local.metadata.localeVariants ?? []).map((variant) =>
+    buildLocaleVariantPayload(format, variant)
+  );
+
   const payload: MutableCreateTemplatePayload = {
+    defaultLocale: local.metadata.defaultLocale ?? "en",
     document: format === "visual" ? local.document : null,
     format,
+    localeVariants,
     markdown: format === "markdown" ? local.markdown : null,
     mjml: format === "mjml" ? local.mjml : null,
     name: local.metadata.name,
@@ -608,6 +663,13 @@ const planPushItem = (
     };
   }
 
+  if (!force && local.metadata.defaultLocale === undefined) {
+    return {
+      error: `Template "${local.metadata.name}" (${id}) in ${local.dirName}/ is missing "defaultLocale" metadata (pulled by an older CLI). Run \`mailquilt templates pull --id ${id}\` first so multilingual settings are preserved, or pass --force to overwrite.`,
+      ok: false as const,
+    };
+  }
+
   const expectedRevision =
     local.metadata.revision ?? lockEntry?.revision ?? null;
 
@@ -681,15 +743,21 @@ const saveDraftStep = async (input: {
   }
 
   if (plan.action === "update" && plan.id !== null) {
-    const updatePayload: UpdateTemplatePayload =
+    const draftPayload = buildDraftPayload(local);
+
+    const updatePayload: MutableUpdateTemplatePayload =
       plan.expectedRevision === null
-        ? buildDraftPayload(local)
+        ? draftPayload
         : {
-            ...buildDraftPayload(local),
+            ...draftPayload,
             expectedRevision: plan.expectedRevision,
           };
 
-    const updated = await client.updateTemplate(orgId, plan.id, updatePayload);
+    const updated = await client.updateTemplate(
+      orgId,
+      plan.id,
+      updatePayload satisfies UpdateTemplatePayload
+    );
 
     if (!updated.ok) {
       if (

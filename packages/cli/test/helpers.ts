@@ -7,6 +7,7 @@ import {
   parseJsonText,
 } from "../src/json.ts";
 import type { JsonObject, JsonValue } from "../src/json.ts";
+import type { LocalTemplateLocaleVariant } from "../src/templates/store.ts";
 import type {
   CliIo,
   ListSummary,
@@ -15,6 +16,12 @@ import type {
   TemplateVariable,
   TemplateVariableType,
 } from "../src/types.ts";
+
+/** Extended fake Template record including multilingual fields returned by the API. */
+export type FakeTemplateRecord = TemplateRecord & {
+  readonly defaultLocale?: string;
+  readonly localeVariants?: readonly LocalTemplateLocaleVariant[];
+};
 
 /** Creates a captured IO context for invoking `runCli` without touching process streams. */
 export const createTestIo = (options: {
@@ -104,8 +111,36 @@ const parseVariables = (
   return out;
 };
 
-const toSummary = (item: TemplateRecord) => ({
+const parseLocaleVariants = (raw: JsonValue | undefined) => {
+  if (!isJsonArray(raw)) {
+    return [] satisfies LocalTemplateLocaleVariant[];
+  }
+
+  const out: LocalTemplateLocaleVariant[] = [];
+
+  for (const item of raw) {
+    if (isJsonObject(item) && isJsonString(item.locale)) {
+      const html = isJsonString(item.html) ? item.html : null;
+      const markdown = isJsonString(item.markdown) ? item.markdown : null;
+
+      out.push({
+        html: html ?? (markdown === null ? null : `<p>${markdown}</p>`),
+        locale: item.locale,
+        markdown,
+        mjml: isJsonString(item.mjml) ? item.mjml : null,
+        preheader: isJsonString(item.preheader) ? item.preheader : null,
+        subject: isJsonString(item.subject) ? item.subject : null,
+        text: isJsonString(item.text) ? item.text : null,
+      });
+    }
+  }
+
+  return out;
+};
+
+const toSummary = (item: FakeTemplateRecord) => ({
   createdAt: item.createdAt,
+  defaultLocale: item.defaultLocale ?? "en",
   format: item.format,
   hasUnpublishedChanges: item.hasUnpublishedChanges,
   id: item.id,
@@ -118,7 +153,7 @@ const toSummary = (item: TemplateRecord) => ({
 });
 
 const handleTemplatesPage = (
-  templates: ReadonlyMap<string, TemplateRecord>,
+  templates: ReadonlyMap<string, FakeTemplateRecord>,
   url: URL,
   pageSize: number
 ) => {
@@ -157,11 +192,15 @@ const buildCreatedTemplate = (payload: JsonObject, newId: string) => {
 
   return {
     createdAt: now,
+    defaultLocale: isJsonString(payload.defaultLocale)
+      ? payload.defaultLocale
+      : "en",
     document: isJsonObject(payload.document) ? payload.document : null,
     format: parseFormat(payload.format, "html"),
     hasUnpublishedChanges: false,
     html,
     id: newId,
+    localeVariants: parseLocaleVariants(payload.localeVariants),
     markdown: isJsonString(payload.markdown) ? payload.markdown : null,
     mjml: isJsonString(payload.mjml) ? payload.mjml : null,
     name: isJsonString(payload.name) ? payload.name : "",
@@ -172,7 +211,7 @@ const buildCreatedTemplate = (payload: JsonObject, newId: string) => {
     subject: isJsonString(payload.subject) ? payload.subject : null,
     text,
     updatedAt: now,
-  } satisfies TemplateRecord;
+  } satisfies FakeTemplateRecord;
 };
 
 const resolveNullableObject = (
@@ -197,13 +236,20 @@ const resolveNullableString = (
   return isJsonString(incoming) ? incoming : null;
 };
 
-const buildUpdatedTemplate = (existing: TemplateRecord, payload: JsonObject) =>
+const buildUpdatedTemplate = (
+  existing: FakeTemplateRecord,
+  payload: JsonObject
+) =>
   ({
     ...existing,
+    defaultLocale: isJsonString(payload.defaultLocale)
+      ? payload.defaultLocale
+      : "en",
     document: resolveNullableObject(payload.document, existing.document),
     format: parseFormat(payload.format, existing.format),
     hasUnpublishedChanges: existing.publishedVersionId !== null,
     html: isJsonString(payload.html) ? payload.html : existing.html,
+    localeVariants: parseLocaleVariants(payload.localeVariants),
     markdown: resolveNullableString(
       payload.markdown,
       existing.markdown ?? null
@@ -218,7 +264,7 @@ const buildUpdatedTemplate = (existing: TemplateRecord, payload: JsonObject) =>
     subject: resolveNullableString(payload.subject, existing.subject),
     text: isJsonString(payload.text) ? payload.text : existing.text,
     updatedAt: "2026-12-26T12:05:00.000Z",
-  }) satisfies TemplateRecord;
+  }) satisfies FakeTemplateRecord;
 
 /** In-memory fake Mailquilt HTTP API matching `@repo/contract` endpoints and optimistic locking. */
 export const createFakeMailquiltApi = (options: {
@@ -228,9 +274,9 @@ export const createFakeMailquiltApi = (options: {
   readonly listsForbidden?: boolean;
   readonly orgId: string;
   readonly pageSize?: number;
-  readonly templates?: readonly TemplateRecord[];
+  readonly templates?: readonly FakeTemplateRecord[];
 }) => {
-  const templates = new Map<string, TemplateRecord>();
+  const templates = new Map<string, FakeTemplateRecord>();
 
   for (const template of options.templates ?? []) {
     templates.set(template.id, template);
@@ -308,7 +354,7 @@ export const createFakeMailquiltApi = (options: {
 
       versionCounter += 1;
 
-      const published: TemplateRecord = {
+      const published: FakeTemplateRecord = {
         ...existing,
         hasUnpublishedChanges: false,
         publishedVersionId: versionId,
@@ -423,7 +469,7 @@ export const createFakeMailquiltApi = (options: {
     fetchImpl: typedFetch,
     getRequests: () => requests,
     getTemplate: (id: string) => templates.get(id),
-    setTemplate: (record: TemplateRecord) => {
+    setTemplate: (record: FakeTemplateRecord) => {
       templates.set(record.id, record);
     },
   };

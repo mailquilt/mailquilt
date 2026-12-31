@@ -209,7 +209,7 @@ describe("recipient locales catalog and email copy", () => {
     assert.include(confirmText, "Angaben gemäß § 5 DDG\nMusterfirma GmbH");
   });
 
-  it("replaces editor and starter placeholder lang/dir attributes on <html> while preserving explicit overrides and literal $& in URLs", () => {
+  it("replaces existing lang/dir attributes on <html> to match the target locale and preserves literal $& in URLs", () => {
     const editorHtml =
       '<!doctype html><html lang="und" dir="auto"><body><p>Hi</p></body></html>';
 
@@ -244,7 +244,14 @@ describe("recipient locales catalog and email copy", () => {
         '<html lang="fr" dir="ltr"><body><p>Bonjour</p></body></html>',
         "de"
       ),
-      '<html lang="fr" dir="ltr"><body><p>Bonjour</p></body></html>'
+      '<html lang="de" dir="ltr"><body><p>Bonjour</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(
+        '<html lang="ar" dir="rtl"><body><p>Hello</p></body></html>',
+        "en"
+      ),
+      '<html lang="en" dir="ltr"><body><p>Hello</p></body></html>'
     );
 
     const dollarUrl = "https://mail.example/unsubscribe?token=a$&b";
@@ -268,7 +275,31 @@ describe("recipient locales catalog and email copy", () => {
     assert.strictEqual(normalizeRecipientLocale("FR_ca"), "fr-CA");
     assert.strictEqual(normalizeRecipientLocale("  de  "), "de");
     assert.strictEqual(normalizeRecipientLocale("zh-tw"), "zh-TW");
+    assert.strictEqual(normalizeRecipientLocale("zh-CN"), "zh-CN");
+    assert.strictEqual(normalizeRecipientLocale("pt-BR"), "pt-BR");
+    assert.strictEqual(normalizeRecipientLocale("pt-PT"), "pt");
+    assert.strictEqual(normalizeRecipientLocale("en-US"), "en");
+    assert.strictEqual(normalizeRecipientLocale("en_GB"), "en");
+    assert.strictEqual(normalizeRecipientLocale("de-DE"), "de");
+    assert.strictEqual(normalizeRecipientLocale("de-AT"), "de");
+    assert.strictEqual(normalizeRecipientLocale("fr-FR"), "fr");
+    assert.strictEqual(normalizeRecipientLocale("es-ES"), "es");
+    assert.strictEqual(normalizeRecipientLocale("es-MX"), "es");
+    assert.strictEqual(normalizeRecipientLocale("es-419"), "es");
+    assert.strictEqual(normalizeRecipientLocale("it-IT"), "it");
+    assert.strictEqual(normalizeRecipientLocale("ja-JP"), "ja");
+    assert.strictEqual(normalizeRecipientLocale("zh-Hans-CN"), "zh-CN");
+    assert.strictEqual(normalizeRecipientLocale("zh-Hant-TW"), "zh-TW");
+    assert.strictEqual(normalizeRecipientLocale("zh-Hans"), "zh-CN");
+    assert.strictEqual(normalizeRecipientLocale("zh-Hant"), "zh-TW");
+    assert.strictEqual(normalizeRecipientLocale("zh-HK"), "zh-TW");
+    assert.strictEqual(normalizeRecipientLocale("sr-Latn-RS"), "sr");
+    assert.strictEqual(normalizeRecipientLocale("fr-Latn-CA"), "fr-CA");
     assert.isNull(normalizeRecipientLocale("xx-ZZ"));
+    assert.isNull(normalizeRecipientLocale("sw-KE"));
+    assert.isNull(normalizeRecipientLocale("en-INVALID"));
+    assert.isNull(normalizeRecipientLocale("xx-INVALID"));
+    assert.isNull(normalizeRecipientLocale("not-a-locale"));
     assert.isNull(normalizeRecipientLocale(""));
 
     const available = ["de", "fr", "ar"] as const;

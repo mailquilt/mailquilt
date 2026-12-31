@@ -423,22 +423,19 @@ export const campaignNeedsContactFields = (campaign: {
   hasLiquidSyntax(campaign.subject) ||
   (campaign.preheader !== null && hasLiquidSyntax(campaign.preheader));
 
-const resolveEffectiveDefaultLocale = (
-  hasVariants: boolean,
-  rawDefaultLocale: string,
-  defaultLocale: RecipientLocale,
-  orgLocale: RecipientLocale
-) => (hasVariants || rawDefaultLocale !== "en" ? defaultLocale : orgLocale);
-
-const resolveQueuedRecipientLocale = (
+/**
+ * Resolves the delivery locale for one queued Campaign recipient without
+ * overriding an explicit single-locale `defaultLocale` (such as `"en"`) with
+ * the Organization's default recipient locale.
+ */
+export const resolveQueuedRecipientLocale = (
   availableLocales: readonly RecipientLocale[],
   defaultLocale: RecipientLocale,
-  effectiveDefaultLocale: RecipientLocale,
   storedResolvedLocale: string | null,
   contactLocale: string | null
 ) => {
   if (availableLocales.length === 0) {
-    return effectiveDefaultLocale;
+    return defaultLocale;
   }
 
   if (storedResolvedLocale !== null) {
@@ -1184,7 +1181,6 @@ export const makeCampaignDispatchMethods = (deps: {
             postalAddress: organizations.postalAddress,
             preheader: campaigns.preheader,
             providerConnectionId: campaigns.providerConnectionId,
-            recipientLocale: organizations.recipientLocale,
             replyTo: campaigns.replyTo,
             status: campaigns.status,
             subject: campaigns.subject,
@@ -1285,18 +1281,10 @@ export const makeCampaignDispatchMethods = (deps: {
         const abVariants = yield* loadBatchAbVariants(campaign);
         const localeVariants = yield* loadBatchLocaleVariants(campaign);
         const defaultLocale = resolveRecipientLocale(campaign.defaultLocale);
-        const orgLocale = resolveRecipientLocale(campaign.recipientLocale);
-
-        const effectiveDefaultLocale = resolveEffectiveDefaultLocale(
-          localeVariants !== undefined && localeVariants.size > 0,
-          campaign.defaultLocale,
-          defaultLocale,
-          orgLocale
-        );
 
         const baseBatch = {
           abVariants,
-          defaultLocale: effectiveDefaultLocale,
+          defaultLocale,
           from: {
             email: campaign.fromEmail,
             name: normalizeSenderName(campaign.fromName),
@@ -1313,7 +1301,7 @@ export const makeCampaignDispatchMethods = (deps: {
             campaign.providerConnectionId === null
               ? null
               : ProviderConnectionIdSchema.make(campaign.providerConnectionId),
-          recipientLocale: effectiveDefaultLocale,
+          recipientLocale: defaultLocale,
           replyTo: campaign.replyTo,
           status,
           subject: campaign.subject,
@@ -1436,7 +1424,6 @@ export const makeCampaignDispatchMethods = (deps: {
             resolvedLocale: resolveQueuedRecipientLocale(
               availableLocales,
               defaultLocale,
-              effectiveDefaultLocale,
               recipient.resolvedLocale,
               recipient.contactLocale
             ),

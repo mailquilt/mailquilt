@@ -82,9 +82,9 @@ const FOOTER_STYLE =
 
 /**
  * Sets `lang` and `dir` on an HTML email's opening `<html>` tag, if present:
- * adds missing attributes for non-default locales / RTL scripts and replaces
- * editor/starter placeholder values (`lang="und"`, `lang="en"` when targeting
- * another locale, `dir="auto"`, or `dir="ltr"` for RTL locales).
+ * adds missing attributes for non-default locales / RTL scripts and updates
+ * any existing `lang` or `dir` attribute so it matches the target locale and
+ * writing direction (`"rtl"` for RTL locales, `"ltr"` for LTR locales).
  */
 export const withDocumentLocaleHtml = (
   html: string,
@@ -111,20 +111,12 @@ export const withDocumentLocaleHtml = (
     if (locale !== DEFAULT_RECIPIENT_LOCALE) {
       additions += ` lang="${locale}"`;
     }
-  } else {
-    const normalizedLang = (langAttr.value ?? "").trim().toLowerCase();
-
-    if (
-      normalizedLang === "" ||
-      normalizedLang === "und" ||
-      (normalizedLang === "en" && locale !== DEFAULT_RECIPIENT_LOCALE)
-    ) {
-      edits.push({
-        end: langAttr.end,
-        replacement: `lang="${locale}"`,
-        start: langAttr.start,
-      });
-    }
+  } else if ((langAttr.value ?? "").trim() !== locale) {
+    edits.push({
+      end: langAttr.end,
+      replacement: `lang="${locale}"`,
+      start: langAttr.start,
+    });
   }
 
   const dirAttr = htmlTag.attributes.find((attr) => attr.name === "dir");
@@ -136,11 +128,7 @@ export const withDocumentLocaleHtml = (
   } else {
     const normalizedDir = (dirAttr.value ?? "").trim().toLowerCase();
 
-    if (
-      normalizedDir === "" ||
-      normalizedDir === "auto" ||
-      (normalizedDir === "ltr" && dir === "rtl")
-    ) {
+    if (normalizedDir !== dir) {
       edits.push({
         end: dirAttr.end,
         replacement: `dir="${dir}"`,

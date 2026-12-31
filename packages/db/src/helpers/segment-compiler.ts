@@ -88,7 +88,7 @@ const compileLocalePredicate: PredicateCompiler<"locale"> = (
   }
 
   if (predicate.operator === "equals") {
-    return sql`lower(${contactAlias}.locale) = lower(${predicate.value})`;
+    return sql`(${contactAlias}.locale is not null and lower(${contactAlias}.locale) = lower(${predicate.value}))`;
   }
 
   if (predicate.operator === "not_equals") {
@@ -1257,7 +1257,7 @@ export const campaignRecipientsSql = ({
     for (const definition of excludedSegments) {
       exclusionClauses.push(
         findUnresolvedSegmentReference(definition) === null
-          ? sql`not (${compileSegmentDefinition(definition, compileContext)})`
+          ? sql`not coalesce(${compileSegmentDefinition(definition, compileContext)}, false)`
           : sql`false`
       );
     }
