@@ -1,5 +1,8 @@
 import { Banner, Button, LayerCard } from "@cloudflare/kumo";
-import { PlanVolumeLimitReached } from "@repo/domain";
+import {
+  assessAbTestResultConfidence,
+  PlanVolumeLimitReached,
+} from "@repo/domain";
 import type {
   AbVariantId,
   Campaign,
@@ -154,6 +157,35 @@ const abSummarySubtitle = (campaign: Campaign, ab: CampaignAbReport) => {
   const windowText = `${ab.evaluationWindowHours} ${ab.evaluationWindowHours === 1 ? "hour" : "hours"}`;
 
   return `Testing ${ab.samplePercent}% of audience (${formatCount(testSent)} of ${formatCount(totalRecipients)} sent). Winner chosen automatically ${windowText} after test sends complete.`;
+};
+
+const abConfidenceNote = (
+  ab: CampaignAbReport,
+  confidence: ReturnType<typeof assessAbTestResultConfidence>
+) => {
+  if (confidence.minVariantDelivered <= 0) {
+    return null;
+  }
+
+  if (confidence.level === "insufficient_data") {
+    if (ab.winnerVariantId !== null && ab.winnerSelectedBy === "auto") {
+      return "No verified human clicks were recorded in the test slice, so the winner fell back to tie-break order.";
+    }
+
+    return null;
+  }
+
+  if (confidence.level === "likely_noise") {
+    const minDelivered = formatCount(confidence.minVariantDelivered);
+
+    if (confidence.clickDelta === 0) {
+      return `No click difference across ${minDelivered}+ delivered per variant yet, so the result isn’t statistically conclusive.`;
+    }
+
+    return `Small sample signal: a ${formatCount(confidence.clickDelta)}-click difference across ${minDelivered}+ delivered per variant isn’t statistically conclusive yet.`;
+  }
+
+  return null;
 };
 
 const VariantStatusCell = ({
@@ -361,6 +393,11 @@ export const AbTestComparisonLedger = ({
   const pickDialog = useDialog();
   const pickButtonRef = useRef<HTMLButtonElement | null>(null);
 
+  const confidenceNote = abConfidenceNote(
+    ab,
+    assessAbTestResultConfidence(ab.variants)
+  );
+
   const canPickWinner =
     campaign.status === "sending" && ab.winnerVariantId === null;
 
@@ -415,6 +452,11 @@ export const AbTestComparisonLedger = ({
           <p className="mt-0.5 text-sm text-pretty text-kumo-subtle tabular-nums">
             {abSummarySubtitle(campaign, ab)}
           </p>
+          {confidenceNote === null ? null : (
+            <p className="mt-1 text-xs leading-snug text-pretty text-kumo-subtle tabular-nums">
+              {confidenceNote}
+            </p>
+          )}
         </div>
 
         {canPickWinner ? (
