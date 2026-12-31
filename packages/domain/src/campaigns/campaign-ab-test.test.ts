@@ -513,5 +513,36 @@ describe("campaign A/B test domain rules", () => {
 
     assert.strictEqual(threeVariantTopTwo.level, "statistically_meaningful");
     assert.strictEqual(threeVariantTopTwo.minVariantDelivered, 500);
+
+    const lateBounceClamped = assessAbTestResultConfidence([
+      { delivered: 500, humanClicked: 502, variantId: "A" },
+      { delivered: 500, humanClicked: 497, variantId: "B" },
+    ]);
+
+    assert.strictEqual(lateBounceClamped.level, "likely_noise");
+    assert.strictEqual(lateBounceClamped.clickDelta, 3);
+    assert.isBelow(lateBounceClamped.zScore, 1.96);
+
+    assert.deepStrictEqual(assessAbTestSamplePower(Number.NaN), {
+      level: "very_low",
+      perVariant: 0,
+    });
+    assert.deepStrictEqual(assessAbTestSamplePower(-5), {
+      level: "very_low",
+      perVariant: 0,
+    });
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: Number.NaN, humanClicked: 10, variantId: "A" },
+        { delivered: 500, humanClicked: -1, variantId: "B" },
+      ]),
+      {
+        clickDelta: 0,
+        level: "insufficient_data",
+        minVariantDelivered: 0,
+        zScore: 0,
+      }
+    );
   });
 });

@@ -319,7 +319,42 @@ describe("Campaign A/B power and confidence guardrails", () => {
 
     await expect(
       screen.findByText(
-        "Small sample signal: a 4-click difference across 99+ delivered per variant isn’t statistically conclusive yet."
+        "Small sample signal: the difference across 99+ delivered per variant isn’t statistically conclusive."
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it("uses close-result copy instead of small-sample wording when delivered per variant is 500+", async () => {
+    server.use(
+      http.get(REPORT_URL, () =>
+        HttpResponse.json(
+          makeWinnerReport([
+            {
+              ...baseVariantA,
+              delivered: 5000,
+              humanClicked: 500,
+              verifiedHumanCtr: 0.1,
+            },
+            {
+              ...baseVariantB,
+              delivered: 5000,
+              humanClicked: 525,
+              verifiedHumanCtr: 0.105,
+            },
+          ])
+        )
+      )
+    );
+    renderWithOrganizations(
+      <CampaignReportSection
+        campaign={makeSentAbCampaign("auto")}
+        organizationId={ORG_ID}
+      />
+    );
+
+    await expect(
+      screen.findByText(
+        "Close result: the difference across 5,000+ delivered per variant is within normal variation and isn’t statistically conclusive."
       )
     ).resolves.toBeDefined();
   });
@@ -390,24 +425,25 @@ describe("Campaign A/B power and confidence guardrails", () => {
     );
     await screen.findByRole("table", { name: "A/B test comparison" });
     expect(screen.queryByText(/Small sample signal/u)).toBeNull();
+    expect(screen.queryByText(/Close result/u)).toBeNull();
     expect(screen.queryByText(/No verified human clicks/u)).toBeNull();
   });
 
-  it("shows a calm no-difference note when delivered variants tie with positive clicks", async () => {
+  it("shows a calm no-CTR-difference note when delivered variants tie even with unequal denominators", async () => {
     server.use(
       http.get(REPORT_URL, () =>
         HttpResponse.json(
           makeWinnerReport([
             {
               ...baseVariantA,
-              delivered: 500,
-              humanClicked: 50,
+              delivered: 200,
+              humanClicked: 20,
               verifiedHumanCtr: 0.1,
             },
             {
               ...baseVariantB,
-              delivered: 500,
-              humanClicked: 50,
+              delivered: 400,
+              humanClicked: 40,
               verifiedHumanCtr: 0.1,
             },
           ])
@@ -422,7 +458,7 @@ describe("Campaign A/B power and confidence guardrails", () => {
     );
     await expect(
       screen.findByText(
-        "No click difference across 500+ delivered per variant yet, so the result isn’t statistically conclusive."
+        "No verified human CTR difference across 200+ delivered per variant, so the result isn’t statistically conclusive."
       )
     ).resolves.toBeDefined();
   });

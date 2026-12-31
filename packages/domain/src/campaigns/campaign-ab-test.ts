@@ -562,25 +562,30 @@ const variantCtrStatsOrder = Order.make<AbVariantCtrStats>(
   compareVariantCtrStatsDesc
 );
 
+const normalizeNonNegativeInt = (value: number) =>
+  Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+
 /** Classifies per-variant sample size power for A/B click-rate tests. */
 export const assessAbTestSamplePower = (perVariant: number) => {
-  if (perVariant < AB_TEST_VERY_LOW_PER_VARIANT) {
+  const safePerVariant = normalizeNonNegativeInt(perVariant);
+
+  if (safePerVariant < AB_TEST_VERY_LOW_PER_VARIANT) {
     return {
       level: "very_low" as const,
-      perVariant,
+      perVariant: safePerVariant,
     };
   }
 
-  if (perVariant < AB_TEST_RECOMMENDED_PER_VARIANT) {
+  if (safePerVariant < AB_TEST_RECOMMENDED_PER_VARIANT) {
     return {
       level: "low" as const,
-      perVariant,
+      perVariant: safePerVariant,
     };
   }
 
   return {
     level: "adequate" as const,
-    perVariant,
+    perVariant: safePerVariant,
   };
 };
 
@@ -600,7 +605,22 @@ export const assessAbTestResultConfidence = (
     };
   }
 
-  const [first, second] = Arr.sort(variants, variantCtrStatsOrder);
+  const normalized = variants.map((variant) => {
+    const delivered = normalizeNonNegativeInt(variant.delivered);
+
+    const humanClicked = Math.min(
+      delivered,
+      normalizeNonNegativeInt(variant.humanClicked)
+    );
+
+    return {
+      delivered,
+      humanClicked,
+      variantId: variant.variantId,
+    };
+  });
+
+  const [first, second] = Arr.sort(normalized, variantCtrStatsOrder);
 
   if (first === undefined || second === undefined) {
     return {

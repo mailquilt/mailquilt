@@ -1,5 +1,6 @@
 import { Banner, Button, LayerCard } from "@cloudflare/kumo";
 import {
+  AB_TEST_RECOMMENDED_PER_VARIANT,
   assessAbTestResultConfidence,
   PlanVolumeLimitReached,
 } from "@repo/domain";
@@ -161,6 +162,7 @@ const abSummarySubtitle = (campaign: Campaign, ab: CampaignAbReport) => {
 
 const abConfidenceNote = (
   ab: CampaignAbReport,
+  campaignStatus: Campaign["status"],
   confidence: ReturnType<typeof assessAbTestResultConfidence>
 ) => {
   if (confidence.minVariantDelivered <= 0) {
@@ -178,11 +180,23 @@ const abConfidenceNote = (
   if (confidence.level === "likely_noise") {
     const minDelivered = formatCount(confidence.minVariantDelivered);
 
-    if (confidence.clickDelta === 0) {
-      return `No click difference across ${minDelivered}+ delivered per variant yet, so the result isn’t statistically conclusive.`;
+    const isTerminal =
+      ab.phase === "completed" || campaignStatus === "cancelled";
+
+    const yetSuffix = isTerminal ? "" : " yet";
+
+    const scopeLabel =
+      ab.variants.length > 2 ? "across the top two variants" : "per variant";
+
+    if (confidence.zScore === 0) {
+      return `No verified human CTR difference across ${minDelivered}+ delivered ${scopeLabel}${yetSuffix}, so the result isn’t statistically conclusive.`;
     }
 
-    return `Small sample signal: a ${formatCount(confidence.clickDelta)}-click difference across ${minDelivered}+ delivered per variant isn’t statistically conclusive yet.`;
+    if (confidence.minVariantDelivered < AB_TEST_RECOMMENDED_PER_VARIANT) {
+      return `Small sample signal: the difference across ${minDelivered}+ delivered ${scopeLabel} isn’t statistically conclusive${yetSuffix}.`;
+    }
+
+    return `Close result: the difference across ${minDelivered}+ delivered ${scopeLabel} is within normal variation and isn’t statistically conclusive${yetSuffix}.`;
   }
 
   return null;
@@ -395,6 +409,7 @@ export const AbTestComparisonLedger = ({
 
   const confidenceNote = abConfidenceNote(
     ab,
+    campaign.status,
     assessAbTestResultConfidence(ab.variants)
   );
 
