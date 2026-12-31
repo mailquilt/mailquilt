@@ -1,6 +1,6 @@
 ---
 title: Connect Lettermint (EU)
-description: Connect Lettermint (100% EU / Dutch B.V., ISO 27001, zero US cloud) with isolated Broadcast and Transactional routes, domain DNS discovery, native batch sending, and HMAC-SHA256 webhooks.
+description: Connect EU-sovereign Lettermint (ISO 27001, Dutch B.V.) with isolated Broadcast and Transactional routes, DNS discovery, batch sends, and webhooks.
 ---
 
 Lettermint is an EU-sovereign native Provider Connection in Mailquilt (Dutch B.V., ISO 27001, zero US cloud). Mailquilt connects directly to Lettermint's REST API (`https://api.lettermint.co/v1`) with zero vendor SDKs, discovers your project's **Transactional**, **Broadcast**, and **Sandbox** routes alongside your Sending Domains' DNS status (DKIM, SPF, DMARC), routes Campaigns and Automations through your Broadcast route while routing Transactional Messages through your Transactional route, sends Campaign batches natively via `/v1/send/batch` (up to 50 independent emails per API call), and verifies bounce and spam complaint webhooks with HMAC-SHA256 (`X-Lettermint-Signature`).

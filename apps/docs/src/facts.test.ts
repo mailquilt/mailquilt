@@ -323,10 +323,10 @@ describe("marketing JSON-LD schema graph", () => {
     expect(software).toMatchObject({
       applicationCategory: "BusinessApplication",
       screenshot: [
-        "https://mailquilt.com/images/blog/campaign-studio.png",
-        "https://mailquilt.com/images/blog/automation-flow.png",
-        "https://mailquilt.com/images/blog/campaign-report.png",
-        "https://mailquilt.com/images/blog/transactional-inspector.png",
+        "https://mailquilt.com/images/blog/campaign-studio.webp",
+        "https://mailquilt.com/images/blog/automation-flow.webp",
+        "https://mailquilt.com/images/blog/campaign-report.webp",
+        "https://mailquilt.com/images/blog/transactional-inspector.webp",
       ],
       softwareVersion: "0.12.0",
       offers: [
@@ -660,5 +660,25 @@ describe("marketing JSON-LD schema graph", () => {
       "WebApplication",
       "BreadcrumbList",
     ]);
+
+    const toolCrumbs = toolSchema["@graph"].find(
+      (node) => node["@type"] === "BreadcrumbList"
+    );
+
+    expect(toolCrumbs).toMatchObject({
+      itemListElement: [
+        { item: "https://mailquilt.com/", name: "Mailquilt", position: 1 },
+        {
+          item: "https://mailquilt.com/tools",
+          name: "Free tools",
+          position: 2,
+        },
+        {
+          item: "https://mailquilt.com/tools/gmail-clip-checker",
+          name: "Gmail clip checker",
+          position: 3,
+        },
+      ],
+    });
   });
 });

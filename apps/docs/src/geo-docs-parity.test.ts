@@ -58,6 +58,7 @@ const NON_DOCS_TOP_LEVEL_PREFIXES = [
   "/security",
   "/self-host",
   "/specs",
+  "/tools",
   "/transactional",
 ] as const;
 
@@ -285,7 +286,7 @@ const JSON_LD_SCRIPT_RE =
 const VISIBLE_TIME_TAG_RE = /<time\s+datetime="\d{4}-\d{2}-\d{2}"/u;
 
 const MAX_MARKETING_HTML_BYTES = 250 * 1024;
-const MAX_ANY_DIST_HTML_BYTES = 750 * 1024;
+const MAX_ANY_DIST_HTML_BYTES = 500 * 1024;
 
 const collectHtmlFiles = (dir: string) => {
   const results: string[] = [];
@@ -490,6 +491,7 @@ describe("GEO and machine-readable markdown parity", () => {
       "/security",
       "/changelog",
       "/authors/vishal-lohar",
+      "/tools",
       "/pricing.md",
       "/agencies.md",
       "/roadmap.md",
@@ -817,6 +819,7 @@ describe("GEO and machine-readable markdown parity", () => {
         "/about",
         "/security",
         "/changelog",
+        "/tools",
         "/authors/vishal-lohar",
         "/authors/vishal-lohar/page/2",
         "/blog/page/2",
@@ -858,6 +861,8 @@ describe("GEO and machine-readable markdown parity", () => {
         "/_astro/*",
         "/images/*",
         "/og/*",
+        "/blume-nav/*",
+        "X-Robots-Tag: noindex, nofollow",
       ]) {
         if (!headers.includes(token)) {
           missingHeaderTokens.push(token);

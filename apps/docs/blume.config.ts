@@ -17,7 +17,7 @@ export default defineConfig({
         "Core authoring, deliverability, and developer stack: Visual/Markdown/MJML/HTML Templates (Draft/Published versioning, safe bounded Liquid loops/conditionals, 256 KiB HTML / 512 KiB source caps, 102 KiB Gmail clip meter, preheaders, Apple Intelligence lint, automatic image compression/resizing), local disk image storage (plus optional S3/R2 with `sync-local-to-s3`), 6-provider System Mailer parity, live DKIM/DMARC send gates with Domain Connect 1-click DNS setup, custom Tracking Domains with on-demand TLS, 50 recipient locales (including 4 RTL locales) and customizable legal footers, Signup Form v2 with self-hosted ALTCHA and immutable `consent_artifacts`, Tags, dynamic SQL Segments v2, switcher CSV/live-API/HTML importers (Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, listmonk), built-in and BYO address verification (ZeroBounce, MillionVerifier, Bouncer), progressive warm-up ramps, Preflight Checker, Auto UTM tagging, Sample-first and `2.0%`/`0.08%` Auto-pause guardrails, per-ISP deliverability reports, `List-Id` headers, fast-ack provider webhook queues, SES health polling and bounce-loop preflight, per-event NHI bot-click filtering with Verified Human CTR, Growth and Transactional Analytics, Public Web Archive with RSS 2.0, Events API (`/identify` and `/track`), Contact Activity Timeline, Incoming and signed Outbound Webhooks with retry UI, Transactional Messages API (attachments/CID, CC/BCC, custom headers, batch, scheduling, replay, sandbox, 0-day body redaction) plus opt-in SMTP submission relay, Automations v2 (`event.*` merge tags, `wait_for_event`, Exit Goals, list and A/B split steps, Markdown send steps), remote OAuth 2.1 CIMD MCP server (`/mcp`) with human approval gates, standalone `mailquilt` CLI, MIT-licensed `@mailquilt/sdk` and Agent Skills, official 1-click PaaS templates (Coolify, Dokploy, Openship, Cloudron, Railway, PikaPods), horizontal scaling (`api`/`worker` runtime modes, optional Redis/Valkey, PgBouncer), async large-campaign preparation, Cloud Billing, DPA, and Subprocessors.",
         "Hosted Cloud plans: Starter ($19/month for 1 Organization up to 100k emails/month), Pro ($49/month for 2 Organizations up to 1M emails/month, +$25/month per +1M burst pack), Agency ($149/month for 5 isolated Organizations and a 5M shared email pool, +$15/month per additional Organization), and Scale ($249/month for 3 Organizations up to 10M emails/month, +$150/month per additional 10M emails/month) with a 14-day trial and no per-Contact fees or markup on sending volume. The AGPL-3.0 core can be self-hosted free on Docker and PostgreSQL 18.",
         "Product pages: [Campaigns](https://mailquilt.com/campaigns), [Automations](https://mailquilt.com/automations), [Transactional API](https://mailquilt.com/transactional), [Deliverability](https://mailquilt.com/deliverability), [AI Agents & MCP](https://mailquilt.com/ai-agents), [Providers](https://mailquilt.com/providers), [Integrations](https://mailquilt.com/integrations), and [Self-Host](https://mailquilt.com/self-host).",
-        "Free ungated tools: [Gmail 102 KB Clip Checker](https://mailquilt.com/tools/gmail-clip-checker), [Email Cost Calculator](https://mailquilt.com/tools/email-cost-calculator), and [DNS Deliverability Checker](https://mailquilt.com/tools/dns-deliverability-check).",
+        "Free ungated tools: [Free Tools](https://mailquilt.com/tools), [Gmail 102 KB Clip Checker](https://mailquilt.com/tools/gmail-clip-checker), [Email Cost Calculator](https://mailquilt.com/tools/email-cost-calculator), and [DNS Deliverability Checker](https://mailquilt.com/tools/dns-deliverability-check).",
         "Company and trust pages: [About](https://mailquilt.com/about), [Security](https://mailquilt.com/security), [Changelog](https://mailquilt.com/changelog), and [Vishal Lohar](https://mailquilt.com/authors/vishal-lohar).",
         "Reference pages: [Pricing](https://mailquilt.com/pricing.md) for full plan details and Cloud vs. Self-Hosted comparison, [Agencies](https://mailquilt.com/agencies.md) for multi-Organization isolation, [Roadmap](https://mailquilt.com/roadmap.md) for shipped v0.12.0 vs. planned capabilities, [OpenAPI 3.1 Spec](https://mailquilt.com/specs/openapi.json) for the machine-readable HTTP API schema (291 operations), [Migration Guides](https://mailquilt.com/docs/migrating) for Mailchimp, Klaviyo, Beehiiv, Brevo, Dittofeed, AWS Pinpoint, Kit, Substack, Sendy, listmonk, Resend, Loops, MailerLite, Mailcoach, Keila, Plunk, Mautic, Notifuse, and useSend, and [Comparisons](https://mailquilt.com/compare) for side-by-side platform tradeoffs.",
       ].join("\n\n"),
@@ -122,6 +122,13 @@ export default defineConfig({
         "/automations":
           "Visual email automations that stop when readers convert.",
         "/blog": "Letters from the build: Mailquilt Blog",
+        "/blog/deliverability":
+          "Deliverability engineering: DNS gates, pauses & bot filters.",
+        "/blog/engineering":
+          "Systems engineering: Bun 1.5, Postgres 18 & CI budgets.",
+        "/blog/guides": "Email pricing ledgers and technical buying guides.",
+        "/blog/product-updates":
+          "Mailquilt product updates and milestone release notes.",
         "/campaigns": "Draft fast. Catch clip and DNS issues before send.",
         "/changelog": "Mailquilt changelog: every release shipped.",
         "/compare": "Compare Mailquilt: same emails, different bills.",
@@ -133,6 +140,7 @@ export default defineConfig({
         "/roadmap": "Public roadmap: shipped and still to come.",
         "/security": "Security architecture and tenant isolation.",
         "/self-host": "Two containers. No license key, no send cap.",
+        "/tools": "Free email deliverability, clip and cost tools.",
         "/tools/dns-deliverability-check":
           "Inspect live SPF, DMARC, DKIM, MX and BIMI records.",
         "/tools/email-cost-calculator":

@@ -73,6 +73,7 @@ const startIndex = (page - 1) * BLOG_PAGE_SIZE;
 const pagePosts = filteredPosts.slice(startIndex, startIndex + BLOG_PAGE_SIZE);
 const leadPost = !category && page === 1 ? pagePosts[0] : undefined;
 const gridPosts = leadPost ? pagePosts.slice(1) : pagePosts;
+const CardHeading = leadPost ? "h3" : "h2";
 
 const blogCollectionItems = pagePosts.map((post) => ({
   name: post.frontmatter.title,
@@ -115,7 +116,7 @@ const BLOG_CATEGORY_META: Record<
   Guides: {
     description:
       "Data-backed email pricing ledgers and technical buying guides built from dated public vendor plans and reproducible Mailquilt calculators.",
-    lede: "Data-backed email buying guides and cost studies built from Mailquilt’s version-controlled vendor pricing dataset and calculators.",
+    lede: "Data-backed email buying guides and cost studies built from Mailquilt’s version-controlled vendor pricing dataset and open calculators.",
     title: "Email pricing & technical guides - Mailquilt",
   },
   "Product updates": {
@@ -185,7 +186,7 @@ const idPrefix = resolveIdPrefix();
   idPrefix={idPrefix}
   nextHref={nextHref}
   noindex={filteredPosts.length === 0}
-  ogImage="/og/blog.png"
+  ogImage={category ? undefined : "/og/blog.png"}
   prevHref={prevHref}
   route={route}
   title={title}
@@ -207,6 +208,23 @@ const idPrefix = resolveIdPrefix();
         </a>
         .
       </p>
+      {category === "Guides" && (
+        <p style="margin-top:.875rem;max-width:65ch;color:var(--grey);font-size:.9375rem">
+          Pair our buying guides with the interactive{" "}
+          <a class="inline-link" href="/tools/email-cost-calculator">
+            email cost calculator
+          </a>
+          ,{" "}
+          <a class="inline-link" href="/tools">
+            free deliverability utilities
+          </a>
+          , and{" "}
+          <a class="inline-link" href="/compare">
+            16 side-by-side platform comparisons
+          </a>
+          .
+        </p>
+      )}
 
       {populatedCategories.length > 1 && (
         <nav aria-label="Filter posts by topic" class="cats">
@@ -340,7 +358,7 @@ const idPrefix = resolveIdPrefix();
                         <time datetime={post.frontmatter.date}>{pm.human}</time>
                         <span>{post.frontmatter.readMinutes} min read</span>
                       </div>
-                      <h3>{post.frontmatter.title}</h3>
+                      <CardHeading>{post.frontmatter.title}</CardHeading>
                       <p>{post.frontmatter.description}</p>
                     </a>
                   );

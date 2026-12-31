@@ -3,7 +3,7 @@ title: Sending Domain DNS Setup
 description: Add a Sending Domain, publish DKIM, DMARC, SPF, and return-path DNS records with Cloudflare or BIND export, and pass Mailquilt's pre-send DNS checks.
 ---
 
-Gmail, Yahoo, and Microsoft reject bulk mail that fails DKIM or lacks a DMARC policy. Mailquilt enforces this before any email leaves your Provider: every Campaign **Send now**, **Schedule**, and **Scheduled start** runs live DNS lookups against your `From` domain rather than trusting an older stored check. Transactional Messages and Automations enforce the same Sending Domain requirements using a **15-minute cached DNS check** (backed by a 60-second in-memory cache, falling back to a live lookup on cache miss, expiry, or previous failure).
+Gmail, Yahoo, and Microsoft reject bulk mail that fails DKIM or lacks a DMARC policy. Mailquilt enforces this before any email leaves your Provider: every Campaign **Send now**, **Schedule**, and **Scheduled start** runs live DNS lookups against your `From` domain rather than trusting an older stored check. You can also test any domain immediately in your browser with the [Mailquilt DNS deliverability checker](https://mailquilt.com/tools/dns-deliverability-check). Transactional Messages and Automations enforce the same Sending Domain requirements using a **15-minute cached DNS check** (backed by a 60-second in-memory cache, falling back to a live lookup on cache miss, expiry, or previous failure).
 
 ## What blocks sending vs. what warns
 

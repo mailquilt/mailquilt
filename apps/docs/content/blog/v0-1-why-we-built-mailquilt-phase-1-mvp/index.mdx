@@ -63,7 +63,7 @@ Unsubscribe, preference, and tracking links work without a session, so every tok
 
 <figure>
   <img
-    src="/images/blog/domain-dns.png"
+    src="/images/blog/domain-dns.webp"
     alt="Mailquilt Sending Domain screen checking DKIM, DMARC, SPF, and optional tracking domain records"
     width="1440"
     height="900"
@@ -81,7 +81,7 @@ Before sending or scheduling any campaign (and again when a scheduled campaign w
 
 - **DKIM:** checks `<selector>._domainkey.<domain>` for every configured selector. Missing or malformed records block the send; standby empty rotation records (`p=`, as Amazon SES Easy DKIM serves for inactive CNAMEs) pass whenever another selector publishes an active key.
 - **DMARC:** walks `_dmarc.<domain>` up to 8 parent labels short of the TLD, honoring `sp` subdomain policies. Missing or invalid DMARC blocks sending; `p=none` warns.
-- **SPF and return path:** warns on missing or duplicate SPF records or unaligned return paths without blocking valid small sends.
+- **SPF and return path:** warns on missing or duplicate SPF records or unaligned return paths without blocking valid small sends. You can also test any domain's SPF, DKIM, and DMARC records directly with our [free DNS deliverability checker](/tools/dns-deliverability-check).
 
 Lookups run sequentially because concurrent UDP queries under Node's resolver dropped packets during testing (11 to 20 seconds versus roughly half a second sequentially; see the later [v0.5 Bun runtime move](/blog/v0-5-moving-mailquilt-to-bun-aot)). Checks execute before opening the database transaction that starts the send. A lock-free compare-and-swap then requires `from_email`, `track_opens`, and `track_clicks` to match the checked snapshot so nobody can swap the sender address mid-lookup.
 
