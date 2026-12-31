@@ -36,17 +36,21 @@ const BLUME_GENERATED_PATHS = new Set([
 ]);
 
 const NON_DOCS_TOP_LEVEL_PREFIXES = [
+  "/about",
   "/agencies",
   "/ai-agents",
+  "/authors",
   "/automations",
   "/blog",
   "/campaigns",
+  "/changelog",
   "/compare",
   "/llms",
   "/llms-full.txt",
   "/llms.txt",
   "/pricing",
   "/roadmap",
+  "/security",
   "/self-host",
   "/specs",
   "/transactional",
@@ -477,6 +481,10 @@ describe("GEO and machine-readable markdown parity", () => {
     }
 
     const requiredDetailPaths = [
+      "/about",
+      "/security",
+      "/changelog",
+      "/authors/vishal-lohar",
       "/pricing.md",
       "/agencies.md",
       "/roadmap.md",
@@ -776,6 +784,24 @@ describe("GEO and machine-readable markdown parity", () => {
 
       for (const tool of COMPARE_TOOLS) {
         const loc = `<loc>${SITE_URL}/compare/${tool.slug}</loc>`;
+
+        if (!sitemap.includes(loc)) {
+          missingSitemapUrls.push(loc);
+        }
+      }
+
+      for (const staticRoute of [
+        "/about",
+        "/security",
+        "/changelog",
+        "/authors/vishal-lohar",
+        "/authors/vishal-lohar/page/2",
+        "/blog/page/2",
+        "/blog/deliverability",
+        "/blog/engineering",
+        "/blog/product-updates",
+      ]) {
+        const loc = `<loc>${SITE_URL}${staticRoute}</loc>`;
 
         if (!sitemap.includes(loc)) {
           missingSitemapUrls.push(loc);

@@ -1,0 +1,340 @@
+---
+import data from "blume:data";
+
+import {
+  BLOG_PAGE_SIZE,
+  formatPostmarkDate,
+  parseBlogFrontmatter,
+  slugFromBlogPath,
+  sortBlogPosts,
+  stampPalette,
+} from "../blog/posts.ts";
+import type {
+  BlogPostRecord,
+  RawBlogFrontmatter,
+} from "../blog/posts.ts";
+import {
+  CONTACT_EMAIL,
+  FOUNDER_PROFILE,
+  SITE_URL,
+} from "../facts.ts";
+import { buildProfilePageJsonLd } from "../schema.ts";
+import MarketingLayout from "./marketing-layout.astro";
+import Postmark from "./postmark.astro";
+
+interface MdxModule {
+  frontmatter?: RawBlogFrontmatter;
+  getHeadings?: () => { depth: number; slug: string; text: string }[];
+}
+
+interface Props {
+  page: number;
+}
+
+const { page } = Astro.props;
+
+const modules = import.meta.glob<MdxModule>(
+  "../../content/blog/*/index.{md,mdx}",
+  { eager: true }
+);
+
+const authoredPosts: BlogPostRecord[] = sortBlogPosts(
+  Object.entries(modules)
+    .map(([filePath, mod]) => {
+      const slug = slugFromBlogPath(filePath);
+      const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
+
+      return {
+        frontmatter,
+        headings: mod.getHeadings?.() ?? [],
+        href: `/blog/${slug}`,
+        slug,
+      };
+    })
+    .filter(
+      (post) =>
+        !post.frontmatter.draft &&
+        post.frontmatter.author === FOUNDER_PROFILE.name
+    )
+);
+
+const totalPages = Math.max(
+  1,
+  Math.ceil(authoredPosts.length / BLOG_PAGE_SIZE)
+);
+
+if (page < 1 || page > totalPages) {
+  throw new Error(
+    `Author page ${page} out of range (1..${totalPages} for ${authoredPosts.length} posts).`
+  );
+}
+
+const startIndex = (page - 1) * BLOG_PAGE_SIZE;
+const pagePosts = authoredPosts.slice(startIndex, startIndex + BLOG_PAGE_SIZE);
+
+let latestPostDate: string | undefined;
+
+for (const post of pagePosts) {
+  const candidate = post.frontmatter.updated ?? post.frontmatter.date;
+
+  if (!latestPostDate || candidate > latestPostDate) {
+    latestPostDate = candidate;
+  }
+}
+
+const pageHref = (pageNumber: number) =>
+  pageNumber <= 1
+    ? FOUNDER_PROFILE.route
+    : `${FOUNDER_PROFILE.route}/page/${pageNumber}`;
+
+const route = pageHref(page);
+const prevHref = page > 1 ? pageHref(page - 1) : undefined;
+const nextHref = page < totalPages ? pageHref(page + 1) : undefined;
+
+const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
+const ogImageUrl = `${siteBase}/og/authors/vishal-lohar.png`;
+
+const title =
+  page === 1
+    ? `${FOUNDER_PROFILE.name}, founder - Mailquilt`
+    : `${FOUNDER_PROFILE.name}, page ${page} - Mailquilt`;
+
+const description =
+  page === 1
+    ? FOUNDER_PROFILE.bio
+    : `Page ${page} of articles written by ${FOUNDER_PROFILE.name}, ${FOUNDER_PROFILE.role}.`;
+
+const profileJsonLd = buildProfilePageJsonLd(
+  {
+    countryCode: "IN",
+    dateModified: latestPostDate,
+    description,
+    imageUrl: `${siteBase}${FOUNDER_PROFILE.avatar}`,
+    jobTitle: FOUNDER_PROFILE.role,
+    locality: "Mumbai",
+    name: FOUNDER_PROFILE.name,
+    ogImageUrl,
+    pageNumber: page > 1 ? page : undefined,
+    route,
+    sameAs: FOUNDER_PROFILE.sameAs,
+    title,
+  },
+  siteBase
+);
+
+const SOCIAL_LINKS = [
+  { href: "https://github.com/yourcodebuddy-in", label: "GitHub" },
+  { href: "https://www.linkedin.com/in/vishal-lohar/", label: "LinkedIn" },
+  { href: "https://x.com/yourcodebuddy", label: "X" },
+] as const;
+---
+
+<MarketingLayout
+  customJsonLd={profileJsonLd}
+  description={description}
+  headerVariant="light"
+  idPrefix={page === 1 ? "author-vl" : `author-vl-p${page}`}
+  nextHref={nextHref}
+  ogImage="/og/authors/vishal-lohar.png"
+  prevHref={prevHref}
+  route={route}
+  title={title}
+>
+  <section class="wrap phead" style="padding-bottom:3.5rem">
+    <div class="phead-grid">
+      <div>
+        <nav aria-label="Breadcrumb" class="crumb">
+          <a href="/about">About</a>
+          <span aria-hidden="true">/</span>
+          {page > 1 ? (
+            <>
+              <a href={FOUNDER_PROFILE.route}>{FOUNDER_PROFILE.name}</a>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">Page {page}</span>
+            </>
+          ) : (
+            <span aria-current="page">{FOUNDER_PROFILE.name}</span>
+          )}
+        </nav>
+        <div class="byline" style="margin-top:1.75rem">
+          <img
+            alt={FOUNDER_PROFILE.name}
+            class="avatar avatar-img"
+            decoding="async"
+            height="64"
+            src={FOUNDER_PROFILE.avatar}
+            style="width:4rem;height:4rem"
+            width="64"
+          />
+          <span class="who">
+            {FOUNDER_PROFILE.role}
+            <small>{FOUNDER_PROFILE.location}</small>
+          </span>
+        </div>
+        <h1 class="d1" style="margin-top:1.25rem">
+          {page === 1
+            ? FOUNDER_PROFILE.name
+            : `${FOUNDER_PROFILE.name}, page ${page}`}
+        </h1>
+        <p class="lede">{FOUNDER_PROFILE.bio}</p>
+        <div class="actions" style="margin-top:2rem">
+          <a class="btn btn-ink btn-sm" href={`mailto:${CONTACT_EMAIL}`}>
+            {CONTACT_EMAIL}
+          </a>
+          {SOCIAL_LINKS.map((link) => (
+            <a
+              class="btn btn-ghost btn-sm"
+              href={link.href}
+              rel="me noopener noreferrer"
+              target="_blank"
+            >
+              {link.label}
+            </a>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div class="label">
+          <div class="lr">
+            <div>
+              <div class="lk">ROLE</div>
+              <div class="lv">Founder</div>
+            </div>
+            <div>
+              <div class="lk">BASED IN</div>
+              <div class="lv">{FOUNDER_PROFILE.location}</div>
+            </div>
+          </div>
+          <div class="lr">
+            <div>
+              <div class="lk">PUBLISHED</div>
+              <div class="lv">{authoredPosts.length} letters</div>
+            </div>
+            <div>
+              <div class="lk">PROJECT</div>
+              <div class="lv">Mailquilt</div>
+            </div>
+          </div>
+          <div class="lr lr-full">
+            <div>
+              <div class="lk">EMAIL</div>
+              <div class="lv">{CONTACT_EMAIL}</div>
+            </div>
+          </div>
+          <div class="barcode">
+            <div aria-hidden="true" class="bc"></div>
+            <div class="trk">
+              MUMBAI, IN
+              <br />
+              AUTHOR CARD
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Authored posts</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Letters written by {FOUNDER_PROFILE.name}.
+          </h2>
+        </div>
+        <p>
+          {authoredPosts.length} published articles covering Mailquilt releases,
+          deliverability guardrails and backend performance budgets.
+        </p>
+      </div>
+
+      <div class="envs" style="margin-top:2.5rem">
+        {pagePosts.map((post) => {
+          const pm = formatPostmarkDate(post.frontmatter.date);
+          const palette = stampPalette(post.frontmatter.stampColor);
+
+          return (
+            <a class="envc" href={post.href}>
+              <div
+                aria-hidden="true"
+                class:list={["e", post.frontmatter.airmail && "air"]}
+              >
+                <div class="es stamp-wrap">
+                  <div class="stamp">
+                    <div class="stamp-in">
+                      <div
+                        class="stamp-art"
+                        style={`background:${palette.background};color:${palette.color}`}
+                      >
+                        {post.frontmatter.stampCode}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <Postmark
+                  className="epm"
+                  day={pm.day}
+                  id={`pm-author-${post.slug}`}
+                  year={pm.year}
+                />
+                <div class="eaddr">
+                  <small>{post.frontmatter.category}</small>
+                  {post.frontmatter.envelopeHeading}
+                </div>
+              </div>
+              <div class="meta">
+                <time datetime={post.frontmatter.date}>{pm.human}</time>
+                <span>{post.frontmatter.readMinutes} min read</span>
+              </div>
+              <h3>{post.frontmatter.title}</h3>
+              <p>{post.frontmatter.description}</p>
+            </a>
+          );
+        })}
+      </div>
+
+      {totalPages > 1 && (
+        <nav aria-label="Author post pages" class="pager">
+          {prevHref ? (
+            <a href={prevHref} rel="prev">
+              Previous
+            </a>
+          ) : (
+            <span aria-disabled="true" class="pager-disabled">
+              Previous
+            </span>
+          )}
+          <div class="pager-nums">
+            {Array.from({ length: totalPages }, (_, idx) => {
+              const num = idx + 1;
+
+              return (
+                <a
+                  aria-current={num === page ? "page" : undefined}
+                  class={num === page ? "on" : undefined}
+                  href={pageHref(num)}
+                >
+                  {num}
+                </a>
+              );
+            })}
+          </div>
+          {nextHref ? (
+            <a href={nextHref} rel="next">
+              Next
+            </a>
+          ) : (
+            <span aria-disabled="true" class="pager-disabled">
+              Next
+            </span>
+          )}
+          <span class="pager-meta">
+            Page {page} of {totalPages}, {authoredPosts.length} letters
+          </span>
+        </nav>
+      )}
+    </div>
+  </section>
+</MarketingLayout>

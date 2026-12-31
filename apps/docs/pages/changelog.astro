@@ -1,0 +1,156 @@
+---
+import {
+  formatPostmarkDate,
+  parseBlogFrontmatter,
+  slugFromBlogPath,
+  sortBlogPosts,
+} from "../src/blog/posts.ts";
+import type {
+  BlogPostRecord,
+  RawBlogFrontmatter,
+} from "../src/blog/posts.ts";
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { GITHUB_REPO_URL } from "../src/facts.ts";
+
+interface MdxModule {
+  frontmatter?: RawBlogFrontmatter;
+  getHeadings?: () => { depth: number; slug: string; text: string }[];
+}
+
+const RELEASE_SLUG_RE = /^v(?<major>\d+)-(?<minor>\d+)-/u;
+
+const releaseVersionLabel = (slug: string, fallback: string) => {
+  const match = RELEASE_SLUG_RE.exec(slug);
+  const major = match?.groups?.major;
+  const minor = match?.groups?.minor;
+
+  return major !== undefined && minor !== undefined
+    ? `v${major}.${minor}`
+    : fallback;
+};
+
+const modules = import.meta.glob<MdxModule>(
+  "../content/blog/*/index.{md,mdx}",
+  { eager: true }
+);
+
+const releasePosts: BlogPostRecord[] = sortBlogPosts(
+  Object.entries(modules)
+    .map(([filePath, mod]) => {
+      const slug = slugFromBlogPath(filePath);
+      const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
+
+      return {
+        frontmatter,
+        headings: mod.getHeadings?.() ?? [],
+        href: `/blog/${slug}`,
+        slug,
+      };
+    })
+    .filter((post) => !post.frontmatter.draft && RELEASE_SLUG_RE.test(post.slug))
+);
+
+let latestReleaseDate: string | undefined;
+
+for (const post of releasePosts) {
+  const candidate = post.frontmatter.updated ?? post.frontmatter.date;
+
+  if (!latestReleaseDate || candidate > latestReleaseDate) {
+    latestReleaseDate = candidate;
+  }
+}
+
+const collectionItems = releasePosts.map((post) => ({
+  name: post.frontmatter.title,
+  url: post.href,
+}));
+---
+
+<MarketingLayout
+  collectionItems={collectionItems}
+  dateModified={latestReleaseDate}
+  description="Chronological changelog of every Mailquilt release from v0.1 through v0.11, with dates, summaries and detailed release notes."
+  headerVariant="light"
+  idPrefix="chg"
+  route="/changelog"
+  title="Mailquilt changelog: every release shipped"
+>
+  <section class="wrap phead" style="padding-bottom:3.5rem">
+    <span class="kicker">Changelog</span>
+    <h1 class="d1" style="margin-top:1.25rem">
+      Every release shipped.{" "}
+      <span class="mute">From v0.1 to v0.11.</span>
+    </h1>
+    <p class="lede">
+      A chronological index of Mailquilt releases with dates, summaries and
+      links to the full engineering notes. Looking for upcoming milestones? See
+      the{" "}
+      <a class="inline-link" href="/roadmap">
+        public roadmap
+      </a>
+      .
+    </p>
+    <div class="actions" style="margin-top:2rem">
+      <a class="btn btn-ink btn-sm" href="/blog/rss.xml">
+        RSS feed
+      </a>
+      <a
+        class="btn btn-ghost btn-sm"
+        href={`${GITHUB_REPO_URL}/releases`}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        GitHub releases
+      </a>
+    </div>
+  </section>
+
+  <section style="padding-bottom:7rem">
+    <div class="wrap">
+      <div class="tariff-sec">
+        <div class="tariff-hd">
+          <h2>Shipped releases</h2>
+          <span>{releasePosts.length} versions</span>
+        </div>
+        <div class="tariff-list">
+          {releasePosts.map((post) => {
+            const pm = formatPostmarkDate(post.frontmatter.date);
+            const versionLabel = releaseVersionLabel(
+              post.slug,
+              post.frontmatter.stampCode
+            );
+
+            return (
+              <a class="trow" href={post.href}>
+                <div class="trow-id">
+                  <span class="trow-no trow-no-ver">{versionLabel}</span>
+                  <span class="trow-name">
+                    <b>{post.frontmatter.title}</b>
+                    <small>
+                      <time datetime={post.frontmatter.date}>{pm.human}</time>
+                    </small>
+                  </span>
+                </div>
+                <p class="trow-note">{post.frontmatter.description}</p>
+                <div class="trow-end">
+                  <span class="trow-rate">{post.frontmatter.category}</span>
+                  <span class="trow-go">Read notes</span>
+                </div>
+              </a>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="v0.11.0"
+    envelopeLine2="Shipped"
+    heading="Run the latest release on Cloud or Docker."
+    lede="Every shipped feature is live across all Cloud plans and the AGPL-3.0 Docker image."
+    secondaryHref="/blog"
+    secondaryLabel="Read all blog posts"
+  />
+</MarketingLayout>

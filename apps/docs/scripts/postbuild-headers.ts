@@ -10,6 +10,7 @@ import path from "node:path";
 import { parseBlogFrontmatter, sortBlogPosts } from "../src/blog/posts.ts";
 import type { RawBlogFrontmatter } from "../src/blog/posts.ts";
 import { SITE_URL } from "../src/facts.ts";
+import { parseIndexNowKey } from "../src/indexnow.ts";
 
 const DOCS_ROOT = path.resolve(import.meta.dirname, "..");
 const DIST_DIR = path.resolve(DOCS_ROOT, "dist");
@@ -194,6 +195,16 @@ ${itemsXml}
   writeFileSync(DIST_RSS_PATH, xml, "utf-8");
 };
 
+const writeIndexNowKeyFile = () => {
+  const key = parseIndexNowKey(process.env.INDEXNOW_KEY);
+
+  if (!key) {
+    return;
+  }
+
+  writeFileSync(path.resolve(DIST_DIR, `${key}.txt`), `${key}\n`, "utf-8");
+};
+
 const run = () => {
   if (!existsSync(DIST_DIR)) {
     return;
@@ -201,6 +212,7 @@ const run = () => {
 
   writeCacheHeaders();
   writeBlogRss();
+  writeIndexNowKeyFile();
 };
 
 run();

@@ -1,0 +1,223 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import {
+  CONTACT_EMAIL,
+  FOUNDER_PROFILE,
+  GITHUB_REPO_URL,
+  PRICING,
+} from "../src/facts.ts";
+---
+
+<MarketingLayout
+  dateModified="2026-12-31"
+  description="Mailquilt is built independently by Vishal Lohar in Mumbai, India: EU-hosted Cloud and AGPL-3.0 open-source email software priced by volume."
+  headerVariant="light"
+  idPrefix="abt"
+  route="/about"
+  title="About Mailquilt - founder, pricing and standards"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">About</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Built in the open.{" "}
+          <span class="mute">Priced on what you send.</span>
+        </h1>
+        <p class="lede">
+          Mailquilt brings campaigns, visual automations and transactional email
+          into one workspace that sends through your own email provider. It is
+          built and operated independently by{" "}
+          <a class="inline-link" href={FOUNDER_PROFILE.route}>
+            {FOUNDER_PROFILE.name}
+          </a>{" "}
+          from {FOUNDER_PROFILE.location}.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a class="btn btn-ink" href={`mailto:${CONTACT_EMAIL}`}>
+            Email {CONTACT_EMAIL}
+          </a>
+          <a
+            class="btn btn-ghost"
+            href={GITHUB_REPO_URL}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Source on GitHub
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="label">
+          <div class="lr">
+            <div>
+              <div class="lk">FOUNDER</div>
+              <div class="lv">{FOUNDER_PROFILE.name}</div>
+            </div>
+            <div>
+              <div class="lk">BASED IN</div>
+              <div class="lv">{FOUNDER_PROFILE.location}</div>
+            </div>
+          </div>
+          <div class="lr">
+            <div>
+              <div class="lk">CLOUD HOSTING</div>
+              <div class="lv">EU infrastructure</div>
+            </div>
+            <div>
+              <div class="lk">LICENSE</div>
+              <div class="lv">AGPL-3.0 core</div>
+            </div>
+          </div>
+          <div class="lr lr-full">
+            <div>
+              <div class="lk">DIRECT CONTACT</div>
+              <div class="lv">{CONTACT_EMAIL}</div>
+            </div>
+          </div>
+          <div class="barcode">
+            <div aria-hidden="true" class="bc"></div>
+            <div class="trk">
+              FROM ${PRICING.starterMonthly}/MO
+              <br />
+              $0 SELF-HOST
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">How Mailquilt works</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Why one workspace and your own sending relay.
+          </h2>
+        </div>
+        <p>
+          Email software and email delivery are two separate jobs. Charging per
+          stored contact turns healthy list hygiene into a recurring penalty.
+        </p>
+      </div>
+      <div class="print" style="margin-top:3rem">
+        <div>
+          <h3>Flat volume tiers</h3>
+          <p>
+            Every Mailquilt Cloud plan includes unlimited subscribers,
+            unlimited teammates and the full feature set. Your sending provider
+            bills postage directly at wholesale rates with 0% Mailquilt markup.
+          </p>
+        </div>
+        <div>
+          <h3>Deliverability enforced in code</h3>
+          <p>
+            Mailquilt blocks campaign sends until DKIM and DMARC pass, offers
+            sample-first sends and pauses automatically at 2.0% hard bounces or
+            0.08% complaints.
+          </p>
+        </div>
+        <div>
+          <h3>EU Cloud and open source</h3>
+          <p>
+            Run on managed Mailquilt Cloud on European infrastructure with a
+            published DPA and subprocessor list, or self-host the full AGPL-3.0
+            core on Docker and PostgreSQL.
+          </p>
+        </div>
+        <div>
+          <h3>Portability by default</h3>
+          <p>
+            Export contacts, consent artifacts, suppressions, lists and
+            templates anytime. Cancelled Cloud accounts keep read-only export
+            access for {PRICING.postCancelExportDays} days.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Editorial and product standards</span>
+          <h2 class="d2" style="margin-top:1rem">
+            How we write docs, comparisons and benchmarks.
+          </h2>
+        </div>
+        <p>
+          Every number published on mailquilt.com is tied to a dated vendor
+          page, an automated test or a real measurement from our own build.
+        </p>
+      </div>
+      <div class="print" style="margin-top:3rem">
+        <div>
+          <h3>Dated competitor pricing</h3>
+          <p>
+            Every page under{" "}
+            <a class="inline-link" href="/compare">
+              /compare
+            </a>{" "}
+            links to the vendor’s public pricing page, states when prices were
+            checked and explains when the other tool is the better choice.
+          </p>
+        </div>
+        <div>
+          <h3>Shipped vs. planned</h3>
+          <p>
+            Our{" "}
+            <a class="inline-link" href="/roadmap">
+              roadmap
+            </a>{" "}
+            and{" "}
+            <a class="inline-link" href="/changelog">
+              changelog
+            </a>{" "}
+            keep shipped releases separate from planned work, enforced by
+            automated parity tests in CI.
+          </p>
+        </div>
+        <div>
+          <h3>Security transparency</h3>
+          <p>
+            Encryption, tenant isolation, rate limits and threat models are
+            documented publicly on our{" "}
+            <a class="inline-link" href="/security">
+              security page
+            </a>{" "}
+            and in the repository’s security specification.
+          </p>
+        </div>
+        <div>
+          <h3>Direct founder contact</h3>
+          <p>
+            Support questions, security disclosures and DPA inquiries go
+            straight to{" "}
+            <a class="inline-link" href={`mailto:${CONTACT_EMAIL}`}>
+              {CONTACT_EMAIL}
+            </a>{" "}
+            and are answered by{" "}
+            <a class="inline-link" href={FOUNDER_PROFILE.route}>
+              {FOUNDER_PROFILE.name}
+            </a>
+            .
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Built in"
+    envelopeLine2="the open"
+    heading="Try Mailquilt on your own sending account."
+    lede="Start a 14-day free trial with 10,000 emails and 2 workspaces, or inspect the open-source code on GitHub."
+    secondaryHref="/security"
+    secondaryLabel="Read security overview"
+  />
+</MarketingLayout>

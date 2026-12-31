@@ -7,6 +7,7 @@
     "build": "bun --bun blume build && bun scripts/postbuild-headers.ts",
     "check-types": "bun check --no-script && bun --bun blume check --isolated --strict",
     "doctor": "bun --bun blume doctor",
+    "indexnow": "bun scripts/submit-indexnow.ts",
     "sync-openapi": "bun scripts/sync-openapi.ts && bun fmt openapi.json public/specs/openapi.json",
     "test": "bun --bun vitest run"
   },

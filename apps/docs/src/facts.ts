@@ -7,6 +7,21 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
+export const CONTACT_EMAIL = "hello@mailquilt.com";
+
+export const FOUNDER_PROFILE = {
+  avatar: "/images/authors/vishal-lohar.webp",
+  bio: "Independent software engineer in Mumbai, India, building Mailquilt: backend, deliverability guardrails, visual editor, CLI, SDK, and managed EU Cloud.",
+  location: "Mumbai, India",
+  name: "Vishal Lohar",
+  role: "Founder of Mailquilt",
+  route: "/authors/vishal-lohar",
+  sameAs: [
+    "https://github.com/yourcodebuddy-in",
+    "https://www.linkedin.com/in/vishal-lohar/",
+    "https://x.com/yourcodebuddy",
+  ],
+} as const;
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 
