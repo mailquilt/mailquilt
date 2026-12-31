@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { loadBlocksDocument } from "@mailquilt/core";
 import {
   Automation,
   AutomationIdSchema,
@@ -183,7 +184,11 @@ describe("cross-organization cloning use cases", () => {
                 },
               },
             ],
-            settings: { width: 600 },
+            settings: {
+              backgroundColor: "#ffffff",
+              fontFamily: "Arial, sans-serif",
+              width: 600,
+            },
             version: 7,
           },
           format: "visual",
@@ -768,6 +773,230 @@ describe("cross-organization cloning use cases", () => {
           autResult.summary.unresolved.map((item) => item.actionLabel),
           ["Needs list", "Needs domain", "Needs provider"]
         );
+      })
+  );
+
+  it.effect(
+    "scrubs missing source image URLs in visual Templates and Automation Send Steps so cloned documents still pass loadBlocksDocument",
+    () =>
+      Effect.gen(function* testMissingImageScrubPassesLoadBlocksDocument() {
+        const visualDocWithMissingImages = {
+          kind: "blocks",
+          rows: [
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_img_missing",
+                      props: {
+                        alt: "Hero banner",
+                        href: `https://cdn.mailquilt.example/images/${ORG_A}/${IMG_MISSING}?dl=1#top`,
+                        src: `https://cdn.mailquilt.example/images/${ORG_A}/${IMG_MISSING}?w=600#hero`,
+                      },
+                      type: "image",
+                    },
+                    {
+                      id: "blk_vid_missing",
+                      props: {
+                        play: "on",
+                        playThumbnail: `https://cdn.mailquilt.example/images/${ORG_A}/${IMG_MISSING}?play=1`,
+                        thumbnail: `/api/organizations/${ORG_A}/images/${IMG_MISSING}?thumb=1`,
+                        url: "https://external.example/video",
+                      },
+                      type: "video",
+                    },
+                  ],
+                  id: "col_1",
+                  props: {
+                    backgroundColor: "#ffffff",
+                    backgroundImage: {
+                      size: "cover",
+                      url: `https://cdn.mailquilt.example/images/${ORG_A}/${IMG_MISSING}?col=1`,
+                    },
+                  },
+                  width: 100,
+                },
+              ],
+              id: "row_1",
+              props: {
+                backgroundColor: "#f4f4f5",
+                backgroundImage: {
+                  size: "cover",
+                  url: `https://cdn.mailquilt.example/images/${ORG_A}/${IMG_MISSING}?row=1`,
+                },
+              },
+            },
+          ],
+          settings: {
+            backgroundColor: "#ffffff",
+            fontFamily: "Arial, sans-serif",
+            width: 600,
+          },
+          version: 7,
+        };
+
+        const sourceTemplate = new Template({
+          createdAt: NOW,
+          defaultLocale: "en",
+          document: visualDocWithMissingImages,
+          format: "visual",
+          hasUnpublishedChanges: false,
+          html: CampaignHtml.make(
+            `<img src="https://cdn.mailquilt.example/images/${ORG_A}/${IMG_MISSING}?w=600#hero" />`
+          ),
+          id: TPL_SRC,
+          locales: [],
+          localeVariants: [],
+          markdown: null,
+          mjml: null,
+          name: "Missing image visual template",
+          publishedVersionId: null,
+          publishedVersionNumber: null,
+          requiredVariables: [],
+          revision: 1,
+          subject: "Hello",
+          text: "Hello",
+          updatedAt: NOW,
+        });
+
+        const sourceAutomation = new Automation({
+          createdAt: NOW,
+          draftDefinition: {
+            entryStepId: "step_send",
+            goal: null,
+            steps: [
+              {
+                document: visualDocWithMissingImages,
+                format: "html",
+                fromEmail: null,
+                fromName: null,
+                html: CampaignHtml.make("<p>Hello</p>"),
+                id: "step_send",
+                kind: "send",
+                nextStepId: null,
+                preheader: null,
+                providerConnectionId: null,
+                replyTo: null,
+                subject: "Hello",
+                text: null,
+                trackClicks: false,
+                trackOpens: false,
+              },
+            ],
+            trigger: {
+              kind: "list_joined",
+              listId: null,
+              reEntry: "once",
+            },
+          },
+          id: AUT_SRC,
+          name: "Visual automation with missing image",
+          providerConnectionId: null,
+          publishedVersion: null,
+          publishedVersionId: null,
+          status: "draft",
+          updatedAt: NOW,
+        });
+
+        const layer = Layer.mergeAll(
+          makeAccessLayer({
+            hosted: false,
+            sourceAccess: { role: "owner", suspended: false },
+            targetAccess: { role: "admin", suspended: false },
+          }),
+          InMemoryStorageLive,
+          Layer.mock(Images, {
+            get: (id) => Effect.fail(new ImageNotFound({ id })),
+          }),
+          Layer.mock(Lists, { names: Effect.succeed([]) }),
+          Layer.mock(Tags, { all: Effect.succeed([]) }),
+          Layer.mock(ContactFields, { list: () => Effect.succeed([]) }),
+          Layer.mock(SendingDomains, { list: () => Effect.succeed([]) }),
+          Layer.mock(ProviderConnections, { all: Effect.succeed([]) }),
+          Layer.mock(Templates, {
+            create: (input) =>
+              Effect.succeed(
+                new Template({
+                  createdAt: NOW,
+                  defaultLocale: input.defaultLocale,
+                  document: input.document,
+                  format: input.format,
+                  hasUnpublishedChanges: false,
+                  html: CampaignHtml.make(input.html),
+                  id: TPL_DST,
+                  locales: [],
+                  localeVariants: [],
+                  markdown: input.markdown,
+                  mjml: input.mjml,
+                  name: input.name,
+                  publishedVersionId: null,
+                  publishedVersionNumber: null,
+                  requiredVariables: [],
+                  revision: 1,
+                  subject: input.subject,
+                  text: input.text,
+                  updatedAt: NOW,
+                })
+              ),
+            get: () => Effect.succeed(sourceTemplate),
+          }),
+          Layer.mock(Automations, {
+            create: (draft) =>
+              Effect.succeed(
+                new Automation({
+                  createdAt: NOW,
+                  draftDefinition: {
+                    entryStepId: draft.definition.entryStepId,
+                    goal: null,
+                    // SAFETY: test mock echoes AutomationDraft steps back as stored Automation steps.
+                    steps: draft.definition
+                      .steps as Automation["draftDefinition"]["steps"],
+                    trigger: draft.definition.trigger,
+                  },
+                  id: AUT_DST,
+                  name: draft.name,
+                  providerConnectionId: null,
+                  publishedVersion: null,
+                  publishedVersionId: null,
+                  status: "draft",
+                  updatedAt: NOW,
+                })
+              ),
+            get: () => Effect.succeed(sourceAutomation),
+          })
+        );
+
+        const clonedTemplate = yield* cloneTemplateToOrganization(
+          TPL_SRC,
+          ORG_B
+        ).pipe(Effect.provide(layer));
+
+        const templateLoaded = loadBlocksDocument(
+          clonedTemplate.template.document
+        );
+
+        assert.isTrue(templateLoaded.ok);
+        assert.isFalse(
+          JSON.stringify(clonedTemplate.template.document).includes(ORG_A)
+        );
+        assert.isFalse(clonedTemplate.template.html.includes("?w=600"));
+        assert.strictEqual(clonedTemplate.summary.unresolved[0]?.kind, "image");
+
+        const clonedAutomation = yield* cloneAutomationToOrganization(
+          AUT_SRC,
+          ORG_B
+        ).pipe(Effect.provide(layer));
+
+        const [sendStep] = clonedAutomation.automation.draftDefinition.steps;
+        assert.isDefined(sendStep);
+        assert.strictEqual(sendStep?.kind, "send");
+
+        if (sendStep?.kind === "send") {
+          const stepLoaded = loadBlocksDocument(sendStep.document);
+          assert.isTrue(stepLoaded.ok);
+          assert.isFalse(JSON.stringify(sendStep.document).includes(ORG_A));
+        }
       })
   );
 });

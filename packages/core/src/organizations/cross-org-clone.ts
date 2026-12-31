@@ -1,3 +1,4 @@
+import { loadBlocksDocument } from "@mailquilt/core";
 import type {
   AutomationDraft,
   AutomationId,
@@ -349,6 +350,16 @@ const rewriteDocumentForTarget = (
     return Effect.die(
       new Error(
         "Rewritten visual document failed TemplateDocument schema validation during cross-organization clone."
+      )
+    );
+  }
+
+  const loaded = loadBlocksDocument(decoded.value);
+
+  if (!loaded.ok) {
+    return Effect.die(
+      new Error(
+        `Rewritten visual document failed BlocksDocument validation during cross-organization clone: ${loaded.reason}`
       )
     );
   }

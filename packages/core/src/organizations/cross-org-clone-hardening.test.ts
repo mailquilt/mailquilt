@@ -415,6 +415,164 @@ describe("cross-organization cloning hardening & unresolved segment gates", () =
   );
 
   it.effect(
+    "fails closed when rewriteDocumentForTarget produces a visual document rejected by loadBlocksDocument and cleans up copied images",
+    () =>
+      Effect.gen(function* testRewriteDocumentRejectsInvalidBlocksDocument() {
+        const srcKey = imageStorageKey(ORG_A, IMG_SRC);
+        const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+        const imageStore = new Map<string, ImageRecord>([
+          [
+            `${ORG_A}:${IMG_SRC}`,
+            {
+              byteSize: pngBytes.byteLength,
+              contentType: "image/png",
+              createdAt: NOW,
+              filename: "logo.png",
+              id: IMG_SRC,
+              organizationId: ORG_A,
+              storageKey: srcKey,
+              uploadedByUserId: USER_ID,
+            },
+          ],
+        ]);
+
+        const removedTargetIds: ImageId[] = [];
+        let createCalled = false;
+
+        const invalidVisualDocument = {
+          kind: "blocks",
+          rows: [
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_bad_img",
+                      props: {
+                        src: "ftp://example.com/disallowed-scheme.png",
+                      },
+                      type: "image",
+                    },
+                    {
+                      id: "blk_good_img",
+                      props: {
+                        src: `https://cdn.mailquilt.example/images/${ORG_A}/${IMG_SRC}`,
+                      },
+                      type: "image",
+                    },
+                  ],
+                  id: "col_1",
+                  props: {},
+                  width: 100,
+                },
+              ],
+              id: "row_1",
+              props: {},
+            },
+          ],
+          settings: {
+            backgroundColor: "#ffffff",
+            fontFamily: "Arial, sans-serif",
+            width: 600,
+          },
+          version: 7,
+        };
+
+        const sourceTemplate = new Template({
+          createdAt: NOW,
+          defaultLocale: "en",
+          document: invalidVisualDocument,
+          format: "visual",
+          hasUnpublishedChanges: false,
+          html: CampaignHtml.make("<p>Hi</p>"),
+          id: TPL_SRC,
+          locales: [],
+          localeVariants: [],
+          markdown: null,
+          mjml: null,
+          name: "Invalid blocks schema",
+          publishedVersionId: null,
+          publishedVersionNumber: null,
+          requiredVariables: [],
+          revision: 1,
+          subject: "Hi",
+          text: "Hi",
+          updatedAt: NOW,
+        });
+
+        const storage = yield* Storage;
+        yield* storage.put(srcKey, pngBytes, "image/png");
+
+        const exit = yield* cloneTemplateToOrganization(TPL_SRC, ORG_B).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              makeAccessLayer(),
+              Layer.succeed(Storage, storage),
+              Layer.mock(Images, {
+                create: (input) =>
+                  Effect.gen(function* saveImg() {
+                    const orgId = yield* currentOrganizationId;
+
+                    const record: ImageRecord = {
+                      ...input,
+                      createdAt: NOW,
+                      organizationId: orgId,
+                    };
+
+                    imageStore.set(`${orgId}:${record.id}`, record);
+
+                    return record;
+                  }),
+                get: (id) =>
+                  Effect.gen(function* getImg() {
+                    const orgId = yield* currentOrganizationId;
+                    const found = imageStore.get(`${orgId}:${id}`);
+
+                    return found === undefined
+                      ? yield* new ImageNotFound({ id })
+                      : found;
+                  }),
+                remove: (id) =>
+                  Effect.gen(function* removeImg() {
+                    const orgId = yield* currentOrganizationId;
+                    const found = imageStore.get(`${orgId}:${id}`);
+
+                    if (found === undefined) {
+                      return yield* new ImageNotFound({ id });
+                    }
+
+                    imageStore.delete(`${orgId}:${id}`);
+                    removedTargetIds.push(id);
+
+                    return found;
+                  }),
+              }),
+              Layer.mock(Templates, {
+                create: () => {
+                  createCalled = true;
+
+                  return Effect.succeed(sourceTemplate);
+                },
+                get: () => Effect.succeed(sourceTemplate),
+              })
+            )
+          ),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
+
+        if (Exit.isFailure(exit)) {
+          assert.isTrue(Cause.hasDies(exit.cause));
+        }
+
+        assert.isFalse(createCalled);
+        assert.strictEqual(removedTargetIds.length, 1);
+      }).pipe(Effect.provide(InMemoryStorageLive))
+  );
+
+  it.effect(
     "clears incompatible destination custom fields on cloned automations while keeping compatible ones",
     () =>
       Effect.gen(function* testAutomationFieldTypeCompatibility() {

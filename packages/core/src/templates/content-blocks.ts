@@ -8,18 +8,22 @@ import type {
   ContentBlockKind,
   ContentBlockLimitReached,
   ContentBlockNotFound,
+  ContentBlockRowValue,
   InvalidTemplateContent,
-  LockedRegionModificationNotAllowed,
   SyncContentBlockInputValue,
   SyncContentBlockResult,
   SyncedBlockUsage,
+} from "@repo/domain";
+import {
+  LockedRegionModificationNotAllowed,
+  validateLockedRegions,
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
 import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { notifySyncedDraftsEdited } from "../proofing/proofing.ts";
-import { validateVisualRow } from "./synced-row.ts";
+import { stampSyncedVisualRow, validateVisualRow } from "./synced-row.ts";
 
 /** Optional filter when listing an Organization's Saved Content Blocks. */
 export interface ContentBlockFilter {
@@ -28,6 +32,7 @@ export interface ContentBlockFilter {
 
 /** Validated, normalized Content Block input passed to the persistence port. */
 export interface NormalizedContentBlockInput {
+  readonly canBypassLocks?: boolean | undefined;
   readonly category: ContentBlockCategory;
   readonly content: string;
   readonly format: ContentBlockFormat;
@@ -80,7 +85,9 @@ export class ContentBlocks extends Context.Service<
       input: NormalizedContentBlockInput
     ) => Effect.Effect<
       ContentBlock,
-      ContentBlockNotFound | InvalidTemplateContent,
+      | ContentBlockNotFound
+      | InvalidTemplateContent
+      | LockedRegionModificationNotAllowed,
       CurrentOrganization
     >;
     readonly usage: (
@@ -157,9 +164,48 @@ export const updateContentBlock = (
 ) =>
   Effect.gen(function* updateOrgContentBlock() {
     const blocks = yield* ContentBlocks;
+    const canBypassLocks = yield* canBypassContentLocks;
     const normalized = yield* normalizeContentBlockInput(input);
 
-    return yield* blocks.update(id, normalized);
+    if (!canBypassLocks) {
+      const existing = yield* blocks.get(id);
+
+      let incomingRow: ContentBlockRowValue | null = null;
+
+      if (normalized.kind === "visual_row" && normalized.row !== null) {
+        const stamped = yield* stampSyncedVisualRow(
+          normalized.row,
+          id,
+          normalized.name
+        );
+
+        incomingRow = stamped.row;
+      }
+
+      const storedDoc =
+        existing.kind === "visual_row" && existing.row !== null
+          ? { rows: [existing.row] }
+          : { rows: [] };
+
+      const incomingDoc =
+        normalized.kind === "visual_row" && incomingRow !== null
+          ? { rows: [incomingRow] }
+          : null;
+
+      const lockCheck = validateLockedRegions(storedDoc, incomingDoc);
+
+      if (!lockCheck.ok) {
+        return yield* new LockedRegionModificationNotAllowed({
+          detail: lockCheck.detail,
+          lockedRows: [...lockCheck.lockedRows],
+        });
+      }
+    }
+
+    return yield* blocks.update(id, {
+      ...normalized,
+      canBypassLocks,
+    });
   });
 
 /** Deletes a Saved Content Block from the current Organization. */
