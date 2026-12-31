@@ -8,6 +8,7 @@ import {
 } from "@repo/domain";
 import type { RecipientLocale } from "@repo/domain";
 import { Predicate, Schema } from "effect";
+import { useRef } from "react";
 
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
@@ -146,12 +147,52 @@ export const LocaleMultilingualBar = ({
   readonly onSelectLocale: (locale: RecipientLocale) => void;
   readonly readOnly?: boolean;
 }) => {
+  const tabRefs = useRef<Map<RecipientLocale, HTMLButtonElement>>(new Map());
   const existing = new Set(entries.map((entry) => entry.locale));
   const nonDefaultCount = entries.filter((entry) => !entry.isDefault).length;
   const atLimit = nonDefaultCount >= MAX_LOCALE_VARIANTS;
   const canAdd = !readOnly && !addDisabled && !atLimit;
   const addOptions = buildLocalePickerOptions(existing);
   const readyCount = entries.filter((entry) => entry.ready).length;
+
+  const hasActiveEntry = entries.some((entry) => entry.locale === activeLocale);
+
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
+    if (entries.length === 0) {
+      return;
+    }
+
+    let nextIndex: number | null = null;
+
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % entries.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + entries.length) % entries.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = entries.length - 1;
+    }
+
+    if (nextIndex === null) {
+      return;
+    }
+
+    event.preventDefault();
+    const nextEntry = entries[nextIndex];
+
+    if (nextEntry !== undefined) {
+      onSelectLocale(nextEntry.locale);
+      tabRefs.current.get(nextEntry.locale)?.focus();
+    }
+  };
 
   const selectOptions = entries.map((entry) => {
     const info = RECIPIENT_LOCALE_INFO[entry.locale];
@@ -210,11 +251,13 @@ export const LocaleMultilingualBar = ({
 
         <div
           aria-label="Language variants"
+          aria-orientation="horizontal"
           className="flex min-w-0 flex-wrap items-center gap-1"
           role="tablist"
         >
-          {entries.map((entry) => {
+          {entries.map((entry, index) => {
             const isActive = entry.locale === activeLocale;
+            const isFocusable = hasActiveEntry ? isActive : index === 0;
             const info = RECIPIENT_LOCALE_INFO[entry.locale];
 
             let statusTone: "danger" | "ok" | "warn" = "warn";
@@ -235,7 +278,16 @@ export const LocaleMultilingualBar = ({
                 }`}
                 key={entry.locale}
                 onClick={() => onSelectLocale(entry.locale)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                ref={(node) => {
+                  if (node === null) {
+                    tabRefs.current.delete(entry.locale);
+                  } else {
+                    tabRefs.current.set(entry.locale, node);
+                  }
+                }}
                 role="tab"
+                tabIndex={isFocusable ? 0 : -1}
                 type="button"
               >
                 <QuiltStatusBlock className="size-2!" tone={statusTone} />

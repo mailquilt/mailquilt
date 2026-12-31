@@ -8,7 +8,7 @@ import type {
   ReplyCommentInput,
   ResolveCommentInput,
 } from "@mailquilt/editor";
-import { ProofingCommentIdSchema } from "@repo/domain";
+import { ProofingCommentIdSchema, ProofingStatus } from "@repo/domain";
 import type {
   CampaignId,
   CreatePublicShareLinkInput,
@@ -17,7 +17,6 @@ import type {
   ProofingBlockAnchor,
   ProofingCommentId,
   ProofingCommentItem,
-  ProofingStatus,
   TemplateId,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,7 +24,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { DateTime, Option, Schema } from "effect";
 import { useCallback, useMemo } from "react";
 
-import { callApi } from "../api.ts";
+import { matchApiError } from "../api-errors.ts";
+import { callApi, updateQueryData } from "../api.ts";
 import { useOptionalAccount } from "../layout/session-gates.tsx";
 
 export type ProofingTarget =
@@ -193,11 +193,22 @@ export const useRevokeProofingLink = (
         })
       );
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       if (target !== null) {
-        void queryClient.invalidateQueries({
-          queryKey: proofingKeyOf(organizationId, target),
-        });
+        const queryKey = proofingKeyOf(organizationId, target);
+
+        await updateQueryData<ProofingStatus | null>(
+          queryClient,
+          queryKey,
+          (current) =>
+            current === undefined || current === null
+              ? current
+              : new ProofingStatus({
+                  ...current,
+                  proofingLink: null,
+                })
+        );
+        void queryClient.invalidateQueries({ queryKey });
       }
     },
   });
@@ -252,11 +263,22 @@ export const useRevokeLiveReportLink = (
         })
       );
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       if (campaignId !== null) {
-        void queryClient.invalidateQueries({
-          queryKey: campaignProofingKey(organizationId, campaignId),
-        });
+        const queryKey = campaignProofingKey(organizationId, campaignId);
+
+        await updateQueryData<ProofingStatus | null>(
+          queryClient,
+          queryKey,
+          (current) =>
+            current === undefined || current === null
+              ? current
+              : new ProofingStatus({
+                  ...current,
+                  liveReportLink: null,
+                })
+        );
+        void queryClient.invalidateQueries({ queryKey });
       }
     },
   });
@@ -509,6 +531,23 @@ const resolveAnchorLabelForTarget = (
   }
 };
 
+/** Maps proofing comment API errors to plain-English copy shared by the drawer and editor canvas. */
+export const proofingCommentErrorMessage = (error: Error, fallback: string) =>
+  matchApiError(error, {
+    fallback,
+    overrides: {
+      BillingAccountReadOnly:
+        "This billing account is in read-only mode. Reactivate your plan to post or update comments.",
+      SignInRequired: "You’ve been signed out. Sign in again and try again.",
+    },
+  });
+
+const rethrowEditorCommentError = (error: Error, fallback: string): never => {
+  throw new Error(proofingCommentErrorMessage(error, fallback), {
+    cause: error,
+  });
+};
+
 /**
  * Adapts authenticated proofing mutations and `ProofingStatus` into the native
  * `<mailquilt-editor>` comment properties (`comments`, `currentUser`,
@@ -566,12 +605,20 @@ export const useEditorCommentsAdapter = ({
         blockId = input.target.rowId;
       }
 
-      await createMutation.mutateAsync({
-        blockId,
-        blockLabel: resolveAnchorLabelForTarget(input.target, anchors) ?? null,
-        body: input.body,
-        targetType: input.target.type,
-      });
+      try {
+        await createMutation.mutateAsync({
+          blockId,
+          blockLabel:
+            resolveAnchorLabelForTarget(input.target, anchors) ?? null,
+          body: input.body,
+          targetType: input.target.type,
+        });
+      } catch (error) {
+        rethrowEditorCommentError(
+          error instanceof Error ? error : new Error(String(error)),
+          "Couldn’t post your comment."
+        );
+      }
     },
     [anchors, createMutation, target]
   );
@@ -588,10 +635,17 @@ export const useEditorCommentsAdapter = ({
         return;
       }
 
-      await createMutation.mutateAsync({
-        body: input.body,
-        parentCommentId: parsedThreadId.value,
-      });
+      try {
+        await createMutation.mutateAsync({
+          body: input.body,
+          parentCommentId: parsedThreadId.value,
+        });
+      } catch (error) {
+        rethrowEditorCommentError(
+          error instanceof Error ? error : new Error(String(error)),
+          "Couldn’t post your reply."
+        );
+      }
     },
     [createMutation, target]
   );
@@ -608,10 +662,17 @@ export const useEditorCommentsAdapter = ({
         return;
       }
 
-      await resolveMutation.mutateAsync({
-        commentId: parsedThreadId.value,
-        resolved: input.resolved,
-      });
+      try {
+        await resolveMutation.mutateAsync({
+          commentId: parsedThreadId.value,
+          resolved: input.resolved,
+        });
+      } catch (error) {
+        rethrowEditorCommentError(
+          error instanceof Error ? error : new Error(String(error)),
+          "Couldn’t update this thread."
+        );
+      }
     },
     [resolveMutation, target]
   );
@@ -629,7 +690,14 @@ export const useEditorCommentsAdapter = ({
         return;
       }
 
-      await deleteMutation.mutateAsync(parsedId.value);
+      try {
+        await deleteMutation.mutateAsync(parsedId.value);
+      } catch (error) {
+        rethrowEditorCommentError(
+          error instanceof Error ? error : new Error(String(error)),
+          "Couldn’t delete this comment."
+        );
+      }
     },
     [deleteMutation, target]
   );

@@ -225,6 +225,60 @@ describe(McpSettingsTab, () => {
     expect(heading.getAttribute("tabindex")).toBe("-1");
   });
 
+  it("surfaces planVolumeLimitMessage when approving an MCP campaign request hits PlanVolumeLimitReached", async () => {
+    server.use(
+      http.get(`*/api/organizations/${ORG_ID}/mcp/approvals`, () =>
+        HttpResponse.json([
+          {
+            ...SAMPLE_APPROVAL,
+            createdAt: "2026-04-01T12:00:00.000Z",
+            expiresAt: "2026-04-02T12:00:00.000Z",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${ORG_ID}/mcp/grants`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(
+        `*/api/organizations/${ORG_ID}/mcp/approvals/${APPROVAL_ID}/approve`,
+        () =>
+          HttpResponse.json(
+            {
+              _tag: "PlanVolumeLimitReached",
+              allowance: 100_000,
+              limit: 100_000,
+              plan: "starter",
+              scope: "account",
+              sentCount: 100_000,
+            },
+            { status: 409 }
+          )
+      )
+    );
+
+    renderMcpSettings();
+
+    await screen.findByText("Spring Espresso Release");
+    fireEvent.click(screen.getByRole("button", { name: "Approve & execute" }));
+
+    const buttons = await screen.findAllByRole("button", {
+      name: "Approve & execute",
+    });
+
+    const confirmButton = buttons.at(-1);
+
+    if (confirmButton !== undefined) {
+      fireEvent.click(confirmButton);
+    }
+
+    await screen.findByText(
+      /Your monthly send cap has been reached \(100,000 of 100,000 emails sent\)/u
+    );
+    expect(
+      screen.queryByText(/Mailquilt couldn’t complete that action/u)
+    ).toBeNull();
+  });
+
   it("shows calm empty states when there are no pending approvals or grants", async () => {
     server.use(
       http.get(`*/api/organizations/${ORG_ID}/mcp/approvals`, () =>

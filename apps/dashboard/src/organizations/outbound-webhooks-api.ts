@@ -16,7 +16,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { callApi } from "../api.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 
 interface OutboundDeliveriesRequestQuery {
   after?: OutboundWebhookDeliveryId;
@@ -349,6 +351,11 @@ export const useRetryFailedJob = (organizationId: OrganizationId) => {
           payload,
         })
       ),
+    onError: (error) => {
+      if (isApiErrorTag(error, "PlanVolumeLimitReached")) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: failedJobsKey(organizationId),

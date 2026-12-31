@@ -716,4 +716,69 @@ describe("Transactional parity inspector & feed UI", () => {
       expect(document.activeElement).toBe(row);
     });
   });
+
+  it("shows planVolumeLimitMessage when replaying a failed transactional message hits PlanVolumeLimitReached", async () => {
+    const failedMsg = {
+      ...baseMessage,
+      failedAt: "2026-12-20T10:05:00.000Z",
+      failureDetail: "Monthly hard cap reached.",
+      failureReason: "rejected" as const,
+      id: MSG_FAILED,
+      status: "failed" as const,
+      subject: "Quota blocked receipt",
+    };
+
+    mockSupport();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [failedMsg],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(
+        `*/api/organizations/${ORG.id}/transactional/${MSG_FAILED}`,
+        () => HttpResponse.json(failedMsg)
+      ),
+      http.post(
+        `*/api/organizations/${ORG.id}/transactional/${MSG_FAILED}/replay`,
+        () =>
+          HttpResponse.json(
+            {
+              _tag: "PlanVolumeLimitReached",
+              allowance: 5000,
+              limit: 5000,
+              plan: "agency",
+              scope: "organization",
+              sentCount: 5000,
+            },
+            { status: 409 }
+          )
+      )
+    );
+
+    renderWithOrganizations(
+      <StatefulPage initialSearch={{ messageId: MSG_FAILED }} />
+    );
+
+    const inspector = await screen.findByRole("dialog", {
+      name: "Message details",
+    });
+
+    const replayButton = await within(inspector).findByRole("button", {
+      name: "Replay message",
+    });
+
+    fireEvent.click(replayButton);
+
+    await screen.findByText(
+      /This organization has reached its monthly hard send cap \(5,000 of 5,000 emails sent\)/u
+    );
+    expect(
+      screen.queryByText(/Mailquilt couldn’t replay this message/u)
+    ).toBeNull();
+  });
 });

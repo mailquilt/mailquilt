@@ -15,6 +15,7 @@ import {
   OUTBOUND_WEBHOOK_EVENTS,
   PAGE_SIZE,
   parseOutboundWebhookUrl,
+  PlanVolumeLimitReached,
   PROVIDER_WEBHOOK_DELIVERY_STATUSES,
   PROVIDER_WEBHOOK_PROVIDERS,
 } from "@repo/domain";
@@ -39,6 +40,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import {
@@ -268,6 +270,10 @@ const webhookErrorMessage = (error: Error, fallback: string) =>
       OutboundWebhookNotFound: "That outbound webhook no longer exists.",
       OutboundWebhookUrlBlocked:
         "That URL is blocked by Mailquilt’s outbound guard. Use a public https:// endpoint without embedded credentials.",
+      PlanVolumeLimitReached: (err) =>
+        err instanceof PlanVolumeLimitReached
+          ? planVolumeLimitMessage(err)
+          : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
       ProviderWebhookDeliveryNotFound:
         "That provider webhook delivery no longer exists.",
       TransactionalBodyRedacted:
