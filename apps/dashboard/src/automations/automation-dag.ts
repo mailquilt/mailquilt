@@ -1686,10 +1686,16 @@ const decodeAutomationGoal = Schema.decodeUnknownOption(AutomationGoalSchema);
 
 const validateTriggerReferences = (
   trigger: AutomationTrigger,
-  lookup: AutomationLookup
+  lookup: AutomationLookup,
+  forPublish: boolean
 ) => {
   if (trigger.kind === "list_joined") {
-    if (!lookup.lists.some((list) => list.id === trigger.listId)) {
+    const missingList =
+      trigger.listId === null
+        ? forPublish
+        : !lookup.lists.some((list) => list.id === trigger.listId);
+
+    if (missingList) {
       return { message: "Trigger: choose an existing list." };
     }
 
@@ -1697,18 +1703,27 @@ const validateTriggerReferences = (
   }
 
   if (trigger.kind === "tag_added" || trigger.kind === "tag_removed") {
-    if (!lookup.tags.some((tag) => tag.id === trigger.tagId)) {
+    const missingTag =
+      trigger.tagId === null
+        ? forPublish
+        : !lookup.tags.some((tag) => tag.id === trigger.tagId);
+
+    if (missingTag) {
       return { message: "Trigger: choose an existing tag." };
     }
 
     return null;
   }
 
-  if (
-    trigger.kind === "field_changed" &&
-    !lookup.fields.some((field) => field.key === trigger.fieldKey)
-  ) {
-    return { message: "Trigger: choose an existing contact field." };
+  if (trigger.kind === "field_changed") {
+    const missingField =
+      trigger.fieldKey === null
+        ? forPublish
+        : !lookup.fields.some((field) => field.key === trigger.fieldKey);
+
+    if (missingField) {
+      return { message: "Trigger: choose an existing contact field." };
+    }
   }
 
   return null;
@@ -1816,7 +1831,14 @@ const validateSendStep = (
     });
   }
 
-  if (step.fromEmail === null || Option.isNone(decodeMail(step.fromEmail))) {
+  if (step.fromEmail === null) {
+    if (forPublish) {
+      issues.push({
+        message: "Send email step: Enter a valid From email address.",
+        stepId: step.id,
+      });
+    }
+  } else if (Option.isNone(decodeMail(step.fromEmail))) {
     issues.push({
       message: "Send email step: Enter a valid From email address.",
       stepId: step.id,
@@ -1908,28 +1930,36 @@ const validateBranchStep = (
     }
   }
 
-  if (
-    condition.kind === "has_tag" &&
-    !lookup.tags.some((tag) => tag.id === condition.tagId)
-  ) {
-    return [
-      {
-        message: "Branch step: Choose an existing tag.",
-        stepId: step.id,
-      },
-    ];
+  if (condition.kind === "has_tag") {
+    const missingTag =
+      condition.tagId === null
+        ? forPublish
+        : !lookup.tags.some((tag) => tag.id === condition.tagId);
+
+    if (missingTag) {
+      return [
+        {
+          message: "Branch step: Choose an existing tag.",
+          stepId: step.id,
+        },
+      ];
+    }
   }
 
-  if (
-    condition.kind === "field_value" &&
-    !lookup.fields.some((field) => field.key === condition.fieldKey)
-  ) {
-    return [
-      {
-        message: "Branch step: Choose an existing contact field.",
-        stepId: step.id,
-      },
-    ];
+  if (condition.kind === "field_value") {
+    const missingField =
+      condition.fieldKey === null
+        ? forPublish
+        : !lookup.fields.some((field) => field.key === condition.fieldKey);
+
+    if (missingField) {
+      return [
+        {
+          message: "Branch step: Choose an existing contact field.",
+          stepId: step.id,
+        },
+      ];
+    }
   }
 
   return [] satisfies readonly DraftValidationIssue[];
@@ -1993,28 +2023,36 @@ const validateSingleStep = (
     }
   }
 
-  if (
-    (step.kind === "add_tag" || step.kind === "remove_tag") &&
-    !lookup.tags.some((tag) => tag.id === step.tagId)
-  ) {
-    return [
-      {
-        message: `${STEP_KIND_LABELS[step.kind]} step: Choose an existing tag.`,
-        stepId: step.id,
-      },
-    ];
+  if (step.kind === "add_tag" || step.kind === "remove_tag") {
+    const missingTag =
+      step.tagId === null
+        ? forPublish
+        : !lookup.tags.some((tag) => tag.id === step.tagId);
+
+    if (missingTag) {
+      return [
+        {
+          message: `${STEP_KIND_LABELS[step.kind]} step: Choose an existing tag.`,
+          stepId: step.id,
+        },
+      ];
+    }
   }
 
-  if (
-    (step.kind === "add_to_list" || step.kind === "remove_from_list") &&
-    !lookup.lists.some((list) => list.id === step.listId)
-  ) {
-    return [
-      {
-        message: `${STEP_KIND_LABELS[step.kind]} step: Choose an existing list.`,
-        stepId: step.id,
-      },
-    ];
+  if (step.kind === "add_to_list" || step.kind === "remove_from_list") {
+    const missingList =
+      step.listId === null
+        ? forPublish
+        : !lookup.lists.some((list) => list.id === step.listId);
+
+    if (missingList) {
+      return [
+        {
+          message: `${STEP_KIND_LABELS[step.kind]} step: Choose an existing list.`,
+          stepId: step.id,
+        },
+      ];
+    }
   }
 
   if (step.kind === "wait_for_event") {
@@ -2025,16 +2063,20 @@ const validateSingleStep = (
     }
   }
 
-  if (
-    step.kind === "update_field" &&
-    !lookup.fields.some((field) => field.key === step.fieldKey)
-  ) {
-    return [
-      {
-        message: "Update field step: Choose an existing contact field.",
-        stepId: step.id,
-      },
-    ];
+  if (step.kind === "update_field") {
+    const missingField =
+      step.fieldKey === null
+        ? forPublish
+        : !lookup.fields.some((field) => field.key === step.fieldKey);
+
+    if (missingField) {
+      return [
+        {
+          message: "Update field step: Choose an existing contact field.",
+          stepId: step.id,
+        },
+      ];
+    }
   }
 
   if (step.kind === "branch") {
@@ -2074,7 +2116,11 @@ export const validateDraftDefinition = (
     });
   }
 
-  const triggerIssue = validateTriggerReferences(definition.trigger, lookup);
+  const triggerIssue = validateTriggerReferences(
+    definition.trigger,
+    lookup,
+    options.forPublish
+  );
 
   if (triggerIssue !== null) {
     issues.push(triggerIssue);

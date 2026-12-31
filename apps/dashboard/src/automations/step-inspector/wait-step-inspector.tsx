@@ -57,6 +57,29 @@ const validateDuration = (raw: string, unit: "days" | "hours" | "minutes") => {
   return { amount: parsed, ok: true as const };
 };
 
+type WaitSchedule = Extract<
+  AutomationStep,
+  { readonly kind: "wait" }
+>["schedule"];
+
+const waitSchedulesMatch = (left: WaitSchedule, right: WaitSchedule) => {
+  if (left.kind !== right.kind) {
+    return false;
+  }
+
+  if (left.kind === "duration" && right.kind === "duration") {
+    return left.amount === right.amount && left.unit === right.unit;
+  }
+
+  if (left.kind === "until" && right.kind === "until") {
+    return (
+      DateTime.toEpochMillis(left.until) === DateTime.toEpochMillis(right.until)
+    );
+  }
+
+  return false;
+};
+
 export const WaitStepInspectorBody = ({
   automationId,
   onChange,
@@ -64,6 +87,7 @@ export const WaitStepInspectorBody = ({
   organizationId,
   readOnly,
   step,
+  syncRevision = 0,
 }: {
   readonly automationId: AutomationId;
   readonly onChange: (
@@ -73,6 +97,7 @@ export const WaitStepInspectorBody = ({
   readonly organizationId: Organization["id"];
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "wait" }>;
+  readonly syncRevision?: number;
 }) => {
   const modeGroupName = useId();
   const amountId = useId();
@@ -109,6 +134,12 @@ export const WaitStepInspectorBody = ({
     );
   };
 
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+
+  const [syncedSchedule, setSyncedSchedule] = useState<WaitSchedule>(
+    step.schedule
+  );
+
   const [durationText, setDurationText] = useState(
     step.schedule.kind === "duration" ? String(step.schedule.amount) : "3"
   );
@@ -139,6 +170,32 @@ export const WaitStepInspectorBody = ({
 
     return clockIn(initial, untilZone);
   });
+
+  if (
+    syncedRevision !== syncRevision ||
+    !waitSchedulesMatch(syncedSchedule, step.schedule)
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedSchedule(step.schedule);
+    setDurationError(undefined);
+    setUntilError(undefined);
+
+    if (step.schedule.kind === "duration") {
+      setDurationText(String(step.schedule.amount));
+      setDurationUnit(step.schedule.unit);
+    } else {
+      setUntilDay(dayIn(step.schedule.until, untilZone));
+      setUntilTime(clockIn(step.schedule.until, untilZone));
+    }
+  }
+
+  const commitSchedule = (nextSchedule: WaitSchedule) => {
+    setSyncedSchedule(nextSchedule);
+    onChange({
+      ...step,
+      schedule: nextSchedule,
+    });
+  };
 
   useEffect(() => {
     if (step.schedule.kind === "duration") {
@@ -200,12 +257,9 @@ export const WaitStepInspectorBody = ({
     }
 
     setUntilError(undefined);
-    onChange({
-      ...step,
-      schedule: {
-        kind: "until",
-        until: resolved.value.at,
-      },
+    commitSchedule({
+      kind: "until",
+      until: resolved.value.at,
     });
   };
 
@@ -227,10 +281,7 @@ export const WaitStepInspectorBody = ({
               setDurationUnit("days");
               setDurationError(undefined);
               setUntilError(undefined);
-              onChange({
-                ...step,
-                schedule: { amount: 3, kind: "duration", unit: "days" },
-              });
+              commitSchedule({ amount: 3, kind: "duration", unit: "days" });
             }}
           />
           <RadioOptionCard
@@ -249,10 +300,7 @@ export const WaitStepInspectorBody = ({
               setUntilError(undefined);
               setUntilDay(dayIn(target, untilZone));
               setUntilTime(clockIn(target, untilZone));
-              onChange({
-                ...step,
-                schedule: { kind: "until", until: target },
-              });
+              commitSchedule({ kind: "until", until: target });
             }}
           />
         </div>
@@ -292,13 +340,10 @@ export const WaitStepInspectorBody = ({
                 }
 
                 setDurationError(undefined);
-                onChange({
-                  ...step,
-                  schedule: {
-                    amount: checked.amount,
-                    kind: "duration",
-                    unit: durationUnit,
-                  },
+                commitSchedule({
+                  amount: checked.amount,
+                  kind: "duration",
+                  unit: durationUnit,
                 });
               }}
               type="number"
@@ -322,13 +367,10 @@ export const WaitStepInspectorBody = ({
                   }
 
                   setDurationError(undefined);
-                  onChange({
-                    ...step,
-                    schedule: {
-                      amount: checked.amount,
-                      kind: "duration",
-                      unit: value,
-                    },
+                  commitSchedule({
+                    amount: checked.amount,
+                    kind: "duration",
+                    unit: value,
                   });
                 }
               }}

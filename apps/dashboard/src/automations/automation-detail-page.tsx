@@ -1581,6 +1581,7 @@ const AutomationDetailWorkspace = ({
 
   const [inspectorError, setInspectorError] = useState<string | null>(null);
   const [invalidCloseRequestCount, setInvalidCloseRequestCount] = useState(0);
+  const [draftSyncRevision, setDraftSyncRevision] = useState(0);
   const pendingInspectorNavRef = useRef<(() => void) | null>(null);
 
   const handleCancelPendingNav = useCallback(() => {
@@ -1782,6 +1783,7 @@ const AutomationDetailWorkspace = ({
       name: nextName,
       providerConnectionId: nextProviderConnectionId,
     });
+    setDraftSyncRevision((current) => current + 1);
     setVersionView("draft");
   };
 
@@ -2579,6 +2581,7 @@ const AutomationDetailWorkspace = ({
               readOnly={effectiveReadOnly}
               returnFocusRef={nodeTriggerRef}
               suppressEscape={anyModalOpen}
+              syncRevision={draftSyncRevision}
               target={effectiveSelectedTarget}
             />
           )}
@@ -2625,10 +2628,11 @@ const AutomationDetailWorkspace = ({
 
       <CloneToOrganizationDialog
         finalFocus={moreMenuRef}
+        hasUnsavedChanges={isDirty}
         item={automationCloneItem(
           automation,
-          draftName,
-          draftDefinition.steps.length
+          automation.name,
+          automation.draftDefinition.steps.length
         )}
         key={cloneDialog.key}
         onExited={cloneDialog.handleExited}

@@ -500,4 +500,89 @@ describe("Accept organization transfer page", () => {
     expect(readPendingTransferToken()).toBe("1.wrong-account.sig");
     clearPendingTransferToken();
   });
+
+  it("distinguishes source vs target read-only billing accounts, flags at-limit counts under higher-precedence blocks, and surfaces sign-out errors on blocked previews", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { createdAt: "2026-12-30T10:00:00.000Z" },
+          user: {
+            email: "clara@northboundroasters.com",
+            id: "usr_clara",
+            instanceAdmin: false,
+            name: "Clara Chen",
+          },
+        })
+      ),
+      http.post("*/api/auth/sign-out", () =>
+        HttpResponse.json({ message: "Network down" }, { status: 500 })
+      ),
+      http.get("*/api/transfers/preview", () =>
+        HttpResponse.json({
+          ...TRANSFER_PREVIEW,
+          blockedReason: "billing_account_read_only",
+          targetOrganizationCount: 1,
+          targetOrganizationLimit: 1,
+          targetPlan: "starter",
+          targetStatus: "active",
+        })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderAcceptTransfer("1.source-readonly.sig");
+
+    await screen.findByText("Current owner’s billing account is read-only");
+    expect({
+      afterTransferShown: Boolean(screen.queryByText(/2 of 1 after transfer/u)),
+      billingCtaShown: Boolean(
+        screen.queryByRole("link", { name: "Go to billing" })
+      ),
+      sourceHeading: Boolean(
+        screen.getByText(
+          /The current owner’s billing account is currently read-only/u
+        )
+      ),
+      usedCount: Boolean(screen.getByText("1 of 1 used")),
+    }).toStrictEqual({
+      afterTransferShown: false,
+      billingCtaShown: false,
+      sourceHeading: true,
+      usedCount: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use a different account" })
+    );
+
+    await screen.findByText(
+      "Couldn’t sign out. Check your connection, then try again."
+    );
+    cleanup();
+
+    server.use(
+      http.get("*/api/transfers/preview", () =>
+        HttpResponse.json({
+          ...TRANSFER_PREVIEW,
+          blockedReason: "billing_account_read_only",
+          targetStatus: "read_only",
+        })
+      )
+    );
+
+    renderAcceptTransfer("1.target-readonly.sig");
+
+    await screen.findByText("Billing account is read-only");
+    expect({
+      billingCtaShown: Boolean(
+        screen.getByRole("link", { name: "Go to billing" })
+      ),
+      targetHeading: Boolean(
+        screen.getByText(/Your billing account is currently read-only/u)
+      ),
+    }).toStrictEqual({
+      billingCtaShown: true,
+      targetHeading: true,
+    });
+  });
 });

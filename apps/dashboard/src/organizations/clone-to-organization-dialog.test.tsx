@@ -7,12 +7,17 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { server } from "../test-setup.ts";
 import { CloneToOrganizationDialog } from "./clone-to-organization-dialog.tsx";
 import type { CloneTargetItem } from "./clone-to-organization-dialog.tsx";
+import { useOrganizations } from "./organizations.tsx";
 import {
   ACME,
   BOLT,
@@ -65,6 +70,32 @@ const renderDialog = (
       open
       sourceOrganization={ACME_ORG}
     />
+  );
+};
+
+const DirtyEditorHarness = () => {
+  const { active } = useOrganizations();
+  const guard = useUnsavedChangesGuard(true);
+  const [open, setOpen] = useState(true);
+  const triggerRef = createRef<HTMLElement | null>();
+
+  return (
+    <div>
+      <span data-testid="active-org">{active?.id ?? "none"}</span>
+      <button onClick={() => setOpen(true)} type="button">
+        Reopen clone
+      </button>
+      <CloneToOrganizationDialog
+        finalFocus={triggerRef}
+        hasUnsavedChanges
+        item={TEMPLATE_ITEM}
+        onExited={() => {}}
+        onOpenChange={setOpen}
+        open={open}
+        sourceOrganization={ACME_ORG}
+      />
+      <UnsavedChangesDialog guard={guard} />
+    </div>
   );
 };
 
@@ -350,6 +381,193 @@ describe(CloneToOrganizationDialog, () => {
       needsDomain: true,
       needsList: true,
       tag: true,
+    });
+  });
+
+  it("constrains selection to filtered organizations, disables submit when none match, and ignores Enter in the filter input", async () => {
+    const requestedTargets: string[] = [];
+
+    server.use(
+      http.post(
+        `*/api/organizations/${ACME.id}/templates/${TEMPLATE_ID}/clone`,
+        async ({ request }) => {
+          const payload = Schema.decodeUnknownSync(CloneToOrganizationRequest)(
+            await request.json()
+          );
+
+          requestedTargets.push(payload.targetOrganizationId);
+
+          return HttpResponse.json(
+            {
+              summary: { matched: [], unresolved: [] },
+              targetOrganizationId: payload.targetOrganizationId,
+              template: {
+                createdAt: "2026-12-01T00:00:00.000Z",
+                defaultLocale: "en",
+                document: null,
+                format: "html",
+                hasUnpublishedChanges: false,
+                html: "<p>Hi</p>",
+                id: CLONED_TEMPLATE_ID,
+                localeVariants: [],
+                locales: ["en"],
+                markdown: null,
+                mjml: null,
+                name: "Brand newsletter",
+                publishedVersionId: null,
+                publishedVersionNumber: null,
+                requiredVariables: [],
+                revision: 1,
+                subject: "Hello",
+                text: "Hi",
+                updatedAt: "2026-12-01T00:00:00.000Z",
+              },
+            },
+            { status: 201 }
+          );
+        }
+      )
+    );
+
+    renderDialog(TEMPLATE_ITEM, [ACME, BOLT, LATE]);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Clone to another organization",
+    });
+
+    const filterInput = within(dialog).getByLabelText("Filter organizations");
+
+    const submitBtn = within(dialog).getByRole("button", {
+      name: "Clone template",
+    });
+
+    fireEvent.change(filterInput, { target: { value: "Nonexistent" } });
+    fireEvent.keyDown(filterInput, { key: "Enter" });
+    expect({
+      disabledWhenEmpty: submitBtn.hasAttribute("disabled"),
+      emptyMessage: Boolean(
+        within(dialog).getByText("No organizations match your filter.")
+      ),
+      requestedTargetsAfterEmpty: [...requestedTargets],
+    }).toStrictEqual({
+      disabledWhenEmpty: true,
+      emptyMessage: true,
+      requestedTargetsAfterEmpty: [],
+    });
+
+    fireEvent.change(filterInput, { target: { value: "Late" } });
+
+    const enterEvent = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Enter",
+    });
+
+    filterInput.dispatchEvent(enterEvent);
+    expect({
+      disabledWhenMatched: submitBtn.hasAttribute("disabled"),
+      enterPrevented: enterEvent.defaultPrevented,
+      requestedTargetsAfterEnter: [...requestedTargets],
+    }).toStrictEqual({
+      disabledWhenMatched: false,
+      enterPrevented: true,
+      requestedTargetsAfterEnter: [],
+    });
+
+    fireEvent.click(submitBtn);
+    await waitFor(() => expect(requestedTargets).toStrictEqual([LATE.id]));
+  });
+
+  it("prompts via useUnsavedChangesGuard before switching orgs and navigating on Open in destination", async () => {
+    server.use(
+      organizationsHandler([ACME, BOLT]),
+      http.post(
+        `*/api/organizations/${ACME.id}/templates/${TEMPLATE_ID}/clone`,
+        () =>
+          HttpResponse.json(
+            {
+              summary: { matched: [], unresolved: [] },
+              targetOrganizationId: BOLT.id,
+              template: {
+                createdAt: "2026-12-01T00:00:00.000Z",
+                defaultLocale: "en",
+                document: null,
+                format: "html",
+                hasUnpublishedChanges: false,
+                html: "<p>Hi</p>",
+                id: CLONED_TEMPLATE_ID,
+                localeVariants: [],
+                locales: ["en"],
+                markdown: null,
+                mjml: null,
+                name: "Brand newsletter",
+                publishedVersionId: null,
+                publishedVersionNumber: null,
+                requiredVariables: [],
+                revision: 1,
+                subject: "Hello",
+                text: "Hi",
+                updatedAt: "2026-12-01T00:00:00.000Z",
+              },
+            },
+            { status: 201 }
+          )
+      )
+    );
+
+    const router = renderWithOrganizations(<DirtyEditorHarness />);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Clone to another organization",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clone template" })
+    );
+
+    await within(dialog).findByRole("heading", {
+      name: "Cloned to Bolt Weekly",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open in Bolt Weekly" })
+    );
+
+    const leaveDialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    expect(screen.getByTestId("active-org").textContent).toBe(ACME.id);
+
+    fireEvent.click(within(leaveDialog).getByRole("button", { name: "Stay" }));
+    expect(screen.getByTestId("active-org").textContent).toBe(ACME.id);
+    expect(router.state.location.pathname).toBe("/");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reopen clone" }));
+
+    const reopenedDialog = await screen.findByRole("dialog", {
+      name: "Cloned to Bolt Weekly",
+    });
+
+    fireEvent.click(
+      within(reopenedDialog).getByRole("button", {
+        name: "Open in Bolt Weekly",
+      })
+    );
+
+    const leaveDialogAgain = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    fireEvent.click(
+      within(leaveDialogAgain).getByRole("button", { name: "Leave page" })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-org").textContent).toBe(BOLT.id);
+      expect(router.state.location.pathname).toBe(
+        `/templates/${CLONED_TEMPLATE_ID}`
+      );
     });
   });
 });

@@ -86,6 +86,7 @@ const FieldChangedTriggerControls = ({
   onChange,
   onFieldValError,
   readOnly,
+  syncRevision,
   trigger,
 }: {
   readonly fieldItems: Record<string, string>;
@@ -94,6 +95,7 @@ const FieldChangedTriggerControls = ({
   readonly onChange: (next: AutomationTrigger) => void;
   readonly onFieldValError: (message: string | undefined) => void;
   readonly readOnly: boolean;
+  readonly syncRevision: number;
   readonly trigger: Extract<
     AutomationTrigger,
     { readonly kind: "field_changed" }
@@ -103,16 +105,33 @@ const FieldChangedTriggerControls = ({
   const fieldValLabelId = useId();
   const fieldValErrorId = useId();
 
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+
+  const [syncedField, setSyncedField] = useState(() => ({
+    fieldKey: trigger.fieldKey,
+    value: trigger.value,
+  }));
+
   const [rawValue, setRawValue] = useState(
     trigger.value === null ? "" : String(trigger.value)
   );
 
-  const [prevFieldKey, setPrevFieldKey] = useState(trigger.fieldKey);
-
-  if (prevFieldKey !== trigger.fieldKey) {
-    setPrevFieldKey(trigger.fieldKey);
+  if (
+    syncedRevision !== syncRevision ||
+    syncedField.fieldKey !== trigger.fieldKey ||
+    !Object.is(syncedField.value, trigger.value)
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedField({ fieldKey: trigger.fieldKey, value: trigger.value });
     setRawValue(trigger.value === null ? "" : String(trigger.value));
   }
+
+  const commitFieldTrigger = (
+    next: Extract<AutomationTrigger, { readonly kind: "field_changed" }>
+  ) => {
+    setSyncedField({ fieldKey: next.fieldKey, value: next.value });
+    onChange(next);
+  };
 
   const selectedField = lookup.fields.find(
     (item) => item.key === trigger.fieldKey
@@ -136,7 +155,11 @@ const FieldChangedTriggerControls = ({
             if (found !== undefined) {
               onFieldValError(undefined);
               setRawValue("");
-              onChange({ ...trigger, fieldKey: found.key, value: null });
+              commitFieldTrigger({
+                ...trigger,
+                fieldKey: found.key,
+                value: null,
+              });
             }
           }}
           value={trigger.fieldKey}
@@ -159,9 +182,9 @@ const FieldChangedTriggerControls = ({
             onFieldValError(undefined);
 
             if (value === "true" || value === "false") {
-              onChange({ ...trigger, value: value === "true" });
+              commitFieldTrigger({ ...trigger, value: value === "true" });
             } else {
-              onChange({ ...trigger, value: null });
+              commitFieldTrigger({ ...trigger, value: null });
             }
           }}
           value={trigger.value === null ? "__any__" : String(trigger.value)}
@@ -196,7 +219,7 @@ const FieldChangedTriggerControls = ({
 
               if (raw.trim() === "") {
                 onFieldValError(undefined);
-                onChange({ ...trigger, value: null });
+                commitFieldTrigger({ ...trigger, value: null });
 
                 return;
               }
@@ -210,7 +233,7 @@ const FieldChangedTriggerControls = ({
               }
 
               onFieldValError(undefined);
-              onChange({ ...trigger, value: parsed.value });
+              commitFieldTrigger({ ...trigger, value: parsed.value });
             }}
             placeholder={
               selectedField?.type === "date"
@@ -241,6 +264,7 @@ const EventRecordedTriggerControl = ({
   onChange,
   onEventError,
   readOnly,
+  syncRevision,
   trigger,
 }: {
   readonly eventError: string | undefined;
@@ -248,6 +272,7 @@ const EventRecordedTriggerControl = ({
   readonly onChange: (next: AutomationTrigger) => void;
   readonly onEventError: (message: string | undefined) => void;
   readonly readOnly: boolean;
+  readonly syncRevision: number;
   readonly trigger: Extract<
     AutomationTrigger,
     { readonly kind: "event_recorded" }
@@ -256,7 +281,23 @@ const EventRecordedTriggerControl = ({
   const eventId = useId();
   const eventLabelId = useId();
   const eventErrorId = useId();
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+  const [syncedEventName, setSyncedEventName] = useState(trigger.eventName);
   const [eventText, setEventText] = useState(String(trigger.eventName));
+
+  if (
+    syncedRevision !== syncRevision ||
+    syncedEventName !== trigger.eventName
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedEventName(trigger.eventName);
+    setEventText(String(trigger.eventName));
+  }
+
+  const commitEventName = (nextName: typeof EventName.Type) => {
+    setSyncedEventName(nextName);
+    onChange({ ...trigger, eventName: nextName });
+  };
 
   const suggestions = useMemo(
     () => eventNames.map((entry) => String(entry.name)),
@@ -290,7 +331,7 @@ const EventRecordedTriggerControl = ({
             );
           } else {
             onEventError(undefined);
-            onChange({ ...trigger, eventName: parsed.value });
+            commitEventName(parsed.value);
           }
         }}
         placeholder="signed_up"
@@ -307,7 +348,7 @@ const EventRecordedTriggerControl = ({
           if (Option.isSome(parsed)) {
             setEventText(name);
             onEventError(undefined);
-            onChange({ ...trigger, eventName: parsed.value });
+            commitEventName(parsed.value);
           }
         }}
         suggestions={suggestions}
@@ -331,12 +372,14 @@ const LinkClickedTriggerControl = ({
   onChange,
   onUrlError,
   readOnly,
+  syncRevision,
   trigger,
   urlError,
 }: {
   readonly onChange: (next: AutomationTrigger) => void;
   readonly onUrlError: (message: string | undefined) => void;
   readonly readOnly: boolean;
+  readonly syncRevision: number;
   readonly trigger: Extract<
     AutomationTrigger,
     { readonly kind: "link_clicked" }
@@ -346,7 +389,20 @@ const LinkClickedTriggerControl = ({
   const urlId = useId();
   const urlLabelId = useId();
   const urlErrorId = useId();
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+  const [syncedUrl, setSyncedUrl] = useState(trigger.url);
   const [urlText, setUrlText] = useState(trigger.url ?? "");
+
+  if (syncedRevision !== syncRevision || syncedUrl !== trigger.url) {
+    setSyncedRevision(syncRevision);
+    setSyncedUrl(trigger.url);
+    setUrlText(trigger.url ?? "");
+  }
+
+  const commitUrl = (nextUrl: string | null) => {
+    setSyncedUrl(nextUrl);
+    onChange({ ...trigger, url: nextUrl });
+  };
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -371,7 +427,7 @@ const LinkClickedTriggerControl = ({
 
           if (trimmed === "") {
             onUrlError(undefined);
-            onChange({ ...trigger, url: null });
+            commitUrl(null);
 
             return;
           }
@@ -383,7 +439,7 @@ const LinkClickedTriggerControl = ({
           }
 
           onUrlError(undefined);
-          onChange({ ...trigger, url: trimmed });
+          commitUrl(trimmed);
         }}
         placeholder="https://example.com/pricing"
         type="url"
@@ -412,6 +468,7 @@ const TriggerTargetControls = ({
   onFieldValError,
   onUrlError,
   readOnly,
+  syncRevision,
   trigger,
   urlError,
 }: {
@@ -424,6 +481,7 @@ const TriggerTargetControls = ({
   readonly onFieldValError: (message: string | undefined) => void;
   readonly onUrlError: (message: string | undefined) => void;
   readonly readOnly: boolean;
+  readonly syncRevision: number;
   readonly trigger: AutomationTrigger;
   readonly urlError: string | undefined;
 }) => {
@@ -519,6 +577,7 @@ const TriggerTargetControls = ({
         onChange={onChange}
         onFieldValError={onFieldValError}
         readOnly={readOnly}
+        syncRevision={syncRevision}
         trigger={trigger}
       />
     );
@@ -532,6 +591,7 @@ const TriggerTargetControls = ({
         onChange={onChange}
         onEventError={onEventError}
         readOnly={readOnly}
+        syncRevision={syncRevision}
         trigger={trigger}
       />
     );
@@ -543,6 +603,7 @@ const TriggerTargetControls = ({
         onChange={onChange}
         onUrlError={onUrlError}
         readOnly={readOnly}
+        syncRevision={syncRevision}
         trigger={trigger}
         urlError={urlError}
       />
@@ -563,6 +624,32 @@ const TriggerTargetControls = ({
   );
 };
 
+const triggerValueChanged = (
+  previous: AutomationTrigger,
+  next: AutomationTrigger
+) => {
+  if (previous.kind !== next.kind) {
+    return true;
+  }
+
+  if (previous.kind === "event_recorded" && next.kind === "event_recorded") {
+    return previous.eventName !== next.eventName;
+  }
+
+  if (previous.kind === "link_clicked" && next.kind === "link_clicked") {
+    return previous.url !== next.url;
+  }
+
+  if (previous.kind === "field_changed" && next.kind === "field_changed") {
+    return (
+      previous.fieldKey !== next.fieldKey ||
+      !Object.is(previous.value, next.value)
+    );
+  }
+
+  return false;
+};
+
 export const TriggerInspectorBody = ({
   automationProviderConnectionId,
   eventNames,
@@ -571,6 +658,7 @@ export const TriggerInspectorBody = ({
   onUpdateProviderConnection,
   onValidationErrorChange,
   readOnly,
+  syncRevision = 0,
   trigger,
 }: {
   readonly automationProviderConnectionId?: ProviderConnectionId | null;
@@ -582,12 +670,31 @@ export const TriggerInspectorBody = ({
   ) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
+  readonly syncRevision?: number;
   readonly trigger: AutomationTrigger;
 }) => {
   const reEntryGroupName = useId();
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+  const [syncedTrigger, setSyncedTrigger] = useState(trigger);
   const [eventError, setEventError] = useState<string | undefined>();
   const [urlError, setUrlError] = useState<string | undefined>();
   const [fieldValError, setFieldValError] = useState<string | undefined>();
+
+  if (
+    syncedRevision !== syncRevision ||
+    triggerValueChanged(syncedTrigger, trigger)
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedTrigger(trigger);
+    setEventError(undefined);
+    setUrlError(undefined);
+    setFieldValError(undefined);
+  }
+
+  const commitTrigger = (next: AutomationTrigger) => {
+    setSyncedTrigger(next);
+    onChange(next);
+  };
 
   useEffect(() => {
     onValidationErrorChange(eventError ?? urlError ?? fieldValError ?? null);
@@ -600,7 +707,7 @@ export const TriggerInspectorBody = ({
     const { reEntry } = trigger;
 
     if (nextKind === "list_joined") {
-      onChange({
+      commitTrigger({
         kind: "list_joined",
         listId: lookup.lists.at(0)?.id ?? PLACEHOLDER_LIST_ID,
         reEntry,
@@ -610,7 +717,7 @@ export const TriggerInspectorBody = ({
     }
 
     if (nextKind === "tag_added" || nextKind === "tag_removed") {
-      onChange({
+      commitTrigger({
         kind: nextKind,
         reEntry,
         tagId: lookup.tags.at(0)?.id ?? PLACEHOLDER_TAG_ID,
@@ -620,7 +727,7 @@ export const TriggerInspectorBody = ({
     }
 
     if (nextKind === "field_changed") {
-      onChange({
+      commitTrigger({
         fieldKey: lookup.fields.at(0)?.key ?? "custom_field",
         kind: "field_changed",
         reEntry,
@@ -631,7 +738,7 @@ export const TriggerInspectorBody = ({
     }
 
     if (nextKind === "event_recorded") {
-      onChange({
+      commitTrigger({
         eventName: EventName.make("signed_up"),
         kind: "event_recorded",
         reEntry,
@@ -641,7 +748,7 @@ export const TriggerInspectorBody = ({
     }
 
     if (nextKind === "link_clicked") {
-      onChange({
+      commitTrigger({
         kind: "link_clicked",
         reEntry,
         url: null,
@@ -650,7 +757,7 @@ export const TriggerInspectorBody = ({
       return;
     }
 
-    onChange({
+    commitTrigger({
       excludeMachineOpens: true,
       kind: "email_opened",
       reEntry,
@@ -683,11 +790,12 @@ export const TriggerInspectorBody = ({
         eventNames={eventNames}
         fieldValError={fieldValError}
         lookup={lookup}
-        onChange={onChange}
+        onChange={commitTrigger}
         onEventError={setEventError}
         onFieldValError={setFieldValError}
         onUrlError={setUrlError}
         readOnly={readOnly}
+        syncRevision={syncRevision}
         trigger={trigger}
         urlError={urlError}
       />

@@ -151,12 +151,14 @@ const ActionStepInspectorBody = ({
   onValidationErrorChange,
   readOnly,
   selectedStep,
+  syncRevision,
 }: {
   readonly lookup: AutomationLookup;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly selectedStep: AutomationStep | undefined;
+  readonly syncRevision: number;
 }) => {
   if (selectedStep?.kind === "ab_split") {
     return (
@@ -166,6 +168,7 @@ const ActionStepInspectorBody = ({
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -206,6 +209,7 @@ const ActionStepInspectorBody = ({
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -234,6 +238,7 @@ const StepInspectorBody = ({
   readOnly,
   selectedStep,
   sendRevision,
+  syncRevision,
 }: {
   readonly automationId: AutomationId;
   readonly automationProviderConnectionId?: ProviderConnectionId | null;
@@ -251,6 +256,7 @@ const StepInspectorBody = ({
   readonly readOnly: boolean;
   readonly selectedStep: AutomationStep | undefined;
   readonly sendRevision: number;
+  readonly syncRevision: number;
 }) => {
   if (selectedStep?.kind === "send") {
     return (
@@ -273,6 +279,7 @@ const StepInspectorBody = ({
         organization={organization}
         readOnly={readOnly}
         step={selectedStep}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -287,6 +294,7 @@ const StepInspectorBody = ({
         organizationId={organization.id}
         readOnly={readOnly}
         step={selectedStep}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -308,6 +316,7 @@ const StepInspectorBody = ({
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -330,6 +339,7 @@ const StepInspectorBody = ({
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -341,6 +351,7 @@ const StepInspectorBody = ({
       onValidationErrorChange={onValidationErrorChange}
       readOnly={readOnly}
       selectedStep={selectedStep}
+      syncRevision={syncRevision}
     />
   );
 };
@@ -365,6 +376,7 @@ const InspectorContent = ({
   readOnly,
   selectedStep,
   sendRevision,
+  syncRevision,
   target,
 }: {
   readonly automationId: AutomationId;
@@ -388,6 +400,7 @@ const InspectorContent = ({
   readonly readOnly: boolean;
   readonly selectedStep: AutomationStep | undefined;
   readonly sendRevision: number;
+  readonly syncRevision: number;
   readonly target: InspectorTarget;
 }) => {
   if (target.kind === "trigger") {
@@ -401,6 +414,7 @@ const InspectorContent = ({
         onUpdateProviderConnection={onUpdateProviderConnection}
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
+        syncRevision={syncRevision}
         trigger={definition.trigger}
       />
     );
@@ -415,6 +429,7 @@ const InspectorContent = ({
         onChange={onUpdateGoal}
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -437,6 +452,7 @@ const InspectorContent = ({
       readOnly={readOnly}
       selectedStep={selectedStep}
       sendRevision={sendRevision}
+      syncRevision={syncRevision}
     />
   );
 };
@@ -855,6 +871,27 @@ const MobileSheetHandle = ({
     />
   ) : null;
 
+const resolveSelectedStep = (
+  target: InspectorTarget,
+  definition: AutomationDefinition
+) =>
+  target.kind === "step"
+    ? definition.steps.find((item) => item.id === target.stepId)
+    : undefined;
+
+const resolveStepMeta = (
+  selectedStep: AutomationStep | undefined,
+  templateNamesByStep: Readonly<Record<string, string>>,
+  sendRevisionByStep: Readonly<Record<string, number>>
+) => ({
+  copiedTemplateName:
+    selectedStep === undefined
+      ? undefined
+      : templateNamesByStep[selectedStep.id],
+  sendRevision:
+    selectedStep === undefined ? 0 : (sendRevisionByStep[selectedStep.id] ?? 0),
+});
+
 /**
  * Slide-over right inspector (desktop >= 80rem) and fixed bottom sheet over
  * `--mq-scrim` (mobile/tablet < 80rem) for configuring the Trigger and all 7
@@ -879,6 +916,7 @@ export const StepInspector = ({
   readOnly,
   returnFocusRef,
   suppressEscape = false,
+  syncRevision = 0,
   target,
 }: {
   readonly automationId: AutomationId;
@@ -904,6 +942,7 @@ export const StepInspector = ({
   readonly readOnly: boolean;
   readonly returnFocusRef: React.RefObject<HTMLElement | null>;
   readonly suppressEscape?: boolean;
+  readonly syncRevision?: number;
   readonly target: InspectorTarget;
 }) => {
   const asideRef = useRef<HTMLElement>(null);
@@ -925,10 +964,7 @@ export const StepInspector = ({
   const [editorOpen, setEditorOpen] = useState(false);
   const subDialogTriggerRef = useRef<HTMLElement | null>(null);
 
-  const selectedStep =
-    target.kind === "step"
-      ? definition.steps.find((item) => item.id === target.stepId)
-      : undefined;
+  const selectedStep = resolveSelectedStep(target, definition);
 
   const stepMissing = target.kind === "step" && selectedStep === undefined;
 
@@ -1014,13 +1050,11 @@ export const StepInspector = ({
   const canDeleteStep =
     target.kind === "step" && selectedStep !== undefined && !readOnly;
 
-  const copiedTemplateName =
-    selectedStep === undefined
-      ? undefined
-      : templateNamesByStep[selectedStep.id];
-
-  const sendRevision =
-    selectedStep === undefined ? 0 : (sendRevisionByStep[selectedStep.id] ?? 0);
+  const { copiedTemplateName, sendRevision } = resolveStepMeta(
+    selectedStep,
+    templateNamesByStep,
+    sendRevisionByStep
+  );
 
   const inspectorContent = (
     <>
@@ -1080,6 +1114,7 @@ export const StepInspector = ({
           readOnly={readOnly}
           selectedStep={selectedStep}
           sendRevision={sendRevision}
+          syncRevision={syncRevision}
           target={target}
         />
       </div>
