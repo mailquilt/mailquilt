@@ -48,7 +48,10 @@ Leave unconfirmed `double_opt_in` rows out of `keila-active.csv` so you never em
   `data` column to `attributes`, map Keila's status to `enabled`,
   `unsubscribed`, or `blocklisted`, and upload via `sourcePlatform=listmonk`
   after creating matching custom fields under **Audience → Contacts → Custom
-  fields**.
+  fields**. Still import `keila-suppressed.csv` (bounced and complained
+  addresses) separately with `sourcePlatform=kit`, because
+  `sourcePlatform=listmonk` cannot record non-removable `hard-bounce` or
+  `complaint` Suppressions.
 </Callout>
 
 ## Step 4: Import in safety-first order
@@ -97,12 +100,12 @@ Leave unconfirmed `double_opt_in` rows out of `keila-active.csv` so you never em
 
 | Keila feature | Mailquilt equivalent (`v0.12.0`) | What you gain |
 | --- | --- | --- |
-| **Signup welcome emails** | **Automations v2** ([guide](/guides/automations)) | Immutable versioned acyclic DAG (up to 50 Steps) with `list_joined`, `tag_added`, `field_changed`, `event_recorded`, `wait`, `wait_for_event`, `branch`, `ab_split`, Exit-on-Event `goal`, and dry-run simulation. |
-| **Contact segments** | **Segments v2** ([guide](/guides/segments-and-tags)) | Live SQL-evaluated two-level `all`/`any` rule tree (up to 25 predicates) across fields, Tags, Lists, Campaign activity, Contact dates, and Events. |
-| **Transactional API** | **Transactional Messages API** ([guide](/guides/transactional-messages)) | Sync validation, 24-hour `Idempotency-Key`, `sandbox: true`, `bodyRetentionDays: 0` redaction, batch sends, [`@mailquilt/sdk`](/guides/sdk), and [Drop-in SMTP Relay](/guides/smtp-relay). |
+| **Signup welcome emails** | [**Automations v2**](/guides/automations) | Immutable versioned acyclic DAG (up to 50 Steps) with `list_joined`, `tag_added`, `field_changed`, `event_recorded`, `wait`, `wait_for_event`, `branch`, `ab_split`, Exit-on-Event `goal`, and dry-run simulation. |
+| **Contact segments** | [**Segments v2**](/guides/segments-and-tags) | Live SQL-evaluated two-level `all`/`any` rule tree (up to 25 predicates) across fields, Tags, Lists, Campaign activity, Contact dates, and Events. |
+| **Transactional API** | [**Transactional Messages API**](/guides/transactional-messages) | Sync validation, 24-hour `Idempotency-Key`, `sandbox: true`, `bodyRetentionDays: 0` redaction, batch sends, [`@mailquilt/sdk`](/guides/sdk), and [Drop-in SMTP Relay](/guides/smtp-relay). |
 | **Block / Markdown / MJML editors** | **Templates** | Visual, Markdown, MJML, and raw HTML editors with Brand Kit guardrails, Draft/Published versioning, and a **102 KiB** post-tracking Gmail clip meter. |
 | **Deliverability controls** | **Automated guardrails** | Live DKIM/DMARC send gate, **Sample-first sending** (5% sample checked after 30 minutes), **Auto-pause** after 100 sends when hard bounces reach **2.0%** or complaints reach **0.08%**, and Verified Human CTR (bot-click filtering). |
-| **Multi-user projects** | **Organizations & RBAC** | Multi-member roles (owner, admin, member), optional 2FA, isolated client workspaces, zero-seat client proofing, and signed live report links. |
+| **Multi-user projects** | **Organizations & RBAC** | Multi-member roles (owner, admin, member), optional 2FA, isolated client Organizations, zero-seat client proofing, and signed live report links. |
 
 ## Step 6: Verify before retiring Keila
 

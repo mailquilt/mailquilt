@@ -15,7 +15,7 @@ Mailcoach Cloud starts at $9.99/mo (2,000 emails) and meters every extra email (
 ## Step 1: Choose Cloud or AGPL-3.0 self-hosting
 
 - **EU-hosted Mailquilt Cloud:** Flat monthly send-volume tiers with unlimited Contacts and teammates, 80% and 100% usage alerts, a 10% soft buffer for Transactional Messages, active Automations, and double opt-in confirmations, and zero automatic overage billing. Start with a 14-day cardless trial (10,000 emails, 2 Organizations).
-- **Self-hosted (`$0` AGPL-3.0):** Two containers (app + PostgreSQL 18, no Redis required) via Docker Compose ([Docker guide](/self-hosting/docker)) or 1-click PaaS templates under **Self-hosting**. No license key, no PHP/Laravel runtime, and no send caps.
+- **Self-hosted (`$0` AGPL-3.0):** Two containers (app + PostgreSQL 18, no Redis required) via Docker Compose ([Docker guide](/self-hosting/docker)) or 1-click PaaS templates under **Self-hosting**. Runs directly on Docker and PostgreSQL with the full AGPL-3.0 feature set and unlimited sends.
 
 ## Step 2: Keep your existing sending provider and domain reputation
 
@@ -74,11 +74,16 @@ If `extra_attributes` is exported as JSON, flatten the keys you need into top-le
   </Step>
 
   <Step title="Import active subscribers and tags">
-    Upload your subscribed CSV with `sourcePlatform=csv`, map `email`, custom
-    fields, and your comma-separated `tags` column, select the matching target
-    List, and run the import. Do not import `unconfirmed` rows as subscribed;
-    only import them if you intentionally keep double opt-in active to trigger
-    confirmation emails.
+    If your active CSV includes a comma-separated `tags` column, keep
+    `status=subscribed` (or `active`) and upload it under **Audience → Contacts
+    → Import CSV** with `sourcePlatform=kit` so the dashboard auto-detects the
+    `tags` column and enables **Import as Tags** (or pass `mapping.tagsColumn`
+    through `POST /api/organizations/:organizationId/contact-imports/:importId/start`).
+    If your active export has no `tags` column, upload it with
+    `sourcePlatform=csv`. Map `email` and your custom fields, select the
+    matching target List, and run the import. Do not import `unconfirmed` rows
+    as subscribed; only import them if you intentionally keep double opt-in
+    active to trigger confirmation emails.
   </Step>
 </Steps>
 

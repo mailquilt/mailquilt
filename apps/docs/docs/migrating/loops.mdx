@@ -50,11 +50,11 @@ Export your full audience from Loops as UTF-8 CSV (including `email`, `firstName
 
 ## Step 3: Rewire contact updates, events, and transactional sends
 
-Create a scoped API key under **Settings → API keys** with `contacts:write`, `events:write`, and `transactional:send`.
+Create a scoped API key under **Settings → API keys** with `contacts:write`, `events:write`, and `transactional:send` (add `lists:write` if calling `POST /identify` with `listIds`).
 
 ### Event and property constraints to check before deploying
 
-- **Event names (`/events`):** Lowercase ASCII matching `^[a-z0-9._-]{1,64}$` (for example `trial_started`, `workspace.created`, `plan-upgraded`). The Segment-compatible `/track` endpoint automatically normalizes camelCase or spaced names like `"Trial Started"` to `trial_started`, while `/events` requires already-normalized lowercase names.
+- **Event names (`/events` and `/track`):** Lowercase ASCII matching `^[a-z0-9._-]{1,64}$` (for example `trial_started`, `workspace.created`, `plan-upgraded`). The Segment-compatible `/track` endpoint lowercases names and replaces spaces or punctuation with underscores (so `"Trial Started"` becomes `trial_started`), but it does not split camelCase (`"trialStarted"` becomes `trialstarted`). Convert camelCase Loops event names explicitly if your Automation Triggers expect `snake_case`; `/events` requires already-normalized names.
 - **Event properties:** Up to **32** keys per Event, flat primitive values (`string | number | boolean | null`), max **4 KiB** serialized UTF-8 JSON. Prototype keys (`__proto__`, `constructor`, `prototype`) are rejected.
 - **Zero-Subscription onboarding:** Sending an Event for an unknown `email` automatically creates the Contact with zero List Subscriptions. `event_recorded`-triggered Automations can email that Contact right away while still honoring Opt-outs and Suppressions.
 - **24-hour deduplication:** Pass `idempotencyKey` on `/events`, `messageId` on `/track`, or the `Idempotency-Key` header on `/transactional/send`.
@@ -144,7 +144,7 @@ Mailquilt [Core Automations](/guides/automations) (`Send → Automations`) run a
 | Exit when user converts | Top-level **`goal`** (up to 5 `event_recorded` conditions with `propertyFilter`, stopping active/waiting Runs as **Goal met**) |
 | Audience filter / split | Step: `branch` (`event_property`, `field_value`, `has_tag`, `clicked_step`, or `opened_step`) |
 | Experiment split | Step: `ab_split` (`percentageA` 1 to 99, cryptographic split) |
-| Email step | Step: `send` (Visual/Markdown/MJML/HTML, `preheader`, live consent check, `List-Id` & RFC 8058 `List-Unsubscribe` headers) |
+| Email step | Step: `send` (Visual/Markdown/HTML, `preheader`, live consent check, `List-Id` & RFC 8058 `List-Unsubscribe` headers) |
 
 Before publishing, click **Simulate** (`POST .../automations/:automationId/simulate`) to dry-run any Contact with sample `eventProperties`, testing both `wait_for_event` outcomes and early `goal` exits without sending real mail. Then click **Send test** on each Send Step to verify rendering and DKIM/DMARC.
 

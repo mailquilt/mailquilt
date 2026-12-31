@@ -3,7 +3,7 @@ title: Switching from MailerLite
 description: Export MailerLite Active, Unsubscribed, Bounced, and Junk subscriber tabs in safety-first order, map Groups, Segments, Signup Forms v2, and Automations, and unify marketing and transactional email.
 ---
 
-MailerLite prices by active subscriber tier (Comfort starts at $49/mo for 5k subscribers, $89/mo at 10k, $179/mo at 25k, $319/mo at 50k as checked on December 30, 2026) and sells transactional email as a separate product (MailerSend). Mailquilt runs Campaigns, visual Automations, and Transactional Messages in one workspace at flat send-volume pricing ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M, or $0 self-hosted under AGPL-3.0) plus wholesale sending rates on your own provider.
+MailerLite prices by active subscriber tier (Comfort starts at $12/mo for 500 subscribers and rises to $49/mo at 5k, $89/mo at 10k, $179/mo at 25k, and $319/mo at 50k as checked on December 30, 2026) and sells transactional email as a separate product (MailerSend). Mailquilt runs Campaigns, visual Automations, and Transactional Messages in one Organization at flat send-volume pricing ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M, or $0 self-hosted under AGPL-3.0) plus wholesale sending rates on your own provider.
 
 <Callout type="note" title="No dedicated MailerLite importer yet">
   Mailquilt ships dedicated file-export importers for Mailchimp, Klaviyo,
@@ -17,7 +17,7 @@ MailerLite prices by active subscriber tier (Comfort starts at $49/mo for 5k sub
 
 Be clear on feature fit before switching:
 
-- **Shipped today (`v0.12.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, dynamic SQL Segments v2, hosted and embeddable **Signup Forms v2** (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated agency client workspaces.
+- **Shipped today (`v0.12.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, dynamic SQL Segments v2, hosted and embeddable **Signup Forms v2** (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated agency client Organizations.
 - **Not shipped yet:** MailerLite's built-in visual website builder, standalone landing pages, slide-ins, and popups are planned for **`v1.1.0`**. Native e-commerce store sync (WooCommerce and Shopify cart recovery, product blocks, and coupon pools) is planned for **`v1.2.0`**. If you depend on those features right now without a separate site builder or CMS, stay on MailerLite or run Mailquilt only for email delivery until those milestones ship.
 
 ## Step 1: Connect your sending provider and domains

@@ -30,9 +30,9 @@ Resend bills transactional sends by volume and Marketing Broadcasts separately b
 
 Mailquilt never sends from shared IP pools. Before moving traffic off Resend, connect a Provider account under **Deliverability → Providers**:
 
-- **Amazon SES** ([setup guide](/providers/amazon-ses)): 1-click CloudFormation setup, hourly account health polling, SNS bounce/complaint feedback, and `$0.10 / 1,000` à-la-carte pricing (`$0.16 / 1,000` on SES Essentials, billed directly by AWS).
-- **Lettermint (EU)** ([setup guide](/providers/lettermint)): EU-sovereign provider with isolated Broadcast and Transactional routes, native batch sending, and HMAC-SHA256 webhooks.
-- **Postmark, Mailgun, SendGrid, or SMTP** ([all providers](/providers)): native API connections with webhook bounce/complaint sync.
+- [**Amazon SES**](/providers/amazon-ses): 1-click CloudFormation setup, hourly account health polling, SNS bounce/complaint feedback, and `$0.10 / 1,000` à-la-carte pricing (`$0.16 / 1,000` on SES Essentials, billed directly by AWS).
+- [**Lettermint (EU)**](/providers/lettermint): EU-sovereign provider with isolated Broadcast and Transactional routes, native batch sending, and HMAC-SHA256 webhooks.
+- [**Postmark, Mailgun, SendGrid, or SMTP**](/providers): native API connections with webhook bounce/complaint sync.
 
 <Callout type="tip" title="Run Resend SMTP only as a temporary bridge">
   Mailquilt flags `smtp.resend.com` with a **Transactional only** chip. If you
