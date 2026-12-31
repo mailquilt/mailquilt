@@ -43,7 +43,13 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", () => signedIn(listOrganizations))
       .handle("create", ({ payload }) =>
-        signedIn(createOrganization(payload.name, payload.onboardingGoal))
+        signedIn(
+          createOrganization(
+            payload.name,
+            payload.onboardingGoal,
+            payload.acquisitionAttribution
+          )
+        )
       )
       .handle("get", ({ params }) =>
         getOrganization.pipe(

@@ -136,6 +136,7 @@ const makeAccountSelectArrayRow = (
   a.highVolumeVerificationRequestedAt,
   a.highVolumeVerifiedAt,
   a.lastWebhookOccurredAt,
+  null,
   a.createdAt,
   a.updatedAt,
   q?.hard ?? null,

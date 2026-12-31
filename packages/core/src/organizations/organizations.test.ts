@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OrganizationIdSchema, UserIdSchema } from "@repo/domain";
+import { Organization, OrganizationIdSchema, UserIdSchema } from "@repo/domain";
+import type { AcquisitionAttribution } from "@repo/domain";
 import {
   DateTime,
   Duration,
@@ -12,10 +13,16 @@ import {
 import { TestClock } from "effect/testing";
 
 import { CurrentUser } from "../account/current-user.ts";
+import { BillingAccounts } from "../billing/billing.ts";
 import { StorageError, Storage } from "../images/storage.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { CurrentOrganization } from "./current-organization.ts";
-import { deleteOrganization, Organizations } from "./organizations.ts";
+import {
+  createOrganization,
+  deleteOrganization,
+  Organizations,
+} from "./organizations.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const USER_ID = UserIdSchema.make("usr_1");
@@ -224,5 +231,112 @@ describe("deleteOrganization ordering and atomic image key cleanup", () => {
 
         assert.lengthOf(warnings, 2);
       })
+  );
+});
+
+describe("createOrganization acquisition attribution", () => {
+  const ATTRIBUTION: AcquisitionAttribution = {
+    channel: "ai_search",
+    landingPath: "/compare/klaviyo",
+    referrerHost: "chatgpt.com",
+    selfReportedSource: "ChatGPT",
+    utmCampaign: null,
+    utmMedium: null,
+    utmSource: "chatgpt.com",
+  };
+
+  const CREATED_ORG = new Organization({
+    brandKit: null,
+    id: ORG_ID,
+    legalFooter: null,
+    name: "Acme",
+    onboardingGoal: null,
+    ownBillingAccount: true,
+    postalAddress: null,
+    publicArchiveDescription: null,
+    publicArchiveEnabled: false,
+    publicArchiveSlug: null,
+    publicArchiveTitle: null,
+    recipientLocale: "en",
+    role: "owner",
+    suspendedAt: null,
+    suspendedReason: null,
+    trackingDomain: null,
+    trackingDomainLastCheck: null,
+    trackingDomainVerifiedAt: null,
+    transactionalBodyRetentionDays: 30,
+  });
+
+  it.effect(
+    "forwards acquisitionAttribution to BillingAccounts.createHostedOrganization in hosted mode",
+    () =>
+      Effect.gen(function* testHostedAttributionForwarding() {
+        const now = yield* DateTime.now;
+        let receivedAttribution: AcquisitionAttribution | null | undefined;
+
+        const ports = Layer.mergeAll(
+          Layer.succeed(CurrentUser, {
+            email: "owner@example.com",
+            id: USER_ID,
+            ipAddress: Option.none(),
+            signedInAt: now,
+          }),
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.mock(Organizations, {}),
+          Layer.mock(BillingAccounts, {
+            createHostedOrganization: (
+              _owner,
+              _name,
+              _now,
+              _goal,
+              acquisitionAttribution
+            ) =>
+              Effect.sync(() => {
+                receivedAttribution = acquisitionAttribution;
+
+                return CREATED_ORG;
+              }),
+          })
+        );
+
+        yield* createOrganization("Acme", null, {
+          ...ATTRIBUTION,
+          channel: "direct",
+        }).pipe(Effect.provide(ports));
+
+        assert.deepStrictEqual(receivedAttribution, ATTRIBUTION);
+      })
+  );
+
+  it.effect("ignores acquisitionAttribution in self-hosted mode", () =>
+    Effect.gen(function* testSelfHostedIgnoresAttribution() {
+      const now = yield* DateTime.now;
+      let calledSelfHostedCreate = false;
+
+      const ports = Layer.mergeAll(
+        Layer.succeed(CurrentUser, {
+          email: "owner@example.com",
+          id: USER_ID,
+          ipAddress: Option.none(),
+          signedInAt: now,
+        }),
+        Layer.succeed(DeploymentMode, { hosted: false }),
+        Layer.mock(Organizations, {
+          create: () =>
+            Effect.sync(() => {
+              calledSelfHostedCreate = true;
+
+              return CREATED_ORG;
+            }),
+        }),
+        Layer.mock(BillingAccounts, {})
+      );
+
+      yield* createOrganization("Acme", null, ATTRIBUTION).pipe(
+        Effect.provide(ports)
+      );
+
+      assert.strictEqual(calledSelfHostedCreate, true);
+    })
   );
 });

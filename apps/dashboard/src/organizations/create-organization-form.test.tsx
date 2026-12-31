@@ -2,20 +2,26 @@ import type { OnboardingGoal } from "@repo/domain";
 import { fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  captureFirstTouchAttribution,
+  clearFirstTouchAttribution,
+  readFirstTouchAttribution,
+} from "../auth/attribution.ts";
 import { server } from "../test-setup.ts";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
 import { ACME, renderWithOrganizations } from "./test-organizations.tsx";
 
-const FormOnHome = () => {
+const FormOnHome = ({ hosted = false }: { readonly hosted?: boolean }) => {
   const create = useCreateOrganization();
   const [goal, setGoal] = useState<OnboardingGoal | null>(null);
 
   return (
     <CreateOrganizationForm
       create={create}
+      hosted={hosted}
       layout="step"
       onGoalChange={setGoal}
       selectedGoal={goal}
@@ -65,6 +71,10 @@ const submitName = async (name: string) => {
 };
 
 describe("create organization form", () => {
+  afterEach(() => {
+    clearFirstTouchAttribution();
+  });
+
   it("creates the organization and works in it from then on", async () => {
     let created: unknown;
     let organizations: readonly (typeof ACME)[] = [];
@@ -329,5 +339,94 @@ describe("create organization form", () => {
     expect(
       screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
     ).toBe("/billing");
+  });
+
+  it("captures optional hosted discovery source merged with stored first-touch attribution and clears storage on success", async () => {
+    let created: unknown;
+    let organizations: readonly (typeof ACME)[] = [];
+
+    captureFirstTouchAttribution(
+      "https://app.mailquilt.com/sign-up?mq_lp=%2Fcompare%2Fklaviyo&mq_ref=chatgpt.com&utm_source=chatgpt.com",
+      "https://mailquilt.com/compare/klaviyo"
+    );
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(organizations)),
+      http.post("*/api/organizations", async ({ request }) => {
+        created = await request.json();
+        organizations = [ACME];
+
+        return HttpResponse.json(ACME, { status: 201 });
+      })
+    );
+
+    renderWithOrganizations(
+      <>
+        <FormOnHome hosted />
+        <ActiveName />
+      </>
+    );
+
+    const sourceInput = await screen.findByLabelText(
+      /How did you hear about Mailquilt\?/u
+    );
+
+    fireEvent.change(sourceInput, {
+      target: { value: "  ChatGPT comparison thread " },
+    });
+    await submitName("Acme Newsletter");
+
+    await expect
+      .poll(() => screen.getByTestId("active").textContent)
+      .toBe("Acme Newsletter");
+
+    expect(created).toStrictEqual({
+      acquisitionAttribution: {
+        channel: "ai_search",
+        landingPath: "/compare/klaviyo",
+        referrerHost: "chatgpt.com",
+        selfReportedSource: "ChatGPT comparison thread",
+        utmCampaign: null,
+        utmMedium: null,
+        utmSource: "chatgpt.com",
+      },
+      name: "Acme Newsletter",
+    });
+    expect(readFirstTouchAttribution()).toBeNull();
+  });
+
+  it("submits cleanly when the optional hosted discovery field contains only spaces", async () => {
+    let created: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      http.post("*/api/organizations", async ({ request }) => {
+        created = await request.json();
+
+        return HttpResponse.json(ACME, { status: 201 });
+      })
+    );
+
+    renderWithOrganizations(<FormOnHome hosted />);
+
+    const sourceInput = await screen.findByLabelText(
+      /How did you hear about Mailquilt\?/u
+    );
+
+    fireEvent.change(sourceInput, { target: { value: "   " } });
+    await submitName("Acme Newsletter");
+
+    await expect.poll(() => created).toStrictEqual({ name: "Acme Newsletter" });
+  });
+
+  it("hides the hosted discovery field in self-hosted step and dialog layouts", async () => {
+    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+
+    renderWithOrganizations(<FormOnHome hosted={false} />);
+    await screen.findByLabelText("Organization name");
+
+    expect(
+      screen.queryByLabelText(/How did you hear about Mailquilt\?/u)
+    ).toBeNull();
   });
 });

@@ -1400,6 +1400,352 @@ const initBlogTables = () => {
   }
 };
 
+const ACQUISITION_SESSION_KEY = "mailquilt.attribution.v1";
+const MAX_HANDOFF_PATH_LENGTH = 200;
+const MAX_HANDOFF_HOST_LENGTH = 120;
+const MAX_HANDOFF_UTM_TAG_LENGTH = 80;
+const MAX_HANDOFF_UTM_CAMPAIGN_LENGTH = 120;
+const SAFE_HANDOFF_PATH_RE = /^\/[^\s?#\p{Cc}]*$/u;
+const SAFE_HANDOFF_HOST_RE = /^[a-z0-9.-]+$/u;
+
+interface SessionAttribution {
+  readonly landingPath: string | null;
+  readonly referrerHost: string | null;
+  readonly utmCampaign: string | null;
+  readonly utmMedium: string | null;
+  readonly utmSource: string | null;
+}
+
+const cleanHandoffText = (raw: string | null, maxLength: number) => {
+  const cleaned = (raw ?? "")
+    .replaceAll("\0", "")
+    .trim()
+    .slice(0, maxLength)
+    .trim();
+
+  return cleaned.length > 0 ? cleaned : null;
+};
+
+const cleanHandoffPath = (raw: string | null) => {
+  const trimmed = (raw ?? "").trim();
+
+  if (!trimmed.startsWith("/")) {
+    return null;
+  }
+
+  const [beforeQuery] = trimmed.split(/[?#]/u);
+  const cleaned = (beforeQuery ?? "").slice(0, MAX_HANDOFF_PATH_LENGTH);
+
+  return SAFE_HANDOFF_PATH_RE.test(cleaned) ? cleaned : null;
+};
+
+const cleanHandoffHost = (raw: string | null) => {
+  const trimmed = (raw ?? "").trim().toLowerCase();
+
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HANDOFF_HOST_LENGTH ||
+    !trimmed.includes(".") ||
+    !SAFE_HANDOFF_HOST_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  return trimmed;
+};
+
+const stripOptionalWww = (host: string) =>
+  host.startsWith("www.") ? host.slice(4) : host;
+
+const extractExternalMarketingReferrer = (
+  rawReferrer: string,
+  currentHostname: string
+) => {
+  const parsed = URL.parse(rawReferrer);
+
+  if (parsed === null) {
+    return null;
+  }
+
+  const host = cleanHandoffHost(parsed.hostname);
+  const current = stripOptionalWww(currentHostname.toLowerCase());
+
+  if (
+    host === null ||
+    host === current ||
+    host.endsWith(`.${current}`) ||
+    current.endsWith(`.${host}`)
+  ) {
+    return null;
+  }
+
+  return host;
+};
+
+const readStoredSessionAttribution = () => {
+  try {
+    const raw = sessionStorage.getItem(ACQUISITION_SESSION_KEY);
+
+    if (raw === null) {
+      return null;
+    }
+
+    const params = new URLSearchParams(raw);
+    const landingPath = cleanHandoffPath(params.get("mq_lp"));
+    const referrerHost = cleanHandoffHost(params.get("mq_ref"));
+
+    const utmSource = cleanHandoffText(
+      params.get("utm_source"),
+      MAX_HANDOFF_UTM_TAG_LENGTH
+    );
+
+    const utmMedium = cleanHandoffText(
+      params.get("utm_medium"),
+      MAX_HANDOFF_UTM_TAG_LENGTH
+    );
+
+    const utmCampaign = cleanHandoffText(
+      params.get("utm_campaign"),
+      MAX_HANDOFF_UTM_CAMPAIGN_LENGTH
+    );
+
+    if (
+      landingPath === null &&
+      referrerHost === null &&
+      utmSource === null &&
+      utmMedium === null &&
+      utmCampaign === null
+    ) {
+      return null;
+    }
+
+    return {
+      landingPath,
+      referrerHost,
+      utmCampaign,
+      utmMedium,
+      utmSource,
+    } satisfies SessionAttribution;
+  } catch {
+    return null;
+  }
+};
+
+const serializeSessionAttribution = (record: SessionAttribution) => {
+  const params = new URLSearchParams();
+
+  if (record.landingPath !== null) {
+    params.set("mq_lp", record.landingPath);
+  }
+
+  if (record.referrerHost !== null) {
+    params.set("mq_ref", record.referrerHost);
+  }
+
+  if (record.utmSource !== null) {
+    params.set("utm_source", record.utmSource);
+  }
+
+  if (record.utmMedium !== null) {
+    params.set("utm_medium", record.utmMedium);
+  }
+
+  if (record.utmCampaign !== null) {
+    params.set("utm_campaign", record.utmCampaign);
+  }
+
+  return params.toString();
+};
+
+const captureSessionAttribution = () => {
+  const existing = readStoredSessionAttribution();
+
+  if (existing !== null) {
+    return existing;
+  }
+
+  const currentUrl = URL.parse(window.location.href);
+
+  if (currentUrl === null) {
+    return null;
+  }
+
+  const params = currentUrl.searchParams;
+  const landingPath = cleanHandoffPath(currentUrl.pathname);
+
+  const referrerHost = extractExternalMarketingReferrer(
+    document.referrer,
+    currentUrl.hostname
+  );
+
+  const utmSource = cleanHandoffText(
+    params.get("utm_source"),
+    MAX_HANDOFF_UTM_TAG_LENGTH
+  );
+
+  const utmMedium = cleanHandoffText(
+    params.get("utm_medium"),
+    MAX_HANDOFF_UTM_TAG_LENGTH
+  );
+
+  const utmCampaign = cleanHandoffText(
+    params.get("utm_campaign"),
+    MAX_HANDOFF_UTM_CAMPAIGN_LENGTH
+  );
+
+  if (
+    landingPath === null &&
+    referrerHost === null &&
+    utmSource === null &&
+    utmMedium === null &&
+    utmCampaign === null
+  ) {
+    return null;
+  }
+
+  const record: SessionAttribution = {
+    landingPath,
+    referrerHost,
+    utmCampaign,
+    utmMedium,
+    utmSource,
+  };
+
+  try {
+    sessionStorage.setItem(
+      ACQUISITION_SESSION_KEY,
+      serializeSessionAttribution(record)
+    );
+  } catch {
+    return record;
+  }
+
+  return record;
+};
+
+const stripTrailingSlashes = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
+const isMailquiltSignUpLink = (
+  parsed: URL,
+  configuredAppOrigin: string | null
+) => {
+  if (parsed.protocol !== "https:") {
+    return false;
+  }
+
+  if (stripTrailingSlashes(parsed.pathname) !== "/sign-up") {
+    return false;
+  }
+
+  if (configuredAppOrigin !== null) {
+    return parsed.origin === configuredAppOrigin;
+  }
+
+  return parsed.hostname === "app.mailquilt.com";
+};
+
+const appendMissingParam = (
+  params: URLSearchParams,
+  key: string,
+  value: string | null
+) => {
+  if (value !== null && !params.has(key)) {
+    params.set(key, value);
+
+    return true;
+  }
+
+  return false;
+};
+
+const initAcquisitionHandoff = () => {
+  const attribution = captureSessionAttribution();
+
+  if (attribution === null) {
+    return;
+  }
+
+  const rawAppOrigin =
+    document.querySelector<HTMLElement>(".mq-page-root")?.dataset.appOrigin;
+
+  const configuredAppOrigin = rawAppOrigin
+    ? (URL.parse(rawAppOrigin)?.origin ?? null)
+    : null;
+
+  const anchors = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")];
+
+  for (const anchor of anchors) {
+    const parsed = URL.parse(anchor.href);
+
+    if (
+      parsed === null ||
+      !isMailquiltSignUpLink(parsed, configuredAppOrigin)
+    ) {
+      continue;
+    }
+
+    let changed = false;
+
+    if (
+      appendMissingParam(parsed.searchParams, "mq_lp", attribution.landingPath)
+    ) {
+      changed = true;
+    }
+
+    if (
+      appendMissingParam(
+        parsed.searchParams,
+        "mq_ref",
+        attribution.referrerHost
+      )
+    ) {
+      changed = true;
+    }
+
+    if (
+      appendMissingParam(
+        parsed.searchParams,
+        "utm_source",
+        attribution.utmSource
+      )
+    ) {
+      changed = true;
+    }
+
+    if (
+      appendMissingParam(
+        parsed.searchParams,
+        "utm_medium",
+        attribution.utmMedium
+      )
+    ) {
+      changed = true;
+    }
+
+    if (
+      appendMissingParam(
+        parsed.searchParams,
+        "utm_campaign",
+        attribution.utmCampaign
+      )
+    ) {
+      changed = true;
+    }
+
+    if (changed) {
+      anchor.href = parsed.toString();
+    }
+  }
+};
+
 const initNotFoundRoute = () => {
   const pathEl = document.querySelector<HTMLElement>("[data-nf-path]");
 
@@ -1431,5 +1777,6 @@ export const initMarketingPage = () => {
   initBlogTables();
   initCompareFilters(signal);
   initCompareReceipt(signal);
+  initAcquisitionHandoff();
   initNotFoundRoute();
 };

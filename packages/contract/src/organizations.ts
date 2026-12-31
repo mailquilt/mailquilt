@@ -1,4 +1,5 @@
 import {
+  AcquisitionAttributionSchema,
   AddressCheckSettingsSchema,
   BrandKitSchema,
   CloudflareDnsApiToken,
@@ -61,6 +62,9 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         RateLimitedError,
       ],
       payload: Schema.Struct({
+        acquisitionAttribution: Schema.optionalKey(
+          Schema.NullOr(AcquisitionAttributionSchema)
+        ),
         name: OrganizationName,
         onboardingGoal: Schema.optionalKey(Schema.NullOr(OnboardingGoalSchema)),
       }),

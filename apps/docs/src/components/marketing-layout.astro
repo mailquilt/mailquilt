@@ -6,7 +6,7 @@ import data from "blume:data";
 
 import "../marketing.css";
 import type { MarketingPageId } from "../facts.ts";
-import { SITE_URL } from "../facts.ts";
+import { SITE_URL, parseHttpsUrl } from "../facts.ts";
 import type { MarketingJsonLdGraph } from "../schema.ts";
 import { buildMarketingJsonLd } from "../schema.ts";
 import MarketingFooter from "./marketing-footer.astro";
@@ -63,6 +63,11 @@ const {
 } = Astro.props;
 
 const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
+
+const appOrigin = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
 const canonicalUrl = route === "/" ? `${siteBase}/` : `${siteBase}${route}`;
 const ogSlug = route === "/" ? "index" : route.slice(1);
 
@@ -208,7 +213,7 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
         </filter>
       </defs>
     </svg>
-    <div class="mq-page-root">
+    <div class="mq-page-root" data-app-origin={appOrigin ?? undefined}>
       <a class="mq-skip-link" href="#blume-content">
         Skip to main content
       </a>

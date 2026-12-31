@@ -260,6 +260,8 @@ export const billingAccounts = pgTable(
     lastWebhookOccurredAt: timestamp("last_webhook_occurred_at", {
       withTimezone: true,
     }),
+    /** Optional write-once first-touch marketing and self-reported acquisition attribution captured during hosted setup. */
+    acquisitionAttribution: jsonb("acquisition_attribution"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

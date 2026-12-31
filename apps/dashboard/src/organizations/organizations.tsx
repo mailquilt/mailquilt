@@ -1,4 +1,5 @@
 import type {
+  AcquisitionAttribution,
   BrandKit,
   OnboardingGoal,
   Organization,
@@ -677,6 +678,12 @@ export const useOrganizationsStatus = () => {
   return { retry, retrying, status };
 };
 
+interface CreateOrganizationPayload {
+  acquisitionAttribution?: AcquisitionAttribution;
+  name: string;
+  onboardingGoal?: OnboardingGoal;
+}
+
 /** Creates an Organization and switches this tab to it. */
 export const useCreateOrganization = () => {
   const queryClient = useQueryClient();
@@ -685,17 +692,25 @@ export const useCreateOrganization = () => {
 
   return useMutation({
     mutationFn: (input: {
+      readonly acquisitionAttribution?: AcquisitionAttribution | null;
       readonly name: string;
       readonly onboardingGoal?: OnboardingGoal | null;
-    }) =>
-      callApi((client) =>
-        client.organizations.create({
-          payload:
-            input.onboardingGoal === null || input.onboardingGoal === undefined
-              ? { name: input.name }
-              : { name: input.name, onboardingGoal: input.onboardingGoal },
-        })
-      ),
+    }) => {
+      const payload: CreateOrganizationPayload = { name: input.name };
+
+      if (input.onboardingGoal !== null && input.onboardingGoal !== undefined) {
+        payload.onboardingGoal = input.onboardingGoal;
+      }
+
+      if (
+        input.acquisitionAttribution !== null &&
+        input.acquisitionAttribution !== undefined
+      ) {
+        payload.acquisitionAttribution = input.acquisitionAttribution;
+      }
+
+      return callApi((client) => client.organizations.create({ payload }));
+    },
     onSuccess: async (created) => {
       // WARNING: record that the new Organization has no Provider Connections, Sending Domains, Contacts, or Campaigns before choosing it, or Home swaps to its loader and loses the setup step's focus move.
       await Promise.all([

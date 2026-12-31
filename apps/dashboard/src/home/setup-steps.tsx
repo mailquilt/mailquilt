@@ -249,11 +249,13 @@ const DashedPostalMark = () => (
 );
 
 const NameOrganization = ({
+  hosted,
   justCreated,
   onGoalChange,
   onOrganizationCreated,
   selectedGoal,
 }: {
+  readonly hosted: boolean;
   readonly justCreated: boolean;
   readonly onGoalChange: (goal: OnboardingGoal | null) => void;
   readonly onOrganizationCreated: (created: Organization) => void;
@@ -284,6 +286,7 @@ const NameOrganization = ({
     <div className="mt-3 max-w-120">
       <CreateOrganizationForm
         create={create}
+        hosted={hosted}
         layout="step"
         onCreated={onOrganizationCreated}
         onGoalChange={onGoalChange}
@@ -759,6 +762,7 @@ const StepDoneDetail = ({
   campaignTotal,
   canManage,
   connectedProvider,
+  hosted,
   justCreated,
   onGoalChange,
   onOrganizationCreated,
@@ -772,6 +776,7 @@ const StepDoneDetail = ({
   campaignTotal?: number;
   canManage: boolean;
   connectedProvider?: string;
+  hosted: boolean;
   justCreated: boolean;
   onGoalChange: (goal: OnboardingGoal | null) => void;
   onOrganizationCreated: (created: Organization) => void;
@@ -784,6 +789,7 @@ const StepDoneDetail = ({
   if (stepId === "organization") {
     return (
       <NameOrganization
+        hosted={hosted}
         justCreated={justCreated}
         onGoalChange={onGoalChange}
         onOrganizationCreated={onOrganizationCreated}
@@ -951,6 +957,7 @@ const StepRow = ({
   domainSecondary,
   hasOrganization,
   hasSignupForm,
+  hosted,
   index,
   justCreated,
   last,
@@ -979,6 +986,7 @@ const StepRow = ({
   domainSecondary: boolean;
   hasOrganization: boolean;
   hasSignupForm: boolean;
+  hosted: boolean;
   justCreated: boolean;
   missingPostalAddress: boolean;
   onAddPostalAddress: () => void;
@@ -1052,6 +1060,7 @@ const StepRow = ({
           campaignTotal={campaignTotal}
           canManage={canManage}
           connectedProvider={connectedProvider}
+          hosted={hosted}
           justCreated={justCreated}
           onGoalChange={onGoalChange}
           onOrganizationCreated={onOrganizationCreated}
@@ -2395,11 +2404,13 @@ const buildSetupListSummary = ({
 
 /** The five steps from a new account to the first send, adapted to a 2-track setup flow. */
 export const SetupSteps = ({
+  hosted = false,
   justCreated: controlledJustCreated,
   onOrganizationCreated: controlledOnOrganizationCreated,
   onSelectedGoalChange,
   selectedGoal: controlledSelectedGoal,
 }: {
+  readonly hosted?: boolean;
   readonly justCreated?: boolean;
   readonly onOrganizationCreated?: (created: Organization) => void;
   readonly onSelectedGoalChange?: (goal: OnboardingGoal | null) => void;
@@ -2508,6 +2519,7 @@ export const SetupSteps = ({
               domainSecondary={domainSecondary}
               hasOrganization={hasOrganization}
               hasSignupForm={hasSignupForm}
+              hosted={hosted}
               index={index}
               justCreated={justCreated}
               key={step.id}
