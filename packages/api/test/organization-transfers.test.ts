@@ -11,6 +11,7 @@ import { TestClock } from "effect/testing";
 
 import {
   ageSessionsForEmail,
+  invitationDetailsFor,
   inviteAndJoin,
   signUpVerified,
   uniqueEmail,
@@ -466,6 +467,161 @@ layer(
           .pipe(Effect.flip);
 
         assert.strictEqual(staleErr._tag, "RecentSignInRequired");
+      })
+  );
+
+  test.effect(
+    "demotes pre-existing co-owners, revokes pending invitations on transfer, and protects the hosted Billing Account owner from demotion or removal",
+    () =>
+      Effect.gen(function* testTransferOwnershipIsolation() {
+        const agencyEmail = uniqueEmail();
+        const clientEmail = uniqueEmail();
+        const agency = yield* signUpVerified(agencyEmail);
+        const client = yield* signUpVerified(clientEmail);
+        const outbox = yield* SystemMailerOutbox;
+
+        const org = yield* agency.organizations.create({
+          payload: { name: "Hardened Transfer Org" },
+        });
+
+        const params = { organizationId: org.id };
+
+        yield* client.organizations.create({
+          payload: { name: "Client Hosted Primary Org" },
+        });
+
+        const { client: preTransferCoOwner, email: coOwnerEmail } =
+          yield* inviteAndJoin(agency, org.id, "owner");
+
+        const pendingOwnerEmail = uniqueEmail();
+        const pendingOwnerInvitee = yield* signUpVerified(pendingOwnerEmail);
+
+        yield* agency.invitations.create({
+          params,
+          payload: { email: pendingOwnerEmail, role: "owner" },
+        });
+
+        const { token: pendingOwnerInviteToken } =
+          yield* invitationDetailsFor(pendingOwnerEmail);
+
+        const pendingMemberEmail = uniqueEmail();
+        const pendingMemberInvitee = yield* signUpVerified(pendingMemberEmail);
+
+        yield* agency.invitations.create({
+          params,
+          payload: { email: pendingMemberEmail, role: "member" },
+        });
+
+        const { token: pendingMemberInviteToken } =
+          yield* invitationDetailsFor(pendingMemberEmail);
+
+        yield* agency.organizationTransfers.create({
+          params,
+          payload: {
+            initiatorStaysAsAdmin: false,
+            targetOwnerEmail: clientEmail,
+          },
+        });
+
+        const sentEmails = yield* outbox.sent;
+
+        const transferEmail = sentEmails.findLast(
+          (email) =>
+            email.to.toLowerCase() === clientEmail.toLowerCase() &&
+            email.text.includes("/transfers/accept?token=")
+        );
+
+        if (transferEmail === undefined) {
+          return yield* Effect.die(new Error("Missing transfer request email"));
+        }
+
+        const token = extractTransferToken(transferEmail.text);
+
+        yield* client.organizationTransfers.accept({ payload: { token } });
+
+        const postMembers = yield* client.members.list({ params });
+
+        const memberByEmail = new Map(
+          postMembers.map((member) => [member.email.toLowerCase(), member])
+        );
+
+        const clientMember = memberByEmail.get(clientEmail.toLowerCase());
+        const coOwnerMember = memberByEmail.get(coOwnerEmail.toLowerCase());
+
+        if (clientMember === undefined || coOwnerMember === undefined) {
+          return yield* Effect.die(
+            new Error("Expected transferred target owner and demoted co-owner")
+          );
+        }
+
+        assert.strictEqual(clientMember.role, "owner");
+        assert.strictEqual(coOwnerMember.role, "admin");
+        assert.isUndefined(memberByEmail.get(agencyEmail.toLowerCase()));
+
+        const pendingAfterTransfer = yield* client.invitations.list({ params });
+        assert.strictEqual(pendingAfterTransfer.length, 0);
+
+        const revokedOwnerInviteErr = yield* pendingOwnerInvitee.invitations
+          .accept({ payload: { token: pendingOwnerInviteToken } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(revokedOwnerInviteErr._tag, "InvitationNotFound");
+
+        const revokedMemberInviteErr = yield* pendingMemberInvitee.invitations
+          .accept({ payload: { token: pendingMemberInviteToken } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(revokedMemberInviteErr._tag, "InvitationNotFound");
+
+        const reinvited = yield* client.invitations.create({
+          params,
+          payload: { email: pendingMemberEmail, role: "member" },
+        });
+
+        assert.strictEqual(
+          reinvited.email.toLowerCase(),
+          pendingMemberEmail.toLowerCase()
+        );
+
+        const repromoted = yield* client.members.updateRole({
+          params: { ...params, memberId: coOwnerMember.id },
+          payload: { role: "owner" },
+        });
+
+        assert.strictEqual(repromoted.role, "owner");
+
+        const demoteBillingOwnerErr = yield* preTransferCoOwner.members
+          .updateRole({
+            params: { ...params, memberId: clientMember.id },
+            payload: { role: "admin" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(demoteBillingOwnerErr._tag, "LastOwnerRequired");
+
+        const removeBillingOwnerErr = yield* preTransferCoOwner.members
+          .remove({
+            params: { ...params, memberId: clientMember.id },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(removeBillingOwnerErr._tag, "LastOwnerRequired");
+
+        const selfDemoteBillingOwnerErr = yield* client.members
+          .updateRole({
+            params: { ...params, memberId: clientMember.id },
+            payload: { role: "admin" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(selfDemoteBillingOwnerErr._tag, "LastOwnerRequired");
+
+        const demotedCoOwner = yield* client.members.updateRole({
+          params: { ...params, memberId: coOwnerMember.id },
+          payload: { role: "admin" },
+        });
+
+        assert.strictEqual(demotedCoOwner.role, "admin");
       })
   );
 });

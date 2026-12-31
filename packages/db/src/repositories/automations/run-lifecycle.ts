@@ -312,6 +312,7 @@ export const makeRunLifecycleMethods = (deps: {
                     eq(contacts.id, signal.contactId)
                   )
                 )
+                .for("key share")
                 .pipe(Effect.orDie);
 
               if (contact === undefined) {

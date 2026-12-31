@@ -274,7 +274,7 @@ export const receiveSesNotification = (
           cause: tenantEvent.cause,
           message: {
             expiresAt,
-            id: message.id,
+            id: `ses-tenant-status:${target.providerConnectionId}:${message.id}`,
           },
           origin: tenantEvent.origin,
           providerConnectionId: target.providerConnectionId,

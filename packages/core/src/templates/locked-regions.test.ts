@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { effectiveLock, headingText, richText } from "@mailquilt/core";
+import {
+  effectiveLock,
+  headingText,
+  loadBlocksDocument,
+  richText,
+} from "@mailquilt/core";
 import { CONTENT_PROP_KEYS } from "@mailquilt/core/internal";
 import {
   AbVariantIdSchema,
@@ -12,6 +17,7 @@ import {
   LOCK_CONTENT_PROP_KEYS,
   LockedRegionModificationNotAllowed,
   OrganizationIdSchema,
+  restoreLockedRegions,
   SyncContentBlockResult,
   Template,
   TemplateIdSchema,
@@ -230,6 +236,41 @@ const makeCampaignsLayer = (storedDoc: TemplateDocumentValue) => {
       ),
   });
 };
+
+const makeColumnDoc = (
+  columns: readonly {
+    readonly blocks: readonly TemplateDocumentValue[];
+    readonly id: string;
+    readonly width: number;
+  }[]
+) =>
+  ({
+    kind: "blocks",
+    rows: [
+      {
+        columns: columns.map((col) => ({
+          blocks: col.blocks,
+          id: col.id,
+          props: {},
+          width: col.width,
+        })),
+        id: "row_mixed",
+        props: {},
+      },
+    ],
+    settings: {
+      backgroundColor: "#f4f4f5",
+      fontFamily: "Arial, sans-serif",
+      width: 600,
+    },
+    version: 7,
+  }) satisfies TemplateDocumentValue;
+
+const makeOpenTextBlock = (copy: string) => ({
+  id: "blk_open",
+  props: { content: richText(copy) },
+  type: "text",
+});
 
 describe("locked brand region enforcement in @repo/core", () => {
   it("stays in exact parity with @mailquilt/core CONTENT_PROP_KEYS and effectiveLock", () => {
@@ -1056,4 +1097,63 @@ describe("locked brand region enforcement in @repo/core", () => {
         assert.deepStrictEqual(receivedBypassFlags, [false, false, true]);
       })
   );
+
+  it("produces loadBlocksDocument-valid column widths when restoring unlocked rows with locked blocks", () => {
+    const lockedBlock = {
+      id: "blk_locked",
+      props: {
+        content: richText("Brand disclosure"),
+        lock: { content: true, design: true },
+      },
+      type: "text",
+    };
+
+    const stored = makeColumnDoc([
+      { blocks: [lockedBlock], id: "col_locked", width: 50 },
+      { blocks: [makeOpenTextBlock("Original")], id: "col_open", width: 50 },
+    ]);
+
+    const cases = [
+      makeColumnDoc([
+        { blocks: [lockedBlock], id: "col_locked", width: 1 },
+        { blocks: [makeOpenTextBlock("Resized")], id: "col_open", width: 99 },
+      ]),
+      makeColumnDoc([
+        {
+          blocks: [makeOpenTextBlock("Deleted locked")],
+          id: "col_open",
+          width: 1,
+        },
+        {
+          blocks: [
+            {
+              id: "blk_added",
+              props: { content: richText("New col") },
+              type: "text",
+            },
+          ],
+          id: "col_new",
+          width: 99,
+        },
+      ]),
+      makeColumnDoc([
+        {
+          blocks: [makeOpenTextBlock("Five cols fallback")],
+          id: "col_open",
+          width: 25,
+        },
+        { blocks: [], id: "col_extra_1", width: 25 },
+        { blocks: [], id: "col_extra_2", width: 25 },
+        { blocks: [], id: "col_extra_3", width: 25 },
+      ]),
+      makeColumnDoc([{ blocks: [lockedBlock], id: "col_locked", width: 100 }]),
+    ];
+
+    for (const tampered of cases) {
+      const restored = restoreLockedRegions(stored, tampered);
+      const loaded = loadBlocksDocument(restored);
+      assert.isTrue(loaded.ok);
+      assert.isTrue(validateLockedRegions(stored, restored).ok);
+    }
+  });
 });

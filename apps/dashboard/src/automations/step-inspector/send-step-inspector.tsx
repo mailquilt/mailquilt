@@ -108,13 +108,23 @@ const SendingDomainHint = ({
   domainsCount,
   domainStatus,
   errorId,
+  fromEmailUnset,
   fromEmailValid,
 }: {
   readonly domainsCount: number;
   readonly domainStatus: ReturnType<typeof sendingDomainStatusForEmail>;
   readonly errorId: string;
+  readonly fromEmailUnset: boolean;
   readonly fromEmailValid: boolean;
 }) => {
+  if (fromEmailUnset) {
+    return (
+      <p className="text-xs text-kumo-subtle">
+        Enter a verified sender address before publishing.
+      </p>
+    );
+  }
+
   const fromEmailValidBlock = !fromEmailValid;
 
   if (fromEmailValidBlock) {
@@ -295,6 +305,7 @@ const SendStepSenderFields = ({
   domainsCount,
   domainStatus,
   fromEmailText,
+  fromEmailUnset,
   fromEmailValid,
   fromNameText,
   fromNameValid,
@@ -308,6 +319,7 @@ const SendStepSenderFields = ({
   readonly domainsCount: number;
   readonly domainStatus: ReturnType<typeof sendingDomainStatusForEmail>;
   readonly fromEmailText: string;
+  readonly fromEmailUnset: boolean;
   readonly fromEmailValid: boolean;
   readonly fromNameText: string;
   readonly fromNameValid: boolean;
@@ -387,6 +399,7 @@ const SendStepSenderFields = ({
           domainsCount={domainsCount}
           domainStatus={domainStatus}
           errorId={fromEmailErrorId}
+          fromEmailUnset={fromEmailUnset}
           fromEmailValid={fromEmailValid}
         />
       </div>
@@ -490,19 +503,23 @@ const SendStepPreheaderField = ({
 };
 
 const computeSendStepFieldValidity = ({
+  allowEmptyFromEmail,
   fromEmailText,
   fromNameText,
   preheaderText,
   replyToText,
   subjectText,
 }: {
+  readonly allowEmptyFromEmail: boolean;
   readonly fromEmailText: string;
   readonly fromNameText: string;
   readonly preheaderText: string;
   readonly replyToText: string;
   readonly subjectText: string;
 }) => ({
-  fromEmailValid: Option.isSome(decodeMail(fromEmailText)),
+  fromEmailValid:
+    (allowEmptyFromEmail && fromEmailText.trim() === "") ||
+    Option.isSome(decodeMail(fromEmailText)),
   fromNameValid:
     fromNameText.trim() === "" || Option.isSome(decodeSenderName(fromNameText)),
   preheaderValid:
@@ -512,6 +529,180 @@ const computeSendStepFieldValidity = ({
     replyToText.trim() === "" || Option.isSome(decodeMail(replyToText)),
   subjectValid: Option.isSome(decodeSubject(subjectText)),
 });
+
+interface SendStepSyncedFields {
+  readonly fromEmail: AutomationSendStep["fromEmail"];
+  readonly fromName: AutomationSendStep["fromName"];
+  readonly preheader: AutomationSendStep["preheader"];
+  readonly replyTo: AutomationSendStep["replyTo"];
+  readonly subject: AutomationSendStep["subject"];
+}
+
+const sendStepSyncedFieldsOf = (step: AutomationSendStep) =>
+  ({
+    fromEmail: step.fromEmail,
+    fromName: step.fromName,
+    preheader: step.preheader,
+    replyTo: step.replyTo,
+    subject: step.subject,
+  }) satisfies SendStepSyncedFields;
+
+const sendStepSyncedFieldsEqual = (
+  left: SendStepSyncedFields,
+  right: SendStepSyncedFields
+) =>
+  left.subject === right.subject &&
+  left.preheader === right.preheader &&
+  left.fromName === right.fromName &&
+  left.fromEmail === right.fromEmail &&
+  left.replyTo === right.replyTo;
+
+const hasLocalSendStepEdit = ({
+  fromEmailText,
+  fromNameText,
+  preheaderText,
+  replyToText,
+  step,
+  subjectText,
+}: {
+  readonly fromEmailText: string;
+  readonly fromNameText: string;
+  readonly preheaderText: string;
+  readonly replyToText: string;
+  readonly step: AutomationSendStep;
+  readonly subjectText: string;
+}) =>
+  subjectText !== step.subject ||
+  preheaderText !== (step.preheader ?? "") ||
+  fromNameText !== (step.fromName ?? "") ||
+  fromEmailText !== (step.fromEmail ?? "") ||
+  replyToText !== (step.replyTo ?? "");
+
+interface SendStepTextValues {
+  readonly fromEmailText: string;
+  readonly fromNameText: string;
+  readonly preheaderText: string;
+  readonly replyToText: string;
+  readonly subjectText: string;
+}
+
+const textValuesFromFields = (fields: SendStepSyncedFields) =>
+  ({
+    fromEmailText: fields.fromEmail ?? "",
+    fromNameText: fields.fromName ?? "",
+    preheaderText: fields.preheader ?? "",
+    replyToText: fields.replyTo ?? "",
+    subjectText: fields.subject,
+  }) satisfies SendStepTextValues;
+
+const reconcileSendStepTexts = (
+  currentTexts: SendStepTextValues,
+  previousFields: SendStepSyncedFields,
+  nextFields: SendStepSyncedFields,
+  forceSync: boolean
+) =>
+  ({
+    fromEmailText:
+      forceSync || previousFields.fromEmail !== nextFields.fromEmail
+        ? (nextFields.fromEmail ?? "")
+        : currentTexts.fromEmailText,
+    fromNameText:
+      forceSync || previousFields.fromName !== nextFields.fromName
+        ? (nextFields.fromName ?? "")
+        : currentTexts.fromNameText,
+    preheaderText:
+      forceSync || previousFields.preheader !== nextFields.preheader
+        ? (nextFields.preheader ?? "")
+        : currentTexts.preheaderText,
+    replyToText:
+      forceSync || previousFields.replyTo !== nextFields.replyTo
+        ? (nextFields.replyTo ?? "")
+        : currentTexts.replyToText,
+    subjectText:
+      forceSync || previousFields.subject !== nextFields.subject
+        ? nextFields.subject
+        : currentTexts.subjectText,
+  }) satisfies SendStepTextValues;
+
+const useSendStepDraftFields = ({
+  onChange,
+  onValidationErrorChange,
+  readOnly,
+  step,
+  syncRevision,
+}: {
+  readonly onChange: (next: AutomationSendStep) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly readOnly: boolean;
+  readonly step: AutomationSendStep;
+  readonly syncRevision: number;
+}) => {
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+
+  const [syncedStepFields, setSyncedStepFields] = useState(() =>
+    sendStepSyncedFieldsOf(step)
+  );
+
+  const [texts, setTexts] = useState(() =>
+    textValuesFromFields(sendStepSyncedFieldsOf(step))
+  );
+
+  const currentFields = sendStepSyncedFieldsOf(step);
+  const forceSync = syncedRevision !== syncRevision;
+
+  if (
+    forceSync ||
+    !sendStepSyncedFieldsEqual(syncedStepFields, currentFields)
+  ) {
+    setTexts((prev) =>
+      reconcileSendStepTexts(prev, syncedStepFields, currentFields, forceSync)
+    );
+    setSyncedRevision(syncRevision);
+    setSyncedStepFields(currentFields);
+  }
+
+  const commitStep = (next: AutomationSendStep) => {
+    setSyncedStepFields(sendStepSyncedFieldsOf(next));
+    onChange(next);
+  };
+
+  const fromEmailUnset =
+    step.fromEmail === null && texts.fromEmailText.trim() === "";
+
+  const validity = computeSendStepFieldValidity({
+    allowEmptyFromEmail: step.fromEmail === null,
+    ...texts,
+  });
+
+  const hasLocalFieldEdit = hasLocalSendStepEdit({
+    ...texts,
+    step,
+  });
+
+  const validationError =
+    readOnly || !hasLocalFieldEdit ? null : sendStepValidationMessage(validity);
+
+  useEffect(() => {
+    onValidationErrorChange(validationError);
+  }, [onValidationErrorChange, validationError]);
+
+  return {
+    commitStep,
+    fromEmailUnset,
+    setFromEmailText: (value: string) =>
+      setTexts((prev) => ({ ...prev, fromEmailText: value })),
+    setFromNameText: (value: string) =>
+      setTexts((prev) => ({ ...prev, fromNameText: value })),
+    setPreheaderText: (value: string) =>
+      setTexts((prev) => ({ ...prev, preheaderText: value })),
+    setReplyToText: (value: string) =>
+      setTexts((prev) => ({ ...prev, replyToText: value })),
+    setSubjectText: (value: string) =>
+      setTexts((prev) => ({ ...prev, subjectText: value })),
+    ...texts,
+    ...validity,
+  };
+};
 
 export const SendStepInspectorBody = ({
   automationProviderConnectionId,
@@ -528,6 +719,7 @@ export const SendStepInspectorBody = ({
   organization,
   readOnly,
   step,
+  syncRevision = 0,
 }: {
   readonly automationProviderConnectionId?: ProviderConnectionId | null;
   readonly copiedTemplateName: string | undefined;
@@ -546,6 +738,7 @@ export const SendStepInspectorBody = ({
   readonly organization: Organization;
   readonly readOnly: boolean;
   readonly step: AutomationSendStep;
+  readonly syncRevision?: number;
 }) => {
   const instanceStatus = useInstanceStatus();
   const subjectId = useId();
@@ -557,45 +750,31 @@ export const SendStepInspectorBody = ({
   const previewBtnRef = useRef<HTMLButtonElement>(null);
   const testBtnRef = useRef<HTMLButtonElement>(null);
 
-  const [subjectText, setSubjectText] = useState<string>(step.subject);
-
-  const [preheaderText, setPreheaderText] = useState<string>(
-    step.preheader ?? ""
-  );
-
-  const [fromNameText, setFromNameText] = useState<string>(step.fromName ?? "");
-
-  const [fromEmailText, setFromEmailText] = useState<string>(
-    step.fromEmail ?? ""
-  );
-
-  const [replyToText, setReplyToText] = useState<string>(step.replyTo ?? "");
-
   const {
-    fromEmailValid,
-    fromNameValid,
-    preheaderValid,
-    replyToValid,
-    subjectValid,
-  } = computeSendStepFieldValidity({
+    commitStep,
     fromEmailText,
-    fromNameText,
-    preheaderText,
-    replyToText,
-    subjectText,
-  });
-
-  const validationError = sendStepValidationMessage({
+    fromEmailUnset,
     fromEmailValid,
+    fromNameText,
     fromNameValid,
+    preheaderText,
     preheaderValid,
+    replyToText,
     replyToValid,
+    setFromEmailText,
+    setFromNameText,
+    setPreheaderText,
+    setReplyToText,
+    setSubjectText,
+    subjectText,
     subjectValid,
+  } = useSendStepDraftFields({
+    onChange,
+    onValidationErrorChange,
+    readOnly,
+    step,
+    syncRevision,
   });
-
-  useEffect(() => {
-    onValidationErrorChange(validationError);
-  }, [onValidationErrorChange, validationError]);
 
   const domainStatus = useMemo(
     () => sendingDomainStatusForEmail(fromEmailText, lookup.domains),
@@ -649,7 +828,7 @@ export const SendStepInspectorBody = ({
             const parsed = decodeSubject(raw);
 
             if (Option.isSome(parsed)) {
-              onChange({ ...step, subject: parsed.value });
+              commitStep({ ...step, subject: parsed.value });
             }
           }}
           placeholder="Enter a subject line"
@@ -682,7 +861,7 @@ export const SendStepInspectorBody = ({
           setPreheaderText(raw);
 
           if (raw.trim() === "") {
-            onChange({ ...step, preheader: null });
+            commitStep({ ...step, preheader: null });
 
             return;
           }
@@ -690,7 +869,7 @@ export const SendStepInspectorBody = ({
           const parsed = decodePreheader(raw);
 
           if (Option.isSome(parsed)) {
-            onChange({ ...step, preheader: parsed.value });
+            commitStep({ ...step, preheader: parsed.value });
           }
         }}
         preheaderText={preheaderText}
@@ -702,6 +881,7 @@ export const SendStepInspectorBody = ({
         domainsCount={lookup.domains.length}
         domainStatus={domainStatus}
         fromEmailText={fromEmailText}
+        fromEmailUnset={fromEmailUnset}
         fromEmailValid={fromEmailValid}
         fromNameText={fromNameText}
         fromNameValid={fromNameValid}
@@ -710,14 +890,14 @@ export const SendStepInspectorBody = ({
           const parsed = decodeMail(raw);
 
           if (Option.isSome(parsed)) {
-            onChange({ ...step, fromEmail: parsed.value });
+            commitStep({ ...step, fromEmail: parsed.value });
           }
         }}
         onFromNameChange={(raw) => {
           setFromNameText(raw);
 
           if (raw.trim() === "") {
-            onChange({ ...step, fromName: null });
+            commitStep({ ...step, fromName: null });
 
             return;
           }
@@ -725,14 +905,14 @@ export const SendStepInspectorBody = ({
           const parsed = decodeSenderName(raw);
 
           if (Option.isSome(parsed)) {
-            onChange({ ...step, fromName: parsed.value });
+            commitStep({ ...step, fromName: parsed.value });
           }
         }}
         onReplyToChange={(raw) => {
           setReplyToText(raw);
 
           if (raw.trim() === "") {
-            onChange({ ...step, replyTo: null });
+            commitStep({ ...step, replyTo: null });
 
             return;
           }
@@ -740,7 +920,7 @@ export const SendStepInspectorBody = ({
           const parsed = decodeMail(raw);
 
           if (Option.isSome(parsed)) {
-            onChange({ ...step, replyTo: parsed.value });
+            commitStep({ ...step, replyTo: parsed.value });
           }
         }}
         readOnly={readOnly}

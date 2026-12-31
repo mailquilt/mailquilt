@@ -602,6 +602,25 @@ export const ContentBlocksLive = Layer.effect(
                   effectiveName
                 );
 
+                const canBypassLocks = input.canBypassLocks === true;
+
+                if (!canBypassLocks) {
+                  const storedRowDoc = Predicate.isObject(existing.row)
+                    ? { rows: [existing.row] }
+                    : { rows: [] };
+
+                  const lockCheck = validateLockedRegions(storedRowDoc, {
+                    rows: [stamped.row],
+                  });
+
+                  if (!lockCheck.ok) {
+                    return yield* new LockedRegionModificationNotAllowed({
+                      detail: lockCheck.detail,
+                      lockedRows: [...lockCheck.lockedRows],
+                    });
+                  }
+                }
+
                 const [updatedBlock] = yield* tx
                   .update(contentBlocks)
                   .set({
@@ -650,8 +669,6 @@ export const ContentBlocksLive = Layer.effect(
                   readonly id: string;
                   readonly revision: number;
                 }[] = [];
-
-                const canBypassLocks = input.canBypassLocks === true;
 
                 for (const campaignRow of matchingCampaigns) {
                   const updateFields = yield* buildSyncedCampaignUpdate(
@@ -763,52 +780,99 @@ export const ContentBlocksLive = Layer.effect(
         Effect.gen(function* updateBlockRow() {
           const organizationId = yield* currentOrganizationId;
 
-          let storedContent = input.content;
-          let storedRow: ContentBlockRowValue | null = null;
-          let storedRowDocumentVersion: number | null = null;
+          return yield* db
+            .transaction((tx) =>
+              Effect.gen(function* updateBlockInsideTx() {
+                const [existing] = yield* tx
+                  .select(blockColumns)
+                  .from(contentBlocks)
+                  .where(
+                    and(
+                      eq(contentBlocks.organizationId, organizationId),
+                      eq(contentBlocks.id, id)
+                    )
+                  )
+                  .for("update")
+                  .pipe(Effect.orDie);
 
-          if (input.kind === "visual_row" && input.row !== null) {
-            const stamped = yield* stampSyncedVisualRow(
-              input.row,
-              id,
-              input.name
-            );
+                if (existing === undefined) {
+                  return yield* new ContentBlockNotFound();
+                }
 
-            storedContent = stamped.content;
-            storedRow = stamped.row;
-            storedRowDocumentVersion = stamped.rowDocumentVersion;
-          }
+                let storedContent = input.content;
+                let storedRow: ContentBlockRowValue | null = null;
+                let storedRowDocumentVersion: number | null = null;
 
-          const [updated] = yield* db
-            .update(contentBlocks)
-            .set({
-              category: input.category,
-              content: storedContent,
-              format: input.format,
-              kind: input.kind,
-              name: input.name,
-              row: storedRow,
-              rowDocumentVersion: storedRowDocumentVersion,
-              updatedAt: sql`now()`,
-              version:
-                input.kind === "visual_row"
-                  ? sql`${contentBlocks.version} + 1`
-                  : contentBlocks.version,
-            })
-            .where(
-              and(
-                eq(contentBlocks.organizationId, organizationId),
-                eq(contentBlocks.id, id)
-              )
+                if (input.kind === "visual_row" && input.row !== null) {
+                  const stamped = yield* stampSyncedVisualRow(
+                    input.row,
+                    id,
+                    input.name
+                  );
+
+                  storedContent = stamped.content;
+                  storedRow = stamped.row;
+                  storedRowDocumentVersion = stamped.rowDocumentVersion;
+                }
+
+                if (input.canBypassLocks !== true) {
+                  const storedRowDoc =
+                    existing.kind === "visual_row" &&
+                    Predicate.isObject(existing.row)
+                      ? { rows: [existing.row] }
+                      : { rows: [] };
+
+                  const incomingRowDoc =
+                    input.kind === "visual_row" && storedRow !== null
+                      ? { rows: [storedRow] }
+                      : null;
+
+                  const lockCheck = validateLockedRegions(
+                    storedRowDoc,
+                    incomingRowDoc
+                  );
+
+                  if (!lockCheck.ok) {
+                    return yield* new LockedRegionModificationNotAllowed({
+                      detail: lockCheck.detail,
+                      lockedRows: [...lockCheck.lockedRows],
+                    });
+                  }
+                }
+
+                const [updated] = yield* tx
+                  .update(contentBlocks)
+                  .set({
+                    category: input.category,
+                    content: storedContent,
+                    format: input.format,
+                    kind: input.kind,
+                    name: input.name,
+                    row: storedRow,
+                    rowDocumentVersion: storedRowDocumentVersion,
+                    updatedAt: sql`now()`,
+                    version:
+                      input.kind === "visual_row"
+                        ? sql`${contentBlocks.version} + 1`
+                        : contentBlocks.version,
+                  })
+                  .where(
+                    and(
+                      eq(contentBlocks.organizationId, organizationId),
+                      eq(contentBlocks.id, id)
+                    )
+                  )
+                  .returning(blockColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ContentBlockNotFound();
+                }
+
+                return yield* decodeBlock(toBlock(updated)).pipe(Effect.orDie);
+              })
             )
-            .returning(blockColumns)
-            .pipe(Effect.orDie);
-
-          if (updated === undefined) {
-            return yield* new ContentBlockNotFound();
-          }
-
-          return yield* decodeBlock(toBlock(updated)).pipe(Effect.orDie);
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       usage: (id) =>

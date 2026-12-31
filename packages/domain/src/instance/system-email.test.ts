@@ -483,4 +483,44 @@ describe("system email rendering", () => {
     assert.include(welcome.text, "Lettermint");
     assert.include(welcome.html, "Lettermint");
   });
+
+  it("renders Sending enabled as Unknown when null, No when false, and Yes when true in SES health alerts", () => {
+    const unknown = sesHealthAlertEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      connectionName: "Primary SES",
+      enforcementStatus: "SHUTDOWN",
+      organizationName: "Acme",
+      region: "us-east-1",
+      sendingEnabled: null,
+    });
+
+    assert.include(unknown.text, "Sending enabled: Unknown");
+    assert.notInclude(unknown.text, "Sending enabled: Yes");
+    assert.include(unknown.html, ">Unknown<");
+    assert.notInclude(unknown.html, ">Yes<");
+
+    const disabled = sesHealthAlertEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      connectionName: "Primary SES",
+      enforcementStatus: "PROBATION",
+      organizationName: "Acme",
+      region: "us-east-1",
+      sendingEnabled: false,
+    });
+
+    assert.include(disabled.text, "Sending enabled: No");
+    assert.include(disabled.html, ">No<");
+
+    const enabled = sesHealthAlertEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      connectionName: "Primary SES",
+      enforcementStatus: "PROBATION",
+      organizationName: "Acme",
+      region: "us-east-1",
+      sendingEnabled: true,
+    });
+
+    assert.include(enabled.text, "Sending enabled: Yes");
+    assert.include(enabled.html, ">Yes<");
+  });
 });

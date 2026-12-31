@@ -4,6 +4,7 @@ import {
 } from "@repo/domain";
 import type {
   OrganizationId,
+  ProviderConnectionId,
   SendFailed,
   SuppressionCsvRow,
   SuppressionId,
@@ -26,10 +27,13 @@ import {
 } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
+import type { SesSettings } from "../providers/ses/ses-provider.ts";
 import { Queue } from "../queue/queue.ts";
 import { SyncSesTenantSuppressions } from "./sync-ses-tenant-suppressions-job.ts";
 
 const SUPPRESSION_EXPORT_BATCH_SIZE = 2000;
+
+const SUPPRESSION_RECONCILE_BATCH_SIZE = 100;
 
 const SES_SUPPRESSION_SYNC_CONCURRENCY = 5;
 
@@ -103,6 +107,35 @@ export class Suppressions extends Context.Service<
   }
 >()("@repo/core/Suppressions") {}
 
+const findCurrentSuppressionReason = (
+  suppressions: Suppressions["Service"],
+  emailAddress: string
+) =>
+  Effect.gen(function* lookupSuppressionReason() {
+    const targetLower = emailAddress.toLowerCase();
+    let after: SuppressionId | undefined;
+
+    for (;;) {
+      const batch = yield* suppressions.exportBatch(
+        { search: emailAddress },
+        after,
+        SUPPRESSION_RECONCILE_BATCH_SIZE
+      );
+
+      for (const row of batch.rows) {
+        if (row.email.toLowerCase() === targetLower) {
+          return row.reason;
+        }
+      }
+
+      if (batch.nextCursor === null || batch.nextCursor === after) {
+        return null;
+      }
+
+      after = batch.nextCursor;
+    }
+  });
+
 const syncManualSuppressionsToSesTenants = (
   action: "add" | "remove",
   emails: readonly string[]
@@ -114,12 +147,18 @@ const syncManualSuppressionsToSesTenants = (
 
     const connectionsOpt = yield* Effect.serviceOption(ProviderConnections);
     const sesOpt = yield* Effect.serviceOption(SesProvider);
+    const suppressionsOpt = yield* Effect.serviceOption(Suppressions);
 
-    if (Option.isNone(connectionsOpt) || Option.isNone(sesOpt)) {
+    if (
+      Option.isNone(connectionsOpt) ||
+      Option.isNone(sesOpt) ||
+      Option.isNone(suppressionsOpt)
+    ) {
       return;
     }
 
     const ses = sesOpt.value;
+    const suppressions = suppressionsOpt.value;
     const putDestination = ses.putSuppressedDestination;
     const deleteDestination = ses.deleteSuppressedDestination;
 
@@ -159,6 +198,15 @@ const syncManualSuppressionsToSesTenants = (
       }
     }
 
+    if (uniqueEmails.length === 0) {
+      return;
+    }
+
+    const openedTargets: {
+      readonly connectionId: ProviderConnectionId;
+      readonly settings: SesSettings;
+    }[] = [];
+
     for (const connection of tenantSesConnections) {
       const opened = yield* connectionsOpt.value
         .withCredentials(connection.id)
@@ -172,38 +220,67 @@ const syncManualSuppressionsToSesTenants = (
         continue;
       }
 
-      const settings = {
-        account: opened.value.connection.ses,
-        credentials: opened.value.credentials,
-      };
+      openedTargets.push({
+        connectionId: connection.id,
+        settings: {
+          account: opened.value.connection.ses,
+          credentials: opened.value.credentials,
+        },
+      });
+    }
 
-      yield* Effect.forEach(
-        uniqueEmails,
-        (emailAddress) => {
-          let call: Effect.Effect<void, SendFailed> = Effect.void;
+    if (openedTargets.length === 0) {
+      return;
+    }
 
-          if (action === "add" && putDestination !== undefined) {
-            call = putDestination(settings, { emailAddress, reason: "BOUNCE" });
-          } else if (action === "remove" && deleteDestination !== undefined) {
-            call = deleteDestination(settings, emailAddress);
+    yield* Effect.forEach(
+      uniqueEmails,
+      (emailAddress) =>
+        Effect.gen(function* reconcileAndSyncEmail() {
+          const currentReason = yield* findCurrentSuppressionReason(
+            suppressions,
+            emailAddress
+          );
+
+          if (action === "add" && currentReason === null) {
+            return;
           }
 
-          return call.pipe(
-            Effect.catchTag("SendFailed", (error) =>
-              Effect.logWarning(
-                "Best-effort SES tenant suppression sync skipped",
-                {
-                  action,
-                  detail: scrubLogText(error.detail),
-                  providerConnectionId: connection.id,
-                }
+          if (action === "remove" && currentReason !== null) {
+            return;
+          }
+
+          const sesReason =
+            currentReason === "complaint" ? "COMPLAINT" : "BOUNCE";
+
+          for (const target of openedTargets) {
+            let call: Effect.Effect<void, SendFailed> = Effect.void;
+
+            if (action === "add" && putDestination !== undefined) {
+              call = putDestination(target.settings, {
+                emailAddress,
+                reason: sesReason,
+              });
+            } else if (action === "remove" && deleteDestination !== undefined) {
+              call = deleteDestination(target.settings, emailAddress);
+            }
+
+            yield* call.pipe(
+              Effect.catchTag("SendFailed", (error) =>
+                Effect.logWarning(
+                  "Best-effort SES tenant suppression sync skipped",
+                  {
+                    action,
+                    detail: scrubLogText(error.detail),
+                    providerConnectionId: target.connectionId,
+                  }
+                )
               )
-            )
-          );
-        },
-        { concurrency: SES_SUPPRESSION_SYNC_CONCURRENCY, discard: true }
-      );
-    }
+            );
+          }
+        }),
+      { concurrency: SES_SUPPRESSION_SYNC_CONCURRENCY, discard: true }
+    );
   });
 
 /** One page of the Organization's Suppressions, newest first. */

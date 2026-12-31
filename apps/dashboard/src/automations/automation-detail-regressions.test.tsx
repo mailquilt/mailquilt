@@ -1,6 +1,7 @@
 import {
   AutomationDefinitionSchema,
   AutomationDraftSchema,
+  AutomationIdSchema,
   ProviderConnectionIdSchema,
   StepIdSchema,
 } from "@repo/domain";
@@ -15,7 +16,12 @@ import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { renderWithOrganizations } from "../organizations/test-organizations.tsx";
+import {
+  ACME,
+  BOLT,
+  organizationsHandler,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { describeStep, validateDraftDefinition } from "./automation-dag.ts";
 import { AutomationDetailPage } from "./automation-detail-page.tsx";
@@ -564,5 +570,272 @@ describe("AutomationDetailPage regressions", () => {
     expect(
       within(menu).getByRole("menuitem", { name: /Archive/u })
     ).toBeTruthy();
+  });
+
+  it("opens a cloned Send step with null fromEmail without trapping Done, Escape, step switching, or read-only inspection", async () => {
+    const clonedAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        ...ACTIVE_AUTOMATION.draftDefinition,
+        steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+          step.kind === "send" ? { ...step, fromEmail: null } : step
+        ),
+      },
+      publishedVersion: null,
+      publishedVersionId: null,
+      status: "draft" as const,
+    };
+
+    let putCalls = 0;
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(clonedAutomation)
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          putCalls += 1;
+          const parsed = decodeDraft(await request.json());
+
+          return HttpResponse.json({
+            ...clonedAutomation,
+            draftDefinition: parsed.definition,
+          });
+        }
+      ),
+      ...commonAutomationHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "New contact welcome" });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const inspector = await screen.findByLabelText("Send email step inspector");
+
+    expect({
+      errorShown: Boolean(
+        within(inspector).queryByText("Enter a valid email address.")
+      ),
+      helperShown: Boolean(
+        within(inspector).getByText(
+          "Enter a verified sender address before publishing."
+        )
+      ),
+    }).toStrictEqual({
+      errorShown: false,
+      helperShown: true,
+    });
+
+    fireEvent.click(within(inspector).getByRole("button", { name: "Done" }));
+    expect({
+      discardPrompt: Boolean(
+        screen.queryByRole("button", { name: "Discard invalid edit" })
+      ),
+      inspectorOpen: Boolean(
+        screen.queryByLabelText("Send email step inspector")
+      ),
+    }).toStrictEqual({
+      discardPrompt: false,
+      inspectorOpen: false,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    await screen.findByLabelText("Send email step inspector");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Wait /u }));
+    await screen.findByLabelText("Wait step inspector");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const sendInspector = await screen.findByLabelText(
+      "Send email step inspector"
+    );
+
+    fireEvent.change(within(sendInspector).getByLabelText("Subject"), {
+      target: { value: "Edited cloned subject" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await screen.findByText("Saved automation draft");
+    expect(putCalls).toBe(1);
+
+    fireEvent.change(within(sendInspector).getByLabelText("From address"), {
+      target: { value: "not-an-email" },
+    });
+    fireEvent.click(
+      within(sendInspector).getByRole("button", { name: "Done" })
+    );
+    await within(sendInspector).findByRole("button", {
+      name: "Discard invalid edit",
+    });
+
+    cleanup();
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...clonedAutomation,
+            status: "archived",
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "New contact welcome" });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const archivedInspector = await screen.findByLabelText(
+      "Send email step inspector"
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect({
+      discardPrompt: Boolean(
+        within(archivedInspector).queryByRole("button", {
+          name: "Discard invalid edit",
+        })
+      ),
+      inspectorOpen: Boolean(
+        screen.queryByLabelText("Send email step inspector")
+      ),
+    }).toStrictEqual({
+      discardPrompt: false,
+      inspectorOpen: false,
+    });
+  });
+
+  it("shows saved server step count in CloneToOrganizationDialog on a dirty automation and guards Open in destination", async () => {
+    const clonedAutomationId = AutomationIdSchema.make(
+      "aut_01h455vb4pex5vsknk084sn02r"
+    );
+
+    server.use(
+      organizationsHandler([ACME, BOLT]),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.post(
+        `*/api/organizations/${organization.id}/automations/${AUT_ID}/clone`,
+        () =>
+          HttpResponse.json(
+            {
+              automation: {
+                ...ACTIVE_AUTOMATION,
+                id: clonedAutomationId,
+                status: "draft",
+              },
+              summary: { matched: [], unresolved: [] },
+              targetOrganizationId: BOLT.id,
+            },
+            { status: 201 }
+          )
+      ),
+      ...commonAutomationHandlers()
+    );
+
+    const router = renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "New contact welcome" });
+
+    const [firstAdd] = screen.getAllByRole("button", { name: /^Add step/u });
+
+    if (firstAdd === undefined) {
+      throw new Error("Expected Add step button");
+    }
+
+    fireEvent.click(firstAdd);
+    const addMenu = await screen.findByRole("menu", { name: "Add step" });
+    fireEvent.click(
+      within(addMenu).getByRole("menuitem", { name: /^Wait Pause/u })
+    );
+
+    const waitInspector = await screen.findByLabelText("Wait step inspector");
+    fireEvent.click(
+      within(waitInspector).getByRole("button", { name: "Done" })
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More automation actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /Clone to another organization/u,
+      })
+    );
+
+    const cloneDialog = await screen.findByRole("dialog", {
+      name: "Clone to another organization",
+    });
+
+    const savedStepCount = ACTIVE_AUTOMATION.draftDefinition.steps.length;
+    expect(
+      within(cloneDialog).getByText(`${savedStepCount} steps · active`)
+    ).toBeTruthy();
+    expect(
+      within(cloneDialog).getByText(/Clones the last saved version/u)
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(cloneDialog).getByRole("button", { name: "Clone automation" })
+    );
+
+    await within(cloneDialog).findByRole("heading", {
+      name: "Cloned to Bolt Weekly",
+    });
+
+    fireEvent.click(
+      within(cloneDialog).getByRole("button", { name: "Open in Bolt Weekly" })
+    );
+
+    const leaveDialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    fireEvent.click(within(leaveDialog).getByRole("button", { name: "Stay" }));
+    expect(router.state.location.pathname).toBe("/");
   });
 });

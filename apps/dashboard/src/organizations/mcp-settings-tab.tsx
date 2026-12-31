@@ -1,5 +1,5 @@
 import { Banner, Button, ClipboardText, Input } from "@cloudflare/kumo";
-import { hasRole } from "@repo/domain";
+import { hasRole, PlanVolumeLimitReached } from "@repo/domain";
 import type {
   McpApprovalRequest,
   McpApprovalRequestId,
@@ -11,6 +11,7 @@ import { useId, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { CheckIcon, WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -109,6 +110,10 @@ const decisionErrorMessage = (error: Error) =>
         "This campaign has no subscribed, non-suppressed recipients.",
       OrganizationSuspended:
         "This organization is suspended and cannot start campaigns or activate automations.",
+      PlanVolumeLimitReached: (err) =>
+        err instanceof PlanVolumeLimitReached
+          ? planVolumeLimitMessage(err)
+          : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
       PostalAddressRequired:
         "Add a postal address in General settings before starting a campaign.",
       ScheduleInPast:

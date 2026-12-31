@@ -32,6 +32,7 @@ import type { Types } from "effect";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import {
   isOrganizationBillingReadOnly,
+  isOrganizationIdBillingReadOnly,
   recordHostedAcceptedSend,
   requireSoftBufferVolumeAvailable,
 } from "../billing/billing.ts";
@@ -40,6 +41,7 @@ import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
 import {
@@ -264,6 +266,11 @@ const foundFor = (target: ConfirmationTarget) =>
 export const confirmationPage = (token: string) =>
   Effect.gen(function* readConfirmationPage() {
     const target = yield* targetOf(token);
+
+    if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
+      return yield* new InvalidToken();
+    }
+
     const confirmation = yield* foundFor(target);
 
     return {
@@ -279,6 +286,11 @@ export const confirmSubscription = (
 ) =>
   Effect.gen(function* confirmPendingSubscription() {
     const target = yield* targetOf(token);
+
+    if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
+      return yield* new InvalidToken();
+    }
+
     const confirmations = yield* Confirmations;
 
     const outcome = yield* confirmations
@@ -345,6 +357,14 @@ const sendConfirmationWithClaim = (params: {
             kind: bounced.kind,
           })
           .pipe(
+            Effect.andThen(
+              enqueueOutboundWebhookEvent("email.bounced", {
+                kind: bounced.kind,
+                providerMessageId: null,
+                recipient: params.email.to,
+                source: "confirmation",
+              })
+            ),
             Effect.andThen(
               // WARNING: never log the recipient's email address or message content (docs/security.md).
               Effect.logWarning(
@@ -476,6 +496,20 @@ export const sendConfirmationEmail = (
 
     const recheckPending = Effect.gen(function* recheckPendingConfirmation() {
       if (yield* isOrganizationBillingReadOnly) {
+        return Option.none();
+      }
+
+      const recheckedVolumeAllowed =
+        yield* requireSoftBufferVolumeAvailable.pipe(
+          Effect.as(true),
+          Effect.catchTag("PlanVolumeLimitReached", () =>
+            Effect.logWarning(
+              "Confirmation email skipped: monthly plan send volume soft buffer (110%) reached"
+            ).pipe(Effect.as(false))
+          )
+        );
+
+      if (!recheckedVolumeAllowed) {
         return Option.none();
       }
 

@@ -2,9 +2,14 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AutomationIdSchema,
   CampaignIdSchema,
+  estimateDeliveredEmailSize,
   ListIdSchema,
+  McpApprovalRequestIdSchema,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  Segment,
+  SegmentIdSchema,
+  SegmentName,
   SendingDomain,
   SendingDomainIdSchema,
   SmtpConnection,
@@ -17,6 +22,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Automations } from "../automations/automations-port.ts";
 import { Campaigns } from "../campaigns/campaigns.ts";
 import { Contacts } from "../contacts/contacts.ts";
+import { Segments } from "../contacts/segments.ts";
 import { Suppressions } from "../contacts/suppressions.ts";
 import {
   DeploymentMode,
@@ -46,6 +52,12 @@ const PROVIDER_ID = ProviderConnectionIdSchema.make(
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
 const AUTOMATION_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
 const DOMAIN_ID = SendingDomainIdSchema.make("sdm_01h455vb4pex5vsknk084sn02q");
+const SEGMENT_ID = SegmentIdSchema.make("seg_01h455vb4pex5vsknk084sn02q");
+
+const APPROVAL_ID = McpApprovalRequestIdSchema.make(
+  "mpa_01h455vb4pex5vsknk084sn02q"
+);
+
 const NOW = DateTime.makeUnsafe("2026-12-27T10:00:00.000Z");
 
 const baseDeps = Layer.mergeAll(
@@ -467,6 +479,520 @@ describe("MCP preflight and automation approval blockers", () => {
 
         assert.isTrue(message.toLowerCase().includes("paused"));
         assert.isTrue(message.toLowerCase().includes("resume"));
+      })
+  );
+
+  it.effect(
+    "allows valid warning Sending Domains (DMARC p=none, missing SPF, return-path warn) as non-blocking warnings in preflight and approval requests (S19-1)",
+    () =>
+      Effect.gen(function* testWarningDomainNonBlocking() {
+        const warningDomain = new SendingDomain({
+          check: {
+            checkedAt: NOW,
+            dkim: [
+              {
+                name: "s1._domainkey.alpha.example",
+                problem: null,
+                selector: "s1",
+                status: "pass",
+              },
+            ],
+            dmarc: {
+              name: "_dmarc.alpha.example",
+              policy: "none",
+              problem: "policy-none",
+              record: "v=DMARC1; p=none",
+              status: "warn",
+            },
+            dnsHost: "unknown",
+            dnsZoneApex: null,
+            returnPath: {
+              aligned: false,
+              hasMx: false,
+              name: "bounces.alpha.example",
+              status: "warn",
+            },
+            spf: {
+              name: "alpha.example",
+              problem: "missing",
+              record: null,
+              status: "warn",
+            },
+            status: "warning",
+          },
+          createdAt: NOW,
+          dkimSelectors: ["s1"],
+          domain: "alpha.example",
+          id: DOMAIN_ID,
+          returnPath: "bounces.alpha.example",
+        });
+
+        const smtpConnection = new SmtpConnection({
+          bounceMailbox: null,
+          createdAt: NOW,
+          defaultForCampaigns: true,
+          defaultForTransactional: false,
+          emailsPerMinute: null,
+          from: { email: "sender@alpha.example", name: "Alpha" },
+          id: PROVIDER_ID,
+          name: "Primary SMTP",
+          provider: "smtp",
+          signsIn: false,
+          smtp: {
+            host: "smtp.alpha.example",
+            port: 587,
+            security: "starttls",
+          },
+          webhookConfigured: false,
+        });
+
+        const cleanCampaign: Campaign = {
+          ...makeAbCampaign(),
+          abTest: null,
+          trackClicks: false,
+          trackOpens: false,
+        };
+
+        const automation: Automation = {
+          createdAt: NOW,
+          draftDefinition: {
+            entryStepId: StepIdSchema.make("step_send"),
+            steps: [
+              {
+                document: null,
+                format: "html",
+                fromEmail: "sender@alpha.example",
+                fromName: "Alpha",
+                html: "<p>Welcome</p>",
+                id: StepIdSchema.make("step_send"),
+                kind: "send",
+                nextStepId: null,
+                preheader: null,
+                providerConnectionId: PROVIDER_ID,
+                replyTo: null,
+                subject: "Welcome",
+                text: null,
+                trackClicks: false,
+                trackOpens: false,
+              },
+            ],
+            trigger: {
+              kind: "list_joined",
+              listId: LIST_ID,
+              reEntry: "once",
+            },
+          },
+          id: AUTOMATION_ID,
+          name: "Welcome Automation",
+          providerConnectionId: PROVIDER_ID,
+          publishedVersion: null,
+          publishedVersionId: null,
+          status: "draft",
+          updatedAt: NOW,
+        };
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Organizations, {
+            current: Effect.succeed(makeOrg("123 Main St, City")),
+          }),
+          Layer.mock(Campaigns, {
+            countRecipients: () => Effect.succeed(25),
+            get: () => Effect.succeed(cleanCampaign),
+          }),
+          Layer.mock(Automations, {
+            get: () => Effect.succeed(automation),
+          }),
+          Layer.mock(SendingDomains, {
+            list: () => Effect.succeed([warningDomain]),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([smtpConnection]),
+          }),
+          Layer.mock(McpApprovals, {
+            create: (input) =>
+              Effect.succeed({
+                actionType: input.actionType,
+                clientId: input.clientId,
+                clientName: input.clientName,
+                createdAt: NOW,
+                decidedAt: null,
+                decidedByUserId: null,
+                decisionNote: null,
+                expiresAt: input.expiresAt,
+                id: APPROVAL_ID,
+                payload: input.payload,
+                requestedByUserId: input.requestedByUserId,
+                status: "pending" as const,
+                targetId: input.targetId,
+              }),
+          })
+        ).pipe(Layer.provideMerge(baseDeps));
+
+        const preflightRes = yield* callMcpTool(
+          makeCaller(["campaigns:read"]),
+          "preflight_campaign",
+          { campaignId: CAMPAIGN_ID }
+        ).pipe(Effect.provide(layer));
+
+        const preflightJson = parseJson(preflightRes);
+        assert.strictEqual(preflightJson.ready, true);
+
+        const warnings = Schema.decodeUnknownSync(Schema.Array(Schema.String))(
+          preflightJson.warnings
+        );
+
+        assert.isTrue(warnings.some((w) => w.includes("DMARC")));
+        assert.isTrue(warnings.some((w) => w.includes("SPF")));
+        assert.isTrue(warnings.some((w) => w.includes("return-path")));
+
+        const campaignApprovalRes = yield* callMcpTool(
+          makeCaller(["campaigns:write"]),
+          "request_campaign_start_approval",
+          { campaignId: CAMPAIGN_ID }
+        ).pipe(Effect.provide(layer));
+
+        assert.isFalse(
+          "isError" in campaignApprovalRes &&
+            campaignApprovalRes.isError === true
+        );
+
+        const automationApprovalRes = yield* callMcpTool(
+          makeCaller(["automations:write"]),
+          "request_automation_activation_approval",
+          { automationId: AUTOMATION_ID }
+        ).pipe(Effect.provide(layer));
+
+        assert.isFalse(
+          "isError" in automationApprovalRes &&
+            automationApprovalRes.isError === true
+        );
+      })
+  );
+
+  it.effect(
+    "inspects all campaign.localeVariants with each variant's own locale for Liquid, Gmail clip size, and Apple Mail lint (P1-1)",
+    () =>
+      Effect.gen(function* testMultilingualContentPreflight() {
+        const readyDomain = new SendingDomain({
+          check: {
+            checkedAt: NOW,
+            dkim: [
+              {
+                name: "s1._domainkey.alpha.example",
+                problem: null,
+                selector: "s1",
+                status: "pass",
+              },
+            ],
+            dmarc: {
+              name: "_dmarc.alpha.example",
+              policy: "reject",
+              problem: null,
+              record: "v=DMARC1; p=reject",
+              status: "pass",
+            },
+            dnsHost: "unknown",
+            dnsZoneApex: null,
+            returnPath: null,
+            spf: {
+              name: "alpha.example",
+              problem: null,
+              record: "v=spf1 ~all",
+              status: "pass",
+            },
+            status: "ready",
+          },
+          createdAt: NOW,
+          dkimSelectors: ["s1"],
+          domain: "alpha.example",
+          id: DOMAIN_ID,
+          returnPath: null,
+        });
+
+        const smtpConnection = new SmtpConnection({
+          bounceMailbox: null,
+          createdAt: NOW,
+          defaultForCampaigns: true,
+          defaultForTransactional: false,
+          emailsPerMinute: null,
+          from: { email: "sender@alpha.example", name: "Alpha" },
+          id: PROVIDER_ID,
+          name: "Primary SMTP",
+          provider: "smtp",
+          signsIn: false,
+          smtp: {
+            host: "smtp.alpha.example",
+            port: 587,
+            security: "starttls",
+          },
+          webhookConfigured: false,
+        });
+
+        const oversizedDeHtml = `<p>View in browser | Unsubscribe</p><p>{% if broken %}${"ä".repeat(60_000)}</p>`;
+
+        const multilingualCampaign: Campaign = {
+          ...makeAbCampaign(),
+          abTest: null,
+          defaultLocale: "fr",
+          html: "<p>Bonjour</p>",
+          localeVariants: [
+            {
+              html: oversizedDeHtml,
+              locale: "de",
+              markdown: null,
+              preheader: "Hallo {{ unclosed",
+              subject: "Betreff {{ bad",
+            },
+          ],
+          preheader: null,
+          subject: "Bonjour",
+          trackClicks: false,
+          trackOpens: false,
+        };
+
+        const org = makeOrg("123 Main St, City");
+
+        const expectedDeSize = estimateDeliveredEmailSize({
+          addressLine: org.postalAddress,
+          html: oversizedDeHtml,
+          legalFooter: org.legalFooter,
+          locale: "de",
+          preheader: "Hallo {{ unclosed",
+          trackClicks: false,
+          trackOpens: false,
+        });
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Organizations, {
+            current: Effect.succeed(org),
+          }),
+          Layer.mock(Campaigns, {
+            countRecipients: () => Effect.succeed(25),
+            get: () => Effect.succeed(multilingualCampaign),
+          }),
+          Layer.mock(SendingDomains, {
+            list: () => Effect.succeed([readyDomain]),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([smtpConnection]),
+          })
+        ).pipe(Layer.provideMerge(baseDeps));
+
+        const res = yield* callMcpTool(
+          makeCaller(["campaigns:read"]),
+          "preflight_campaign",
+          { campaignId: CAMPAIGN_ID }
+        ).pipe(Effect.provide(layer));
+
+        const json = parseJson(res);
+
+        const liquid = Schema.decodeUnknownSync(
+          Schema.Struct({
+            diagnostics: Schema.Array(Schema.String),
+            valid: Schema.Boolean,
+          })
+        )(json.liquid);
+
+        const gmailClip = Schema.decodeUnknownSync(
+          Schema.Struct({
+            clipsInGmail: Schema.Boolean,
+            estimatedBytes: Schema.Number,
+          })
+        )(json.gmailClip);
+
+        const warnings = Schema.decodeUnknownSync(Schema.Array(Schema.String))(
+          json.warnings
+        );
+
+        assert.strictEqual(liquid.valid, false);
+        assert.isTrue(
+          liquid.diagnostics.some((d) => d.startsWith("Locale de subject:"))
+        );
+        assert.isTrue(
+          liquid.diagnostics.some((d) => d.startsWith("Locale de preheader:"))
+        );
+        assert.isTrue(
+          liquid.diagnostics.some((d) => d.startsWith("Locale de html:"))
+        );
+        assert.strictEqual(gmailClip.clipsInGmail, true);
+        assert.strictEqual(gmailClip.estimatedBytes, expectedDeSize.totalBytes);
+        assert.isTrue(
+          warnings.some((w) => w.startsWith("Locale de estimated"))
+        );
+        assert.isTrue(
+          warnings.some((w) => w.startsWith("Locale de Apple Mail opening"))
+        );
+      })
+  );
+
+  it.effect(
+    "blocks preflight_campaign and request_automation_activation_approval when cloned Segments or Automations have unresolved null references (F3-7)",
+    () =>
+      Effect.gen(function* testUnresolvedClonedReferencesBlocked() {
+        const readyDomain = new SendingDomain({
+          check: {
+            checkedAt: NOW,
+            dkim: [
+              {
+                name: "s1._domainkey.alpha.example",
+                problem: null,
+                selector: "s1",
+                status: "pass",
+              },
+            ],
+            dmarc: {
+              name: "_dmarc.alpha.example",
+              policy: "reject",
+              problem: null,
+              record: "v=DMARC1; p=reject",
+              status: "pass",
+            },
+            dnsHost: "unknown",
+            dnsZoneApex: null,
+            returnPath: null,
+            spf: {
+              name: "alpha.example",
+              problem: null,
+              record: "v=spf1 ~all",
+              status: "pass",
+            },
+            status: "ready",
+          },
+          createdAt: NOW,
+          dkimSelectors: ["s1"],
+          domain: "alpha.example",
+          id: DOMAIN_ID,
+          returnPath: null,
+        });
+
+        const smtpConnection = new SmtpConnection({
+          bounceMailbox: null,
+          createdAt: NOW,
+          defaultForCampaigns: true,
+          defaultForTransactional: false,
+          emailsPerMinute: null,
+          from: { email: "sender@alpha.example", name: "Alpha" },
+          id: PROVIDER_ID,
+          name: "Primary SMTP",
+          provider: "smtp",
+          signsIn: false,
+          smtp: {
+            host: "smtp.alpha.example",
+            port: 587,
+            security: "starttls",
+          },
+          webhookConfigured: false,
+        });
+
+        const unresolvedSegment = new Segment({
+          createdAt: NOW,
+          definition: {
+            match: "all",
+            rules: [
+              {
+                kind: "list_subscription",
+                listId: null,
+                operator: "subscribed",
+              },
+            ],
+          },
+          id: SEGMENT_ID,
+          name: SegmentName.make("Cloned VIPs"),
+          updatedAt: NOW,
+        });
+
+        const campaignWithClonedSegment: Campaign = {
+          ...makeAbCampaign(),
+          abTest: null,
+          excludedSegmentIds: [SEGMENT_ID],
+          trackClicks: false,
+          trackOpens: false,
+        };
+
+        const clonedAutomation: Automation = {
+          createdAt: NOW,
+          draftDefinition: {
+            entryStepId: StepIdSchema.make("step_tag"),
+            steps: [
+              {
+                id: StepIdSchema.make("step_tag"),
+                kind: "add_tag",
+                nextStepId: null,
+                tagId: null,
+              },
+            ],
+            trigger: {
+              kind: "list_joined",
+              listId: null,
+              reEntry: "once",
+            },
+          },
+          id: AUTOMATION_ID,
+          name: "Cloned Automation",
+          providerConnectionId: null,
+          publishedVersion: null,
+          publishedVersionId: null,
+          status: "draft",
+          updatedAt: NOW,
+        };
+
+        const layer = Layer.mergeAll(
+          Layer.mock(Organizations, {
+            current: Effect.succeed(makeOrg("123 Main St, City")),
+          }),
+          Layer.mock(Campaigns, {
+            countRecipients: () => Effect.succeed(25),
+            get: () => Effect.succeed(campaignWithClonedSegment),
+          }),
+          Layer.mock(Segments, {
+            get: () => Effect.succeed(unresolvedSegment),
+          }),
+          Layer.mock(Automations, {
+            get: () => Effect.succeed(clonedAutomation),
+          }),
+          Layer.mock(SendingDomains, {
+            list: () => Effect.succeed([readyDomain]),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([smtpConnection]),
+          })
+        ).pipe(Layer.provideMerge(baseDeps));
+
+        const cmpRes = yield* callMcpTool(
+          makeCaller(["campaigns:read"]),
+          "preflight_campaign",
+          { campaignId: CAMPAIGN_ID }
+        ).pipe(Effect.provide(layer));
+
+        const cmpJson = parseJson(cmpRes);
+        assert.strictEqual(cmpJson.ready, false);
+
+        const cmpBlockers = Schema.decodeUnknownSync(
+          Schema.Array(Schema.String)
+        )(cmpJson.blockers);
+
+        assert.isTrue(
+          cmpBlockers.some(
+            (b) =>
+              b.includes("Cloned VIPs") && b.includes("unresolved reference")
+          )
+        );
+
+        const autoRes = yield* callMcpTool(
+          makeCaller(["automations:write"]),
+          "request_automation_activation_approval",
+          { automationId: AUTOMATION_ID }
+        ).pipe(Effect.provide(layer));
+
+        assert.isTrue("isError" in autoRes && autoRes.isError === true);
+        const autoJson = parseJson(autoRes);
+        assert.strictEqual(autoJson.error, "automation_invalid");
+
+        const autoBlockers = Schema.decodeUnknownSync(
+          Schema.Array(Schema.String)
+        )(autoJson.blockers);
+
+        assert.isTrue(autoBlockers.some((b) => b.includes("trigger list")));
       })
   );
 });

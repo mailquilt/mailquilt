@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect";
 
@@ -69,5 +72,25 @@ describe("SesSetupConfigFromEnv env parsing", () => {
 
         assert.isTrue(Exit.isFailure(exit));
       })
+  );
+});
+
+describe("SES CloudFormation templates", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "../../../../..");
+
+  it.each(["mailquilt-ses-role-v1.yaml", "mailquilt-ses-user-v1.yaml"])(
+    "%s allows EventBridge sns:Publish on FeedbackTopicPolicy and grants tenant health and suppression IAM permissions",
+    (templateName) => {
+      const yaml = readFileSync(
+        path.join(repoRoot, "infra/cloudformation", templateName),
+        "utf-8"
+      );
+
+      assert.include(yaml, "Service: events.amazonaws.com");
+      assert.include(yaml, "ses:GetTenant");
+      assert.include(yaml, "ses:GetReputationEntity");
+      assert.include(yaml, "ses:PutSuppressedDestination");
+      assert.include(yaml, "ses:DeleteSuppressedDestination");
+    }
   );
 });

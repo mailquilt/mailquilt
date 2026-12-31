@@ -3,13 +3,14 @@ import {
   ContactIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
+  PlanVolumeLimitReached,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
   SendFailed,
   SesConnection,
   SmtpConnection,
 } from "@repo/domain";
-import type { ProviderConnectionId } from "@repo/domain";
+import type { OutboundWebhookEvent, ProviderConnectionId } from "@repo/domain";
 import {
   DateTime,
   Effect,
@@ -25,20 +26,23 @@ import { TestClock } from "effect/testing";
 import { BillingAccounts } from "../billing/billing.ts";
 import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
+import type { OutboundWebhookPayload } from "../outbound-webhooks/outbound-webhooks.ts";
 import { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
-import { SendDeferred } from "../providers/send-errors.ts";
+import { SendBounced, SendDeferred } from "../providers/send-errors.ts";
 import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
-import { QUEUE_RETRIES } from "../queue/queue.ts";
+import { Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import { CredentialsUnreadable } from "../security/credential-cipher.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
 import {
+  confirmationPage,
   Confirmations,
   confirmSubscription,
   sendConfirmationEmail,
@@ -756,6 +760,209 @@ describe(confirmSubscription, () => {
 
         assert.strictEqual(notFound._tag, "InvalidToken");
         assert.strictEqual(confirmCalls, 2);
+      })
+  );
+
+  it.effect(
+    "rejects confirmationPage and confirmSubscription with InvalidToken when hosted Billing Account is read_only",
+    () =>
+      Effect.gen(function* testReadOnlyBlocksConfirm() {
+        let confirmCalls = 0;
+        let pageCalls = 0;
+
+        const readOnlyPorts = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(PublicPagesUrl, {
+            origin: "https://mail.acme.example",
+            separateDomain: false,
+          }),
+          Layer.mock(BillingAccounts, {
+            isOrganizationReadOnly: () => Effect.succeed(true),
+          }),
+          Layer.mock(SignedTokens, {
+            verify: () => Effect.succeed(`${ORG_ID}.${LIST_ID}.${CONTACT_ID}`),
+          }),
+          Layer.mock(Confirmations, {
+            confirm: () =>
+              Effect.sync(() => {
+                confirmCalls += 1;
+
+                return "confirmed" as const;
+              }),
+            confirmationOf: () =>
+              Effect.sync(() => {
+                pageCalls += 1;
+
+                return Option.none();
+              }),
+          })
+        );
+
+        const pageErr = yield* confirmationPage("valid-token").pipe(
+          Effect.provide(readOnlyPorts),
+          Effect.flip
+        );
+
+        const confirmErr = yield* confirmSubscription("valid-token").pipe(
+          Effect.provide(readOnlyPorts),
+          Effect.flip
+        );
+
+        assert.strictEqual(pageErr._tag, "InvalidToken");
+        assert.strictEqual(confirmErr._tag, "InvalidToken");
+        assert.strictEqual(pageCalls, 0);
+        assert.strictEqual(confirmCalls, 0);
+      })
+  );
+
+  it.effect(
+    "emits email.bounced outbound webhook on synchronous SMTP SendBounced for confirmation emails",
+    () =>
+      Effect.gen(function* testSyncBounceWebhook() {
+        const emitted: {
+          readonly event: OutboundWebhookEvent;
+          readonly payload: OutboundWebhookPayload;
+        }[] = [];
+
+        const recordedBounces: string[] = [];
+
+        yield* sendConfirmationEmail(MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers,
+              Layer.mock(Confirmations, {
+                claimDelivery: () => Effect.succeed(true),
+                pendingFor: () =>
+                  Effect.succeed(Option.some(pendingWith(CONN_A))),
+                recordSyncBounce: (bounce) =>
+                  Effect.sync(() => {
+                    recordedBounces.push(`${bounce.kind}:${bounce.email}`);
+                  }),
+              }),
+              Layer.mock(ProviderConnections, {
+                takeSendSlot: (_id, _interval, now) =>
+                  Effect.succeed(Option.some(now)),
+                withCredentials: () =>
+                  Effect.succeed(
+                    smtpConnection(CONN_A, "from@acme.example", null)
+                  ),
+              }),
+              Layer.mock(SmtpProvider, {
+                send: () =>
+                  Effect.fail(
+                    new SendBounced({
+                      failed: new SendFailed({
+                        detail: "550 5.1.1 User unknown",
+                        reason: "rejected",
+                      }),
+                      kind: "hard-bounce",
+                    })
+                  ),
+              }),
+              Layer.mock(OutboundWebhooks, {
+                createDeliveriesForEvent: (event, payload) =>
+                  Effect.sync(() => {
+                    emitted.push({ event, payload });
+
+                    return 1;
+                  }),
+              }),
+              Layer.mock(Queue, { enqueue: () => Effect.void }),
+              Layer.mock(SesProvider, {}),
+              idleExtraProviders
+            )
+          )
+        );
+
+        assert.deepStrictEqual(recordedBounces, [
+          "hard-bounce:ada@example.com",
+        ]);
+        assert.lengthOf(emitted, 1);
+        assert.strictEqual(emitted[0]?.event, "email.bounced");
+        assert.deepStrictEqual(emitted[0]?.payload.data, {
+          kind: "hard-bounce",
+          providerMessageId: null,
+          recipient: "ada@example.com",
+          source: "confirmation",
+        });
+      })
+  );
+
+  it.effect(
+    "rechecks soft-buffer volume after waking from rate-limit slot sleep before sending confirmation email",
+    () =>
+      Effect.gen(function* testPostSleepVolumeRecheck() {
+        let volumeChecks = 0;
+        let sendCalls = 0;
+
+        const fiber = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.succeed(PublicPagesUrl, {
+                origin: "https://mail.acme.example",
+                separateDomain: false,
+              }),
+              Layer.mock(Organizations, {}),
+              Layer.mock(SignedTokens, {
+                sign: () => Effect.succeed("signed-token"),
+              }),
+              Layer.mock(BillingAccounts, {
+                checkSendVolume: () =>
+                  Effect.suspend(() => {
+                    volumeChecks += 1;
+
+                    if (volumeChecks === 1) {
+                      return Effect.void;
+                    }
+
+                    return Effect.fail(
+                      new PlanVolumeLimitReached({
+                        allowance: 1000,
+                        limit: 1000,
+                        plan: "starter",
+                        scope: "organization",
+                        sentCount: 1000,
+                      })
+                    );
+                  }),
+                isCurrentOrganizationReadOnly: Effect.succeed(false),
+              }),
+              Layer.mock(Confirmations, {
+                claimDelivery: () => Effect.succeed(true),
+                pendingFor: () =>
+                  Effect.succeed(Option.some(pendingWith(CONN_A))),
+              }),
+              Layer.mock(ProviderConnections, {
+                takeSendSlot: (_id, _interval, now) =>
+                  Effect.succeed(
+                    Option.some(DateTime.add(now, { seconds: 5 }))
+                  ),
+                withCredentials: () =>
+                  Effect.succeed(
+                    smtpConnection(CONN_A, "from@acme.example", 60)
+                  ),
+              }),
+              Layer.mock(SmtpProvider, {
+                send: () =>
+                  Effect.sync(() => {
+                    sendCalls += 1;
+
+                    return { messageId: "msg-1" };
+                  }),
+              }),
+              Layer.mock(SesProvider, {}),
+              idleExtraProviders
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("6 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.strictEqual(volumeChecks, 2);
+        assert.strictEqual(sendCalls, 0);
       })
   );
 });

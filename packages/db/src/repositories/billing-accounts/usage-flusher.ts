@@ -97,6 +97,196 @@ const usageKeyOf = (
 const isUnder75Percent = (sentCount: number, allowance: number) =>
   sentCount * 4 < allowance * 3;
 
+const crossedUsageThreshold = (
+  previousCount: number,
+  nextCount: number,
+  limit: number
+) => {
+  if (limit <= 0) {
+    return true;
+  }
+
+  const crossed75 =
+    isUnder75Percent(previousCount, limit) &&
+    !isUnder75Percent(nextCount, limit);
+
+  const crossed100 = previousCount < limit && nextCount >= limit;
+
+  return crossed75 || crossed100;
+};
+
+const shouldBroadcastAccountInvalidation = (input: {
+  readonly combinedAllowance: number;
+  readonly combinedSentCount: number;
+  readonly delta: number;
+  readonly monthlyHardSendQuota: number | null;
+  readonly orgSentCount: number;
+  readonly perOrgAllowance: number | null;
+}) => {
+  if (input.monthlyHardSendQuota !== null) {
+    return true;
+  }
+
+  const previousCombined = Math.max(0, input.combinedSentCount - input.delta);
+
+  if (
+    crossedUsageThreshold(
+      previousCombined,
+      input.combinedSentCount,
+      input.combinedAllowance
+    )
+  ) {
+    return true;
+  }
+
+  if (input.perOrgAllowance !== null) {
+    const previousOrg = Math.max(0, input.orgSentCount - input.delta);
+
+    if (
+      crossedUsageThreshold(
+        previousOrg,
+        input.orgSentCount,
+        input.perOrgAllowance
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+interface FlushedUsageRow {
+  readonly alert80SentAt: Date | null;
+  readonly alert100SentAt: Date | null;
+  readonly billingAccountId: string;
+  readonly liveBetaMonthlyLimit?: number | null | undefined;
+  readonly liveExtraBurstBlocks?: number | string | null | undefined;
+  readonly liveExtraVolumeBlocks?: number | string | null | undefined;
+  readonly liveMonthlyHardSendQuota?:
+    | bigint
+    | number
+    | string
+    | null
+    | undefined;
+  readonly liveMonthlySoftSendQuota?:
+    | bigint
+    | number
+    | string
+    | null
+    | undefined;
+  readonly liveOrganizationId?: string | null | undefined;
+  readonly liveOrganizationName?: string | null | undefined;
+  readonly liveOwnerUserId?: string | null | undefined;
+  readonly livePlan?: string | undefined;
+  readonly liveStatus?: string | undefined;
+  readonly organizationId: string;
+  readonly orgSoftQuotaAlertSentAt: Date | null;
+  readonly otherSentCount: string | number;
+  readonly periodStart: Date;
+  readonly sentCount: string | number;
+}
+
+const resolveLiveQuota = (
+  orgDetached: boolean,
+  liveValue: bigint | number | string | null | undefined,
+  fallbackValue: number | null
+) => {
+  if (orgDetached) {
+    return null;
+  }
+
+  if (liveValue === undefined) {
+    return fallbackValue;
+  }
+
+  return liveValue === null ? null : toSafeCount(liveValue);
+};
+
+const resolveLiveFlushedEntry = (
+  entry: PendingUsageDelta,
+  row: FlushedUsageRow
+) =>
+  Effect.gen(function* resolveLiveEntry() {
+    const plan =
+      row.livePlan === undefined
+        ? entry.plan
+        : yield* decodePlan(row.livePlan).pipe(Effect.orDie);
+
+    const status =
+      row.liveStatus === undefined
+        ? entry.limits.status
+        : yield* decodeStatus(row.liveStatus).pipe(Effect.orDie);
+
+    const betaMonthlyLimit =
+      row.liveBetaMonthlyLimit === undefined
+        ? entry.limits.betaMonthlyLimit
+        : row.liveBetaMonthlyLimit;
+
+    const extraBurstBlocks =
+      row.liveExtraBurstBlocks === undefined
+        ? entry.limits.extraBurstBlocks
+        : toSafeCount(row.liveExtraBurstBlocks);
+
+    const extraVolumeBlocks =
+      row.liveExtraVolumeBlocks === undefined
+        ? entry.limits.extraVolumeBlocks
+        : toSafeCount(row.liveExtraVolumeBlocks);
+
+    const ownerUserId =
+      row.liveOwnerUserId === undefined
+        ? entry.accountRow.ownerUserId
+        : row.liveOwnerUserId;
+
+    const orgDetached = row.liveOrganizationId === null;
+
+    const organizationName =
+      row.liveOrganizationName === undefined ||
+      row.liveOrganizationName === null
+        ? entry.organizationName
+        : row.liveOrganizationName;
+
+    const monthlyHardSendQuota = resolveLiveQuota(
+      orgDetached,
+      row.liveMonthlyHardSendQuota,
+      entry.monthlyHardSendQuota
+    );
+
+    const monthlySoftSendQuota = resolveLiveQuota(
+      orgDetached,
+      row.liveMonthlySoftSendQuota,
+      entry.monthlySoftSendQuota
+    );
+
+    const limits = {
+      betaMonthlyLimit,
+      extraBurstBlocks,
+      extraVolumeBlocks,
+      plan,
+      status,
+    };
+
+    const accountRow: RawBillingAccountRow = {
+      ...entry.accountRow,
+      betaMonthlyLimit,
+      extraBurstBlocks,
+      extraVolumeBlocks,
+      ownerUserId,
+      plan,
+      status,
+    };
+
+    return {
+      ...entry,
+      accountRow,
+      limits,
+      monthlyHardSendQuota,
+      monthlySoftSendQuota,
+      organizationName,
+      plan,
+    } satisfies PendingUsageDelta;
+  });
+
 const combineAlerts = (
   planAlert: Option.Option<BillingUsageAlert>,
   softAlert: Option.Option<OrganizationSoftQuotaAlert>,
@@ -873,16 +1063,7 @@ export const makeBillingUsageFlusher = (deps: {
                 );
 
                 const flushedRows = yield* db
-                  .execute<{
-                    readonly alert80SentAt: Date | null;
-                    readonly alert100SentAt: Date | null;
-                    readonly billingAccountId: string;
-                    readonly organizationId: string;
-                    readonly orgSoftQuotaAlertSentAt: Date | null;
-                    readonly otherSentCount: string | number;
-                    readonly periodStart: Date;
-                    readonly sentCount: string | number;
-                  }>(sql`
+                  .execute<FlushedUsageRow>(sql`
                   with batch as (
                     select
                       x.billing_account_id,
@@ -937,6 +1118,16 @@ export const makeBillingUsageFlusher = (deps: {
                     u."alert80SentAt",
                     u."alert100SentAt",
                     u."orgSoftQuotaAlertSentAt",
+                    ba.plan as "livePlan",
+                    ba.status as "liveStatus",
+                    ba.beta_monthly_limit as "liveBetaMonthlyLimit",
+                    ba.extra_burst_blocks as "liveExtraBurstBlocks",
+                    ba.extra_volume_blocks as "liveExtraVolumeBlocks",
+                    ba.owner_user_id as "liveOwnerUserId",
+                    o.id as "liveOrganizationId",
+                    o.name as "liveOrganizationName",
+                    o.monthly_soft_send_quota as "liveMonthlySoftSendQuota",
+                    o.monthly_hard_send_quota as "liveMonthlyHardSendQuota",
                     (
                       coalesce((
                         select sum(u2."sentCount")::bigint
@@ -961,6 +1152,11 @@ export const makeBillingUsageFlusher = (deps: {
                       ), 0)::bigint
                     )::bigint as "otherSentCount"
                   from upserted u
+                  inner join billing_accounts ba
+                    on ba.id = u."billingAccountId"
+                  left join organizations o
+                    on o.id = u."organizationId"
+                    and o.billing_account_id = u."billingAccountId"
                 `)
                   .pipe(
                     Effect.map(({ rows }) => rows),
@@ -1023,6 +1219,8 @@ export const makeBillingUsageFlusher = (deps: {
                   flushState.currentChunkSettled = true;
                 });
 
+                const accountsToInvalidate = new Set<string>();
+
                 yield* Effect.forEach(
                   flushedRows,
                   (row) => {
@@ -1034,12 +1232,50 @@ export const makeBillingUsageFlusher = (deps: {
 
                     const entry = entryByKey.get(key);
 
-                    return entry === undefined
-                      ? Effect.void
-                      : claimAndDispatchAlertForFlushedRow(entry, row);
+                    if (entry === undefined) {
+                      return Effect.void;
+                    }
+
+                    return Effect.gen(function* evaluateLiveFlushedRow() {
+                      const liveEntry = yield* resolveLiveFlushedEntry(
+                        entry,
+                        row
+                      );
+
+                      const orgSentCount = toSafeCount(row.sentCount);
+
+                      const combinedSentCount =
+                        orgSentCount + toSafeCount(row.otherSentCount);
+
+                      if (
+                        shouldBroadcastAccountInvalidation({
+                          combinedAllowance: monthlySendLimitFor(
+                            liveEntry.limits
+                          ),
+                          combinedSentCount,
+                          delta: liveEntry.delta,
+                          monthlyHardSendQuota: liveEntry.monthlyHardSendQuota,
+                          orgSentCount,
+                          perOrgAllowance: perOrganizationMonthlySendLimitFor(
+                            liveEntry.limits
+                          ),
+                        })
+                      ) {
+                        accountsToInvalidate.add(liveEntry.billingAccountId);
+                      }
+
+                      yield* claimAndDispatchAlertForFlushedRow(liveEntry, row);
+                    });
                   },
                   { discard: true }
                 ).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      for (const billingAccountId of accountsToInvalidate) {
+                        invalidateAccountCache(billingAccountId);
+                      }
+                    })
+                  ),
                   Effect.catchCause((cause) =>
                     Cause.hasInterrupts(cause)
                       ? Effect.failCause(cause)
@@ -1319,6 +1555,19 @@ export const makeBillingUsageFlusher = (deps: {
 
                 releaseInFlight();
 
+                if (
+                  shouldBroadcastAccountInvalidation({
+                    combinedAllowance: monthlySendLimitFor(limits),
+                    combinedSentCount,
+                    delta,
+                    monthlyHardSendQuota,
+                    orgSentCount,
+                    perOrgAllowance: perOrganizationMonthlySendLimitFor(limits),
+                  })
+                ) {
+                  invalidateAccountCache(account.id);
+                }
+
                 return {
                   account,
                   combinedSentCount,
@@ -1539,6 +1788,7 @@ export const makeBillingUsageFlusher = (deps: {
 
         if (
           !snapshot.firstSendRecorded ||
+          snapshot.monthlyHardSendQuota !== null ||
           !isCachedEntryUnder75(snapshot, organizationId, nowDate, delta)
         ) {
           const key = usageKeyOf(

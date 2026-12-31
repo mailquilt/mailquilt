@@ -86,11 +86,17 @@ export interface MergeTagOption {
   readonly sample: string;
 }
 
+/** Selection offset snapshot compatible with input/textarea elements. */
+export interface SelectionRangeTarget {
+  readonly selectionEnd: number | null;
+  readonly selectionStart: number | null;
+}
+
 /** Inserts `token` at the active selection of `element`, or appends when unfocused. */
 export const insertTokenAtCursor = (
   current: string,
   token: string,
-  element: HTMLInputElement | HTMLTextAreaElement | null,
+  element: SelectionRangeTarget | null,
   hasTargetFocus: boolean
 ) => {
   if (element === null || !hasTargetFocus) {

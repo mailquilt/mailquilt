@@ -1,5 +1,6 @@
 import { Banner, Button, InlineCopyText } from "@cloudflare/kumo";
 import { Drawer } from "@cloudflare/kumo/primitives/drawer";
+import { PlanVolumeLimitReached } from "@repo/domain";
 import type {
   OrganizationId,
   ProviderConnectionId,
@@ -23,6 +24,7 @@ import {
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import {
   CalendarIcon,
@@ -313,6 +315,10 @@ const replayErrorMessage = (error: Error) =>
     fallback:
       "Mailquilt couldn’t replay this message. Check your connection, then try again.",
     overrides: {
+      PlanVolumeLimitReached: (err) =>
+        err instanceof PlanVolumeLimitReached
+          ? planVolumeLimitMessage(err)
+          : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
       RecipientSuppressed:
         "A recipient on this message is suppressed from a bounce or complaint.",
       TransactionalBodyRedacted:

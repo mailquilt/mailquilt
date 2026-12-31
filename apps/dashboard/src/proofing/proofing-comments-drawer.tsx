@@ -9,7 +9,7 @@ import type {
 } from "@repo/domain";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatMoment } from "../campaigns/campaign-dates.ts";
 import { shouldBlockDrawerDismiss } from "../campaigns/campaign-studio-settings-drawer.tsx";
 import { CheckIcon, TrashIcon, XIcon } from "../icons/icons.tsx";
@@ -19,15 +19,20 @@ import {
   isDesktopNow,
   isReachableFocusTarget,
 } from "../layout/dialog-helpers.ts";
+import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import { Tabs } from "../layout/tabs.tsx";
 import {
+  proofingCommentErrorMessage,
   useCreateProofingComment,
   useDeleteProofingComment,
+  useProofingStatus,
   useResolveProofingComment,
 } from "./proofing-api.ts";
 import type { ProofingTarget } from "./proofing-api.ts";
 
 const SHEET_MOTION = "mq-sheet-motion";
+const VISIBLE_QUICK_ANCHOR_COUNT = 6;
 
 const subscribeToDesktop = (onChange: () => void) => {
   const query = window.matchMedia(DESKTOP);
@@ -75,16 +80,6 @@ const groupThreads = (comments: readonly ProofingCommentItem[]) => {
   );
 };
 
-const commentMutationError = (error: Error, fallback: string) =>
-  matchApiError(error, {
-    fallback,
-    overrides: {
-      BillingAccountReadOnly:
-        "This billing account is in read-only mode. Reactivate your plan to post or update comments.",
-      SignInRequired: "You’ve been signed out. Sign in again and try again.",
-    },
-  });
-
 const AnchorPin = ({ index }: { readonly index: number }) => (
   <span
     aria-hidden="true"
@@ -101,8 +96,8 @@ const ThreadCard = ({
   onReply,
   onToggleResolve,
   pendingDeleteId,
-  pendingReplyParentId,
   pendingResolveId,
+  replyPending,
   thread,
 }: {
   readonly anchorIndexById: ReadonlyMap<string, ProofingBlockAnchor>;
@@ -111,14 +106,14 @@ const ThreadCard = ({
   readonly onReply: (
     parentCommentId: ProofingCommentId,
     body: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   readonly onToggleResolve: (
     commentId: ProofingCommentId,
     resolved: boolean
   ) => void;
   readonly pendingDeleteId: ProofingCommentId | null;
-  readonly pendingReplyParentId: ProofingCommentId | null;
   readonly pendingResolveId: ProofingCommentId | null;
+  readonly replyPending: boolean;
   readonly thread: ProofingThreadView;
 }) => {
   const [replyOpen, setReplyOpen] = useState(false);
@@ -132,9 +127,12 @@ const ThreadCard = ({
   const blockLabel = root.blockLabel ?? anchor?.label ?? "Email block";
 
   const submitReply = async (trimmed: string) => {
-    await onReply(root.id, trimmed);
-    setReplyBody("");
-    setReplyOpen(false);
+    const posted = await onReply(root.id, trimmed);
+
+    if (posted) {
+      setReplyBody("");
+      setReplyOpen(false);
+    }
   };
 
   const handleSubmitReply = (event: React.FormEvent<HTMLFormElement>) => {
@@ -142,7 +140,7 @@ const ThreadCard = ({
 
     const trimmed = replyBody.trim();
 
-    if (trimmed === "") {
+    if (trimmed === "" || replyPending) {
       return;
     }
 
@@ -261,7 +259,7 @@ const ThreadCard = ({
                   Cancel
                 </Button>
                 <BusyButton
-                  busy={pendingReplyParentId === root.id}
+                  busy={replyPending}
                   busyLabel="Replying…"
                   className="h-8"
                   disabled={replyBody.trim() === ""}
@@ -292,30 +290,42 @@ const DrawerThreadList = ({
   anchorIndexById,
   canManage,
   filter,
+  loadError,
+  loadFailed,
+  loading,
   onDelete,
   onReply,
+  onRetry,
   onToggleResolve,
   pendingDeleteId,
-  pendingReplyParentId,
+  pendingReplyParentIds,
   pendingResolveId,
+  popupRef,
+  retrying,
   target,
   visibleThreads,
 }: {
   readonly anchorIndexById: ReadonlyMap<string, ProofingBlockAnchor>;
   readonly canManage: boolean;
   readonly filter: "open" | "resolved";
+  readonly loadError: string | null;
+  readonly loadFailed: boolean;
+  readonly loading: boolean;
   readonly onDelete: (commentId: ProofingCommentId) => void;
   readonly onReply: (
     parentCommentId: ProofingCommentId,
     body: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+  readonly onRetry: () => void;
   readonly onToggleResolve: (
     commentId: ProofingCommentId,
     resolved: boolean
   ) => void;
   readonly pendingDeleteId: ProofingCommentId | null;
-  readonly pendingReplyParentId: ProofingCommentId | null;
+  readonly pendingReplyParentIds: ReadonlySet<ProofingCommentId>;
   readonly pendingResolveId: ProofingCommentId | null;
+  readonly popupRef: React.RefObject<HTMLDivElement | null>;
+  readonly retrying: boolean;
   readonly target: ProofingTarget | null;
   readonly visibleThreads: readonly ProofingThreadView[];
 }) => {
@@ -326,6 +336,32 @@ const DrawerThreadList = ({
         title="Draft not saved yet"
         variant="default"
       />
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <LoadFailed
+        description={
+          loadError ??
+          "Mailquilt couldn’t load proofing comments. Check your connection, then try again."
+        }
+        onRetry={onRetry}
+        restoreFocusTo={popupRef}
+        retrying={retrying}
+        title="Comments didn’t load"
+      />
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10 text-sm text-kumo-subtle">
+        <output aria-label="Loading comments">
+          <PatchLoader immediate size="sm" />
+        </output>
+        <span>Loading comments…</span>
+      </div>
     );
   }
 
@@ -350,8 +386,8 @@ const DrawerThreadList = ({
           onReply={onReply}
           onToggleResolve={onToggleResolve}
           pendingDeleteId={pendingDeleteId}
-          pendingReplyParentId={pendingReplyParentId}
           pendingResolveId={pendingResolveId}
+          replyPending={pendingReplyParentIds.has(thread.root.id)}
           thread={thread}
         />
       ))}
@@ -368,6 +404,17 @@ const DrawerAnchorSelector = ({
   readonly onSelectAnchor: (anchor: ProofingBlockAnchor | null) => void;
   readonly selectedAnchor: ProofingBlockAnchor | null;
 }) => {
+  const pickerOptions = useMemo(
+    () =>
+      anchors.map((anchor) => ({
+        detail: `#${anchor.index}`,
+        id: anchor.id,
+        label: anchor.label,
+        searchText: `${anchor.index} ${anchor.label}`,
+      })),
+    [anchors]
+  );
+
   if (selectedAnchor !== null) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -398,10 +445,13 @@ const DrawerAnchorSelector = ({
     return null;
   }
 
+  const quickAnchors = anchors.slice(0, VISIBLE_QUICK_ANCHOR_COUNT);
+  const overflowCount = anchors.length - quickAnchors.length;
+
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <span className="text-xs text-kumo-subtle">Pin to block:</span>
-      {anchors.slice(0, 6).map((anchor) => (
+      {quickAnchors.map((anchor) => (
         <button
           className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded-quilt border border-kumo-hairline bg-kumo-base px-1.5 py-0.5 text-xs text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
           key={anchor.id}
@@ -412,6 +462,35 @@ const DrawerAnchorSelector = ({
           <span className="max-w-32 truncate">{anchor.label}</span>
         </button>
       ))}
+      {overflowCount > 0 ? (
+        <SearchablePicker
+          align="start"
+          emptyMessage="No matching block"
+          itemPlural="blocks"
+          itemSingular="block"
+          label="Choose block"
+          mode="single"
+          onSelect={(id) => {
+            const matched = anchors.find((anchor) => anchor.id === id);
+
+            if (matched !== undefined) {
+              onSelectAnchor(matched);
+            }
+          }}
+          options={pickerOptions}
+          searchPlaceholder="Search blocks…"
+          side="top"
+          trigger={
+            <button
+              aria-label={`Browse all ${anchors.length} blocks (${overflowCount} more)`}
+              className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-quilt border border-kumo-hairline bg-kumo-base px-2 py-0.5 text-xs font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              type="button"
+            >
+              {`+${overflowCount} more`}
+            </button>
+          }
+        />
+      ) : null}
     </div>
   );
 };
@@ -432,71 +511,282 @@ const DrawerComposerForm = ({
   readonly onSelectAnchor: (anchor: ProofingBlockAnchor | null) => void;
   readonly onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   readonly selectedAnchor: ProofingBlockAnchor | null;
-}) => (
-  <form
-    className="flex shrink-0 flex-col gap-2.5 border-t border-kumo-hairline bg-kumo-elevated px-5 py-3.5 max-sm:px-4 max-sm:pb-sheet-bottom"
-    onSubmit={onSubmit}
-  >
-    <DrawerAnchorSelector
-      anchors={anchors}
-      onSelectAnchor={onSelectAnchor}
-      selectedAnchor={selectedAnchor}
-    />
+}) => {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-    <div className="flex flex-col gap-2">
-      <label className="sr-only" htmlFor="new-proofing-comment">
-        Add a comment
-      </label>
-      <textarea
-        className="min-h-18 w-full resize-y rounded-lg border border-kumo-line bg-kumo-base px-3 py-2 text-sm text-kumo-strong placeholder:text-kumo-subtle focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:text-lg pointer-coarse:text-lg"
-        id="new-proofing-comment"
-        onChange={(event) => onChangeBody(event.target.value)}
-        placeholder={
-          selectedAnchor === null
-            ? "Add a comment on the whole email…"
-            : `Comment on ${selectedAnchor.label}…`
-        }
-        rows={2}
-        value={newBody}
+  const handleSelectAnchor = (anchor: ProofingBlockAnchor | null) => {
+    onSelectAnchor(anchor);
+
+    if (anchor !== null) {
+      textareaRef.current?.focus();
+    }
+  };
+
+  return (
+    <form
+      className="flex shrink-0 flex-col gap-2.5 border-t border-kumo-hairline bg-kumo-elevated px-5 py-3.5 max-sm:px-4 max-sm:pb-sheet-bottom"
+      onSubmit={onSubmit}
+    >
+      <DrawerAnchorSelector
+        anchors={anchors}
+        onSelectAnchor={handleSelectAnchor}
+        selectedAnchor={selectedAnchor}
       />
-      <div className="flex items-center justify-end">
-        <BusyButton
-          busy={busy}
-          busyLabel="Posting…"
-          className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
-          disabled={newBody.trim() === ""}
-          type="submit"
-          variant="primary"
-        >
-          Comment
-        </BusyButton>
-      </div>
-    </div>
-  </form>
-);
 
-/**
- * Flush-right desktop (`480px`) / phone bottom-sheet (`86dvh`) proofing
- * comments drawer synced with both `<mailquilt-editor>` canvas pins and the
- * zero-seat public client proofing page.
- */
-export const ProofingCommentsDrawer = ({
-  canManage,
-  onOpenChange,
+      <div className="flex flex-col gap-2">
+        <label className="sr-only" htmlFor="new-proofing-comment">
+          Add a comment
+        </label>
+        <textarea
+          className="min-h-18 w-full resize-y rounded-lg border border-kumo-line bg-kumo-base px-3 py-2 text-sm text-kumo-strong placeholder:text-kumo-subtle focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:text-lg pointer-coarse:text-lg"
+          id="new-proofing-comment"
+          onChange={(event) => onChangeBody(event.target.value)}
+          placeholder={
+            selectedAnchor === null
+              ? "Add a comment on the whole email…"
+              : `Comment on ${selectedAnchor.label}…`
+          }
+          ref={textareaRef}
+          rows={2}
+          value={newBody}
+        />
+        <div className="flex items-center justify-end">
+          <BusyButton
+            busy={busy}
+            busyLabel="Posting…"
+            className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
+            disabled={newBody.trim() === ""}
+            type="submit"
+            variant="primary"
+          >
+            Comment
+          </BusyButton>
+        </div>
+      </div>
+    </form>
+  );
+};
+
+const useDrawerProofingStatus = ({
+  isError,
+  isLoading,
+  loadError,
+  onRetry,
   open,
   organizationId,
+  retrying,
   status,
   target,
-  triggerRef,
 }: {
-  readonly canManage: boolean;
-  readonly onOpenChange: (open: boolean) => void;
+  readonly isError: boolean | undefined;
+  readonly isLoading: boolean | undefined;
+  readonly loadError: Error | null | undefined;
+  readonly onRetry: (() => void) | undefined;
   readonly open: boolean;
   readonly organizationId: OrganizationId;
+  readonly retrying: boolean | undefined;
   readonly status: ProofingStatus | null | undefined;
   readonly target: ProofingTarget | null;
-  readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const needsStatusQuery =
+    open && target !== null && (status === undefined || status === null);
+
+  const statusQuery = useProofingStatus(organizationId, target, {
+    enabled: needsStatusQuery,
+  });
+
+  const effectiveStatus = status ?? statusQuery.data;
+
+  const statusLoading =
+    isLoading ??
+    (target !== null &&
+      effectiveStatus === undefined &&
+      loadingFirstTime(statusQuery));
+
+  const statusLoadFailed =
+    isError ??
+    (target !== null &&
+      effectiveStatus === undefined &&
+      failedWithoutRealData(statusQuery));
+
+  const resolvedLoadError = loadError ?? statusQuery.error;
+
+  const loadErrorDescription =
+    resolvedLoadError === null || resolvedLoadError === undefined
+      ? null
+      : proofingCommentErrorMessage(
+          resolvedLoadError,
+          "Mailquilt couldn’t load proofing comments. Check your connection, then try again."
+        );
+
+  const handleRetryStatus =
+    onRetry ??
+    (() => {
+      void statusQuery.refetch();
+    });
+
+  return {
+    effectiveStatus,
+    handleRetryStatus,
+    loadErrorDescription,
+    statusLoadFailed,
+    statusLoading,
+    statusRetrying: retrying ?? statusQuery.isFetching,
+  };
+};
+
+const useDrawerCommentMutations = ({
+  onCommentCreated,
+  organizationId,
+  selectedAnchor,
+  target,
+}: {
+  readonly onCommentCreated: () => void;
+  readonly organizationId: OrganizationId;
+  readonly selectedAnchor: ProofingBlockAnchor | null;
+  readonly target: ProofingTarget | null;
+}) => {
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [pendingReplyParentIds, setPendingReplyParentIds] = useState<
+    ReadonlySet<ProofingCommentId>
+  >(() => new Set());
+
+  const [pendingResolveId, setPendingResolveId] =
+    useState<ProofingCommentId | null>(null);
+
+  const [pendingDeleteId, setPendingDeleteId] =
+    useState<ProofingCommentId | null>(null);
+
+  const createComment = useCreateProofingComment(organizationId, target);
+  const replyComment = useCreateProofingComment(organizationId, target);
+  const resolveComment = useResolveProofingComment(organizationId, target);
+  const deleteComment = useDeleteProofingComment(organizationId, target);
+
+  const clearPendingReply = (parentCommentId: ProofingCommentId) => {
+    setPendingReplyParentIds((current) => {
+      const next = new Set(current);
+      next.delete(parentCommentId);
+
+      return next;
+    });
+  };
+
+  const submitNewComment = (trimmed: string) => {
+    if (trimmed === "" || target === null || createComment.isPending) {
+      return;
+    }
+
+    setErrorMessage(null);
+
+    createComment.mutate(
+      {
+        blockId: selectedAnchor?.id ?? null,
+        blockLabel: selectedAnchor?.label ?? null,
+        body: trimmed,
+        targetType: selectedAnchor === null ? "email" : selectedAnchor.kind,
+      },
+      {
+        onError: (error) => {
+          setErrorMessage(
+            proofingCommentErrorMessage(error, "Couldn’t post your comment.")
+          );
+        },
+        onSuccess: onCommentCreated,
+      }
+    );
+  };
+
+  const handleReply = async (
+    parentCommentId: ProofingCommentId,
+    body: string
+  ) => {
+    if (pendingReplyParentIds.has(parentCommentId)) {
+      return false;
+    }
+
+    setErrorMessage(null);
+    setPendingReplyParentIds((current) => {
+      const next = new Set(current);
+      next.add(parentCommentId);
+
+      return next;
+    });
+
+    try {
+      await replyComment.mutateAsync({
+        body,
+        parentCommentId,
+      });
+      clearPendingReply(parentCommentId);
+
+      return true;
+    } catch (error) {
+      clearPendingReply(parentCommentId);
+
+      const normalized =
+        error instanceof Error ? error : new Error(String(error));
+
+      setErrorMessage(
+        proofingCommentErrorMessage(normalized, "Couldn’t post your reply.")
+      );
+
+      return false;
+    }
+  };
+
+  const handleToggleResolve = (
+    commentId: ProofingCommentId,
+    resolved: boolean
+  ) => {
+    setErrorMessage(null);
+    setPendingResolveId(commentId);
+
+    resolveComment.mutate(
+      { commentId, resolved },
+      {
+        onError: (error) => {
+          setErrorMessage(
+            proofingCommentErrorMessage(error, "Couldn’t update this thread.")
+          );
+        },
+        onSettled: () => {
+          setPendingResolveId(null);
+        },
+      }
+    );
+  };
+
+  const handleDelete = (commentId: ProofingCommentId) => {
+    setErrorMessage(null);
+    setPendingDeleteId(commentId);
+
+    deleteComment.mutate(commentId, {
+      onError: (error) => {
+        setErrorMessage(
+          proofingCommentErrorMessage(error, "Couldn’t delete this comment.")
+        );
+      },
+      onSettled: () => {
+        setPendingDeleteId(null);
+      },
+    });
+  };
+
+  return {
+    creatingComment: createComment.isPending,
+    errorMessage,
+    handleDelete,
+    handleReply,
+    handleToggleResolve,
+    pendingDeleteId,
+    pendingReplyParentIds,
+    pendingResolveId,
+    submitNewComment,
+  };
+};
+
+const useDesktopDrawerLayout = (open: boolean) => {
   const isDesktopWidth = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
@@ -509,32 +799,108 @@ export const ProofingCommentsDrawer = ({
     setOpenedOnDesktop(isDesktopWidth);
   }
 
-  const isDesktop = openedOnDesktop ?? isDesktopWidth;
+  return {
+    isDesktop: openedOnDesktop ?? isDesktopWidth,
+    resetOpenedOnDesktop: () => setOpenedOnDesktop(null),
+  };
+};
+
+const DrawerHeader = ({
+  drawerTitle,
+  isDesktop,
+  versionLabel,
+}: {
+  readonly drawerTitle: string;
+  readonly isDesktop: boolean;
+  readonly versionLabel: string;
+}) => (
+  <>
+    {isDesktop ? null : (
+      <span
+        aria-hidden="true"
+        className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+      />
+    )}
+
+    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
+      <div className="min-w-0 flex-1">
+        <Drawer.Title className="font-display text-display-xs font-semibold text-kumo-strong">
+          {drawerTitle}
+        </Drawer.Title>
+        <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
+          {`Synced with the client proofing link for ${versionLabel}.`}
+        </Drawer.Description>
+      </div>
+      <Drawer.Close
+        aria-label="Close"
+        className="mq-press -mt-0.5 -mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
+      >
+        <XIcon aria-hidden="true" className="size-4" />
+      </Drawer.Close>
+    </div>
+  </>
+);
+
+/**
+ * Flush-right desktop (`480px`) / phone bottom-sheet (`86dvh`) proofing
+ * comments drawer synced with both `<mailquilt-editor>` canvas pins and the
+ * zero-seat public client proofing page.
+ */
+export const ProofingCommentsDrawer = ({
+  canManage,
+  isError,
+  isLoading,
+  loadError,
+  onOpenChange,
+  onRetry,
+  open,
+  organizationId,
+  retrying,
+  status,
+  target,
+  triggerRef,
+}: {
+  readonly canManage: boolean;
+  readonly isError?: boolean;
+  readonly isLoading?: boolean;
+  readonly loadError?: Error | null;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onRetry?: () => void;
+  readonly open: boolean;
+  readonly organizationId: OrganizationId;
+  readonly retrying?: boolean;
+  readonly status: ProofingStatus | null | undefined;
+  readonly target: ProofingTarget | null;
+  readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
+}) => {
+  const { isDesktop, resetOpenedOnDesktop } = useDesktopDrawerLayout(open);
   const popupRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<"open" | "resolved">("open");
-
-  const [selectedAnchor, setSelectedAnchor] =
-    useState<ProofingBlockAnchor | null>(null);
-
+  const [selectedAnchorId, setSelectedAnchorId] = useState<string | null>(null);
   const [newBody, setNewBody] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [pendingReplyParentId, setPendingReplyParentId] =
-    useState<ProofingCommentId | null>(null);
-
-  const [pendingResolveId, setPendingResolveId] =
-    useState<ProofingCommentId | null>(null);
-
-  const [pendingDeleteId, setPendingDeleteId] =
-    useState<ProofingCommentId | null>(null);
-
-  const createComment = useCreateProofingComment(organizationId, target);
-  const resolveComment = useResolveProofingComment(organizationId, target);
-  const deleteComment = useDeleteProofingComment(organizationId, target);
+  const {
+    effectiveStatus,
+    handleRetryStatus,
+    loadErrorDescription,
+    statusLoadFailed,
+    statusLoading,
+    statusRetrying,
+  } = useDrawerProofingStatus({
+    isError,
+    isLoading,
+    loadError,
+    onRetry,
+    open,
+    organizationId,
+    retrying,
+    status,
+    target,
+  });
 
   const anchors = useMemo(
-    () => status?.currentVersion?.blockAnchors ?? [],
-    [status?.currentVersion?.blockAnchors]
+    () => effectiveStatus?.currentVersion?.blockAnchors ?? [],
+    [effectiveStatus?.currentVersion?.blockAnchors]
   );
 
   const anchorIndexById = useMemo(
@@ -542,9 +908,35 @@ export const ProofingCommentsDrawer = ({
     [anchors]
   );
 
+  const selectedAnchor =
+    selectedAnchorId === null
+      ? null
+      : (anchorIndexById.get(selectedAnchorId) ?? null);
+
+  const {
+    creatingComment,
+    errorMessage,
+    handleDelete,
+    handleReply,
+    handleToggleResolve,
+    pendingDeleteId,
+    pendingReplyParentIds,
+    pendingResolveId,
+    submitNewComment,
+  } = useDrawerCommentMutations({
+    onCommentCreated: () => {
+      setNewBody("");
+      setSelectedAnchorId(null);
+      setFilter("open");
+    },
+    organizationId,
+    selectedAnchor,
+    target,
+  });
+
   const threads = useMemo(
-    () => groupThreads(status?.comments ?? []),
-    [status?.comments]
+    () => groupThreads(effectiveStatus?.comments ?? []),
+    [effectiveStatus?.comments]
   );
 
   const openThreads = useMemo(
@@ -569,104 +961,28 @@ export const ProofingCommentsDrawer = ({
 
   const handleSubmitNewComment = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-
-    const trimmed = newBody.trim();
-
-    if (trimmed === "" || target === null) {
-      return;
-    }
-
-    setErrorMessage(null);
-
-    createComment.mutate(
-      {
-        blockId: selectedAnchor?.id ?? null,
-        blockLabel: selectedAnchor?.label ?? null,
-        body: trimmed,
-        targetType: selectedAnchor === null ? "email" : selectedAnchor.kind,
-      },
-      {
-        onError: (error) => {
-          setErrorMessage(
-            commentMutationError(error, "Couldn’t post your comment.")
-          );
-        },
-        onSuccess: () => {
-          setNewBody("");
-          setFilter("open");
-        },
-      }
-    );
+    submitNewComment(newBody.trim());
   };
 
-  const handleReply = async (
-    parentCommentId: ProofingCommentId,
-    body: string
-  ) => {
-    setErrorMessage(null);
-    setPendingReplyParentId(parentCommentId);
-
-    try {
-      await createComment.mutateAsync({
-        body,
-        parentCommentId,
-      });
-      setPendingReplyParentId(null);
-    } catch (error) {
-      setPendingReplyParentId(null);
-
-      const normalized =
-        error instanceof Error ? error : new Error(String(error));
-
-      setErrorMessage(
-        commentMutationError(normalized, "Couldn’t post your reply.")
-      );
-      throw normalized;
-    }
-  };
-
-  const handleToggleResolve = (
-    commentId: ProofingCommentId,
-    resolved: boolean
-  ) => {
-    setErrorMessage(null);
-    setPendingResolveId(commentId);
-
-    resolveComment.mutate(
-      { commentId, resolved },
-      {
-        onError: (error) => {
-          setErrorMessage(
-            commentMutationError(error, "Couldn’t update this thread.")
-          );
-        },
-        onSettled: () => {
-          setPendingResolveId(null);
-        },
-      }
-    );
-  };
-
-  const handleDelete = (commentId: ProofingCommentId) => {
-    setErrorMessage(null);
-    setPendingDeleteId(commentId);
-
-    deleteComment.mutate(commentId, {
-      onError: (error) => {
-        setErrorMessage(
-          commentMutationError(error, "Couldn’t delete this comment.")
-        );
-      },
-      onSettled: () => {
-        setPendingDeleteId(null);
-      },
-    });
-  };
+  const versionNumber = effectiveStatus?.currentVersion?.versionNumber;
 
   const versionLabel =
-    status?.currentVersion === null || status?.currentVersion === undefined
-      ? "this draft"
-      : `v${status.currentVersion.versionNumber}`;
+    versionNumber === undefined ? "this draft" : `v${versionNumber}`;
+
+  const statusUnavailable =
+    target === null || statusLoading || statusLoadFailed;
+
+  const drawerTitle = statusUnavailable
+    ? "Comments"
+    : `Comments (${openThreads.length} open)`;
+
+  const viewportClassName = isDesktop
+    ? "fixed inset-0 z-56 flex justify-end"
+    : "fixed inset-0 z-56 flex items-end";
+
+  const popupClassName = isDesktop
+    ? `mq-sheet-popup fixed inset-y-0 right-0 flex w-[min(480px,100vw)] [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] flex-col border-l border-kumo-line bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(100%,0,0)] data-[starting-style]:[transform:translate3d(100%,0,0)] ${SHEET_MOTION}`
+    : `mq-sheet-popup flex max-h-[86dvh] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col overflow-hidden rounded-t-2xl bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`;
 
   return (
     <Drawer.Root
@@ -684,11 +1000,15 @@ export const ProofingCommentsDrawer = ({
           return;
         }
 
+        if (!nextOpen) {
+          setSelectedAnchorId(null);
+        }
+
         onOpenChange(nextOpen);
       }}
       onOpenChangeComplete={(isOpen) => {
         if (!isOpen) {
-          setOpenedOnDesktop(null);
+          resetOpenedOnDesktop();
         }
       }}
       open={open}
@@ -698,58 +1018,32 @@ export const ProofingCommentsDrawer = ({
         <Drawer.Backdrop
           className={`fixed inset-0 z-55 bg-(--mq-scrim) transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 ${SHEET_MOTION}`}
         />
-        <Drawer.Viewport
-          className={
-            isDesktop
-              ? "fixed inset-0 z-56 flex justify-end"
-              : "fixed inset-0 z-56 flex items-end"
-          }
-        >
+        <Drawer.Viewport className={viewportClassName}>
           <Drawer.Popup
-            className={
-              isDesktop
-                ? `mq-sheet-popup fixed inset-y-0 right-0 flex w-[min(480px,100vw)] [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] flex-col border-l border-kumo-line bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(100%,0,0)] data-[starting-style]:[transform:translate3d(100%,0,0)] ${SHEET_MOTION}`
-                : `mq-sheet-popup flex max-h-[86dvh] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col overflow-hidden rounded-t-2xl bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`
-            }
+            className={popupClassName}
             finalFocus={() => resolveFinalFocus(triggerRef.current)}
             initialFocus={() => (isDesktop ? true : popupRef.current)}
             ref={popupRef}
           >
-            {isDesktop ? null : (
-              <span
-                aria-hidden="true"
-                className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
-              />
-            )}
+            <DrawerHeader
+              drawerTitle={drawerTitle}
+              isDesktop={isDesktop}
+              versionLabel={versionLabel}
+            />
 
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
-              <div className="min-w-0 flex-1">
-                <Drawer.Title className="font-display text-display-xs font-semibold text-kumo-strong">
-                  {`Comments (${openThreads.length} open)`}
-                </Drawer.Title>
-                <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
-                  {`Synced with the client proofing link for ${versionLabel}.`}
-                </Drawer.Description>
+            {statusUnavailable ? null : (
+              <div className="shrink-0 border-b border-kumo-hairline bg-kumo-base px-5 py-2.5 max-sm:px-4">
+                <Tabs
+                  onValueChange={(value) => {
+                    if (value === "open" || value === "resolved") {
+                      setFilter(value);
+                    }
+                  }}
+                  tabs={filterTabs}
+                  value={filter}
+                />
               </div>
-              <Drawer.Close
-                aria-label="Close"
-                className="mq-press -mt-0.5 -mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
-              >
-                <XIcon aria-hidden="true" className="size-4" />
-              </Drawer.Close>
-            </div>
-
-            <div className="shrink-0 border-b border-kumo-hairline bg-kumo-base px-5 py-2.5 max-sm:px-4">
-              <Tabs
-                onValueChange={(value) => {
-                  if (value === "open" || value === "resolved") {
-                    setFilter(value);
-                  }
-                }}
-                tabs={filterTabs}
-                value={filter}
-              />
-            </div>
+            )}
 
             <Drawer.Content className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4 max-sm:px-4">
               {errorMessage === null ? null : (
@@ -764,24 +1058,32 @@ export const ProofingCommentsDrawer = ({
                 anchorIndexById={anchorIndexById}
                 canManage={canManage}
                 filter={filter}
+                loadError={loadErrorDescription}
+                loadFailed={statusLoadFailed}
+                loading={statusLoading}
                 onDelete={handleDelete}
                 onReply={handleReply}
+                onRetry={handleRetryStatus}
                 onToggleResolve={handleToggleResolve}
                 pendingDeleteId={pendingDeleteId}
-                pendingReplyParentId={pendingReplyParentId}
+                pendingReplyParentIds={pendingReplyParentIds}
                 pendingResolveId={pendingResolveId}
+                popupRef={popupRef}
+                retrying={statusRetrying}
                 target={target}
                 visibleThreads={visibleThreads}
               />
             </Drawer.Content>
 
-            {canManage && target !== null ? (
+            {canManage && !statusUnavailable ? (
               <DrawerComposerForm
                 anchors={anchors}
-                busy={createComment.isPending && pendingReplyParentId === null}
+                busy={creatingComment}
                 newBody={newBody}
                 onChangeBody={setNewBody}
-                onSelectAnchor={setSelectedAnchor}
+                onSelectAnchor={(anchor) =>
+                  setSelectedAnchorId(anchor?.id ?? null)
+                }
                 onSubmit={handleSubmitNewComment}
                 selectedAnchor={selectedAnchor}
               />

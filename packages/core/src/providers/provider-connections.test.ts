@@ -368,4 +368,102 @@ describe("hosted SES IAM role account guard in provider connections", () => {
         assert.strictEqual(counters.createCalls, 1);
       })
   );
+
+  it.effect(
+    "createProviderConnection preserves null tenantStatusUpdatedAt when tenantHealth returns no timestamp instead of fabricating wall-clock now",
+    () =>
+      Effect.gen(function* preservesNullTenantStatusUpdatedAt() {
+        const now = yield* DateTime.now;
+        const awsTimestamp = DateTime.makeUnsafe("2026-12-20T08:00:00.000Z");
+
+        const counters = {
+          consumeCalls: 0,
+          createCalls: 0,
+          sesInspectCalls: 0,
+        };
+
+        let returnedUpdatedAt: DateTime.Utc | null = null;
+
+        const basePorts = makeCorePorts(now, counters);
+
+        const ports = Layer.merge(
+          basePorts,
+          Layer.succeed(SesProvider, {
+            createDomainIdentity: () => Effect.die("unused"),
+            inspect: () =>
+              Effect.succeed({
+                canListIdentities: true,
+                enforcementStatus: "HEALTHY" as const,
+                identities: [],
+                max24HourSend: 50_000,
+                maxSendRate: 14,
+                productionAccessEnabled: true,
+                provider: "ses" as const,
+                sendingEnabled: true,
+                sentLast24Hours: 0,
+              }),
+            maxSendRate: () => Effect.die("unused"),
+            send: () => Effect.die("unused"),
+            tenantHealth: () =>
+              Effect.succeed(
+                Option.some({
+                  cause: null,
+                  origin: null,
+                  status: "DISABLED" as const,
+                  tenantName: "client-acme",
+                  updatedAt: returnedUpdatedAt,
+                })
+              ),
+          })
+        );
+
+        const fallbackCreated = yield* createProviderConnection({
+          emailsPerMinute: Option.none(),
+          from: { email: "news@acme.example", name: "Acme" },
+          name: "SES Fallback Tenant",
+          provider: "ses",
+          ses: {
+            authMode: "iam-role",
+            configurationSetName: null,
+            region: "eu-west-1",
+            roleArn: CUSTOMER_ROLE_ARN,
+            tenantName: "client-acme",
+          },
+          setupSessionId: SETUP_SESSION_ID,
+        }).pipe(Effect.provide(ports));
+
+        assert.strictEqual(fallbackCreated.provider, "ses");
+
+        if (fallbackCreated.provider === "ses") {
+          assert.strictEqual(fallbackCreated.ses.tenantStatus, "DISABLED");
+          assert.isNull(fallbackCreated.ses.tenantStatusUpdatedAt);
+        }
+
+        returnedUpdatedAt = awsTimestamp;
+
+        const timestampedCreated = yield* createProviderConnection({
+          emailsPerMinute: Option.none(),
+          from: { email: "news@acme.example", name: "Acme" },
+          name: "SES Timestamped Tenant",
+          provider: "ses",
+          ses: {
+            authMode: "iam-role",
+            configurationSetName: null,
+            region: "eu-west-1",
+            roleArn: CUSTOMER_ROLE_ARN,
+            tenantName: "client-acme",
+          },
+          setupSessionId: SETUP_SESSION_ID,
+        }).pipe(Effect.provide(ports));
+
+        assert.strictEqual(timestampedCreated.provider, "ses");
+
+        if (timestampedCreated.provider === "ses") {
+          assert.deepStrictEqual(
+            timestampedCreated.ses.tenantStatusUpdatedAt,
+            awsTimestamp
+          );
+        }
+      })
+  );
 });

@@ -163,6 +163,7 @@ const BranchFieldValueConditionControl = ({
   onErrorChange,
   readOnly,
   step,
+  syncRevision,
 }: {
   readonly condition: Extract<
     Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
@@ -176,16 +177,59 @@ const BranchFieldValueConditionControl = ({
   readonly onErrorChange: (message: string | undefined) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly syncRevision: number;
 }) => {
   const fieldValId = useId();
   const fieldValLabelId = useId();
   const fieldValErrorId = useId();
+
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+
+  const [syncedCondition, setSyncedCondition] = useState(() => ({
+    fieldKey: condition.fieldKey,
+    operator: condition.operator,
+    value: condition.value,
+  }));
 
   const [fieldValText, setFieldValText] = useState(
     condition.value === null ? "" : String(condition.value)
   );
 
   const [fieldValError, setFieldValError] = useState<string | undefined>();
+
+  if (
+    syncedRevision !== syncRevision ||
+    syncedCondition.fieldKey !== condition.fieldKey ||
+    syncedCondition.operator !== condition.operator ||
+    !Object.is(syncedCondition.value, condition.value)
+  ) {
+    setSyncedRevision(syncRevision);
+    setSyncedCondition({
+      fieldKey: condition.fieldKey,
+      operator: condition.operator,
+      value: condition.value,
+    });
+    setFieldValText(condition.value === null ? "" : String(condition.value));
+    setFieldValError(undefined);
+  }
+
+  useEffect(() => {
+    onErrorChange(fieldValError);
+  }, [fieldValError, onErrorChange]);
+
+  const commitCondition = (
+    nextCondition: Extract<
+      Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
+      { readonly kind: "field_value" }
+    >
+  ) => {
+    setSyncedCondition({
+      fieldKey: nextCondition.fieldKey,
+      operator: nextCondition.operator,
+      value: nextCondition.value,
+    });
+    onChange({ ...step, condition: nextCondition });
+  };
 
   const selectedField = lookup.fields.find(
     (item) => item.key === condition.fieldKey
@@ -214,11 +258,7 @@ const BranchFieldValueConditionControl = ({
           onValueChange={(value) => {
             if (value === "true" || value === "false") {
               setFieldValError(undefined);
-              onErrorChange(undefined);
-              onChange({
-                ...step,
-                condition: { ...condition, value: value === "true" },
-              });
+              commitCondition({ ...condition, value: value === "true" });
             }
           }}
           value={condition.value === true ? "true" : "false"}
@@ -254,17 +294,12 @@ const BranchFieldValueConditionControl = ({
 
             if (!parsed.ok) {
               setFieldValError(parsed.error);
-              onErrorChange(parsed.error);
 
               return;
             }
 
             setFieldValError(undefined);
-            onErrorChange(undefined);
-            onChange({
-              ...step,
-              condition: { ...condition, value: parsed.value },
-            });
+            commitCondition({ ...condition, value: parsed.value });
           }}
           placeholder={
             selectedField?.type === "date" ? "YYYY-MM-DD" : "Enter value"
@@ -297,20 +332,16 @@ const BranchFieldValueConditionControl = ({
 
           if (found !== undefined) {
             setFieldValError(undefined);
-            onErrorChange(undefined);
 
             const nextVal = operatorNeedsValue(condition.operator)
               ? starterFieldValue(found)
               : null;
 
             setFieldValText(nextVal === null ? "" : String(nextVal));
-            onChange({
-              ...step,
-              condition: {
-                ...condition,
-                fieldKey: found.key,
-                value: nextVal,
-              },
+            commitCondition({
+              ...condition,
+              fieldKey: found.key,
+              value: nextVal,
             });
           }
         }}
@@ -331,20 +362,16 @@ const BranchFieldValueConditionControl = ({
         onValueChange={(value) => {
           if (Predicate.isString(value) && isBranchOperator(value)) {
             setFieldValError(undefined);
-            onErrorChange(undefined);
 
             const nextVal = operatorNeedsValue(value)
               ? (condition.value ?? starterFieldValue(selectedField))
               : null;
 
             setFieldValText(nextVal === null ? "" : String(nextVal));
-            onChange({
-              ...step,
-              condition: {
-                ...condition,
-                operator: value,
-                value: nextVal,
-              },
+            commitCondition({
+              ...condition,
+              operator: value,
+              value: nextVal,
             });
           }
         }}
@@ -362,6 +389,94 @@ const BranchFieldValueConditionControl = ({
   );
 };
 
+type BranchEventPropertyCondition = Extract<
+  Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
+  { readonly kind: "event_property" }
+>;
+
+const useBranchEventPropertyState = ({
+  condition,
+  onChange,
+  onErrorChange,
+  step,
+  syncRevision,
+}: {
+  readonly condition: BranchEventPropertyCondition;
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onErrorChange: (message: string | undefined) => void;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly syncRevision: number;
+}) => {
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
+
+  const [syncedCondition, setSyncedCondition] = useState(() => ({
+    operator: condition.operator,
+    propertyKey: condition.propertyKey,
+    value: condition.value,
+  }));
+
+  const [propKeyText, setPropKeyText] = useState(String(condition.propertyKey));
+  const [propKeyError, setPropKeyError] = useState<string | undefined>();
+  const [propValError, setPropValError] = useState<string | undefined>();
+
+  const [propValText, setPropValText] = useState(
+    condition.value === null ? "" : String(condition.value)
+  );
+
+  const forceSync = syncedRevision !== syncRevision;
+  const keyChanged = syncedCondition.propertyKey !== condition.propertyKey;
+
+  const valueChanged =
+    syncedCondition.operator !== condition.operator ||
+    !Object.is(syncedCondition.value, condition.value);
+
+  if (forceSync || keyChanged || valueChanged) {
+    if (forceSync || keyChanged) {
+      setPropKeyText(String(condition.propertyKey));
+      setPropKeyError(undefined);
+    }
+
+    if (forceSync || valueChanged) {
+      setPropValText(condition.value === null ? "" : String(condition.value));
+      setPropValError(undefined);
+    }
+
+    setSyncedRevision(syncRevision);
+    setSyncedCondition({
+      operator: condition.operator,
+      propertyKey: condition.propertyKey,
+      value: condition.value,
+    });
+  }
+
+  useEffect(() => {
+    onErrorChange(propKeyError ?? propValError);
+  }, [onErrorChange, propKeyError, propValError]);
+
+  const commitCondition = (nextCondition: BranchEventPropertyCondition) => {
+    setSyncedCondition({
+      operator: nextCondition.operator,
+      propertyKey: nextCondition.propertyKey,
+      value: nextCondition.value,
+    });
+    onChange({ ...step, condition: nextCondition });
+  };
+
+  return {
+    commitCondition,
+    propKeyError,
+    propKeyText,
+    propValError,
+    propValText,
+    setPropKeyError,
+    setPropKeyText,
+    setPropValError,
+    setPropValText,
+  };
+};
+
 const BranchEventPropertyConditionControl = ({
   condition,
   eventNames,
@@ -369,12 +484,10 @@ const BranchEventPropertyConditionControl = ({
   onErrorChange,
   readOnly,
   step,
+  syncRevision,
   triggerEventName,
 }: {
-  readonly condition: Extract<
-    Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
-    { readonly kind: "event_property" }
-  >;
+  readonly condition: BranchEventPropertyCondition;
   readonly eventNames: readonly EventNameSummary[];
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
@@ -382,6 +495,7 @@ const BranchEventPropertyConditionControl = ({
   readonly onErrorChange: (message: string | undefined) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly syncRevision: number;
   readonly triggerEventName: typeof EventName.Type | undefined;
 }) => {
   const propKeyId = useId();
@@ -391,13 +505,23 @@ const BranchEventPropertyConditionControl = ({
   const propValLabelId = useId();
   const propValErrorId = useId();
 
-  const [propKeyText, setPropKeyText] = useState(String(condition.propertyKey));
-  const [propKeyError, setPropKeyError] = useState<string | undefined>();
-  const [propValError, setPropValError] = useState<string | undefined>();
-
-  const [propValText, setPropValText] = useState(
-    condition.value === null ? "" : String(condition.value)
-  );
+  const {
+    commitCondition,
+    propKeyError,
+    propKeyText,
+    propValError,
+    propValText,
+    setPropKeyError,
+    setPropKeyText,
+    setPropValError,
+    setPropValText,
+  } = useBranchEventPropertyState({
+    condition,
+    onChange,
+    onErrorChange,
+    step,
+    syncRevision,
+  });
 
   const propertySuggestions = useMemo(
     () => validPropertyKeysForEvent(eventNames, triggerEventName),
@@ -430,16 +554,11 @@ const BranchEventPropertyConditionControl = ({
 
             if (Option.isSome(parsed)) {
               setPropKeyError(undefined);
-              onErrorChange(propValError);
-              onChange({
-                ...step,
-                condition: { ...condition, propertyKey: parsed.value },
-              });
+              commitCondition({ ...condition, propertyKey: parsed.value });
             } else {
               const message = eventPropertyKeyErrorMessage(raw);
 
               setPropKeyError(message);
-              onErrorChange(message);
             }
           }}
           placeholder="plan"
@@ -456,11 +575,7 @@ const BranchEventPropertyConditionControl = ({
             if (Option.isSome(parsed)) {
               setPropKeyText(key);
               setPropKeyError(undefined);
-              onErrorChange(propValError);
-              onChange({
-                ...step,
-                condition: { ...condition, propertyKey: parsed.value },
-              });
+              commitCondition({ ...condition, propertyKey: parsed.value });
             }
           }}
           suggestions={propertySuggestions}
@@ -484,20 +599,16 @@ const BranchEventPropertyConditionControl = ({
         onValueChange={(value) => {
           if (Predicate.isString(value) && isBranchOperator(value)) {
             setPropValError(undefined);
-            onErrorChange(propKeyError);
 
             const nextVal = operatorNeedsValue(value)
               ? (condition.value ?? "")
               : null;
 
             setPropValText(nextVal === null ? "" : String(nextVal));
-            onChange({
-              ...step,
-              condition: {
-                ...condition,
-                operator: value,
-                value: nextVal,
-              },
+            commitCondition({
+              ...condition,
+              operator: value,
+              value: nextVal,
             });
           }
         }}
@@ -537,19 +648,14 @@ const BranchEventPropertyConditionControl = ({
                 const message = "Value cannot contain NUL characters.";
 
                 setPropValError(message);
-                onErrorChange(message);
 
                 return;
               }
 
               setPropValError(undefined);
-              onErrorChange(propKeyError);
-              onChange({
-                ...step,
-                condition: {
-                  ...condition,
-                  value: parsedValue,
-                },
+              commitCondition({
+                ...condition,
+                value: parsedValue,
               });
             }}
             value={propValText}
@@ -632,6 +738,7 @@ const BranchConditionFields = ({
   onValidationErrorChange,
   readOnly,
   step,
+  syncRevision,
   triggerEventName,
 }: {
   readonly earlierSends: readonly AutomationSendStep[];
@@ -647,6 +754,7 @@ const BranchConditionFields = ({
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly syncRevision: number;
   readonly triggerEventName: typeof EventName.Type | undefined;
 }) => {
   const urlId = useId();
@@ -654,19 +762,26 @@ const BranchConditionFields = ({
   const urlErrorId = useId();
   const { condition } = step;
 
-  const [clickedUrlText, setClickedUrlText] = useState(
-    condition.kind === "clicked_step" ? (condition.url ?? "") : ""
-  );
+  const currentClickedUrl =
+    condition.kind === "clicked_step" ? condition.url : null;
+
+  const [clickedUrlText, setClickedUrlText] = useState(currentClickedUrl ?? "");
 
   const [activeError, setActiveError] = useState<string | undefined>();
+  const [syncedRevision, setSyncedRevision] = useState(syncRevision);
   const [prevConditionKind, setPrevConditionKind] = useState(condition.kind);
+  const [syncedClickedUrl, setSyncedClickedUrl] = useState(currentClickedUrl);
 
-  if (prevConditionKind !== condition.kind) {
+  if (
+    syncedRevision !== syncRevision ||
+    prevConditionKind !== condition.kind ||
+    syncedClickedUrl !== currentClickedUrl
+  ) {
+    setSyncedRevision(syncRevision);
     setPrevConditionKind(condition.kind);
+    setSyncedClickedUrl(currentClickedUrl);
     setActiveError(undefined);
-    setClickedUrlText(
-      condition.kind === "clicked_step" ? (condition.url ?? "") : ""
-    );
+    setClickedUrlText(currentClickedUrl ?? "");
   }
 
   useEffect(() => {
@@ -770,12 +885,14 @@ const BranchConditionFields = ({
 
                 if (trimmed === "") {
                   setActiveError(undefined);
+                  setSyncedClickedUrl(null);
                   onChange({
                     ...step,
                     condition: { ...condition, url: null },
                   });
                 } else if (isValidHttpUrl(trimmed)) {
                   setActiveError(undefined);
+                  setSyncedClickedUrl(trimmed);
                   onChange({
                     ...step,
                     condition: { ...condition, url: trimmed },
@@ -858,6 +975,7 @@ const BranchConditionFields = ({
         onErrorChange={setActiveError}
         readOnly={readOnly}
         step={step}
+        syncRevision={syncRevision}
       />
     );
   }
@@ -870,6 +988,7 @@ const BranchConditionFields = ({
       onErrorChange={setActiveError}
       readOnly={readOnly}
       step={step}
+      syncRevision={syncRevision}
       triggerEventName={triggerEventName}
     />
   );
@@ -884,6 +1003,7 @@ export const BranchStepInspectorBody = ({
   onValidationErrorChange,
   readOnly,
   step,
+  syncRevision = 0,
 }: {
   readonly definition: AutomationDefinition;
   readonly eventNames: readonly EventNameSummary[];
@@ -898,6 +1018,7 @@ export const BranchStepInspectorBody = ({
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly syncRevision?: number;
 }) => {
   const earlierSends = useMemo(
     () => earlierSendStepsFor(definition, step.id),
@@ -1011,6 +1132,7 @@ export const BranchStepInspectorBody = ({
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={step}
+        syncRevision={syncRevision}
         triggerEventName={
           definition.trigger.kind === "event_recorded"
             ? definition.trigger.eventName

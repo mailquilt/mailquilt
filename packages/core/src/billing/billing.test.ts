@@ -13,6 +13,7 @@ import { TestClock } from "effect/testing";
 import { CurrentUser } from "../account/current-user.ts";
 import { DeploymentMode, PublicUrl } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
+import { SignupPageCache } from "../lists/signup-page-cache.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { BillingProvider } from "./billing-provider.ts";
 import type { UpdateSubscriptionRequest } from "./billing-provider.ts";
@@ -22,9 +23,11 @@ import {
   BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES,
   BillingAccounts,
   createBillingCheckout,
+  extendOrganizationTrial,
   getBillingAccountOrganizationsHealth,
   receiveBillingWebhook,
   recordHostedAcceptedSends,
+  requestHighVolumeVerification,
   setOrganizationSendQuota,
   updateBillingPlan,
 } from "./billing.ts";
@@ -506,6 +509,115 @@ describe("billing use-case rollback and guards", () => {
               "Harborlight Roasters reached its monthly soft send alert threshold",
             to: "agency-owner@example.com",
           },
+        ]);
+      })
+  );
+
+  it.effect(
+    "clears SignupPageCache after updateBillingPlan persists a subscription update (S18-5)",
+    () =>
+      Effect.gen(function* testUpdateBillingPlanClearsSignupCache() {
+        let clearCalls = 0;
+        const base = makeAccountRecord(true);
+
+        const deps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentUser, {
+            email: "agency-owner@example.com",
+            id: OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_owner",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(SignupPageCache, {
+            clear: () => {
+              clearCalls += 1;
+            },
+            getOrLoad: (_slug, load) => load(),
+            invalidateOrganization: () => {},
+            invalidateSlug: () => {},
+          }),
+          Layer.mock(BillingProvider, {
+            configured: true,
+            provider: "creem",
+            updateSubscription: () => Effect.void,
+          }),
+          Layer.mock(BillingAccounts, {
+            forCurrentOrganization: () => Effect.succeed(Option.some(base)),
+            updateSubscriptionPlan: () => Effect.succeed(base.account),
+          })
+        );
+
+        yield* updateBillingPlan({
+          billingInterval: "monthly",
+          extraBurstBlocks: 0,
+          extraOrganizations: 1,
+          extraVolumeBlocks: 0,
+          plan: "agency",
+        }).pipe(Effect.provide(deps));
+
+        assert.strictEqual(clearCalls, 1);
+      })
+  );
+
+  it.effect(
+    "passes verified billingAccountId and ownerUserId into requestHighVolumeVerification and extendTrial (F2-5)",
+    () =>
+      Effect.gen(function* testVerifiedAccountPassedToMutations() {
+        const base = makeAccountRecord(true);
+
+        const hvInputs: { billingAccountId: string; ownerUserId: string }[] =
+          [];
+
+        const extendInputs: {
+          billingAccountId: string;
+          ownerUserId: string;
+        }[] = [];
+
+        const deps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentUser, {
+            email: "agency-owner@example.com",
+            id: OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_owner",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingProvider, {
+            configured: true,
+            provider: "creem",
+          }),
+          Layer.mock(BillingAccounts, {
+            extendTrial: (input) => {
+              extendInputs.push({
+                billingAccountId: input.billingAccountId,
+                ownerUserId: input.ownerUserId,
+              });
+
+              return Effect.succeed(Option.some(base.account));
+            },
+            forCurrentOrganization: () => Effect.succeed(Option.some(base)),
+            requestHighVolumeVerification: (input) => {
+              hvInputs.push({
+                billingAccountId: input.billingAccountId,
+                ownerUserId: input.ownerUserId,
+              });
+
+              return Effect.succeed(true);
+            },
+          })
+        );
+
+        yield* requestHighVolumeVerification.pipe(Effect.provide(deps));
+        yield* extendOrganizationTrial.pipe(Effect.provide(deps));
+
+        assert.deepStrictEqual(hvInputs, [
+          { billingAccountId: BILLING_ACCOUNT_ID, ownerUserId: OWNER_ID },
+        ]);
+        assert.deepStrictEqual(extendInputs, [
+          { billingAccountId: BILLING_ACCOUNT_ID, ownerUserId: OWNER_ID },
         ]);
       })
   );

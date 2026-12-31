@@ -23,6 +23,10 @@ const CONNECTION_ID = ProviderConnectionIdSchema.make(
   "pcn_01h455vb4pex5vsknk084sn02q"
 );
 
+const SIBLING_CONNECTION_ID = ProviderConnectionIdSchema.make(
+  "pcn_01h455vb4pex5vsknk084sn02r"
+);
+
 const SETUP_SESSION_ID = ProviderSetupSessionIdSchema.make(
   "pss_01h455vb4pex5vsknk084sn02q"
 );
@@ -157,6 +161,78 @@ describe(receiveSesNotification, () => {
         assert.strictEqual(
           job?.sesTenantStatus?.cause,
           "Bounce rate exceeded limit"
+        );
+        assert.strictEqual(
+          job?.sesTenantStatus?.message.id,
+          `ses-tenant-status:${CONNECTION_ID}:sns-eb-1`
+        );
+      })
+  );
+
+  it.effect(
+    "scopes EventBridge tenant status replay IDs per providerConnectionId so sibling SES connections on a shared SNS topic never collide",
+    () =>
+      Effect.gen(function* scopeTenantStatusReplayIdsPerConnection() {
+        const now = DateTime.makeUnsafe("2026-12-30T10:00:00.000Z");
+        const enqueued: (typeof ProcessProviderFeedback.Type)[] = [];
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(PublicUrl, { origin: "https://app.acme.example" }),
+          Layer.mock(Queue, {
+            enqueue: (messages) =>
+              Effect.sync(() => {
+                for (const msg of messages) {
+                  if (msg._tag === "ProcessProviderFeedback") {
+                    enqueued.push(msg);
+                  }
+                }
+              }),
+          }),
+          Layer.mock(DeliveryFeedback, {}),
+          Layer.mock(SesNotifications, {
+            read: () =>
+              Effect.succeed({
+                feedback: Option.none(),
+                id: "sns-eb-shared-1",
+                tenantStatusEvent: Option.some({
+                  cause: "Bounce spike",
+                  origin: "AWS_SES" as const,
+                  region: "us-east-1",
+                  status: "DISABLED" as const,
+                  tenantName: "tenant-b",
+                  updatedAt: now,
+                }),
+                timestamp: now,
+                type: "Notification" as const,
+              }),
+          }),
+          Layer.mock(ProviderConnections, {
+            existsSesConnection: () => Effect.succeed(true),
+          }),
+          Layer.mock(ProviderSetupSessions, {})
+        );
+
+        yield* receiveSesNotification(
+          { organizationId: ORG_ID, providerConnectionId: CONNECTION_ID },
+          JSON.stringify({ Type: "Notification" })
+        ).pipe(Effect.provide(layer));
+
+        yield* receiveSesNotification(
+          {
+            organizationId: ORG_ID,
+            providerConnectionId: SIBLING_CONNECTION_ID,
+          },
+          JSON.stringify({ Type: "Notification" })
+        ).pipe(Effect.provide(layer));
+
+        assert.lengthOf(enqueued, 2);
+        assert.strictEqual(
+          enqueued[0]?.sesTenantStatus?.message.id,
+          `ses-tenant-status:${CONNECTION_ID}:sns-eb-shared-1`
+        );
+        assert.strictEqual(
+          enqueued[1]?.sesTenantStatus?.message.id,
+          `ses-tenant-status:${SIBLING_CONNECTION_ID}:sns-eb-shared-1`
         );
       })
   );

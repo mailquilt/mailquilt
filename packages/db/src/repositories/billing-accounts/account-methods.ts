@@ -221,6 +221,14 @@ const matchesExpectedPlanState = (
   existing.providerSubscriptionId === expected.providerSubscriptionId &&
   existing.status === expected.status;
 
+const exceedsSendLimit = (
+  currentCount: number,
+  limit: number,
+  intendedCount: number
+) =>
+  currentCount >= limit ||
+  (intendedCount > 0 && currentCount + intendedCount > limit);
+
 const evaluateSendVolumeLimits = (
   snapshot: {
     readonly accountRow: { readonly ownerUserId: string | null } | null;
@@ -233,7 +241,8 @@ const evaluateSendVolumeLimits = (
     readonly plan: BillingAccount["plan"] | null;
   },
   mode: SendVolumeGateMode,
-  actingUserId: UserId | null
+  actingUserId: UserId | null,
+  intendedCount = 0
 ) => {
   if (snapshot.billingAccountId === null || snapshot.plan === null) {
     return null;
@@ -241,7 +250,11 @@ const evaluateSendVolumeLimits = (
 
   if (
     snapshot.monthlyHardSendQuota !== null &&
-    snapshot.orgSentCount >= snapshot.monthlyHardSendQuota
+    exceedsSendLimit(
+      snapshot.orgSentCount,
+      snapshot.monthlyHardSendQuota,
+      intendedCount
+    )
   ) {
     return new PlanVolumeLimitReached({
       allowance: snapshot.monthlyHardSendQuota,
@@ -258,7 +271,7 @@ const evaluateSendVolumeLimits = (
         ? snapshot.perOrgAllowance
         : softBufferLimitFor(snapshot.perOrgAllowance);
 
-    if (snapshot.orgSentCount >= perOrgLimit) {
+    if (exceedsSendLimit(snapshot.orgSentCount, perOrgLimit, intendedCount)) {
       return new PlanVolumeLimitReached({
         allowance: snapshot.perOrgAllowance,
         limit: perOrgLimit,
@@ -274,7 +287,9 @@ const evaluateSendVolumeLimits = (
       ? snapshot.combinedAllowance
       : softBufferLimitFor(snapshot.combinedAllowance);
 
-  if (snapshot.combinedSentCount >= combinedLimit) {
+  if (
+    exceedsSendLimit(snapshot.combinedSentCount, combinedLimit, intendedCount)
+  ) {
     const ownerUserId = snapshot.accountRow?.ownerUserId ?? null;
 
     const isBillingAccountOwner =
@@ -854,11 +869,17 @@ export const makeBillingAccountMethods = (deps: {
       checkSendVolume: (
         mode: SendVolumeGateMode,
         now: DateTime.Utc,
-        actingUserId: UserId | null = null
+        actingUserId: UserId | null = null,
+        intendedCount = 0
       ) =>
         Effect.gen(function* checkCurrentOrgSendVolume() {
           const organizationId = yield* currentOrganizationId;
           const nowDate = DateTime.toDateUtc(now);
+
+          const requestedCount =
+            Number.isFinite(intendedCount) && intendedCount > 0
+              ? Math.trunc(intendedCount)
+              : 0;
 
           if (guardCacheTtlMs > 0) {
             const nowMs = yield* Clock.currentTimeMillis;
@@ -867,11 +888,12 @@ export const makeBillingAccountMethods = (deps: {
             if (
               cached !== undefined &&
               cached.hasUsageSnapshot &&
+              cached.monthlyHardSendQuota === null &&
               usageFlusher.isCachedEntryUnder75(
                 cached,
                 organizationId,
                 nowDate,
-                0
+                requestedCount
               )
             ) {
               return;
@@ -890,7 +912,8 @@ export const makeBillingAccountMethods = (deps: {
           const exceeded = evaluateSendVolumeLimits(
             snapshot,
             mode,
-            actingUserId
+            actingUserId,
+            requestedCount
           );
 
           if (exceeded !== null) {
@@ -920,29 +943,23 @@ export const makeBillingAccountMethods = (deps: {
           );
         }),
 
-      extendTrial: (now: DateTime.Utc) =>
+      extendTrial: (input) =>
         Effect.gen(function* extendCurrentOrgTrial() {
           const organizationId = yield* currentOrganizationId;
 
           return yield* db
             .transaction(() =>
               Effect.gen(function* extendTrialTx() {
-                const [orgRow] = yield* db
-                  .select({
-                    billingAccountId: organizations.billingAccountId,
-                  })
-                  .from(organizations)
-                  .where(eq(organizations.id, organizationId))
-                  .pipe(Effect.orDie);
-
-                if (orgRow === undefined || orgRow.billingAccountId === null) {
-                  return Option.none<BillingAccount>();
-                }
-
+                // WARNING: lock billing_accounts before organizations to match OrganizationTransfersLive.accept and avoid AB-BA deadlocks (40P01).
                 const [existing] = yield* db
                   .select()
                   .from(billingAccounts)
-                  .where(eq(billingAccounts.id, orgRow.billingAccountId))
+                  .where(
+                    and(
+                      eq(billingAccounts.id, input.billingAccountId),
+                      eq(billingAccounts.ownerUserId, input.ownerUserId)
+                    )
+                  )
                   .for("update")
                   .pipe(Effect.orDie);
 
@@ -950,7 +967,23 @@ export const makeBillingAccountMethods = (deps: {
                   return Option.none<BillingAccount>();
                 }
 
-                const nowDate = DateTime.toDateUtc(now);
+                const [orgRow] = yield* db
+                  .select({ id: organizations.id })
+                  .from(organizations)
+                  .where(
+                    and(
+                      eq(organizations.id, organizationId),
+                      eq(organizations.billingAccountId, existing.id)
+                    )
+                  )
+                  .for("key share")
+                  .pipe(Effect.orDie);
+
+                if (orgRow === undefined) {
+                  return Option.none<BillingAccount>();
+                }
+
+                const nowDate = DateTime.toDateUtc(input.now);
 
                 if (existing.trialExtendedAt !== null) {
                   return yield* new TrialExtensionNotEligible({
@@ -1072,21 +1105,10 @@ export const makeBillingAccountMethods = (deps: {
             );
         }),
 
-      requestHighVolumeVerification: (now: DateTime.Utc) =>
+      requestHighVolumeVerification: (input) =>
         Effect.gen(function* recordHighVolumeRequest() {
           const organizationId = yield* currentOrganizationId;
-
-          const [orgRow] = yield* db
-            .select({ billingAccountId: organizations.billingAccountId })
-            .from(organizations)
-            .where(eq(organizations.id, organizationId))
-            .pipe(Effect.orDie);
-
-          if (orgRow === undefined || orgRow.billingAccountId === null) {
-            return false;
-          }
-
-          const nowDate = DateTime.toDateUtc(now);
+          const nowDate = DateTime.toDateUtc(input.now);
 
           const updated = yield* db
             .execute<{ readonly id: string }>(sql`
@@ -1097,7 +1119,14 @@ export const makeBillingAccountMethods = (deps: {
                 ${nowDate}
               ),
               updated_at = ${nowDate}
-            where id = ${orgRow.billingAccountId}
+            where id = ${input.billingAccountId}
+              and owner_user_id = ${input.ownerUserId}
+              and exists (
+                select 1
+                from organizations
+                where id = ${organizationId}
+                  and billing_account_id = billing_accounts.id
+              )
             returning id
           `)
             .pipe(

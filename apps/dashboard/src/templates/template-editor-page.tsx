@@ -25,8 +25,6 @@ import {
   CampaignSubject,
   DEFAULT_RECIPIENT_LOCALE,
   isRtlLocale,
-  MAX_LOCALE_VARIANTS,
-  RECIPIENT_LOCALE_INFO,
   countLockedRegions,
   estimateDeliveredEmailSize,
   GMAIL_CLIP_LIMIT_BYTES,
@@ -104,6 +102,7 @@ import {
   CopyIcon,
   CopySimpleIcon,
   DotsThreeIcon,
+  GlobeHemisphereWestIcon,
   LinkIcon,
   LockSimpleIcon,
   MegaphoneIcon,
@@ -111,6 +110,7 @@ import {
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { isReachableFocusTarget } from "../layout/dialog-helpers.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import {
   BANNER_SINGLE_ACTION_CLASS,
@@ -125,7 +125,11 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { MAX_BELOW_LG_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import {
+  MAX_BELOW_LG_QUERY,
+  MAX_BELOW_SM_QUERY,
+  useMediaQuery,
+} from "../layout/virtual-list.tsx";
 import { CloneToOrganizationDialog } from "../organizations/clone-to-organization-dialog.tsx";
 import type { CloneTargetItem } from "../organizations/clone-to-organization-dialog.tsx";
 import { InvalidatedApprovalBanner } from "../proofing/invalidated-approval-banner.tsx";
@@ -148,9 +152,22 @@ import {
   literalFallbackWarning,
   MergeTagInsertPopover,
 } from "./merge-tag-insert.tsx";
-import type { MergeTagOption } from "./merge-tag-insert.tsx";
+import type {
+  MergeTagOption,
+  SelectionRangeTarget,
+} from "./merge-tag-insert.tsx";
 import { compileMjml } from "./mjml.ts";
 import { estimatePlainText } from "./plain-text.ts";
+import {
+  addTemplateLocaleVariantDraft,
+  applyTemplateLocaleSourceTransform,
+  removeTemplateLocaleVariantDraft,
+  resolveTemplateActiveLocaleView,
+  setTemplateDefaultLocaleDraft,
+  TemplateLanguagesSheet,
+  TemplateLocaleActionBar,
+} from "./template-languages.tsx";
+import type { DraftTemplateLocaleVariant } from "./template-languages.tsx";
 import { TemplateStatusLabel } from "./template-status.tsx";
 import {
   TemplateVariablesPanel,
@@ -519,16 +536,33 @@ const saveErrorMessage = (failure: Error | null) => {
   });
 };
 
+interface MjmlCompiledLocaleEntry {
+  readonly html: string;
+  readonly mjml: string;
+  readonly warnings: readonly string[];
+}
+
 type BuildPayloadResult =
   | {
+      readonly mjmlCompiledByLocale?: ReadonlyMap<
+        RecipientLocale,
+        MjmlCompiledLocaleEntry
+      >;
       readonly ok: true;
       readonly payload: typeof TemplateDraft.Type;
       readonly warnings?: readonly string[];
     }
   | {
-      readonly ok: false;
       readonly error: string;
-      readonly kind: "mjml" | "validation" | "variables";
+      readonly kind: "mjml";
+      readonly locale: RecipientLocale;
+      readonly ok: false;
+      readonly source: string;
+    }
+  | {
+      readonly error: string;
+      readonly kind: "validation" | "variables";
+      readonly ok: false;
     };
 
 const encodeOneTemplateLocaleVariant = async ({
@@ -610,11 +644,18 @@ const encodeOneTemplateLocaleVariant = async ({
       return {
         error: `${variant.locale.toUpperCase()}: ${compiledVariant.error}`,
         kind: "mjml" as const,
+        locale: variant.locale,
         ok: false as const,
+        source: mjmlInput,
       };
     }
 
     return {
+      mjmlCompiled: {
+        html: compiledVariant.html,
+        mjml: mjmlInput,
+        warnings: compiledVariant.warnings,
+      } satisfies MjmlCompiledLocaleEntry,
       ok: true as const,
       value: {
         html: compiledVariant.html,
@@ -654,6 +695,36 @@ const encodeOneTemplateLocaleVariant = async ({
       subject: variantSubject,
     } satisfies typeof TemplateLocaleVariantInput.Encoded,
   };
+};
+
+const collectEncodedLocaleVariants = (
+  encodedVariantResults: readonly Awaited<
+    ReturnType<typeof encodeOneTemplateLocaleVariant>
+  >[],
+  mjmlCompiledByLocale: Map<RecipientLocale, MjmlCompiledLocaleEntry>
+) => {
+  const encodedLocaleVariants: (typeof TemplateLocaleVariantInput.Encoded)[] =
+    [];
+
+  for (const variantResult of encodedVariantResults) {
+    if (!variantResult.ok) {
+      return variantResult;
+    }
+
+    if (
+      "mjmlCompiled" in variantResult &&
+      variantResult.mjmlCompiled !== undefined
+    ) {
+      mjmlCompiledByLocale.set(
+        variantResult.value.locale,
+        variantResult.mjmlCompiled
+      );
+    }
+
+    encodedLocaleVariants.push(variantResult.value);
+  }
+
+  return { ok: true as const, variants: encodedLocaleVariants };
 };
 
 const exportBaseVisualTemplateBody = async ({
@@ -782,6 +853,11 @@ const buildTemplatePayload = async ({
   let candidate: typeof TemplateDraft.Encoded;
   let warnings: readonly string[] | undefined;
 
+  const mjmlCompiledByLocale = new Map<
+    RecipientLocale,
+    MjmlCompiledLocaleEntry
+  >();
+
   if (format === "visual") {
     if (editorElement === null) {
       return {
@@ -832,11 +908,18 @@ const buildTemplatePayload = async ({
       return {
         error: compiled.error,
         kind: "mjml",
+        locale: defaultLocale,
         ok: false,
+        source: mjmlSource,
       } satisfies BuildPayloadResult;
     }
 
     ({ warnings } = compiled);
+    mjmlCompiledByLocale.set(defaultLocale, {
+      html: compiled.html,
+      mjml: mjmlSource,
+      warnings: compiled.warnings,
+    });
     candidate = {
       format: "mjml",
       html: compiled.html,
@@ -901,21 +984,19 @@ const buildTemplatePayload = async ({
     )
   );
 
-  const encodedLocaleVariants: (typeof TemplateLocaleVariantInput.Encoded)[] =
-    [];
+  const collectedVariants = collectEncodedLocaleVariants(
+    encodedVariantResults,
+    mjmlCompiledByLocale
+  );
 
-  for (const variantResult of encodedVariantResults) {
-    if (!variantResult.ok) {
-      return variantResult satisfies BuildPayloadResult;
-    }
-
-    encodedLocaleVariants.push(variantResult.value);
+  if (!collectedVariants.ok) {
+    return collectedVariants satisfies BuildPayloadResult;
   }
 
   candidate = {
     ...candidate,
     defaultLocale,
-    localeVariants: encodedLocaleVariants,
+    localeVariants: collectedVariants.variants,
   };
 
   const decodedPayload = decodeTemplateDraft(candidate);
@@ -929,6 +1010,7 @@ const buildTemplatePayload = async ({
   }
 
   return {
+    mjmlCompiledByLocale: format === "mjml" ? mjmlCompiledByLocale : undefined,
     ok: true,
     payload: decodedPayload.success,
     warnings,
@@ -1018,7 +1100,7 @@ const prepareBlockSnippetForFormat = (
   snippet: string,
   format: TemplateFormat,
   source: string,
-  element: HTMLTextAreaElement | null,
+  element: SelectionRangeTarget | null,
   hasFocused: boolean
 ) => {
   if (format !== "mjml" || MJML_TAG_PREFIX.test(snippet)) {
@@ -1039,7 +1121,7 @@ export const insertBlockSnippetForFormat = (
   source: string,
   snippet: string,
   format: TemplateFormat,
-  element: HTMLTextAreaElement | null,
+  element: SelectionRangeTarget | null,
   hasFocused: boolean
 ) => {
   const prepared = prepareBlockSnippetForFormat(
@@ -1281,6 +1363,7 @@ const CodeWorkspaceBanners = ({
 );
 
 const CodePreviewPane = ({
+  activeLocale,
   onPreviewFormat,
   onPreviewTheme,
   onToggleFooter,
@@ -1295,6 +1378,7 @@ const CodePreviewPane = ({
   showFooter,
   viewport,
 }: {
+  readonly activeLocale: RecipientLocale;
   readonly onPreviewFormat: (next: PreviewFormat) => void;
   readonly onPreviewTheme: (next: PreviewTheme) => void;
   readonly onToggleFooter: () => void;
@@ -1310,6 +1394,7 @@ const CodePreviewPane = ({
   readonly viewport: PreviewViewport;
 }) => {
   const mobile = previewFormat === "html" && viewport === "mobile";
+  const isRtl = isRtlLocale(activeLocale);
 
   const footerToggleButton = (
     <button
@@ -1365,6 +1450,7 @@ const CodePreviewPane = ({
           >
             <InboxHeader
               from={{ email: "news@example.com", name: organizationName }}
+              locale={activeLocale}
               subject={previewSubject}
             />
             {previewFormat === "html" ? (
@@ -1373,9 +1459,13 @@ const CodePreviewPane = ({
                 className="min-h-[320px] flex-1 lg:min-h-[480px]"
                 dark={previewTheme === "dark"}
                 html={previewHtml}
+                locale={activeLocale}
               />
             ) : (
-              <pre className="min-h-[320px] max-w-full min-w-0 flex-1 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
+              <pre
+                className="min-h-[320px] max-w-full min-w-0 flex-1 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]"
+                dir={plainText !== "" && isRtl ? "rtl" : undefined}
+              >
                 {plainText === "" ? "No plain-text content." : plainText}
               </pre>
             )}
@@ -1485,15 +1575,19 @@ const CodeWorkspaceLayout = ({
 };
 
 const CodeTemplatePane = ({
+  activeLocale,
   compiledMjmlHtml,
   contentBytes,
   format,
   htmlSource,
+  isDefaultLocale,
+  isMultilingual,
   markdownSource,
   mergeTags,
   mjmlError,
   mjmlSource,
   mjmlWarnings,
+  onApplyImageToLocale,
   onChangeHtml,
   onChangeMarkdown,
   onChangeMjml,
@@ -1508,15 +1602,23 @@ const CodeTemplatePane = ({
   uploadImage,
   variableValidationEpoch,
 }: {
+  readonly activeLocale: RecipientLocale;
   readonly compiledMjmlHtml: string;
   readonly contentBytes: number;
   readonly format: "html" | "markdown" | "mjml";
   readonly htmlSource: string;
+  readonly isDefaultLocale: boolean;
+  readonly isMultilingual: boolean;
   readonly markdownSource: string;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mjmlError: string | null;
   readonly mjmlSource: string;
   readonly mjmlWarnings: readonly string[];
+  readonly onApplyImageToLocale: (
+    locale: RecipientLocale,
+    targetFormat: "html" | "markdown" | "mjml",
+    transform: (latestSource: string) => string
+  ) => void;
   readonly onChangeHtml: (value: string) => void;
   readonly onChangeMarkdown: (value: string) => void;
   readonly onChangeMjml: (value: string) => void;
@@ -1560,19 +1662,24 @@ const CodeTemplatePane = ({
     mjmlSource
   );
 
+  const activeLocaleRef = useRef(activeLocale);
   const activeSourceRef = useRef(activeSource);
   const formatRef = useRef(format);
   const picker = useContactPicker(organization.id);
   const chosenContact = picker.selectedContact;
 
   useEffect(() => {
-    if (formatRef.current !== format) {
+    if (
+      formatRef.current !== format ||
+      activeLocaleRef.current !== activeLocale
+    ) {
       hasTextareaFocusedRef.current = false;
     }
 
+    activeLocaleRef.current = activeLocale;
     activeSourceRef.current = activeSource;
     formatRef.current = format;
-  }, [activeSource, format]);
+  }, [activeLocale, activeSource, format]);
 
   useEffect(
     () => () => {
@@ -1627,8 +1734,10 @@ const CodeTemplatePane = ({
   const previewHtml = useMemo(() => {
     const merged = renderMergeTagsHtml(rawPreviewHtml, clientContext);
 
-    return showFooter ? appendPreviewFooter(merged, organization) : merged;
-  }, [clientContext, organization, rawPreviewHtml, showFooter]);
+    return showFooter
+      ? appendPreviewFooter(merged, organization, activeLocale)
+      : merged;
+  }, [activeLocale, clientContext, organization, rawPreviewHtml, showFooter]);
 
   const previewSubject = useMemo(
     () => renderMergeTagsSubject(debouncedSubject, clientContext),
@@ -1714,6 +1823,19 @@ const CodeTemplatePane = ({
       return;
     }
 
+    const originatingLocale = activeLocale;
+    const originatingFormat = format;
+    const sourceAtStart = activeSourceRef.current;
+    const textareaAtStart = codeTextareaRef.current;
+
+    const selectionAtStart: SelectionRangeTarget | null =
+      hasTextareaFocusedRef.current && textareaAtStart !== null
+        ? {
+            selectionEnd: textareaAtStart.selectionEnd,
+            selectionStart: textareaAtStart.selectionStart,
+          }
+        : null;
+
     uploadAbortRef.current?.abort();
     const controller = new AbortController();
     uploadAbortRef.current = controller;
@@ -1736,39 +1858,75 @@ const CodeTemplatePane = ({
         return;
       }
 
-      const targetFormat = formatRef.current;
-      const snippet = imageMarkupForFormat(targetFormat, url);
-      const element = codeTextareaRef.current;
+      const snippet = imageMarkupForFormat(originatingFormat, url);
 
-      const { nextCursor, value } = insertBlockSnippetForFormat(
-        activeSourceRef.current,
-        snippet,
-        targetFormat,
-        element,
-        hasTextareaFocusedRef.current
+      const stillOnOrigin =
+        activeLocaleRef.current === originatingLocale &&
+        formatRef.current === originatingFormat;
+
+      let pendingRestore: {
+        readonly nextCursor: number;
+        readonly value: string;
+      } | null = null;
+
+      onApplyImageToLocale(
+        originatingLocale,
+        originatingFormat,
+        (latestSource) => {
+          const useLiveCursor = stillOnOrigin && hasTextareaFocusedRef.current;
+
+          const useSnapshotCursor =
+            !stillOnOrigin &&
+            selectionAtStart !== null &&
+            latestSource === sourceAtStart;
+
+          let selectionTarget: SelectionRangeTarget | null = null;
+
+          if (useLiveCursor) {
+            selectionTarget = codeTextareaRef.current;
+          } else if (useSnapshotCursor) {
+            selectionTarget = selectionAtStart;
+          }
+
+          const inserted = insertBlockSnippetForFormat(
+            latestSource,
+            snippet,
+            originatingFormat,
+            selectionTarget,
+            useLiveCursor || useSnapshotCursor
+          );
+
+          if (stillOnOrigin) {
+            pendingRestore = inserted;
+          }
+
+          return inserted.value;
+        }
       );
 
-      if (targetFormat === "mjml") {
-        onChangeMjml(value);
-      } else if (targetFormat === "markdown") {
-        onChangeMarkdown(value);
-      } else {
-        onChangeHtml(value);
-      }
-
-      if (selectionRafRef.current !== null) {
-        cancelAnimationFrame(selectionRafRef.current);
-      }
-
-      selectionRafRef.current = requestAnimationFrame(() => {
-        selectionRafRef.current = null;
-        const target = codeTextareaRef.current;
-
-        if (target !== null && target.isConnected && target.value === value) {
-          target.focus({ preventScroll: true });
-          target.setSelectionRange(nextCursor, nextCursor);
+      if (stillOnOrigin) {
+        if (selectionRafRef.current !== null) {
+          cancelAnimationFrame(selectionRafRef.current);
         }
-      });
+
+        selectionRafRef.current = requestAnimationFrame(() => {
+          selectionRafRef.current = null;
+          const target = codeTextareaRef.current;
+
+          if (
+            target !== null &&
+            target.isConnected &&
+            pendingRestore !== null &&
+            target.value === pendingRestore.value
+          ) {
+            target.focus({ preventScroll: true });
+            target.setSelectionRange(
+              pendingRestore.nextCursor,
+              pendingRestore.nextCursor
+            );
+          }
+        });
+      }
 
       finishUpload();
     } catch (error) {
@@ -1815,6 +1973,9 @@ const CodeTemplatePane = ({
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="flex items-center border-b border-kumo-hairline px-6 py-2.5 max-sm:px-4 max-sm:py-3">
         <SubjectFieldRow
+          activeLocale={activeLocale}
+          isDefaultLocale={isDefaultLocale}
+          isMultilingual={isMultilingual}
           mergeTags={mergeTags}
           onChangeSubject={onChangeSubject}
           subject={subject}
@@ -1893,6 +2054,11 @@ const CodeTemplatePane = ({
             className={`min-h-[260px] w-full flex-1 resize-none border border-kumo-line bg-kumo-base p-3.5 pb-6 font-mono text-sm leading-6 text-kumo-default focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] dark:bg-kumo-recessed pointer-coarse:text-lg ${
               isClipAlert ? "rounded-lg" : "rounded-t-lg border-b-0"
             }`}
+            dir={
+              format === "markdown" && isRtlLocale(activeLocale)
+                ? "rtl"
+                : undefined
+            }
             id="template-code-source"
             onChange={(event) => handleSourceChange(event.target.value)}
             onFocus={() => {
@@ -1911,6 +2077,7 @@ const CodeTemplatePane = ({
 
   const previewPane = (
     <CodePreviewPane
+      activeLocale={activeLocale}
       onPreviewFormat={setPreviewFormat}
       onPreviewTheme={setPreviewTheme}
       onToggleFooter={() => setShowFooter((current) => !current)}
@@ -2149,27 +2316,76 @@ const VisualTemplatePane = ({
   </div>
 );
 
-const useMjmlCompiler = (
-  format: TemplateFormat,
-  mjmlSource: string,
-  initialHtml: string
-) => {
-  const [compiledHtml, setCompiledHtml] = useState(initialHtml);
-  const [error, setError] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<readonly string[]>([]);
-  const initialSourceRef = useRef(mjmlSource);
-  const hasInitialHtmlRef = useRef(initialHtml !== "");
+interface MjmlLocaleCompileState {
+  readonly error: string | null;
+  readonly html: string;
+  readonly source: string;
+  readonly warnings: readonly string[];
+}
+
+const seedMjmlResultsFromTemplate = (template: Template | null) => {
+  const seeded = new Map<RecipientLocale, MjmlLocaleCompileState>();
+
+  if (template === null || template.format !== "mjml") {
+    return seeded;
+  }
+
+  if (template.html !== "") {
+    seeded.set(template.defaultLocale, {
+      error: null,
+      html: template.html,
+      source: template.mjml ?? DEFAULT_MJML,
+      warnings: [],
+    });
+  }
+
+  for (const variant of template.localeVariants) {
+    if (variant.html !== "") {
+      seeded.set(variant.locale, {
+        error: null,
+        html: variant.html,
+        source: variant.mjml ?? "",
+        warnings: [],
+      });
+    }
+  }
+
+  return seeded;
+};
+
+const useMjmlCompiler = ({
+  activeLocale,
+  format,
+  initial,
+  mjmlSource,
+  storedHtml,
+}: {
+  readonly activeLocale: RecipientLocale;
+  readonly format: TemplateFormat;
+  readonly initial: Template | null;
+  readonly mjmlSource: string;
+  readonly storedHtml: string;
+}) => {
+  const [resultsByLocale, setResultsByLocale] = useState(() =>
+    seedMjmlResultsFromTemplate(initial)
+  );
+
+  const resultsByLocaleRef = useRef(resultsByLocale);
+
+  useLayoutEffect(() => {
+    resultsByLocaleRef.current = resultsByLocale;
+  }, [resultsByLocale]);
 
   useEffect(() => {
     if (format !== "mjml") {
       return;
     }
 
-    if (hasInitialHtmlRef.current && mjmlSource === initialSourceRef.current) {
+    const existing = resultsByLocaleRef.current.get(activeLocale);
+
+    if (existing !== undefined && existing.source === mjmlSource) {
       return;
     }
-
-    hasInitialHtmlRef.current = false;
 
     let cancelled = false;
 
@@ -2180,14 +2396,29 @@ const useMjmlCompiler = (
         return;
       }
 
-      if (result.ok) {
-        setCompiledHtml(result.html);
-        setWarnings(result.warnings);
-        setError(null);
-      } else {
-        setError(result.error);
-        setWarnings([]);
-      }
+      setResultsByLocale((current) => {
+        const previous = current.get(activeLocale);
+
+        const nextEntry: MjmlLocaleCompileState = result.ok
+          ? {
+              error: null,
+              html: result.html,
+              source: mjmlSource,
+              warnings: result.warnings,
+            }
+          : {
+              error: result.error,
+              html: previous?.html ?? storedHtml,
+              source: mjmlSource,
+              warnings: [],
+            };
+
+        const next = new Map(current);
+        next.set(activeLocale, nextEntry);
+        resultsByLocaleRef.current = next;
+
+        return next;
+      });
     };
 
     const timer = setTimeout(() => {
@@ -2198,15 +2429,116 @@ const useMjmlCompiler = (
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [format, mjmlSource]);
+  }, [activeLocale, format, mjmlSource, storedHtml]);
+
+  const applyCompiledMap = useCallback(
+    (
+      compiledByLocale: ReadonlyMap<RecipientLocale, MjmlCompiledLocaleEntry>
+    ) => {
+      setResultsByLocale((current) => {
+        const next = new Map(current);
+
+        for (const [locale, entry] of compiledByLocale.entries()) {
+          next.set(locale, {
+            error: null,
+            html: entry.html,
+            source: entry.mjml,
+            warnings: entry.warnings,
+          });
+        }
+
+        resultsByLocaleRef.current = next;
+
+        return next;
+      });
+    },
+    []
+  );
+
+  const setLocaleError = useCallback(
+    (locale: RecipientLocale, errorMessage: string, source: string) => {
+      setResultsByLocale((current) => {
+        const previous = current.get(locale);
+        const next = new Map(current);
+
+        next.set(locale, {
+          error: errorMessage,
+          html: previous?.html ?? "",
+          source,
+          warnings: [],
+        });
+        resultsByLocaleRef.current = next;
+
+        return next;
+      });
+    },
+    []
+  );
+
+  const syncFromTemplate = useCallback((template: Template) => {
+    const seeded = seedMjmlResultsFromTemplate(template);
+    resultsByLocaleRef.current = seeded;
+    setResultsByLocale(seeded);
+  }, []);
+
+  const removeLocale = useCallback((locale: RecipientLocale) => {
+    setResultsByLocale((current) => {
+      if (!current.has(locale)) {
+        return current;
+      }
+
+      const next = new Map(current);
+      next.delete(locale);
+      resultsByLocaleRef.current = next;
+
+      return next;
+    });
+  }, []);
+
+  const renameLocale = useCallback(
+    (fromLocale: RecipientLocale, toLocale: RecipientLocale) => {
+      setResultsByLocale((current) => {
+        const existing = current.get(fromLocale);
+
+        if (existing === undefined) {
+          return current;
+        }
+
+        const next = new Map(current);
+        next.delete(fromLocale);
+        next.set(toLocale, existing);
+        resultsByLocaleRef.current = next;
+
+        return next;
+      });
+    },
+    []
+  );
+
+  const activeResult = resultsByLocale.get(activeLocale);
+
+  const errorLocales = useMemo(() => {
+    const locales = new Set<RecipientLocale>();
+
+    for (const [locale, entry] of resultsByLocale.entries()) {
+      if (entry.error !== null) {
+        locales.add(locale);
+      }
+    }
+
+    return locales;
+  }, [resultsByLocale]);
 
   return {
-    compiledHtml,
-    error,
-    setCompiledHtml,
-    setError,
-    setWarnings,
-    warnings,
+    applyCompiledMap,
+    compiledHtml: activeResult?.html ?? storedHtml,
+    error: activeResult?.error ?? null,
+    errorLocales,
+    removeLocale,
+    renameLocale,
+    setLocaleError,
+    syncFromTemplate,
+    warnings: activeResult?.warnings ?? [],
   };
 };
 
@@ -2234,8 +2566,11 @@ const StudioTopBar = ({
   onClone,
   onCopyId,
   onOpenComments,
+  onOpenCommentsFromMenu,
+  onOpenLanguages,
   onOpenPublish,
   onOpenShare,
+  onOpenShareFromMenu,
   onOpenVersions,
   onSave,
   openCommentsCount,
@@ -2255,8 +2590,11 @@ const StudioTopBar = ({
   readonly onClone?: () => void;
   readonly onCopyId: () => void;
   readonly onOpenComments: () => void;
+  readonly onOpenCommentsFromMenu: () => void;
+  readonly onOpenLanguages: () => void;
   readonly onOpenPublish: () => void;
   readonly onOpenShare: () => void;
+  readonly onOpenShareFromMenu: () => void;
   readonly onOpenVersions: () => void;
   readonly onSave: () => void;
   readonly openCommentsCount: number;
@@ -2402,14 +2740,14 @@ const StudioTopBar = ({
                   <DropdownMenu.Item
                     className="sm:hidden"
                     icon={ChatCircleIcon}
-                    onClick={onOpenComments}
+                    onClick={onOpenCommentsFromMenu}
                   >
                     {commentsLabel}
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     className="sm:hidden"
                     icon={LinkIcon}
-                    onClick={onOpenShare}
+                    onClick={onOpenShareFromMenu}
                   >
                     Share proofing link
                   </DropdownMenu.Item>
@@ -2430,9 +2768,15 @@ const StudioTopBar = ({
                   >
                     Use in campaign
                   </DropdownMenu.Item>
-                  <DropdownMenu.Separator />
                 </>
               )}
+              <DropdownMenu.Item
+                icon={GlobeHemisphereWestIcon}
+                onClick={onOpenLanguages}
+              >
+                Languages
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator />
               <DropdownMenu.LinkItem
                 href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
                 icon={ArrowSquareOutIcon}
@@ -2739,23 +3083,26 @@ const useTemplateBudgetBytes = ({
 const applyBuiltPreview = ({
   format,
   mjml,
+  mjmlCompiledByLocale,
   payload,
   setVisualRendered,
-  warnings,
 }: {
   readonly format: TemplateFormat;
   readonly mjml: ReturnType<typeof useMjmlCompiler>;
+  readonly mjmlCompiledByLocale?: ReadonlyMap<
+    RecipientLocale,
+    MjmlCompiledLocaleEntry
+  >;
   readonly payload: typeof TemplateDraft.Type;
   readonly setVisualRendered: (rendered: {
     readonly html: string;
     readonly text: string;
   }) => void;
-  readonly warnings?: readonly string[];
 }) => {
   if (format === "mjml") {
-    mjml.setCompiledHtml(payload.html ?? "");
-    mjml.setWarnings(warnings ?? []);
-    mjml.setError(null);
+    if (mjmlCompiledByLocale !== undefined) {
+      mjml.applyCompiledMap(mjmlCompiledByLocale);
+    }
 
     return;
   }
@@ -2776,16 +3123,6 @@ const initialStudioState = (initial: Template | null) => ({
   subject: initial?.subject ?? "",
   updateId: initial?.id ?? PLACEHOLDER_TEMPLATE_ID,
 });
-
-interface DraftTemplateLocaleVariant {
-  readonly html: string;
-  readonly locale: RecipientLocale;
-  readonly markdown: string;
-  readonly mjml: string;
-  readonly preheader: string;
-  readonly subject: string;
-  readonly text: string;
-}
 
 interface TemplateStudioDraft {
   readonly defaultLocale: RecipientLocale;
@@ -3327,7 +3664,10 @@ const restoreTemplateLockedDocument = (
   return loaded.ok ? loaded.document : null;
 };
 
-const templateCloneTargetItem = (initial: Template | null, name: string) => {
+const templateCloneTargetItem = (
+  initial: Template | null,
+  isDirty: boolean
+) => {
   if (initial === null) {
     return null;
   }
@@ -3337,11 +3677,13 @@ const templateCloneTargetItem = (initial: Template | null, name: string) => {
       ? "Draft"
       : `Published v${initial.publishedVersionNumber}`;
 
+  const unsavedNote = isDirty ? " (unsaved edits excluded)" : "";
+
   return {
     id: initial.id,
     kind: "template",
-    name: name.trim() === "" ? initial.name : name.trim(),
-    subtitle: `${formatLabel(initial.format)} template · ${statusText}`,
+    name: initial.name,
+    subtitle: `${formatLabel(initial.format)} template · ${statusText}${unsavedNote}`,
   } satisfies CloneTargetItem;
 };
 
@@ -3416,95 +3758,6 @@ const resolveNextTemplateLocale = (
   return parseRecipientLocaleOption(next) ?? defaultLocale;
 };
 
-const addTemplateLocaleVariantDraft = (
-  current: TemplateStudioDraft,
-  locale: RecipientLocale
-) => {
-  if (
-    locale === current.defaultLocale ||
-    current.localeVariants.some((variant) => variant.locale === locale) ||
-    current.localeVariants.length >= MAX_LOCALE_VARIANTS
-  ) {
-    return current;
-  }
-
-  return {
-    ...current,
-    localeVariants: [
-      ...current.localeVariants,
-      {
-        html: current.format === "html" ? current.htmlSource : "",
-        locale,
-        markdown: current.format === "markdown" ? current.markdownSource : "",
-        mjml: current.format === "mjml" ? current.mjmlSource : "",
-        preheader: "",
-        subject: "",
-        text: "",
-      },
-    ],
-  };
-};
-
-const resolveTemplateActiveLocaleView = (
-  defaultLocale: RecipientLocale,
-  activeLocale: RecipientLocale,
-  localeVariants: readonly DraftTemplateLocaleVariant[],
-  defaults: {
-    readonly htmlSource: string;
-    readonly markdownSource: string;
-    readonly mjmlSource: string;
-    readonly subject: string;
-  }
-) => {
-  const validLocaleSet = new Set<RecipientLocale>([
-    defaultLocale,
-    ...localeVariants.map((variant) => variant.locale),
-  ]);
-
-  const effectiveActiveLocale: RecipientLocale = validLocaleSet.has(
-    activeLocale
-  )
-    ? activeLocale
-    : defaultLocale;
-
-  const activeVariant =
-    effectiveActiveLocale === defaultLocale
-      ? undefined
-      : localeVariants.find(
-          (variant) => variant.locale === effectiveActiveLocale
-        );
-
-  const availableLocales: readonly AvailableLocale[] | undefined =
-    localeVariants.length > 0
-      ? [defaultLocale, ...localeVariants.map((variant) => variant.locale)].map(
-          (code) => ({
-            code,
-            direction: RECIPIENT_LOCALE_INFO[code].dir,
-            label: RECIPIENT_LOCALE_INFO[code].englishName,
-          })
-        )
-      : undefined;
-
-  return {
-    availableLocales,
-    effectiveActiveLocale,
-    effectiveHtml: activeVariant?.html ?? defaults.htmlSource,
-    effectiveMarkdown: activeVariant?.markdown ?? defaults.markdownSource,
-    effectiveMjml: activeVariant?.mjml ?? defaults.mjmlSource,
-    effectiveSubject: activeVariant?.subject ?? defaults.subject,
-    isDefaultLocale: effectiveActiveLocale === defaultLocale,
-    isMultilingual: localeVariants.length > 0,
-    tabEntries: [
-      { isDefault: true, locale: defaultLocale, ready: true },
-      ...localeVariants.map((variant) => ({
-        isDefault: false,
-        locale: variant.locale,
-        ready: true,
-      })),
-    ],
-  };
-};
-
 const NewTemplateFormatBar = ({
   format,
   isNew,
@@ -3537,6 +3790,97 @@ const TemplateFallbackBanner = ({
       />
     </output>
   );
+
+const TemplateProofingOverlays = ({
+  canManageProofing,
+  commentsButtonRef,
+  commentsOpen,
+  commentsOpenedFromMenu,
+  isBelowSm,
+  onCommentsOpenChange,
+  onShareExited,
+  onShareOpenChange,
+  organizationId,
+  proofingStatus,
+  proofingTarget,
+  shareButtonRef,
+  shareDialogKey,
+  shareOpen,
+  shareOpenedFromMenu,
+  versionsButtonRef,
+}: {
+  readonly canManageProofing: boolean;
+  readonly commentsButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly commentsOpen: boolean;
+  readonly commentsOpenedFromMenu: boolean;
+  readonly isBelowSm: boolean;
+  readonly onCommentsOpenChange: (open: boolean) => void;
+  readonly onShareExited: () => void;
+  readonly onShareOpenChange: (open: boolean) => void;
+  readonly organizationId: Organization["id"];
+  readonly proofingStatus: ReturnType<typeof useProofingStatus>["data"];
+  readonly proofingTarget: {
+    readonly kind: "template";
+    readonly templateId: TemplateId;
+  } | null;
+  readonly shareButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly shareDialogKey: string;
+  readonly shareOpen: boolean;
+  readonly shareOpenedFromMenu: boolean;
+  readonly versionsButtonRef: React.RefObject<HTMLButtonElement | null>;
+}) => (
+  <>
+    <ProofingCommentsDrawer
+      canManage={canManageProofing}
+      onOpenChange={onCommentsOpenChange}
+      open={commentsOpen}
+      organizationId={organizationId}
+      status={proofingStatus}
+      target={proofingTarget}
+      triggerRef={
+        isBelowSm || commentsOpenedFromMenu
+          ? versionsButtonRef
+          : commentsButtonRef
+      }
+    />
+    <ShareProofingDialog
+      canManage={canManageProofing}
+      finalFocus={
+        isBelowSm || shareOpenedFromMenu ? versionsButtonRef : shareButtonRef
+      }
+      key={shareDialogKey}
+      mode="proofing"
+      onExited={onShareExited}
+      onOpenChange={onShareOpenChange}
+      open={shareOpen}
+      organizationId={organizationId}
+      target={proofingTarget}
+    />
+  </>
+);
+
+const resolveActiveMjmlCompilerInputs = (
+  defaultLocale: RecipientLocale,
+  activeLocale: RecipientLocale,
+  localeVariants: readonly DraftTemplateLocaleVariant[],
+  mjmlSource: string,
+  initialCompiledHtml: string
+) => {
+  const activeVariant =
+    activeLocale === defaultLocale
+      ? undefined
+      : localeVariants.find((variant) => variant.locale === activeLocale);
+
+  const effectiveActiveLocale =
+    activeVariant === undefined ? defaultLocale : activeVariant.locale;
+
+  return {
+    activeMjmlSource: activeVariant?.mjml ?? mjmlSource,
+    activeStoredMjmlHtml:
+      activeVariant === undefined ? initialCompiledHtml : activeVariant.html,
+    effectiveActiveLocale,
+  };
+};
 
 const TemplateStudio = ({
   initial,
@@ -3675,7 +4019,11 @@ const TemplateStudio = ({
     useState<RecipientLocale>(defaultLocale);
 
   const shareDialog = useDialog();
+  const isBelowSm = useMediaQuery(MAX_BELOW_SM_QUERY, false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsOpenedFromMenu, setCommentsOpenedFromMenu] = useState(false);
+  const [shareOpenedFromMenu, setShareOpenedFromMenu] = useState(false);
+  const [languagesOpen, setLanguagesOpen] = useState(false);
   const commentsButtonRef = useRef<HTMLButtonElement>(null);
   const shareButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -3701,14 +4049,37 @@ const TemplateStudio = ({
   const openCommentsCount = countOpenProofingThreads(proofingStatusQuery.data);
   const canManageProofing = hasRole(organization.role, "member");
 
+  const { activeMjmlSource, activeStoredMjmlHtml, effectiveActiveLocale } =
+    resolveActiveMjmlCompilerInputs(
+      defaultLocale,
+      activeLocale,
+      localeVariants,
+      mjmlSource,
+      initialSources.compiledHtml
+    );
+
+  const mjml = useMjmlCompiler({
+    activeLocale: effectiveActiveLocale,
+    format,
+    initial,
+    mjmlSource: activeMjmlSource,
+    storedHtml: activeStoredMjmlHtml,
+  });
+
   const localeView = resolveTemplateActiveLocaleView(
     defaultLocale,
-    activeLocale,
+    effectiveActiveLocale,
     localeVariants,
-    { htmlSource, markdownSource, mjmlSource, subject }
+    {
+      documentValue,
+      format,
+      htmlSource,
+      markdownSource,
+      mjmlErrorLocales: mjml.errorLocales,
+      mjmlSource,
+      subject,
+    }
   );
-
-  const { effectiveActiveLocale } = localeView;
 
   const { setDraft } = synced;
 
@@ -3736,8 +4107,6 @@ const TemplateStudio = ({
   const setRequiredVariables = (next: readonly EditableTemplateVariable[]) =>
     setDraft((current) => ({ ...current, requiredVariables: next }));
 
-  const mjml = useMjmlCompiler(format, mjmlSource, initialSources.compiledHtml);
-
   const [localError, setLocalError] = useState<string | null>(null);
 
   const [lockedRegionError, setLockedRegionError] = useState<{
@@ -3754,18 +4123,51 @@ const TemplateStudio = ({
     onDirtyChange?.(initialDoc.ok && synced.isDirty);
   }, [initialDoc.ok, onDirtyChange, synced.isDirty]);
 
+  const localeBarRef = useRef<HTMLDivElement | null>(null);
+  const pendingLocaleBarFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (!pendingLocaleBarFocusRef.current || !localeView.isDefaultLocale) {
+      return;
+    }
+
+    pendingLocaleBarFocusRef.current = false;
+
+    const container = localeBarRef.current;
+
+    if (container === null) {
+      return;
+    }
+
+    const activeTab = container.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]'
+    );
+
+    const phoneSelect =
+      container.querySelector<HTMLElement>('[role="combobox"]');
+
+    const preferred = isBelowSm ? phoneSelect : activeTab;
+    const fallback = isBelowSm ? activeTab : phoneSelect;
+
+    if (isReachableFocusTarget(preferred)) {
+      preferred.focus();
+    } else if (isReachableFocusTarget(fallback)) {
+      fallback.focus();
+    }
+  }, [isBelowSm, localeView.isDefaultLocale]);
+
   const budget = useTemplateBudgetBytes({
     brandKit: organization.brandKit,
     documentValue,
     editorRef,
     format,
-    htmlSource,
+    htmlSource: localeView.effectiveHtml,
     initial,
     isDirty: synced.isDirty,
-    markdownSource,
+    markdownSource: localeView.effectiveMarkdown,
     mjmlError: mjml.error,
     mjmlHtml: mjml.compiledHtml,
-    mjmlSource,
+    mjmlSource: localeView.effectiveMjml,
     organizationName: organization.name,
   });
 
@@ -3844,9 +4246,7 @@ const TemplateStudio = ({
 
   const syncRenderedState = (target: Template) => {
     if (target.format === "mjml") {
-      mjml.setCompiledHtml(target.html);
-      mjml.setWarnings([]);
-      mjml.setError(null);
+      mjml.syncFromTemplate(target);
     } else if (target.format === "visual") {
       budget.setVisualRendered({ html: target.html, text: target.text });
     }
@@ -3946,8 +4346,7 @@ const TemplateStudio = ({
 
       if (!built.ok) {
         if (built.kind === "mjml") {
-          mjml.setError(built.error);
-          mjml.setWarnings([]);
+          mjml.setLocaleError(built.locale, built.error, built.source);
         }
 
         if (built.kind === "variables") {
@@ -3969,9 +4368,9 @@ const TemplateStudio = ({
       applyBuiltPreview({
         format,
         mjml,
+        mjmlCompiledByLocale: built.mjmlCompiledByLocale,
         payload: built.payload,
         setVisualRendered: budget.setVisualRendered,
-        warnings: built.warnings,
       });
 
       if (initial === null) {
@@ -4041,8 +4440,7 @@ const TemplateStudio = ({
 
       if (!built.ok) {
         if (built.kind === "mjml") {
-          mjml.setError(built.error);
-          mjml.setWarnings([]);
+          mjml.setLocaleError(built.locale, built.error, built.source);
         }
 
         if (built.kind === "variables") {
@@ -4062,9 +4460,9 @@ const TemplateStudio = ({
       applyBuiltPreview({
         format,
         mjml,
+        mjmlCompiledByLocale: built.mjmlCompiledByLocale,
         payload: built.payload,
         setVisualRendered: budget.setVisualRendered,
-        warnings: built.warnings,
       });
 
       const saved = await updateTemplate.mutateAsync({
@@ -4103,9 +4501,71 @@ const TemplateStudio = ({
     }
   };
 
-  const cloneItem = templateCloneTargetItem(initial, name);
+  const cloneItem = templateCloneTargetItem(initial, synced.isDirty);
   const canClone = canCloneTemplate(initial, organization.role);
   const canRestoreLocked = canRestoreLockedTemplate(initial);
+
+  const handleAddLocale = (locale: RecipientLocale) => {
+    setDraft((current) => addTemplateLocaleVariantDraft(current, locale));
+    setActiveLocale(locale);
+    clearErrors();
+  };
+
+  const handleRemoveLocale = (locale: RecipientLocale) => {
+    setDraft((current) => removeTemplateLocaleVariantDraft(current, locale));
+    mjml.removeLocale(locale);
+
+    if (effectiveActiveLocale === locale) {
+      setActiveLocale(defaultLocale);
+    }
+
+    if (format === "visual") {
+      budget.scheduleMeasure();
+    }
+
+    clearErrors();
+  };
+
+  const handleSetDefaultLocale = (nextDefault: RecipientLocale) => {
+    if (localeVariants.length === 0 && format === "mjml") {
+      mjml.renameLocale(defaultLocale, nextDefault);
+    }
+
+    setDraft((current) => setTemplateDefaultLocaleDraft(current, nextDefault));
+    setActiveLocale(nextDefault);
+
+    if (format === "visual") {
+      budget.scheduleMeasure();
+    }
+
+    clearErrors();
+  };
+
+  const handleRemoveLocaleFromBar = (locale: RecipientLocale) => {
+    pendingLocaleBarFocusRef.current = true;
+    handleRemoveLocale(locale);
+  };
+
+  const handleSetDefaultLocaleFromBar = (nextDefault: RecipientLocale) => {
+    pendingLocaleBarFocusRef.current = true;
+    handleSetDefaultLocale(nextDefault);
+  };
+
+  const handleApplyImageToLocale = (
+    targetLocale: RecipientLocale,
+    targetFormat: "html" | "markdown" | "mjml",
+    transform: (latestSource: string) => string
+  ) => {
+    setDraft((current) =>
+      applyTemplateLocaleSourceTransform(
+        current,
+        targetLocale,
+        targetFormat,
+        transform
+      )
+    );
+    clearErrors();
+  };
 
   const fallbackWarningWhere = fallbackWarningFor(
     format,
@@ -4145,9 +4605,24 @@ const TemplateStudio = ({
         }}
         onClone={canClone ? () => cloneDialog.setOpen(true) : undefined}
         onCopyId={handleCopyId}
-        onOpenComments={() => setCommentsOpen((current) => !current)}
+        onOpenComments={() => {
+          setCommentsOpenedFromMenu(false);
+          setCommentsOpen((current) => !current);
+        }}
+        onOpenCommentsFromMenu={() => {
+          setCommentsOpenedFromMenu(true);
+          setCommentsOpen(true);
+        }}
+        onOpenLanguages={() => setLanguagesOpen(true)}
         onOpenPublish={handleOpenPublish}
-        onOpenShare={() => shareDialog.setOpen(true)}
+        onOpenShare={() => {
+          setShareOpenedFromMenu(false);
+          shareDialog.setOpen(true);
+        }}
+        onOpenShareFromMenu={() => {
+          setShareOpenedFromMenu(true);
+          shareDialog.setOpen(true);
+        }}
         onOpenVersions={() => {
           versionsDialog.setOpen(true);
         }}
@@ -4164,7 +4639,10 @@ const TemplateStudio = ({
 
       <InvalidatedApprovalBanner
         className="border-b border-kumo-hairline bg-kumo-base px-6 py-2.5 max-sm:px-4"
-        onOpenShare={() => shareDialog.setOpen(true)}
+        onOpenShare={() => {
+          setShareOpenedFromMenu(false);
+          shareDialog.setOpen(true);
+        }}
         status={proofingStatusQuery.data}
         targetNoun="template"
       />
@@ -4185,17 +4663,23 @@ const TemplateStudio = ({
 
       <TemplateFallbackBanner where={fallbackWarningWhere} />
 
-      <LocaleMultilingualBar
-        activeLocale={effectiveActiveLocale}
-        defaultLocale={defaultLocale}
-        entries={localeView.tabEntries}
-        onAddLocale={(locale) => {
-          setDraft((current) => addTemplateLocaleVariantDraft(current, locale));
-          setActiveLocale(locale);
-          clearErrors();
-        }}
-        onSelectLocale={setActiveLocale}
-      />
+      <div className="shrink-0" ref={localeBarRef}>
+        <LocaleMultilingualBar
+          activeLocale={effectiveActiveLocale}
+          defaultLocale={defaultLocale}
+          entries={localeView.tabEntries}
+          onAddLocale={handleAddLocale}
+          onSelectLocale={setActiveLocale}
+        />
+      </div>
+
+      {localeView.isDefaultLocale ? null : (
+        <TemplateLocaleActionBar
+          activeLocale={effectiveActiveLocale}
+          onRemoveLocale={handleRemoveLocaleFromBar}
+          onSetDefaultLocale={handleSetDefaultLocaleFromBar}
+        />
+      )}
 
       <StudioErrorBanner
         error={activeError}
@@ -4293,15 +4777,19 @@ const TemplateStudio = ({
         />
       ) : (
         <CodeTemplatePane
+          activeLocale={effectiveActiveLocale}
           compiledMjmlHtml={mjml.compiledHtml}
           contentBytes={budget.contentBytes}
           format={format}
           htmlSource={localeView.effectiveHtml}
+          isDefaultLocale={localeView.isDefaultLocale}
+          isMultilingual={localeView.isMultilingual}
           markdownSource={localeView.effectiveMarkdown}
           mergeTags={mergeTags}
           mjmlError={mjml.error}
           mjmlSource={localeView.effectiveMjml}
           mjmlWarnings={mjml.warnings}
+          onApplyImageToLocale={handleApplyImageToLocale}
           onChangeHtml={(value) => {
             if (effectiveActiveLocale === defaultLocale) {
               setHtmlSource(value);
@@ -4427,25 +4915,36 @@ const TemplateStudio = ({
           sourceOrganization={organization}
         />
       )}
-      <ProofingCommentsDrawer
-        canManage={canManageProofing}
-        onOpenChange={setCommentsOpen}
-        open={commentsOpen}
-        organizationId={organization.id}
-        status={proofingStatusQuery.data}
-        target={proofingTarget}
-        triggerRef={commentsButtonRef}
+      <TemplateLanguagesSheet
+        defaultLocale={defaultLocale}
+        localeVariants={localeVariants}
+        onAddLocale={handleAddLocale}
+        onOpenChange={setLanguagesOpen}
+        onRemoveLocale={handleRemoveLocale}
+        onSetDefaultLocale={handleSetDefaultLocale}
+        open={languagesOpen}
+        triggerRef={versionsButtonRef}
       />
-      <ShareProofingDialog
-        canManage={canManageProofing}
-        finalFocus={shareButtonRef}
-        key={shareDialog.key}
-        mode="proofing"
-        onExited={shareDialog.handleExited}
-        onOpenChange={shareDialog.handleOpenChange}
-        open={shareDialog.open}
+      <TemplateProofingOverlays
+        canManageProofing={canManageProofing}
+        commentsButtonRef={commentsButtonRef}
+        commentsOpen={commentsOpen}
+        commentsOpenedFromMenu={commentsOpenedFromMenu}
+        isBelowSm={isBelowSm}
+        onCommentsOpenChange={setCommentsOpen}
+        onShareExited={() => {
+          setShareOpenedFromMenu(false);
+          shareDialog.handleExited();
+        }}
+        onShareOpenChange={shareDialog.handleOpenChange}
         organizationId={organization.id}
-        target={proofingTarget}
+        proofingStatus={proofingStatusQuery.data}
+        proofingTarget={proofingTarget}
+        shareButtonRef={shareButtonRef}
+        shareDialogKey={shareDialog.key}
+        shareOpen={shareDialog.open}
+        shareOpenedFromMenu={shareOpenedFromMenu}
+        versionsButtonRef={versionsButtonRef}
       />
     </div>
   );

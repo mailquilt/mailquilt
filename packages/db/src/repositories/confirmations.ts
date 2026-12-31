@@ -449,29 +449,73 @@ export const ConfirmationsLive = Layer.effect(
         }).pipe(Effect.orDie),
 
       recordDelivery: (delivery) =>
-        Effect.gen(function* recordConfirmationDelivery() {
-          const organization = yield* currentOrganizationId;
+        db
+          .transaction(() =>
+            Effect.gen(function* recordConfirmationDelivery() {
+              const organization = yield* currentOrganizationId;
 
-          yield* db.execute(sql`
-            insert into confirmation_deliveries (
-              organization_id,
-              provider_message_id,
-              contact_id,
-              email
-            )
-            select ${organization}, ${delivery.providerMessageId}, c.id, ${delivery.email}
-            from contacts as c
-            where c.organization_id = ${organization}
-              and c.id = ${delivery.contactId}
-            on conflict (organization_id, provider_message_id) do nothing
-          `);
-        }).pipe(Effect.orDie),
+              const { rows: lockedContacts } = yield* db.execute<{
+                readonly id: string;
+              }>(sql`
+                select id
+                from contacts
+                where organization_id = ${organization}
+                  and id = ${delivery.contactId}
+                for key share
+              `);
+
+              if (lockedContacts.length === 0) {
+                return;
+              }
+
+              yield* db.execute(sql`
+                insert into confirmation_deliveries (
+                  organization_id,
+                  provider_message_id,
+                  contact_id,
+                  email
+                )
+                values (
+                  ${organization},
+                  ${delivery.providerMessageId},
+                  ${delivery.contactId},
+                  ${delivery.email}
+                )
+                on conflict (organization_id, provider_message_id) do nothing
+              `);
+            })
+          )
+          .pipe(Effect.orDie),
 
       recordSyncBounce: ({ contactId, email, kind }) =>
         db
           .transaction(() =>
             Effect.gen(function* recordConfirmationSyncBounce() {
               const organization = yield* currentOrganizationId;
+
+              const { rows: lockedContacts } = yield* db.execute<{
+                readonly id: string;
+              }>(sql`
+                select id
+                from contacts
+                where organization_id = ${organization}
+                  and id = ${contactId}
+                for key share
+              `);
+
+              if (lockedContacts.length === 0) {
+                if (kind === "hard-bounce") {
+                  yield* suppressAddressForFeedback(
+                    db,
+                    random,
+                    organization,
+                    email,
+                    kind
+                  );
+                }
+
+                return;
+              }
 
               const suffix = yield* newSuppressionId.pipe(
                 Effect.provideService(SecureRandom.SecureRandom, random)
@@ -493,16 +537,14 @@ export const ConfirmationsLive = Layer.effect(
                   hard_bounced_at,
                   soft_bounced_at
                 )
-                select
+                values (
                   ${organization},
                   ${syntheticMessageId},
-                  c.id,
+                  ${contactId},
                   ${email},
                   ${hardBouncedAtSql},
                   ${softBouncedAtSql}
-                from contacts as c
-                where c.organization_id = ${organization}
-                  and c.id = ${contactId}
+                )
                 returning email
               `);
 
