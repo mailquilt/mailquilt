@@ -1,0 +1,112 @@
+---
+title: Switching from MailerLite
+description: Export MailerLite Active, Unsubscribed, Bounced, and Junk subscriber tabs in safety-first order, map Groups, Segments, Signup Forms v2, and Automations, and unify marketing and transactional email.
+---
+
+MailerLite prices by active subscriber tier (Comfort starts at $49/mo for 5k subscribers, $89/mo at 10k, $179/mo at 25k, $319/mo at 50k as checked on December 30, 2026) and sells transactional email as a separate product (MailerSend). Mailquilt runs Campaigns, visual Automations, and Transactional Messages in one workspace at flat send-volume pricing ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M, or $0 self-hosted under AGPL-3.0) plus wholesale sending rates on your own provider.
+
+<Callout type="note" title="No dedicated MailerLite importer yet">
+  Mailquilt ships dedicated file-export importers for Mailchimp, Klaviyo,
+  Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk (plus standard CSV). There
+  is no dedicated MailerLite CSV parser today. Because MailerLite exports each
+  subscriber status from its own tab, export and import those files in the
+  safety-first order below.
+</Callout>
+
+## What Mailquilt does and does not replace yet
+
+Be clear on feature fit before switching:
+
+- **Shipped today (`v0.12.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, dynamic SQL Segments v2, hosted and embeddable **Signup Forms v2** (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated agency client workspaces.
+- **Not shipped yet:** MailerLite's built-in visual website builder, standalone landing pages, slide-ins, and popups are planned for **`v1.1.0`**. Native e-commerce store sync (WooCommerce and Shopify cart recovery, product blocks, and coupon pools) is planned for **`v1.2.0`**. If you depend on those features right now without a separate site builder or CMS, stay on MailerLite or run Mailquilt only for email delivery until those milestones ship.
+
+## Step 1: Connect your sending provider and domains
+
+Connect your own sending account under **Deliverability → Providers** ([Amazon SES](/providers/amazon-ses), [Lettermint (EU)](/providers/lettermint), [Postmark](/providers/postmark), [Mailgun](/providers/mailgun), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp)), then verify your [Sending Domain](/deliverability/sending-domains) (DKIM, DMARC, and SPF) and, on Mailquilt Cloud, your custom [Tracking Domain](/deliverability/tracking-domains).
+
+If you previously paid for MailerSend separately, point your app's transactional email at Mailquilt's [Transactional Messages API](/guides/transactional-messages) or [Drop-in SMTP Relay](/guides/smtp-relay) after your domain passes DKIM and DMARC.
+
+## Step 2: Export MailerLite's separate subscriber status tabs
+
+In MailerLite, open **Subscribers** and export each status tab separately as UTF-8 CSV (up to 10 MiB and 100,000 data rows per file):
+
+1. **Junk / Spam complaints** tab → save as `mailerlite-complained.csv`
+2. **Bounced** tab → save as `mailerlite-bounced.csv`
+3. **Unsubscribed** tab → save as `mailerlite-unsubscribed.csv`
+4. **Active** tab → save as `mailerlite-active.csv` (or export per **Group** if you want clean List or Tag mapping)
+
+Also note your MailerLite **Unconfirmed** tab separately. Do not import unconfirmed subscribers into an active sending List unless they complete confirmation.
+
+## Step 3: Import into Mailquilt in safety-first order
+
+<Steps>
+  <Step title="Create custom fields and target Lists">
+    Under **Audience → Contacts → Custom fields**, define typed fields (`text`,
+    `number`, `date`, or `boolean`) matching your MailerLite fields (for example
+    `first_name`, `last_name`, `company`, `country`). Under **Audience →
+    Lists**, create your target List(s) with **double opt-in turned off** during
+    historical import.
+  </Step>
+
+  <Step title="Import Junk (complaints) and Bounced first">
+    Combine or format those two files as UTF-8 CSVs with columns `email,status`:
+
+    - Set `status=complained` for rows from **Junk**.
+    - Set `status=bounced` for rows from **Bounced**.
+
+    Upload each CSV under **Audience → Contacts → Import CSV** with
+    `sourcePlatform=kit`. Mailquilt records **non-removable** `complaint` and
+    `hard-bounce` Suppressions that block both Campaigns and Transactional
+    Messages. (Uploading directly under **Audience → Suppressions** writes
+    removable `manual` Suppressions that block marketing sends only.)
+
+  </Step>
+
+  <Step title="Import Unsubscribed subscribers safely">
+    Never upload `mailerlite-unsubscribed.csv` with `sourcePlatform=csv` (which
+    marks every row `subscribed`) or `POST /api/organizations/:organizationId/contacts`
+    (which cannot set Opt-outs). Choose one safe path:
+
+    - **Marketing block only (no Contact record needed):** Upload the emails
+      under **Audience → Suppressions** (CSV up to 10 MB) to record removable
+      `manual` Suppressions that block Campaigns and Automations while allowing
+      Transactional Messages.
+    - **Preserve Contact records with `opted_out_at` set:** Format an
+      `email,status` CSV with `status=blocklisted` and import via
+      `sourcePlatform=listmonk`, or use `status=unsubscribed` via
+      `sourcePlatform=kit` with **Also mark unsubscribed rows as organization-wide
+      opt-out** enabled (`optOutUnsubscribed: true` via the HTTP API).
+
+  </Step>
+
+  <Step title="Import Active subscribers">
+    Upload `mailerlite-active.csv` (or one CSV per MailerLite Group) under
+    **Audience → Contacts → Import CSV** with `sourcePlatform=csv`. Map `email`
+    and your custom fields, pick your target List(s), and start the import.
+  </Step>
+</Steps>
+
+After the import finishes, open **Audience → Suppressions** to verify that your Junk and Bounced addresses appear as non-removable Suppressions. Re-enable double opt-in on any List that accepts new public signups.
+
+## Step 4: Map Groups, Segments, Forms, and Automations
+
+| MailerLite feature | Mailquilt equivalent (`v0.12.0`) | Migration tip |
+| --- | --- | --- |
+| **Groups** | **Lists** (`lst_…`) or **Tags** (`tag_…`) | Use **Lists** when subscribers manage topic consent in the preference center. Use **Tags** for internal labels (up to 500 per Organization, 50 per Contact) with no separate consent meaning. |
+| **Segments** | **Dynamic Segments** (`seg_…`) | Rebuild as live SQL rules (two-level `all`/`any` tree, up to 25 predicates) under **Audience → Contacts → Segments**. |
+| **Custom fields** | **Typed Custom Fields** | Convert free-text numeric or date fields to `number` or `date` (`YYYY-MM-DD`) so range filters work accurately. |
+| **Embedded & hosted signup forms** | **Signup Forms v2** | Configure under **Audience → Lists → your List → Signup form**. Includes custom fields, multi-list checkboxes, HTTPS redirects, UTM capture, **self-hosted ALTCHA** (zero cookies, zero third-party scripts), and immutable `consent_artifacts`. |
+| **Automations** | **Core Automations** (`aut_…`) | Rebuild multi-step flows under **Send → Automations** with `list_joined`, `tag_added`, `field_changed`, `event_recorded`, `wait`, `wait_for_event`, `branch`, `ab_split`, and Exit-on-Event `goal`. |
+| **Newsletter templates** | **Templates** | Recreate in the Visual, Markdown, MJML, or raw HTML editor with Brand Kit colors, typography, and a **102 KiB** Gmail clip meter. |
+
+## Step 5: Send your first Campaign with guardrails
+
+1. Confirm your **Audience → Contacts** counts match MailerLite's Active tab and check **Download skipped rows CSV** if `skippedCount` is non-zero.
+2. Replace MailerLite embed code on your website with your new Mailquilt Signup Form v2 HTML snippet (inside your own site's layout or landing page).
+3. Send your first [Campaign](/guides/campaigns-and-reports) with **Sample-first sending** enabled (on a feedback-capable Provider Connection) to verify bounce (`< 2.0%`) and complaint (`< 0.08%`) rates on a 5% sample before delivering to the rest of your List.
+
+## Next steps
+
+- Compare pricing and tradeoffs on [Mailquilt vs MailerLite](https://mailquilt.com/compare/mailerlite).
+- [Contacts, Lists & Signup Forms](/guides/contacts-lists-and-signup-forms): typed custom fields, Signup Forms v2, and self-hosted ALTCHA.
+- [Segments & Tags](/guides/segments-and-tags): rebuild MailerLite Segments as live SQL rule trees.

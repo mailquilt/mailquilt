@@ -1,0 +1,161 @@
+---
+title: Switching from Loops
+description: Export Loops contacts, properties, and unsubscribes, map events to Mailquilt /identify, /track, and /events, and rebuild Loops journeys as Automations v2.
+---
+
+Loops bills by subscribed contact count ($49/mo at 5k contacts, $99/mo at 10k, $249/mo at 50k, $399/mo at 100k as checked on December 30, 2026) on managed sending infrastructure. Mailquilt handles the same SaaS email workflows (product events, onboarding loops, broadcasts, and transactional messages) on flat send-volume tiers ($19/mo for 100k emails, $49/mo for 1M, $249/mo for 10M, or $0 self-hosted under AGPL-3.0) using your own sending provider, with unlimited Contacts and EU hosting.
+
+<Callout type="note" title="No dedicated Loops importer yet">
+  Mailquilt includes dedicated file-export importers for Mailchimp, Klaviyo,
+  Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk (plus standard CSV). There
+  is no dedicated Loops CSV parser today. Follow the safety-first import order
+  below so unsubscribed, bounced, and complained contacts are never
+  re-subscribed.
+</Callout>
+
+## What maps from Loops to Mailquilt (`v0.12.0`)
+
+| Loops concept | Mailquilt equivalent (`v0.12.0`) | Notes |
+| --- | --- | --- |
+| Contacts & custom properties | **Contacts** (`cnt_…`) & typed **Custom Fields** (`text`, `number`, `date`, `boolean`) | Up to 100 custom fields per Organization; unique case-insensitive email address. |
+| Mailing Lists | **Lists** (`lst_…`) + **Subscriptions** | Plus Organization-wide **Opt-out** and non-removable bounce/complaint **Suppressions**. |
+| `subscribed: false` / suppressed | **Opt-out** (`opted_out_at`) / **Suppression** | Imported before active contacts so opt-outs stay blocked across every Campaign and Automation. |
+| Contact updates API | **`POST /identify`** or **`PUT /contacts/:contactId`** | Segment-compatible `/identify` accepts `email`, `traits`, `listIds`, `userId`, and `messageId`. |
+| Event sending API | **`POST /track`** or **`POST /events`** | Lowercase event names `^[a-z0-9._-]{1,64}$`, up to 32 flat primitive properties (4 KiB), 24-hour idempotency. |
+| Transactional API | **`POST /transactional/send`** or **`@mailquilt/sdk`** | Template or inline HTML, `Idempotency-Key`, `sandbox: true`, `bodyRetentionDays: 0`, and optional SMTP relay. |
+| Loops (automated sequences) | **Core Automations** (`aut_…`) | Immutable versioned acyclic DAG (up to 50 Steps) with `event_recorded`, `wait_for_event`, `goal`, `branch`, `ab_split`, and dry-run simulator. |
+| Campaigns | **Campaigns** | One-time sends with DKIM/DMARC gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, and Verified Human CTR. |
+
+## Step 1: Connect your sending provider and domains
+
+Connect your own sending account under **Deliverability → Providers** before importing or sending:
+
+- [Amazon SES](/providers/amazon-ses) (`$0.10 / 1,000` à-la-carte, `$0.16 / 1,000` Essentials, billed directly by AWS) with 1-click CloudFormation setup and SNS bounce/complaint feedback.
+- [Lettermint (EU)](/providers/lettermint) for EU-sovereign delivery with separate Broadcast and Transactional routes.
+- [Postmark](/providers/postmark), [Mailgun](/providers/mailgun), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp).
+
+Verify your [Sending Domain](/deliverability/sending-domains) (DKIM, DMARC, and SPF) and, on Mailquilt Cloud, your custom [Tracking Domain](/deliverability/tracking-domains).
+
+## Step 2: Export Loops contacts and import in safety-first order
+
+Export your full audience from Loops as UTF-8 CSV (including `email`, `firstName`, `lastName`, `subscribed`, `userGroup`, `source`, and any custom contact properties), plus any separate suppression/bounce export if available.
+
+1. **Create typed custom fields first:** Under **Audience → Contacts → Custom fields**, define snake_case keys matching the properties you want to segment or personalize on (for example `first_name` as `text`, `last_name` as `text`, `user_group` as `text`, `plan` as `text`, `seats` as `number`, `trial_started_at` as `date`). Field keys must be lowercase ASCII (`^[a-z][a-z0-9_]{0,63}$`), so convert camelCase names like `firstName` to `first_name`.
+2. **Create target Lists:** Under **Audience → Lists**, create Lists matching your Loops mailing lists with **double opt-in turned off** during historical migration.
+3. **Import bounced and complained addresses first:** If you exported hard bounces or spam complaints, save them in an `email,status` CSV (`status=bounced` or `status=complained`) and upload under **Audience → Contacts → Import CSV** with `sourcePlatform=kit`. Mailquilt writes **non-removable** `hard-bounce` and `complaint` Suppressions that block both marketing mail and Transactional Messages. (Adding addresses under **Audience → Suppressions** writes removable `manual` Suppressions that block marketing sends only.)
+4. **Import unsubscribed contacts (`subscribed=false`) safely:** Never upload `subscribed=false` rows with `sourcePlatform=csv` (which subscribes every row) or `POST /api/organizations/:organizationId/contacts` (which cannot set Opt-outs). Pick one safe path:
+   - **Marketing block only (no Contact record needed):** Upload those email addresses under **Audience → Suppressions** (CSV up to 10 MB) to block all Campaigns and Automations while still allowing Transactional Messages.
+   - **Preserve Contact records with `opted_out_at` set:** Build an `email,status` CSV with `status=blocklisted` and upload via `sourcePlatform=listmonk`, or use `status=unsubscribed` via `sourcePlatform=kit` with **Also mark unsubscribed rows as organization-wide opt-out** enabled (`optOutUnsubscribed: true` via the HTTP API).
+5. **Import active contacts (`subscribed=true`):** Upload the remaining rows with `sourcePlatform=csv`, map `email` and your custom fields, pick the target List(s), and start the import.
+
+## Step 3: Rewire contact updates, events, and transactional sends
+
+Create a scoped API key under **Settings → API keys** with `contacts:write`, `events:write`, and `transactional:send`.
+
+### Event and property constraints to check before deploying
+
+- **Event names (`/events`):** Lowercase ASCII matching `^[a-z0-9._-]{1,64}$` (for example `trial_started`, `workspace.created`, `plan-upgraded`). The Segment-compatible `/track` endpoint automatically normalizes camelCase or spaced names like `"Trial Started"` to `trial_started`, while `/events` requires already-normalized lowercase names.
+- **Event properties:** Up to **32** keys per Event, flat primitive values (`string | number | boolean | null`), max **4 KiB** serialized UTF-8 JSON. Prototype keys (`__proto__`, `constructor`, `prototype`) are rejected.
+- **Zero-Subscription onboarding:** Sending an Event for an unknown `email` automatically creates the Contact with zero List Subscriptions. `event_recorded`-triggered Automations can email that Contact right away while still honoring Opt-outs and Suppressions.
+- **24-hour deduplication:** Pass `idempotencyKey` on `/events`, `messageId` on `/track`, or the `Idempotency-Key` header on `/transactional/send`.
+
+<Tabs>
+  <Tab title="Profile update (/identify)">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../identify \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "ada@example.com",
+        "messageId": "identify:usr_42:v1",
+        "traits": {
+          "first_name": "Ada",
+          "plan": "pro",
+          "seats": 5
+        }
+      }'
+    ```
+  </Tab>
+
+  <Tab title="Event tracking (/track)">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../track \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "ada@example.com",
+        "event": "trial_started",
+        "messageId": "trial_started:usr_42",
+        "properties": {
+          "plan": "pro",
+          "seats": 5
+        }
+      }'
+    ```
+  </Tab>
+
+  <Tab title="Events API (/events)">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../events \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "ada@example.com",
+        "name": "trial_started",
+        "idempotencyKey": "trial_started:usr_42",
+        "properties": {
+          "plan": "pro",
+          "seats": 5
+        }
+      }'
+    ```
+  </Tab>
+
+  <Tab title="Transactional (/transactional/send)">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: invoice-2026-0042" \
+      -d '{
+        "to": "ada@example.com",
+        "templateId": "tpl_...",
+        "variables": {
+          "first_name": "Ada",
+          "invoice_id": "2026-0042"
+        }
+      }'
+    ```
+  </Tab>
+</Tabs>
+
+You can also use the zero-dependency [`@mailquilt/sdk`](/guides/sdk) (`mailquilt.contacts.identify`, `mailquilt.events.track`, `mailquilt.transactional.send`) for automatic idempotency-gated retries and full TypeScript types.
+
+## Step 4: Rebuild Loops journeys as Automations v2
+
+Mailquilt [Core Automations](/guides/automations) (`Send → Automations`) run as immutable versioned acyclic DAGs (up to 50 Steps) backed by PostgreSQL and `pg-boss`. Every Send Step supports Liquid merge tags including `{{ first_name | default: "there" }}` and `{{ event.* }}` properties from the triggering Event.
+
+| Loops journey node | Mailquilt Automations v2 construct |
+| --- | --- |
+| Event trigger (for example `signup`) | Trigger: `event_recorded` (`reEntry`: `once`, `when_not_active`, or `always`) |
+| Added to mailing list / property updated | Trigger: `list_joined`, `tag_added`, or `field_changed` |
+| Time delay | Step: `wait` (`duration` in `minutes`/`hours`/`days` up to 365 days, or `until` UTC timestamp) |
+| Wait for event or click | Step: `wait_for_event` (`event_recorded` with optional `propertyFilter`, verified-human `clicked_step`, or `opened_step`, with atomic timeout path) |
+| Exit when user converts | Top-level **`goal`** (up to 5 `event_recorded` conditions with `propertyFilter`, stopping active/waiting Runs as **Goal met**) |
+| Audience filter / split | Step: `branch` (`event_property`, `field_value`, `has_tag`, `clicked_step`, or `opened_step`) |
+| Experiment split | Step: `ab_split` (`percentageA` 1 to 99, cryptographic split) |
+| Email step | Step: `send` (Visual/Markdown/MJML/HTML, `preheader`, live consent check, `List-Id` & RFC 8058 `List-Unsubscribe` headers) |
+
+Before publishing, click **Simulate** (`POST .../automations/:automationId/simulate`) to dry-run any Contact with sample `eventProperties`, testing both `wait_for_event` outcomes and early `goal` exits without sending real mail. Then click **Send test** on each Send Step to verify rendering and DKIM/DMARC.
+
+## Step 5: Cut over and verify
+
+1. Turn on live event tracking to `/track` or `/events` and transactional sends to `/transactional/send` in production before pausing your Loops journeys so users mid-signup do not drop off.
+2. Monitor **Send → Automations** run counts and **Send → Transactional** delivery statuses during the first 24 to 48 hours.
+3. Run your first broadcast with **Sample-first sending** enabled (on a feedback-capable Provider Connection) so Mailquilt checks bounce (`< 2.0%`) and complaint (`< 0.08%`) rates after 30 minutes before releasing the full send.
+
+## Next steps
+
+- Compare pricing and tradeoffs on [Mailquilt vs Loops](https://mailquilt.com/compare/loops).
+- [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks): event constraints, 24-hour idempotency, and signed webhooks from Stripe, Clerk, Supabase, and Tally.
+- [Core Automations](/guides/automations): all 7 Triggers, 11 Step kinds, Exit Goals, and dry-run simulation.
