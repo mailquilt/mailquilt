@@ -108,7 +108,6 @@ export const BillingFeedbackDialog = ({
   const noteInputId = useId();
   const noteLabelId = useId();
   const noteHintId = useId();
-  const noteInputRef = useRef<HTMLInputElement>(null);
   const radioContainerRef = useRef<HTMLFieldSetElement>(null);
   const submitFeedback = useSubmitBillingFeedback(organizationId);
   const toasts = useConfirmationToast();
@@ -187,6 +186,10 @@ export const BillingFeedbackDialog = ({
               if (Option.isSome(parsed)) {
                 setReasonCode(parsed.value);
                 setReasonError(null);
+
+                if (submitFeedback.isError) {
+                  submitFeedback.reset();
+                }
               }
             }}
             value={reasonCode ?? ""}
@@ -228,8 +231,11 @@ export const BillingFeedbackDialog = ({
             maxLength={MAX_FEEDBACK_NOTE_LENGTH}
             onChange={(event) => {
               setNote(event.target.value);
+
+              if (submitFeedback.isError) {
+                submitFeedback.reset();
+              }
             }}
-            ref={noteInputRef}
             type="text"
             value={note}
           />

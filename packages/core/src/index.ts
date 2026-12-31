@@ -1232,6 +1232,7 @@ export {
   setBillingAccountBeta,
   setBillingAccountHighVolumeVerification,
   setOrganizationSendQuota,
+  BILLING_FEEDBACK_RATE_LIMIT,
   submitBillingFeedback,
   updateBillingPlan,
 } from "./billing/billing.ts";

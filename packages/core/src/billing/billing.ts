@@ -1192,7 +1192,8 @@ export const extendOrganizationTrial = Effect.gen(
   }
 );
 
-const BILLING_FEEDBACK_RATE_LIMIT = {
+/** Per-Billing-Account rate limit for hosted trial/cancellation feedback submissions. */
+export const BILLING_FEEDBACK_RATE_LIMIT = {
   max: 10,
   window: Duration.hours(1),
 } as const;
