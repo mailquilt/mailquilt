@@ -1,5 +1,9 @@
 import { Banner, Button, LayerCard } from "@cloudflare/kumo";
-import { PlanVolumeLimitReached } from "@repo/domain";
+import {
+  AB_TEST_RECOMMENDED_PER_VARIANT,
+  assessAbTestResultConfidence,
+  PlanVolumeLimitReached,
+} from "@repo/domain";
 import type {
   AbVariantId,
   Campaign,
@@ -154,6 +158,48 @@ const abSummarySubtitle = (campaign: Campaign, ab: CampaignAbReport) => {
   const windowText = `${ab.evaluationWindowHours} ${ab.evaluationWindowHours === 1 ? "hour" : "hours"}`;
 
   return `Testing ${ab.samplePercent}% of audience (${formatCount(testSent)} of ${formatCount(totalRecipients)} sent). Winner chosen automatically ${windowText} after test sends complete.`;
+};
+
+const abConfidenceNote = (
+  ab: CampaignAbReport,
+  campaignStatus: Campaign["status"],
+  confidence: ReturnType<typeof assessAbTestResultConfidence>
+) => {
+  if (confidence.minVariantDelivered <= 0) {
+    return null;
+  }
+
+  if (confidence.level === "insufficient_data") {
+    if (ab.winnerVariantId !== null && ab.winnerSelectedBy === "auto") {
+      return "No verified human clicks were recorded in the test slice, so the winner fell back to tie-break order.";
+    }
+
+    return null;
+  }
+
+  if (confidence.level === "likely_noise") {
+    const minDelivered = formatCount(confidence.minVariantDelivered);
+
+    const isTerminal =
+      ab.phase === "completed" || campaignStatus === "cancelled";
+
+    const yetSuffix = isTerminal ? "" : " yet";
+
+    const scopeLabel =
+      ab.variants.length > 2 ? "across the top two variants" : "per variant";
+
+    if (confidence.zScore === 0) {
+      return `No verified human CTR difference across ${minDelivered}+ delivered ${scopeLabel}${yetSuffix}, so the result isn’t statistically conclusive.`;
+    }
+
+    if (confidence.minVariantDelivered < AB_TEST_RECOMMENDED_PER_VARIANT) {
+      return `Small sample signal: the difference across ${minDelivered}+ delivered ${scopeLabel} isn’t statistically conclusive${yetSuffix}.`;
+    }
+
+    return `Close result: the difference across ${minDelivered}+ delivered ${scopeLabel} is within normal variation and isn’t statistically conclusive${yetSuffix}.`;
+  }
+
+  return null;
 };
 
 const VariantStatusCell = ({
@@ -361,6 +407,12 @@ export const AbTestComparisonLedger = ({
   const pickDialog = useDialog();
   const pickButtonRef = useRef<HTMLButtonElement | null>(null);
 
+  const confidenceNote = abConfidenceNote(
+    ab,
+    campaign.status,
+    assessAbTestResultConfidence(ab.variants)
+  );
+
   const canPickWinner =
     campaign.status === "sending" && ab.winnerVariantId === null;
 
@@ -415,6 +467,11 @@ export const AbTestComparisonLedger = ({
           <p className="mt-0.5 text-sm text-pretty text-kumo-subtle tabular-nums">
             {abSummarySubtitle(campaign, ab)}
           </p>
+          {confidenceNote === null ? null : (
+            <p className="mt-1 text-xs leading-snug text-pretty text-kumo-subtle tabular-nums">
+              {confidenceNote}
+            </p>
+          )}
         </div>
 
         {canPickWinner ? (

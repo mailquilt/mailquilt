@@ -30,6 +30,13 @@ export const AB_TEST_DEFAULT_EVALUATION_HOURS = 4;
 /** Minimum total eligible recipients required to send or schedule an A/B Campaign. */
 export const AB_TEST_MIN_RECIPIENTS = 20;
 
+const AB_TEST_VERY_LOW_PER_VARIANT = 100;
+
+/** Recommended minimum recipients per variant for meaningful A/B click power. */
+export const AB_TEST_RECOMMENDED_PER_VARIANT = 500;
+
+const AB_TEST_Z_CRITICAL_95 = 1.96;
+
 const AB_TEST_MIN_VARIANTS = 2;
 const AB_TEST_MAX_VARIANTS = 3;
 
@@ -390,9 +397,15 @@ export interface AbVariantTieBreakStats {
 
 const variantOrderIndex = (id: AbVariantId) => ORDERED_VARIANT_IDS.indexOf(id);
 
+interface AbVariantCtrStats {
+  readonly delivered: number;
+  readonly humanClicked: number;
+  readonly variantId: AbVariantId;
+}
+
 const compareByCtrDesc = (
-  left: AbVariantTieBreakStats,
-  right: AbVariantTieBreakStats
+  left: Pick<AbVariantCtrStats, "delivered" | "humanClicked">,
+  right: Pick<AbVariantCtrStats, "delivered" | "humanClicked">
 ) => {
   const leftHasDelivered = left.delivered > 0;
   const rightHasDelivered = right.delivered > 0;
@@ -506,6 +519,169 @@ export const selectAbTestWinner = (
   const [best] = Arr.sort(variants, variantStatsOrder);
 
   return (best?.variantId ?? "A") satisfies AbVariantId;
+};
+
+const compareVariantCtrStatsDesc = (
+  left: AbVariantCtrStats,
+  right: AbVariantCtrStats
+) => {
+  const ctrDelta = compareByCtrDesc(left, right);
+
+  if (ctrDelta !== 0) {
+    return ctrDelta;
+  }
+
+  if (left.humanClicked !== right.humanClicked) {
+    return left.humanClicked > right.humanClicked
+      ? (-1 as const)
+      : (1 as const);
+  }
+
+  const leftHasDelivered = left.delivered > 0;
+  const rightHasDelivered = right.delivered > 0;
+
+  if (leftHasDelivered !== rightHasDelivered) {
+    return leftHasDelivered ? (-1 as const) : (1 as const);
+  }
+
+  if (left.delivered !== right.delivered) {
+    return left.delivered > right.delivered ? (-1 as const) : (1 as const);
+  }
+
+  const orderDelta =
+    variantOrderIndex(left.variantId) - variantOrderIndex(right.variantId);
+
+  if (orderDelta !== 0) {
+    return orderDelta < 0 ? (-1 as const) : (1 as const);
+  }
+
+  return 0 as const;
+};
+
+const variantCtrStatsOrder = Order.make<AbVariantCtrStats>(
+  compareVariantCtrStatsDesc
+);
+
+const normalizeNonNegativeInt = (value: number) =>
+  Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+
+/** Classifies per-variant sample size power for A/B click-rate tests. */
+export const assessAbTestSamplePower = (perVariant: number) => {
+  const safePerVariant = normalizeNonNegativeInt(perVariant);
+
+  if (safePerVariant < AB_TEST_VERY_LOW_PER_VARIANT) {
+    return {
+      level: "very_low" as const,
+      perVariant: safePerVariant,
+    };
+  }
+
+  if (safePerVariant < AB_TEST_RECOMMENDED_PER_VARIANT) {
+    return {
+      level: "low" as const,
+      perVariant: safePerVariant,
+    };
+  }
+
+  return {
+    level: "adequate" as const,
+    perVariant: safePerVariant,
+  };
+};
+
+/**
+ * Evaluates whether the top two variants by Verified Human CTR are separated
+ * beyond typical random noise via a two-sided two-proportion z-test (alpha = 0.05).
+ */
+export const assessAbTestResultConfidence = (
+  variants: readonly AbVariantCtrStats[]
+) => {
+  if (variants.length < AB_TEST_MIN_VARIANTS) {
+    return {
+      clickDelta: 0,
+      level: "insufficient_data" as const,
+      minVariantDelivered: 0,
+      zScore: 0,
+    };
+  }
+
+  const normalized = variants.map((variant) => {
+    const delivered = normalizeNonNegativeInt(variant.delivered);
+
+    const humanClicked = Math.min(
+      delivered,
+      normalizeNonNegativeInt(variant.humanClicked)
+    );
+
+    return {
+      delivered,
+      humanClicked,
+      variantId: variant.variantId,
+    };
+  });
+
+  const [first, second] = Arr.sort(normalized, variantCtrStatsOrder);
+
+  if (first === undefined || second === undefined) {
+    return {
+      clickDelta: 0,
+      level: "insufficient_data" as const,
+      minVariantDelivered: 0,
+      zScore: 0,
+    };
+  }
+
+  const n1 = first.delivered;
+  const n2 = second.delivered;
+  const c1 = first.humanClicked;
+  const c2 = second.humanClicked;
+  const minVariantDelivered = Math.min(n1, n2);
+  const clickDelta = Math.abs(c1 - c2);
+
+  if (minVariantDelivered <= 0 || c1 + c2 === 0) {
+    return {
+      clickDelta,
+      level: "insufficient_data" as const,
+      minVariantDelivered,
+      zScore: 0,
+    };
+  }
+
+  const p1 = c1 / n1;
+  const p2 = c2 / n2;
+  const pBar = (c1 + c2) / (n1 + n2);
+  const variance = pBar * (1 - pBar) * (1 / n1 + 1 / n2);
+  const se = variance > 0 ? Math.sqrt(variance) : 0;
+
+  if (se === 0) {
+    return {
+      clickDelta,
+      level: "likely_noise" as const,
+      minVariantDelivered,
+      zScore: 0,
+    };
+  }
+
+  const zScore = Math.abs(p1 - p2) / se;
+
+  if (
+    zScore < AB_TEST_Z_CRITICAL_95 ||
+    minVariantDelivered < AB_TEST_VERY_LOW_PER_VARIANT
+  ) {
+    return {
+      clickDelta,
+      level: "likely_noise" as const,
+      minVariantDelivered,
+      zScore,
+    };
+  }
+
+  return {
+    clickDelta,
+    level: "statistically_meaningful" as const,
+    minVariantDelivered,
+    zScore,
+  };
 };
 
 /** Computes a rounded `0..1` Verified Human CTR fraction (4 decimal places). */

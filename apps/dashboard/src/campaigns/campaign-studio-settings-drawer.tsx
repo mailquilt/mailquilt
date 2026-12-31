@@ -1,7 +1,9 @@
 import { Button, Input, LinkButton, Switch } from "@cloudflare/kumo";
 import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
+  AB_TEST_RECOMMENDED_PER_VARIANT,
   applyUtmParametersToUrl,
+  assessAbTestSamplePower,
   computeAbTestSplit,
   computeSampleSize,
   hasRole,
@@ -941,6 +943,23 @@ const formatAbSplitSummary = ({
   return `Split: ${names.map((name) => `${perVariantPct}% ${name} (${formatCount(split.perVariant)})`).join(", ")}, ${holdoutPct}% holdout (${formatCount(split.holdoutCount)}) — ${holdoutNote}.`;
 };
 
+const formatAbPowerHint = ({
+  perVariant,
+  winningMetric,
+}: {
+  readonly perVariant: number;
+  readonly winningMetric: AbTestWinningMetric;
+}) => {
+  const count = formatCount(perVariant);
+  const recommended = formatCount(AB_TEST_RECOMMENDED_PER_VARIANT);
+
+  if (winningMetric === "manual") {
+    return `Small test slice (${count} per variant): a 1–2 click difference may be noise. Aim for ${recommended}+ per variant for clearer results.`;
+  }
+
+  return `Small test slice (${count} per variant): a 1–2 click difference may be noise. Aim for ${recommended}+ per variant, or consider manual winner selection.`;
+};
+
 const AB_SAMPLE_ITEMS = Object.fromEntries(
   AB_SAMPLE_OPTIONS.map((pct) => [String(pct), `${pct}% of audience`])
 );
@@ -1118,11 +1137,23 @@ const AbTestSection = ({
     draft.abWinningMetric === "verified_human_ctr" &&
     (!draft.trackClicks || trackingBlocked);
 
+  const variantCount = 2 + draft.abExtraVariants.length;
+
+  const split =
+    recipientCount !== undefined && recipientCount > 0
+      ? computeAbTestSplit(recipientCount, draft.abSamplePercent, variantCount)
+      : null;
+
+  const samplePower =
+    split !== null && split.valid
+      ? assessAbTestSamplePower(split.perVariant)
+      : null;
+
   const splitSummary = formatAbSplitSummary({
     evaluationWindowHours: draft.abEvaluationWindowHours,
     recipientCount,
     samplePercent: draft.abSamplePercent,
-    variantCount: 2 + draft.abExtraVariants.length,
+    variantCount,
     winningMetric: draft.abWinningMetric,
   });
 
@@ -1279,9 +1310,19 @@ const AbTestSection = ({
             </LabeledSelect>
           </div>
 
-          <p className="text-xs leading-snug text-pretty text-kumo-subtle tabular-nums">
-            {splitSummary}
-          </p>
+          <div className="flex flex-col gap-1">
+            <p className="text-xs leading-snug text-pretty text-kumo-subtle tabular-nums">
+              {splitSummary}
+            </p>
+            {samplePower !== null && samplePower.level !== "adequate" ? (
+              <p className="text-xs leading-snug text-pretty text-kumo-subtle tabular-nums">
+                {formatAbPowerHint({
+                  perVariant: samplePower.perVariant,
+                  winningMetric: draft.abWinningMetric,
+                })}
+              </p>
+            ) : null}
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <LabeledSelect

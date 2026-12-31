@@ -3,6 +3,9 @@ import { Schema } from "effect";
 
 import {
   AB_TEST_MIN_RECIPIENTS,
+  AB_TEST_RECOMMENDED_PER_VARIANT,
+  assessAbTestResultConfidence,
+  assessAbTestSamplePower,
   computeAbTestSplit,
   computeVerifiedHumanCtr,
   deriveAbTestPhase,
@@ -357,6 +360,189 @@ describe("campaign A/B test domain rules", () => {
         winnerVariantId: "A",
       }),
       "completed"
+    );
+  });
+
+  it("classifies per-variant sample power across boundary thresholds", () => {
+    assert.strictEqual(AB_TEST_RECOMMENDED_PER_VARIANT, 500);
+    assert.deepStrictEqual(assessAbTestSamplePower(0), {
+      level: "very_low",
+      perVariant: 0,
+    });
+    assert.deepStrictEqual(assessAbTestSamplePower(10), {
+      level: "very_low",
+      perVariant: 10,
+    });
+    assert.deepStrictEqual(assessAbTestSamplePower(99), {
+      level: "very_low",
+      perVariant: 99,
+    });
+    assert.deepStrictEqual(assessAbTestSamplePower(100), {
+      level: "low",
+      perVariant: 100,
+    });
+    assert.deepStrictEqual(assessAbTestSamplePower(499), {
+      level: "low",
+      perVariant: 499,
+    });
+    assert.deepStrictEqual(assessAbTestSamplePower(500), {
+      level: "adequate",
+      perVariant: 500,
+    });
+  });
+
+  it("evaluates A/B result confidence for insufficient data, noise, and significant leads", () => {
+    assert.deepStrictEqual(assessAbTestResultConfidence([]), {
+      clickDelta: 0,
+      level: "insufficient_data",
+      minVariantDelivered: 0,
+      zScore: 0,
+    });
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: 500, humanClicked: 50, variantId: "A" },
+      ]),
+      {
+        clickDelta: 0,
+        level: "insufficient_data",
+        minVariantDelivered: 0,
+        zScore: 0,
+      }
+    );
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: 500, humanClicked: 10, variantId: "A" },
+        { delivered: 0, humanClicked: 0, variantId: "B" },
+      ]),
+      {
+        clickDelta: 10,
+        level: "insufficient_data",
+        minVariantDelivered: 0,
+        zScore: 0,
+      }
+    );
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: 200, humanClicked: 0, variantId: "A" },
+        { delivered: 200, humanClicked: 0, variantId: "B" },
+      ]),
+      {
+        clickDelta: 0,
+        level: "insufficient_data",
+        minVariantDelivered: 200,
+        zScore: 0,
+      }
+    );
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: 500, humanClicked: 50, variantId: "A" },
+        { delivered: 500, humanClicked: 50, variantId: "B" },
+      ]),
+      {
+        clickDelta: 0,
+        level: "likely_noise",
+        minVariantDelivered: 500,
+        zScore: 0,
+      }
+    );
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: 200, humanClicked: 20, variantId: "A" },
+        { delivered: 400, humanClicked: 40, variantId: "B" },
+      ]),
+      {
+        clickDelta: 20,
+        level: "likely_noise",
+        minVariantDelivered: 200,
+        zScore: 0,
+      }
+    );
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: 200, humanClicked: 200, variantId: "A" },
+        { delivered: 200, humanClicked: 200, variantId: "B" },
+      ]),
+      {
+        clickDelta: 0,
+        level: "likely_noise",
+        minVariantDelivered: 200,
+        zScore: 0,
+      }
+    );
+
+    const oneClickLead = assessAbTestResultConfidence([
+      { delivered: 100, humanClicked: 0, variantId: "A" },
+      { delivered: 100, humanClicked: 1, variantId: "B" },
+    ]);
+
+    assert.strictEqual(oneClickLead.level, "likely_noise");
+    assert.strictEqual(oneClickLead.clickDelta, 1);
+    assert.strictEqual(oneClickLead.minVariantDelivered, 100);
+    assert.isBelow(oneClickLead.zScore, 1.96);
+
+    const tinySampleHighZ = assessAbTestResultConfidence([
+      { delivered: 50, humanClicked: 2, variantId: "A" },
+      { delivered: 50, humanClicked: 12, variantId: "B" },
+    ]);
+
+    assert.strictEqual(tinySampleHighZ.level, "likely_noise");
+    assert.strictEqual(tinySampleHighZ.minVariantDelivered, 50);
+    assert.isAtLeast(tinySampleHighZ.zScore, 1.96);
+
+    const significantLead = assessAbTestResultConfidence([
+      { delivered: 500, humanClicked: 40, variantId: "A" },
+      { delivered: 500, humanClicked: 75, variantId: "B" },
+    ]);
+
+    assert.strictEqual(significantLead.level, "statistically_meaningful");
+    assert.strictEqual(significantLead.clickDelta, 35);
+    assert.strictEqual(significantLead.minVariantDelivered, 500);
+    assert.isAtLeast(significantLead.zScore, 1.96);
+
+    const threeVariantTopTwo = assessAbTestResultConfidence([
+      { delivered: 500, humanClicked: 40, variantId: "A" },
+      { delivered: 500, humanClicked: 75, variantId: "B" },
+      { delivered: 0, humanClicked: 0, variantId: "C" },
+    ]);
+
+    assert.strictEqual(threeVariantTopTwo.level, "statistically_meaningful");
+    assert.strictEqual(threeVariantTopTwo.minVariantDelivered, 500);
+
+    const lateBounceClamped = assessAbTestResultConfidence([
+      { delivered: 500, humanClicked: 502, variantId: "A" },
+      { delivered: 500, humanClicked: 497, variantId: "B" },
+    ]);
+
+    assert.strictEqual(lateBounceClamped.level, "likely_noise");
+    assert.strictEqual(lateBounceClamped.clickDelta, 3);
+    assert.isBelow(lateBounceClamped.zScore, 1.96);
+
+    assert.deepStrictEqual(assessAbTestSamplePower(Number.NaN), {
+      level: "very_low",
+      perVariant: 0,
+    });
+    assert.deepStrictEqual(assessAbTestSamplePower(-5), {
+      level: "very_low",
+      perVariant: 0,
+    });
+
+    assert.deepStrictEqual(
+      assessAbTestResultConfidence([
+        { delivered: Number.NaN, humanClicked: 10, variantId: "A" },
+        { delivered: 500, humanClicked: -1, variantId: "B" },
+      ]),
+      {
+        clickDelta: 0,
+        level: "insufficient_data",
+        minVariantDelivered: 0,
+        zScore: 0,
+      }
     );
   });
 });

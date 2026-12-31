@@ -284,7 +284,10 @@ export type { MissedScheduleReason } from "./campaigns/campaign-schedule.ts";
 export {
   AB_TEST_DEFAULT_EVALUATION_HOURS,
   AB_TEST_DEFAULT_SAMPLE_PERCENT,
+  AB_TEST_RECOMMENDED_PER_VARIANT,
   AbVariantIdSchema,
+  assessAbTestResultConfidence,
+  assessAbTestSamplePower,
   CampaignAbHoldoutReport,
   CampaignAbReport,
   CampaignAbState,
