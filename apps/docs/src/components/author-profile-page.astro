@@ -122,11 +122,16 @@ const profileJsonLd = buildProfilePageJsonLd(
   siteBase
 );
 
-const SOCIAL_LINKS = [
-  { href: "https://github.com/yourcodebuddy-in", label: "GitHub" },
-  { href: "https://www.linkedin.com/in/vishal-lohar/", label: "LinkedIn" },
-  { href: "https://x.com/yourcodebuddy", label: "X" },
-] as const;
+const SOCIAL_LABELS = new Map<string, string>([
+  ["github.com", "GitHub"],
+  ["www.linkedin.com", "LinkedIn"],
+  ["x.com", "X"],
+]);
+
+const SOCIAL_LINKS = FOUNDER_PROFILE.sameAs.map((href) => ({
+  href,
+  label: SOCIAL_LABELS.get(new URL(href).hostname) ?? href,
+}));
 ---
 
 <MarketingLayout
@@ -239,14 +244,15 @@ const SOCIAL_LINKS = [
     <div class="wrap">
       <div class="head">
         <div>
-          <span class="kicker">Authored posts</span>
+          <span class="kicker">Published letters</span>
           <h2 class="d2" style="margin-top:1rem">
             Letters written by {FOUNDER_PROFILE.name}.
           </h2>
         </div>
         <p>
-          {authoredPosts.length} published articles covering Mailquilt releases,
-          deliverability guardrails and backend performance budgets.
+          {authoredPosts.length} published letters covering Mailquilt releases,
+          deliverability guardrails, pricing studies, and backend performance
+          budgets.
         </p>
       </div>
 

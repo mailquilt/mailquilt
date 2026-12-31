@@ -1,17 +1,17 @@
 ---
-title: "What 100k to 5M Emails Cost Across 16 Tools"
-description: "Monthly cost breakdown of 16 email platforms at 10k to 250k contacts and 100k to 5M emails, using dated public pricing and wholesale SES math."
+title: "What 40k to 10M Emails Cost Across 16 Tools"
+description: "Monthly cost breakdown of 16 email platforms from 10k to 250k contacts and 40k to 10M emails, using dated public pricing and AWS SES math."
 date: "2026-12-31"
 category: "Guides"
 author: "Vishal Lohar"
 authorRole: "Founder of Mailquilt"
 authorInitials: "VL"
-readMinutes: 9
+readMinutes: 12
 stampCode: "COST"
 stampColor: "ochre"
 airmail: true
 envelopeTo: "SaaS teams, newsletters, and agencies"
-envelopeHeading: "16-platform email cost ledger (100k to 5M)"
+envelopeHeading: "16-platform email cost ledger (40k to 10M)"
 ogImage: "/images/blog/og-email-cost-across-16-platforms.png"
 ---
 
@@ -220,7 +220,7 @@ Four more tools from our 16-platform study don't map cleanly onto weekly SaaS su
   </figcaption>
 </figure>
 
-## High volume and multi-client agencies (100k to 5M emails)
+## High volume and multi-client agencies (100k to 10M emails)
 
 Once monthly volume passes 100,000 emails or you manage five isolated client workspaces, pricing architecture dominates feature checklists. Flat volume tiers bundle sending capacity into a single pool; per-contact plans force five separate client subscriptions that each step up independently.
 
@@ -238,7 +238,7 @@ Mailquilt Self-Hosted removes the software line altogether ($0 under AGPL-3.0). 
 
 ### Five-client agency pool (5 isolated workspaces)
 
-Because Mailquilt Pro includes 2 workspaces and charges $15/mo for each extra workspace, the cost calculator selects **Pro + 3 extra workspaces ($94/mo)** for a 5-client agency up to 1M emails/month, adding `+$25/mo` burst packs at 2M (`$119/mo`) and 3M (`$144/mo`). **Agency ($149/mo)** takes over above 3M through 5M emails/month — or from day one if you prefer the bundled 5-workspace, 5M pool (`$249/mo` with SES at 1M emails) — and sends above 5M add `+$25/mo` per `+1M` burst or `+$150/mo` per `+10M` block. Compare that pooled bill against five separate client accounts:
+Because Mailquilt Pro includes 2 workspaces and charges $15/mo for each extra workspace, the cost calculator selects **Pro + 3 extra workspaces ($94/mo)** for a 5-client agency up to 1M emails/month. It adds `+$25/mo` burst packs at 2M (`$119/mo`) and 3M (`$144/mo`). **Agency ($149/mo)** takes over above 3M through 5M emails/month (or from day one if you prefer the bundled 5-workspace, 5M pool at `$249/mo` with SES at 1M emails). Sends above 5M add `+$25/mo` per `+1M` burst or `+$150/mo` per `+10M` block. Compare that pooled bill against five separate client accounts:
 
 | 5-client portfolio (weekly sends) | Total contacts / emails | Mailquilt cheapest plan + SES | 5 × Loops | 5 × Resend Broadcasts | 5 × Kit Creator | 5 × Mailchimp Std | 5 × Klaviyo Email |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -284,14 +284,14 @@ At low volume the extra cost looks tiny, then grows linearly:
 
 Mailquilt includes its own per-ISP deliverability reports, live DKIM/DMARC gates, 2.0% hard-bounce / 0.08% complaint auto-pause, and hourly SES account health polling. If you don't specifically need AWS Virtual Deliverability Manager, switch to à-la-carte during the SES production-access step before sending at scale.
 
-## When Mailquilt is not the cheapest or best fit
+## When Mailquilt isn't the cheapest or best fit
 
 Flat volume pricing loses in four real situations today:
 
 - **Lists under 5,000 subscribers:** Mailquilt Cloud has no hosted free tier (its smallest plan is Starter at $19/mo plus sending). Kit offers $0 up to 10,000 subscribers (excluding visual automations), Beehiiv offers $0 up to 2,500 subscribers with branding, and Loops, Resend, MailerLite, Plunk, and Brevo each run free starter tiers. If you want $0 with full features at low volume, self-host Mailquilt under AGPL-3.0 on your own Docker and PostgreSQL 18 box.
 - **Newsletter ad networks and referrals:** Beehiiv bundles a hosted publication website, sponsorship network, and referral program. Mailquilt focuses on email delivery and automation rather than running an ad marketplace.
 - **Native Shopify or WooCommerce cart recovery today:** Stores that need product catalogs, dynamic coupon pools, and revenue attribution wired directly to Shopify or WooCommerce today should stay on Klaviyo or a commerce specialist. Native WooCommerce and Shopify integrations are planned for Mailquilt `v1.2.0`, not shipped yet.
-- **Zero-DNS transactional-only APIs:** If you never plan to send marketing campaigns or visual automations and want zero provider setup at 5k to 25k emails a month, managed wrappers like Plunk (€5 at 5k) or useSend ($10 at 25k transactional) cost less than Mailquilt Starter plus SES ($19.50 to $21.50).
+- **Zero-DNS transactional-only APIs:** If you never plan to send marketing campaigns or visual automations and want zero provider setup at 5k to 25k emails a month, managed-SES clouds like Plunk (€5 at 5k) or useSend ($10 at 25k transactional) cost less than Mailquilt Starter plus SES ($19.50 to $21.50).
 
 ## Methodology and interactive calculator
 

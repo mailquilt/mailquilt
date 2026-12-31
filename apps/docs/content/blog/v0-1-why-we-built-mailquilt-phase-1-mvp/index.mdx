@@ -11,7 +11,7 @@ stampCode: "V0.1"
 stampColor: "ink"
 airmail: true
 envelopeTo: "Builders tired of per-contact bills"
-envelopeHeading: "v0.1: One container, Postgres & SES"
+envelopeHeading: "v0.1: One container, Postgres & your relay"
 ogImage: "/images/blog/og-v0-1-why-we-built-mailquilt-phase-1-mvp.png"
 ---
 
@@ -33,7 +33,7 @@ That split keeps two responsibilities clean: Mailquilt owns the editor, audience
 
 ## One container and PostgreSQL 18 as the only required dependency
 
-Early in development, Mailquilt targeted both Docker and Cloudflare Workers ([ADR 0001](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0001-postgres-only.md)). Maintaining Workers alongside Node imposed concrete penalties across the shared codebase: a `queue_outbox` table and every-minute Cron Trigger because Cloudflare Queues cannot join a Postgres transaction, a 40-email HTTP batch cap to stay under Workers Free's 50-subrequest limit, disabled outbound System Mailer sockets, and a hostname-based SMTP fallback that poked a hole in outbound IP pinning.
+Early in development, Mailquilt targeted both Docker and Cloudflare Workers ([ADR 0001](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0001-postgres-only.md)). Maintaining Workers alongside Node imposed concrete penalties across the shared codebase: a `queue_outbox` table and every-minute Cron Trigger because Cloudflare Queues can't join a Postgres transaction, a 40-email HTTP batch cap to stay under Workers Free's 50-subrequest limit, disabled outbound System Mailer sockets, and a hostname-based SMTP fallback that poked a hole in outbound IP pinning.
 
 In [ADR 0022](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), we retired the Workers target completely and shipped one non-root, multi-arch (`linux/amd64`, `linux/arm64`) Alpine Docker image (`ghcr.io/mailquilt/mailquilt`) bundling the API, dashboard SPA, public pages, and `pg-boss` background workers:
 
@@ -91,10 +91,10 @@ Multi-organization isolation separates `owner`, `admin`, and `member` roles alon
 
 ## What shipped in the studio and API
 
-On top of that foundation, v0.1.0 ships the MVP workflow:
+On top of that foundation, v0.1.0 shipped the MVP workflow:
 
 - **Templates:** `@mailquilt/editor@1.0.0` drag-and-drop builder, browser-compiled MJML, raw HTML with Liquid merge tags (HTML-escaped in HTML bodies), auto plain text, magic-byte-checked S3 image uploads (SVG blocked), sandboxed previews, and test sends.
-- **Audience and consent:** case-insensitive unique contacts, 100 typed custom fields, two-step CSV import (10 MiB, 100 columns, 100,000 rows), formula-safe CSV export, lists with optional double opt-in, hosted `/subscribe/:slug` forms (Turnstile or honeypot), and automatic suppressions (hard bounce, 3 soft bounces in 7 days, or complaint).
+- **Audience and consent:** case-insensitive unique contacts, 100 typed custom fields, two-step CSV import (10 MiB, 100 columns, 100,000 rows), formula-safe CSV export, lists with optional double opt-in, hosted `/subscribe/:slug` forms (Turnstile or honeypot in v0.1; self-hosted zero-cookie ALTCHA joined in v0.9), and automatic suppressions (hard bounce, 3 soft bounces in 7 days, or complaint).
 - **Campaigns and API:** multi-list targeting with exclusions, IANA scheduling, pause/resume/cancel, postal-address footers, RFC 8058 one-click `List-Unsubscribe`, monthly partitioned `delivery_events` (13-month default via `EVENT_RETENTION_MONTHS`), Apple MPP open flags, and 100 OpenAPI 3.1 operations (`GET /api/openapi.json`) with SHA-256 `mq_…` keys, TypeIDs, and cursor pagination.
 
 Anonymous telemetry and GitHub update checks turn off via `DISABLE_TELEMETRY=true` / `DO_NOT_TRACK=1` and `DISABLE_UPDATE_CHECK=true`.

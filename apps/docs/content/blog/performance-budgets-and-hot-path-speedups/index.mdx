@@ -6,7 +6,7 @@ category: "Engineering"
 author: "Vishal Lohar"
 authorRole: "Founder of Mailquilt"
 authorInitials: "VL"
-readMinutes: 9
+readMinutes: 6
 stampCode: "PERF"
 stampColor: "red"
 airmail: true
@@ -17,7 +17,7 @@ ogImage: "/images/blog/og-performance-budgets-and-hot-path-speedups.png"
 
 Most performance work decays within six weeks. Someone adds a helpful join inside an auth check, forgets an index on a new status column, or calls an async helper inside a per-recipient loop, and p95 latency quietly doubles before anyone notices.
 
-Across twenty pull requests in `v0.8.0` (`#676` through `#698`, `#721`) and a regression fix in PR `#997`, we rebuilt Mailquilt's sending, tracking, webhook, rate-limiting, and dashboard read paths. Single-node throughput reached **`1,111 emails/sec`** and **`10,849 click RPS`**, Contacts queries on 50k unanalyzed rows sped up **`114×`** (`366.6 ms` to `3.23 ms`), and concurrent rate-limit DB time dropped **`163×`** (`280.15 ms` to `1.72 ms`). Every number now sits behind deterministic PR query budgets and a nightly Docker benchmark guard that opens a GitHub bug issue whenever a regression lands on `main`.
+Across twenty pull requests in `v0.8.0` (`#676` through `#698`, `#721`) and a regression fix in PR `#997`, we rebuilt Mailquilt's sending, tracking, webhook, rate-limiting, and dashboard read paths. Mailquilt is an open-source, flat-price email platform on Bun and PostgreSQL 18. Single-node throughput reached **`1,111 emails/sec`** and **`10,849 click RPS`**, Contacts queries on 50k unanalyzed rows sped up **`114×`** (`366.6 ms` to `3.23 ms`), and concurrent rate-limit DB time dropped **`163×`** (`280.15 ms` to `1.72 ms`). Every number now sits behind deterministic PR query budgets and a nightly Docker benchmark guard that opens a GitHub bug issue whenever a regression lands on `main`.
 
 ## Measured hot-path numbers after the overhaul
 
@@ -157,7 +157,7 @@ Database bottlenecks show up unevenly: an endpoint that feels instant with 500 c
 
 - **`CREATE INDEX CONCURRENTLY` migrations (`#696`):** Added `-- mailquilt:no-transaction` migration support so tenant-scoped `btree_gin`, partial, and trigram indexes build without blocking writes during rolling upgrades, paired with hot-table `fillfactor` and autovacuum tuning.
 - **2–3× faster bulk imports & streaming ZIPs (`#686`, `#696`):** Staged CSV and ZIP imports now stream entries instead of buffering whole archives, upsert contacts with `unnest()` + `IS DISTINCT FROM` to skip no-op row churn, and chunk campaigns over `20,000` recipients into background `preparing` batches (covered in [v0.8 horizontal scaling](/blog/v0-8-horizontal-scaling-local-storage)).
-- **Capped pagination totals (`#686`, `#687`, `#698`):** Large list endpoints cap `COUNT(*)` at `PAGE_TOTAL_CAP` (`totalCapped: true`) and sidebar counts consolidate into a single `GET /api/organizations/:organizationId/sidebar-counts` call capped at `10,000`, removing full-table count scans on every dashboard navigation.
+- **Capped pagination totals (`#686`, `#687`, `#698`):** Large list endpoints cap `COUNT(*)` at `PAGE_TOTAL_CAP` (`totalCapped: true`). Sidebar counts consolidate into one `GET /api/organizations/:organizationId/sidebar-counts` call capped at `10,000`. That removes full-table count scans on every dashboard navigation.
 - **Bounded retention pruning (`#696`):** Background maintenance prunes terminal `campaign_recipients`, raw link clicks, old automation runs, and skipped import rows while keeping permanent aggregate totals intact.
 
 ## The three-layer performance regression guard
@@ -237,6 +237,16 @@ Instead of loosening a single budget, PR `#997` traced all three failures to roo
 
 1. **Tracking CTE collapse (`10 → 3` SQL statements):** `packages/db/src/repositories/tracking.ts` now takes two ordered locks (`lockContactsForKeyShare` on `contacts` plus a PK-ordered `SELECT ... FOR NO KEY UPDATE` on `campaign_recipients`) and executes one data-modifying CTE across `delivery_events`, recipient flags, link deduplication, `campaign_totals`, `isp_totals`, and `contact_engagement`. Both `/t/o` and `/t/c` dropped to **`0.02` DB queries/req** at **`10,745`–`10,849 RPS`**.
 2. **`OFFSET 0` optimization fences (`366.6 ms → 3.23 ms`):** After a 50k-row bulk import before autovacuum ran `ANALYZE`, PostgreSQL picked a generic plan that scanned child tables for `subscriptions`, `contact_tags`, and `contact_field_values`. Adding `OFFSET 0` fences and a single-statement `loadFirstContactsPage` CTE made the unanalyzed 50k query **`114×` faster** (`668`–`722 RPS`, `2.22–2.23 q/req`).
-3. **In-flight rate-limit coalescing (`280.15 ms → 1.72 ms`):** Under concurrent bursts against one key, Postgres serialized every `rate_limits` upsert on WAL locks. Zero-delay in-flight single-key coalescing in `packages/db/src/repositories/rate-limiter.ts` batches concurrent increments into one atomic `count + delta` upsert inside `Effect.uninterruptibleMask` with hard memory caps (`10,000` buckets, `4,096` waiters), cutting DB time **`163×`** while preserving strict fail-closed semantics.
+3. **In-flight rate-limit coalescing (`280.15 ms → 1.72 ms`):** Under concurrent bursts against one key, Postgres serialized every `rate_limits` upsert on WAL locks. Zero-delay in-flight single-key coalescing in `packages/db/src/repositories/rate-limiter.ts` batches concurrent increments into one atomic `count + delta` upsert inside `Effect.uninterruptibleMask` with hard memory caps (`10,000` buckets, `4,096` waiters). DB time dropped **`163×`**, and fail-closed semantics didn't loosen.
 
-Every regression fix was locked back into `packages/api/test/query-budgets.test.ts` (tightening `GET /contacts <= 4` and `GET /t/c <= 5` statements) so those three paths stay fast permanently. You can inspect the benchmark harness directly in [`scripts/bench/run.ts`](https://github.com/mailquilt/mailquilt/blob/main/scripts/bench/run.ts) or explore single-node and multi-replica deployment on the [self-hosting page](/self-host) and in the [Scaling docs](/docs/self-hosting/scaling).
+Every regression fix was locked back into `packages/api/test/query-budgets.test.ts` (tightening `GET /contacts <= 4` and `GET /t/c <= 5` statements) so those three paths stay fast permanently.
+
+## Trade-offs we accepted
+
+None of these speedups are free, and you shouldn't copy them blindly if your workload has stricter guarantees:
+
+- **250 ms open flush & up to 3 s click settlement:** Opens and already-classified bot clicks flush every `250 ms`. Other clicks buffer for up to `3,000 ms` (or release early on a `>= 3`-link burst or canary hit) so multi-link scanner bursts are scored together before persisting or firing `link_clicked` automations. Graceful `SIGTERM` drains the buffer, but an abrupt `SIGKILL` can drop up to `250 ms` of opens and up to `3 s` of unsettled clicks.
+- **500 ms coalesced counters:** `billing_usage_periods` and `automation_step_counts` flush cleanly on `SIGTERM`, but an abrupt kernel OOM kill or power loss can drop up to 500 ms of in-flight counter increments. Don't use coalesced counters for ledger balances that require strict per-row durability.
+- **`OFFSET 0` planner fences:** Fencing child subqueries (`OFFSET 0`) and materializing page CTEs prevents catastrophic generic plans on freshly imported unanalyzed tables, but it locks PostgreSQL into a fixed join order even if table cardinalities shift dramatically later. Keep the query-budget test suite active so future schema changes prove the fence still pays off.
+
+You can inspect the benchmark harness directly in [`scripts/bench/run.ts`](https://github.com/mailquilt/mailquilt/blob/main/scripts/bench/run.ts) or explore single-node and multi-replica deployment on the [self-hosting page](/self-host) and in the [Scaling docs](/docs/self-hosting/scaling).

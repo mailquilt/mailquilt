@@ -31,10 +31,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           <span class="mute">Auto-paused at 2% bounces.</span>
         </h1>
         <p class="lede">
-          Protect your domain reputation on your own sending provider without
-          hiring a deliverability engineer. Mailquilt blocks sends until DKIM
-          and DMARC pass, sends a 5% sample first when enabled, and auto-pauses
-          before a bad list triggers Gmail or Outlook rejections.
+          Mailquilt blocks sends until DKIM and DMARC pass, tests a 5% sample
+          first when enabled, and auto-pauses at 2% bounces or 0.08% complaints
+          before inbox providers flag your domain.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a

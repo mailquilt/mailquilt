@@ -1,6 +1,6 @@
 ---
-title: "Bot Filtering, 2% Auto-Pause & 50 Locales (v0.9)"
-description: "How we built Verified Human CTR without slowing redirects, tightened bounce pauses to 2.0%, added per-ISP reports, self-hosted ALTCHA, and 50 locales."
+title: "Bot-Click Filter, 2% Pause & 50 Locales (v0.9)"
+description: "How we built Verified Human CTR with a 3-second settlement window, tightened bounce pauses to 2.0%, added per-ISP reports, ALTCHA, and 50 locales."
 date: "2026-12-26"
 category: "Deliverability"
 author: "Vishal Lohar"
@@ -120,7 +120,7 @@ Verified-human deduplication (`human_clicked_at`, `first_human_clicked_at`, `hum
 
 ## Tightened 2.0% auto-pause, per-ISP alerts, and fast-ack webhooks
 
-An aggregate `0.6%` bounce rate can hide a `2.8%` spike on Outlook / Hotmail while Gmail delivers cleanly. Building on [v0.2 sample-first sending](/blog/v0-2-live-sql-segments-importers-deliverability-guardrails), v0.9 tightens default auto-pause and Sample-first ceilings from `0.2%` complaints / `5.0%` hard bounces down to **`0.08%` complaints** and **`2.0%` hard bounces** (keeping the 100-sent live floor). `campaign_isp_totals` breaks metrics across `Gmail`, `Outlook / Hotmail`, `Yahoo`, `Apple / iCloud`, and `Other`, flagging any provider with `>= 25` sends breaching those thresholds.
+An aggregate `0.6%` bounce rate can hide a `2.8%` spike on Outlook / Hotmail while Gmail delivers cleanly. Building on [v0.2 sample-first sending](/blog/v0-2-live-sql-segments-importers-deliverability-guardrails), v0.9 tightens default auto-pause and Sample-first ceilings from `0.2%` complaints / `5.0%` hard bounces down to **`0.08%` complaints** and **`2.0%` hard bounces** (keeping the 100-sent live floor). `campaign_isp_totals` breaks metrics across `Gmail`, `Outlook / Hotmail`, `Yahoo`, `Apple / iCloud`, and `Other`, and flags any provider with `>= 25` sends breaching those thresholds.
 
 Under the hood, [ADR 0032](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0032-fast-ack-provider-webhooks-ses-health-polling-and-bounce-preflight.md) overhauls webhook ingestion and Amazon SES monitoring:
 
@@ -165,7 +165,7 @@ On the localization side, Organizations can pick from **50 BCP-47 recipient loca
 
 ## Self-hosted ALTCHA, consent artifacts, and Automations v2
 
-EU and privacy-focused senders told us they could not drop third-party CAPTCHA scripts onto signup forms without consent banners. In [ADR 0033](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0033-signup-form-v2-self-hosted-altcha-and-consent-artifacts.md), Signup Form v2 adds zero-cookie, self-hosted **ALTCHA** proof-of-work (`spamProtection: "altcha"`). Its pure-JS SHA-256 solver serves from Mailquilt under a strict `'self'` CSP, signs challenges with our HKDF `altcha-challenge` key purpose, expires them in `5` minutes, and consumes hashes atomically in `altcha_consumed_challenges` to block replay.
+EU and privacy-focused senders told us they couldn't drop third-party CAPTCHA scripts onto signup forms without consent banners. In [ADR 0033](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0033-signup-form-v2-self-hosted-altcha-and-consent-artifacts.md), Signup Form v2 adds zero-cookie, self-hosted **ALTCHA** proof-of-work (`spamProtection: "altcha"`). Its pure-JS SHA-256 solver serves from Mailquilt under a strict `'self'` CSP, signs challenges with our HKDF `altcha-challenge` key purpose, expires them in `5` minutes, and consumes hashes atomically in `altcha_consumed_challenges` to block replay.
 
 Every signup and double opt-in confirmation also writes a content-addressed SHA-256 row in `consent_artifacts` (`art_...`, protected by `ON DELETE RESTRICT` from `contact_consent_events`). Identical unchanged forms share one row per Organization, capturing the exact consent wording, itemized fields, localized confirmation email copy, and legal footer that existed at signup time for GDPR exports.
 

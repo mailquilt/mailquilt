@@ -25,9 +25,6 @@ export const FOUNDER_PROFILE = {
 
 export const LATEST_RELEASE_VERSION = "0.12.0";
 
-export const SITE_TAGLINE =
-  "Campaigns, automations, and transactional email on your own provider.";
-
 /**
  * Parse a build-time external URL and allow only `https:` URLs.
  * Returns null for unset, malformed, relative, `http:`, or `javascript:` values.
@@ -539,7 +536,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     summary:
       "An Organization can import Contacts, build a Template, verify its Sending Domain, send a throttled Campaign through Amazon SES or SMTP, and read delivery, click, unsubscribe, bounce, and complaint reports.",
     tabLabel: "Phase 1 · v0.1",
-    title: "MVP — Real Campaigns on your own Provider",
+    title: "MVP: real campaigns on your own provider",
   },
   {
     columns: [
@@ -626,7 +623,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     state: "next",
     statusLabel: "Phase 2b · Building next (v0.13 – v1.0)",
     summary:
-      "Waves 1, 2, Studio UX, and the Agency Multi-Org Suite shipped through v0.12.0; remaining milestones lead into Cloud GA — v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
+      "Waves 1, 2, Studio UX, and the Agency Multi-Org Suite shipped through v0.12.0; remaining milestones lead into Cloud GA: v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
     tabLabel: "Phase 2b · Next",
     title: "Global privacy, retention & Cloud GA",
   },
@@ -696,7 +693,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     state: "planned",
     statusLabel: "Phase 4 · Planned (v1.4)",
     summary:
-      "Commercial governance and multi-client enterprise capabilities — hosted or self-hosted on Docker with offline signed license keys that never halt core sending.",
+      "Commercial governance and multi-client enterprise capabilities, hosted or self-hosted on Docker with offline signed license keys that never halt core sending.",
     tabLabel: "Phase 4 · Business",
     title: "Business & scale",
   },
