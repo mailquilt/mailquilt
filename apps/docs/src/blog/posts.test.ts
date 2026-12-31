@@ -4,6 +4,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  BLOG_CATEGORIES,
+  BLOG_CATEGORY_SLUGS,
+  BLOG_PAGE_SIZE,
   formatPostmarkDate,
   parseBlogFrontmatter,
   selectRelatedBlogPosts,
@@ -300,6 +303,52 @@ describe("code-first blog loader helpers", () => {
     }
 
     const ordered = sortBlogPosts(parsedPosts);
+
+    const publishedCount = ordered.filter(
+      (item) => !item.frontmatter.draft
+    ).length;
+
+    const totalPages = Math.max(1, Math.ceil(publishedCount / BLOG_PAGE_SIZE));
+
+    for (let page = 2; page <= totalPages; page += 1) {
+      if (!existsSync(path.resolve(BLOG_PAGES_DIR, "page", `${page}.astro`))) {
+        allIssues.push(
+          `missing static blog pagination route pages/blog/page/${page}.astro`
+        );
+      }
+
+      if (
+        !existsSync(
+          path.resolve(
+            DOCS_ROOT,
+            "pages/authors/vishal-lohar/page",
+            `${page}.astro`
+          )
+        )
+      ) {
+        allIssues.push(
+          `missing static author pagination route pages/authors/vishal-lohar/page/${page}.astro`
+        );
+      }
+    }
+
+    for (const category of BLOG_CATEGORIES) {
+      const hasPosts = ordered.some(
+        (item) =>
+          !item.frontmatter.draft && item.frontmatter.category === category
+      );
+
+      const slug = BLOG_CATEGORY_SLUGS[category];
+
+      if (
+        hasPosts &&
+        !existsSync(path.resolve(BLOG_PAGES_DIR, `${slug}.astro`))
+      ) {
+        allIssues.push(
+          `missing static blog category route pages/blog/${slug}.astro`
+        );
+      }
+    }
 
     const orderedSlugs = ordered.map((item) => item.slug);
 

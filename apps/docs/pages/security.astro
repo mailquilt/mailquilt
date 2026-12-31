@@ -1,0 +1,278 @@
+---
+import LetterboxCta from "../src/components/letterbox-cta.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
+---
+
+<MarketingLayout
+  dateModified="2026-12-31"
+  description="Mailquilt security architecture: AES-256-GCM row-bound secrets, tenant isolation, cookieless public pages, SSRF IP pinning and 0-day redaction."
+  headerVariant="light"
+  idPrefix="sec"
+  route="/security"
+  title="Security and tenant isolation - Mailquilt"
+>
+  <section class="wrap phead">
+    <div class="phead-grid">
+      <div>
+        <span class="kicker">Security</span>
+        <h1 class="d1" style="margin-top:1.25rem">
+          Built to protect credentials{" "}
+          <span class="mute">and isolate every workspace.</span>
+        </h1>
+        <p class="lede">
+          Mailquilt verifies its controls against the OWASP ASVS Level 2
+          checklist, enforces cross-workspace isolation in CI and publishes its
+          full threat model in the open-source repository.
+        </p>
+        <div class="actions" style="margin-top:2rem">
+          <a
+            class="btn btn-ink"
+            href={`${GITHUB_REPO_URL}/blob/main/docs/security.md`}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Read docs/security.md
+          </a>
+          <a class="btn btn-ghost" href="/docs/legal/dpa">
+            Privacy and DPA
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="label">
+          <div class="lr">
+            <div>
+              <div class="lk">SECRETS AT REST</div>
+              <div class="lv">AES-256-GCM</div>
+            </div>
+            <div>
+              <div class="lk">SIGNED TOKENS</div>
+              <div class="lv">Purpose-bound HKDF</div>
+            </div>
+          </div>
+          <div class="lr">
+            <div>
+              <div class="lk">BODY RETENTION</div>
+              <div class="lv">0–365 days</div>
+            </div>
+            <div>
+              <div class="lk">IMAGES</div>
+              <div class="lv">Cosign-signed</div>
+            </div>
+          </div>
+          <div class="lr lr-full">
+            <div>
+              <div class="lk">SECURITY DISCLOSURE</div>
+              <div class="lv">{CONTACT_EMAIL}</div>
+            </div>
+          </div>
+          <div class="barcode">
+            <div aria-hidden="true" class="bc"></div>
+            <div class="trk">
+              OWASP ASVS L2
+              <br />
+              OPEN SOURCE
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Core controls</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Controls shipped in the codebase today.
+          </h2>
+        </div>
+        <p>
+          Every item below is implemented and tested in Mailquilt’s open-source
+          repository rather than promised on a future roadmap.
+        </p>
+      </div>
+      <div class="print" style="margin-top:3rem">
+        <div>
+          <h3>Row-bound credential encryption</h3>
+          <p>
+            Provider credentials, webhook signing secrets and integration keys
+            are encrypted with versioned AES-256-GCM keys bound to their
+            database row IDs (AAD), so ciphertext cannot be transplanted across
+            rows or workspaces.
+          </p>
+        </div>
+        <div>
+          <h3>Tenant isolation and role checks</h3>
+          <p>
+            Every workspace endpoint names its organization in the path and
+            checks membership and role on every request. Non-members receive
+            404, backed by an automated cross-organization endpoint matrix in
+            CI.
+          </p>
+        </div>
+        <div>
+          <h3>Cookieless public surfaces</h3>
+          <p>
+            Hosted unsubscribe, preference, confirmation, signup and web archive
+            pages serve from a separate cookie-free origin. Archived email HTML
+            runs inside opaque-origin sandboxed iframes with scripts disabled.
+          </p>
+        </div>
+        <div>
+          <h3>SSRF protection and IP pinning</h3>
+          <p>
+            Outbound SMTP, IMAP, webhook, live-importer and MCP OAuth metadata
+            requests pass through one outbound guard that blocks cloud metadata
+            and link-local targets everywhere, enforces private-network blocking
+            on Cloud (and opt-in on self-hosted), refuses redirects and pins TLS
+            connections to the checked IP.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Authentication and privacy</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Account safety, API tokens and data retention.
+          </h2>
+        </div>
+        <p>
+          Sensitive actions verify a recent sign-in, and transactional content
+          can be redacted immediately upon delivery.
+        </p>
+      </div>
+
+      <div class="cap-tbl-wrap">
+        <div class="cap-tbl-h">
+          <b>SECURITY SUMMARY</b>
+          <span>SHIPPED IN V0.11.0</span>
+        </div>
+        <table class="cap-tbl">
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>Implementation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Authentication</td>
+              <td data-label="Implementation">
+                Allowlisted Better Auth routes, httpOnly Secure SameSite=Lax
+                cookies, HIBP k-anonymity password checks, optional TOTP 2FA
+                (secrets and backup codes encrypted at rest under{" "}
+                <code>AUTH_SECRET</code>) across password, magic link and OAuth,
+                and 10-minute re-confirmation for sensitive changes.
+              </td>
+            </tr>
+            <tr>
+              <td>API keys and MCP OAuth</td>
+              <td data-label="Implementation">
+                Scoped <code>mq_</code> API keys and OAuth 2.1 PKCE tokens
+                stored as SHA-256 digests only. Remote MCP defaults to read-only
+                and requires human browser approval bound to a SHA-256 content
+                digest before sending campaigns or activating automations.
+              </td>
+            </tr>
+            <tr>
+              <td>Signed email and webhook links</td>
+              <td data-label="Implementation">
+                HMAC-SHA-256 tokens signed with purpose-isolated HKDF keys
+                derived from <code>ENCRYPTION_KEYS</code>, tested across a full
+                cross-purpose refusal matrix.
+              </td>
+            </tr>
+            <tr>
+              <td>Transactional body redaction</td>
+              <td data-label="Implementation">
+                Configurable 0 to 365-day retention per workspace or message.
+                Setting 0 days wipes HTML, plain text and attachments right
+                after delivery while keeping bounce and status metadata.
+              </td>
+            </tr>
+            <tr>
+              <td>Consent and spam protection</td>
+              <td data-label="Implementation">
+                Self-hosted zero-cookie ALTCHA proof-of-work on public signup
+                forms, immutable SHA-256 <code>consent_artifacts</code>
+                snapshots and {PRICING.rawEventRetentionMonths}-month raw event
+                retention on Cloud.
+              </td>
+            </tr>
+            <tr>
+              <td>Supply chain</td>
+              <td data-label="Implementation">
+                Cosign-signed container images from GitHub Actions, full-history
+                secret scanning, dependency audits and CodeQL checks on every
+                pull request.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec-alt">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <span class="kicker">Responsible disclosure</span>
+          <h2 class="d2" style="margin-top:1rem">
+            Report a security vulnerability.
+          </h2>
+        </div>
+        <p>
+          If you find a vulnerability in Mailquilt Cloud or the open-source
+          codebase, please report it privately before opening a public issue.
+        </p>
+      </div>
+      <div class="print print-2" style="margin-top:2.5rem">
+        <div>
+          <h3>Private contact</h3>
+          <p>
+            Email{" "}
+            <a class="inline-link" href={`mailto:${CONTACT_EMAIL}`}>
+              {CONTACT_EMAIL}
+            </a>{" "}
+            with reproduction steps, affected endpoints and impact. Do not test
+            against other customers’ accounts or workspaces.
+          </p>
+        </div>
+        <div>
+          <h3>Legal and compliance docs</h3>
+          <p>
+            Review our{" "}
+            <a class="inline-link" href="/docs/legal/dpa">
+              GDPR Data Processing Agreement
+            </a>{" "}
+            and{" "}
+            <a class="inline-link" href="/docs/legal/subprocessors">
+              Mailquilt Cloud subprocessor list
+            </a>
+            . Formal third-party SOC 2 / ISO 27001 audits are planned for Phase
+            4 and are not claimed today.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Inspect"
+    envelopeLine2="the code"
+    heading="Verify the security model directly in the repository."
+    lede="Every encryption helper, outbound guard and cross-organization test is open under AGPL-3.0."
+    secondaryHref="/about"
+    secondaryLabel="About Mailquilt"
+  />
+</MarketingLayout>

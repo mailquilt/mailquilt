@@ -9,6 +9,16 @@ export const BLOG_CATEGORIES = [
 
 export type BlogCategory = (typeof BLOG_CATEGORIES)[number];
 
+export const BLOG_CATEGORY_SLUGS: Record<BlogCategory, string> = {
+  Deliverability: "deliverability",
+  Engineering: "engineering",
+  Guides: "guides",
+  "Product updates": "product-updates",
+};
+
+export const blogCategoryHref = (category: BlogCategory) =>
+  `/blog/${BLOG_CATEGORY_SLUGS[category]}`;
+
 export type BlogStampColor = "blue" | "ink" | "ochre" | "red";
 
 export const BLOG_PAGE_SIZE = 10;

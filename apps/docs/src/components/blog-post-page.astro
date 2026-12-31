@@ -15,7 +15,7 @@ import type {
   BlogPostHeading,
   RawBlogFrontmatter,
 } from "../blog/posts.ts";
-import { SITE_URL } from "../facts.ts";
+import { FOUNDER_PROFILE, SITE_URL } from "../facts.ts";
 import { buildBlogPostingJsonLd, toIsoUtcTimestamp } from "../schema.ts";
 import BlogLink from "./blog-link.astro";
 import MarketingLayout from "./marketing-layout.astro";
@@ -91,11 +91,21 @@ const authorImageUrl = frontmatter.authorAvatar
   ? resolveAssetUrl(frontmatter.authorAvatar, siteBase)
   : undefined;
 
+const isFounderAuthor = frontmatter.author === FOUNDER_PROFILE.name;
+const authorProfileHref = isFounderAuthor ? FOUNDER_PROFILE.route : undefined;
+
+const authorProfileUrl = authorProfileHref
+  ? `${siteBase}${authorProfileHref}`
+  : undefined;
+
 const blogJsonLd = buildBlogPostingJsonLd(
   {
+    authorId: authorProfileUrl ? `${authorProfileUrl}#person` : undefined,
     authorImageUrl,
     authorName: frontmatter.author,
     authorRole: frontmatter.authorRole,
+    authorSameAs: isFounderAuthor ? FOUNDER_PROFILE.sameAs : undefined,
+    authorUrl: authorProfileUrl,
     dateModified: frontmatter.updated,
     datePublished: frontmatter.date,
     description: frontmatter.description,
@@ -157,7 +167,11 @@ const blogJsonLd = buildBlogPostingJsonLd(
             </span>
           )}
           <span class="who">
-            {frontmatter.author}
+            {authorProfileHref ? (
+              <a href={authorProfileHref}>{frontmatter.author}</a>
+            ) : (
+              frontmatter.author
+            )}
             <small>{frontmatter.authorRole}</small>
           </span>
         </div>

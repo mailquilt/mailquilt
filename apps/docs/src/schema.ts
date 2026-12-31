@@ -1,4 +1,11 @@
-import { GITHUB_REPO_URL, LICENSE_URL, PRICING, SITE_URL } from "./facts.ts";
+import {
+  CONTACT_EMAIL,
+  FOUNDER_PROFILE,
+  GITHUB_REPO_URL,
+  LICENSE_URL,
+  PRICING,
+  SITE_URL,
+} from "./facts.ts";
 
 export interface MarketingSchemaInput {
   collectionItems?: readonly {
@@ -14,14 +21,32 @@ export interface MarketingSchemaInput {
 }
 
 export interface BlogPostingSchemaInput {
+  authorId?: string | undefined;
   authorImageUrl?: string | undefined;
   authorName: string;
   authorRole: string;
+  authorSameAs?: readonly string[] | undefined;
+  authorUrl?: string | undefined;
   dateModified?: string;
   datePublished: string;
   description: string;
   ogImageUrl: string;
   route: string;
+  title: string;
+}
+
+export interface ProfilePageSchemaInput {
+  countryCode: string;
+  dateModified?: string;
+  description: string;
+  imageUrl: string;
+  jobTitle: string;
+  locality: string;
+  name: string;
+  ogImageUrl: string;
+  pageNumber?: number;
+  route: string;
+  sameAs: readonly string[];
   title: string;
 }
 
@@ -52,18 +77,29 @@ const resolveAbsoluteUrl = (siteBase: string, route: string) => {
   return `${cleanBase}${route}`;
 };
 
+const BLOG_CATEGORY_LABELS = new Map<string, string>([
+  ["/blog/deliverability", "Deliverability"],
+  ["/blog/engineering", "Engineering"],
+  ["/blog/guides", "Guides"],
+  ["/blog/product-updates", "Product updates"],
+]);
+
 const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
+  ["/about", "About"],
   ["/agencies", "Agencies"],
   ["/ai-agents", "AI agents"],
+  ["/authors/vishal-lohar", FOUNDER_PROFILE.name],
   ["/automations", "Automations"],
   ["/blog", "Blog"],
   ["/campaigns", "Campaigns"],
+  ["/changelog", "Changelog"],
   ["/compare", "Compare"],
   ["/deliverability", "Deliverability"],
   ["/integrations", "Integrations"],
   ["/pricing", "Pricing"],
   ["/providers", "Sending providers"],
   ["/roadmap", "Roadmap"],
+  ["/security", "Security"],
   ["/self-host", "Self-hosting"],
   ["/transactional", "Transactional API"],
 ]);
@@ -84,8 +120,19 @@ const buildOrganizationNode = (cleanBase: string, organizationId: string) =>
   ({
     "@id": organizationId,
     "@type": "Organization",
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer support",
+      email: CONTACT_EMAIL,
+    },
     description:
       "Open-source, flat-price email marketing, automations, and transactional email platform.",
+    founder: {
+      "@id": `${cleanBase}${FOUNDER_PROFILE.route}#person`,
+      "@type": "Person",
+      name: FOUNDER_PROFILE.name,
+      url: `${cleanBase}${FOUNDER_PROFILE.route}`,
+    },
     logo: {
       "@type": "ImageObject",
       height: 131,
@@ -204,12 +251,16 @@ export const buildMarketingJsonLd = (
   const websiteId = `${cleanBase}#website`;
   const softwareId = `${cleanBase}#software`;
 
+  const isCollectionPage =
+    input.route === "/blog" ||
+    input.route.startsWith("/blog/page/") ||
+    BLOG_CATEGORY_LABELS.has(input.route) ||
+    input.route === "/changelog" ||
+    input.route === "/compare";
+
   const webPageNode: JsonLdNode = {
     "@id": `${pageUrl}#webpage`,
-    "@type":
-      input.route === "/blog" || input.route === "/compare"
-        ? "CollectionPage"
-        : "WebPage",
+    "@type": isCollectionPage ? "CollectionPage" : "WebPage",
     description: input.description,
     image: input.ogImageUrl,
     inLanguage: "en",
@@ -262,7 +313,59 @@ export const buildMarketingJsonLd = (
     );
   }
 
-  if (input.route !== "/") {
+  if (input.route.startsWith("/blog/page/")) {
+    const pageNum = input.route.slice("/blog/page/".length);
+
+    graph.push({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          item: rootUrl,
+          name: "Mailquilt",
+          position: 1,
+        },
+        {
+          "@type": "ListItem",
+          item: `${cleanBase}/blog`,
+          name: "Blog",
+          position: 2,
+        },
+        {
+          "@type": "ListItem",
+          item: pageUrl,
+          name: `Page ${pageNum}`,
+          position: 3,
+        },
+      ],
+    });
+  } else if (BLOG_CATEGORY_LABELS.has(input.route)) {
+    const categoryLabel = BLOG_CATEGORY_LABELS.get(input.route) ?? input.title;
+
+    graph.push({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          item: rootUrl,
+          name: "Mailquilt",
+          position: 1,
+        },
+        {
+          "@type": "ListItem",
+          item: `${cleanBase}/blog`,
+          name: "Blog",
+          position: 2,
+        },
+        {
+          "@type": "ListItem",
+          item: pageUrl,
+          name: categoryLabel,
+          position: 3,
+        },
+      ],
+    });
+  } else if (input.route !== "/") {
     const leafLabel = ROUTE_BREADCRUMB_LABELS.get(input.route) ?? input.title;
 
     graph.push({
@@ -415,6 +518,18 @@ export const buildBlogPostingJsonLd = (
     name: input.authorName,
   };
 
+  if (input.authorId) {
+    authorNode["@id"] = input.authorId;
+  }
+
+  if (input.authorUrl) {
+    authorNode.url = input.authorUrl;
+  }
+
+  if (input.authorSameAs && input.authorSameAs.length > 0) {
+    authorNode.sameAs = [...input.authorSameAs];
+  }
+
   if (input.authorImageUrl) {
     authorNode.image = input.authorImageUrl;
   }
@@ -467,6 +582,107 @@ export const buildBlogPostingJsonLd = (
           name: input.title,
           position: 3,
         },
+      ],
+    },
+  ];
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": graph,
+  };
+};
+
+/**
+ * Build schema.org JSON-LD `@graph` with `ProfilePage`, `Person`, and
+ * `BreadcrumbList` for Mailquilt author profile pages.
+ */
+export const buildProfilePageJsonLd = (
+  input: ProfilePageSchemaInput,
+  siteUrl: string = SITE_URL
+) => {
+  const cleanBase = siteUrl.replace(/\/$/u, "");
+  const rootUrl = `${cleanBase}/`;
+  const pageUrl = resolveAbsoluteUrl(cleanBase, input.route);
+  const organizationId = `${cleanBase}#organization`;
+  const websiteId = `${cleanBase}#website`;
+  const profileRootUrl = `${cleanBase}${FOUNDER_PROFILE.route}`;
+  const personId = `${profileRootUrl}#person`;
+
+  const profilePageNode: JsonLdNode = {
+    "@id": `${pageUrl}#webpage`,
+    "@type": "ProfilePage",
+    description: input.description,
+    image: input.ogImageUrl,
+    inLanguage: "en",
+    isPartOf: { "@id": websiteId },
+    mainEntity: { "@id": personId },
+    name: input.title,
+    publisher: { "@id": organizationId },
+    url: pageUrl,
+  };
+
+  if (input.dateModified) {
+    profilePageNode.dateModified = toIsoUtcTimestamp(input.dateModified);
+  }
+
+  const graph: JsonLdNode[] = [
+    {
+      "@id": websiteId,
+      "@type": "WebSite",
+      inLanguage: "en",
+      name: "Mailquilt",
+      publisher: { "@id": organizationId },
+      url: cleanBase,
+    },
+    buildOrganizationNode(cleanBase, organizationId),
+    profilePageNode,
+    {
+      "@id": personId,
+      "@type": "Person",
+      address: {
+        "@type": "PostalAddress",
+        addressCountry: input.countryCode,
+        addressLocality: input.locality,
+      },
+      description: input.description,
+      image: input.imageUrl,
+      jobTitle: input.jobTitle,
+      name: input.name,
+      sameAs: [...input.sameAs],
+      url: profileRootUrl,
+      worksFor: { "@id": organizationId },
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          item: rootUrl,
+          name: "Mailquilt",
+          position: 1,
+        },
+        {
+          "@type": "ListItem",
+          item: `${cleanBase}/about`,
+          name: "About",
+          position: 2,
+        },
+        {
+          "@type": "ListItem",
+          item: profileRootUrl,
+          name: input.name,
+          position: 3,
+        },
+        ...(input.pageNumber
+          ? [
+              {
+                "@type": "ListItem",
+                item: pageUrl,
+                name: `Page ${input.pageNumber}`,
+                position: 4,
+              },
+            ]
+          : []),
       ],
     },
   ];

@@ -33,9 +33,11 @@ interface Props {
   idPrefix: string;
   includeSoftwareSchema?: boolean;
   markdownAlternate?: string | null;
+  nextHref?: string;
   noindex?: boolean;
   ogImage?: string;
   ogType?: "article" | "website";
+  prevHref?: string;
   route: string;
   title: string;
 }
@@ -51,9 +53,11 @@ const {
   idPrefix,
   includeSoftwareSchema = false,
   markdownAlternate = null,
+  nextHref,
   noindex = false,
   ogImage,
   ogType = "website",
+  prevHref,
   route,
   title,
 } = Astro.props;
@@ -134,6 +138,18 @@ const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
       <meta content="noindex, follow" name="robots" />
     ) : (
       <link href={canonicalUrl} rel="canonical" />
+    )}
+    {prevHref && (
+      <link
+        href={prevHref === "/" ? `${siteBase}/` : `${siteBase}${prevHref}`}
+        rel="prev"
+      />
+    )}
+    {nextHref && (
+      <link
+        href={nextHref === "/" ? `${siteBase}/` : `${siteBase}${nextHref}`}
+        rel="next"
+      />
     )}
     <meta content={description} name="description" />
     <meta content={ogType} property="og:type" />

@@ -12,6 +12,7 @@ import {
   buildBlogPostingJsonLd,
   buildCompareJsonLd,
   buildMarketingJsonLd,
+  buildProfilePageJsonLd,
   toIsoUtcTimestamp,
 } from "./schema.ts";
 
@@ -298,7 +299,20 @@ describe("marketing JSON-LD schema graph", () => {
     );
 
     expect(website).toMatchObject({ url: "https://mailquilt.com" });
-    expect(organization).toMatchObject({ url: "https://mailquilt.com" });
+    expect(organization).toMatchObject({
+      contactPoint: {
+        "@type": "ContactPoint",
+        contactType: "customer support",
+        email: "hello@mailquilt.com",
+      },
+      founder: {
+        "@id": "https://mailquilt.com/authors/vishal-lohar#person",
+        "@type": "Person",
+        name: "Vishal Lohar",
+        url: "https://mailquilt.com/authors/vishal-lohar",
+      },
+      url: "https://mailquilt.com",
+    });
     expect(webPage?.dateModified).toBeUndefined();
 
     const software = schema["@graph"].find(
@@ -526,6 +540,84 @@ describe("marketing JSON-LD schema graph", () => {
         },
       ],
       numberOfItems: 2,
+    });
+  });
+
+  it("emits ProfilePage with Person mainEntity and 3-level breadcrumbs for paginated blog pages", () => {
+    const profileSchema = buildProfilePageJsonLd({
+      countryCode: "IN",
+      dateModified: "2026-12-30",
+      description: "Founder of Mailquilt.",
+      imageUrl: "https://mailquilt.com/images/authors/vishal-lohar.webp",
+      jobTitle: "Founder of Mailquilt",
+      locality: "Mumbai",
+      name: "Vishal Lohar",
+      ogImageUrl: "https://mailquilt.com/og/authors/vishal-lohar.png",
+      route: "/authors/vishal-lohar",
+      sameAs: ["https://github.com/yourcodebuddy-in"],
+      title: "Vishal Lohar, founder - Mailquilt",
+    });
+
+    const profilePage = profileSchema["@graph"].find(
+      (node) => node["@type"] === "ProfilePage"
+    );
+
+    const person = profileSchema["@graph"].find(
+      (node) => node["@type"] === "Person"
+    );
+
+    expect(profilePage).toMatchObject({
+      dateModified: "2026-12-30T00:00:00Z",
+      mainEntity: {
+        "@id": "https://mailquilt.com/authors/vishal-lohar#person",
+      },
+    });
+    expect(person).toMatchObject({
+      "@id": "https://mailquilt.com/authors/vishal-lohar#person",
+      address: {
+        "@type": "PostalAddress",
+        addressCountry: "IN",
+        addressLocality: "Mumbai",
+      },
+      sameAs: ["https://github.com/yourcodebuddy-in"],
+      worksFor: { "@id": "https://mailquilt.com#organization" },
+    });
+
+    const profileCrumbs = profileSchema["@graph"].find(
+      (node) => node["@type"] === "BreadcrumbList"
+    );
+
+    expect(profileCrumbs).toMatchObject({
+      itemListElement: [
+        { name: "Mailquilt", position: 1 },
+        { name: "About", position: 2 },
+        { name: "Vishal Lohar", position: 3 },
+      ],
+    });
+
+    const page2Schema = buildMarketingJsonLd({
+      description: "Page 2 of the Mailquilt blog.",
+      ogImageUrl: "https://mailquilt.com/og/blog.png",
+      route: "/blog/page/2",
+      title: "Mailquilt blog, page 2 - Mailquilt",
+    });
+
+    const page2Crumbs = page2Schema["@graph"].find(
+      (node) => node["@type"] === "BreadcrumbList"
+    );
+
+    expect(page2Schema["@graph"].map((node) => node["@type"])).toStrictEqual([
+      "WebSite",
+      "Organization",
+      "CollectionPage",
+      "BreadcrumbList",
+    ]);
+    expect(page2Crumbs).toMatchObject({
+      itemListElement: [
+        { name: "Mailquilt", position: 1 },
+        { name: "Blog", position: 2 },
+        { name: "Page 2", position: 3 },
+      ],
     });
   });
 });

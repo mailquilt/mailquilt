@@ -1,0 +1,378 @@
+---
+import {
+  BLOG_CATEGORIES,
+  BLOG_PAGE_SIZE,
+  blogCategoryHref,
+  formatPostmarkDate,
+  parseBlogFrontmatter,
+  slugFromBlogPath,
+  sortBlogPosts,
+  stampPalette,
+} from "../blog/posts.ts";
+import type {
+  BlogCategory,
+  BlogPostRecord,
+  RawBlogFrontmatter,
+} from "../blog/posts.ts";
+import MarketingLayout from "./marketing-layout.astro";
+import Postmark from "./postmark.astro";
+
+interface MdxModule {
+  frontmatter?: RawBlogFrontmatter;
+  getHeadings?: () => { depth: number; slug: string; text: string }[];
+}
+
+interface Props {
+  category?: BlogCategory;
+  page: number;
+}
+
+const { category, page } = Astro.props;
+
+const modules = import.meta.glob<MdxModule>(
+  "../../content/blog/*/index.{md,mdx}",
+  { eager: true }
+);
+
+const allPosts: BlogPostRecord[] = sortBlogPosts(
+  Object.entries(modules)
+    .map(([filePath, mod]) => {
+      const slug = slugFromBlogPath(filePath);
+      const frontmatter = parseBlogFrontmatter(mod.frontmatter ?? {}, slug);
+
+      return {
+        frontmatter,
+        headings: mod.getHeadings?.() ?? [],
+        href: `/blog/${slug}`,
+        slug,
+      };
+    })
+    .filter((post) => !post.frontmatter.draft)
+);
+
+const populatedCategories = BLOG_CATEGORIES.filter((candidate) =>
+  allPosts.some((post) => post.frontmatter.category === candidate)
+);
+
+const filteredPosts = category
+  ? allPosts.filter((post) => post.frontmatter.category === category)
+  : allPosts;
+
+const totalPages = Math.max(
+  1,
+  Math.ceil(filteredPosts.length / BLOG_PAGE_SIZE)
+);
+
+if (page < 1 || page > totalPages) {
+  throw new Error(
+    `Blog page ${page} out of range (1..${totalPages} for ${filteredPosts.length} posts).`
+  );
+}
+
+const startIndex = (page - 1) * BLOG_PAGE_SIZE;
+const pagePosts = filteredPosts.slice(startIndex, startIndex + BLOG_PAGE_SIZE);
+const leadPost = !category && page === 1 ? pagePosts[0] : undefined;
+const gridPosts = leadPost ? pagePosts.slice(1) : pagePosts;
+
+const blogCollectionItems = pagePosts.map((post) => ({
+  name: post.frontmatter.title,
+  url: post.href,
+}));
+
+let latestBlogDate: string | undefined;
+
+for (const post of pagePosts) {
+  const candidate = post.frontmatter.updated ?? post.frontmatter.date;
+
+  if (!latestBlogDate || candidate > latestBlogDate) {
+    latestBlogDate = candidate;
+  }
+}
+
+const pageHref = (pageNumber: number) =>
+  pageNumber <= 1 ? "/blog" : `/blog/page/${pageNumber}`;
+
+const route = category ? blogCategoryHref(category) : pageHref(page);
+const prevHref = !category && page > 1 ? pageHref(page - 1) : undefined;
+const nextHref = !category && page < totalPages ? pageHref(page + 1) : undefined;
+
+const resolveTitle = () => {
+  if (category) {
+    return `${category} articles - Mailquilt blog`;
+  }
+
+  if (page === 1) {
+    return "Mailquilt blog: deliverability and email engineering";
+  }
+
+  return `Mailquilt blog, page ${page} - Mailquilt`;
+};
+
+const resolveDescription = () => {
+  if (category) {
+    return `${category} posts from Mailquilt: real code, deliverability checks and release notes backed by our own measurements.`;
+  }
+
+  if (page === 1) {
+    return "Deliverability, engineering and email craft from the team that builds Mailquilt, backed by our own numbers.";
+  }
+
+  return `Page ${page} of the Mailquilt blog: deliverability, engineering and release dispatches backed by our own numbers.`;
+};
+
+const resolveHeading = () => {
+  if (category) {
+    return `${category}.`;
+  }
+
+  if (page === 1) {
+    return "Letters from the build.";
+  }
+
+  return `Letters from the build, page ${page}.`;
+};
+
+const resolveIdPrefix = () => {
+  if (category) {
+    return `blog-cat-${category.toLowerCase().replaceAll(" ", "-")}`;
+  }
+
+  return page === 1 ? "blog" : `blog-p${page}`;
+};
+
+const title = resolveTitle();
+const description = resolveDescription();
+const heading = resolveHeading();
+const idPrefix = resolveIdPrefix();
+---
+
+<MarketingLayout
+  activePage="blog"
+  collectionItems={blogCollectionItems}
+  dateModified={latestBlogDate}
+  description={description}
+  headerVariant="light"
+  idPrefix={idPrefix}
+  nextHref={nextHref}
+  noindex={filteredPosts.length === 0}
+  ogImage="/og/blog.png"
+  prevHref={prevHref}
+  route={route}
+  title={title}
+>
+  <div>
+    <section class="wrap phead" style="padding-bottom:3rem">
+      <h1 class="d1">{heading}</h1>
+      <p class="lede">
+        Deliverability, engineering and email craft from the builder of
+        Mailquilt, backed by our own numbers. Looking for release notes only?{" "}
+        <a class="inline-link" href="/changelog">
+          View the changelog
+        </a>
+        .
+      </p>
+
+      {populatedCategories.length > 1 && (
+        <nav aria-label="Filter posts by topic" class="cats">
+          <a
+            aria-current={!category ? "page" : undefined}
+            class={!category ? "on" : undefined}
+            href="/blog"
+          >
+            All
+          </a>
+          {populatedCategories.map((candidate) => (
+            <a
+              aria-current={category === candidate ? "page" : undefined}
+              class={category === candidate ? "on" : undefined}
+              href={blogCategoryHref(candidate)}
+            >
+              {candidate}
+            </a>
+          ))}
+        </nav>
+      )}
+    </section>
+
+    <section style="padding-bottom:8rem">
+      <div class="wrap">
+        {pagePosts.length > 0 ? (
+          <>
+            {leadPost &&
+              (() => {
+                const pm = formatPostmarkDate(leadPost.frontmatter.date);
+                const palette = stampPalette(leadPost.frontmatter.stampColor);
+
+                return (
+                  <a class="lead-env" href={leadPost.href}>
+                    <div aria-hidden="true" class="envc">
+                      <div class:list={["e", leadPost.frontmatter.airmail && "air"]}>
+                        <div class="es stamp-wrap" style="width:14%">
+                          <div class="stamp">
+                            <div class="stamp-in">
+                              <div
+                                class="stamp-art"
+                                style={`background:${palette.background};color:${palette.color};font-size:3.3cqw`}
+                              >
+                                {leadPost.frontmatter.stampCode}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <Postmark
+                          className="epm"
+                          day={pm.day}
+                          id={`pm-lead-${leadPost.slug}`}
+                          year={pm.year}
+                        />
+                        <div class="eaddr" style="font-size:6cqw;right:24%">
+                          <small>To:</small>
+                          {leadPost.frontmatter.envelopeTo}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="txt">
+                      <div class="meta">
+                        <time datetime={leadPost.frontmatter.date}>{pm.human}</time>
+                        <span>{leadPost.frontmatter.readMinutes} min read</span>
+                      </div>
+                      <h2 class="d3">{leadPost.frontmatter.title}</h2>
+                      <p style="margin-top:1rem">
+                        {leadPost.frontmatter.description}
+                      </p>
+                      <div class="byline">
+                        {leadPost.frontmatter.authorAvatar ? (
+                          <img
+                            alt={leadPost.frontmatter.author}
+                            class="avatar avatar-img"
+                            decoding="async"
+                            height="44"
+                            src={leadPost.frontmatter.authorAvatar}
+                            width="44"
+                          />
+                        ) : (
+                          <span aria-hidden="true" class="avatar">
+                            {leadPost.frontmatter.authorInitials}
+                          </span>
+                        )}
+                        <span class="who">
+                          {leadPost.frontmatter.author}
+                          <small>{leadPost.frontmatter.authorRole}</small>
+                        </span>
+                      </div>
+                    </div>
+                  </a>
+                );
+              })()}
+
+            {gridPosts.length > 0 && (
+              <div class="envs">
+                {gridPosts.map((post) => {
+                  const pm = formatPostmarkDate(post.frontmatter.date);
+                  const palette = stampPalette(post.frontmatter.stampColor);
+
+                  return (
+                    <a class="envc" href={post.href}>
+                      <div
+                        aria-hidden="true"
+                        class:list={["e", post.frontmatter.airmail && "air"]}
+                      >
+                        <div class="es stamp-wrap">
+                          <div class="stamp">
+                            <div class="stamp-in">
+                              <div
+                                class="stamp-art"
+                                style={`background:${palette.background};color:${palette.color}`}
+                              >
+                                {post.frontmatter.stampCode}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <Postmark
+                          className="epm"
+                          day={pm.day}
+                          id={`pm-card-${post.slug}`}
+                          year={pm.year}
+                        />
+                        <div class="eaddr">
+                          <small>{post.frontmatter.category}</small>
+                          {post.frontmatter.envelopeHeading}
+                        </div>
+                      </div>
+                      <div class="meta">
+                        <time datetime={post.frontmatter.date}>{pm.human}</time>
+                        <span>{post.frontmatter.readMinutes} min read</span>
+                      </div>
+                      <h3>{post.frontmatter.title}</h3>
+                      <p>{post.frontmatter.description}</p>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+
+            {!category && totalPages > 1 && (
+              <nav aria-label="Blog pages" class="pager">
+                {prevHref ? (
+                  <a href={prevHref} rel="prev">
+                    Previous
+                  </a>
+                ) : (
+                  <span aria-disabled="true" class="pager-disabled">
+                    Previous
+                  </span>
+                )}
+                <div class="pager-nums">
+                  {Array.from({ length: totalPages }, (_, idx) => {
+                    const num = idx + 1;
+
+                    return (
+                      <a
+                        aria-current={num === page ? "page" : undefined}
+                        class={num === page ? "on" : undefined}
+                        href={pageHref(num)}
+                      >
+                        {num}
+                      </a>
+                    );
+                  })}
+                </div>
+                {nextHref ? (
+                  <a href={nextHref} rel="next">
+                    Next
+                  </a>
+                ) : (
+                  <span aria-disabled="true" class="pager-disabled">
+                    Next
+                  </span>
+                )}
+                <span class="pager-meta">
+                  Page {page} of {totalPages}, {filteredPosts.length} letters
+                </span>
+              </nav>
+            )}
+          </>
+        ) : (
+          <div class="blog-empty">
+            <h2 class="d3">First letters are on the desk.</h2>
+            <p>
+              Every article here is backed by our own code, test runs and
+              delivery measurements rather than generic advice. While the first
+              posts are being put together, the technical guides and public
+              roadmap cover how Mailquilt works today.
+            </p>
+            <div class="actions">
+              <a class="btn btn-ink btn-sm" href="/docs">
+                Read the documentation
+              </a>
+              <a class="btn btn-ghost btn-sm" href="/roadmap">
+                View the roadmap
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  </div>
+</MarketingLayout>
