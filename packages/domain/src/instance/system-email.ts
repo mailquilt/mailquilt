@@ -1109,6 +1109,18 @@ const sesHealthActionGuidance = (
   return "Open the AWS SES Account dashboard to inspect your account status in this region.";
 };
 
+const sesSendingEnabledLabel = (sendingEnabled: boolean | null) => {
+  if (sendingEnabled === true) {
+    return "Yes";
+  }
+
+  if (sendingEnabled === false) {
+    return "No";
+  }
+
+  return "Unknown";
+};
+
 /**
  * Renders the HTML and plain-text parts of an Amazon SES account health alert
  * email sent to an Organization's owners when `EnforcementStatus` enters
@@ -1133,6 +1145,8 @@ export const sesHealthAlertEmailContent = (input: {
     input.sendingEnabled
   );
 
+  const sendingEnabledLabel = sesSendingEnabledLabel(input.sendingEnabled);
+
   const guidance = sesHealthActionGuidance(
     input.enforcementStatus,
     input.sendingEnabled
@@ -1144,7 +1158,7 @@ export const sesHealthAlertEmailContent = (input: {
     { emphasis: true, label: "SES status", value: statusLabel },
     {
       label: "Sending enabled",
-      value: input.sendingEnabled === false ? "No" : "Yes",
+      value: sendingEnabledLabel,
     },
   ];
 
@@ -1161,7 +1175,7 @@ export const sesHealthAlertEmailContent = (input: {
     `Connection: ${input.connectionName}`,
     `AWS Region: ${input.region}`,
     `SES status: ${statusLabel}`,
-    `Sending enabled: ${input.sendingEnabled === false ? "No" : "Yes"}`,
+    `Sending enabled: ${sendingEnabledLabel}`,
     "",
     guidance,
   ];

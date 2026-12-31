@@ -117,6 +117,17 @@ const SesAccountSettings = Schema.Struct({
 
 const SesAccountSettingsJson = makeJsonbCodec(SesAccountSettings);
 
+const scopedSesTenantStatusReplayId = (
+  id: ProviderConnectionId,
+  messageId: string
+) => {
+  const replayPrefix = `ses-tenant-status:${id}:`;
+
+  return messageId.startsWith(replayPrefix)
+    ? messageId
+    : `${replayPrefix}${messageId}`;
+};
+
 const StoredSesAccountJson = makeJsonbCodec(
   Schema.Struct({
     authMode: SesAccount.fields.authMode.pipe(
@@ -1878,23 +1889,6 @@ export const ProviderConnectionsLive = Layer.effect(
             Effect.gen(function* recordTenantStatus() {
               const organization = yield* currentOrganizationId;
 
-              if (input.replayMessage !== undefined) {
-                const { rows: fresh } = yield* db
-                  .execute(sql`
-                    insert into sns_messages (organization_id, message_id, expires_at)
-                    values (${organization}, ${input.replayMessage.id}, ${DateTime.formatIso(input.replayMessage.expiresAt)})
-                    on conflict (organization_id, message_id) do update
-                      set expires_at = excluded.expires_at
-                      where sns_messages.expires_at <= now()
-                    returning 1
-                  `)
-                  .pipe(Effect.orDie);
-
-                if (fresh.length === 0) {
-                  return Option.none();
-                }
-              }
-
               const [existing] = yield* db
                 .select({
                   name: providerConnections.name,
@@ -1952,6 +1946,28 @@ export const ProviderConnectionsLive = Layer.effect(
                 )
               ) {
                 return Option.none();
+              }
+
+              if (input.replayMessage !== undefined) {
+                const scopedMessageId = scopedSesTenantStatusReplayId(
+                  id,
+                  input.replayMessage.id
+                );
+
+                const { rows: fresh } = yield* db
+                  .execute(sql`
+                    insert into sns_messages (organization_id, message_id, expires_at)
+                    values (${organization}, ${scopedMessageId}, ${DateTime.formatIso(input.replayMessage.expiresAt)})
+                    on conflict (organization_id, message_id) do update
+                      set expires_at = excluded.expires_at
+                      where sns_messages.expires_at <= now()
+                    returning 1
+                  `)
+                  .pipe(Effect.orDie);
+
+                if (fresh.length === 0) {
+                  return Option.none();
+                }
               }
 
               const isDisabled = input.status === "DISABLED";

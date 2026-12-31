@@ -3,7 +3,9 @@ import {
   CampaignIdSchema,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  ProviderWebhookDeliveryIdSchema,
   SendFailed,
+  SesConnection,
 } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 
@@ -11,8 +13,10 @@ import { PublicUrl } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
+import { Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import { DeliveryFeedback } from "./delivery-feedback.ts";
 import { processProviderFeedback } from "./provider-feedback-job.ts";
 import { ProcessProviderFeedback } from "./provider-feedback-message.ts";
@@ -23,8 +27,49 @@ const CONN_ID = ProviderConnectionIdSchema.make(
   "pcn_01h455vb4pex5vsknk084sn02q"
 );
 
+const SIBLING_CONN_ID = ProviderConnectionIdSchema.make(
+  "pcn_01h455vb4pex5vsknk084sn02r"
+);
+
+const PLAIN_CONN_ID = ProviderConnectionIdSchema.make(
+  "pcn_01h455vb4pex5vsknk084sn02s"
+);
+
+const WEBHOOK_DELIVERY_ID = ProviderWebhookDeliveryIdSchema.make(
+  "pwd_01h455vb4pex5vsknk084sn02q"
+);
+
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
 const NOW = DateTime.makeUnsafe("2026-12-20T12:00:00Z");
+
+const makeSesConnection = (id: typeof CONN_ID, tenantName: string | null) =>
+  new SesConnection({
+    createdAt: NOW,
+    defaultForCampaigns: id === CONN_ID,
+    defaultForTransactional: id === CONN_ID,
+    emailsPerMinute: null,
+    from: { email: "news@acme.example", name: "Acme" },
+    id,
+    name: tenantName === null ? "Plain SES" : `SES (${tenantName})`,
+    provider: "ses",
+    ses: {
+      authMode: "access-key",
+      bouncePreflight: null,
+      configurationSetName: null,
+      enforcementStatus: null,
+      healthCheckedAt: null,
+      productionAccessEnabled: true,
+      region: "us-east-1",
+      roleArn: null,
+      sendingEnabled: true,
+      snsConfirmedAt: null,
+      tenantName,
+      tenantStatus: tenantName === null ? null : "ENABLED",
+      tenantStatusCause: null,
+      tenantStatusOrigin: null,
+      tenantStatusUpdatedAt: null,
+    },
+  });
 
 describe(processProviderFeedback, () => {
   it.effect(
@@ -288,35 +333,12 @@ describe(processProviderFeedback, () => {
                   }),
               }),
               Layer.mock(ProviderConnections, {
+                all: Effect.succeed([
+                  makeSesConnection(CONN_ID, "client-acme"),
+                ]),
                 withCredentials: () =>
                   Effect.succeed({
-                    connection: {
-                      createdAt: NOW,
-                      defaultForCampaigns: true,
-                      defaultForTransactional: true,
-                      emailsPerMinute: null,
-                      from: { email: "news@acme.example", name: "Acme" },
-                      id: CONN_ID,
-                      name: "SES",
-                      provider: "ses" as const,
-                      ses: {
-                        authMode: "access-key" as const,
-                        bouncePreflight: null,
-                        configurationSetName: null,
-                        enforcementStatus: null,
-                        healthCheckedAt: null,
-                        productionAccessEnabled: true,
-                        region: "us-east-1",
-                        roleArn: null,
-                        sendingEnabled: true,
-                        snsConfirmedAt: null,
-                        tenantName: "client-acme",
-                        tenantStatus: "ENABLED" as const,
-                        tenantStatusCause: null,
-                        tenantStatusOrigin: null,
-                        tenantStatusUpdatedAt: null,
-                      },
-                    },
+                    connection: makeSesConnection(CONN_ID, "client-acme"),
                     credentials: {
                       accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
                       secretAccessKey: Redacted.make("secret"),
@@ -360,6 +382,263 @@ describe(processProviderFeedback, () => {
             tenantName: "client-acme",
           },
         ]);
+      })
+  );
+
+  it.effect(
+    "syncs bounce and complaint suppressions to all tenant-enabled SES connections in the Organization even when a non-tenant sibling connection wins the SNS claim",
+    () =>
+      Effect.gen(function* syncsToAllOrgTenantSesConnections() {
+        const sendingConn = makeSesConnection(CONN_ID, "client-acme");
+
+        const siblingTenantConn = makeSesConnection(
+          SIBLING_CONN_ID,
+          "client-sibling"
+        );
+
+        const plainConn = makeSesConnection(PLAIN_CONN_ID, null);
+
+        const synced: {
+          readonly emailAddress: string;
+          readonly reason: string;
+          readonly tenantName: string | null;
+        }[] = [];
+
+        const connectionsById = new Map([
+          [CONN_ID, sendingConn],
+          [SIBLING_CONN_ID, siblingTenantConn],
+          [PLAIN_CONN_ID, plainConn],
+        ]);
+
+        const job = new ProcessProviderFeedback({
+          items: [
+            {
+              feedback: { kind: "hard-bounce", providerMessageId: "msg_1" },
+              message: { expiresAt: NOW, id: "sns-shared-bounce-1" },
+            },
+          ],
+          organizationId: ORG_ID,
+          providerConnectionId: PLAIN_CONN_ID,
+        });
+
+        yield* processProviderFeedback(job).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.mock(Organizations, {}),
+              Layer.mock(SystemMailer, {}),
+              Layer.mock(DeliveryFeedback, {
+                recordBatchWithOutcomes: () =>
+                  Effect.succeed({
+                    autoPaused: [],
+                    outcomes: [
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: "cnt_1",
+                        kind: "hard-bounce" as const,
+                        recipientEmail: "bounce@example.com",
+                        source: "campaign" as const,
+                      },
+                    ],
+                    recordedCount: 1,
+                  }),
+              }),
+              Layer.mock(ProviderConnections, {
+                all: Effect.succeed([
+                  plainConn,
+                  sendingConn,
+                  siblingTenantConn,
+                ]),
+                withCredentials: (id) => {
+                  const found = connectionsById.get(id);
+
+                  if (found === undefined) {
+                    return Effect.die("unexpected connection id");
+                  }
+
+                  return Effect.succeed({
+                    connection: found,
+                    credentials: {
+                      accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+                      secretAccessKey: Redacted.make("secret"),
+                    },
+                    provider: "ses" as const,
+                  });
+                },
+              }),
+              Layer.mock(SesProvider, {
+                putSuppressedDestination: (settings, input) =>
+                  Effect.sync(() => {
+                    synced.push({
+                      emailAddress: input.emailAddress,
+                      reason: input.reason,
+                      tenantName: settings.account.tenantName ?? null,
+                    });
+                  }),
+              })
+            )
+          )
+        );
+
+        assert.deepStrictEqual(synced, [
+          {
+            emailAddress: "bounce@example.com",
+            reason: "BOUNCE",
+            tenantName: "client-acme",
+          },
+          {
+            emailAddress: "bounce@example.com",
+            reason: "BOUNCE",
+            tenantName: "client-sibling",
+          },
+        ]);
+      })
+  );
+
+  it.effect(
+    "isolates transient OutboundWebhooks.activeSubscribedEvents failures after marking incoming provider webhook processed so tapCause never overwrites status to failed",
+    () =>
+      Effect.gen(function* isolatesOutboundWebhookEmissionFailure() {
+        let processedCalls = 0;
+        let failedCalls = 0;
+
+        const job = new ProcessProviderFeedback({
+          items: [
+            {
+              feedback: { kind: "hard-bounce", providerMessageId: "msg_1" },
+              message: { expiresAt: NOW, id: "evt_s18_4" },
+            },
+          ],
+          organizationId: ORG_ID,
+          providerConnectionId: CONN_ID,
+          providerWebhookDeliveryId: WEBHOOK_DELIVERY_ID,
+        });
+
+        yield* processProviderFeedback(job, QUEUE_RETRIES + 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.mock(Organizations, {}),
+              Layer.mock(SystemMailer, {}),
+              Layer.mock(DeliveryFeedback, {
+                recordBatchWithOutcomes: () =>
+                  Effect.succeed({
+                    autoPaused: [],
+                    outcomes: [
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: "cnt_1",
+                        kind: "hard-bounce" as const,
+                        recipientEmail: "bounce@example.com",
+                        source: "campaign" as const,
+                      },
+                    ],
+                    recordedCount: 1,
+                  }),
+              }),
+              Layer.mock(OutboundWebhooks, {
+                activeSubscribedEvents: () =>
+                  Effect.die(new Error("transient database failure")),
+                markProviderWebhookDeliveryFailed: () =>
+                  Effect.sync(() => {
+                    failedCalls += 1;
+                  }),
+                markProviderWebhookDeliveryProcessed: () =>
+                  Effect.sync(() => {
+                    processedCalls += 1;
+                  }),
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(processedCalls, 1);
+        assert.strictEqual(failedCalls, 0);
+      })
+  );
+
+  it.effect(
+    "isolates transient ProviderConnections.all defects during SES tenant suppression sync so the incoming webhook is still marked processed and outbound webhooks are emitted",
+    () =>
+      Effect.gen(function* isolatesSesSuppressionSyncDefect() {
+        let allCalls = 0;
+        let processedCalls = 0;
+        let failedCalls = 0;
+        const emittedEvents: string[] = [];
+
+        const job = new ProcessProviderFeedback({
+          items: [
+            {
+              feedback: { kind: "hard-bounce", providerMessageId: "msg_1" },
+              message: { expiresAt: NOW, id: "evt_ses_sync_defect_1" },
+            },
+          ],
+          organizationId: ORG_ID,
+          providerConnectionId: CONN_ID,
+          providerWebhookDeliveryId: WEBHOOK_DELIVERY_ID,
+        });
+
+        yield* processProviderFeedback(job, QUEUE_RETRIES + 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.mock(Organizations, {}),
+              Layer.mock(SystemMailer, {}),
+              Layer.mock(Queue, {
+                enqueue: () => Effect.void,
+              }),
+              Layer.mock(DeliveryFeedback, {
+                recordBatchWithOutcomes: () =>
+                  Effect.succeed({
+                    autoPaused: [],
+                    outcomes: [
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: "cnt_1",
+                        kind: "hard-bounce" as const,
+                        recipientEmail: "bounce@example.com",
+                        source: "campaign" as const,
+                      },
+                    ],
+                    recordedCount: 1,
+                  }),
+              }),
+              Layer.mock(ProviderConnections, {
+                all: Effect.suspend(() => {
+                  allCalls += 1;
+
+                  return Effect.die(new Error("transient postgres failure"));
+                }),
+              }),
+              Layer.mock(SesProvider, {
+                putSuppressedDestination: () => Effect.void,
+              }),
+              Layer.mock(OutboundWebhooks, {
+                activeSubscribedEvents: () =>
+                  Effect.succeed(new Set(["email.bounced"] as const)),
+                createDeliveriesForEvent: (eventType) =>
+                  Effect.sync(() => {
+                    emittedEvents.push(eventType);
+
+                    return 1;
+                  }),
+                markProviderWebhookDeliveryFailed: () =>
+                  Effect.sync(() => {
+                    failedCalls += 1;
+                  }),
+                markProviderWebhookDeliveryProcessed: () =>
+                  Effect.sync(() => {
+                    processedCalls += 1;
+                  }),
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(allCalls, 1);
+        assert.strictEqual(processedCalls, 1);
+        assert.strictEqual(failedCalls, 0);
+        assert.deepStrictEqual(emittedEvents, ["email.bounced"]);
       })
   );
 });
