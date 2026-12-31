@@ -1,22 +1,23 @@
 # Mailquilt
 
-Mailquilt is an open-source, flat-price email platform for campaigns, visual automations, and transactional email. You connect your own sending provider — **Amazon SES**, **Lettermint (EU)**, **Mailgun**, **Postmark**, **SendGrid**, or **SMTP** — and pay wholesale delivery rates directly with zero markup.
+Mailquilt is an open-source, flat-price email platform for SaaS teams, newsletters, and agencies that puts campaigns, visual automations, and transactional email in one workspace. Run it on EU-hosted [Mailquilt Cloud](https://mailquilt.com) or self-host the AGPL-3.0 core on Docker and PostgreSQL 18 with no license key and no send caps, sending through your own provider (**Amazon SES**, **Lettermint (EU)**, **Mailgun**, **Postmark**, **SendGrid**, or **SMTP**) at wholesale rates with zero markup.
 
-Self-host the full AGPL-3.0 core on Docker and PostgreSQL 18 with no license key and no send caps, or run on EU-hosted [Mailquilt Cloud](https://mailquilt.com). Try the visual email builder with no sign-up in the [live playground](https://editor.mailquilt.com/playground), or browse the [documentation](https://mailquilt.com/docs) and [comparisons](https://mailquilt.com/compare).
+Try the visual email builder with no sign-up in the [live playground](https://editor.mailquilt.com/playground), or browse the [documentation](https://mailquilt.com/docs) and [comparisons](https://mailquilt.com/compare).
 
-## What ships in v0.11.0
+## What ships in v0.12.0
 
-**v0.11.0** is the latest tagged open-source release. See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for upcoming milestones (`v0.12.0` Agency Multi-Org Suite → `v0.13.0` Global Privacy → `v0.14.0` Retention & i18n → `v1.0.0` Cloud GA).
+See [CHANGELOG.md](CHANGELOG.md) for tagged release history and [ROADMAP.md](ROADMAP.md) for upcoming milestones (`v0.13.0` Global Privacy → `v0.14.0` Retention & i18n → `v1.0.0` Cloud GA).
 
-| Area | Shipped capabilities (`v0.11.0`) |
+| Area | Shipped capabilities (`v0.12.0`) |
 | --- | --- |
-| **Writing & Templates** | Writing-first visual Campaign Studio (`simple` sheet + `studio` mode) with autosave, Markdown, MJML, and raw HTML editors, living Brand Kit guardrails, synced reusable blocks, Draft/Published versioning, `102 KiB` Gmail clip meter, Apple Intelligence opening lint, and optional BYO-API-key AI writing. |
+| **Writing & Templates** | Writing-first visual Campaign Studio (`simple` sheet + `studio` mode) with autosave, Markdown, MJML, and raw HTML editors, living Brand Kit guardrails, locked brand regions, synced reusable blocks, first-class Multilingual Template & Campaign Variants (50 locales, RTL `<bdi>` isolation), Draft/Published versioning, `102 KiB` Gmail clip meter, Apple Intelligence opening lint, and optional BYO-API-key AI writing. |
 | **Campaigns & A/B Tests** | Live-SQL Segments v2, Lists, Tags, Verified-Human-Click A/B testing with auto-winner selection, time-zone scheduling, progressive warm-up ramps, 50 recipient locales (4 RTL), customizable legal footers (`§ 5 DDG`), Growth Analytics, and a sandboxed Public Web Archive with RSS 2.0. |
+| **Agency Multi-Org** | Isolated client Organizations under one login, AWS SES Tenant Isolation (`X-SES-TENANT`, per-tenant suppressions), Unified Multi-Org Health Dashboard & per-Org send quotas, zero-seat canvas Client Proofing & signed live Campaign Report links, cross-org Blueprint/Template/Segment/Automation cloning, and self-serve Org ownership transfer. |
 | **Deliverability Brakes** | Live DKIM and DMARC send gates, Domain Connect 1-click DNS, custom Tracking Domains with Caddy on-demand TLS, Sample-first sends, `2.0%` hard-bounce / `0.08%` complaint auto-pause, per-ISP reports, and per-event bot-click filtering (Verified Human CTR). |
 | **Automations & Events** | Acyclic immutable DAG journeys (`event.*` merge tags, `wait_for_event`, Exit-on-Event Goals, A/B splits, dry-run simulator), Contact Events API (`/identify` & `/track`), 13 signed Incoming Webhook provider presets + 3 open standards (including 1-click Stripe sync + SaaS blueprints), and signed Outbound Webhooks with retry UI. |
 | **Transactional & SMTP** | Priority `202 Accepted` Transactional Messages API with 24h idempotency, attachments/CID, CC/BCC, batch sends, scheduling, replay, sandbox mode, configurable `0–365 day` body redaction, and an opt-in authenticated STARTTLS SMTP relay. |
 | **Providers & Migration** | Native Amazon SES (1-click CloudFormation + SNS + health polling), EU Lettermint, Mailgun, Postmark, SendGrid, and SMTP (RFC 3463 `5xx`, IMAP DSN/ARF, signed feedback webhooks). Importers for Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, listmonk, and CSV, plus built-in MX/disposable checks and BYO ZeroBounce, MillionVerifier, or Bouncer. |
-| **Developers & AI Agents** | Scoped `mq_…` API keys, OpenAPI 3.1 spec (266 operations in v0.11.0), MIT `@mailquilt/sdk`, standalone `mailquilt` CLI, four Agent Skills, and a remote OAuth 2.1 CIMD MCP server (`/mcp`) with mandatory human browser approval before sending. |
+| **Developers & AI Agents** | Scoped `mq_…` API keys, OpenAPI 3.1 spec (290 operations across 224 paths), MIT `@mailquilt/sdk`, standalone `mailquilt` CLI, four Agent Skills, and a remote OAuth 2.1 CIMD MCP server (`/mcp`) with mandatory human browser approval before sending. |
 | **Operations & Security** | Two containers (Bun app + PostgreSQL 18) with local disk image storage (no Redis required), optional horizontal `api`/`worker` split with PgBouncer/Valkey/S3, row-bound AES-256-GCM credentials, self-hosted ALTCHA, immutable `consent_artifacts`, and 1-click Coolify, Dokploy, Openship, Cloudron, Railway, and PikaPods templates. |
 
 ## Run it with Docker

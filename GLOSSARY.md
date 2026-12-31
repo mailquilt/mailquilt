@@ -12,9 +12,9 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Instance admin**: The person who runs a Mailquilt install and manages its settings, such as the System Mailer and who may sign up; first-run setup makes them. Being one gives no access to any Organization's data. _Avoid_: Site admin, root
 
-**Billing Account**: The hosted billing owner that holds a Creem customer record, one **Plan**, and one or more Organizations (up to two during `trialing` and `beta`, one on Pro or Scale, five or more on Agency). _Avoid_: Customer, workspace group, subscription account
+**Billing Account**: The hosted billing owner that holds a Creem customer record, one **Plan**, and one or more Organizations (up to two during `trialing` and `beta`, one on Starter, two on Pro, three on Scale, five or more on Agency). _Avoid_: Customer, workspace group, subscription account
 
-**Plan**: A hosted Billing Account's paid tier (Pro, Scale or Agency), billing status and monthly email allowance on Mailquilt Cloud. _Avoid_: Subscription, tier, license
+**Plan**: A hosted Billing Account's paid tier (Starter, Pro, Agency or Scale), billing status and monthly email allowance on Mailquilt Cloud. _Avoid_: Subscription, tier, license
 
 ### Audience
 

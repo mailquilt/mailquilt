@@ -19,6 +19,7 @@ const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
 const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
 const signInHref = appUrl ? `${appUrl}/sign-in` : null;
 const trialHref = appUrl ? `${appUrl}/sign-up` : (waitlistUrl ?? "/pricing");
+const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 const drawerId = `${idPrefix}-mob-nav`;
 ---
 
@@ -55,6 +56,8 @@ const drawerId = `${idPrefix}-mob-nav`;
       <a
         class:list={["btn", "btn-sm", isBlue ? "btn-paper" : "btn-ink"]}
         href={trialHref}
+        rel={isExternalTrial ? "noopener noreferrer" : undefined}
+        target={isExternalTrial ? "_blank" : undefined}
       >
         Start free trial
       </a>
@@ -97,6 +100,8 @@ const drawerId = `${idPrefix}-mob-nav`;
       <a
         class:list={["btn", isBlue ? "btn-paper" : "btn-ink", "mob-drawer-cta"]}
         href={trialHref}
+        rel={isExternalTrial ? "noopener noreferrer" : undefined}
+        target={isExternalTrial ? "_blank" : undefined}
       >
         Start free trial
       </a>

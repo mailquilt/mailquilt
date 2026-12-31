@@ -2,6 +2,7 @@ import {
   CONTACT_EMAIL,
   FOUNDER_PROFILE,
   GITHUB_REPO_URL,
+  LATEST_RELEASE_VERSION,
   LICENSE_URL,
   PRICING,
   SITE_URL,
@@ -105,15 +106,22 @@ const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
 ]);
 
 const SOFTWARE_FEATURES = [
-  "Writing-first campaign studio with autosave, living Brand Kit checks and optional BYO-key AI writing",
-  "Campaign A/B testing with automatic winners picked by verified human clicks",
+  "Writing-first campaign studio with autosave, living Brand Kit checks, locked brand regions and optional BYO-key AI writing",
+  "Campaign A/B testing with automatic winners picked by verified human clicks and multilingual campaign variants",
   "Visual event-driven automations with exit goals, A/B splits and native 1-click Stripe billing sync",
   "Transactional email API, TypeScript SDK and SMTP submission relay",
   "Six native sending providers (Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, SMTP)",
   "Live DKIM and DMARC send gate, sample-first sends and automatic bounce/complaint pause",
   "Verified human click filtering and per-inbox deliverability reports",
   "Remote OAuth 2.1 MCP server with human approval gates, Command Palette and CLI",
-  "Isolated multi-client agency workspaces and free AGPL-3.0 self-hosting on Docker",
+  "Isolated multi-client agency workspaces with SES tenant isolation, zero-seat client proofing, live reports and free AGPL-3.0 self-hosting on Docker",
+] as const;
+
+const SOFTWARE_SCREENSHOT_PATHS = [
+  "/images/blog/campaign-studio.png",
+  "/images/blog/automation-flow.png",
+  "/images/blog/campaign-report.png",
+  "/images/blog/transactional-inspector.png",
 ] as const;
 
 const buildOrganizationNode = (cleanBase: string, organizationId: string) =>
@@ -126,7 +134,7 @@ const buildOrganizationNode = (cleanBase: string, organizationId: string) =>
       email: CONTACT_EMAIL,
     },
     description:
-      "Open-source, flat-price email marketing, automations, and transactional email platform.",
+      "Open-source, flat-price email platform for SaaS teams, newsletters, and agencies combining campaigns, visual automations, and transactional email.",
     founder: {
       "@id": `${cleanBase}${FOUNDER_PROFILE.route}#person`,
       "@type": "Person",
@@ -221,7 +229,7 @@ const buildSoftwareApplicationNode = (
     applicationCategory: "BusinessApplication",
     codeRepository: GITHUB_REPO_URL,
     description:
-      "Flat-price email marketing, automations, and transactional email platform that sends through your own Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP provider with unlimited subscribers.",
+      "Mailquilt is an open-source, flat-price email platform for SaaS teams, newsletters, and agencies that puts campaigns, visual automations, and transactional email in one workspace on your own Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP provider with zero per-subscriber fees.",
     featureList: [...SOFTWARE_FEATURES],
     isAccessibleForFree: true,
     license: LICENSE_URL,
@@ -230,15 +238,16 @@ const buildSoftwareApplicationNode = (
     operatingSystem: "Web, Docker",
     publisher: { "@id": organizationId },
     sameAs: [GITHUB_REPO_URL],
-    softwareVersion: "0.11.0",
+    screenshot: SOFTWARE_SCREENSHOT_PATHS.map((path) => `${cleanBase}${path}`),
+    softwareVersion: LATEST_RELEASE_VERSION,
     url: rootUrl,
   }) satisfies JsonLdNode;
 
 /**
  * Build schema.org JSON-LD `@graph` for Mailquilt marketing pages.
  * Uses active schema types only (WebSite, Organization, SoftwareApplication,
- * WebPage, CollectionPage, ItemList, BreadcrumbList) and omits retired
- * FAQPage / HowTo markup.
+ * WebPage, AboutPage, CollectionPage, ItemList, BreadcrumbList) and omits
+ * retired FAQPage / HowTo markup.
  */
 export const buildMarketingJsonLd = (
   input: MarketingSchemaInput,
@@ -258,9 +267,17 @@ export const buildMarketingJsonLd = (
     input.route === "/changelog" ||
     input.route === "/compare";
 
+  let pageType: "AboutPage" | "CollectionPage" | "WebPage" = "WebPage";
+
+  if (isCollectionPage) {
+    pageType = "CollectionPage";
+  } else if (input.route === "/about") {
+    pageType = "AboutPage";
+  }
+
   const webPageNode: JsonLdNode = {
     "@id": `${pageUrl}#webpage`,
-    "@type": isCollectionPage ? "CollectionPage" : "WebPage",
+    "@type": pageType,
     description: input.description,
     image: input.ogImageUrl,
     inLanguage: "en",
