@@ -53,9 +53,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           Every client in a separate workspace. <span class="mute">One login.</span>
         </h1>
         <p class="lede">
-          Run every client’s campaigns, automations, and transactional email in
-          separate workspaces under one login. Domains, suppressions, and
-          providers stay isolated so one client never affects another.
+          Run campaigns, automations, and transactional email for every client
+          with isolated domains, suppressions, and providers, plus zero-seat
+          proofing and live reports.
         </p>
         <div class="actions" style="margin-top:2rem">
           <a
@@ -71,8 +71,9 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
           </a>
         </div>
         <p style="margin-top:1rem;font-size:.9375rem;color:var(--grey)">
-          Agency plan: five clients for ${PRICING.agencyMonthly} a month, then $
-          {PRICING.agencyExtraOrgMonthly} for each extra.
+          Agency plan: five clients and 5M monthly emails for $
+          {PRICING.agencyMonthly} a month, then ${PRICING.agencyExtraOrgMonthly}{" "}
+          for each extra.
         </p>
       </div>
 
@@ -227,12 +228,23 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <ul class="ticks">
           <li>
             <span>
-              <b>
-                Zero-seat proofing links, signed live report links, cross-client
-                cloning with locked brand regions and multilingual variants.
-              </b>{" "}
-              Included on every plan (with cross-workspace cloning on every
-              multi-workspace plan).
+              <b>Zero-seat proofing &amp; signed live reports.</b> Share client
+              review links and live campaign reports with no login required;
+              edits automatically clear old approvals.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Cross-client cloning with locked brand regions.</b> Clone
+              templates, segments, and automations across workspaces while
+              locking headers, footers, and brand styles.
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>Multilingual variants (50 locales).</b> Author localized
+              campaign and template variants with RTL support and contact-locale
+              fallback.
             </span>
           </li>
         </ul>
@@ -573,11 +585,10 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         <details>
           <summary>Can I hand a workspace over to a client?</summary>
           <p>
-            Yes. The Billing Account owner (who is also an Organization owner)
-            can start a workspace transfer from Settings. Mailquilt emails a
-            7-day signed link for the receiving Billing Account owner to accept,
-            and you choose whether to stay on as an admin or leave after
-            transfer.
+            Yes. The account owner can start a workspace transfer from Settings.
+            Mailquilt emails a 7-day signed link for the receiving account owner
+            to accept, and you choose whether to stay on as an admin or leave
+            after transfer.
           </p>
         </details>
         <details>
