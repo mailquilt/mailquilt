@@ -67,6 +67,7 @@ const WEBHOOK_BATCH_SIZE = 100;
 const CSV_IMPORT_ROW_COUNT = 10_000;
 const AUTH_BURST_REQUESTS = 200;
 const AUTH_BURST_CONCURRENCY = 20;
+const AUTH_BURST_WARMUP_REQUESTS = AUTH_BURST_CONCURRENCY * 2;
 
 interface ZipEntryInput {
   readonly compress?: boolean;
@@ -2319,8 +2320,8 @@ const runBenchmark = async () => {
     );
 
     await runConcurrentPool(
-      HTTP_BURST_WARMUP_REQUESTS,
-      HTTP_BURST_WARMUP_REQUESTS,
+      AUTH_BURST_WARMUP_REQUESTS,
+      AUTH_BURST_CONCURRENCY,
       async () => {
         const sessionWarmup = await fetch(
           `${baseUrl}/api/organizations/${orgId}/contacts`,
