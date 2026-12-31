@@ -142,7 +142,7 @@ In [ADR 0028](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0028-hos
 
 <figure>
   <img
-    src="/images/blog/billing-account.png"
+    src="/images/blog/billing-account.webp"
     alt="Mailquilt Billing screen showing Agency plan, shared monthly send pool with 10 percent soft buffer, and per-organization usage breakdown"
     width="1440"
     height="900"
@@ -157,7 +157,7 @@ In [ADR 0028](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0028-hos
   </figcaption>
 </figure>
 
-Single-organization accounts see a 1:1 Billing screen. Agencies pool one monthly send allowance across isolated client workspaces under one invoice while keeping contacts, suppressions, and sending keys sealed per client. See [agency workflows](/agencies) for multi-org details.
+Single-organization accounts see a 1:1 Billing screen. Agencies pool one monthly send allowance across isolated client workspaces under one invoice while keeping contacts, suppressions, and sending keys sealed per client. See [agency workflows](/agencies), model your monthly send bill in the [email cost calculator](/tools/email-cost-calculator), or read our [16-platform email cost study](/blog/email-cost-across-16-platforms).
 
 All billing calls and webhooks sit behind a `BillingProvider` port in `@repo/core`. The Creem Merchant of Record adapter (`POST .../billing/checkout`, `POST .../billing/portal`, `PUT .../billing/plan`) verifies `POST /api/webhooks/creem` with a 256 KiB payload cap, constant-time HMAC-SHA256 `creem-signature` verification, atomic `(provider, event_id)` replay deduplication in `billing_webhook_events`, `OutboundGuard` SSRF checks, redirect refusal, and secret redaction. Unbilled add-ons are blocked during initial checkout and adjusted only on active subscriptions.
 

@@ -21,7 +21,7 @@ v0.9.0 (27 pull requests, 8 additive migrations, ADRs `0032` through `0035`) fix
 
 <figure>
   <img
-    src="/images/blog/campaign-report.png"
+    src="/images/blog/campaign-report.webp"
     alt="Mailquilt campaign deliverability report showing Verified human clicks vs Raw clicks and a single-provider Outlook bounce spike alert"
     width="1440"
     height="900"
@@ -129,7 +129,7 @@ Under the hood, [ADR 0032](https://github.com/mailquilt/mailquilt/blob/main/docs
 - **Guided bounce-loop simulator preflight:** Sends a signed probe to `bounce@simulator.amazonses.com` (works even in Sandbox mode) and verifies the SNS round-trip without creating a contact or trapping the simulator address inside your unremovable suppression list.
 - **Bulk-sender headers & warnings:** Every campaign and automation marketing email emits a deterministic RFC 2919 `List-Id` header (never emitted on transactional mail), warns when campaigns and transactional mail share a root `From:` domain, and checks SPF risks on sends of `>= 5,000` recipients.
 
-Read more on [Deliverability](/deliverability) and in the [Deliverability docs](/docs/deliverability).
+Read more on [Deliverability](/deliverability), inspect any domain live with our [free DNS deliverability checker](/tools/dns-deliverability-check), and browse the [Deliverability docs](/docs/deliverability).
 
 ## Lifted content caps, Gmail clip meter, and 50 recipient locales
 
@@ -142,11 +142,11 @@ Newsletter authors regularly bumped into our old `60 KiB` combined template cap.
 | Template plain text (`MAX_TEMPLATE_TEXT_BYTES`)          | `256 KiB`    |
 | Combined template content (`MAX_TEMPLATE_CONTENT_BYTES`) | `900 KiB`    |
 
-Paired with a `1 MiB` content-route JSON cap, you now get an optional single-line `preheader` field (up to `200` characters, merge-tag rendered), a live post-tracking `102 KiB` Gmail clip meter (warning at `90 KiB`), and Apple Intelligence composer lint flagging image-only heroes and view-in-browser boilerplate openers.
+Paired with a `1 MiB` content-route JSON cap, you now get an optional single-line `preheader` field (up to `200` characters, merge-tag rendered), a live post-tracking `102 KiB` Gmail clip meter (warning at `90 KiB`, also available standalone as our [free Gmail 102 KB clip checker](/tools/gmail-clip-checker)), and Apple Intelligence composer lint flagging image-only heroes and view-in-browser boilerplate openers.
 
 <figure>
   <img
-    src="/images/blog/settings-locales.png"
+    src="/images/blog/settings-locales.webp"
     alt="Mailquilt Settings showing recipient language selector and legal footer / Impressum configuration"
     width="1440"
     height="900"

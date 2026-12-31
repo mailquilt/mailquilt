@@ -90,9 +90,21 @@ const fallbackPoint =
 
 const initialRow = initialSliderState ?? fallbackPoint;
 
-const relatedTools = COMPARE_TOOLS.filter(
-  (candidate) =>
-    candidate.category === tool.category && candidate.slug !== tool.slug
+const categoryPeers = COMPARE_TOOLS.filter(
+  (candidate) => candidate.category === tool.category
+);
+
+const currentPeerIndex = categoryPeers.findIndex(
+  (candidate) => candidate.slug === tool.slug
+);
+
+const relatedTools = (
+  currentPeerIndex === -1
+    ? categoryPeers.filter((candidate) => candidate.slug !== tool.slug)
+    : [
+        ...categoryPeers.slice(currentPeerIndex + 1),
+        ...categoryPeers.slice(0, currentPeerIndex),
+      ]
 ).slice(0, 4);
 
 const initialPct =

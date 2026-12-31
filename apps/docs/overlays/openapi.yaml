@@ -107,3 +107,11 @@ actions:
   - target: $.tags[?@.name=='system']
     update:
       x-displayName: System
+  - target: $.components.schemas.AutomationEncoded.properties.publishedVersion.anyOf[0]
+    remove: true
+  - target: $.components.schemas.AutomationEncoded.properties.publishedVersion
+    update:
+      description: Latest immutable published AutomationVersion snapshot (same trigger, goal, and step schema as draftDefinition; inspect full versions via the Automation Versions endpoints).
+      anyOf:
+        - $ref: "#/components/schemas/AutomationVersionSummaryEncoded"
+        - type: "null"

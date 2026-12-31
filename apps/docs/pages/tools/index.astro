@@ -1,0 +1,125 @@
+---
+import LetterboxCta from "../../src/components/letterbox-cta.astro";
+import MarketingLayout from "../../src/components/marketing-layout.astro";
+
+const TOOLS = [
+  {
+    badge: "DNS",
+    href: "/tools/dns-deliverability-check",
+    kind: "Browser DNS-over-HTTPS",
+    name: "DNS deliverability checker",
+    note: "Inspect live SPF (with recursive 10-lookup counting), DMARC, DKIM selectors, MX, and BIMI records against Gmail, Yahoo, and Outlook bulk-sender rules.",
+    rate: "No login",
+  },
+  {
+    badge: "102 KB",
+    href: "/tools/gmail-clip-checker",
+    kind: "Client-side HTML analyzer",
+    name: "Gmail 102 KB clip checker",
+    note: "Measure exact UTF-8 byte weight, estimate click-tracking rewrite overhead, and spot bloated inline styles, style blocks, MSO conditionals, and base64 assets.",
+    rate: "In browser",
+  },
+  {
+    badge: "TCO",
+    href: "/tools/email-cost-calculator",
+    kind: "Multi-provider pricing model",
+    name: "Email cost calculator",
+    note: "Model monthly bills across Mailquilt Cloud, AGPL-3.0 self-hosting, Amazon SES, Lettermint, and five published per-contact and volume platforms.",
+    rate: "2026 rates",
+  },
+] as const;
+---
+
+<MarketingLayout
+  collectionItems={TOOLS.map((tool) => ({
+    name: tool.name,
+    url: tool.href,
+  }))}
+  dateModified="2026-12-31"
+  description="Free, ungated email engineering tools from Mailquilt: live SPF/DKIM/DMARC deliverability checker, Gmail 102 KB clip checker, and email cost calculator."
+  headerVariant="light"
+  idPrefix="tools"
+  route="/tools"
+  title="Free email deliverability, clip & cost tools - Mailquilt"
+>
+  <section class="wrap phead" style="padding-bottom:3.5rem">
+    <span class="kicker">Free tools</span>
+    <h1 class="d1" style="margin-top:1.25rem">
+      Free email tools.{" "}
+      <span class="mute">No uploads, no email wall.</span>
+    </h1>
+    <p class="lede">
+      Three browser-side utilities built from Mailquilt’s own deliverability
+      checks and pricing dataset. Check DNS auth, weigh Gmail HTML, and model
+      sending costs before you switch.
+    </p>
+    <div class="actions" style="margin-top:2rem">
+      <a class="btn btn-ink btn-sm" href="/tools/dns-deliverability-check">
+        Check a sending domain
+      </a>
+      <a class="btn btn-ghost btn-sm" href="/compare">
+        Compare 16 email platforms
+      </a>
+    </div>
+  </section>
+
+  <section style="padding-bottom:7rem">
+    <div class="wrap">
+      <div class="tariff-sec">
+        <div class="tariff-hd">
+          <h2>Browser-side utilities</h2>
+          <span>{TOOLS.length} tools</span>
+        </div>
+        <div class="tariff-list">
+          {TOOLS.map((tool) => (
+            <a class="trow" href={tool.href}>
+              <div class="trow-id">
+                <span class="trow-no trow-no-ver">{tool.badge}</span>
+                <span class="trow-name">
+                  <b>{tool.name}</b>
+                  <small>{tool.kind}</small>
+                </span>
+              </div>
+              <p class="trow-note">{tool.note}</p>
+              <div class="trow-end">
+                <span class="trow-rate">{tool.rate}</span>
+                <span class="trow-go">Open tool</span>
+              </div>
+            </a>
+          ))}
+        </div>
+      </div>
+
+      <div class="mig-strip" style="margin-top:2.5rem">
+        <div>
+          <h3>Want the full numbers behind the cost calculator?</h3>
+          <p>
+            Read our dated 16-platform email cost study covering 40k to 10M
+            monthly emails, or review Mailquilt’s flat volume plans and sending
+            providers side by side.
+          </p>
+        </div>
+        <div class="actions">
+          <a
+            class="btn btn-ink btn-sm"
+            href="/blog/email-cost-across-16-platforms"
+          >
+            Read 16-platform cost study
+          </a>
+          <a class="btn btn-ghost btn-sm" href="/pricing">
+            View flat pricing
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <LetterboxCta
+    envelopeLine1="Zero gate"
+    envelopeLine2="Same checks"
+    heading="Run these checks automatically on every send."
+    lede="Mailquilt enforces live DKIM and DMARC gates, weighs post-tracking HTML in the editor, and prices every workspace flat by emails sent."
+    secondaryHref="/deliverability"
+    secondaryLabel="Explore deliverability"
+  />
+</MarketingLayout>

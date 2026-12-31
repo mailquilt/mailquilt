@@ -102,6 +102,7 @@ const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
   ["/roadmap", "Roadmap"],
   ["/security", "Security"],
   ["/self-host", "Self-hosting"],
+  ["/tools", "Free tools"],
   ["/tools/dns-deliverability-check", "DNS deliverability checker"],
   ["/tools/email-cost-calculator", "Email cost calculator"],
   ["/tools/gmail-clip-checker", "Gmail clip checker"],
@@ -121,10 +122,10 @@ const SOFTWARE_FEATURES = [
 ] as const;
 
 const SOFTWARE_SCREENSHOT_PATHS = [
-  "/images/blog/campaign-studio.png",
-  "/images/blog/automation-flow.png",
-  "/images/blog/campaign-report.png",
-  "/images/blog/transactional-inspector.png",
+  "/images/blog/campaign-studio.webp",
+  "/images/blog/automation-flow.webp",
+  "/images/blog/campaign-report.webp",
+  "/images/blog/transactional-inspector.webp",
 ] as const;
 
 const buildOrganizationNode = (cleanBase: string, organizationId: string) =>
@@ -268,7 +269,8 @@ export const buildMarketingJsonLd = (
     input.route.startsWith("/blog/page/") ||
     BLOG_CATEGORY_LABELS.has(input.route) ||
     input.route === "/changelog" ||
-    input.route === "/compare";
+    input.route === "/compare" ||
+    input.route === "/tools";
 
   let pageType: "AboutPage" | "CollectionPage" | "WebPage" = "WebPage";
 
@@ -598,9 +600,15 @@ export const buildToolWebAppJsonLd = (
         },
         {
           "@type": "ListItem",
+          item: `${cleanBase}/tools`,
+          name: "Free tools",
+          position: 2,
+        },
+        {
+          "@type": "ListItem",
           item: pageUrl,
           name: leafLabel,
-          position: 2,
+          position: 3,
         },
       ],
     },

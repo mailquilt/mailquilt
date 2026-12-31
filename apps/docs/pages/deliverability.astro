@@ -15,6 +15,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
 
 <MarketingLayout
   activePage="deliverability"
+  dateModified="2026-12-31"
   description="Mailquilt blocks sends until DKIM and DMARC pass, sends a sample first and pauses at 2% bounces or 0.08% complaints. Results by inbox provider."
   headerVariant="light"
   idPrefix="dlv"
@@ -166,9 +167,17 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
         </div>
         <p>
           Mailquilt checks DKIM, DMARC, bulk-sender SPF rules and optional
-          custom tracking domains on one screen. Run a live check anytime, catch
-          broken records before a campaign queues, and keep Gmail and Outlook
-          authentication requirements passing.
+          custom tracking domains on one screen. Run a live check anytime with
+          our{" "}
+          <a class="inline-link" href="/tools/dns-deliverability-check">
+            free DNS deliverability checker
+          </a>
+          , catch broken records before a campaign queues, and weigh HTML with
+          the{" "}
+          <a class="inline-link" href="/tools/gmail-clip-checker">
+            Gmail 102 KB clip checker
+          </a>
+          .
         </p>
       </div>
       <figure class="report-fig">
@@ -177,7 +186,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
             <source
               height="1660"
               media="(max-width: 40rem)"
-              srcset="/images/blog/domain-dns-mobile.png"
+              srcset="/images/blog/domain-dns-mobile.webp"
               width="780"
             />
             <img
@@ -185,7 +194,7 @@ const isExternalTrial = Boolean(appUrl ?? waitlistUrl);
               decoding="async"
               height="900"
               loading="lazy"
-              src="/images/blog/domain-dns.png"
+              src="/images/blog/domain-dns.webp"
               width="1440"
             />
           </picture>
