@@ -39,8 +39,27 @@ Ask *"what happened next?"* rather than *"why?"* and pause through vague words l
 
 ## Verbatim VoC Log
 
-*Add real verified quotes below as interviews, onboarding responses, and review audits are completed. Never populate this table with hypothetical quotes.*
+*Add real verified quotes below as interviews, onboarding responses, and review audits are completed. Never populate this table with hypothetical quotes or unverified buyer titles.*
 
-| Date | Buyer Role | Source (URL / Channel) | Force | Message Type | Verbatim Quote | Target Surface |
+| Date | Source (URL / Channel) | Cluster | Force | Message Type | Verbatim Quote | Target Surface |
 | --- | --- | --- | --- | --- | --- | --- |
-| `[NEED: seed from first review/interview sweep]` | — | — | — | — | `[NEED: verbatim buyer quote]` | `/`, `/pricing`, `/compare/*` |
+| 2024-03-15 | [HN #39713816](https://news.ycombinator.com/item?id=39713816) | Forced tracking | Push | Motivation | "I used Brevo to announce the end of free beta to my users, and to my horror, all the links I inserted in the email body had been turned into tracking links. I won't be using Brevo anymore, that's for certain." | `/compare/brevo`, `/campaigns`, `/deliverability` |
+| 2024-07-07 | [HN #40899884](https://news.ycombinator.com/item?id=40899884) | Bill shock & deliverability | Push + Anxiety | Motivation | "Mailchimp is annoyingly expensive for what it is. With that said the sending of the emails is the easy part. Deliverability is hard. Sending via SES is pretty likely to go straight to spam folders or worse." | `/`, `/deliverability`, `/providers`, `/compare/mailchimp` |
+| 2024-09-24 | [HN #41632301](https://news.ycombinator.com/item?id=41632301) | AWS SES sandbox | Anxiety | Anxiety | "SES + Sendy is pretty cheap but SES production approval is not very easy to get these day, specially for new projects" | `/providers`, `/pricing`, `/compare/sendy` |
+| 2025-03-25 | [HN #43477037](https://news.ycombinator.com/item?id=43477037) | Multi-system email | Push | Motivation | "It's so you can also mark those emails as unsubscribed in any other systems you have, not everyone uses mailchimp for 100% of their email" | `/`, `/transactional`, `/automations` |
+| 2025-07-22 | [HN #44642998](https://news.ycombinator.com/item?id=44642998) | BYO deliverability | Anxiety | Anxiety | "Deliverability. Email marketing providers like MailChimp charge a premium because they have highly trustworthy send addresses and IPs that email servers can trust. The BYO SMTP aspect of your product has the potential to ruin that for customers who aren't aware of those issues." | `/`, `/deliverability`, `/providers` |
+| 2025-11-27 | [HN #46070314](https://news.ycombinator.com/item?id=46070314) | Bill shock | Push | Motivation | "mailing to 20,000 subscribers costs $200–$400/mo at Mailchimp/ConvertKit/Klaviyo, three of the top choices in the space. If it's 50,000 subscribers, that's $380–$800/mo." | `/`, `/pricing`, `/compare/mailchimp`, `/compare/kit`, `/compare/klaviyo` |
+| 2026-01-18 | [HN #46667451](https://news.ycombinator.com/item?id=46667451) | Multi-system email | Push | Motivation | "There are just too many things for the same thing eg for email there's - mailchimp, resend, loops , ofc a simple smtp server" | `/`, `/transactional`, `/compare/resend`, `/compare/loops` |
+| 2026-04-16 | [HN #47794802](https://news.ycombinator.com/item?id=47794802) | AWS SES sandbox | Anxiety | Anxiety | "After ticking every documented box to get out of AWS SES sandbox mode and being told nope and we can't tell you why, I'm all for this." | `/pricing`, `/providers`, `/compare/sendy` |
+| 2026-11-09 | [HN #50422596](https://news.ycombinator.com/item?id=50422596) | Bill shock | Push | Motivation | "I have a small client with a large email list who wants to switch from once a month constant contact newsletters to sending them through SES with a self-hosted Sendy instance. This seemed like a reasonable way to save $10k a year or so." | `/agencies`, `/pricing`, `/compare/sendy` |
+
+## Initial HN VoC Themes (Seed Sweep: 9 Comments)
+
+*Preliminary signals from Hacker News comments only (`n = 9`). Do not treat as a complete buyer sample until expanded with G2/TrustRadius/Reddit reviews, hosted `selfReportedSource` entries, and 10–15 switch interviews.*
+
+1. **Per-subscriber bill shock (`Push`):** Commenters cite `$200–$400/mo` at `20k` subscribers, `$380–$800/mo` at `50k` subscribers across Mailchimp, ConvertKit, and Klaviyo, and `~$10k/yr` savings when moving a large low-frequency client list off Constant Contact.
+2. **AWS SES sandbox & BYO deliverability anxiety (`Anxiety`):** Commenters repeatedly flag opaque AWS SES production-access rejections and fear that bringing their own SMTP/SES setup without safeguards will hurt inbox placement. Copy and onboarding should emphasize providers without AWS SES sandbox friction (such as Lettermint EU and Postmark) alongside Mailquilt's code-enforced deliverability gates (`DKIM`/`DMARC` send block, `2.0%`/`0.08%` auto-pause, sample-first sends, warm-up ramps).
+3. **Fragmented email tools & cross-system unsubscribes (`Push`):** Commenters note frustration with tool overlap (`Mailchimp`, `Resend`, `Loops`, `SMTP`) and the need to propagate unsubscribes across multiple email systems.
+4. **Unexpected forced link tracking (`Push`):** Commenters object when ESPs rewrite plain email links into tracking redirects without explicit opt-in, reinforcing Mailquilt's per-campaign click-tracking control.
+
+*Next research priorities: (1) mine 2-to-4-star G2/TrustRadius/Reddit reviews for agency and EU/GDPR buyers, (2) collect hosted `selfReportedSource` + `onboardingGoal` responses, and (3) run 10–15 post-switch buyer interviews (30–90 days post-switch).*
