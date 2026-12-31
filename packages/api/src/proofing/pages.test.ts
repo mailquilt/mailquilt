@@ -104,5 +104,23 @@ describe(publicLiveReportPage, () => {
     assert.isFalse(html.includes("secret"));
     assert.isFalse(html.includes("name=Alice"));
     assert.isFalse(html.includes("#section-1"));
+
+    const footerLinkMatch =
+      /<span>Sent with <a href="(?<href>[^"]+)" rel="noopener noreferrer" target="_blank">Mailquilt<\/a><\/span>/u.exec(
+        html
+      );
+
+    assert.isNotNull(footerLinkMatch?.groups?.href);
+
+    const footerUrl = new URL(
+      (footerLinkMatch?.groups?.href ?? "").replaceAll("&amp;", "&")
+    );
+
+    assert.strictEqual(footerUrl.origin, "https://mailquilt.com");
+    assert.strictEqual(
+      footerUrl.searchParams.get("utm_source"),
+      "mailquilt_proofing"
+    );
+    assert.strictEqual(footerUrl.searchParams.get("utm_medium"), "public_page");
   });
 });

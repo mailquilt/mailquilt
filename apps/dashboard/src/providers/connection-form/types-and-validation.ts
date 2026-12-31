@@ -626,7 +626,7 @@ export const senderEmailForIdentity = (
 export const PROVIDERS = [
   {
     description:
-      "$0.10 per 1,000 emails. 1-click AWS setup with automatic bounce and complaint tracking.",
+      "$0.10 per 1,000 emails ($0.16 on SES Essentials). 1-click AWS setup with automatic bounce and complaint tracking.",
     label: "Amazon SES",
     recommended: true,
     systemMailerDescription:

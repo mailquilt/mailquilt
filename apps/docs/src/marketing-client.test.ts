@@ -637,6 +637,7 @@ describe("marketing DOM widgets", () => {
       document.body.innerHTML = `
         <div class="mq-page-root" data-app-origin="https://app.mailquilt.com">
           <a data-cta="mailquilt" href="https://app.mailquilt.com/sign-up">Start trial</a>
+          <a data-cta="sign-in" href="https://app.mailquilt.com/sign-in">Sign in</a>
           <a data-cta="existing" href="https://app.mailquilt.com/sign-up?utm_source=preset">Preset</a>
           <a data-cta="third-party" href="https://other.example/sign-up">Third party</a>
           <a data-cta="internal" href="/pricing">Pricing</a>
@@ -652,6 +653,10 @@ describe("marketing DOM widgets", () => {
         .querySelector<HTMLAnchorElement>('[data-cta="mailquilt"]')
         ?.getAttribute("href");
 
+      const signInHref = document
+        .querySelector<HTMLAnchorElement>('[data-cta="sign-in"]')
+        ?.getAttribute("href");
+
       const existingHref = document
         .querySelector<HTMLAnchorElement>('[data-cta="existing"]')
         ?.getAttribute("href");
@@ -661,6 +666,7 @@ describe("marketing DOM widgets", () => {
         ?.getAttribute("href");
 
       const mailquiltUrl = mailquiltHref ? new URL(mailquiltHref) : null;
+      const signInUrl = signInHref ? new URL(signInHref) : null;
       const existingUrl = existingHref ? new URL(existingHref) : null;
       const thirdPartyUrl = thirdPartyHref ? new URL(thirdPartyHref) : null;
 
@@ -668,6 +674,8 @@ describe("marketing DOM widgets", () => {
         existingSource: existingUrl?.searchParams.get("utm_source"),
         landingPath: mailquiltUrl?.searchParams.get("mq_lp"),
         referrerHost: mailquiltUrl?.searchParams.get("mq_ref"),
+        signInLandingPath: signInUrl?.searchParams.get("mq_lp"),
+        signInSource: signInUrl?.searchParams.get("utm_source"),
         thirdPartyParams: thirdPartyUrl?.search ?? "",
         utmCampaign: mailquiltUrl?.searchParams.get("utm_campaign"),
         utmMedium: mailquiltUrl?.searchParams.get("utm_medium"),
@@ -676,6 +684,8 @@ describe("marketing DOM widgets", () => {
         existingSource: "preset",
         landingPath: "/compare/klaviyo",
         referrerHost: "chatgpt.com",
+        signInLandingPath: "/compare/klaviyo",
+        signInSource: "chatgpt.com",
         thirdPartyParams: "",
         utmCampaign: "compare",
         utmMedium: "organic",

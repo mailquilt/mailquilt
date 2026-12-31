@@ -347,8 +347,8 @@ export const ProviderPickerControl = ({
               Still in AWS SES sandbox?
             </strong>{" "}
             Connect now to send test emails to your own verified address. Need
-            to test in 60 seconds without AWS? Pick Postmark, Mailgun, or Resend
-            under SMTP and switch later.
+            to test in 60 seconds without AWS? Pick Lettermint (EU) or Postmark
+            and switch later.
           </p>
         ) : null}
       </div>

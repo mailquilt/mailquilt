@@ -106,7 +106,20 @@ const archiveDocument = ({
   const footerNode = h(
     "footer",
     { className: "mq-public-footer", dir: "ltr", lang: "en" },
-    h("span", null, "Published with Mailquilt"),
+    h(
+      "span",
+      null,
+      "Published with ",
+      h(
+        "a",
+        {
+          href: "https://mailquilt.com?utm_source=mailquilt_archive&utm_medium=public_page",
+          rel: "noopener noreferrer",
+          target: "_blank",
+        },
+        "Mailquilt"
+      )
+    ),
     footer.showAbuseLink ? h("a", { href: "/abuse" }, "Report abuse") : null,
     h("a", { href: "/legal/terms" }, "Terms"),
     h("a", { href: "/legal/privacy" }, "Privacy"),

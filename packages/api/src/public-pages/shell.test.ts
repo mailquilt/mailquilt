@@ -52,6 +52,24 @@ describe("public pages", () => {
     assert.include(defaultHtml, 'href="/legal/privacy"');
     assert.include(defaultHtml, 'href="/legal/acceptable-use"');
 
+    const footerLinkMatch =
+      /<span>Sent with <a href="(?<href>[^"]+)" rel="noopener noreferrer" target="_blank">Mailquilt<\/a><\/span>/u.exec(
+        defaultHtml
+      );
+
+    assert.isNotNull(footerLinkMatch?.groups?.href);
+
+    const footerUrl = new URL(
+      (footerLinkMatch?.groups?.href ?? "").replaceAll("&amp;", "&")
+    );
+
+    assert.strictEqual(footerUrl.origin, "https://mailquilt.com");
+    assert.strictEqual(
+      footerUrl.searchParams.get("utm_source"),
+      "mailquilt_footer"
+    );
+    assert.strictEqual(footerUrl.searchParams.get("utm_medium"), "public_page");
+
     const selfHostedWithAbuse = page({
       body: "Body",
       footer: {

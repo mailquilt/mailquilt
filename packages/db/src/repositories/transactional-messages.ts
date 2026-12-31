@@ -993,7 +993,10 @@ export const TransactionalMessagesLive = Layer.effect(
                         and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                       limit 1
                     ) as suppression_reason,
-                    exists (select 1 from locked_connection) as has_connection,
+                    case
+                      when ${record.providerConnectionId}::text is null then true
+                      else exists (select 1 from locked_connection)
+                    end as has_connection,
                     case
                       when ${record.templateId}::text is null then true
                       else exists (select 1 from locked_template)
@@ -1015,7 +1018,12 @@ export const TransactionalMessagesLive = Layer.effect(
                 });
               }
 
-              if (guard === undefined || !guard.has_connection) {
+              if (
+                guard === undefined ||
+                (record.providerConnectionId === null &&
+                  record.sandbox !== true) ||
+                !guard.has_connection
+              ) {
                 return yield* new ProviderConnectionNotFound();
               }
 
@@ -1194,8 +1202,23 @@ export const TransactionalMessagesLive = Layer.effect(
             Effect.gen(function* insertBatchTransactional() {
               const organization = yield* currentOrganizationId;
 
+              if (
+                records.some(
+                  (item) =>
+                    item.providerConnectionId === null && item.sandbox !== true
+                )
+              ) {
+                return yield* new ProviderConnectionNotFound();
+              }
+
               const connectionIds = [
-                ...new Set(records.map((item) => item.providerConnectionId)),
+                ...new Set(
+                  records.flatMap((item) =>
+                    item.providerConnectionId === null
+                      ? []
+                      : [item.providerConnectionId]
+                  )
+                ),
               ].toSorted();
 
               const templateIds = [

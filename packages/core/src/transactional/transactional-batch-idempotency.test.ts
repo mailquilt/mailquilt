@@ -3,11 +3,12 @@ import {
   OrganizationIdSchema,
   PlanVolumeLimitReached,
   ProviderConnectionIdSchema,
+  ProviderConnectionNotFound,
   TransactionalMessageAccepted,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import type { Organization } from "@repo/domain";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { Dns } from "effect/net";
 
 import { BillingAccounts } from "../billing/billing.ts";
@@ -268,6 +269,175 @@ describe("sendTransactionalBatchRequest idempotency batching", () => {
 
         assert.strictEqual(batchFailure._tag, "PlanVolumeLimitReached");
         assert.deepStrictEqual(seenCounts, [3, 5]);
+      })
+  );
+
+  it.effect(
+    "accepts single and batch sandbox dry-runs without a default Provider Connection or Sending Domain while rejecting non-sandbox and invalid explicit connections",
+    () =>
+      Effect.gen(function* testZeroSetupSandbox() {
+        const createdSingle: {
+          readonly fromEmail: string;
+          readonly providerConnectionId: string | null;
+          readonly sandbox: boolean | undefined;
+        }[] = [];
+
+        const createdBatch: {
+          readonly fromEmail: string;
+          readonly providerConnectionId: string | null;
+          readonly sandbox: boolean | undefined;
+        }[] = [];
+
+        let dnsLookups = 0;
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Organizations, {
+            isSuspended: Effect.succeed(false),
+          }),
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.mock(ProviderConnections, {
+            defaultForTransactional: Effect.succeed(Option.none()),
+            get: () => Effect.fail(new ProviderConnectionNotFound()),
+          }),
+          Layer.mock(SendingDomains, {
+            find: () => {
+              dnsLookups += 1;
+
+              return Effect.succeed(Option.none());
+            },
+          }),
+          Layer.mock(Templates, {}),
+          Layer.mock(Dns.Dns, {}),
+          Layer.mock(Queue, {
+            enqueue: () => Effect.die("sandbox must not enqueue"),
+          }),
+          Layer.mock(TransactionalMessages, {
+            createAndEnqueue: (record) => {
+              createdSingle.push({
+                fromEmail: record.fromEmail,
+                providerConnectionId: record.providerConnectionId,
+                sandbox: record.sandbox,
+              });
+
+              return Effect.succeed(
+                new TransactionalMessageAccepted({
+                  id: MSG_1,
+                  sandbox: true,
+                  scheduledFor: null,
+                  status: "sandbox",
+                })
+              );
+            },
+            createBatchAndEnqueue: (records) => {
+              for (const record of records) {
+                createdBatch.push({
+                  fromEmail: record.fromEmail,
+                  providerConnectionId: record.providerConnectionId,
+                  sandbox: record.sandbox,
+                });
+              }
+
+              return Effect.succeed(
+                records.map(
+                  () =>
+                    new TransactionalMessageAccepted({
+                      id: MSG_1,
+                      sandbox: true,
+                      scheduledFor: null,
+                      status: "sandbox",
+                    })
+                )
+              );
+            },
+            findBlockingSuppressionForAny: () => Effect.succeed(Option.none()),
+          })
+        );
+
+        const defaultFrom = yield* sendTransactionalMessageRequest({
+          html: "<p>Dry run</p>",
+          sandbox: true,
+          subject: "Hello sandbox",
+          to: "dev@example.com",
+        }).pipe(Effect.provide(layer));
+
+        const explicitFrom = yield* sendTransactionalMessageRequest({
+          fromEmail: "noreply@unverified.example",
+          html: "<p>Dry run</p>",
+          sandbox: true,
+          subject: "Hello sandbox",
+          to: "dev@example.com",
+        }).pipe(Effect.provide(layer));
+
+        const explicitBadConnection = yield* sendTransactionalMessageRequest({
+          html: "<p>Dry run</p>",
+          providerConnectionId: CONN_ID,
+          sandbox: true,
+          subject: "Bad connection",
+          to: "dev@example.com",
+        }).pipe(Effect.provide(layer), Effect.flip);
+
+        const liveWithoutConnection = yield* sendTransactionalMessageRequest({
+          html: "<p>Live send</p>",
+          sandbox: false,
+          subject: "Live send",
+          to: "dev@example.com",
+        }).pipe(Effect.provide(layer), Effect.flip);
+
+        const batchSandbox = yield* sendTransactionalBatchRequest({
+          messages: [
+            {
+              html: "<p>Batch 1</p>",
+              sandbox: true,
+              subject: "Batch 1",
+              to: "a@example.com",
+            },
+            {
+              fromEmail: "alerts@unverified.example",
+              html: "<p>Batch 2</p>",
+              sandbox: true,
+              subject: "Batch 2",
+              to: "b@example.com",
+            },
+          ],
+        }).pipe(Effect.provide(layer));
+
+        assert.strictEqual(defaultFrom.status, "sandbox");
+        assert.strictEqual(explicitFrom.status, "sandbox");
+        assert.strictEqual(
+          explicitBadConnection._tag,
+          "ProviderConnectionNotFound"
+        );
+        assert.strictEqual(
+          liveWithoutConnection._tag,
+          "ProviderConnectionNotFound"
+        );
+        assert.strictEqual(batchSandbox.messages.length, 2);
+        assert.strictEqual(dnsLookups, 0);
+        assert.deepStrictEqual(createdSingle, [
+          {
+            fromEmail: "sandbox@mailquilt.invalid",
+            providerConnectionId: null,
+            sandbox: true,
+          },
+          {
+            fromEmail: "noreply@unverified.example",
+            providerConnectionId: null,
+            sandbox: true,
+          },
+        ]);
+        assert.deepStrictEqual(createdBatch, [
+          {
+            fromEmail: "sandbox@mailquilt.invalid",
+            providerConnectionId: null,
+            sandbox: true,
+          },
+          {
+            fromEmail: "alerts@unverified.example",
+            providerConnectionId: null,
+            sandbox: true,
+          },
+        ]);
       })
   );
 });

@@ -234,7 +234,20 @@ export const page = ({
         h(
           "footer",
           { className: "mq-public-footer", dir: "ltr", lang: "en" },
-          h("span", null, "Sent with Mailquilt"),
+          h(
+            "span",
+            null,
+            "Sent with ",
+            h(
+              "a",
+              {
+                href: "https://mailquilt.com?utm_source=mailquilt_footer&utm_medium=public_page",
+                rel: "noopener noreferrer",
+                target: "_blank",
+              },
+              "Mailquilt"
+            )
+          ),
           footer?.showAbuseLink === true
             ? h("a", { href: "/abuse" }, "Report abuse")
             : null,
