@@ -249,6 +249,39 @@ const findUrlOriginStart = (text: string, pathStart: number) => {
   return pathStart;
 };
 
+const findScrubbedUrlEnd = (text: string, idEnd: number) => {
+  const next = text[idEnd];
+
+  if (next !== "?" && next !== "#") {
+    return idEnd;
+  }
+
+  let cursor = idEnd;
+
+  while (cursor < text.length) {
+    const char = text[cursor];
+
+    if (
+      char === undefined ||
+      char === '"' ||
+      char === "'" ||
+      char === ")" ||
+      char === ">" ||
+      char === "<" ||
+      char === " " ||
+      char === "\t" ||
+      char === "\n" ||
+      char === "\r"
+    ) {
+      break;
+    }
+
+    cursor += 1;
+  }
+
+  return cursor;
+};
+
 const rewritePrefixOccurrences = (
   text: string,
   sourcePrefix: string,
@@ -293,7 +326,7 @@ const rewritePrefixOccurrences = (
       if (missingIds?.has(parsed.value)) {
         const scrubStart = Math.max(cursor, findUrlOriginStart(text, found));
         output += text.slice(cursor, scrubStart);
-        cursor = idStart + IMAGE_ID_LENGTH;
+        cursor = findScrubbedUrlEnd(text, idStart + IMAGE_ID_LENGTH);
         continue;
       }
     }
@@ -339,6 +372,85 @@ export const rewriteOrganizationImageUrls = (
   );
 };
 
+const SCRUBBABLE_OPTIONAL_URL_KEYS: ReadonlySet<string> = new Set([
+  "href",
+  "playThumbnail",
+  "src",
+  "thumbnail",
+  "url",
+]);
+
+const isScrubbedToEmpty = (
+  value: TemplateDocumentValue[string],
+  sourceOrganizationId: OrganizationId,
+  targetOrganizationId: OrganizationId,
+  idMap: ReadonlyMap<ImageId, ImageId>,
+  missingIds?: ReadonlySet<ImageId>
+) => {
+  if (!isJsonString(value) || value === "") {
+    return false;
+  }
+
+  const rewritten = rewriteOrganizationImageUrls(
+    value,
+    sourceOrganizationId,
+    targetOrganizationId,
+    idMap,
+    missingIds
+  );
+
+  return rewritten.trim() === "";
+};
+
+const isScrubbedRichTextLinkMark = (
+  item: TemplateDocumentValue[string],
+  sourceOrganizationId: OrganizationId,
+  targetOrganizationId: OrganizationId,
+  idMap: ReadonlyMap<ImageId, ImageId>,
+  missingIds?: ReadonlySet<ImageId>
+) => {
+  if (!isJsonRecord(item) || item.type !== "link") {
+    return false;
+  }
+
+  const { attrs } = item;
+
+  if (!isJsonRecord(attrs)) {
+    return false;
+  }
+
+  return isScrubbedToEmpty(
+    attrs.href,
+    sourceOrganizationId,
+    targetOrganizationId,
+    idMap,
+    missingIds
+  );
+};
+
+const isScrubbedFontEntry = (
+  item: TemplateDocumentValue[string],
+  sourceOrganizationId: OrganizationId,
+  targetOrganizationId: OrganizationId,
+  idMap: ReadonlyMap<ImageId, ImageId>,
+  missingIds?: ReadonlySet<ImageId>
+) => {
+  if (!isJsonRecord(item) || !isJsonString(item.name)) {
+    return false;
+  }
+
+  return (
+    Object.keys(item).length === 2 &&
+    isScrubbedToEmpty(
+      item.url,
+      sourceOrganizationId,
+      targetOrganizationId,
+      idMap,
+      missingIds
+    )
+  );
+};
+
 const rewriteJsonNode = (
   value: TemplateDocumentValue[string],
   sourceOrganizationId: OrganizationId,
@@ -360,6 +472,25 @@ const rewriteJsonNode = (
     const mapped: TemplateDocumentValue[string][] = [];
 
     for (const item of value) {
+      if (
+        isScrubbedRichTextLinkMark(
+          item,
+          sourceOrganizationId,
+          targetOrganizationId,
+          idMap,
+          missingIds
+        ) ||
+        isScrubbedFontEntry(
+          item,
+          sourceOrganizationId,
+          targetOrganizationId,
+          idMap,
+          missingIds
+        )
+      ) {
+        continue;
+      }
+
       mapped.push(
         rewriteJsonNode(
           item,
@@ -378,6 +509,33 @@ const rewriteJsonNode = (
     const entries: (readonly [string, TemplateDocumentValue[string]])[] = [];
 
     for (const [key, entry] of Object.entries(value)) {
+      if (
+        key === "backgroundImage" &&
+        isJsonRecord(entry) &&
+        isScrubbedToEmpty(
+          entry.url,
+          sourceOrganizationId,
+          targetOrganizationId,
+          idMap,
+          missingIds
+        )
+      ) {
+        continue;
+      }
+
+      if (
+        SCRUBBABLE_OPTIONAL_URL_KEYS.has(key) &&
+        isScrubbedToEmpty(
+          entry,
+          sourceOrganizationId,
+          targetOrganizationId,
+          idMap,
+          missingIds
+        )
+      ) {
+        continue;
+      }
+
       entries.push([
         key,
         rewriteJsonNode(
@@ -398,7 +556,8 @@ const rewriteJsonNode = (
 
 /**
  * Recursively rewrites internal Mailquilt image URLs across every string value
- * inside a visual `BlocksDocument`.
+ * inside a visual `BlocksDocument`, omitting optional URL fields (and parent
+ * `backgroundImage` objects) whose missing source-org URLs were scrubbed.
  */
 export const rewriteOrganizationImageUrlsInJson = (
   value: TemplateDocumentValue,
@@ -407,20 +566,15 @@ export const rewriteOrganizationImageUrlsInJson = (
   idMap: ReadonlyMap<ImageId, ImageId>,
   missingIds?: ReadonlySet<ImageId>
 ) => {
-  const entries: (readonly [string, TemplateDocumentValue[string]])[] = [];
+  const rewritten = rewriteJsonNode(
+    value,
+    sourceOrganizationId,
+    targetOrganizationId,
+    idMap,
+    missingIds
+  );
 
-  for (const [key, entry] of Object.entries(value)) {
-    entries.push([
-      key,
-      rewriteJsonNode(
-        entry,
-        sourceOrganizationId,
-        targetOrganizationId,
-        idMap,
-        missingIds
-      ),
-    ]);
-  }
-
-  return Object.fromEntries(entries) satisfies TemplateDocumentValue;
+  return isJsonRecord(rewritten)
+    ? (rewritten satisfies TemplateDocumentValue)
+    : ({} satisfies TemplateDocumentValue);
 };
