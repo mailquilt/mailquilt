@@ -1,5 +1,6 @@
 import type {
   ContactFieldType,
+  ContactId,
   ListId,
   OrganizationId,
   SegmentDefinition,
@@ -1122,6 +1123,151 @@ export const emailableContactCondition = (
   )
 `;
 
+const compileCampaignTargetClause = ({
+  candidateIdsParam,
+  compileContext,
+  fieldsByKey,
+  listIds,
+  organizationId,
+  targetSegments,
+}: {
+  readonly candidateIdsParam: SQL | null;
+  readonly compileContext: SegmentCompileContext;
+  readonly fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>;
+  readonly listIds: readonly ListId[];
+  readonly organizationId: OrganizationId;
+  readonly targetSegments: readonly SegmentDefinition[];
+}) => {
+  const targetCount = (listIds.length > 0 ? 1 : 0) + targetSegments.length;
+
+  if (targetCount === 0) {
+    return sql`false`;
+  }
+
+  if (listIds.length > 0 && targetSegments.length === 0) {
+    if (candidateIdsParam === null) {
+      const listParams = sql.join(
+        listIds.map((id) => sql`${id}`),
+        sql`, `
+      );
+
+      return sql`exists (
+        select 1 from subscriptions s
+        where s.organization_id = c.organization_id
+          and s.contact_id = c.id
+          and s.status = 'subscribed'
+          and s.list_id in (${listParams})
+      )`;
+    }
+
+    // WARNING: `offset 0` plus `coalesce(s.list_id, '') = any(...)` fences semi-join pullup and prevents `subscriptions_org_list_created_at_idx` from winning tie-breaks on unanalyzed tables, forcing `subscriptions_organization_id_contact_id_idx` point lookups per claimed Contact.
+    return sql`exists (
+      select 1 from subscriptions s
+      where s.organization_id = c.organization_id
+        and s.contact_id = c.id
+        and s.status = 'subscribed'
+        and coalesce(s.list_id, '') = any(${sql.param([...listIds])}::text[])
+      offset 0
+    )`;
+  }
+
+  if (listIds.length === 0 && targetSegments.length === 1) {
+    const [singleSegment] = targetSegments;
+
+    if (singleSegment === undefined) {
+      return sql`false`;
+    }
+
+    const subscriptionFence =
+      candidateIdsParam === null ? sql`` : sql`offset 0`;
+
+    return sql`(${compileSegmentDefinition(singleSegment, compileContext)} and exists (
+      select 1 from subscriptions s
+      where s.organization_id = c.organization_id
+        and s.contact_id = c.id
+        and s.status = 'subscribed'
+      ${subscriptionFence}
+    ))`;
+  }
+
+  const unionBranches: SQL[] = [];
+
+  if (listIds.length > 0) {
+    if (candidateIdsParam === null) {
+      const listParams = sql.join(
+        listIds.map((id) => sql`${id}`),
+        sql`, `
+      );
+
+      unionBranches.push(sql`
+        select s.contact_id
+        from subscriptions s
+        where s.organization_id = ${organizationId}
+          and s.status = 'subscribed'
+          and s.list_id in (${listParams})
+      `);
+    } else {
+      unionBranches.push(sql`
+        select s.contact_id
+        from subscriptions s
+        where s.organization_id = ${organizationId}
+          and s.contact_id = any(${candidateIdsParam})
+          and s.status = 'subscribed'
+          and coalesce(s.list_id, '') = any(${sql.param([...listIds])}::text[])
+      `);
+    }
+  }
+
+  const segmentAlias = sql.raw("tc");
+
+  const segmentContext: SegmentCompileContext = {
+    contactAlias: segmentAlias,
+    fieldsByKey,
+    organizationId,
+  };
+
+  // WARNING: consent gate — even for Segment-only Campaigns, every matched Contact must hold at least one `subscribed` Subscription.
+  for (const definition of targetSegments) {
+    if (candidateIdsParam === null) {
+      unionBranches.push(sql`
+        select tc.id as contact_id
+        from contacts tc
+        where tc.organization_id = ${organizationId}
+          and tc.opted_out_at is null
+          and ${compileSegmentDefinition(definition, segmentContext)}
+          and exists (
+            select 1 from subscriptions s
+            where s.organization_id = tc.organization_id
+              and s.contact_id = tc.id
+              and s.status = 'subscribed'
+          )
+      `);
+    } else {
+      unionBranches.push(sql`
+        select tc.id as contact_id
+        from contacts tc
+        where tc.id = any(${candidateIdsParam})
+          and coalesce(tc.organization_id, '') = ${organizationId}
+          and tc.opted_out_at is null
+          and ${compileSegmentDefinition(definition, segmentContext)}
+          and exists (
+            select 1 from subscriptions s
+            where s.organization_id = tc.organization_id
+              and s.contact_id = tc.id
+              and s.status = 'subscribed'
+            offset 0
+          )
+      `);
+    }
+  }
+
+  return sql`exists (
+    select 1
+    from (${sql.join(unionBranches, sql` union `)}) as _campaign_targets
+    where _campaign_targets.contact_id = c.id
+  )`;
+};
+
 /**
  * The single parameterized SQL recipient resolver shared across Campaign
  * recipient counts, recipient snapshots (`startSending` / `schedule`), and
@@ -1133,6 +1279,7 @@ export const emailableContactCondition = (
  */
 export const campaignRecipientsSql = ({
   applyExclusions,
+  candidateContactIds,
   excludedListIds,
   excludedSegments,
   fieldsByKey,
@@ -1141,6 +1288,7 @@ export const campaignRecipientsSql = ({
   targetSegments,
 }: {
   readonly applyExclusions: boolean;
+  readonly candidateContactIds?: readonly ContactId[] | undefined;
   readonly excludedListIds: readonly ListId[];
   readonly excludedSegments: readonly SegmentDefinition[];
   readonly fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>;
@@ -1156,86 +1304,19 @@ export const campaignRecipientsSql = ({
     organizationId,
   };
 
-  const targetCount = (listIds.length > 0 ? 1 : 0) + targetSegments.length;
+  const candidateIdsParam =
+    candidateContactIds === undefined
+      ? null
+      : sql`${sql.param([...candidateContactIds])}::text[]`;
 
-  let targetClause: SQL;
-
-  if (targetCount === 0) {
-    targetClause = sql`false`;
-  } else if (listIds.length > 0 && targetSegments.length === 0) {
-    const listParams = sql.join(
-      listIds.map((id) => sql`${id}`),
-      sql`, `
-    );
-
-    targetClause = sql`exists (
-      select 1 from subscriptions s
-      where s.organization_id = c.organization_id
-        and s.contact_id = c.id
-        and s.status = 'subscribed'
-        and s.list_id in (${listParams})
-    )`;
-  } else if (listIds.length === 0 && targetSegments.length === 1) {
-    const [singleSegment] = targetSegments;
-
-    targetClause =
-      singleSegment === undefined
-        ? sql`false`
-        : sql`(${compileSegmentDefinition(singleSegment, compileContext)} and exists (
-            select 1 from subscriptions s
-            where s.organization_id = c.organization_id
-              and s.contact_id = c.id
-              and s.status = 'subscribed'
-          ))`;
-  } else {
-    const unionBranches: SQL[] = [];
-
-    if (listIds.length > 0) {
-      const listParams = sql.join(
-        listIds.map((id) => sql`${id}`),
-        sql`, `
-      );
-
-      unionBranches.push(sql`
-        select s.contact_id
-        from subscriptions s
-        where s.organization_id = ${organizationId}
-          and s.status = 'subscribed'
-          and s.list_id in (${listParams})
-      `);
-    }
-
-    const segmentAlias = sql.raw("tc");
-
-    const segmentContext: SegmentCompileContext = {
-      contactAlias: segmentAlias,
-      fieldsByKey,
-      organizationId,
-    };
-
-    // WARNING: consent gate — even for Segment-only Campaigns, every matched Contact must hold at least one `subscribed` Subscription.
-    for (const definition of targetSegments) {
-      unionBranches.push(sql`
-        select tc.id as contact_id
-        from contacts tc
-        where tc.organization_id = ${organizationId}
-          and tc.opted_out_at is null
-          and ${compileSegmentDefinition(definition, segmentContext)}
-          and exists (
-            select 1 from subscriptions s
-            where s.organization_id = tc.organization_id
-              and s.contact_id = tc.id
-              and s.status = 'subscribed'
-          )
-      `);
-    }
-
-    targetClause = sql`exists (
-      select 1
-      from (${sql.join(unionBranches, sql` union `)}) as _campaign_targets
-      where _campaign_targets.contact_id = c.id
-    )`;
-  }
+  const targetClause = compileCampaignTargetClause({
+    candidateIdsParam,
+    compileContext,
+    fieldsByKey,
+    listIds,
+    organizationId,
+    targetSegments,
+  });
 
   const exclusionClauses: SQL[] = [];
 
@@ -1268,10 +1349,28 @@ export const campaignRecipientsSql = ({
       ? sql``
       : sql`and ${sql.join(exclusionClauses, sql` and `)}`;
 
-  return sql`
+  if (candidateIdsParam === null) {
+    return sql`
     select c.id, c.email
     from contacts c
     where c.organization_id = ${organizationId}
+      and c.opted_out_at is null
+      and ${targetClause}
+      ${exclusionSql}
+      and not exists (
+        select 1 from suppressions x
+        where x.organization_id = c.organization_id
+          and lower(x.email) = lower(c.email)
+      )
+  `;
+  }
+
+  // WARNING: `coalesce(c.organization_id, '')` prevents `contacts_org_created_at_idx` from beating `contacts_pkey` on unanalyzed tables when checking a small micro-batch of candidate Contact IDs.
+  return sql`
+    select c.id, c.email
+    from contacts c
+    where c.id = any(${candidateIdsParam})
+      and coalesce(c.organization_id, '') = ${organizationId}
       and c.opted_out_at is null
       and ${targetClause}
       ${exclusionSql}

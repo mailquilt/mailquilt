@@ -15,9 +15,11 @@ import type {
   CampaignId,
   CampaignWarmupRamp,
   ContactId,
+  ListId,
   MailboxProvider,
   OrganizationId,
   RecipientLocale,
+  SegmentDefinition,
 } from "@repo/domain";
 import {
   Campaign,
@@ -41,12 +43,13 @@ import {
   warmupDayMaxBatch,
 } from "@repo/domain";
 import { and, asc, eq, gt, gte, inArray, lte, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import type { SecureRandom } from "effect/crypto";
 
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
+import { campaignRecipientsSql } from "../../helpers/segment-compiler.ts";
+import type { ResolvedSegmentField } from "../../helpers/segment-compiler.ts";
 import { suppressAddressesForFeedbackBatch } from "../../helpers/suppression-rules.ts";
 import {
   campaignIspTotals,
@@ -126,17 +129,30 @@ const MAX_CONSENT_LIST_CACHE_SIZE = 256;
 
 const SEGMENT_TARGET_CACHE_TTL_MS = 5000;
 
-const outcomeValues = (outcomes: readonly RecipientOutcome[]) =>
-  sql.join(
-    outcomes.map((outcome) => {
-      if ("sent" in outcome) {
-        return sql`(${outcome.contactId}::text, 'sent'::text, ${outcome.sent.messageId}::text, null::text, null::text, null::text)`;
-      }
+const toOutcomePayloadRows = (outcomes: readonly RecipientOutcome[]) =>
+  outcomes.map((outcome) => {
+    if ("sent" in outcome) {
+      return {
+        contact_id: outcome.contactId,
+        failure_detail: null,
+        failure_reason: null,
+        mailbox_provider: outcome.mailboxProvider ?? null,
+        provider_message_id: outcome.sent.messageId,
+        status: "sent",
+        sync_bounce: null,
+      };
+    }
 
-      return sql`(${outcome.contactId}::text, 'failed'::text, null::text, ${outcome.failed.reason}::text, ${outcome.failed.detail}::text, ${outcome.syncBounce ?? null}::text)`;
-    }),
-    sql`, `
-  );
+    return {
+      contact_id: outcome.contactId,
+      failure_detail: outcome.failed.detail,
+      failure_reason: outcome.failed.reason,
+      mailbox_provider: outcome.mailboxProvider ?? null,
+      provider_message_id: null,
+      status: "failed",
+      sync_bounce: outcome.syncBounce ?? null,
+    };
+  });
 
 const sortOutcomesByContactId = (outcomes: readonly RecipientOutcome[]) =>
   outcomes.toSorted((a, b) => {
@@ -169,10 +185,14 @@ interface RecordedSyncBounceRow {
   readonly syncBounce: "hard-bounce" | "soft-bounce";
 }
 
-interface CachedTargetQuery {
+interface CachedTargetConfig {
   readonly cachedAtMs: number;
+  readonly excludedListIds: readonly ListId[];
+  readonly excludedSegments: readonly SegmentDefinition[];
   readonly expiresAtMs: number | null;
-  readonly query: SQL;
+  readonly fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>;
+  readonly listIds: readonly ListId[];
+  readonly targetSegments: readonly SegmentDefinition[];
 }
 
 const toTotalsRow = (
@@ -553,7 +573,7 @@ export const makeCampaignDispatchMethods = (deps: {
   const { db, lookups, random } = deps;
 
   // WARNING: once a Campaign is `sending`, its `campaign_lists` and `campaign_segments` rows can never be modified (`update` requires `draft`); list-only Campaigns cache indefinitely while Segment Campaigns cache for 5s so live Segment edits still propagate while eliminating 3 metadata SELECTs + AST recompile per micro-batch.
-  const sendingTargetCache = new Map<string, CachedTargetQuery>();
+  const sendingTargetCache = new Map<string, CachedTargetConfig>();
 
   const tryAutoPauseCampaign = (
     organization: OrganizationId,
@@ -647,12 +667,12 @@ export const makeCampaignDispatchMethods = (deps: {
         (cached.expiresAtMs === null ||
           (atMs >= cached.cachedAtMs && atMs < cached.expiresAtMs));
 
-      let consentQuery: SQL;
-      let cacheEntryToStore: CachedTargetQuery | null = null;
+      let targetConfig: CachedTargetConfig;
+      let cacheEntryToStore: CachedTargetConfig | null = null;
 
       // WARNING: the check before each micro-batch is about consent, and its failure says so; who a Campaign leaves out is fixed when it starts sending, so a Contact added to an excluded List or matching an excluded Segment partway through still gets it.
       if (cacheHit) {
-        consentQuery = cached.query;
+        targetConfig = cached;
       } else {
         const loaded = yield* loadCampaignRecipientsConfig(
           db,
@@ -661,23 +681,35 @@ export const makeCampaignDispatchMethods = (deps: {
           { applyExclusions: false }
         );
 
-        consentQuery = loaded.query;
-        cacheEntryToStore = {
+        targetConfig = {
           cachedAtMs: atMs,
+          excludedListIds: loaded.excludedListIds,
+          excludedSegments: loaded.excludedSegments,
           expiresAtMs:
             loaded.targetSegments.length === 0
               ? null
               : atMs + SEGMENT_TARGET_CACHE_TTL_MS,
-          query: loaded.query,
+          fieldsByKey: loaded.fieldsByKey,
+          listIds: loaded.listIds,
+          targetSegments: loaded.targetSegments,
         };
+        cacheEntryToStore = targetConfig;
       }
 
-      const requestedValues = sql.join(
-        sortedIds.map((contactId) => sql`(${contactId}::text)`),
-        sql`, `
-      );
+      const consentQuery = campaignRecipientsSql({
+        applyExclusions: false,
+        candidateContactIds: sortedIds,
+        excludedListIds: targetConfig.excludedListIds,
+        excludedSegments: targetConfig.excludedSegments,
+        fieldsByKey: targetConfig.fieldsByKey,
+        listIds: targetConfig.listIds,
+        organizationId: organization,
+        targetSegments: targetConfig.targetSegments,
+      });
 
-      // WARNING: locking `campaign_recipients` rows in deterministic `contact_id` order prevents deadlocks across concurrent deliveries of the same batch; the `update` waits for any in-flight claim to commit and finds it no longer queued, guaranteeing at-most-once delivery (ADR 0014).
+      const sortedIdsParam = sql`${sql.param([...sortedIds])}::text[]`;
+
+      // WARNING: locking `campaign_recipients` rows in deterministic `contact_id` order prevents deadlocks across concurrent deliveries of the same batch; the `update` waits for any in-flight claim to commit and finds it no longer queued, guaranteeing at-most-once delivery (ADR 0014). Using `coalesce(cr.organization_id, '')` and `status is not distinct from 'queued'` forces `campaign_recipients_pkey (campaign_id, contact_id)` over the partial active-batch index on unanalyzed tables while preserving Read Committed EvalPlanQual chain traversal when a concurrent Contact deletion updates `email = null` on the same row.
       const { rows } = yield* db.execute<{
         readonly claimed: boolean;
         readonly consents: boolean;
@@ -690,19 +722,20 @@ export const makeCampaignDispatchMethods = (deps: {
           (c.ab_test_json is not null and c.ab_winner_variant_id is null) as ab_holdout_locked
         from ${campaigns} c
         join ${organizations} o on o.id = c.organization_id
-        where c.organization_id = ${organization}
-          and c.id = ${id}
+        where c.id = ${id}
+          and coalesce(c.organization_id, '') = ${organization}
       ),
-      requested (contact_id) as (
-        values ${requestedValues}
+      requested as (
+        select req.contact_id
+        from unnest(${sortedIdsParam}) as req(contact_id)
       ),
       lock_order as (
         select cr.contact_id
         from ${campaignRecipients} cr
-        join requested req on req.contact_id = cr.contact_id
-        where cr.organization_id = ${organization}
-          and cr.campaign_id = ${id}
-          and cr.status = 'queued'
+        where cr.campaign_id = ${id}
+          and cr.contact_id = any(${sortedIdsParam})
+          and coalesce(cr.organization_id, '') = ${organization}
+          and cr.status is not distinct from 'queued'
           and coalesce((select sending from campaign), false)
           and (not coalesce((select ab_holdout_locked from campaign), false) or cr.ab_phase = 'test')
         order by cr.contact_id asc
@@ -713,10 +746,11 @@ export const makeCampaignDispatchMethods = (deps: {
         set status = 'sending',
           claimed_at = ${DateTime.formatIso(at)}::timestamptz
         from lock_order lo
-        where cr.organization_id = ${organization}
-          and cr.campaign_id = ${id}
+        where cr.campaign_id = ${id}
           and cr.contact_id = lo.contact_id
-          and cr.status = 'queued'
+          and cr.contact_id = any(${sortedIdsParam})
+          and coalesce(cr.organization_id, '') = ${organization}
+          and cr.status is not distinct from 'queued'
         returning cr.contact_id, cr.email
       ),
       consenting as (
@@ -788,6 +822,12 @@ export const makeCampaignDispatchMethods = (deps: {
       (outcome) => "failed" in outcome && outcome.syncBounce !== undefined
     );
 
+    const outcomeContactIds = [
+      ...new Set(sortedOutcomes.map((outcome) => outcome.contactId)),
+    ];
+
+    const outcomeContactIdsParam = sql`${sql.param(outcomeContactIds)}::text[]`;
+
     const engagementContactIds = [
       ...new Set(
         sortedOutcomes
@@ -798,7 +838,17 @@ export const makeCampaignDispatchMethods = (deps: {
       ),
     ];
 
-    // WARNING: lock order matches `ContactsLive.remove` and `DeliveryFeedbackLive.recordBatchInTx` (`contacts` FOR KEY SHARE ascending -> `campaign_recipients` -> `campaign_totals` -> `campaigns` -> `contact_engagement`), preventing AB-BA 40P01 deadlocks across concurrent batches and deletes.
+    const inlineIspTotals = sortedOutcomes.every(
+      (outcome) =>
+        outcome.mailboxProvider !== undefined ||
+        (!("sent" in outcome) && outcome.syncBounce === undefined)
+    );
+
+    const outcomePayloadJson = JSON.stringify(
+      toOutcomePayloadRows(sortedOutcomes)
+    );
+
+    // WARNING: lock order matches `ContactsLive.remove`, `DeliveryFeedbackLive.recordBatchInTx`, and `TrackingEventsLive.recordBatch` (`contacts` FOR KEY SHARE ascending -> `campaign_recipients` -> `campaign_totals` -> `campaign_isp_totals` ascending -> `contact_engagement` ascending -> `campaigns`), preventing AB-BA 40P01 deadlocks across concurrent batches, feedback, tracking, and deletes.
     const lockContactsForEngagement =
       engagementContactIds.length === 0
         ? Effect.void
@@ -814,6 +864,72 @@ export const makeCampaignDispatchMethods = (deps: {
             `)
             .pipe(Effect.asVoid);
 
+    const inlineIspTotalsCte = inlineIspTotals
+      ? sql`,
+    isp_deltas as (
+      select
+        case
+          when r.email is null then 'other'
+          else r.mailbox_provider
+        end as mailbox_provider,
+        (count(*) filter (where r.status = 'sent'))::int as sent,
+        (count(*) filter (where r.sync_bounce is not null))::int as bounced,
+        (count(*) filter (where r.sync_bounce is not null))::int as sync_bounced,
+        (count(*) filter (where r.sync_bounce = 'hard-bounce'))::int as hard_bounced,
+        (count(*) filter (where r.sync_bounce = 'soft-bounce'))::int as soft_bounced
+      from recorded r
+      where r.status = 'sent' or r.sync_bounce is not null
+      group by 1
+    ),
+    isp_totals as (
+      insert into ${campaignIspTotals} (
+        organization_id,
+        campaign_id,
+        mailbox_provider,
+        sent,
+        bounced,
+        sync_bounced,
+        hard_bounced,
+        soft_bounced
+      )
+      select
+        ${organization},
+        ${id},
+        mailbox_provider,
+        sent,
+        bounced,
+        sync_bounced,
+        hard_bounced,
+        soft_bounced
+      from isp_deltas
+      order by mailbox_provider asc
+      on conflict (organization_id, campaign_id, mailbox_provider) do update
+        set sent = ${campaignIspTotals}.sent + excluded.sent,
+          bounced = ${campaignIspTotals}.bounced + excluded.bounced,
+          sync_bounced = ${campaignIspTotals}.sync_bounced + excluded.sync_bounced,
+          hard_bounced = ${campaignIspTotals}.hard_bounced + excluded.hard_bounced,
+          soft_bounced = ${campaignIspTotals}.soft_bounced + excluded.soft_bounced,
+          updated_at = now()
+    )`
+      : sql``;
+
+    const ispOutcomesSelect = inlineIspTotals
+      ? sql`'[]'::jsonb`
+      : sql`(
+        select coalesce(
+          jsonb_agg(
+            jsonb_build_object(
+              'email', r.email,
+              'status', r.status,
+              'syncBounce', r.sync_bounce
+            )
+            order by r.contact_id asc
+          ) filter (where r.status = 'sent' or r.sync_bounce is not null),
+          '[]'::jsonb
+        )
+        from recorded r
+      )`;
+
     const executeBulkWrite = db.execute<{
       readonly complained: number | null;
       readonly delta_sent: number;
@@ -827,8 +943,24 @@ export const makeCampaignDispatchMethods = (deps: {
       readonly sync_bounced: number | null;
       readonly sync_bounces: readonly RecordedSyncBounceRow[];
     }>(sql`
-    with outcome (contact_id, status, provider_message_id, failure_reason, failure_detail, sync_bounce) as (
-      values ${outcomeValues(sortedOutcomes)}
+    with outcome as (
+      select
+        o.contact_id,
+        o.status,
+        o.provider_message_id,
+        o.failure_reason,
+        o.failure_detail,
+        o.sync_bounce,
+        o.mailbox_provider
+      from jsonb_to_recordset(${outcomePayloadJson}::jsonb) as o(
+        contact_id text,
+        status text,
+        provider_message_id text,
+        failure_reason text,
+        failure_detail text,
+        sync_bounce text,
+        mailbox_provider text
+      )
     ),
     recorded as (
       update ${campaignRecipients} as r
@@ -846,10 +978,11 @@ export const makeCampaignDispatchMethods = (deps: {
           else r.soft_bounced_at
         end
       from outcome
-      where r.organization_id = ${organization}
-        and r.campaign_id = ${id}
+      where r.campaign_id = ${id}
         and r.contact_id = outcome.contact_id
-        and r.status = 'sending'
+        and r.contact_id = any(${outcomeContactIdsParam})
+        and coalesce(r.organization_id, '') = ${organization}
+        and r.status is not distinct from 'sending'
       returning
         r.organization_id,
         r.campaign_id,
@@ -858,7 +991,8 @@ export const makeCampaignDispatchMethods = (deps: {
         r.status,
         r.provider_message_id,
         r.processed_at,
-        outcome.sync_bounce
+        outcome.sync_bounce,
+        outcome.mailbox_provider
     ),
     events as (
       insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
@@ -913,7 +1047,7 @@ export const makeCampaignDispatchMethods = (deps: {
           soft_bounced = ${campaignTotals}.soft_bounced + excluded.soft_bounced,
           updated_at = now()
       returning sent, sync_bounced, hard_bounced, complained
-    ),
+    )${inlineIspTotalsCte},
     engagement as (
       insert into ${contactEngagement} (
         organization_id,
@@ -930,8 +1064,9 @@ export const makeCampaignDispatchMethods = (deps: {
         case when r.status = 'sent' then r.processed_at else null end
       from recorded as r
       join ${contacts} as c
-        on c.organization_id = r.organization_id
-        and c.id = r.contact_id
+        on c.id = r.contact_id
+        and c.id = any(${outcomeContactIdsParam})
+        and coalesce(c.organization_id, '') = r.organization_id
       where r.status = 'sent' or r.sync_bounce is not null
       order by r.contact_id asc
       on conflict (contact_id) do update
@@ -955,8 +1090,8 @@ export const makeCampaignDispatchMethods = (deps: {
           else warmup_day_sent
         end,
         updated_at = now()
-      where organization_id = ${organization}
-        and id = ${id}
+      where id = ${id}
+        and coalesce(organization_id, '') = ${organization}
         and (select total_recorded from deltas) > 0
         and (select count(*) from totals) >= 0
     )
@@ -966,20 +1101,7 @@ export const makeCampaignDispatchMethods = (deps: {
       t.sync_bounced,
       t.hard_bounced,
       t.complained,
-      (
-        select coalesce(
-          jsonb_agg(
-            jsonb_build_object(
-              'email', r.email,
-              'status', r.status,
-              'syncBounce', r.sync_bounce
-            )
-            order by r.contact_id asc
-          ) filter (where r.status = 'sent' or r.sync_bounce is not null),
-          '[]'::jsonb
-        )
-        from recorded r
-      ) as isp_outcomes,
+      ${ispOutcomesSelect} as isp_outcomes,
       (
         select coalesce(
           jsonb_agg(

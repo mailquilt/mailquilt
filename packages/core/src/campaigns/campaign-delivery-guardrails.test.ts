@@ -23,6 +23,7 @@ import {
   Redacted,
 } from "effect";
 import { Dns } from "effect/net";
+import { TestClock } from "effect/testing";
 
 import { AddressVerifier } from "../address-checks/address-verifier.ts";
 import { Integrations } from "../address-checks/integrations.ts";
@@ -45,6 +46,7 @@ import { LettermintProvider } from "../providers/lettermint/lettermint-provider.
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
+import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
 import { SendBounced } from "../providers/send-errors.ts";
 import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
@@ -916,6 +918,125 @@ describe("Campaign quota, streaming finalizer, and sync-bounce regressions", () 
           recipient: "bounced@example.com",
           source: "campaign",
         });
+      })
+  );
+
+  it.effect(
+    "attaches mailboxProvider on SMTP outcomes while bounding claims to worker concurrency (4)",
+    () =>
+      Effect.gen(function* verifyUnthrottledSmtpMailboxProvider() {
+        const contactIds = Array.from({ length: 10 }, (_, index) =>
+          ContactIdSchema.make(
+            `cnt_01h455vb4pex5vsknk084sn0${String(index).padStart(2, "0")}`
+          )
+        );
+
+        const unthrottledSmtp: ProviderConnectionWithCredentials = {
+          connection: new SmtpConnection({
+            bounceMailbox: null,
+            createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@acme.example", name: "Acme" },
+            id: CONN_ID,
+            name: "Unthrottled SMTP",
+            provider: "smtp",
+            signsIn: false,
+            smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+            webhookConfigured: false,
+          }),
+          credentials: Option.none(),
+          provider: "smtp",
+        };
+
+        const claimedSizes: number[] = [];
+        const recordedSizes: number[] = [];
+        const recordedProviders: (string | undefined)[] = [];
+        let activeSends = 0;
+        let maxActiveSends = 0;
+
+        const recipients = contactIds.map((contactId, index) => ({
+          contactId,
+          email:
+            index % 2 === 0
+              ? `user${index}@gmail.com`
+              : `user${index}@example.com`,
+          fields: {},
+        }));
+
+        const fiber = yield* handleQueueMessage(
+          new SendCampaignBatch({
+            batch: 0,
+            campaignId: CAMPAIGN_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              idleLayers,
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.mock(Organizations, { isSuspended: Effect.succeed(false) }),
+              Layer.mock(Queue, { enqueue: () => Effect.void }),
+              Layer.mock(ProviderConnections, {
+                withCredentials: () => Effect.succeed(unthrottledSmtp),
+              }),
+              Layer.mock(SmtpProvider, {
+                send: () =>
+                  Effect.gen(function* simulatePooledSend() {
+                    activeSends += 1;
+                    maxActiveSends = Math.max(maxActiveSends, activeSends);
+                    yield* Effect.sleep("20 millis");
+                    activeSends -= 1;
+
+                    return { messageId: "smtp-msg" };
+                  }),
+              }),
+              Layer.mock(Campaigns, {
+                claimBatch: (_id, ids) =>
+                  Effect.sync(() => {
+                    claimedSizes.push(ids.length);
+
+                    return new Map(ids.map((id) => [id, "consents" as const]));
+                  }),
+                putBackBatch: () => Effect.void,
+                queuedBatch: () =>
+                  Effect.succeed(Option.some(makeBatch(recipients))),
+                recordOutcomesBatch: (_id, outcomes) =>
+                  Effect.sync(() => {
+                    recordedSizes.push(outcomes.length);
+
+                    for (const outcome of outcomes) {
+                      recordedProviders.push(outcome.mailboxProvider);
+                    }
+
+                    return {
+                      autoPaused: Option.none(),
+                      recordedSent: outcomes.filter((o) => "sent" in o).length,
+                    };
+                  }),
+                settleBatch: () => Effect.succeed({ unsettled: false }),
+              })
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("2 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.deepStrictEqual(claimedSizes, [1, 4, 4, 1]);
+        assert.deepStrictEqual(recordedSizes, [1, 4, 4, 1]);
+        assert.isAtMost(maxActiveSends, 4);
+        assert.strictEqual(
+          recordedProviders.filter((provider) => provider === "gmail").length,
+          5
+        );
+        assert.strictEqual(
+          recordedProviders.filter((provider) => provider === "other").length,
+          5
+        );
       })
   );
 });

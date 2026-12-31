@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   CampaignIdSchema,
+  ContactIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
 } from "@repo/domain";
@@ -353,5 +354,91 @@ describe("compileSegmentDefinition date validation", () => {
 
     assert.include(anyUnion.sql, " union ");
     assert.include(anyUnion.sql, "from contacts c_loc");
+  });
+
+  it("scopes candidateContactIds across list-only, single-segment, and hybrid targets without altering full snapshots", () => {
+    const candidateIds = [
+      ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02a"),
+      ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02b"),
+    ];
+
+    const fullSnapshot = dialect.sqlToQuery(
+      campaignRecipientsSql({
+        applyExclusions: true,
+        excludedListIds: [],
+        excludedSegments: [],
+        fieldsByKey: baseContext.fieldsByKey,
+        listIds: [LIST_ID],
+        organizationId: ORG_ID,
+        targetSegments: [],
+      })
+    );
+
+    assert.notInclude(fullSnapshot.sql, "c.id = any(");
+    assert.notInclude(fullSnapshot.sql, "offset 0");
+
+    const listOnly = dialect.sqlToQuery(
+      campaignRecipientsSql({
+        applyExclusions: false,
+        candidateContactIds: candidateIds,
+        excludedListIds: [],
+        excludedSegments: [],
+        fieldsByKey: baseContext.fieldsByKey,
+        listIds: [LIST_ID],
+        organizationId: ORG_ID,
+        targetSegments: [],
+      })
+    );
+
+    assert.include(listOnly.sql, "where c.id = any($");
+    assert.include(listOnly.sql, "coalesce(c.organization_id, '') = $");
+    assert.include(listOnly.sql, "and coalesce(s.list_id, '') = any($");
+    assert.include(listOnly.sql, "offset 0");
+
+    const segmentOnly = dialect.sqlToQuery(
+      campaignRecipientsSql({
+        applyExclusions: false,
+        candidateContactIds: candidateIds,
+        excludedListIds: [],
+        excludedSegments: [],
+        fieldsByKey: baseContext.fieldsByKey,
+        listIds: [],
+        organizationId: ORG_ID,
+        targetSegments: [
+          {
+            match: "all",
+            rules: [{ kind: "locale", operator: "equals", value: "de" }],
+          },
+        ],
+      })
+    );
+
+    assert.include(segmentOnly.sql, "where c.id = any($");
+    assert.include(segmentOnly.sql, "offset 0");
+
+    const hybrid = dialect.sqlToQuery(
+      campaignRecipientsSql({
+        applyExclusions: false,
+        candidateContactIds: candidateIds,
+        excludedListIds: [],
+        excludedSegments: [],
+        fieldsByKey: baseContext.fieldsByKey,
+        listIds: [LIST_ID],
+        organizationId: ORG_ID,
+        targetSegments: [
+          {
+            match: "all",
+            rules: [{ kind: "locale", operator: "equals", value: "fr" }],
+          },
+        ],
+      })
+    );
+
+    assert.include(hybrid.sql, "where c.id = any($");
+    assert.include(hybrid.sql, "and s.contact_id = any($");
+    assert.include(hybrid.sql, "and coalesce(s.list_id, '') = any($");
+    assert.include(hybrid.sql, "where tc.id = any($");
+    assert.include(hybrid.sql, "coalesce(tc.organization_id, '') = $");
+    assert.include(hybrid.sql, "offset 0");
   });
 });
